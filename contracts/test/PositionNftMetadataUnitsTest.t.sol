@@ -12,6 +12,7 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaipakamNFTMetadataFacet} from "../src/facets/VaipakamNFTMetadataFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev Exposes the facet's attribute renderer so a test can read the traits
 ///      as text instead of decoding the base64 token URI.
@@ -54,7 +55,7 @@ contract PositionNftMetadataUnitsTest is SetupTest {
 
     function _rental() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

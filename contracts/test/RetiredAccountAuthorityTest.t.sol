@@ -18,6 +18,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  RetiredAccountAuthorityTest
@@ -51,7 +52,7 @@ contract RetiredAccountAuthorityTest is SetupTest {
 
     function _offer(address creator) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 offerType: LibVaipakam.OfferType.Lender,
@@ -132,7 +133,7 @@ contract RetiredAccountAuthorityTest is SetupTest {
     ///      prepaid in `mockERC20` from the borrower's vault.
     function _openRental() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

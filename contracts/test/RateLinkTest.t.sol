@@ -21,6 +21,7 @@ import {MockProtocolRegistry} from "./mocks/MockProtocolRegistry.sol";
 import {MockRateReferenceLink} from "./mocks/MockRateReferenceLink.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title RateLinkTest — #3635 part A and the #3713 warning band
 /// @notice The Diamond's wiring of the rate reference, against a stand-in
@@ -96,7 +97,7 @@ contract RateLinkTest is SetupTest {
             who, PRINCIPAL * 2
         );
         vm.prank(who);
-        return OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        return LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     function _expectCreateRevert(address who, LibVaipakam.CreateOfferParams memory p, bytes memory err) internal {
@@ -105,7 +106,7 @@ contract RateLinkTest is SetupTest {
         );
         vm.prank(who);
         vm.expectRevert(err);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     /// @dev A lender offer linked to the reference + 1 point, typed range

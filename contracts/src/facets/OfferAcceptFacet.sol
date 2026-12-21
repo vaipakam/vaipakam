@@ -12,6 +12,7 @@ import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
+import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibAcceptContext} from "../libraries/LibAcceptContext.sol";
@@ -227,9 +228,10 @@ contract OfferAcceptFacet is
     ///         decrement (see {OfferMatchFacet.matchOffers}).
     error OfferPartiallyFilled(uint256 offerId, uint256 amountFilled);
     // ── #662 — offer-accept term binding (anti-phishing) ───────────────
-    // `OfferTermsMismatch`, `AcceptSignatureInvalid`, `AcceptorMismatch` and
-    // `AcceptNonceUsed` moved to IVaipakamErrors with the accept-terms check
-    // (now `OfferAcceptTermsFacet`), so both facets' ABIs still carry them.
+    // `OfferTermsMismatch`, `AcceptorMismatch` and `AcceptNonceUsed` moved to
+    // IVaipakamErrors with the accept-terms check (now
+    // `OfferAcceptTermsFacet`), so both facets' ABIs still carry them. The
+    // acceptor's signature is checked by its own vault (#3379 B3 part 2c-2).
     // NotOfferCreator inherited from IVaipakamErrors
     // Create-side errors (InvalidOfferType, OfferDurationExceedsCap, the
     // Range Orders Phase 1 errors, GetUserVaultFailed) live on
@@ -273,8 +275,11 @@ contract OfferAcceptFacet is
      *        stored offer before any value moves. A phishing clone cannot
      *        hardcode an opaque `true` because the wallet renders these typed
      *        terms and the contract enforces the match.
-     * @param signature ECDSA / ERC-1271 signature over `terms`'s EIP-712 digest;
-     *        must recover to `terms.acceptor == msg.sender`.
+     * @param signature The acceptor's signature (ECDSA / ERC-1271) of its
+     *        `Accept` commitment to `terms`, in its vault's EIP-712 domain
+     *        (`LibAcceptTerms.digestFor`); the vault checks it (#3379 B3 part
+     *        2c-2). Empty = the acceptor authorized it in its vault earlier in
+     *        this transaction. `terms.acceptor` must be `msg.sender`.
      * @return loanId The ID of the initiated loan.
      */
     function acceptOffer(
@@ -415,7 +420,9 @@ contract OfferAcceptFacet is
      *                                (#662) — carries the single risk-and-terms
      *                                consent + every loan-affecting field bound
      *                                against the stored offer.
-     * @param acceptSignature         ECDSA / ERC-1271 signature over `terms`.
+     * @param acceptSignature         The acceptor's vault-domain signature of
+     *                                its `Accept` commitment to `terms`, as
+     *                                {acceptOffer}.
      * @param permit                  Signed Permit2 `PermitTransferFrom`.
      * @param permitSignature         65-byte Permit2 ECDSA signature.
      * @return loanId                 The initiated loan's id.
@@ -890,7 +897,7 @@ contract OfferAcceptFacet is
                     : offer.amount));
 
         // Tiered KYC check based on transaction value (per README Section 16)
-        uint256 valueNumeraire = _calculateTransactionValueNumeraire(offer, effectivePrincipal);
+        uint256 valueNumeraire = LibTransactionValue.ofOffer(offer, effectivePrincipal);
         if (
             // #3744 — the one origination rule (creator, the offer token's
             // holder, the acceptor), plus in a match the holder of the lender
@@ -1225,7 +1232,7 @@ contract OfferAcceptFacet is
             // legs released for the loan's lien (a borrower's offer), by the
             // basket host, which reads the legs the basket entry staged.
             LibFacet.crossFacetCall(
-                abi.encodeWithSelector(BasketLoanFacet.takeBasketCollateralIn.selector, offer.id, borrower),
+                abi.encodeCall(BasketLoanFacet.takeBasketCollateralIn, (offer.id, borrower)),
                 BasketOpenFailed.selector
             );
         } else {
@@ -1617,70 +1624,9 @@ contract OfferAcceptFacet is
         });
     }
 
-    /// @dev The KYC transaction value of a loan opening from `offer`: the one
-    ///      rule {LibCompliance.offerValueNumeraire} (#3044). For an ERC-20
-    ///      loan, the liquid principal; for an NFT rental, the whole term's
-    ///      rent (`lendingAmount`, the daily rate, times the duration) in the
-    ///      prepay asset; plus the liquid collateral in both cases. 1e18-scaled
-    ///      through `NumeraireValueFacet` (#2419), an illiquid leg worth 0.
-    ///
-    /// @dev #183 (Canonical Limit-Order Phase 2) — `lendingAmount` is
-    ///      the actual loan principal (role-aware for direct-accept,
-    ///      matcher-midpoint under matchOffers), NOT the raw
-    ///      `offer.amount` (which under Phase 2 is the lender's
-    ///      `minPartialFillAmount` for lender offers, NOT the lent
-    ///      amount). KYC must gate on real value at risk. For a lender-sale
-    ///      vehicle offer (collateralAmount == 0) the live loan's actual
-    ///      collateral is used, so KYC is not undercounted.
-    function _calculateTransactionValueNumeraire(
-        LibVaipakam.Offer memory offer,
-        uint256 lendingAmount
-    ) internal view returns (uint256) {
-        // #4537 — a basket fill: the principal plus every staged leg, valued
-        // by the basket host (only during a basket accept).
-        if (LibLoanCollateral.isBasketMem(offer)) {
-            return BasketLoanFacet(address(this)).basketTransactionValue(offer.id, lendingAmount);
-        }
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 effectiveCollateral = LibLoanCollateral.amountMem(offer);
-        uint256 linkedLoanId = offer.id == 0 ? 0 : s.saleOfferToLoanId[offer.id];
-        if (linkedLoanId != 0 && effectiveCollateral == 0) {
-            effectiveCollateral = LibLoanCollateral.amount(s.loans[linkedLoanId]);
-        }
-        return LibCompliance.offerValueNumeraire(
-            address(this),
-            offer.assetType,
-            offer.lendingAsset,
-            offer.prepayAsset,
-            lendingAmount,
-            offer.durationDays,
-            LibLoanCollateral.assetMem(offer),
-            effectiveCollateral
-        );
-    }
-
-    /// @notice #627 — public view exposing the canonical KYC transaction value
-    ///         (`_calculateTransactionValueNumeraire`) so an off-loan caller can
-    ///         apply the SAME numeraire valuation the accept path uses.
-    /// @dev    Lets the ERC-4626 aggregator adapter screen its real principal's
-    ///         KYC at the EXACT value the Diamond would otherwise apply to the
-    ///         adapter (the resolved acceptor) — closing the clean-adapter KYC
-    ///         bypass without re-deriving (and risking drift from) the oracle
-    ///         valuation. Pure read; no state change.
-    /// @param  offerId The counterparty (borrower) offer being filled.
-    /// @param  lendingAmount The loan principal for this fill (numeraire value
-    ///         folds in the offer's liquid collateral, mirroring the accept path).
-    /// @return valueNumeraire The transaction value, scaled to 1e18.
-    function calculateTransactionValueNumeraire(
-        uint256 offerId,
-        uint256 lendingAmount
-    ) external view returns (uint256 valueNumeraire) {
-        return
-            _calculateTransactionValueNumeraire(
-                LibVaipakam.storageSlot().offers[offerId],
-                lendingAmount
-            );
-    }
+    // #4734 — the KYC transaction value rule is {LibTransactionValue.ofOffer};
+    // its public view `calculateTransactionValueNumeraire` moved to
+    // `OfferAcceptTermsFacet` (selector unchanged) for EIP-170 room.
 
     // ═════════════════════════════════════════════════════════════════
     // previewAccept — direct-accept dry-run for the frontend (#196)

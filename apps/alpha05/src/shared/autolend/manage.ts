@@ -29,7 +29,10 @@ import { readIntentGates } from '../offers/intents';
 import { readProtection, type Protection } from '../protection/payout';
 import { batchCall } from '../tx/batch';
 import { addSplit, readVaultSpendable } from '../vault/spendable';
+import { lendingBalanceArgs } from '@vaipakam/lib/vaultFundingCommitment';
+import type { VaultProof } from '../post/vaultCommit';
 import { BALANCE, INTENT, INTENT_VIEW, readIntent, type IntentRecord } from './autoLend';
+import type { RenewalTerms } from './renewal';
 
 type Hex = `0x${string}`;
 
@@ -51,7 +54,8 @@ export interface ManagePair {
  *  runs with no setting: money left set aside after the last setting on the
  *  asset was stopped is never out of reach (#4096). */
 export type ManageDraft =
-  | { kind: 'add' | 'stop'; lending: Hex; pair: ManagePair; amount: bigint }
+  | { kind: 'add'; lending: Hex; pair: ManagePair; amount: bigint; renewal: RenewalTerms }
+  | { kind: 'stop'; lending: Hex; pair: ManagePair; amount: bigint }
   | { kind: 'takeBack'; lending: Hex; pair: ManagePair | null; amount: bigint };
 
 /** Everything a management review stands on, read at one block. */
@@ -161,12 +165,17 @@ export function manageBlocks(d: ManageDraft, f: ManageFacts): ManageBlock[] {
 /** The step as one contract call: the stop and its take-back go in one
  *  transaction, so the instruction is never stopped with the take-back
  *  failing silently, nor the money taken back with the instruction left
- *  running. */
-export function manageCall(d: ManageDraft, account: Hex) {
+ *  running. Adding money carries the owner's signed LendingBalance
+ *  commitment (`proof`), required for that kind only. */
+export function manageCall(d: ManageDraft, account: Hex, proof: VaultProof | null = null) {
   const withdraw = { abi: BALANCE, functionName: 'withdrawLendingBalance', args: [account, d.lending, d.amount] as const };
   switch (d.kind) {
-    case 'add':
-      return { abi: BALANCE, functionName: 'addLendingBalance', args: [d.lending, d.amount] as const };
+    case 'add': {
+      // The vault's LendingBalance commitment (#3379 B3): the owner signs the
+      // amount and the renewal terms they typed; the review assumes it.
+      if (proof === null) throw new Error('addLendingBalance needs the signed LendingBalance commitment');
+      return { abi: BALANCE, functionName: 'addLendingBalance', args: [...lendingBalanceArgs({ lendingAsset: d.lending, amount: d.amount, renewal: d.renewal }), proof] as const };
+    }
     case 'takeBack':
       return withdraw;
     case 'stop': {

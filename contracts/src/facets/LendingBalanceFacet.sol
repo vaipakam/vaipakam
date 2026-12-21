@@ -15,6 +15,9 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
+import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
+import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -94,22 +97,61 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
     // ─── Add ──────────────────────────────────────────────────────────────
 
     /// @notice Add `amount` to the caller's lending balance in
-    ///         `lendingAsset`. Free balance already in the caller's vault is
-    ///         taken first (for a protected account, only its Ready balance),
-    ///         then one transfer from the wallet for the rest; the caller must
-    ///         have approved the Diamond for that part. No slot has to exist
-    ///         first: the money is set aside to lend, and a slot lends it.
+    ///         `lendingAsset`, under the caller's own `LendingBalance`
+    ///         commitment (#3379 B3 part 2c-3a), which its vault checks and
+    ///         widens the balance's row under: `proof` is the commitment's
+    ///         nonce, deadline and proof (an authorize earlier in the
+    ///         transaction, or a signature in the vault's domain, or a
+    ///         Permit2 witness transfer). With a Permit2 proof the vault pulls
+    ///         the whole amount from the wallet itself. Otherwise free balance
+    ///         already in the caller's vault is taken first (for a protected
+    ///         account, only its Ready balance), then one transfer from the
+    ///         wallet for the rest, on the caller's approval of the Diamond.
+    ///         The renewal terms (in the commitment): `renewCeiling`, the most
+    ///         the amount set aside plus what its loans still owe may reach by
+    ///         keeper renewals of what those loans return (0 = none; the owner
+    ///         types it, the app never fills it in); `renewInterest`, whether
+    ///         returned interest may be renewed too; `renewUntil`, when
+    ///         renewals end. No slot has to
+    ///         exist first: the money is set aside to lend, and a slot lends
+    ///         it.
     /// @dev    Tier-1: the caller is unflagged, may open new commitments and
     ///         is current on the Terms on an open network (#3864), and the lending asset is not paused. A
     ///         collateral asset's pause is a matter for the slot and the fill.
-    function addLendingBalance(address lendingAsset, uint256 amount) external nonReentrant whenNotPaused {
+    function addLendingBalance(
+        address lendingAsset,
+        uint256 amount,
+        uint256 renewCeiling,
+        bool renewInterest,
+        uint64 renewUntil,
+        LibVaultCommitmentTypes.VaultProof calldata proof
+    ) external nonReentrant whenNotPaused {
         LibVaipakam.assertMayOpenScreen(msg.sender);
         LibProtectedAccount.requireCanOpen(msg.sender);
         LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
         if (amount == 0 || lendingAsset == address(0)) revert LendingBalanceInvalidAmount();
         LibFacet.requireAssetNotPaused(lendingAsset);
-        uint256 fromWallet = _fund(msg.sender, lendingAsset, amount);
-        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount);
+        uint256 fromWallet = proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT
+            ? amount
+            : _fund(msg.sender, lendingAsset, amount);
+        LibVaultCommitment.open(
+            msg.sender,
+            LibVaultCommitmentTypes.KIND_LENDING_BALANCE,
+            abi.encode(
+                proof.nonce,
+                proof.deadline,
+                lendingAsset,
+                uint256(0),
+                amount,
+                renewCeiling,
+                renewInterest,
+                renewUntil
+            ),
+            LibVaultLienTypes.LENDING_MANDATE,
+            uint256(uint160(lendingAsset)),
+            proof
+        );
+        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount, false);
         _syncLedger(msg.sender, lendingAsset);
         emit LendingBalanceAdded(
             msg.sender, lendingAsset, amount, fromWallet, LibVaipakam.storageSlot().lendingBalance[msg.sender][lendingAsset]

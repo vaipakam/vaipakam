@@ -15,6 +15,8 @@ import { lifFeeOf, type LifTerms } from '../lib/initiationFee';
 import { AssetType, LoanStatus } from '../lib/types';
 
 const DAY = 86_400n;
+/** The request's signed commitment (#3379 B3 part 2c). */
+const PROOF = { proof: 1, nonce: 5n, deadline: 99n, sig: '0x01' as const };
 const reads = vi.hoisted(() => ({
   live: {} as Record<string, unknown>,
   now: 0n,
@@ -47,6 +49,16 @@ vi.mock('../contracts/loanLive', () => ({
   LOAN_STATUS_ACTIVE: 0,
   readLoanLive: vi.fn(async () => reads.live),
   loanEndTimeOf: (live: { endTime: bigint }) => live.endTime,
+  // #3525 — the grace end, moved past a sequencer outage window like the
+  // contract's (`LibLoanClock.graceEnd`); fixtures without one never move.
+  graceEndOf: (
+    live: { endTime: bigint; outageWindow?: { downAt: bigint; windowEnd: bigint } },
+    grace: bigint,
+  ) => {
+    const end = live.endTime + grace;
+    const w = live.outageWindow;
+    return w && end >= w.downAt && end < w.windowEnd ? w.windowEnd : end;
+  },
 }));
 // #1558 — the payoff figures and the route come from the contract; the
 // quote reader is stubbed so the plan's use of them is what is pinned.
@@ -108,6 +120,7 @@ import {
   planRefinanceForBatch,
   refinanceCalls,
   refinancePostRefusal,
+  refinanceRequestStake,
   refinanceStatements,
   reviewedBoundMoved,
   type RefinanceBatchPlan,
@@ -229,18 +242,43 @@ describe('checkRefinanceRequest', () => {
     reads.caps = { enabled: true, maxRateBps: 1_000, maxNewExpiry: 10_000n * DAY };
     const plan = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
     expect(plan.caps).toBeNull();
-    expect(refinanceCalls(plan, 99n).map((c) => c.functionName)).toEqual(['createOffer']);
+    expect(refinanceCalls(plan, 99n, PROOF).map((c) => c.functionName)).toEqual(['createOffer']);
   });
 
   it('puts the guardrail write before the request it needs, the deadline last on the request', async () => {
     const plan = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
-    expect(refinanceCalls(plan, 99n)).toEqual([
+    expect(refinanceCalls(plan, 99n, PROOF)).toEqual([
       {
         functionName: 'setAutoRefinanceCaps',
         args: [7n, true, 900, plan.caps!.maxNewExpiry],
       },
-      { functionName: 'createOffer', args: [plan.payload, 99n] },
+      { functionName: 'createOffer', args: [plan.payload, 99n, PROOF] },
     ]);
+  });
+
+  // #3379 B3 part 2c — a refinance request sets nothing new aside: the
+  // holder's commitment names the loan's collateral at amount zero.
+  it('commits a refinance request as a carry-over: the collateral asset, nothing set aside', () => {
+    const payload = {
+      offerType: 1,
+      lendingAsset: '0x4200000000000000000000000000000000000006',
+      amount: 5n,
+      collateralAsset: '0x00000000000000000000000000000000000000c0',
+      collateralAmount: 100n,
+      collateralAmountMax: 100n,
+      durationDays: 30n,
+      assetType: 0,
+      tokenId: 0n,
+      quantity: 1n,
+      prepayAsset: '0x4200000000000000000000000000000000000006',
+      collateralAssetType: 0,
+      collateralTokenId: 0n,
+      collateralQuantity: 0n,
+      amountMax: 5n,
+      refinanceTargetLoanId: 7n,
+    };
+    const stake = refinanceRequestStake({ payload } as unknown as RefinanceRequestReady);
+    expect(stake).toEqual({ asset: payload.collateralAsset, tokenId: 0n, amount: 0n });
   });
 
   it('states the headroom and a request clamped to the grace end', async () => {

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 
 /// @dev The vault entry the Diamond uses for a vault's balance record.
 interface IVaultLedgerEntry {
@@ -19,6 +20,11 @@ interface IVaultLedgerWrite {
 interface IVaultLedgerCode {
     function adjust(uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) external;
     function figures(address asset, uint256 tokenId) external view returns (uint256, uint256, uint256);
+    function lienAdjust(uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount, bool up)
+        external;
+    function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
+    function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
+    function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
 }
 
 /**
@@ -44,11 +50,53 @@ library LibVaultLedger {
     /// @notice Raise or lower one figure of `user`'s vault record.
     function adjust(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) internal {
         if (amount == 0) return;
-        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
-        if (vault == address(0)) revert LedgerVaultMissing(user);
-        IVaultLedgerWrite(vault).ledger(
+        IVaultLedgerWrite(vaultOf(user)).ledger(
             abi.encodeCall(IVaultLedgerCode.adjust, (figure, asset, tokenId, amount, up))
         );
+    }
+
+    /// @notice #3379 B3 part 2 — raise or lower the lien of `class_` for
+    ///         `ref` in `user`'s vault, and its liened figure with it.
+    function lienAdjust(
+        address user,
+        uint8 class_,
+        uint256 ref,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        bool up
+    ) internal {
+        if (amount == 0) return;
+        IVaultLedgerWrite(vaultOf(user)).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienAdjust, (class_, ref, asset, tokenId, amount, up))
+        );
+    }
+
+    /// @notice #4537 part B — open the basket lien of `class_` for `ref` in
+    ///         `user`'s vault: one lien naming each leg's asset with its
+    ///         amount and loan-to-value limit. Later leg changes are
+    ///         {lienAdjust} naming the leg's asset.
+    function lienOpenBasket(address user, uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] memory legs) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienOpenBasket, (class_, ref, legs)));
+    }
+
+    /// @notice Move `user`'s vault's lien of `class_` from `fromRef` to `toRef`.
+    function lienRekey(address user, uint8 class_, uint256 fromRef, uint256 toRef) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienRekey, (class_, fromRef, toRef)));
+    }
+
+    /// @notice #3379 B3 part 2c-3c — state, once, the terms of the loan
+    ///         behind `user`'s collateral lien for `loanId`. A lien opened
+    ///         under the owner's accepted commitment checks them against what
+    ///         the owner signed (`VaultLedger.setCollateralTerms`).
+    function setCollateralTerms(address user, uint256 loanId, LibVaultLienTypes.Lien memory terms) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.setCollateralTerms, (loanId, terms)));
+    }
+
+    /// @notice `user`'s vault; refuses an account that has none.
+    function vaultOf(address user) internal view returns (address vault) {
+        vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) revert LedgerVaultMissing(user);
     }
 
     /// @notice `user`'s vault record for one holding; zeros with no vault.

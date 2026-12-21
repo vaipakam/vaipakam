@@ -150,6 +150,10 @@
 # replaced image reaches viewers within a day. Any origin may read it.
 # The permanent copy of the same bytes is pinned on IPFS
 # (QmaejkrKx9e9AHZUVPojuANYRwzsskXbRcghvEX45N1dAn).
+# Beside it sit the 17 approved position pictures (vaipakam-nft-*-1000.png:
+# the collection picture, each side's default, and one per side and status).
+# They are our own copy; the contract's picture links point at their IPFS
+# copies, set at deploy (contracts/script/ConfigureNFTImageURIs.s.sol).
 
 /nft/*
   Cache-Control: public, max-age=86400

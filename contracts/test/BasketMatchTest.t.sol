@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -169,17 +173,23 @@ contract BasketMatchTest is SetupTest {
     }
 
     /// @notice A match that passes every match check runs the ordinary
-    ///         accept and stops at the borrower offer's release on its legs,
-    ///         which refuses by name until part B fills it in.
-    function test_matchReachesTheOfferRelease() public {
+    ///         accept, releases the borrower offer's lien and opens the loan's
+    ///         lien over its legs (#4537 part B).
+    function test_matchOpensTheLoanLien() public {
         uint256 lId = _postLender();
         _seedBorrower(mockCollateralERC20, 1_000 ether);
         _aged();
         vm.prank(matcher);
-        vm.expectRevert(
-            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.RELEASE_OFFER_BASKET)
-        );
-        BasketMatchFacet(address(diamond)).matchBasketOffers(lId, B_OFFER);
+        uint256 loanId = BasketMatchFacet(address(diamond)).matchBasketOffers(lId, B_OFFER);
+        _assertLoanLien(loanId);
+    }
+
+    function _assertLoanLien(uint256 loanId) internal {
+        LT.Leg[] memory l = LibTestBasketLien.loanLegs(address(diamond), borrower, loanId);
+        assertEq(l.length, 2, "one lien names both legs");
+        assertEq(l[0].amount, 1_500 ether);
+        assertEq(l[1].asset, legC);
+        assertEq(l[1].amount, 1_300 ether);
     }
 
     // ── The named-asset rule and the terms ───────────────────────────────
@@ -227,7 +237,7 @@ contract BasketMatchTest is SetupTest {
         p.collateralAmountMax = 4_000 ether;
         ERC20Mock(mockERC20).mint(lender, 2_000 ether);
         vm.prank(lender);
-        uint256 singleId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 singleId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         _seedBorrower(mockCollateralERC20, 1_000 ether);
         _aged();
         vm.prank(matcher);
@@ -253,7 +263,7 @@ contract BasketMatchTest is SetupTest {
         _seedBorrower(mockCollateralERC20, 1_000 ether);
         _aged();
         vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
-        OfferMatchFacet(address(diamond)).previewMatch(lId, B_OFFER, matcher, matcher);
+        MatchPreviewFacet(address(diamond)).previewMatch(lId, B_OFFER, matcher, matcher);
     }
 
     /// @notice Ruling condition 2: refinance is not a basket route, so a
@@ -309,7 +319,7 @@ contract BasketMatchTest is SetupTest {
         vm.prank(lender);
         IERC20(mockERC20).approve(address(diamond), 2_000 ether);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 2_000 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 2_000 ether);
         LibVaipakam.BasketLeg[] memory named = new LibVaipakam.BasketLeg[](2);
         named[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000, 0);
         named[1] = LibVaipakam.BasketLeg(legC, 0, 0, 4000, 0);
@@ -378,9 +388,8 @@ contract BasketMatchTest is SetupTest {
 
     /// @notice A slot fill that passes the slot's admission and every match
     ///         check draws the lending balance, runs the ordinary accept and
-    ///         stops at the borrower offer's release on its legs, which
-    ///         refuses by name until part B fills it in.
-    function test_slotFillReachesTheOfferRelease() public {
+    ///         opens the loan's lien over its legs (#4537 part B).
+    function test_slotFillOpensTheLoanLien() public {
         _slot(2_000 ether);
         _seedBorrower(mockCollateralERC20, 1_000 ether);
         _slotAged();
@@ -389,10 +398,8 @@ contract BasketMatchTest is SetupTest {
         both[1] = legC;
         _calm(both);
         vm.prank(matcher);
-        vm.expectRevert(
-            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.RELEASE_OFFER_BASKET)
-        );
-        BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        uint256 loanId = BasketSlotMatchFacet(address(diamond)).matchBasketSlot(lender, mockERC20, SLOT, B_OFFER);
+        _assertLoanLien(loanId);
     }
 
     /// @notice No slot: refused by the slot rule.

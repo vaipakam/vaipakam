@@ -210,9 +210,14 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
-    site: "src/facets/ClaimFacet.sol:ClaimFacet.claimAsBorrower",
+    site: "src/facets/ClaimFacet.sol:ClaimFacet._claimAsBorrowerImpl",
     uses: 1,
     reason: "A collection of what a loan owes.",
+  },
+  {
+    site: "src/facets/ClaimFacet.sol:ClaimFacet.runClaim",
+    uses: 2,
+    reason: "A collection of what a loan owes, run for its holder under the holder's allowance (#4736): the caller and the holder are screened as on the holder's own collection.",
   },
   {
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimHeldForBorrower",
@@ -223,6 +228,11 @@ export const LENIENT_SITES = [
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimHeldForLender",
     uses: 1,
     reason: "A collection of what a loan owes.",
+  },
+  {
+    site: "src/facets/BasketInKindFacet.sol:BasketInKindFacet.claimBasketSlices",
+    uses: 1,
+    reason: "A collection of what a loan owes (a basket's lender slices kept for a later claim).",
   },
   {
     site: "src/facets/ClaimViewFacet.sol:ClaimViewFacet.getHeldForLender",
@@ -305,7 +315,7 @@ export const LENIENT_SITES = [
     reason: "Routing of a cancelled offer's refund, not a refusal.",
   },
   {
-    site: "src/facets/OfferMatchFacet.sol:OfferMatchFacet.previewMatch",
+    site: "src/facets/MatchPreviewFacet.sol:MatchPreviewFacet.previewMatch",
     uses: 1,
     reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },

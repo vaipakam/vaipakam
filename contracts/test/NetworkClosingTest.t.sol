@@ -15,6 +15,7 @@ import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -46,6 +47,7 @@ import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
 import {liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev The switch, its view and its event, shared by the suites below.
 abstract contract NetworkClosingBase {
@@ -166,7 +168,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
     function _postLenderOffer() internal returns (uint256 offerId) {
         _prepareVaults();
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, 30), type(uint64).max
         );
     }
@@ -311,11 +313,11 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender, 30);
         _expectClosing(since);
         vm.prank(lender);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         p = _params(LibVaipakam.OfferType.Borrower, 30);
         _expectClosing(since);
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     /// An offer posted before the switch stays on the book and cannot fill;
@@ -350,14 +352,14 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         uint256 lo = _postLenderOffer();
         vm.prank(borrower);
-        uint256 bo = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
         uint64 since = _close();
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.NetworkClosing), "the match preview says why");
         _expectClosing(since);
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
@@ -374,7 +376,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         );
         _expectClosing(since);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1 ether);
     }
 
     function test_Extension_Refused() public {
@@ -390,7 +392,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(b, 0, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, 0, 10 ether);
         vm.stopPrank();
         (uint64 opensAt,,) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         if (vm.getBlockTimestamp() < opensAt) vm.warp(opensAt);
@@ -422,7 +424,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         p.amount = l.principal;
         p.amountMax = p.amount;
         vm.prank(buyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.backdateTerms(address(diamond), buyOfferId);
 
         uint64 since = _close();
@@ -453,7 +455,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         vm.prank(incoming);
         // #3844: a handover consumes only a takeover offer naming this loan,
         // so the refusal checked below is the closing network's, not that one.
-        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), offerId);
@@ -477,7 +479,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
 
         ERC20Mock(mockERC20).mint(borrower, PRINCIPAL * 2);
         vm.startPrank(borrower);
-        uint256 b = StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        uint256 b = LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 0, 4 ether);
         StandingInstructionFacet.InstructionInput memory cfg;
         cfg.repayAtDue = true;
@@ -556,7 +558,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender, 30);
         _expectClosing(since);
         vm.prank(lender);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         _reopen();
         assertTrue(_l().mayOpen(lender));
         _openLoan();
@@ -620,7 +622,7 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -638,7 +640,7 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
 
     function _postBorrower(address creator, bool partialRepay) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -864,7 +866,7 @@ contract NetworkClosingFallbackTest is CustodyInvariantBase {
             dueBy: 0
         });
         vm.prank(l);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         loanId = LibAcceptTestSigner.signAndAccept(address(diamond), custodyBorrowers[0], custodyBorrowerPks[0], offerId);
         _setRisk(loanId, HF_HEALTHY, LTV_HEALTHY);
     }

@@ -419,8 +419,38 @@ window before anyone is invited.
    Those sends need `KEEPER_ENABLED` and `CONFIDENCE_READING_ENABLED`. Arm
    them as soon as the `contracts` phase has written the Diamond, so readings
    count from hour 0; `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
-   only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
+   only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` and
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (read-only ops alerts) may be armed with it.
+   On a network whose pending transactions are public (every network but Base,
+   Arbitrum and OP Mainnet and their Sepolia networks), readings go only by a
+   private route (`PRIVATE_TX_RPCS`), never by a public one: without one the
+   pass skips the readings and alerts the ops chat. BNB Chain testnet is the
+   one exception (owner decision, PRC-528): no provider offers a private route
+   there, so its readings go in the open, and the keeper says so in its route
+   line at start-up and in each send's log. That exception is a fixed list in
+   the keeper's code, never a setting, and holds no main network. Ethereum
+   Sepolia stays strict: without a private route it takes no readings. See
    [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
+
+   **On a mainnet the keeper's readings go by private send, at varied times
+   within each hour** (#4454, a launch condition). Only the keeper's readings
+   decide an hour, and a reading sent through the public pending pool at a
+   fixed minute tells anyone when to move liquidity around it. So the
+   keeper's reading sends use a private route only, and when that route is
+   down the reading is skipped and ops is alerted; it never falls back to a
+   public send. On Base, Arbitrum and OP Mainnet the sequencer keeps pending
+   transactions unseen, so the ordinary send is the private route there; every
+   other mainnet needs `PRIVATE_TX_RPCS`. Each hour's readings go at times
+   drawn afresh within the hour, still at least the confirmation gap apart
+   (the keeper draws them itself; there is no setting). Before declaring
+   `private-varied`, confirm on the keeper machine that the no-private-route
+   alert is quiet for every mainnet in the set. The launch declares this
+   for the Governance Safe to review: set `KEEPER_READING_SEND=private-varied`
+   when running `Launch.s.sol` (`public` declares anything else; unset leaves
+   the launch check row "keeper readings sent privately" NOT CHECKED). A
+   mainnet launch refuses `public`. The same launch check also reports
+   "confidence read reach": the price band and probe slippage must keep a
+   0.05% pool's whole reach within one pool's read bound.
 2. **Wait for the first two steps.** For a deep asset (one that passes all
    three test sizes), the room grows as follows:
 

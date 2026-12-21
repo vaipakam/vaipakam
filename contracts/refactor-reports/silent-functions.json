@@ -5,7 +5,7 @@
     "checked": 994
   },
   "entries": [
-    "AggregatorAdapterFactoryFacet.initializeAdapterImplementation()",
+    "AggregatorAdapterFactoryFacet.initializeAdapterImplementation(address)",
     "AggregatorAdapterImplementation.claimInteractionRewards()",
     "AggregatorAdapterImplementation.matchLoan(uint256,uint256)",
     "AggregatorAdapterImplementation.rollLoan(uint256)",

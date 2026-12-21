@@ -31,6 +31,7 @@ import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {defaultQuote, liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title PauseGatingTest
@@ -77,7 +78,7 @@ contract PauseGatingTest is SetupTest {
     function test_pause_createOffer() public {
         LibVaipakam.CreateOfferParams memory p;
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     /// @custom:spec PLT-040 functional

@@ -25,7 +25,7 @@ Sources of intended behavior:
 - `docs/FunctionalSpecs/TokenomicsTechSpec.md`
 - `docs/DesignsAndPlans/SanctionsAndTermsGateMatrix.md`
 - `docs/DesignsAndPlans/KeeperAuthorityMatrix.md`
-- current user-guide copy under `apps/www/src/content/userguide/`
+- current user-guide copy under `packages/user-guide/content/userguide/`
 - existing test-scope documents under `docs/TestScopes/`
 
 Coverage labels:

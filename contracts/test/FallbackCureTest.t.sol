@@ -24,6 +24,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title FallbackCureTest
 /// @notice Pinpoint coverage for the cure-from-FallbackPending path
@@ -72,7 +73,7 @@ contract FallbackCureTest is SetupTest, IVaipakamErrors {
     function _createAndEnterFallback() internal returns (uint256) {
         // Offer + accept.
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

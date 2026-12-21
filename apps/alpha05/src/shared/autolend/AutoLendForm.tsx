@@ -42,7 +42,14 @@ interface AutoLendFormProps {
   flowKey?: string;
   /** A change of an Auto-lend already on the pair, in its slot: the form
    *  opens on its recorded limits (`initial`), and adding money is optional. */
-  change?: { initial: AutoLendInput; restart: boolean; slot: number };
+  change?: { initial: AutoLendInput; slot: number };
+  /** #4100 — a new setup on a pair whose Auto-lend is stopped: the limits
+   *  the protocol still records for it, which the form opens on (the money
+   *  is never prefilled). */
+  prefill?: AutoLendInput;
+  /** #4100 — the stopped record a start again restores keeps fills to the
+   *  services the lender allowed: the instant market's switches are off. */
+  prefillSolverOnly?: boolean;
   /** #3761 — the one link from the form to a one-time offer (a new setup). */
   onOneTime?: () => void;
 }
@@ -56,14 +63,19 @@ interface AutoLendFormProps {
  * is checked against the network's live maximum. The typed form is kept,
  * so a navigation away or a review closed to change a figure keeps it.
  */
-export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, onOneTime }: AutoLendFormProps) {
+export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, onCancel, flowKey = AUTOLEND_KEY, change, prefill, prefillSolverOnly = false, onOneTime }: AutoLendFormProps) {
   const { text, format } = useCopy();
   const { isAdvanced } = useMode();
   const isChange = change !== undefined;
   // #3761 — the lender's last choices on this device, else the pre-selected.
   const [remembered] = useState(() => (isChange ? null : loadRemembered(chain.chainId, own.account)));
   const [stored, setStored] = useStoredValue<AutoLendInput>(`${flowKey}:input`);
-  const input = stored ?? change?.initial ?? { ...DEFAULT_AUTOLEND_INPUT, proRata: remembered?.preset.proRata ?? DEFAULT_AUTOLEND_INPUT.proRata };
+  const opening = isChange ? undefined : prefill;
+  // #4100 — a change, or a start again over a stopped record, replaces a
+  // record in place: money may be added or not, and a limit left empty keeps
+  // the recorded one (the review reads that record as its base).
+  const replaces = isChange || opening !== undefined;
+  const input = stored ?? change?.initial ?? opening ?? { ...DEFAULT_AUTOLEND_INPUT, proRata: remembered?.preset.proRata ?? DEFAULT_AUTOLEND_INPUT.proRata };
   const set = (patch: Partial<AutoLendInput>) => setStored({ ...input, ...patch });
   const [touched, setTouched] = useState<Partial<Record<AutoLendField, boolean>>>({});
   const [asked, setAsked] = useState(false);
@@ -88,8 +100,13 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const symbol = assetName(lending, meta);
   const maxDays = reads.data?.maxDays ?? null;
   const today = localToday();
-  const parsed = decimals !== null && maxDays !== null ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, isChange) : null;
+  const parsed = decimals !== null && maxDays !== null ? parseAutoLend(input, decimals, maxDays, isAdvanced, today, replaces) : null;
   const errors = parsed && !parsed.ok ? parsed.errors : {};
+  // #3379 B3 part 2c-3a — money added is signed with the renewal terms the
+  // balance will stand under; the owner types the limit (never pre-filled).
+  // A change that adds nothing signs nothing, so it asks for none.
+  const adds = !replaces || !/^\s*0*\.?0*\s*$/.test(input.amount);
+  const renews = !/^\s*0*\.?0*\s*$/.test(input.renewCeiling ?? '');
 
   const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null => {
     if (e === undefined || !show(field)) return null;
@@ -153,14 +170,19 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
         confirm();
       }}
     >
-      <h3 id="autolend-form-title">{text(!isChange ? 'autoLend.formTitle' : change.restart ? 'autoLend.startTitle' : 'autoLend.changeTitle')}</h3>
+      <h3 id="autolend-form-title">{text(!isChange ? 'autoLend.formTitle' : 'autoLend.changeTitle')}</h3>
       {isChange && <p className="tier-b">{text('autoLend.changeLead')}</p>}
+      {opening !== undefined && stored === null && (
+        <p className="tier-b" data-testid="autolend-prefilled">
+          {text('autoLend.prefillLead')}
+        </p>
+      )}
       {field(
         'amount',
-        format(isChange ? 'autoLend.addAmountLabel' : 'autoLend.amountLabel', { symbol }),
+        format(replaces ? 'autoLend.addAmountLabel' : 'autoLend.amountLabel', { symbol }),
         reads.data
-          ? format(isChange ? 'autoLend.addAmountHint' : 'autoLend.amountHint', { have: tokenAmount(reads.data.balance, lending, meta, format) })
-          : text(isChange ? 'autoLend.addAmountHintPlain' : 'autoLend.amountHintPlain'),
+          ? format(replaces ? 'autoLend.addAmountHint' : 'autoLend.amountHint', { have: tokenAmount(reads.data.balance, lending, meta, format) })
+          : text(replaces ? 'autoLend.addAmountHintPlain' : 'autoLend.amountHintPlain'),
         input.amount,
         (v) => set({ amount: v }),
       )}
@@ -193,6 +215,37 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
           )}
         </FormField>
       )}
+      {adds && (
+        <fieldset className="advanced-set" data-testid="autolend-renewal">
+          <legend>{text('autoLend.renewTitle')}</legend>
+          {field('renewCeiling', format('autoLend.renewCeilingLabel', { symbol }), text('autoLend.renewCeilingHint'), input.renewCeiling ?? '', (v) => set({ renewCeiling: v }))}
+          {renews && (
+            <>
+              <div className="field field-check">
+                <label>
+                  <input type="checkbox" checked={input.renewInterest === true} onChange={(e) => set({ renewInterest: e.target.checked })} data-testid="autolend-renewInterest" />
+                  <span>{text('autoLend.renewInterestLabel')}</span>
+                </label>
+              </div>
+              <FormField label={text('autoLend.renewUntilLabel')} hint={text('autoLend.renewUntilHint')} error={errorText('renewUntil', errors.renewUntil)}>
+                {({ id, describedBy, invalid }) => (
+                  <input
+                    id={id}
+                    type="date"
+                    min={today}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    value={input.renewUntil ?? ''}
+                    onChange={(e) => set({ renewUntil: e.target.value })}
+                    onBlur={() => leave('renewUntil')}
+                    data-testid="autolend-renewUntil"
+                  />
+                )}
+              </FormField>
+            </>
+          )}
+        </fieldset>
+      )}
       {isChange ? (
         <div className="field field-check">
           <label>
@@ -206,6 +259,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
           preset={preset}
           facts={facts}
           failed={factsRead.state === 'failed'}
+          solverOnly={prefillSolverOnly}
           onPreset={(next) => {
             setPreset(next);
             if (next.proRata !== input.proRata) set({ proRata: next.proRata });
@@ -215,10 +269,10 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
       {isAdvanced && (
         <fieldset className="advanced-set" data-testid="autolend-advanced">
           <legend>{text('autoLend.advancedTitle')}</legend>
-          {field('exposure', format('autoLend.exposureLabel', { symbol }), text(isChange ? 'autoLend.exposureHintChange' : 'autoLend.exposureHint'), input.exposure, (v) =>
+          {field('exposure', format('autoLend.exposureLabel', { symbol }), text(replaces ? 'autoLend.exposureHintChange' : 'autoLend.exposureHint'), input.exposure, (v) =>
             set({ exposure: v }),
           )}
-          {field('minFill', format('autoLend.minFillLabel', { symbol }), text(isChange ? 'autoLend.minFillHintChange' : 'autoLend.minFillHint'), input.minFill, (v) =>
+          {field('minFill', format('autoLend.minFillLabel', { symbol }), text(replaces ? 'autoLend.minFillHintChange' : 'autoLend.minFillHint'), input.minFill, (v) =>
             set({ minFill: v }),
           )}
         </fieldset>

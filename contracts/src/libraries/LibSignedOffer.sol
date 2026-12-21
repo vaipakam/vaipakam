@@ -9,6 +9,22 @@ import {LibTiming} from "./LibTiming.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
 import {LibCollateralSet} from "./LibCollateralSet.sol";
+import {LibRevert} from "./LibRevert.sol";
+
+/// @notice #4810 — the taker rule's one runtime host ({SignedOfferFacet}).
+///         Every route that fills a signed offer, and the preview, asks it
+///         through {LibSignedOffer.takerFailure} / {LibSignedOffer.revertFor},
+///         so the rule and its named refusals are compiled once.
+interface ISignedTakerHost {
+    function signedTakerVerdict(LibSignedOffer.TakerRule calldata r, address taker, bytes32[] calldata proof)
+        external
+        view
+        returns (LibSignedOffer.VetFailure);
+
+    function revertSignedTakerFailure(LibSignedOffer.TakerRule calldata r, address taker, LibSignedOffer.VetFailure f)
+        external
+        view;
+}
 
 /**
  * @title LibSignedOffer
@@ -512,7 +528,39 @@ library LibSignedOffer {
         return VetFailure.None;
     }
 
-    /// @notice #4810 — the one taker rule, as stages that only widen.
+    /// @notice #4810 — the taker fields of a signed offer, as the taker
+    ///         rule's host reads them.
+    struct TakerRule {
+        address allowedTaker;
+        bytes32 takerRoot;
+        uint64 listOpenAt;
+        uint64 openToAllAt;
+    }
+
+    function takerRuleOf(SignedOffer calldata o) internal pure returns (TakerRule memory r) {
+        r = TakerRule(o.allowedTaker, o.takerRoot, o.listOpenAt, o.openToAllAt);
+    }
+
+    /// @notice #4810 — the taker rule's verdict on `taker`, asked of its one
+    ///         host. An offer with no taker field set needs no call: anyone.
+    function takerFailure(SignedOffer calldata o, address taker, bytes32[] calldata proof)
+        internal
+        view
+        returns (VetFailure)
+    {
+        if (o.allowedTaker == address(0) && o.takerRoot == bytes32(0) && o.listOpenAt == 0 && o.openToAllAt == 0) {
+            return VetFailure.None;
+        }
+        (bool ok, bytes memory ret) = address(this).staticcall(
+            abi.encodeCall(ISignedTakerHost.signedTakerVerdict, (takerRuleOf(o), taker, proof))
+        );
+        LibRevert.bubbleOnFailureTyped(ok, ret, ISignedTakerHost.signedTakerVerdict.selector);
+        return abi.decode(ret, (VetFailure));
+    }
+
+    /// @notice #4810 — the one taker rule, as stages that only widen. Run only
+    ///         by its host ({ISignedTakerHost}); routes reach it through
+    ///         {takerFailure}.
     ///         Form first (every route refuses a malformed order the same
     ///         way): both taker fields need a list time and a list time needs
     ///         both; an open time needs a taker rule and comes after the list
@@ -520,7 +568,7 @@ library LibSignedOffer {
     ///         wallet; the named wallet, always; a wallet proven on the list
     ///         by `proof` (at most {LibCollateralSet.MAX_PROOF_DEPTH} deep),
     ///         at and after `listOpenAt` when one is set; no rule, anyone.
-    function takerFailure(SignedOffer calldata o, address taker, bytes32[] calldata proof)
+    function takerRule(TakerRule calldata o, address taker, bytes32[] calldata proof)
         internal
         view
         returns (VetFailure)
@@ -546,6 +594,27 @@ library LibSignedOffer {
             return onList ? VetFailure.ListNotYetOpen : VetFailure.TakerNotAllowed;
         }
         return onList ? VetFailure.None : VetFailure.TakerNotListed;
+    }
+
+    /// @notice #4810 — revert with the named error for the taker refusal
+    ///         `f` ({takerRule}'s answer). Run only by the host.
+    function revertTakerRule(TakerRule calldata o, address taker, VetFailure f) internal pure {
+        if (f == VetFailure.TakerNotAllowed) revert SignedOfferTakerNotAllowed(taker, o.allowedTaker);
+        if (f == VetFailure.TakerNotListed) revert SignedOfferTakerNotListed(taker, o.takerRoot);
+        if (f == VetFailure.TakerListAndTaker) revert SignedOfferTakerListAndTaker(o.allowedTaker, o.takerRoot);
+        if (f == VetFailure.OpenTimeWithoutTaker) revert SignedOfferOpenTimeWithoutTaker(o.openToAllAt);
+        if (f == VetFailure.ListTimeWithoutBoth) {
+            revert SignedOfferListTimeWithoutBoth(o.listOpenAt, o.allowedTaker, o.takerRoot);
+        }
+        if (f == VetFailure.OpenTimeNotAfterListTime) {
+            revert SignedOfferOpenTimeNotAfterListTime(o.listOpenAt, o.openToAllAt);
+        }
+        if (f == VetFailure.ListNotYetOpen) revert SignedOfferListNotYetOpen(taker, o.listOpenAt);
+    }
+
+    /// @notice Whether `f` is one of the taker rule's refusals.
+    function isTakerFailure(VetFailure f) internal pure returns (bool) {
+        return f == VetFailure.TakerNotAllowed || uint8(f) >= uint8(VetFailure.TakerNotListed);
     }
 
     /// @notice #4810 — the list leaf of wallet `taker`: the standard tree's
@@ -599,17 +668,13 @@ library LibSignedOffer {
         if (f == VetFailure.LoanInitiationFeeAboveCap) {
             revert SignedOfferLoanInitiationFeeAboveCap(LibInitiationFee.rateBpsUp(o.durationDays), o.maxLoanInitiationFeeBps);
         }
-        if (f == VetFailure.TakerNotAllowed) revert SignedOfferTakerNotAllowed(taker, o.allowedTaker);
-        if (f == VetFailure.TakerNotListed) revert SignedOfferTakerNotListed(taker, o.takerRoot);
-        if (f == VetFailure.TakerListAndTaker) revert SignedOfferTakerListAndTaker(o.allowedTaker, o.takerRoot);
-        if (f == VetFailure.OpenTimeWithoutTaker) revert SignedOfferOpenTimeWithoutTaker(o.openToAllAt);
-        if (f == VetFailure.ListTimeWithoutBoth) {
-            revert SignedOfferListTimeWithoutBoth(o.listOpenAt, o.allowedTaker, o.takerRoot);
+        if (isTakerFailure(f)) {
+            // The named refusal comes from the rule's one host.
+            (bool ok, bytes memory ret) = address(this).staticcall(
+                abi.encodeCall(ISignedTakerHost.revertSignedTakerFailure, (takerRuleOf(o), taker, f))
+            );
+            LibRevert.bubbleOnFailureTyped(ok, ret, ISignedTakerHost.revertSignedTakerFailure.selector);
         }
-        if (f == VetFailure.OpenTimeNotAfterListTime) {
-            revert SignedOfferOpenTimeNotAfterListTime(o.listOpenAt, o.openToAllAt);
-        }
-        if (f == VetFailure.ListNotYetOpen) revert SignedOfferListNotYetOpen(taker, o.listOpenAt);
         if (f == VetFailure.CoSignatureInvalid) revert SignedOfferCoSignatureInvalid();
         revert SignedOfferConsumed(orderHash);
     }

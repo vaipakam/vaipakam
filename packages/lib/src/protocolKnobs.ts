@@ -146,6 +146,9 @@ export const PROTOCOL_KNOB_GETTERS = [
   { key: 'keeperRewardEnabled', getter: 'getKeeperRewardEnabled', setterEvents: ['KeeperRewardEnabledSet'] },
   { key: 'prepayListingEnabled', getter: 'getPrepayListingEnabled', setterEvents: ['PrepayListingEnabledSet'] },
   { key: 'prepayListingBufferBps', getter: 'getPrepayListingBufferBps', setterEvents: ['PrepayListingBufferBpsSet'] },
+  // #4736 — whether a side's holder may allow anyone to run that side's
+  // collection into the holder's own vault after repayment (VLT-036).
+  { key: 'claimRunEnabled', getter: 'claimRunEnabled', setterEvents: ['ClaimRunEnabledSet'] },
   // #4537 — the basket-collateral switch (loans with 2-3 collateral
   // legs). Ships off; turned on by the admin through the timelock, off at
   // once by the pauser. Published so a reader can say whether a basket

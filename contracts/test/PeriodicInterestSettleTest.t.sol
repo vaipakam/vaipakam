@@ -17,6 +17,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {periodicQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title PeriodicInterestSettleTest
 /// @notice T-034 PR2 — coverage for the settle entry point (just-stamp +
@@ -59,7 +60,7 @@ contract PeriodicInterestSettleTest is SetupTest {
         returns (uint256 newLoanId)
     {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -155,7 +156,7 @@ contract PeriodicInterestSettleTest is SetupTest {
     function testPreview_NoneCadence() public {
         // Manufacture a None-cadence loan via a separate offer.
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -260,7 +261,7 @@ contract PeriodicInterestSettleTest is SetupTest {
     function testSettle_RevertsForNoneCadence() public {
         // A None-cadence loan can't be settled.
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

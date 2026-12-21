@@ -14,6 +14,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title OfferModificationTest
 /// @notice #193 — coverage for the in-place offer modification surface.
@@ -127,12 +128,12 @@ contract OfferModificationTest is SetupTest {
 
     function _createLender() internal returns (uint256) {
         vm.prank(lender);
-        return OfferCreateFacet(address(diamond)).createOffer(_baseLenderParams(), type(uint64).max);
+        return LibTestOfferPost.poster().createOffer(address(diamond), _baseLenderParams(), type(uint64).max);
     }
 
     function _createBorrower() internal returns (uint256) {
         vm.prank(borrower);
-        return OfferCreateFacet(address(diamond)).createOffer(_baseBorrowerParams(), type(uint64).max);
+        return LibTestOfferPost.poster().createOffer(address(diamond), _baseBorrowerParams(), type(uint64).max);
     }
 
     function _mutate() internal view returns (OfferMutateFacet) {
@@ -547,7 +548,7 @@ contract OfferModificationTest is SetupTest {
         // (`amount × durationDays × (1 + bufferBps)`) in `mockERC20`
         // since we use it as the prepayAsset.
         vm.prank(borrower);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -619,7 +620,7 @@ contract OfferModificationTest is SetupTest {
         vm.prank(borrower);
         ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(borrower);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -711,7 +712,7 @@ contract OfferModificationTest is SetupTest {
         params.collateralAmountMax = 0;
         vm.prank(lender);
         vm.expectRevert(LibOfferShape.CollateralMustBePositive.selector);
-        OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
     }
 
     function testSetOfferCollateralStillRejectsMixedZeroOnERC20Pair() public {
@@ -778,10 +779,10 @@ contract OfferModificationTest is SetupTest {
     function testCreateRentalOfferWithAmountRangeReverts() public {
         vm.prank(borrower);
         vm.expectRevert(LibOfferShape.RentalAmountRangeNotAllowed.selector);
-        OfferCreateFacet(address(diamond)).createOffer(_rentalBorrowerParams(10 ether, 11 ether), type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), _rentalBorrowerParams(10 ether, 11 ether), type(uint64).max);
 
         vm.prank(borrower);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(_rentalBorrowerParams(10 ether, 10 ether), type(uint64).max);
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), _rentalBorrowerParams(10 ether, 10 ether), type(uint64).max);
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(id);
         assertEq(o.amount, 10 ether, "fixture-live: the single-value rental offer exists");
         assertEq(o.amountMax, 10 ether, "at one daily fee");
@@ -791,7 +792,7 @@ contract OfferModificationTest is SetupTest {
     ///         a range; a single-value edit still goes through.
     function testEditRentalOfferIntoAmountRangeReverts() public {
         vm.prank(borrower);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(_rentalBorrowerParams(10 ether, 10 ether), type(uint64).max);
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), _rentalBorrowerParams(10 ether, 10 ether), type(uint64).max);
 
         vm.prank(borrower);
         vm.expectRevert(LibOfferShape.RentalAmountRangeNotAllowed.selector);
@@ -842,11 +843,11 @@ contract OfferModificationTest is SetupTest {
             if (field == 5) p.collateralQuantity = 1;
             vm.prank(borrower);
             vm.expectRevert(LibOfferShape.RentalCollateralNotAllowed.selector);
-            OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+            LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         }
 
         vm.prank(borrower);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(_rentalBorrowerParams(10 ether, 10 ether), type(uint64).max);
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), _rentalBorrowerParams(10 ether, 10 ether), type(uint64).max);
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(id);
         assertEq(o.collateralAsset, address(0), "the rental names no collateral asset");
         assertEq(o.collateralAmountMax, 0, "and no collateral amount");
@@ -861,7 +862,7 @@ contract OfferModificationTest is SetupTest {
         LibVaipakam.CreateOfferParams memory p = _rentalBorrowerParams(10 ether, 10 ether);
         p.offerType = LibVaipakam.OfferType.Lender;
         vm.prank(lender);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
 
         vm.prank(lender);
         vm.expectRevert(LibOfferShape.RentalCollateralNotAllowed.selector);

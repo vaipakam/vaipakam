@@ -224,6 +224,26 @@ export interface IndexedLoanFlows {
   swapToRepayIntent?: { positionMovedSinceOpened?: boolean | null };
   /** The open offers bound to the loan's positions. */
   positionFlows?: (IndexedPositionFlow & { offerId: number; status: string })[];
+  /** #3334 — the loan's live grace-period sale order and the agent's record
+   *  of handing it to the order relay. Absent on an older worker, null when
+   *  the indexer holds no live order; `relay` null when nothing was sent.
+   *  Both read as UNKNOWN, never as "shown to buyers". */
+  graceSale?: IndexedGraceSale | null;
+}
+
+/** #3334 — see {@link IndexedLoanFlows.graceSale}. */
+export interface IndexedGraceSale {
+  orderHash: string;
+  poster: string;
+  byAnyone: boolean;
+  endTime: number;
+  relay: {
+    status: string;
+    attempts: number;
+    lastAttemptAt: number | null;
+    acknowledgedAt: number | null;
+    lastError: string | null;
+  } | null;
 }
 
 export function fetchLoanFlows(chainId: number, loanId: number): Promise<IndexedLoanFlows | null> {
@@ -452,6 +472,10 @@ export type IndexedLoanDeadlines =
       pauseCredit: number;
       maturity: number;
       graceEnd: number;
+      /** #3525 — the grace end was computed without the network's sequencer
+       *  outage window (not read), so a recent outage may still move it
+       *  later. Absent from an older Worker: read as unknown, i.e. true. */
+      graceEndMayMove?: boolean;
       /** A pause was in force at `asOf`: every deadline is still moving. */
       pauseInForce: boolean;
       asOf: number;
@@ -1261,6 +1285,8 @@ export interface ProtocolKnobValues {
   /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
   basketsEnabled?: boolean;
   prepayListingBufferBps?: string;
+  /** #4736 — whether a side's collection may be run by another. */
+  claimRunEnabled?: boolean;
   /** Rewards and recycling: the platform margin in bps, the claim horizon
    *  in days (`'0'`: off, the deploy default) and the current lapse
    *  schedule version (`'0'`: none set). */

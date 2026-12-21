@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[176] memory facets = cutFacetNames();
+        string[187] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[176] memory facets = cutFacetNames();
+        string[187] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -211,6 +211,12 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getBasketSlotMatchSelectors()); // #4537 A3d-2
         _addAll(_getBasketOpenSaleSelectors()); // #4537 part C3
         _addAll(_getBasketOpenStepSelectors()); // #4537 part C3
+        _addAll(_getBasketHolderStepSelectors()); // #4537 part C3b
+        _addAll(_getBasketExitSelectors()); // #4537 part C3c
+        _addAll(_getBasketExitPlanSelectors()); // #4537 part C3c
+        _addAll(_getBasketInKindSelectors()); // #4537 part C4
+        _addAll(_getSignedCollectionOfferSelectors()); // #4734
+        _addAll(_getMatchPreviewSelectors()); // #4734
         _addAll(_getRepaySelectors());
         // Issue #66 — periodic-interest + NFT-rental daily-deduction
         // cluster split out of RepayFacet.
@@ -381,11 +387,17 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getPositionWorthSelectors());
         _addAll(_getFallbackMatchLegSelectors());
         _addAll(_getOutflowLimitSelectors());
+        _addAll(_getGraceSaleSelectors());
+        _addAll(_getGraceSaleQuoteSelectors());
         _addAll(_getSwapToRepaySettleSelectors());
         _addAll(_getCollateralSwapSelectors());
         _addAll(_getCollateralSwapCheckSelectors());
         _addAll(_getTreasuryParkSelectors());
+        // #4132 — the rate auction.
+        _addAll(_getRateAuctionSelectors());
+        _addAll(_getRateAuctionSettleSelectors());
         _addAll(_getConfidenceTierSelectors()); // #4083
+        _addAll(_getConfidenceReadingSelectors()); // #4083 split
         // T-086 step 5 — `PrepayListingFacet` (executor↔diamond trust
         // boundary for Seaport prepay collateral sales). Selector
         // helper lives on `DeployDiamond.s.sol` like every other facet.

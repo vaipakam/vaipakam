@@ -1,0 +1,250 @@
+[
+  {
+    "type": "function",
+    "name": "planBasketExit",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "st",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.ExitSettings",
+        "components": [
+          {
+            "name": "form",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "actInFastMarket",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "toleranceBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "levelHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "targetHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "p",
+        "type": "tuple",
+        "internalType": "struct BasketExitPlanFacet.RunPlan",
+        "components": [
+          {
+            "name": "skip",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "calm",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "tolerance",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "hf",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "need",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewBasketExit",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple",
+        "internalType": "struct BasketExitPlanFacet.BasketExitPreview",
+        "components": [
+          {
+            "name": "set",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "due",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "skip",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "form",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "healthFactor",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "levelHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "targetHf",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "toleranceBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "calm",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "waitOff",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "notBefore",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "need",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "plan",
+            "type": "tuple",
+            "internalType": "struct LibBasketSale.Plan",
+            "components": [
+              {
+                "name": "debt",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "need",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "bonusCapBps",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "covered",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "legs",
+                "type": "tuple[]",
+                "internalType": "struct LibBasketSale.LegPlan[]",
+                "components": [
+                  {
+                    "name": "index",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  },
+                  {
+                    "name": "asset",
+                    "type": "address",
+                    "internalType": "address"
+                  },
+                  {
+                    "name": "pledged",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "tier",
+                    "type": "uint8",
+                    "internalType": "uint8"
+                  },
+                  {
+                    "name": "floorBps",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "sell",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "maxSell",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  },
+                  {
+                    "name": "floor",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  }
+]

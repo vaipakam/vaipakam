@@ -227,7 +227,7 @@ library LibIntentFill {
     {
         return abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeWithSelector(OfferCreateFacet.buildOfferValue.selector, creator, params),
+                abi.encodeCall(OfferCreateFacet.buildOfferValue, (creator, params)),
                 IVaipakamErrors.CrossFacetCallFailed.selector
             ),
             (LibVaipakam.Offer)

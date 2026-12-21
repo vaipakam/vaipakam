@@ -37,6 +37,7 @@
 import { encodeAbiParameters, keccak256 } from 'viem';
 
 import { is } from './expectedPayload.mjs';
+import { expectedOfferPostTypedData, proofFromSigned } from './offerPostExpected.mjs';
 import {
   ACCEPT_DEADLINE_SEC,
   TX_DEADLINE_SEC,
@@ -93,10 +94,14 @@ export function expectedFaucetMintCall({ to, decimals }) {
 }
 
 /**
- * The borrow request's `createOffer(params, validUntil)`. `validUntil` is
- * the transaction deadline the app reads from chain time right before the
- * send (#3412), judged against the drive's borrower `anchor` — chain time
- * read before the post click. `params` is all 26 fields of
+ * The borrow request's `createOffer(params, validUntil, proof)`. The
+ * transaction deadline the app reads from chain time right before the send
+ * (#3412) is judged on the signed OfferPost commitment (`b-post-sign`,
+ * against the drive's borrower `anchor` — chain time read before the post
+ * click); the call must then carry EXACTLY what was signed: `validUntil`
+ * equal to the signed deadline and `proof` = { SIG, nonce, deadline,
+ * signature } (#3379 B3 part 2c, `proofFromSigned`). Null while nothing is
+ * signed, which refuses the step. `params` is every field of
  * `CreateOfferParams`, through offerSchema.ts' BORROWER mapping:
  *   - offerType 1; the typed principal as both `amount` and `amountMax`
  *     (single-value: a borrower's direct accept binds `amount`);
@@ -111,14 +116,19 @@ export function expectedFaucetMintCall({ to, decimals }) {
  *     repay, full-term interest ON, no cadence, Partial fill, GTC (expiry
  *     0), no prepay listing, no parallel sale, no refinance tag.
  */
-export function expectedRequestCreateOfferCall(intent, anchor) {
+export function expectedRequestCreateOfferCall(intent, proof) {
+  if (proof == null) return null;
   return {
     functionName: 'createOffer',
-    args: {
-      params: requestParams(intent),
-      validUntil: afterAnchor('transaction deadline', anchor, TX_DEADLINE_SEC),
-    },
+    args: { params: requestParams(intent), validUntil: proof.deadline, proof },
   };
+}
+
+/** What the borrow request sets aside in the borrower's vault: its ERC-20
+ *  collateral, `collateralAmountMax` (= the typed collateral; the app's
+ *  `offerStake`, no refinance tag so no carry-over). */
+export function requestStake(intent) {
+  return { asset: intent.collateralAsset, tokenId: 0n, amount: intent.collateralAmount };
 }
 
 /** The CreateOfferParams the intent maps to — shared by the createOffer
@@ -331,6 +341,8 @@ export function expectedRequestAcceptTerms({ requestId, stored, lender, riskTerm
  * every lender step); `signedAcceptTerms()` returns the consumed l-sign
  * record `{ params, signature }` (null before, which refuses the accept) —
  * the same convention as refinanceExpected.mjs `refinancePlanSteps`.
+ * `lenderVault()` is the lender's vault, in whose domain the accept is
+ * signed (#3379 B3 part 2c-2); null until read, which refuses l-sign.
  */
 export function seedPlanSteps({
   abi,
@@ -348,6 +360,9 @@ export function seedPlanSteps({
   requestId,
   storedRequest,
   signedAcceptTerms,
+  borrowerVault,
+  lenderVault,
+  signedOfferPost,
 }) {
   const tx = (from, to, call) => expectedTx({ from, to, call, chainId });
   const approvePair = (prefix, role, who, token, amount, why) => [
@@ -399,12 +414,33 @@ export function seedPlanSteps({
         ]
       : []),
     ...approvePair('b', 'borrower', borrower, intent.collateralAsset, intent.collateralAmount, 'the collateral'),
+    // #3379 B3 part 2c: the OfferPost commitment, signed in the borrower
+    // vault's domain, then the post carrying it.
+    {
+      id: 'b-post-sign',
+      role: 'borrower',
+      kind: 'typed',
+      purpose: "sign the OfferPost commitment for the borrow request in the borrower's vault domain",
+      expected: () =>
+        expectedOfferPostTypedData({
+          abi,
+          chainId,
+          vault: borrowerVault,
+          signer: borrower,
+          params: requestParams(intent),
+          stake: requestStake(intent),
+          deadline: afterAnchor('transaction deadline', borrowerAnchor, TX_DEADLINE_SEC),
+        }),
+    },
     {
       id: 'b-create',
       role: 'borrower',
       kind: 'tx',
-      purpose: 'createOffer(borrow request, illiquid collateral)',
-      expected: tx(borrower, diamond, expectedRequestCreateOfferCall(intent, borrowerAnchor)),
+      purpose: 'createOffer(borrow request, illiquid collateral) with exactly the signed commitment',
+      expected: () => {
+        const call = expectedRequestCreateOfferCall(intent, proofFromSigned(signedOfferPost()));
+        return call && tx(borrower, diamond, call);
+      },
     },
     {
       id: 'l-sign',
@@ -413,7 +449,7 @@ export function seedPlanSteps({
       purpose: 'sign AcceptTerms for the borrow request',
       expected: () => {
         const terms = termsFor(null);
-        return terms && expectedAcceptTypedData({ abi, chainId, diamond, signer: lender, terms });
+        return terms && expectedAcceptTypedData({ abi, chainId, vault: lenderVault, signer: lender, terms });
       },
     },
     ...approvePair('l', 'lender', lender, intent.principalAsset, intent.principal, 'the principal'),

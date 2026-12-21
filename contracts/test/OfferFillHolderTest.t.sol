@@ -12,6 +12,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -32,6 +33,7 @@ import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferFillHolderTest
 /// @notice #3744 — a borrower offer's borrower side is taken by the holder of
@@ -73,7 +75,7 @@ contract OfferFillHolderTest is SetupTest {
         vm.prank(who);
         ERC20Mock(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(who);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -251,7 +253,7 @@ contract OfferFillHolderTest is SetupTest {
 
     function _lenderOffer(uint256 amountMax) internal returns (uint256 id) {
         vm.prank(lender);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -361,7 +363,7 @@ contract OfferFillHolderTest is SetupTest {
         m.setFlagged(buyer, true);
 
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.OfferHolderFlagged),
             "the preview names it"
         );
@@ -381,7 +383,7 @@ contract OfferFillHolderTest is SetupTest {
         uint256 bo = _borrowerOffer();
 
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.TermsNotAccepted)
         );
         vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, buyer, uint32(1)));
@@ -399,7 +401,7 @@ contract OfferFillHolderTest is SetupTest {
         vm.expectRevert();
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.SelfTrade),
             "same creator on both offers is a self-trade"
         );
@@ -413,7 +415,7 @@ contract OfferFillHolderTest is SetupTest {
         _soldTo(lo, buyer);
         uint256 bo = _borrowerOfferBy(buyer);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.SelfTrade)
         );
         vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.SelfTradeForbidden.selector, lender));
@@ -532,7 +534,7 @@ contract OfferFillHolderTest is SetupTest {
         vm.prank(borrower);
         ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(borrower);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

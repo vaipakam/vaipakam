@@ -112,6 +112,7 @@ import { ceilingOf } from './signedOfferEip712';
 import { indexerPublishPrepayListing } from './openseaPublish';
 import { recordPositionMove } from './positionFlowMoves';
 import { isSettingsHistoryEvent, maybeRefreshProtocolConfig, readSettingsAt } from './configSnapshot';
+import { refreshOutageWindow } from './outageWindowSnapshot';
 import {
   collectPushHints,
   pushHintStats,
@@ -178,6 +179,7 @@ import {
 } from './reorgGuard';
 import { activityRefs } from '@vaipakam/lib/activityRefs';
 import { activityActor } from '@vaipakam/lib/activityActor';
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
 import {
   ensureActivityParticipantsBackfill,
   eventParticipants,
@@ -203,7 +205,7 @@ import {
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
 import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
 import { recordBasketLegStamps, recordLegRead, refreshCollateralLegs, type CollateralLeg } from './collateralLegs';
-import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
+import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type PositionedLog, type RowPosition } from './lastEvent';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
  *  JSON — the indexer's first-run fallback when no cursor exists. */
@@ -2611,6 +2613,9 @@ async function runChainPass(
       blockNumber: lastBlock,
       headBlock: head,
     });
+    // #3525 — the sequencer outage window, once per pass: no event announces
+    // it, so it cannot ride the event-gated refresh above.
+    await refreshOutageWindow({ env, chainId, client, diamond, headBlock: head });
     // #1213 PR 2 (Codex #1298 r1) — the calendar sweep is TIME-driven
     // for the same reason: a loan enters its T-7d/T-1d/grace window by
     // clock alone, with no new block or log. This caught-up path is
@@ -3366,6 +3371,8 @@ async function runChainPass(
     blockNumber: scanTo,
     headBlock: head,
   });
+  // #3525 — the sequencer outage window, once per pass (see the quiet path).
+  await refreshOutageWindow({ env, chainId, client, diamond, headBlock: head });
 
   // #1213 PR 2 — the TIME-derived calendar rows (maturity T-7d / T-1d,
   // grace entered): no event fires when a due date approaches, so a
@@ -6608,6 +6615,9 @@ export async function processLoanLogs(
       // intent DELETE this branch used to carry is inside it. The
       // `committed_by` read above still happens first, which is the one
       // ordering constraint `_clearClosedLoanSideTables` documents.
+      // #3334 — a grace-period sale order fills through the same route, so
+      // name its end before the close-out's catch-all would call it closed.
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, 'filled', null, log, blockTimestamps);
       await _clearClosedLoanSideTables(env, chainId, loanId);
     } else if (log.eventName === 'SwapToRepayIntentCancelled') {
       // T-090 v1.1 Sub 2 — borrower cancel OR permissionless
@@ -6616,6 +6626,9 @@ export async function processLoanLogs(
       // moves, the lot never left the borrower vault). Delete the intent row — and ONLY that: this is
       // not a close, so the loan's prepay listing survives it.
       await _deleteSwapToRepayIntent(env, chainId, Number(a.loanId as bigint));
+      // #3334 — an expired grace-period sale order is torn down by the same
+      // permissionless cancel; only a row with this order hash is touched.
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, 'cancelled', a.cancelledBy as string, log, blockTimestamps);
     } else if (log.eventName === 'SwapToRepayIntentForceCancelled') {
       // T-090 v1.1 Sub 2 — HF-liquidation OR time-default path
       // force-cancelled the intent. The lender-protection action
@@ -6624,6 +6637,51 @@ export async function processLoanLogs(
       // the loan-side flip and its cleanup. Here we just delete the
       // intent row.
       await _deleteSwapToRepayIntent(env, chainId, Number(a.loanId as bigint));
+      // #3334 — the default at grace end force-cancels a grace-period sale
+      // order the same way.
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, 'force_cancelled', null, log, blockTimestamps);
+    } else if (log.eventName === 'GraceSaleOrderPosted') {
+      // #3334 — a grace-period sale order: the holder's own, or the one
+      // anyone may post inside grace. Nothing about the loan changes until a
+      // fill, which closes it through SwapToRepayIntentFilled. One row per
+      // order hash, replaced whole (a reorg replay writes the same row).
+      const namedTaker = (a.namedTaker as string).toLowerCase();
+      await env.DB.prepare(
+        `INSERT OR REPLACE INTO grace_sale_orders
+           (chain_id, order_hash, loan_id, poster, lot, start_price,
+            min_price, start_time, end_time, named_taker, by_anyone, route,
+            sizing, posted_tx_hash, posted_block, posted_log_index,
+            ended_at, end_reason, ended_by, ended_tx_hash,
+            last_event_block, last_event_tx_index, last_event_log_index)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 NULL, NULL, NULL, NULL, ?, ?, ?)`,
+      )
+        .bind(
+          chainId,
+          (a.orderHash as string).toLowerCase(),
+          Number(a.loanId as bigint),
+          (a.poster as string).toLowerCase(),
+          String(a.lot as bigint),
+          String(a.startPrice as bigint),
+          String(a.minPrice as bigint),
+          Number(a.startTime as bigint),
+          Number(a.endTime as bigint),
+          /^0x0{40}$/.test(namedTaker) ? null : namedTaker,
+          (a.byAnyone as boolean) ? 1 : 0,
+          Number(a.route),
+          Number(a.sizing),
+          log.transactionHash,
+          Number(log.blockNumber),
+          Number(log.logIndex),
+          ...lastEventBinds(eventPosition(log)),
+        )
+        .run();
+    } else if (log.eventName === 'GraceSaleOrderEnded') {
+      // #3334 — the order was taken down without a fill: by the holder
+      // (reason 0), or by a repayment or a cure (reason 1). The loan does not
+      // change here; a repayment that closes it has its own event.
+      const reason = Number(a.reason) === 0 ? 'holder_cancelled' : 'paid_or_cured';
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, reason, a.by as string, log, blockTimestamps);
     } else if (log.eventName === 'LoanPreclosedDirect') {
       // Preclose Option 1 — borrower closes early. Transition Active→Repaid.
       const r = await flipLoanStatus(env, chainId, a, log, 'repaid');
@@ -7215,13 +7273,92 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
-    } else if (log.eventName === 'BasketReduced') {
+    } else if (log.eventName === 'BasketLegMoved') {
+      // #4537 part B — one leg of a basket loan's collateral moved between
+      // vaults, measured (`asked`, `arrived`). Reason 15 (consolidation): the
+      // loan is open and its legs followed the borrower position to its new
+      // holder's vault, still under the loan's lien. Reason 7 (collateral
+      // release): the loan has closed and the rest of the leg went free to
+      // the borrower position holder. Neither changes the loan's status or
+      // principal; the amounts are the event's own, recorded by the activity
+      // ledger. Moving the row's last event makes the legs lane read the leg
+      // record again at this block.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketInKindSplit') {
+      // #4537 C4 — a basket loan closed out in kind: one leg found no sale
+      // route on a liquidation or a default, nothing more was sold, and the
+      // rest of the debt was split over what is left of every leg. The loan
+      // ends Defaulted, and the same transaction's BasketLiquidated or
+      // BasketDefaulted flips it too; this branch flips it on its own as well
+      // (guarded on `status = 'active'`, so whichever comes first wins and a
+      // re-scan is a no-op), so the close never rests on the companion alone.
+      //
+      // THE SPLIT IS NOT RECORDED HERE. Each leg's three parts are
+      // BasketLegSplit's arguments, recorded by the activity ledger; the
+      // treasury share and the borrower's rest left the leg record in the same
+      // call (BasketTreasuryShareTaken, BasketLegReturned). What stays in the
+      // leg record is the lender's side's slices, under the lien until the
+      // lender's claim. The row's last event moves to this block in any case,
+      // so the legs lane reads the leg record again: on a Defaulted basket loan
+      // a leg with an amount left is a slice owed to the lender's side, waiting
+      // for their claim, never the borrower's collateral.
+      const loanId = Number(a.loanId as bigint);
+      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
+      if (r) statusUpdates++;
+      else await touchLoanLastEvent(env, chainId, loanId, log);
+      await _clearClosedLoanSideTables(env, chainId, loanId);
+    } else if (log.eventName === 'BasketSliceHandedOver') {
+      // #4537 C4 — one lender slice of a basket closed in kind left the stored
+      // borrower's vault for the lender position holder's vault, at the
+      // lender's claim or a later `claimBasketSlices`. The loan is already
+      // Defaulted; only its leg record changed (that leg is now empty). The
+      // amounts are the event's own, recorded by the activity ledger. Moving
+      // the row's last event makes the legs lane read the leg record again, so
+      // the slice no longer shows as waiting for the claim.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRestHeld' || log.eventName === 'BasketRestReleased') {
+      // #4537 C4 round 2 — a borrower rest of a basket closed in kind, held
+      // under the lien because the borrower position's holder was flagged at
+      // the close-out (BasketRestHeld, in the split's transaction), then
+      // released at the holder's borrower claim, `claimAsBorrower` (BasketRestReleased). The
+      // loan is already Defaulted; only its leg record changed (a held rest
+      // stays in the leg record until it is claimed). The amounts are the
+      // events' own, recorded by the activity ledger. Moving the row's last
+      // event makes the legs lane read the leg record again.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'close') {
+      // #4537 C3b — the holder's full swap-to-repay on a basket loan
+      // (`BasketHolderStepFacet.swapToRepayBasketFull`, kind 4), and (C3c) the
+      // exit instruction's close run for the holder (`runBasketExit`, kind 6;
+      // its run record is BasketExitRun). The settlement moves
+      // the loan Active → Repaid through `EncumbranceMutateFacet.terminalize`
+      // and emits neither LoanRepaid nor SwapToRepayExecuted, so without this
+      // branch the loan would sit `active`. The division (lender, treasury,
+      // borrower) is this event's own arguments, recorded by the activity
+      // ledger; the sale figures are the BasketLegSold rows and the unsold
+      // legs went back in kind (BasketLegReturned). The flip is guarded on
+      // `status = 'active'`, so a re-scan is a no-op.
+      const r = await flipLoanStatus(env, chainId, a, log, 'repaid');
+      if (r) statusUpdates++;
+      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (
+      log.eventName === 'BasketReduced' ||
+      (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'partial')
+    ) {
       // #4537 part E — the reducing form left the basket loan open with a
       // lower principal and lower legs, and restarted its accrual. Like the
       // partial swap-to-repay, the post-state is read from the chain at the
       // event's block and written as absolute values, so a retried range
       // writes the same figures. The row's last event moves to this block,
       // which makes the legs lane read the lowered legs again.
+      //
+      // #4537 C3b — the holder's partial swap-to-repay on a basket loan
+      // (`swapToRepayBasketPartial`, BasketRepaySettled kind 5) has the same
+      // shape: the loan stays open with a lower principal, lower legs and a
+      // restarted accrual, and no SwapToRepayPartialExecuted is emitted. So
+      // it takes this same read, and so does the exit instruction's reduce
+      // (C3c, kind 7). Which kinds close and which reduce is read in one place,
+      // `basketSettlementForm`; any other kind falls through to no loan change.
       //
       // Block-order guard (Codex #4563): a replay of this event after the row
       // has recorded a LATER block must not write this older read over the
@@ -7314,7 +7451,11 @@ export async function processLoanLogs(
     } else if (
       log.eventName === 'PeriodicInterestSettled' ||
       log.eventName === 'PeriodicInterestAutoLiquidated' ||
-      log.eventName === 'RepayPartialPeriodAdvanced'
+      log.eventName === 'RepayPartialPeriodAdvanced' ||
+      // #4537 C3a — a basket loan's periodic-interest sale closes one period
+      // the same way (the loan stays open); its sale figures are stated by
+      // BasketLegSold and BasketSaleSettled (kind PeriodicSettlement).
+      log.eventName === 'BasketPeriodicInterestSettled'
     ) {
       // T-034 PR2 — advance the mirrored `last_period_settled_at` to
       // match the on-chain advance. The on-chain advance is exactly
@@ -8136,6 +8277,7 @@ export async function processLoanLogs(
   return { newLoans, statusUpdates, entitlementUpdates, ownershipTransfers };
 }
 
+
 async function flipLoanStatus(
   env: Env,
   chainId: number,
@@ -8549,6 +8691,41 @@ async function _deletePrepayListing(
 ///      Extracted from the three intent handlers that each carried this
 ///      DELETE inline, so the close-out helper below can reuse it rather
 ///      than growing a fourth copy.
+/// @dev #3334 — the end of a grace-period sale order, named by the event
+///      that ended it. Keyed by ORDER HASH, never by loan: an intent event
+///      for a swap-to-repay commit carries a hash no grace row has, so it
+///      touches nothing here. A row already ended keeps its first end (a
+///      replay of the same events writes the same one).
+async function _endGraceSaleOrder(
+  env: Env,
+  chainId: number,
+  orderHash: string,
+  reason: string,
+  by: string | null,
+  log: PositionedLog & { blockNumber: bigint; transactionHash: string },
+  blockTimestamps: ReadonlyMap<bigint, number>,
+): Promise<void> {
+  // Every ending event indexes its order hash; a log without one names no
+  // order, so there is nothing to end.
+  if (typeof orderHash !== 'string') return;
+  await env.DB.prepare(
+    `UPDATE grace_sale_orders
+        SET ended_at = ?, end_reason = ?, ended_by = ?, ended_tx_hash = ?,
+            ${LAST_EVENT_SET}
+      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL`,
+  )
+    .bind(
+      chainTimeOf(blockTimestamps, log.blockNumber),
+      reason,
+      by ? by.toLowerCase() : null,
+      log.transactionHash,
+      ...lastEventBinds(eventPosition(log)),
+      chainId,
+      orderHash.toLowerCase(),
+    )
+    .run();
+}
+
 async function _deleteSwapToRepayIntent(
   env: Env,
   chainId: number,
@@ -8673,6 +8850,17 @@ export function _loanSideTableStatements(
     env.DB.prepare(
       `DELETE FROM swap_to_repay_intents WHERE chain_id = ? AND loan_id = ?`,
     ).bind(chainId, loanId),
+    // #3334 — a grace-period sale order still open on a closed loan is not
+    // live. Every route that ends one names its own end first (the fill, the
+    // cancels, GraceSaleOrderEnded); this is the catch-all for a close by
+    // any other route, so the app never offers a dead order as live. Kept as
+    // a row, not deleted: the relay pass reads the end to stop retrying.
+    env.DB.prepare(
+      `UPDATE grace_sale_orders
+          SET ended_at = CAST(strftime('%s', 'now') AS INTEGER), end_reason = 'loan_closed'
+        WHERE chain_id = ? AND loan_id = ? AND ended_at IS NULL
+        /* last-event: unchanged — the loan's own closing event is the record; this marks only that the order stopped with it */`,
+    ).bind(chainId, loanId),
   ];
 }
 
@@ -8682,6 +8870,23 @@ export function _loanSideTableStatements(
  */
 export function _resetQuarantineWriteProbe(): void {
   _resetQuarantineAvailability();
+}
+
+/**
+ * #4537 C4 — move a loan row's last event to `log` and change nothing else.
+ * For an event that changes only what a lane reads from the chain (a basket
+ * loan's leg record after its in-kind close-out or a slice hand-over): the
+ * legs lane reads a row again once its last event is past its last read.
+ * {@link LAST_EVENT_SET} keeps the later position, so a replay of an older
+ * event never moves the row backwards.
+ */
+async function touchLoanLastEvent(env: Env, chainId: number, loanId: number, log: DecodedLog): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+      WHERE chain_id = ? AND loan_id = ?`,
+  )
+    .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, loanId)
+    .run();
 }
 
 async function _clearClosedLoanSideTables(

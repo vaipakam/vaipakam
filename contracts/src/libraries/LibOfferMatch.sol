@@ -594,10 +594,10 @@ library LibOfferMatch {
         // Asset continuity: both legs must reference the same contracts
         // and asset types so the resulting loan struct's fields are
         // unambiguous.
-        if (
-            L.lendingAsset != B.lendingAsset
-            || LibLoanCollateral.assetMem(L) != LibLoanCollateral.assetMem(B)
-        ) {
+        // #4537 — the lender side's collateral asset, read once and handed
+        // to the risk-bound reads below.
+        address lColl = LibLoanCollateral.assetMem(L);
+        if (L.lendingAsset != B.lendingAsset || lColl != LibLoanCollateral.assetMem(B)) {
             r.errorCode = MatchError.AssetMismatch;
             return r;
         }
@@ -705,7 +705,7 @@ library LibOfferMatch {
             uint256 top = hi;
             uint256 coverable = _largestAmountCovered(L, available);
             if (coverable < top) top = coverable;
-            (,, coverable) = _initRiskBounds(L, 0, available);
+            (,, coverable) = _initRiskBounds(L, lColl, 0, available);
             if (coverable < top) top = coverable;
             r.matchAmount = top > lo ? top : lo;
         }
@@ -774,7 +774,7 @@ library LibOfferMatch {
         if (L.amountMax != 0) reqFromLender = (reqFromLender * r.matchAmount) / L.amountMax;
         // #3326 — the initiation risk gate's collateral floor at the matched
         // amount (0 when the gate does not apply), and which regime set it.
-        (uint256 riskFloor, bool tieredRisk,) = _initRiskBounds(L, r.matchAmount, 0);
+        (uint256 riskFloor, bool tieredRisk,) = _initRiskBounds(L, lColl, r.matchAmount, 0);
         // Issue #164 — borrower-side collateral range. Two regimes,
         // chosen by whether `collateralAmountMax` actually widens the
         // borrower's committed range:
@@ -914,13 +914,13 @@ library LibOfferMatch {
     ///      floor for `amount`, whether the depth-tiered regime set it, and
     ///      the largest amount `collateral` supports. Only an ERC-20 loan
     ///      carries the gate (an NFT rental does not, #2949).
-    function _initRiskBounds(LibVaipakam.Offer memory L, uint256 amount, uint256 collateral)
+    function _initRiskBounds(LibVaipakam.Offer memory L, address collateralAsset, uint256 amount, uint256 collateral)
         private
         view
         returns (uint256 floor, bool tiered, uint256 amountCap)
     {
         if (L.assetType != LibVaipakam.AssetType.ERC20) return (0, false, type(uint256).max);
-        return RiskPreviewFacet(address(this)).initRiskBounds(L.lendingAsset, LibLoanCollateral.assetMem(L), amount, collateral);
+        return RiskPreviewFacet(address(this)).initRiskBounds(L.lendingAsset, collateralAsset, amount, collateral);
     }
 
     /// @dev #2727 — whether the two offers agree on every term the loan

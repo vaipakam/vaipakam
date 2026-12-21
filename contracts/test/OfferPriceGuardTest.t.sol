@@ -9,6 +9,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -23,6 +24,7 @@ import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFac
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title OfferPriceGuardTest
@@ -93,7 +95,7 @@ contract OfferPriceGuardTest is SetupTest {
 
     function _lenderOffer() internal returns (uint256 offerId) {
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, PRINCIPAL, 500),
             type(uint64).max
         );
@@ -326,10 +328,11 @@ contract OfferPriceGuardTest is SetupTest {
             abi.encodeWithSelector(OfferPriceGuardFacet.armOfferPriceGuard.selector, bps), false
         );
         for (uint256 i = 1; i <= posts; ++i) {
+            LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender, PRINCIPAL, 500);
             calls[i] = MulticallFacet.Call(
-                abi.encodeWithSelector(
-                    OfferCreateFacet.createOffer.selector, _params(LibVaipakam.OfferType.Lender, PRINCIPAL, 500),
-                    type(uint64).max
+                abi.encodeCall(
+                    OfferCreateFacet.createOffer,
+                    (p, type(uint64).max, LibTestOfferPost.signed(address(diamond), lender, lenderPk, p))
                 ),
                 false
             );
@@ -401,7 +404,7 @@ contract OfferPriceGuardTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         lenderOfferId = _lenderOffer();
         vm.prank(borrower);
-        borrowerOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        borrowerOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, PRINCIPAL, 500),
             type(uint64).max
         );
@@ -409,7 +412,7 @@ contract OfferPriceGuardTest is SetupTest {
     }
 
     function _previewMatch(uint256 lo, uint256 bo) internal view returns (LibOfferMatch.MatchError) {
-        return OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode;
+        return MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode;
     }
 
     function test_Match_TheLenderOffersGuard_RefusesIt() public {
@@ -451,7 +454,7 @@ contract OfferPriceGuardTest is SetupTest {
         uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, _lenderOffer());
         address buyer = _provisionFundedActor("guard-buyer", mockERC20, PRINCIPAL * 2);
         vm.prank(buyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, PRINCIPAL, 500),
             type(uint64).max
         );
@@ -476,7 +479,7 @@ contract OfferPriceGuardTest is SetupTest {
         uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, _lenderOffer());
         address incoming = _provisionFundedActor("guard-incoming", mockCollateralERC20, PLEDGED * 2);
         vm.prank(incoming);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        uint256 offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId,
             _params(LibVaipakam.OfferType.Borrower, PRINCIPAL, 500),
             type(uint64).max

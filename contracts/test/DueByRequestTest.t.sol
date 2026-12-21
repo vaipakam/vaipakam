@@ -6,9 +6,11 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibDueBy} from "../src/libraries/LibDueBy.sol";
@@ -92,7 +94,7 @@ contract DueByRequestTest is SetupTest {
 
     function _post(address creator, LibVaipakam.CreateOfferParams memory p) internal returns (uint256 id) {
         vm.prank(creator);
-        id = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        id = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), id);
     }
 
@@ -113,7 +115,7 @@ contract DueByRequestTest is SetupTest {
     function _expectCreateRevert(LibVaipakam.CreateOfferParams memory p, bytes memory err) internal {
         vm.prank(borrower);
         vm.expectRevert(err);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     // ── Creation ─────────────────────────────────────────────────────
@@ -145,7 +147,7 @@ contract DueByRequestTest is SetupTest {
             _request(0, uint64(t0 + 10 days), uint64(t0 + 5 days), LibVaipakam.OfferType.Lender);
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(LibDueBy.DueByNotBorrowerErc20Request.selector));
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     function test_refusedLessThanOneWholeDayAway() public {
@@ -180,7 +182,7 @@ contract DueByRequestTest is SetupTest {
         uint256 lo = _lender(30);
         vm.warp(t0 + 3 days);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "preview: matchable");
         vm.expectEmit(false, true, false, true, address(diamond));
         emit LoanOpenRecordFacet.LoanTermFromDueBy(0, bo, dueBy, 7);
@@ -209,7 +211,7 @@ contract DueByRequestTest is SetupTest {
         uint256 lo = _lender(5);
         vm.warp(t0 + 3 days); // 7 days left, lender lends for 5
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.DurationMismatch), "preview refuses");
         vm.expectRevert(abi.encodeWithSignature("DurationMismatch()"));
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
@@ -220,7 +222,7 @@ contract DueByRequestTest is SetupTest {
         uint256 lo = _lender(30);
         vm.warp(t0 + 9 days + 18 hours); // past the end, inside the last day
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.OfferExpired), "expired first");
     }
 
@@ -240,6 +242,14 @@ contract DueByRequestTest is SetupTest {
         OfferAcceptFacet(address(diamond)).acceptOffer(bo, t, stale);
 
         t.durationDays = 7;
+        // The date itself is signed and bound: a different date is refused.
+        t.dueBy = t.dueBy + 1 days;
+        bytes memory otherDate = LibAcceptTestSigner.sign(address(diamond), t, lenderPk);
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(25)));
+        OfferAcceptFacet(address(diamond)).acceptOffer(bo, t, otherDate);
+        t.dueBy = t.dueBy - 1 days;
+
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, lenderPk);
         vm.prank(lender);
         uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(bo, t, sig);

@@ -8,11 +8,13 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  InitRiskGateRuleTest
@@ -89,12 +91,12 @@ contract InitRiskGateRuleTest is SetupTest {
         returns (uint256 lenderOfferId, uint256 borrowerOfferId)
     {
         vm.prank(lender);
-        lenderOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        lenderOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, collateralAsset),
             type(uint64).max
         );
         vm.prank(borrower);
-        borrowerOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        borrowerOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, collateralAsset),
             type(uint64).max
         );
@@ -125,7 +127,7 @@ contract InitRiskGateRuleTest is SetupTest {
         _depthTieredWithTierZero(mockIlliquidERC20);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "preview admits the consented illiquid pair");
 
         OfferMatchFacet(address(diamond)).matchOffers(lId, bId);
@@ -138,7 +140,7 @@ contract InitRiskGateRuleTest is SetupTest {
         (uint256 lId, uint256 bId) = _offers(mockIlliquidERC20);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "preview admits the consented illiquid pair");
 
         OfferMatchFacet(address(diamond)).matchOffers(lId, bId);
@@ -153,7 +155,7 @@ contract InitRiskGateRuleTest is SetupTest {
         _depthTieredWithTierZero(mockCollateralERC20);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.LtvAboveTier), "preview refuses tier-0 liquid collateral");
 
         vm.expectRevert();

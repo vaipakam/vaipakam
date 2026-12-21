@@ -11,6 +11,7 @@ import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferAdmission} from "../src/libraries/LibOfferAdmission.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title OfferBookBoundsTest
@@ -77,7 +78,7 @@ contract OfferBookBoundsTest is SetupTest {
 
     function _lend(uint256 amount) internal returns (uint256 offerId) {
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, mockERC20, amount, amount * 2),
             type(uint64).max
         );
@@ -109,7 +110,7 @@ contract OfferBookBoundsTest is SetupTest {
             abi.encodeWithSelector(LibOfferAdmission.OfferBelowMinimumValue.selector, 1, 10e18)
         );
         vm.prank(lender);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, mockERC20, 1, 10),
             type(uint64).max
         );
@@ -119,7 +120,7 @@ contract OfferBookBoundsTest is SetupTest {
     ///      never refuses one, whatever its feed says.
     function test_floorNeverRefusesAnIlliquidPrincipal() public {
         vm.prank(borrower);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, mockIlliquidERC20, 1 ether, 100 ether),
             type(uint64).max
         );
@@ -193,7 +194,7 @@ contract OfferBookBoundsTest is SetupTest {
 
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(LibOfferAdmission.TooManyOpenOffers.selector, 5, 5));
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, mockERC20, 20 ether, 40 ether),
             type(uint64).max
         );
@@ -214,7 +215,7 @@ contract OfferBookBoundsTest is SetupTest {
         ConfigFacet(address(diamond)).setMaxOpenOffersPerWallet(5);
         for (uint256 i; i < 5; ++i) _lend(20 ether);
         vm.prank(borrower);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, mockERC20, 20 ether, 100 ether),
             type(uint64).max
         );

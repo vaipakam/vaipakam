@@ -2000,11 +2000,8 @@ interface IVaipakamErrors {
     ///         17 useFullTermInterest · 18 allowsPartialRepay ·
     ///         19 allowsPrepayListing · 20 allowsParallelSale ·
     ///         21 refinanceTargetLoanId · 22 parallelSaleOrderHash ·
-    ///         23 periodicInterestCadence · 24 linkedLoanId.
+    ///         23 periodicInterestCadence · 24 linkedLoanId · 25 dueBy.
     error OfferTermsMismatch(uint8 field);
-    /// @notice The EIP-712 `AcceptTerms` signature did not verify for
-    ///         `terms.acceptor` (ECDSA or ERC-1271).
-    error AcceptSignatureInvalid();
     /// @notice `terms.acceptor` was not the account whose funds move on this
     ///         accept (the direct caller, or the resolved signed-offer
     ///         acceptor) — the digest is bound to one account by design.

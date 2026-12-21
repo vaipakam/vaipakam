@@ -12,6 +12,7 @@ import {InstantMarketFacet} from "../../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../../src/facets/InstantFillFacet.sol";
 import {OfferMatchIntentFacet} from "../../src/facets/OfferMatchIntentFacet.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 /**
@@ -215,7 +216,19 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
         _measure(
             "slot_fund",
             lender2,
-            abi.encodeCall(LendingBalanceFacet.addLendingBalance, (mockERC20, SLOT_SIZE))
+            abi.encodeCall(
+                LendingBalanceFacet.addLendingBalance,
+                (
+                    mockERC20,
+                    SLOT_SIZE,
+                    0,
+                    false,
+                    0,
+                    LibTestOfferPost.signedLendingBalance(
+                        address(diamond), lender2, uint256(keccak256("instantLender2")), mockERC20, SLOT_SIZE
+                    )
+                )
+            )
         );
     }
 

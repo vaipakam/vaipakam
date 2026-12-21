@@ -27,6 +27,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FallbackDatedEndTest
@@ -615,7 +616,7 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
             dueBy: 0
         });
         vm.prank(lender_);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower_, borrowerPk_, offerId);
         _setRisk(loanId, DE_HF_HEALTHY, DE_LTV_HEALTHY);
         assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: the loan opened Active");

@@ -7,6 +7,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
@@ -18,6 +19,7 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title ExposureLimitTest
@@ -108,7 +110,7 @@ contract ExposureLimitTest is SetupTest {
     function _postLenderOffer() internal returns (uint256 offerId) {
         _prepareVaults();
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(_params(LibVaipakam.OfferType.Lender), type(uint64).max);
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), _params(LibVaipakam.OfferType.Lender), type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
     }
 
@@ -173,12 +175,12 @@ contract ExposureLimitTest is SetupTest {
         uint256 lo = _postLenderOffer();
         vm.prank(borrower);
         uint256 bo =
-            OfferCreateFacet(address(diamond)).createOffer(_params(LibVaipakam.OfferType.Borrower), type(uint64).max);
+            LibTestOfferPost.poster().createOffer(address(diamond), _params(LibVaipakam.OfferType.Borrower), type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
         _leaveRoom(COLLATERAL - 1);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.ExposureLimitReached), "the match preview says why");
         vm.expectRevert(
             abi.encodeWithSelector(

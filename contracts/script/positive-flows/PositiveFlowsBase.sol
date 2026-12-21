@@ -42,6 +42,7 @@ import {RefinancePayoffFacet} from "../../src/facets/RefinancePayoffFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LibPermit2} from "../../src/libraries/LibPermit2.sol";
 import {RefinancePayoffPermitHelper} from "../../test/helpers/RefinancePayoffPermitHelper.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsBase
@@ -775,7 +776,7 @@ abstract contract PositiveFlowsBase is Script {
     function _createLenderOffer(uint256 key) internal returns (uint256 offerId) {
         vm.startBroadcast(key);
         usdc.approve(diamond, LOAN_AMOUNT);
-        offerId = OfferCreateFacet(diamond).createOffer(_lenderOfferStandard(), type(uint64).max);
+        offerId = OfferPostCommit.post(key, diamond, _lenderOfferStandard(), type(uint64).max);
         vm.stopBroadcast();
         console.log("Lender offer created:", offerId);
     }

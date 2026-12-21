@@ -21,3 +21,9 @@ packages/push
 # Indexer modules the keeper bundles by relative import
 # (scripts/lib/keeper-databases.mjs reads the private-database list there).
 apps/indexer/scripts/lib
+# #4190 — the storage-layout anchors the auto-pause watcher compares the live
+# code against (src/autoPauseAnchors.ts imports each one; its test fails when
+# an anchor on disk is missing here).
+contracts/deployments/arb-sepolia/storage-layout.anchor.json
+contracts/deployments/base-sepolia/storage-layout.anchor.json
+contracts/deployments/bnb-testnet/storage-layout.anchor.json

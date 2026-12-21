@@ -23,6 +23,7 @@ import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title PlatformFlaggedRefusalTest
@@ -112,7 +113,7 @@ contract PlatformFlaggedRefusalTest is SetupTest {
 
     function _post(address creator, LibVaipakam.CreateOfferParams memory p) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
     }
 
@@ -165,7 +166,7 @@ contract PlatformFlaggedRefusalTest is SetupTest {
 
         _expectFlagged(lender);
         vm.prank(lender);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
 
         _assertSame(before, _state(lender), "lender");
         assertEq(_activeOffers(), activeBefore, "no offer joined the book");
@@ -182,7 +183,7 @@ contract PlatformFlaggedRefusalTest is SetupTest {
 
         _expectFlagged(borrower);
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
 
         _assertSame(before, _state(borrower), "borrower");
         assertEq(_activeOffers(), activeBefore, "no offer joined the book");

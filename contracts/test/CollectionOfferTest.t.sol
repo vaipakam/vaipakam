@@ -8,6 +8,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -26,6 +27,7 @@ import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Hashes} from "@openzeppelin/contracts/utils/cryptography/Hashes.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  CollectionOfferTest
@@ -442,11 +444,11 @@ contract CollectionOfferTest is SetupTest {
         p.prepayAsset = mockERC20;
         p.expiresAt = 0;
         vm.prank(borrower);
-        uint256 borrowerOffer = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 borrowerOffer = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         _aged(id);
         _aged(borrowerOffer);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(id, borrowerOffer, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(id, borrowerOffer, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.CollectionParent)
         );
         uint256 loanId = CollectionOfferFacet(address(diamond)).matchCollectionOffer(id, borrowerOffer, _noProof());

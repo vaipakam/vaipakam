@@ -107,6 +107,7 @@ test('lend: set up Auto-lend', async ({ launchWallet }) => {
   await expect(page.getByTestId('lend-choice')).toHaveAttribute('data-autolend', 'open', { timeout: SLOW });
   await page.getByTestId('lend-offer-open').click();
   await page.getByTestId('autolend-amount').fill('0.5');
+  await page.getByTestId('autolend-renewCeiling').fill('0');
   await page.getByTestId('autolend-rate').fill('5');
   await page.getByTestId('autolend-ltv').fill('50');
   await page.getByTestId('autolend-days').fill('30');

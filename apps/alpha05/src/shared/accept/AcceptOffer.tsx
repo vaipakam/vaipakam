@@ -13,7 +13,8 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { useMode } from '../../app/ModeContext';
-import { ACCEPT_TERMS_DOMAIN_NAME, ACCEPT_TERMS_DOMAIN_VERSION, ACCEPT_TERMS_TYPES, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { acceptSigningRequest, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { readCommitVault } from '../post/vaultCommit';
 import { deliverySplit, legVerdict, moved, openedLoan } from '../offers/acceptOutcome';
 import { acceptFigures, lenderFigures } from '../offers/model';
 import { readVault } from '../offers/reads';
@@ -29,7 +30,7 @@ import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
 import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
-import type { LegOutcome } from '../tx/outcome';
+import type { LegOutcome, TxPhase } from '../tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
@@ -37,7 +38,7 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
 import { saleCompleted } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
@@ -64,7 +65,8 @@ interface AcceptOfferProps {
   own: OwnStateClient;
   meta: TokenMetaMap | null;
   terms: TermsState | null;
-  onClose: () => void;
+  /** `last`: the transaction's phase before the flow reset (`ActionFlow`). */
+  onClose: (last?: TxPhase) => void;
   /** #3773 — the integrator a kit link named and the reader kept, signed
    *  into the terms. The page states it on the review. */
   integrator?: Hex | null;
@@ -175,24 +177,21 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         // A signed order's fill binds the terms to the order's hash.
         ...(r.source.kind === 'signed' ? { offerKey: r.source.order.orderHash } : {}),
         ...(integrator !== null ? { integrator } : {}),
+        // #4475 — a borrower signs the stamp the receipt showed as its bound.
+        stampBound: acceptStampBound(r),
         // A sale take signs the running loan's principal, term and collateral
         // floor, as reviewed (the protocol binds those to the loan).
         ...(isSaleTake(r) && r.sale !== null
           ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
           : {}),
       });
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's own
+      // vault: the one the factory records, or the one the accept creates.
+      const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {
         account,
-        domain: {
-          name: ACCEPT_TERMS_DOMAIN_NAME,
-          version: ACCEPT_TERMS_DOMAIN_VERSION,
-          chainId: chain.chainId,
-          verifyingContract: diamond,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message,
+        ...acceptSigningRequest(message, chain.chainId, vault),
       });
 
       // 2. The approval, for exactly what is locked, when the wallet's
@@ -599,14 +598,14 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
     return m && m.decimals !== null ? { symbol: m.symbol ?? shortAddress(a), decimals: m.decimals } : null;
   };
 
-  const close = () => {
+  const close = (last?: TxPhase) => {
     setReview(null);
     setConsentFor(null);
     setLoanId(null);
     setStep(null);
     setRiskOpen(null);
     setDryRisk(null);
-    onClose();
+    onClose(last);
   };
 
   return (

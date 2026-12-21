@@ -36,7 +36,8 @@ import { figured, textValue } from '../receipt/types';
 import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerClient';
 import { lapseText, orderSentence, type AmountWords } from './cancelSigned';
 import { bookAnswer, nonceAboveFloor, orderHashOf, signedStake, type BookAnswer, type SignedOrderWire } from './signedOrder';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
+import { boundFromStamp, readStampBasis, stampRows, type StampBasis } from '../risk/openingStamp';
 import { loanRiskKey } from '../risk/keyRisks';
 import { namesTaker } from './privateLink';
 import { selectorOf } from '../capability/routes';
@@ -62,10 +63,23 @@ export interface SignTerms {
    *  the order's term, rounded up, as the protocol compares it. */
   lif: LifTerms;
   cancelFloor: bigint;
+  /** #4475 — for a borrower's order, what its stamp rows and signed bound
+   *  rest on: both classes as loan creation reads them and the line and
+   *  discount a loan would fix at opening now (null within it for collateral
+   *  with no market price, which records neither figure). null for a
+   *  lender's order. Read by the one rule every route shares. */
+  stampBasis: StampBasis | null;
 }
 
-export async function readSignTerms(c: PublicClient, diamond: Hex, account: Hex): Promise<SignTerms> {
-  const [treasuryFeeBps, lif, cancelFloor] = await Promise.all([
+/** `borrowerPair` is the pair of a borrower's order, whose collateral's
+ *  opening stamp is read now (#4475); null for a lender's order. */
+export async function readSignTerms(
+  c: PublicClient,
+  diamond: Hex,
+  account: Hex,
+  borrowerPair: { lending: Hex; collateral: Hex } | null = null,
+): Promise<SignTerms> {
+  const [treasuryFeeBps, lif, cancelFloor, stampBasis] = await Promise.all([
     readTreasuryFeeBps(c, diamond),
     readLifTerms(c, diamond),
     (c.readContract({ address: diamond, abi: SIGNED_OFFER, functionName: 'signedOfferCancelFloor', args: [account] }) as Promise<bigint>).catch(
@@ -76,8 +90,11 @@ export async function readSignTerms(c: PublicClient, diamond: Hex, account: Hex)
         throw e;
       },
     ),
+    // Collateral with no market price records neither figure at opening, so
+    // its order signs no bound and its review says the line does not apply.
+    borrowerPair === null ? Promise.resolve(null) : readStampBasis(c, diamond, borrowerPair.lending, borrowerPair.collateral),
   ]);
-  return { treasuryFeeBps, lif, cancelFloor };
+  return { treasuryFeeBps, lif, cancelFloor, stampBasis };
 }
 
 /** The order under review: built once, with its nonce, for one wallet on
@@ -93,6 +110,9 @@ export interface SignDraft {
    *  it from its open time: a second signature, a consent, follows the
    *  order's. Only an order that opens to any wallet can be published. */
   publish: boolean;
+  /** #4475 — what the borrower's signed bound was read on (see
+   *  `SignTerms.stampBasis`); null for a lender's order. */
+  stampBasis: StampBasis | null;
 }
 
 /** The order as signed, kept until the offer book's answer is known. */
@@ -145,7 +165,9 @@ export function signedOrderFrom(
     throw new Error('a signed order is one size, all or none');
   }
   if (parsed.tariff !== null || parsed.guardBps !== null) throw new Error('a signed order carries no fee tariff and no price guard');
-  const p = createParams(parsed, pair, draft.expiresAt, draft.side);
+  // #4475 — a borrower's order signs the stamp read with its terms as its
+  // bound; createParams posts none for a lender's.
+  const p = createParams(parsed, pair, draft.expiresAt, draft.side, ZERO, boundFromStamp(terms.stampBasis?.stamp ?? null));
   const lower = (a: Hex) => a.toLowerCase();
   return {
     offerType: String(p.offerType),
@@ -196,7 +218,8 @@ export function signedOrderFrom(
     // An ordinary order: collection offers are posted on-chain (#3328).
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
-    ...NO_STAMP_BOUND,
+    minLiquidationLtvBps: String(p.minLiquidationLtvBps),
+    maxLiqDiscountBps: String(p.maxLiqDiscountBps),
     ...NO_DUE_BY,
     ...NO_TAKER_LIST,
     // #4810 — when the named wallet's turn ends and any wallet may take it;
@@ -224,6 +247,7 @@ export function signDraftFrom(
     order,
     orderHash: orderHashOf(order),
     publish: opensToAll(order) && opts.publish !== false,
+    stampBasis: terms.stampBasis,
   };
 }
 
@@ -323,6 +347,10 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
       : []),
     { label: text('signNew.rowLapses'), value: { kind: 'text', text: lapseText(d.order, copy) }, binding: true },
     { label: text('signNew.rowFills'), value: { kind: 'text', text: text('signNew.fillsWhole') }, binding: true },
+    // #4475 — a borrower's order: the two figures a loan fixes at opening,
+    // as the order signs them. A lender fills it later, so the classes that
+    // decide what the figures do are the fill's, not today's.
+    ...(d.draft.side === 'borrower' && d.stampBasis ? stampRows(d.stampBasis, copy, 'later') : []),
     {
       label: text('signNew.rowFeeCaps'),
       value: {

@@ -35,6 +35,7 @@ import { ExitRunCard, useExitHeld } from './ExitRunCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
 import { LoanClaims } from './LoanClaims';
+import { ClaimRunCard } from './ClaimRunCard';
 import { Fact, Facts } from './Facts';
 import { InterestSchedule } from './InterestSchedule';
 import { LenderDiscount } from './LenderDiscount';
@@ -272,6 +273,9 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
       {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />}
       <LoanClaims loanId={loanId} view={v} own={own} chain={chain} meta={meta} frozen={frozen} />
+      {/* #4739 — a side's collection run by anyone, into its holder's own vault,
+          under the holder's allowance (#4736). */}
+      <ClaimRunCard loanId={loanId} view={v} chain={chain} own={own} meta={meta} />
       {held !== null && (
         <div data-testid="position-held-for-lender">
           <Notice tone="info" tier="A">

@@ -28,6 +28,7 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title SellerInterestClaimTest
 /// @notice #1209 + #1808 — a lender who sells keeps the interest they earned,
@@ -93,7 +94,7 @@ contract SellerInterestClaimTest is SetupTest {
 
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, DURATION_DAYS),
             type(uint64).max
         );
@@ -126,7 +127,7 @@ contract SellerInterestClaimTest is SetupTest {
         p.amount = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
         p.amountMax = p.amount;
         vm.prank(buyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
         vm.prank(seller);
         EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(loanId, buyOfferId, 0, type(uint256).max, type(uint64).max);
@@ -370,7 +371,7 @@ contract SellerInterestClaimTest is SetupTest {
         uint256 remaining = _remainingWholeDays(loanId);
         vm.prank(buyer);
         uint256 buyOfferId =
-            OfferCreateFacet(address(diamond)).createOffer(_params(LibVaipakam.OfferType.Lender, remaining), type(uint64).max);
+            LibTestOfferPost.poster().createOffer(address(diamond), _params(LibVaipakam.OfferType.Lender, remaining), type(uint64).max);
         LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
         vm.prank(holder);
         vm.expectRevert(full);
@@ -455,7 +456,7 @@ contract SellerInterestClaimTest is SetupTest {
         p.amount = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
         p.amountMax = p.amount;
         vm.prank(buyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
         vm.prank(holder);
         vm.expectRevert(blocked);
@@ -475,7 +476,7 @@ contract SellerInterestClaimTest is SetupTest {
 
         address incoming = _provisionFundedActor("incoming-borrower", mockCollateralERC20, COLLATERAL * 2);
         vm.prank(incoming);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(loanId, _params(LibVaipakam.OfferType.Borrower, 40), type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, _params(LibVaipakam.OfferType.Borrower, 40), type(uint64).max);
         LibTestTiming.backdateTerms(address(diamond), offerId); // #3443
         ERC20Mock(mockERC20).mint(borrower, PRINCIPAL);
         LibTestTiming.backdateTerms(address(diamond), offerId); // #3443

@@ -126,6 +126,7 @@ describe('the stagger reduces real dispatched work', () => {
         'matcher', // user-visible latency
         'sanctionsFreshness', // paced hourly per chain inside; no staggered minute is free (#4319)
         'prepayAutoList', // a one-hour grace window, every minute of it unlisted is lost
+        'graceSale', // the order runs to the grace end; every minute before it is posted is lost (#3334)
         'protectedAccount', // due the second a delay ends; no staggered minute is free
         'rateReferenceUpdate', // no staggered minute is free; writes each series at its own interval (#3337)
         'sequencerRecord', // its closing record ends a loan's outage protection, and a lag extends it by that much; no staggered minute is free (#4003)

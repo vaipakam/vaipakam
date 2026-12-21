@@ -9,6 +9,7 @@
  */
 import { ASSET_ERC721, ASSET_ERC1155, OFFER_TYPE_BORROWER, OFFER_TYPE_LENDER, ZERO } from '../post/postModel';
 import type { CreateOfferParams } from '../abi/contractStructs';
+import { NO_STAMP_BOUND } from '../risk/stampBound';
 
 type Hex = `0x${string}`;
 
@@ -70,8 +71,9 @@ export function listParams(d: ListDraft): CreateOfferParams {
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false,
-    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
-    maxLiqDiscountBps: 10_000,
+    // #4475 — a rental has no liquidation line or discounted sale, so it
+    // signs the bound that accepts any stamp.
+    ...NO_STAMP_BOUND,
     // #4734 — a rental names a term, never a due-by date.
     dueBy: 0n,
   } as const;

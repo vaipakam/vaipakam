@@ -67,6 +67,7 @@ import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 contract MockRentableNFT721Test is ERC721 {
     mapping(uint256 => address) private _users;
@@ -440,7 +441,7 @@ contract WorkflowComplianceAndRejection is Test {
 
         // ── Create active ERC20 loan (lender creates offer, borrower accepts) ──
         vm.prank(lender);
-        uint256 erc20OfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 erc20OfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -511,7 +512,7 @@ contract WorkflowComplianceAndRejection is Test {
         // NFT rental: lender creates offer with dailyFee=1 ether, 30 days
         // Prepay = 1 ether * 30 = 30 ether + 5% buffer = 31.5 ether
         vm.prank(lender);
-        uint256 nftOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 nftOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -568,7 +569,7 @@ contract WorkflowComplianceAndRejection is Test {
         vm.skip(true);
         // Lender creates a new offer
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -628,7 +629,7 @@ contract WorkflowComplianceAndRejection is Test {
         // Allow IR<->IR trade so sanctionedUser can create an offer (createOffer itself does not check country)
         // sanctionedUser creates a Borrower offer
         vm.prank(sanctionedUser);
-        uint256 sanctionedOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 sanctionedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -683,7 +684,7 @@ contract WorkflowComplianceAndRejection is Test {
         vm.skip(true);
         // sanctionedUser creates a Lender offer
         vm.prank(sanctionedUser);
-        uint256 sanctionedOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 sanctionedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -751,7 +752,7 @@ contract WorkflowComplianceAndRejection is Test {
 
         // Create a small offer: 100 USDC (= $100 at $1 price, well below $1000 threshold)
         vm.prank(lender);
-        uint256 smallOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 smallOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -814,7 +815,7 @@ contract WorkflowComplianceAndRejection is Test {
 
         // Create a large offer: 10000 USDC (= $10000 at $1 price, requires Tier2)
         vm.prank(lender);
-        uint256 largeOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 largeOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -875,7 +876,7 @@ contract WorkflowComplianceAndRejection is Test {
     function test_EarlyWithdrawal_RejectsNFTRental_Option1() public {
         // Create a buy offer from newLender (Lender type)
         vm.prank(newLender);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -937,7 +938,7 @@ contract WorkflowComplianceAndRejection is Test {
     function test_Refinance_RejectsNFTRental() public {
         vm.prank(borrower);
         vm.expectRevert(LibAutoRefinanceCheck.RefinanceTargetIncompatible.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

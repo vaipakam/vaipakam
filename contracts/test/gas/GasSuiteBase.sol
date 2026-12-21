@@ -11,6 +11,7 @@ import {IPriceGuard} from "../../src/interfaces/IPriceGuard.sol";
 import {IFeedRegistryPairBase} from "../../src/interfaces/IFeedRegistryPairBase.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /// @dev A price feed that is always fresh: the gas suite moves time across a
 ///      loan's term, and a feed stamped once would go stale under it.
@@ -380,9 +381,19 @@ abstract contract GasSuiteBase is SetupTest {
         });
     }
 
+    /// @dev The lender's `createOffer` call data with its signed commitment
+    ///      (#3379 B3 part 2c). Signing creates the lender's vault first, so
+    ///      a measured post no longer includes the vault's creation.
+    function _postCall(LibVaipakam.CreateOfferParams memory p) internal returns (bytes memory) {
+        return abi.encodeCall(
+            OfferCreateFacet.createOffer,
+            (p, type(uint64).max, LibTestOfferPost.signed(address(diamond), lender, lenderPk, p))
+        );
+    }
+
     function _createOffer(address who, LibVaipakam.CreateOfferParams memory p) internal returns (uint256 offerId) {
         vm.prank(who);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.backdateTerms(address(diamond), offerId);
     }
 

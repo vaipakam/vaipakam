@@ -27,6 +27,7 @@ import {LibAutoRefinanceCheck} from "../src/libraries/LibAutoRefinanceCheck.sol"
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
@@ -39,6 +40,7 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {RefinancePayoffFacet} from "../src/facets/RefinancePayoffFacet.sol";
 import {LibRefinancePayoff} from "../src/libraries/LibRefinancePayoff.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title RefinanceRequestGuardTest
@@ -73,7 +75,7 @@ contract RefinanceRequestGuardTest is SetupTest {
         vm.prank(borrower);
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, 500, LibVaipakam.FillMode.Partial, 0, 0),
             type(uint64).max
         );
@@ -132,7 +134,7 @@ contract RefinanceRequestGuardTest is SetupTest {
             loanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, expiresAt),
             type(uint64).max
         );
@@ -200,7 +202,7 @@ contract RefinanceRequestGuardTest is SetupTest {
         uint256 first = _request(loanId, 0);
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.RefinanceRequestOpen.selector, loanId, first));
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
             type(uint64).max
         );
@@ -381,10 +383,14 @@ contract RefinanceRequestGuardTest is SetupTest {
         AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(
             loanId, true, 600, uint64(block.timestamp + 365 days)
         );
-        uint256 r2 = OfferCreateFacet(address(diamond)).createOffer(
+        // The poster pranks the creator itself, so the standing prank pauses.
+        vm.stopPrank();
+        vm.prank(holderB);
+        uint256 r2 = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
             type(uint64).max
         );
+        vm.startPrank(holderB);
         assertEq(_recorded(loanId), r2, "a former holder's request is displaced");
         // #664 — the cancel cooldown applies to every fresh offer.
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY);
@@ -416,7 +422,7 @@ contract RefinanceRequestGuardTest is SetupTest {
         assertEq(_live(loanId), 0, "an unrecorded request does not hold the loan back");
 
         vm.prank(borrower);
-        uint256 r2 = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 r2 = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
             type(uint64).max
         );
@@ -438,7 +444,7 @@ contract RefinanceRequestGuardTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.RefinanceRequestNotCancelled.selector, loanId, r1)
         );
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
             type(uint64).max
         );
@@ -467,22 +473,23 @@ contract RefinanceRequestGuardTest is SetupTest {
         AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(
             loanId, true, 600, uint64(block.timestamp + 365 days)
         );
+        // The poster pranks the creator itself, so the standing prank pauses.
+        vm.stopPrank();
+        LibVaipakam.CreateOfferParams memory req =
+            _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0);
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.RefinanceBlockedByOffset.selector, loanId, offsetOfferId)
         );
-        OfferCreateFacet(address(diamond)).createOffer(
-            _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
-            type(uint64).max
-        );
+        vm.prank(borrower);
+        LibTestOfferPost.poster().createOffer(address(diamond), req, type(uint64).max);
+        vm.startPrank(borrower);
         // Once the offset is withdrawn, the request may be posted.
         // #664 — the cancel cooldown applies to every fresh offer.
         vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY);
         OfferCancelFacet(address(diamond)).cancelOffer(offsetOfferId);
-        uint256 r = OfferCreateFacet(address(diamond)).createOffer(
-            _params(LibVaipakam.OfferType.Borrower, 400, LibVaipakam.FillMode.Aon, loanId, 0),
-            type(uint64).max
-        );
         vm.stopPrank();
+        vm.prank(borrower);
+        uint256 r = LibTestOfferPost.poster().createOffer(address(diamond), req, type(uint64).max);
         assertEq(_live(loanId), r);
     }
 
@@ -513,18 +520,18 @@ contract RefinanceRequestGuardTest is SetupTest {
         uint256 loanId = _activeLoan();
         uint256 r1 = _request(loanId, 0);
         vm.prank(lender);
-        uint256 lenderOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lenderOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, 400, LibVaipakam.FillMode.Partial, 0, 0),
             type(uint64).max
         );
         assertTrue(
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode
                 != LibOfferMatch.MatchError.RefinanceTagged,
             "the recorded carry-over request is admissible"
         );
         vm.store(address(diamond), _indexSlotOf(loanId, r1), bytes32(0));
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.RefinanceTagged)
         );
     }
@@ -832,12 +839,12 @@ contract RefinanceRequestGuardTest is SetupTest {
         );
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         vm.prank(lender);
-        uint256 lenderOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lenderOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, 400, LibVaipakam.FillMode.Partial, 0, 0),
             type(uint64).max
         );
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lenderOffer, offerId, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lenderOffer, offerId, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.RefinanceTagged),
             "the match preview refuses"
         );
@@ -893,7 +900,7 @@ contract RefinanceRequestGuardTest is SetupTest {
         p.collateralAmount = LOAN_COLLATERAL + 200 ether; // not the loan's: a fresh pledge
         p.collateralAmountMax = p.collateralAmount;
         vm.prank(borrower);
-        uint256 r1 = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 r1 = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         assertFalse(OfferCancelFacet(address(diamond)).getOffer(r1).refinanceCarryOver, "fixture: a fresh pledge");
         RefinancePayoffPermitHelper.attach(address(diamond), borrower, mockERC20, r1);
 

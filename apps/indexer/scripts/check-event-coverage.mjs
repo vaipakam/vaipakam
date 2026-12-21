@@ -96,6 +96,8 @@ const DELIBERATELY_NOT_HANDLED = {
     "#3752 — the run record of a close on the holder's instruction; the loan closes through SwapToRepayExecuted in the same transaction, which the indexer handles. Showing the closing as 'repaid by your instruction' is the indexer follow-up of #3752",
   ExitReductionRun:
     "#3752 — the run record of a reduction on the holder's instruction; the loan's principal and collateral change through SwapToRepayPartialExecuted in the same transaction, which the indexer handles",
+  BasketExitRun:
+    "#4537 C3c — the run record of the exit instruction on a basket loan; the loan closes or is reduced through BasketRepaySettled (kind 6 or 7) in the same transaction, which the indexer handles",
   RepaidWithVaultAsset:
     "#4210 — the record of a repayment paid by selling a token from the holder's vault; the loan closes or its principal falls through LoanRepaid / PartialRepaid in the same transaction, which the indexer handles. Showing the sale (token sold, proceeds, leftover) is the indexer follow-up of #4210",
   ExtensionFeeCharged:

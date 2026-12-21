@@ -20,6 +20,7 @@ import type { Page } from '@playwright/test';
 import { scenario, txDeadline } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { addLendingBalanceSigned } from '@vaipakam/anvil-harness/vaultFunding';
 
 /** Nothing on the page is wider than the window (a phone never scrolls sideways). */
 async function fitsWidth(page: Page): Promise<void> {
@@ -73,6 +74,11 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await page.getByTestId('autolend-amount').blur();
   await expect(form).toContainText('takes at most 18 decimals.');
   await page.getByTestId('autolend-amount').fill('0.5');
+  // The renewal limit is the owner's to type, never pre-filled (#3379 B3
+  // part 2c-3a): money added is refused until it is typed; 0 is none.
+  await expect(page.getByTestId('autolend-renewCeiling')).toHaveValue('');
+  await page.getByTestId('autolend-renewCeiling').fill('0');
+  await expect(page.getByTestId('autolend-renewUntil')).toHaveCount(0);
   await page.getByTestId('autolend-rate').fill('5');
   // Below the about 53% this pair's floor allows on the test chain; a higher
   // ceiling is refused in the review (unit-tested in autoLend.test.ts).
@@ -113,7 +119,11 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   // The pause for a moving price starts on; the test chain has no hourly price checks yet.
   await expect(receipt).toContainText('Lending pauses while the collateral price is moving fast');
   await expect(receipt).toContainText('fills start after two hourly price checks');
-  await expect(receipt).toContainText('Wallet prompts: 2');
+  // The renewal terms signed with the money added.
+  await expect(receipt).toContainText('None signed (0)');
+  await expect(receipt).toContainText('does not apply them yet');
+  // The approval, the commitment's signature, the setup.
+  await expect(receipt).toContainText('Wallet prompts: 3');
   await fitsWidth(page);
 
   const confirm = setup.getByRole('button', { name: 'Confirm in wallet' });
@@ -160,6 +170,16 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(share).toContainText('0.5 WETH waiting in your vault');
   await expect(page.getByTestId('autolend-share-idle')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-scope')).toContainText('its loans run on');
+  // #4547 — what the waiting money is doing: the balance and its average
+  // waiting time, single-transaction lending as the protocol states it here,
+  // fees received from the index, and the outside venue not available.
+  const waiting = page.getByTestId('autolend-waiting-row');
+  await expect(waiting).toHaveAttribute('data-asset', WETH.toLowerCase());
+  await expect(waiting.getByTestId('autolend-waiting-now')).toContainText('Waiting now: 0.5 WETH. On average it has waited since');
+  await expect(waiting).toHaveAttribute('data-flash', /^(network-off|auto-lend-off|paused|asset-not-eligible|off|on)$/);
+  await expect(waiting.getByTestId('autolend-waiting-fees')).toContainText('to date. No 30-day figure is stated');
+  await expect(waiting.getByTestId('autolend-waiting-venue')).toContainText('Not available on this network.');
+  await fitsWidth(page);
 
   // Back on Lend, the pair already carries an Auto-lend, so the option is closed and says where it is.
   await openPair(page, tliq);
@@ -184,6 +204,21 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(kept).toContainText('0.5 WETH');
   await expect(page.getByTestId('autolend-card')).toHaveCount(0);
   await expect(page.getByTestId('autolend-share-idle')).toContainText('0.5 WETH of the waiting money sits behind a stopped or ended Auto-lend');
+  await fitsWidth(page);
+
+  // #4100 — "Start again" opens Lend on Auto-lend for the asset, on the pair
+  // last used for it here, and the form opens on the limits the stopped
+  // Auto-lend still records (never the money).
+  await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
+  await kept.getByTestId('autolend-start-again').click();
+  await expect(page.getByTestId('lend-choice')).toHaveAttribute('data-autolend', 'open', { timeout: 60_000 });
+  await expect(page.getByTestId('lend-choice-keep')).toBeChecked();
+  await page.getByTestId('lend-offer-open').click();
+  await expect(page.getByTestId('autolend-prefilled')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('autolend-rate')).toHaveValue('5');
+  await expect(page.getByTestId('autolend-ltv')).toHaveValue('50');
+  await expect(page.getByTestId('autolend-days')).toHaveValue('30');
+  await expect(page.getByTestId('autolend-amount')).toHaveValue('');
   await fitsWidth(page);
 });
 
@@ -213,7 +248,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   // An Auto-lend already set up and funded with 0.5 WETH, as the setup flow does.
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 500n, 5000, 30, parseEther('0.05'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   const capital = () => sc.read<bigint>('getLendingBalance', [lender, WETH]);
   const allowance = () => sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'allowance', args: [lender, sc.diamond] });
 
@@ -226,11 +261,14 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   // Add: an exact approval, then the funding; the chain agrees and the approval is used up.
   await card.getByTestId('autolend-add').click();
   await card.getByTestId('autolend-manage-amount').fill('0.2');
+  await expect(card.getByTestId('autolend-renewCeiling')).toHaveValue('');
+  await card.getByTestId('autolend-renewCeiling').fill('0');
   await card.getByTestId('autolend-manage-review').click();
   const add = card.getByTestId('autolend-manage-add');
   await expect(add.locator('.receipt')).toContainText('Add money to Auto-lend', { timeout: 60_000 });
   await expect(add.locator('.receipt')).toContainText('Your Auto-lend balance after this');
   await expect(add.locator('.receipt')).toContainText('does not promise a fill');
+  await expect(add.locator('.receipt')).toContainText('None signed (0)');
   await fitsWidth(page);
   let sent = flags.sentTransactions;
   await add.getByRole('button', { name: 'Confirm in wallet' }).click();
@@ -297,7 +335,7 @@ test('on Positions a lender changes the limits, stops keeping money set aside, a
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('1'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 500n, 5000, 30, parseEther('0.05'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   const capital = () => sc.read<bigint>('getLendingBalance', [lender, WETH]);
   const stored = () => sc.read<StoredIntent>('getLenderIntent', [lender, WETH, tliq, 0]);
   const firstSetAt = (await stored()).termsSetAt;

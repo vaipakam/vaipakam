@@ -77,6 +77,7 @@ import { handleApiIndex } from './apiIndex';
 import { handleRepaymentRecord, handleRepaymentRecordPreflight } from './repaymentRecord';
 import { handleStatement, handleStatementPreflight } from './statement/route';
 import { handleLenderShare } from './statement/lenderShareRoute';
+import { handleFlashFees } from './statement/flashFeesRoute';
 import { handleIngestHealth } from './healthRoutes';
 import { handleFailedTxHealth, handleFailedTxState, handleFailedTxWrite, pruneOldFailedTx } from './failedTx';
 import { handleAssetRankings } from './assetRankings';
@@ -972,6 +973,18 @@ const worker = {
       if (m) {
         if (req.method === 'OPTIONS') return handleStatementPreflight();
         if (req.method === 'GET') return handleLenderShare(req, resolved, m[1]);
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
+    // ─── /statements/{address}/flash-fees ───────────────────────
+    // #4547 — what single-transaction lending has paid the wallet, per
+    // lending asset, shown beside its Auto-lend balances.
+    {
+      const m = url.pathname.match(/^\/statements\/([^/]+)\/flash-fees$/);
+      if (m) {
+        if (req.method === 'OPTIONS') return handleStatementPreflight();
+        if (req.method === 'GET') return handleFlashFees(req, resolved, m[1]);
         return new Response('Not found', { status: 404 });
       }
     }

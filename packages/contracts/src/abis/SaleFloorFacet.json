@@ -44,6 +44,21 @@
             "name": "reason",
             "type": "uint8",
             "internalType": "enum SaleFloorFacet.FloorReason"
+          },
+          {
+            "name": "recordedTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "liveTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "fromRecord",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -166,14 +181,9 @@
     "name": "saleFloorBps",
     "inputs": [
       {
-        "name": "collateralAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "principalAsset",
-        "type": "address",
-        "internalType": "address"
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
       },
       {
         "name": "collateralAmount",
@@ -206,6 +216,21 @@
             "name": "reason",
             "type": "uint8",
             "internalType": "enum SaleFloorFacet.FloorReason"
+          },
+          {
+            "name": "recordedTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "liveTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "fromRecord",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -280,6 +305,21 @@
             "name": "reason",
             "type": "uint8",
             "internalType": "enum SaleFloorFacet.FloorReason"
+          },
+          {
+            "name": "recordedTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "liveTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "fromRecord",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

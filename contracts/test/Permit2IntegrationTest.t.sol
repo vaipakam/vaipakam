@@ -19,6 +19,11 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockPermit2} from "./mocks/MockPermit2.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
 
 /**
  * @title Permit2IntegrationTest
@@ -124,24 +129,27 @@ contract Permit2IntegrationTest is SetupTest {
         assertEq(m.lastOwner(), borrower, "owner = borrower");
     }
 
-    // ─── createOfferWithPermit (Lender ERC20 offer) ──────────────────────────
+    // ─── createOffer with a Permit2 proof (Lender ERC20 offer) ───────────────
 
+    /// @dev #3379 B3 part 2c: the Permit2 post is a proof kind of
+    ///      `createOffer`. The creator's VAULT is the Permit2 spender, the
+    ///      witness is the creator's `OfferPost` commitment, the permit's nonce
+    ///      and deadline are the commitment's, and the token and amount are the
+    ///      commitment's header, so a permit for another token cannot be made.
     function testCreateOfferWithPermitPullsPrincipalViaPermit2() public {
         uint256 principal = 10_000 ether;
-        ISignatureTransfer.PermitTransferFrom memory permit =
-            _buildPermit(mockERC20, principal);
-
-        address lenderVault = VaultFactoryFacet(address(diamond))
-            .getOrCreateUserVault(lender);
+        LibVaipakam.CreateOfferParams memory p = _lenderErc20OfferParams(principal);
+        address lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
         uint256 vaultBalBefore = IERC20(mockERC20).balanceOf(lenderVault);
+        LibVaultCommitmentTypes.VaultProof memory proof = LibVaultCommitmentTypes.VaultProof({
+            proof: LibVaultCommitmentTypes.PROOF_PERMIT,
+            nonce: 77,
+            deadline: block.timestamp + 1 hours,
+            sig: hex"01"
+        });
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOfferWithPermit(
-            _lenderErc20OfferParams(principal),
-            permit,
-            "",
-            type(uint64).max
-        );
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max, proof);
 
         assertGt(offerId, 0, "offer created");
         assertEq(
@@ -149,7 +157,34 @@ contract Permit2IntegrationTest is SetupTest {
             vaultBalBefore + principal,
             "lender vault credited principal"
         );
-        assertEq(MockPermit2(CANONICAL_PERMIT2).callCount(), 1);
+        MockPermit2 m = MockPermit2(CANONICAL_PERMIT2);
+        assertEq(m.callCount(), 1);
+        assertEq(m.lastOwner(), lender, "owner = lender");
+        assertEq(m.lastWitness(), OfferPostCommit.commitment(address(diamond), p, false, 77, proof.deadline));
+        (ISignatureTransfer.TokenPermissions memory tp, uint256 pNonce, uint256 pDeadline) = m.lastPermit();
+        assertEq(tp.token, mockERC20, "the commitment's asset");
+        assertEq(tp.amount, principal, "the commitment's amount");
+        assertEq(pNonce, 77, "the commitment's nonce");
+        assertEq(pDeadline, proof.deadline, "the commitment's deadline");
+        (, uint256 liened,) = abi.decode(
+            VaipakamVaultImplementation(lenderVault).ledger(
+                abi.encodeCall(VaultLedger.figures, (mockERC20, uint256(0)))
+            ),
+            (uint256, uint256, uint256)
+        );
+        assertEq(liened, principal, "the vault opened the offer's lien from the commitment");
+    }
+
+    /// @dev A Permit2 proof moves only an ERC-20 stake: an NFT lender post is
+    ///      refused before anything else.
+    function testCreateOfferPermitProofRefusesNftStake() public {
+        LibVaipakam.CreateOfferParams memory p = _lenderErc20OfferParams(1);
+        p.assetType = LibVaipakam.AssetType.ERC721;
+        LibVaultCommitmentTypes.VaultProof memory proof;
+        proof.proof = LibVaultCommitmentTypes.PROOF_PERMIT;
+        vm.prank(lender);
+        vm.expectRevert(OfferCreateFacet.InvalidAssetType.selector);
+        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max, proof);
     }
 
     // ─── acceptOfferWithPermit (borrower pulling ERC20 collateral) ──────────
@@ -162,7 +197,7 @@ contract Permit2IntegrationTest is SetupTest {
         vm.prank(lender);
         IERC20(mockERC20).approve(address(diamond), principal);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderErc20OfferParams(principal),
             type(uint64).max
         );
@@ -233,29 +268,6 @@ contract Permit2IntegrationTest is SetupTest {
         );
     }
 
-    function testCreateOfferWithPermitRevertsOnWrongToken() public {
-        // Lender ERC-20 offer expects the principal asset (mockERC20);
-        // permit signed for mockCollateralERC20 must revert.
-        uint256 principal = 1_000 ether;
-        ISignatureTransfer.PermitTransferFrom memory wrongPermit =
-            _buildPermit(mockCollateralERC20, principal);
-
-        vm.prank(lender);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IVaipakamErrors.Permit2TokenMismatch.selector,
-                mockERC20,
-                mockCollateralERC20
-            )
-        );
-        OfferCreateFacet(address(diamond)).createOfferWithPermit(
-            _lenderErc20OfferParams(principal),
-            wrongPermit,
-            "",
-            type(uint64).max
-        );
-    }
-
     function testAcceptOfferWithPermitRevertsOnWrongCollateralToken() public {
         // Set up a lender ERC-20 offer with the classic flow.
         uint256 principal = 1_000 ether;
@@ -263,7 +275,7 @@ contract Permit2IntegrationTest is SetupTest {
         vm.prank(lender);
         IERC20(mockERC20).approve(address(diamond), principal);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderErc20OfferParams(principal),
             type(uint64).max
         );

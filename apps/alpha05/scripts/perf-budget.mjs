@@ -23,7 +23,7 @@ export const BUDGETS_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 
 
 /** The build measures, from `measure-first-load.mjs --json` output. */
 export function figuresFromBuild(report) {
-  const firstAbi = report.abiChunks.filter((c) => c.firstLoad);
+  const firstAbi = [...report.abiChunks.filter((c) => c.firstLoad), ...(report.inlineAbi ?? [])];
   return {
     'firstLoad.gzip': report.firstLoad.total.gzip,
     'firstLoad.brotli': report.firstLoad.total.brotli,
