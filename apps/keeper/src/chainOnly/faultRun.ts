@@ -34,10 +34,14 @@ export function classifyDbFailure(err: unknown): DbFailureKind {
   for (let e: unknown = err; e && typeof e === 'object' && !seen.has(e); e = (e as { cause?: unknown }).cause) {
     seen.add(e);
     const x = e as { noAnswer?: unknown; status?: unknown };
-    // `noAnswer` first: a body that never arrived after its headers carries
-    // the headers' status too, and is still no answer.
+    const status = typeof x.status === 'number' ? x.status : undefined;
+    // A 4xx is a refusal even when its body was then lost: the headers already
+    // said no (a revoked token is a 401 or 403), and a refusal means stop.
+    if (status !== undefined && status >= 400 && status <= 499) return 'refused';
+    // Then no answer: a body that never arrived after 2xx or 5xx headers
+    // carries their status too, and the database's state is still unknown.
     if (x.noAnswer === true) return 'transport';
-    if (typeof x.status === 'number') return x.status >= 500 && x.status <= 599 ? 'transport' : 'refused';
+    if (status !== undefined) return status >= 500 && status <= 599 ? 'transport' : 'refused';
   }
   return 'refused';
 }

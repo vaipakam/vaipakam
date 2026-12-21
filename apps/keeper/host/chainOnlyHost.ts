@@ -74,14 +74,34 @@ export function chainOnlyArmed(env: WorkerEnv): boolean {
   return env.CHAIN_ONLY_MODE_ENABLED === 'true' || env.CHAIN_ONLY_MODE_ENABLED === '1';
 }
 
-/** Ask one database for `SELECT 1`, and say how it answered. */
-export async function probeDb(db: D1Database | undefined): Promise<DbObservation> {
+/**
+ * How long the tick's database probe waits for an answer. The probe runs
+ * before any pass of the minute, and a chain-only pass's deadline counts from
+ * the scheduled minute, so the probe must leave the passes most of it (the
+ * liquidator stops paging ten seconds before its deadline). A database that
+ * has not answered by then is no answer for this tick: its state is unknown.
+ */
+export const PROBE_TIMEOUT_MS = 5_000;
+
+/** Ask one database for `SELECT 1`, and say how it answered within {@link PROBE_TIMEOUT_MS}. */
+export async function probeDb(db: D1Database | undefined, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<DbObservation> {
   if (db === undefined) return { kind: 'refused' };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<DbObservation>((resolve) => {
+    timer = setTimeout(() => resolve({ kind: 'transport' }), timeoutMs);
+  });
+  const asked = (async (): Promise<DbObservation> => {
+    try {
+      await db.prepare('SELECT 1').first();
+      return { kind: 'answered' };
+    } catch (err) {
+      return { kind: classifyDbFailure(err) };
+    }
+  })();
   try {
-    await db.prepare('SELECT 1').first();
-    return { kind: 'answered' };
-  } catch (err) {
-    return { kind: classifyDbFailure(err) };
+    return await Promise.race([asked, timedOut]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

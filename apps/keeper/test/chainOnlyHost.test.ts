@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Hex } from 'viem';
 import { ChainOnlyStore, JOURNAL_FILE, RECORD_FILE, STAY_FILE } from '../host/chainOnlyStore';
-import { createChainOnlyHost, probeDb, SPEND_FILE } from '../host/chainOnlyHost';
+import { createChainOnlyHost, probeDb, PROBE_TIMEOUT_MS, SPEND_FILE } from '../host/chainOnlyHost';
 import { D1HttpError } from '../host/d1Http';
 import { modeEntry, runEntry, sendEntry, uploadJournal } from '../src/chainOnly/journal';
 import { buildRecord } from '../src/chainOnly/record';
@@ -144,6 +144,13 @@ describe('probing a database', () => {
     expect(await probeDb(throwing(new D1HttpError('5xx', 503)))).toEqual({ kind: 'transport' });
     expect(await probeDb(throwing(new D1HttpError('auth', 403)))).toEqual({ kind: 'refused' });
     expect(await probeDb(throwing(new Error('?')))).toEqual({ kind: 'refused' });
+  });
+  it('gives a database that has not answered within the probe window up as no answer, leaving the passes their minute', async () => {
+    const silent = { prepare: () => ({ first: () => new Promise(() => undefined) }) } as unknown as D1Database;
+    const started = Date.now();
+    expect(await probeDb(silent, 20)).toEqual({ kind: 'transport' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(PROBE_TIMEOUT_MS).toBeLessThanOrEqual(5_000);
   });
 });
 

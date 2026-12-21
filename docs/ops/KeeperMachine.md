@@ -791,8 +791,11 @@ and every private send not yet mined, of any age. The mode trusts nothing
 else from the time before the outage.
 
 **When it runs.** Each tick probes both databases first. A refusal (a 4xx, an
-auth failure, a statement error) from either one always holds the keeper: only
-a transport fault counts as an outage.
+auth failure, a statement error) from either one always holds the keeper, even
+when the refusal's body is then lost: only a transport fault counts as an
+outage. A transport fault is no answer, a 5xx, or a body that never arrived
+after 2xx or 5xx headers. The probe waits at most 5 seconds, so a database that
+times out still leaves the minute's passes their time.
 
 - **Case A, shared database down, keeper database answering.** Entered on the
   first such tick. The lease, nonce records and private-send records work as

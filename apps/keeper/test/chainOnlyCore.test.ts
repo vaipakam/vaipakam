@@ -32,16 +32,20 @@ describe('classifyDbFailure', () => {
           }
         },
       });
-    const dbFor = (fail: boolean) =>
+    const dbFor = (fail: boolean, status: number) =>
       new D1HttpDatabase({
         accountId: 'a'.repeat(32),
         databaseId: 'b'.repeat(32),
         apiToken: 't',
-        fetchFn: (async () => new Response(body(fail), { status: 200 })) as unknown as typeof fetch,
+        fetchFn: (async () => new Response(body(fail), { status })) as unknown as typeof fetch,
       });
-    const err = async (fail: boolean) => dbFor(fail).send({ sql: 'SELECT 1' }).then(() => null, (e: unknown) => e);
+    const err = async (fail: boolean, status = 200) => dbFor(fail, status).send({ sql: 'SELECT 1' }).then(() => null, (e: unknown) => e);
     expect(classifyDbFailure(await err(true))).toBe('transport');
     expect(classifyDbFailure(await err(false))).toBe('refused');
+    expect(classifyDbFailure(await err(true, 503))).toBe('transport');
+    // A refusal stays a refusal when its body is then lost: a revoked token stops the keeper.
+    expect(classifyDbFailure(await err(true, 401))).toBe('refused');
+    expect(classifyDbFailure(await err(true, 403))).toBe('refused');
   });
   it('reads the cause chain', () => {
     expect(classifyDbFailure(new Error('wrapped', { cause: new D1HttpError('x', 502) }))).toBe('transport');
