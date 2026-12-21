@@ -283,3 +283,5 @@ The browser wallet forwards only reads to local Anvil. If the selected block pre
 Optionally set `ALPHA06_SCREENSHOTS` to a private output directory outside the repository. Screenshots can contain balances and wallet addresses. Review navigation overlap and wrapping before release. Check live reinvestment coverage separately with `/keeper/steps`. A recent roll scan applies only to that network and deployment. Off and unverified must remain distinct, and a scan never guarantees a particular loan will reinvest.
 
 On small screens the selected market network badge must remain visible above Compare. Both network destinations must retain their own name and arrow even with long APR text.
+
+Check an immediate direct take in the block where terms were set. A refusal for fresh terms must identify the affected order even later in a route. Show the unlock time if the chain supplies it. A new preview is still required. The additional network samples use the observed 100 mUSDC Auto-lend minimum. Check the live minimum before submitting.

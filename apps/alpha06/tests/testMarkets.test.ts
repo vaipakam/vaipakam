@@ -10,6 +10,7 @@ test('additional testnet samples cover both sides without crossing rates', () =>
     assert.equal(supply.length, 10)
     assert.equal(requests.length, 10)
     assert.equal(rules.length, 5)
+    assert.ok(rules.every(r => r.min >= 100n * 10n ** 18n && r.cap >= r.min))
     assert.ok(Math.max(...requests.map((o) => o.rate)) < Math.min(...[...supply, ...rules].map((o) => o.rate)))
     assert.equal(new Set(items.map((o) => o.token)).size, 12)
     for (const cash of [true, false])
