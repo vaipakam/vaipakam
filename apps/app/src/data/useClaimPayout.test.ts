@@ -229,6 +229,13 @@ describe('borrowerPayoutWhat', () => {
     );
   });
 
+  // #4537 part B — a flagged borrower's held rest of a basket closed out in
+  // kind: its own lane, never stated as the lender's.
+  it('states a basket rest held for the borrower’s side', () => {
+    const what = borrowerPayoutWhat({ ...base, basketHeld: [known('6 WBTC')] });
+    expect(what).toBe(labels.basketRestHeld('6 WBTC'));
+  });
+
   it('keeps a lane that is loading or unreadable rather than dropping it', () => {
     const what = borrowerPayoutWhat({ ...base, base: known('5 USDC'), surplus: loading, extraCollateral: unreadable });
     expect(what).toContain(labels.swapSurplus(labels.amountLoadingInline));
@@ -266,6 +273,20 @@ describe('lenderPayoutWhat', () => {
     collateral: '1 WETH',
     labels,
   };
+
+  // #4537 part B — a basket closed out in kind: each slice owed to the
+  // lender's side is its own lane, beside the claim row and held proceeds.
+  it('states each basket slice as owed to the lender’s side', () => {
+    const what = lenderPayoutWhat({
+      ...base,
+      kind: 'default',
+      held: known('3 USDC'),
+      basketSlices: [known('2 WETH'), loading],
+    });
+    expect(what).toContain(labels.heldFor('3 USDC'));
+    expect(what).toContain(labels.basketSliceOwed('2 WETH'));
+    expect(what).toContain(labels.basketSliceOwed(labels.amountLoadingInline));
+  });
 
   it('keeps a non-fungible default recovery beside held proceeds', () => {
     const what = lenderPayoutWhat({ ...base, kind: 'default', nftClaim: 'NFT 0xab…cd #7', held: known('3 USDC') });

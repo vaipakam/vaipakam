@@ -2293,6 +2293,25 @@ export const ROW_RULES: readonly RowRule[] = [
       { party: { arg: 'to' }, direction: 'in', kind: 'Held funds received with the position', side: 'lender', note: CONSOLIDATION_NOTE },
     ],
   },
+  // #4537 part B — a basket loan's legs move between vaults one leg at a
+  // time, each measured (`asked` left, `arrived` reached the vault), always
+  // from the stored borrower's vault to the borrower position's current
+  // holder's. On an open loan (`OutflowReason.CONSOLIDATION`) the legs
+  // follow the position, still under the loan's lien; once the loan has
+  // closed (`OutflowReason.COLLATERAL_RELEASE`) what is left of each leg goes
+  // to the holder free. A move into the same vault emits nothing, so every
+  // event is a move between two wallets.
+  {
+    id: 'BasketLegMoved.asked',
+    event: 'BasketLegMoved',
+    amount: { arg: 'asked' },
+    asset: { arg: 'asset' },
+    legs: [
+      { party: { arg: 'from' }, direction: 'out', kind: 'Collateral moved to the position’s new holder', side: 'borrower' },
+      { party: { arg: 'to' }, direction: 'in', kind: 'Collateral received with the position', side: 'borrower' },
+    ],
+    shortDelivery: { net: 'asked', received: 'arrived' },
+  },
   {
     id: 'PerkPurchased.vpfiSpent',
     event: 'PerkPurchased',

@@ -83,11 +83,20 @@ export function useClaimPayoutText(
   const claimAssetMeta = useTokenMeta(loan?.claim.asset ?? undefined);
   const surplusMeta = useTokenMeta(loan?.claim.surplus?.asset);
   const extraMeta = useTokenMeta(loan?.claim.extraCollateral?.asset);
+  // #4537 part B — what a basket's split lien holds for this side, one lane
+  // per leg (at most three).
+  const slices = loan?.claim.basketSlices ?? [];
+  const slice0Meta = useTokenMeta(slices[0]?.asset);
+  const slice1Meta = useTokenMeta(slices[1]?.asset);
+  const slice2Meta = useTokenMeta(slices[2]?.asset);
   const hasHeld = loan !== undefined && loan.role === 'lender' && loan.claim.heldForLender > 0n;
   const heldMeta = useTokenMeta(hasHeld ? (loan?.claim.heldAsset ?? undefined) : undefined);
   if (!loan) return null;
   const labels = copy.claims.row;
   const fmt = amountFormatter(precision);
+  const sliceLanes = slices
+    .map((sl, i) => laneAmount(sl.amount, [slice0Meta, slice1Meta, slice2Meta][i] ?? { isError: true }, fmt))
+    .filter((l): l is LaneAmount => l !== null);
   const base = laneAmount(loan.claim.amount, claimAssetMeta, fmt);
   // A held asset the probe could not resolve is stated as unreadable, not
   // as loading: no read is in flight that could ever name it.
@@ -137,6 +146,7 @@ export function useClaimPayoutText(
       recordedZero,
       nftClaim: nftClaimLabel(loan.claim),
       held,
+      basketSlices: sliceLanes,
       principalPlusInterest: principalMeta.data
         ? labels.principalPlusInterest(
             fmt(loan.principal, principalMeta.data.decimals),
@@ -202,6 +212,7 @@ export function useClaimPayoutText(
       extraCollateral: loan.claim.extraCollateral
         ? laneAmount(loan.claim.extraCollateral.amount, extraMeta, fmt)
         : null,
+      basketHeld: sliceLanes,
       collateral: collateralStr,
       labels,
     });
@@ -310,6 +321,9 @@ export function lenderPayoutWhat(args: {
   recordedZero?: boolean;
   nftClaim: string | null;
   held: LaneAmount | null;
+  /** #4537 part B — a basket closed out in kind: the lender side's slices,
+   *  waiting for this claim, one lane per leg. */
+  basketSlices?: readonly LaneAmount[];
   /** A proper close with no amount named: principal + interest, described. */
   principalPlusInterest: string | null;
   /** Describes the collateral when the claim names nothing. */
@@ -317,7 +331,13 @@ export function lenderPayoutWhat(args: {
   labels: RowLabels;
 }): string {
   const { labels } = args;
-  const heldLane = args.held ? labels.heldFor(amountPhrase(args.held, labels)) : null;
+  // The lanes paid beside the claim row: proceeds held for the lender, and a
+  // basket's slices owed to the lender's side.
+  const sideLanes = [
+    args.held ? labels.heldFor(amountPhrase(args.held, labels)) : null,
+    ...(args.basketSlices ?? []).map((a) => labels.basketSliceOwed(amountPhrase(a, labels))),
+  ].filter((l): l is string => l !== null);
+  const heldLane = sideLanes.length > 0 ? sideLanes.join(' + ') : null;
   const named = args.base?.kind === 'known' ? args.base.text : args.nftClaim;
   const unnamedAmount = args.base && args.base.kind !== 'known' ? amountPhrase(args.base, labels) : null;
   if (args.kind === 'proper') {
@@ -358,6 +378,9 @@ export function borrowerPayoutWhat(args: {
   returnedNft: string | null;
   surplus: LaneAmount | null;
   extraCollateral: LaneAmount | null;
+  /** #4537 part B — a flagged borrower's rest of a basket closed out in kind,
+   *  held for the borrower's side until this claim, one lane per leg. */
+  basketHeld?: readonly LaneAmount[];
   /** Describes the collateral when no lane names an amount. */
   collateral: string;
   labels: RowLabels;
@@ -375,6 +398,7 @@ export function borrowerPayoutWhat(args: {
   }
   if (args.surplus) lanes.push(labels.swapSurplus(amountPhrase(args.surplus, labels)));
   if (args.extraCollateral) lanes.push(labels.extraCollateral(amountPhrase(args.extraCollateral, labels)));
+  for (const held of args.basketHeld ?? []) lanes.push(labels.basketRestHeld(amountPhrase(held, labels)));
   if (lanes.length > 0) return joinLanes(lanes);
   if (args.status === 'defaulted' || args.status === 'liquidated') return labels.surplusAfterLiquidation;
   if (args.status === 'internal_matched') return labels.residualAfterMatch;
