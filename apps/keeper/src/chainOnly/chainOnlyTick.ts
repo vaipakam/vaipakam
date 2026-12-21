@@ -31,7 +31,8 @@ import { d1PrivateSendRecords } from '../privateRebroadcast';
 import { privateRouteEvents } from '../privateRouteOps';
 import { claimRunnerLease, createPassLeaseFence, LEASE_NAME } from '../runnerLease';
 import { d1TakeoverRecord } from '../nonceTakeover';
-import { PRIVATE_ROUTE_FLOOR_TTL_MS } from '../submissionRoute';
+import { createPublicClient, http, type Address, type PublicClient } from 'viem';
+import { getTransactionCount } from 'viem/actions';
 import { KEEPER_PASSES, cadenceSkipReason, runDeadline } from '../passSchedule';
 import { timedPass } from '../tick';
 import { parseChainIdList } from '../chainIdList';
@@ -59,6 +60,8 @@ export interface ChainOnlyTickDeps {
   /** Post an operator alert without any database (the mode's own alerts). */
   alert: (line: string) => Promise<void>;
   now?: () => number;
+  /** The mined-count read case B holds private sends on; defaults to each network's RPC. */
+  minedCount?: MinedCount;
 }
 
 /** An allowed pass's schedule slot and the body the mode runs for it, or null when it has no slot. */
@@ -84,15 +87,53 @@ export function recordAdoptions(record: ChainOnlyRecord): IndexerAdoptionRow[] {
   return record.chains.map((c) => ({ chain_id: c.chainId, diamond: c.indexerDiamond, reset_pending: 0 }));
 }
 
-/** Networks with a recorded private send still inside its nonce window. Pure. */
-export function privateSendHolds(record: ChainOnlyRecord, nowMs: number): Map<number, string> {
+/** Reads an account's MINED transaction count on a network's ordinary RPC. */
+export type MinedCount = (chainId: number, account: string) => Promise<number>;
+
+/**
+ * Networks with a recorded private send whose nonce the chain has not mined
+ * past yet (Security, #4853: no age limit). A count that cannot be read holds
+ * the network too: whether the send is still pending is then unknown. One read
+ * per account and network.
+ */
+export async function privateSendHolds(record: ChainOnlyRecord, minedCount: MinedCount): Promise<Map<number, string>> {
   const out = new Map<number, string>();
+  const counts = new Map<string, Promise<number>>();
   for (const p of record.privateSends) {
-    if (nowMs - p.sentAtMs < PRIVATE_ROUTE_FLOOR_TTL_MS) {
-      out.set(p.chainId, `a private send (nonce ${p.nonce}) made before the outage is still inside its nonce window, so nothing is sent on network ${p.chainId} until it passes`);
+    if (out.has(p.chainId)) continue;
+    const key = `${p.chainId}:${p.account}`;
+    let read = counts.get(key);
+    if (read === undefined) {
+      read = minedCount(p.chainId, p.account);
+      counts.set(key, read);
+    }
+    let mined: number;
+    try {
+      mined = await read;
+    } catch {
+      out.set(p.chainId, `whether a private send (nonce ${p.nonce}) made before the outage is mined cannot be read on network ${p.chainId}, so nothing is sent there`);
+      continue;
+    }
+    if (mined <= p.nonce) {
+      out.set(p.chainId, `a private send (nonce ${p.nonce}) made before the outage is not mined yet on network ${p.chainId} (mined count ${mined}), so nothing is sent there until it is`);
     }
   }
   return out;
+}
+
+/** The mined count read through each network's configured RPC. */
+function chainMinedCount(chains: readonly { id: number; rpc?: string }[]): MinedCount {
+  const clients = new Map<number, PublicClient>();
+  return async (chainId, account) => {
+    let c = clients.get(chainId);
+    if (c === undefined) {
+      const rpc = chains.find((x) => x.id === chainId)?.rpc;
+      if (!rpc) throw new Error(`network ${chainId} has no configured RPC`);
+      c = createPublicClient({ transport: http(rpc, { retryCount: 0, timeout: 10_000 }) }) as PublicClient;
+      clients.set(chainId, c);
+    }
+    return getTransactionCount(c, { address: account as Address, blockTag: 'latest' });
+  };
 }
 
 /** The spend cap's charge for one request. */
@@ -173,7 +214,7 @@ export async function runChainOnlyTick(
     armSubmissionRoutes({ routes: new Map() }, null, null);
     armDecisionRecord(resolved.KEEPER_DB, chains);
     setRunSink(deps.journalRun);
-    const holds = privateSendHolds(deps.record, now());
+    const holds = await privateSendHolds(deps.record, deps.minedCount ?? chainMinedCount(chains));
     const active = async () => (deps.stayActive() ? { held: true as const } : { held: false as const, reason: 'the chain-only stay ended or reached its cap' });
     baseFence = (pass) => {
       const row = chainOnlyPass(pass)!;

@@ -129,7 +129,8 @@ describe('case B: sales and the private nonce window', () => {
     );
   });
 
-  it('holds a network while a recorded private send is inside its nonce window', () => {
+  it('holds a network until the chain mines past a recorded private send, of any age', async () => {
+    const account = `0x${'2'.repeat(40)}`;
     const record = buildRecord({
       runnerId: 'host:test',
       build: 'b',
@@ -138,10 +139,11 @@ describe('case B: sales and the private nonce window', () => {
       leaseAcquiredAt: 1,
       schemaOkAt: 9_000_000,
       diamonds: new Map([[CHAIN, `0x${'1'.repeat(40)}`]]),
-      privateSends: [{ chainId: CHAIN, account: `0x${'2'.repeat(40)}`, nonce: 7, sentAtMs: 10_000_000 }],
+      privateSends: [{ chainId: CHAIN, account, nonce: 7, sentAtMs: 1 }],
       takeoverPending: [],
     });
-    expect(privateSendHolds(record, 10_000_000 + 60_000).get(CHAIN)).toMatch(/nonce 7/);
-    expect(privateSendHolds(record, 10_000_000 + 7 * 60_000).size).toBe(0);
+    expect((await privateSendHolds(record, async () => 7)).get(CHAIN)).toMatch(/nonce 7\) made before the outage is not mined yet/);
+    expect((await privateSendHolds(record, async () => 8)).size).toBe(0);
+    expect((await privateSendHolds(record, async () => Promise.reject(new Error('rpc')))).get(CHAIN)).toMatch(/cannot be read/);
   });
 });

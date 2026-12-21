@@ -2,6 +2,7 @@
  * Chain-only mode (#4850) on the machine: the store, the journal upload, the
  * spend cap's charge before signing, and the host step in front of the tick.
  */
+import { STAY_ALERT_INTERVAL_MS } from '../src/chainOnly/controller';
 import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -231,6 +232,29 @@ describe('the host step', () => {
     // lease term of it, so once the outage has lasted a full term it enters.
     expect(chainOnly).toHaveBeenCalled();
     expect((chainOnly.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ case: 'B' });
+  });
+
+  it('names paused sales with the stay alerts only: at entry and every six hours, not every tick', async () => {
+    const env = baseEnv({
+      CHAIN_ONLY_MODE_ENABLED: 'true',
+      KEEPER_DB: down,
+      PRIVATE_TX_RPCS: { get: async () => '84532=https://private.example' },
+    });
+    writeGoodRecord(env);
+    const tick = host(vi.fn(async () => ({ ran: [], skipped: [] })) as never);
+    const step = async (ms: number) => {
+      wall += ms;
+      mono += ms;
+      await tick(env, 0, () => undefined, vi.fn());
+    };
+    for (let t = 0; t <= LEASE_TTL_MS; t += 60_000) await step(60_000);
+    const pauseLines = () => posts.filter((l) => /sale steps are paused/.test(l)).length;
+    expect(pauseLines()).toBe(1);
+    // Well past the ten-minute repeat guard, still inside the six-hour alert.
+    for (let i = 0; i < 30; i++) await step(60_000);
+    expect(pauseLines()).toBe(1);
+    await step(STAY_ALERT_INTERVAL_MS);
+    expect(pauseLines()).toBe(2);
   });
 
   it('uploads the journal before the first normal tick after a stay, and holds while it cannot', async () => {

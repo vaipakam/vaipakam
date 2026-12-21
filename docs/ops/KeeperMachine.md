@@ -787,7 +787,7 @@ chain rather than the databases. It ships off.
 the unit. While it is armed, every good normal tick writes a local record of
 itself (`record.json`): this runner, this build, the lease acquisition it
 holds, every configured Diamond, the networks still held for a nonce takeover
-and any private send still inside its private window. The mode trusts nothing
+and every private send not yet mined, of any age. The mode trusts nothing
 else from the time before the outage.
 
 **When it runs.** Each tick probes both databases first. A refusal (a 4xx, an
@@ -803,8 +803,10 @@ a transport fault counts as an outage.
   and only when the record names this runner, this build and every
   configured Diamond, and its lease renewal was less than one time-to-live
   old when the faults began. With no lease to renew, nothing else can be
-  running by then. A network the record shows held for a takeover, or with a
-  private send still in its window, sends nothing. A pass that sells
+  running by then. A network the record shows held for a takeover sends
+  nothing, and so does a network with a recorded private send until the
+  chain's mined nonce for that account passes it (or while that cannot be
+  read). A pass that sells
   collateral is paused on a network that sends sales privately with no public
   fallback (`PRIVATE_TX_FALLBACK_CHAIN_IDS`), and the alerts name it.
 
@@ -837,8 +839,9 @@ the normal tick. If the upload fails, the tick holds and tries again next
 time; a journal line that cannot be read is alerted, never dropped silently.
 
 **Alerts** go to the ops chat directly, since the agent may be the thing that
-is down: on entry, every 6 hours of a stay, when a cap is reached, on exit and
-for each network whose sales are paused. A post Telegram did not accept is
+is down: on entry, every 6 hours of a stay, when a cap is reached and on exit.
+In case B the entry and 6-hour alerts also name, per network, the sales that
+are paused. A post Telegram did not accept is
 logged as not accepted by Telegram.
 
 **Never start the standby** while either database is down or the primary is

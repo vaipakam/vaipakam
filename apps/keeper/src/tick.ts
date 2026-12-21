@@ -39,7 +39,7 @@ import {
 import { createPublicClient, createWalletClient, http } from 'viem';
 import { adoptKeeperDeployments } from './keeperEpoch';
 import { armEpochFence, assertEpochsHold, configuredDiamonds } from './epochFence';
-import { recentPrivateSends, type GoodTick } from './chainOnly/goodTick';
+import { unminedPrivateSends, type GoodTick } from './chainOnly/goodTick';
 import { senderPoolHealth, signingKeyHealth } from './signingKeyAlert';
 import { resolveSenderPool, signingAccounts } from './senderPool';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -344,7 +344,7 @@ export async function runKeeperTick(
         leaseAcquiredAt: lease.acquiredAt,
         diamonds: configuredDiamonds(chains),
         takeoverPending: [...takeoverBlocked.keys()],
-        privateSendsSince: (sinceMs) => recentPrivateSends(resolved.KEEPER_DB, sinceMs),
+        unminedPrivateSends: () => unminedPrivateSends(resolved.KEEPER_DB),
       });
     } catch (err) {
       // eslint-disable-next-line no-console

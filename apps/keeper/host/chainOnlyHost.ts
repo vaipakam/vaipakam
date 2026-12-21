@@ -35,7 +35,7 @@ import { configuredDiamonds } from '../src/epochFence';
 import { getChainConfigs, resolveEnv, type WorkerEnv } from '../src/env';
 import { keeperBuild } from '../src/decisionRecord';
 import { LEASE_TTL_MS } from '../src/runnerLease';
-import { PRIVATE_ROUTE_FLOOR_TTL_MS, readSubmissionRoutes } from '../src/submissionRoute';
+import { readSubmissionRoutes } from '../src/submissionRoute';
 import { parseChainIdList } from '../src/chainIdList';
 import { postToTelegram } from '../src/opsAlert';
 import { ChainOnlyStore, DEFAULT_STATE_DIR, RECORD_FILE, STAY_FILE } from './chainOnlyStore';
@@ -182,7 +182,7 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
   /** The good-tick hook: refresh the record. Throws to the tick, which logs it. */
   const goodTickHook = (env: WorkerEnv, s: ChainOnlyStore, schemaOkAt: number) => async (good: GoodTick): Promise<void> => {
     const at = nowWall();
-    const privateSends = await good.privateSendsSince(at - PRIVATE_ROUTE_FLOOR_TTL_MS);
+    const privateSends = await good.unminedPrivateSends();
     s.writeJson(
       RECORD_FILE,
       buildRecord({
@@ -327,8 +327,9 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
     const c = action.case;
 
     // Case B pauses sales where the network sends them privately with no
-    // public fallback. Say which, once per stay, so it is never a silence.
-    if (c === 'B' && resolved !== null) {
+    // public fallback. Say which with the stay's own alerts (entry and every
+    // six hours), so it is never a silence and never a repeat every tick.
+    if (c === 'B' && resolved !== null && decided.alerts.length > 0) {
       const routes = readSubmissionRoutes(resolved.PRIVATE_TX_RPCS, resolved.PRIVATE_TX_FALLBACK_CHAIN_IDS, resolved.PRIVATE_TX_PUBLIC_AFTER_SECONDS);
       const fallback = parseChainIdList('PRIVATE_TX_FALLBACK_CHAIN_IDS', resolved.PRIVATE_TX_FALLBACK_CHAIN_IDS);
       if ('routes' in routes && 'chains' in fallback) {
