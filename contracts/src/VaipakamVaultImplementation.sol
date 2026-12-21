@@ -698,6 +698,16 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         if (o.amount == 0 || o.to == address(0)) revert ZeroOutflow();
         if (!_destinationAllowed(o)) revert OutflowDestinationRefused(o.class_, o.to);
         _requireOwnFree(o);
+        // #4534 — a payment to the recovery address (an escape or a
+        // clawback) ends every refill rule the owner signed before it.
+        if (o.class_ == VaultOutflowTypes.OutflowClass.Recovery) {
+            (bool ok, bytes memory ret) = LEDGER.delegatecall(abi.encodeCall(VaultLedger.noteRecoveryOut, ()));
+            if (!ok) {
+                assembly ("memory-safe") {
+                    revert(add(ret, 0x20), mload(ret))
+                }
+            }
+        }
         if (o.kind == VaultOutflowTypes.AssetKind.ERC20) {
             IERC20(o.asset).safeTransfer(o.to, o.amount);
         } else if (o.kind == VaultOutflowTypes.AssetKind.ERC721) {

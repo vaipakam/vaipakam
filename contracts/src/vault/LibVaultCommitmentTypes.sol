@@ -129,6 +129,18 @@ library LibVaultCommitmentTypes {
     ///         asset, and a header of nothing pulls nothing.
     uint8 internal constant KIND_BASKET_ACCEPT = 7;
 
+    /// @notice #4534 — the owner's refill rule on a borrowing's collateral
+    ///         reserve (VLT-168): the header sets nothing aside (every field
+    ///         after the deadline zero), then the borrowing, the asset, the
+    ///         health factor the platform refills at and the one it refills
+    ///         towards, the free balance the owner keeps, the most per refill,
+    ///         the most per window (PRM-131, counted per asset across every
+    ///         row) and the end date. Records the rule on that borrowing's
+    ///         collateral `RESERVE` row; opens and widens nothing. The window
+    ///         and the spacing (PRM-131, PRM-132) are the vault's constants,
+    ///         not signed fields.
+    uint8 internal constant KIND_RESERVE_REFILL = 8;
+
     /// @notice The fields of `CreateOfferParams`, in its order.
     uint256 internal constant OFFER_FIELDS = 33;
     /// @notice The fields of an `Accept` after the header.
@@ -137,6 +149,8 @@ library LibVaultCommitmentTypes {
     uint256 internal constant LENDING_BALANCE_FIELDS = 3;
     /// @notice The fields of a `Reserve` after the header.
     uint256 internal constant RESERVE_FIELDS = 3;
+    /// @notice The fields of a `ReserveRefill` after the header.
+    uint256 internal constant RESERVE_REFILL_FIELDS = 8;
     /// @notice The leg slots of a `BasketAccept`, and the words of each.
     uint256 internal constant BASKET_LEG_SLOTS = 3;
     uint256 internal constant BASKET_LEG_WORDS = 4;
@@ -214,6 +228,11 @@ library LibVaultCommitmentTypes {
         "Reserve(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
         ",uint256 setAsideAmount,uint256 borrowingId,uint256 loanId,uint8 reserveKind)";
 
+    string internal constant RESERVE_REFILL_TYPE =
+        "ReserveRefill(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
+        ",uint256 setAsideAmount,uint256 borrowingId,address asset,uint256 triggerHf,uint256 targetHf"
+        ",uint256 floor,uint256 maxPerRefill,uint256 maxPerWindow,uint64 endsAt)";
+
     bytes32 internal constant SET_ASIDE_TYPEHASH = keccak256(bytes(SET_ASIDE_TYPE));
     bytes32 internal constant OFFER_POST_TYPEHASH = keccak256(bytes(OFFER_POST_TYPE));
     bytes32 internal constant TAKEOVER_POST_TYPEHASH = keccak256(bytes(TAKEOVER_POST_TYPE));
@@ -221,6 +240,7 @@ library LibVaultCommitmentTypes {
     bytes32 internal constant BASKET_ACCEPT_TYPEHASH = keccak256(bytes(BASKET_ACCEPT_TYPE));
     bytes32 internal constant LENDING_BALANCE_TYPEHASH = keccak256(bytes(LENDING_BALANCE_TYPE));
     bytes32 internal constant RESERVE_TYPEHASH = keccak256(bytes(RESERVE_TYPE));
+    bytes32 internal constant RESERVE_REFILL_TYPEHASH = keccak256(bytes(RESERVE_REFILL_TYPE));
 
     /// @notice The Permit2 witness type string for each kind: the kind's own
     ///         type, named in the witness slot, then Permit2's
@@ -297,6 +317,7 @@ library LibVaultCommitmentTypes {
         if (kind == KIND_ACCEPT) return (ACCEPT_TYPEHASH, HEADER_WORDS + ACCEPT_FIELDS);
         if (kind == KIND_LENDING_BALANCE) return (LENDING_BALANCE_TYPEHASH, HEADER_WORDS + LENDING_BALANCE_FIELDS);
         if (kind == KIND_RESERVE) return (RESERVE_TYPEHASH, HEADER_WORDS + RESERVE_FIELDS);
+        if (kind == KIND_RESERVE_REFILL) return (RESERVE_REFILL_TYPEHASH, HEADER_WORDS + RESERVE_REFILL_FIELDS);
         if (kind == KIND_BASKET_ACCEPT) {
             return (BASKET_ACCEPT_TYPEHASH, BASKET_LEGS_AT + BASKET_LEG_SLOTS * BASKET_LEG_WORDS);
         }
@@ -309,7 +330,7 @@ library LibVaultCommitmentTypes {
         if (class_ == LT.NONE) return true;
         if (kind == KIND_OFFER_POST || kind == KIND_TAKEOVER_POST) return class_ == LT.OFFER_PRINCIPAL;
         if (kind == KIND_LENDING_BALANCE) return class_ == LT.LENDING_MANDATE;
-        if (kind == KIND_RESERVE) return class_ == LT.RESERVE;
+        if (kind == KIND_RESERVE || kind == KIND_RESERVE_REFILL) return class_ == LT.RESERVE;
         return false;
     }
 
@@ -342,6 +363,11 @@ library LibVaultCommitmentTypes {
             if (borrowingId != 0) return (true, LT.reserveRef(borrowingId, reserveKind));
             return (false, reserveKind);
         }
+        if (kind == KIND_RESERVE_REFILL) {
+            (,,,,, uint256 borrowingId) =
+                abi.decode(terms, (uint256, uint256, address, uint256, uint256, uint256));
+            return (true, LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND));
+        }
         return (false, 0);
     }
 
@@ -352,6 +378,25 @@ library LibVaultCommitmentTypes {
         if (kind != KIND_LENDING_BALANCE) return st;
         (,,,,, st.renewCeiling, st.renewInterest, st.renewUntil) =
             abi.decode(terms, (uint256, uint256, address, uint256, uint256, uint256, bool, uint64));
+    }
+
+    /// @notice #4534 — the refill rule a `ReserveRefill` commitment's terms
+    ///         (already length-checked) name, with `commitment` set; the
+    ///         vault stamps the rest. A header that sets anything aside, or a
+    ///         word out of its type's range, is malformed.
+    function refillOf(bytes memory terms, bytes32 commitment) internal pure returns (LT.Refill memory r) {
+        uint256[13] memory w = abi.decode(terms, (uint256[13]));
+        if (w[2] != 0 || w[3] != 0 || w[4] != 0 || w[6] > type(uint160).max || w[12] > type(uint64).max) {
+            revert CommitmentTermsMalformed(KIND_RESERVE_REFILL, terms.length);
+        }
+        r.commitment = commitment;
+        r.asset = address(uint160(w[6]));
+        r.triggerHf = w[7];
+        r.targetHf = w[8];
+        r.floor = w[9];
+        r.maxPerRefill = w[10];
+        r.maxPerWindow = w[11];
+        r.endsAt = uint64(w[12]);
     }
 
     /// @notice The lien class a commitment of `kind` holds what it sets aside

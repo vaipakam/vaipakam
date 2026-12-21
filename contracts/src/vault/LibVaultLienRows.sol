@@ -413,16 +413,203 @@ library LibVaultLienRows {
         uint256 rowAfter = l.liens[k].amount + amount;
         uint256 exposure = rowAfter + l.owedOut[k];
         if (exposure > st.renewCeiling) revert StandingWidenRefused(k, 6);
-        // What it sets aside must be free: by this record and, for the
-        // ERC-20 a lending balance holds, by the vault's own token balance.
-        uint256 free = L.freeOf(l, asset, 0);
+        if (amount > freeErc20(l, asset)) revert StandingWidenRefused(k, 9);
+        adjust(l, class_, rowRef, asset, 0, amount, true);
+        emit LienRenewed(k, ref, amount, rowAfter, st.renewCeiling - exposure);
+    }
+
+    /// @notice The owner's free balance of the ERC-20 `asset`: the lesser of
+    ///         this record's free figure and the vault's own token balance
+    ///         less what liens and held amounts take. Both widenings without
+    ///         a fresh owner proof (a renewal, a refill) set aside only this.
+    function freeErc20(L.Layout storage l, address asset) internal view returns (uint256 free) {
+        free = L.freeOf(l, asset, 0);
         uint256 taken = l.liened[asset][0] + l.held[asset][0];
         uint256 bal = IERC20(asset).balanceOf(address(this));
         uint256 room = bal > taken ? bal - taken : 0;
         if (room < free) free = room;
-        if (amount > free) revert StandingWidenRefused(k, 9);
-        adjust(l, class_, rowRef, asset, 0, amount, true);
-        emit LienRenewed(k, ref, amount, rowAfter, st.renewCeiling - exposure);
+    }
+
+    // ─── #4534 — the owner's refill rule on a collateral reserve ─────────
+
+    /// @notice The owner's refill rule on the reserve row `key` is recorded
+    ///         under `commitment` (see `LibVaultLienTypes.Refill`).
+    event RefillRuleSet(
+        bytes32 indexed key,
+        bytes32 indexed commitment,
+        address asset,
+        uint256 triggerHf,
+        uint256 targetHf,
+        uint256 floor,
+        uint256 maxPerRefill,
+        uint256 maxPerWindow,
+        uint64 endsAt
+    );
+    /// @notice The refill rule on `key` ended: `by` 1 the owner, 2 the
+    ///         platform (a fact only it sees, such as the borrowing closing).
+    event RefillRuleEnded(bytes32 indexed key, bytes32 indexed commitment, uint8 by);
+    /// @notice The reserve row `key` was refilled by `amount` of `asset`
+    ///         from the owner's free balance, under the rule `commitment`.
+    ///         No token moved. `windowLeft` is what the rule's window most
+    ///         still allows for the asset, `freeLeft` the owner's free balance
+    ///         after it.
+    event ReserveRefilled(
+        bytes32 indexed key,
+        bytes32 indexed commitment,
+        address indexed asset,
+        uint256 amount,
+        uint256 rowAfter,
+        uint256 windowLeft,
+        uint256 freeLeft
+    );
+    /// @notice A refill rule refused when the owner's commitment is used.
+    ///         `reason`: 1 a malformed rule (an asset of zero, or the header
+    ///         sets something aside), 2 a trigger not below its target, 3 a
+    ///         zero limit, 4 an end date already passed.
+    error RefillRuleRefused(bytes32 key, uint8 reason);
+    /// @notice A refill refused. `reason`: 1 no rule in force, 2 past its
+    ///         end date, 3 the vault is locked, 4 the account was recovered,
+    ///         5 the owner wallet or its signers changed, or a payment went to
+    ///         the recovery address, since the owner signed, 6 within an hour
+    ///         of an unlock, 7 within an hour of the row's last refill,
+    ///         8 nothing, or more than the rule's most per refill, 9 past what
+    ///         is left of the window most for the asset, 10 the owner's free
+    ///         balance would fall below the rule's floor, 11 the reserve row
+    ///         does not stand.
+    error RefillRefused(bytes32 key, uint8 reason);
+
+    /// @notice Record the owner's refill rule on the reserve row `key` under
+    ///         `commitment`, replacing any earlier rule on that row. The
+    ///         row's last refill time and the asset's window are kept, so a
+    ///         new rule resets neither. Stamps the owner wallet `owner`, the
+    ///         applied signers and the count of payments to the recovery
+    ///         address, each of which ends the rule when it changes.
+    function setRefill(L.Layout storage l, bytes32 key, LT.Refill memory r, address owner) internal {
+        if (r.asset == address(0)) revert RefillRuleRefused(key, 1);
+        if (r.triggerHf >= r.targetHf) revert RefillRuleRefused(key, 2);
+        if (r.maxPerRefill == 0 || r.maxPerWindow == 0) revert RefillRuleRefused(key, 3);
+        if (r.endsAt <= block.timestamp) revert RefillRuleRefused(key, 4);
+        r.ended = false;
+        r.owner = owner;
+        r.signers = signersHash();
+        r.recoveryOuts = l.recoveryOuts;
+        l.refill[key] = r;
+        emit RefillRuleSet(
+            key, r.commitment, r.asset, r.triggerHf, r.targetHf, r.floor, r.maxPerRefill, r.maxPerWindow, r.endsAt
+        );
+    }
+
+    /// @notice End the refill rule on `key` (`by` as {RefillRuleEnded}). A
+    ///         row with no rule, or an ended one, is left as it is.
+    function endRefill(L.Layout storage l, bytes32 key, uint8 by) internal {
+        LT.Refill storage r = l.refill[key];
+        if (r.commitment == bytes32(0) || r.ended) return;
+        r.ended = true;
+        emit RefillRuleEnded(key, r.commitment, by);
+    }
+
+    /// @notice The first reason a refill of `key` cannot run now, whatever
+    ///         its amount (0 = none), and the earliest time the time-bound
+    ///         reasons lift. One rule for the refill and its read.
+    function refillBlocker(L.Layout storage l, bytes32 key, address owner)
+        internal
+        view
+        returns (uint8 reason, uint256 nextAt)
+    {
+        LT.Refill storage r = l.refill[key];
+        if (r.commitment == bytes32(0) || r.ended) return (1, 0);
+        if (block.timestamp > r.endsAt) return (2, 0);
+        P.Layout storage p = P.layout();
+        if (p.locked) return (3, 0);
+        if (p.recovered) return (4, 0);
+        if (owner != r.owner || signersHash() != r.signers || l.recoveryOuts != r.recoveryOuts) return (5, 0);
+        if (p.unlockedAt != 0 && block.timestamp < uint256(p.unlockedAt) + LT.REFILL_SPACING) {
+            return (6, uint256(p.unlockedAt) + LT.REFILL_SPACING);
+        }
+        uint64 last = l.refilledAt[key];
+        if (last != 0 && block.timestamp < uint256(last) + LT.REFILL_SPACING) {
+            return (7, uint256(last) + LT.REFILL_SPACING);
+        }
+        if (l.liens[key].class_ != LT.RESERVE || l.liens[key].asset != r.asset) return (11, 0);
+    }
+
+    /// @notice What the asset's window has counted over the last
+    ///         `REFILL_WINDOW` (at hour granularity, never less), across every
+    ///         row of this vault.
+    function windowSpent(L.Layout storage l, address asset) internal view returns (uint256 spent) {
+        LT.RefillHour[25] storage hours_ = l.refillHours[asset];
+        uint256 nowHour = block.timestamp / 1 hours;
+        uint256 span = LT.REFILL_WINDOW / 1 hours;
+        for (uint256 i; i < LT.REFILL_SLOTS; ++i) {
+            LT.RefillHour storage h = hours_[i];
+            if (h.amount != 0 && uint256(h.hour) + span >= nowHour) spent += h.amount;
+        }
+    }
+
+    /// @notice The most a refill of `key` may set aside now under the rule
+    ///         and the vault's own figures (0 with a reason when none), and
+    ///         the owner's free balance above the floor. Ignores the health
+    ///         factors, which only the platform prices.
+    function refillRoom(L.Layout storage l, bytes32 key, address owner)
+        internal
+        view
+        returns (uint256 room, uint8 reason, uint256 nextAt, uint256 windowLeft, uint256 aboveFloor)
+    {
+        (reason, nextAt) = refillBlocker(l, key, owner);
+        LT.Refill storage r = l.refill[key];
+        if (r.commitment == bytes32(0)) return (0, reason, nextAt, 0, 0);
+        uint256 spent = windowSpent(l, r.asset);
+        windowLeft = r.maxPerWindow > spent ? r.maxPerWindow - spent : 0;
+        uint256 free = freeErc20(l, r.asset);
+        aboveFloor = free > r.floor ? free - r.floor : 0;
+        if (reason != 0) return (0, reason, nextAt, windowLeft, aboveFloor);
+        room = r.maxPerRefill;
+        if (windowLeft < room) room = windowLeft;
+        if (aboveFloor < room) room = aboveFloor;
+    }
+
+    /// @notice #4534 — refill the reserve row `key` by `amount` from the
+    ///         owner's free balance, within the owner's refill rule on it
+    ///         (R0's refill exception): in force and before its end date,
+    ///         never while locked, within an hour of an unlock or of the
+    ///         row's last refill; never past the rule's most per refill, what
+    ///         is left of its window most for the asset (counted across every
+    ///         row), or the free balance above its floor. The window and the
+    ///         row's last refill time are written in the same step. Moves no
+    ///         token; never creates, revives or extends a rule.
+    function refill(L.Layout storage l, uint256 rowRef, uint256 amount, address owner) internal {
+        bytes32 key = LT.key(LT.RESERVE, rowRef);
+        (uint8 reason,) = refillBlocker(l, key, owner);
+        if (reason != 0) revert RefillRefused(key, reason);
+        LT.Refill storage r = l.refill[key];
+        if (amount == 0 || amount > r.maxPerRefill) revert RefillRefused(key, 8);
+        uint256 spent = windowSpent(l, r.asset) + amount;
+        if (spent > r.maxPerWindow) revert RefillRefused(key, 9);
+        uint256 free = freeErc20(l, r.asset);
+        if (free < amount || free - amount < r.floor) revert RefillRefused(key, 10);
+        _countHour(l, r.asset, amount);
+        l.refilledAt[key] = uint64(block.timestamp);
+        adjust(l, LT.RESERVE, rowRef, r.asset, 0, amount, true);
+        emit ReserveRefilled(key, r.commitment, r.asset, amount, l.liens[key].amount, r.maxPerWindow - spent, free - amount);
+    }
+
+    /// @dev Count `amount` in the asset's slot for this hour (a slot from an
+    ///      older hour is reused once out of the window).
+    function _countHour(L.Layout storage l, address asset, uint256 amount) private {
+        uint256 nowHour = block.timestamp / 1 hours;
+        LT.RefillHour storage h = l.refillHours[asset][nowHour % LT.REFILL_SLOTS];
+        if (h.hour != nowHour) {
+            h.hour = uint64(nowHour);
+            h.amount = amount;
+        } else {
+            h.amount += amount;
+        }
+    }
+
+    /// @notice The applied signers of this vault's protected account, as one
+    ///         hash (in their recorded order).
+    function signersHash() internal view returns (bytes32) {
+        return keccak256(abi.encodePacked(P.layout().signers));
     }
 
     /// @dev Note `amount` given up by the lending balance row `k` in this

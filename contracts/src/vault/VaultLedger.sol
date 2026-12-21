@@ -9,6 +9,7 @@ import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
 /// @dev The vault reads it runs on itself, through its own entries.
 interface ILedgerVaultSelf {
     function vaultDiamond() external view returns (address);
+    function vaultOwner() external view returns (address);
 }
 
 /**
@@ -359,6 +360,62 @@ contract VaultLedger {
     }
 
     /// @dev A write: by delegatecall from a vault, asked by its Diamond.
+    // ─── #4534 — the owner's refill rule on a collateral reserve ─────────
+
+    /// @notice A refill rule may be ended only by the vault's owner or its
+    ///         Diamond.
+    error RefillEndNotAllowed(address caller);
+
+
+    /**
+     * @notice #4534 — refill `borrowingId`'s collateral reserve row by
+     *         `amount` from the owner's free balance, within the owner's
+     *         refill rule on it (`LibVaultLienRows.refill`). Only the vault's
+     *         Diamond, which decides from the health factors that a refill is
+     *         due and how much reaches the target. Moves no token.
+     */
+    function refillReserve(uint256 borrowingId, uint256 amount) external {
+        _write();
+        R.refill(L.layout(), LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND), amount, ILedgerVaultSelf(address(this)).vaultOwner());
+    }
+
+    /**
+     * @notice #4534 — end the refill rule on `borrowingId`'s collateral
+     *         reserve: the owner withdrawing it, or the Diamond on a fact
+     *         only it sees (a loan of the borrowing changing holder, the
+     *         borrowing closing). A row with no rule in force is left as is.
+     */
+    function endRefillRule(uint256 borrowingId) external {
+        if (address(this) == SELF) revert NotDelegateCall();
+        ILedgerVaultSelf self = ILedgerVaultSelf(address(this));
+        uint8 by;
+        if (msg.sender == self.vaultOwner()) by = 1;
+        else if (msg.sender == self.vaultDiamond()) by = 2;
+        else revert RefillEndNotAllowed(msg.sender);
+        R.endRefill(L.layout(), LT.key(LT.RESERVE, LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND)), by);
+    }
+
+    /// @notice #4534 — a payment to the recovery address left this vault
+    ///         (its own `transferOut` runs this): every refill rule signed
+    ///         before it ends.
+    function noteRecoveryOut() external {
+        _write();
+        L.layout().recoveryOuts += 1;
+    }
+
+    /// @notice #4534 — the refill rule on `borrowingId`'s collateral reserve
+    ///         and what a refill may set aside now by this vault's figures.
+    function refillRoomOf(uint256 borrowingId) external view returns (LT.RefillRoom memory v) {
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.RESERVE, LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND));
+        v.rule = l.refill[k];
+        (v.room, v.reason, v.nextAt, v.windowLeft, v.aboveFloor) =
+            R.refillRoom(l, k, ILedgerVaultSelf(address(this)).vaultOwner());
+        v.rowAmount = l.liens[k].amount;
+        v.window = LT.REFILL_WINDOW;
+        v.spacing = LT.REFILL_SPACING;
+    }
+
     function _write() private view {
         if (address(this) == SELF) revert NotDelegateCall();
         if (msg.sender != ILedgerVaultSelf(address(this)).vaultDiamond()) revert LedgerNotDiamond(msg.sender);

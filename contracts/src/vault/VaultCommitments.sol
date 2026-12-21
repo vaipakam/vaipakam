@@ -206,6 +206,12 @@ contract VaultCommitments {
                 revert CommitmentRefMismatch(h, ref, own);
             }
             L.Layout storage l = L.layout();
+            // #4534 — a refill rule sets nothing aside: it records the
+            // owner's bound on later refills of that reserve row.
+            if (kind == T.KIND_RESERVE_REFILL) {
+                R.setRefill(l, LT.key(class_, ref), T.refillOf(terms, h), _owner());
+                return commitment;
+            }
             uint256 free = L.freeOf(l, asset, tokenId);
             if (free < amount) revert CommitmentNotFree(h, free, amount);
             if (T.widens(kind)) R.widen(l, class_, ref, asset, tokenId, amount, h, T.standingOf(kind, terms));
