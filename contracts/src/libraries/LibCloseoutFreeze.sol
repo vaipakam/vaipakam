@@ -10,6 +10,7 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 
 /**
  * @title  LibCloseoutFreeze
@@ -202,7 +203,7 @@ library LibCloseoutFreeze {
         LibVaipakam.Storage storage s,
         uint256 loanId
     ) internal view returns (bool) {
-        uint256 n = s.loanBasketLegs[loanId].length;
+        uint256 n = LibLoanCollateral.basketLegCount(s.loans[loanId]);
         for (uint256 i; i < n; ++i) {
             if (s.basketRestHeld[loanId][i] > 0) return true;
         }

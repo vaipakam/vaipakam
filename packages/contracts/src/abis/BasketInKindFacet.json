@@ -206,6 +206,25 @@
   },
   {
     "type": "function",
+    "name": "returnRestInKind",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "returnUnsoldLeg",
     "inputs": [
       {
