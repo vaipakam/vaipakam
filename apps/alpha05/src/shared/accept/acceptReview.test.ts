@@ -405,7 +405,7 @@ describe('a due-by request’s term (#4734)', () => {
   it('states the whole days left at the chain clock, not the stored term', () => {
     expect(resolveTermAt(dated, NOW).durationDays).toBe(7n);
     const undated = { ...review().offer, dueBy: 0n };
-    expect(resolveTermAt(undated, NOW)).toBe(undated);
+    expect(resolveTermAt(undated, NOW)).toEqual(undated);
   });
   it('asks for a fresh review once the next whole day passes', () => {
     const a = review({ offer: resolveTermAt(dated, NOW) });

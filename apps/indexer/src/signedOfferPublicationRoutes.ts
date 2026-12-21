@@ -36,7 +36,7 @@ import { type Env } from './env';
 import { chainConfig, jsonResponse } from './signedOfferRoutes';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { ceilingOf } from './signedOfferEip712';
-import { refreshMarketPairSummaries } from './marketSummary';
+import { marketPairSummaryStatements } from './marketSummary';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 
 const HEX64 = /^0x[0-9a-fA-F]{64}$/;
@@ -124,30 +124,29 @@ export async function handleSignedOfferWithdrawal(
 
   const now = Math.floor(Date.now() / 1000);
   try {
-    // One batch: the record of the withdrawal and the drop of the order land
-    // together or not at all.
+    // One batch: the record of the withdrawal, the drop of the order and the
+    // recompute of its pair's discovery rows, every tenor, land together or
+    // not at all (Codex #4884 r2, r6). A dated order was counted under the
+    // term it had when its market was last refreshed, which need not be its
+    // term now, so the whole pair is recomputed. And the recompute cannot
+    // follow the delete as a step that may fail on its own: the sweep finds a
+    // pair only from orders still stored, so once the pair's last order is
+    // gone a missed refresh would leave its total standing for good.
     await env.DB.batch([
       env.DB.prepare(
         `INSERT OR IGNORE INTO signed_offer_withdrawals (chain_id, order_hash, withdrawn_at) VALUES (?, ?, ?)`,
       ).bind(chainId, orderHash, now),
       env.DB.prepare(`DELETE FROM signed_offers WHERE chain_id = ? AND order_hash = ?`).bind(chainId, orderHash),
+      ...marketPairSummaryStatements(
+        env.DB,
+        chainId,
+        { lendingAsset: row.lending_asset, collateralAsset: row.collateral_asset },
+        now,
+      ),
     ]);
   } catch (err) {
     console.error('[signedOfferPublication] withdrawal write failed', redactedError(err));
     return jsonResponse({ error: 'write-failed' }, 500);
-  }
-  // The pair's discovery rows, every tenor (Codex #4884 r2): a dated
-  // order was counted under the term it had when its market was last
-  // refreshed, which need not be its term now. The sweep repairs a miss.
-  try {
-    await refreshMarketPairSummaries(
-      env.DB,
-      chainId,
-      { lendingAsset: row.lending_asset, collateralAsset: row.collateral_asset },
-      now,
-    );
-  } catch (err) {
-    console.error('[signedOfferPublication] market_summary refresh failed', redactedError(err));
   }
   return jsonResponse({ chainId, orderHash, withdrawnAt: now }, 201);
 }

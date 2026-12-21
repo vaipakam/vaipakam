@@ -32,6 +32,7 @@
  */
 
 import { storedTermAtSql } from './offerTermSql';
+import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
@@ -1054,12 +1055,12 @@ function parseMarketFilter(url: URL): MarketFilter | 'bad' {
   if (rawDays !== null) {
     const n = Number(rawDays);
     // Upper bound is the contracts' hard governance ceiling:
-    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL = 4385` (LibVaipakam.sol:417)
+    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL` (contractBounds)
     // — `ConfigFacet.setMaxOfferDurationDays` range-bounds every value to it,
     // so no offer/loan can ever carry a longer tenor. Anything above is
     // clearly malformed input, never a tenor the contracts could allow
     // (Codex #1134 round-5 P2 — the earlier 3650 under-shot the ceiling).
-    if (!Number.isInteger(n) || n < 1 || n > 4385) return 'bad';
+    if (!Number.isInteger(n) || n < 1 || n > MAX_OFFER_DURATION_DAYS_CEIL) return 'bad';
     out.durationDays = n;
   }
   return out;

@@ -13,7 +13,7 @@ import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { LoanFacetABI, OfferMatchIntentFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
-import type { StoredOffer } from '../offers/acceptTerms';
+import { resolveTermAt, type TermResolvedOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import { interestAtDue, refinancePayoff, BPS } from '../offers/model';
 import { readOffer, readTreasuryFeeBps } from '../offers/reads';
@@ -30,7 +30,6 @@ import type { LegOutcome } from '../tx/outcome';
 import { lenderTermConsequences, lenderTermRows } from '../accept/lenderReceipt';
 import { lifFeeOf, readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { readRefinanceCover, refinanceCoverRows, type RefinanceCover } from '../offers/refinanceCover';
-import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -43,7 +42,11 @@ export interface SlotFillReview {
   /** The wallet and network it was read under (`reviewIdentity`). */
   identity: string;
   offerId: bigint;
-  offer: StoredOffer;
+  /** The request, its term resolved at this read's block time (#4734): a
+   *  due-by request's whole days left to its date then, which every figure
+   *  and the re-check compare, never a term worked out again later at the
+   *  device's clock (Codex #4884 r6). */
+  offer: TermResolvedOffer;
   /** The setting, as the protocol lists it at the read; null when it is no
    *  longer listed (stopped, or past what one read covers). */
   slot: IntentSummary | null;
@@ -104,7 +107,7 @@ export async function readSlotFillReview(own: OwnStateClient, diamond: Hex, offe
       ),
       oldLoan === null ? Promise.resolve(null) : readRefinanceCover(c, diamond, oldLoan, offerId, block.number),
     ]);
-    return { offer, slot, fill, verdict, fee, lif, classes, refinanceCover, block: block.number };
+    return { offer: resolveTermAt(offer, block.timestamp), slot, fill, verdict, fee, lif, classes, refinanceCover, block: block.number };
   });
   return {
     identity,
@@ -164,9 +167,9 @@ function lockedCollateral(r: SlotFillReview): bigint | null {
 }
 
 /** The request's terms the review states, as one comparable string. */
-function lifecycleKey(o: StoredOffer): string {
+function lifecycleKey(o: TermResolvedOffer): string {
   return [
-    BigInt(offerTermNow(o)),
+    o.durationDays,
     o.useFullTermInterest,
     o.allowsPartialRepay,
     o.periodicInterestCadence,
@@ -204,7 +207,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   // fee is stated as at most this and what reaches the borrower (or the old
   // loan's lender, on a refinance) as at least the rest.
   const payoff = refinancePayoff(o);
-  const openFee = r.lif === null ? null : lifFeeOf(r.fill, r.lif, BigInt(offerTermNow(o)));
+  const openFee = r.lif === null ? null : lifFeeOf(r.fill, r.lif, o.durationDays);
   rows.push({
     label: text('lendNow.rowOpeningFee'),
     value: openFee === null ? { kind: 'unknown', why: text('lendNow.openingFeeUnread') } : { kind: 'amount', asset: lending, amount: openFee },
@@ -235,7 +238,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   if (r.verdict?.spendsPriorityCredit === true) {
     rows.push({ label: text('lendNow.rowCredit'), value: { kind: 'text', text: text('lendNow.spendsCredit') }, binding: true });
   }
-  rows.push({ label: text('lendNow.rowTerm'), value: { kind: 'text', text: format('lendNow.termDays', { days: BigInt(offerTermNow(o)).toString() }) }, binding: true });
+  rows.push({ label: text('lendNow.rowTerm'), value: { kind: 'text', text: format('lendNow.termDays', { days: o.durationDays.toString() }) }, binding: true });
   // The request's lifecycle terms bind the loan the fill opens, as on a
   // wallet-funded accept: how interest is owed, its schedule, part
   // repayment and the rest, each stated even at its default.
@@ -249,7 +252,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
       : { label: text('lendNow.rowCollateral'), value: { kind: 'amount', asset: o.collateralAsset, amount: locked }, binding: false, note: text('lendNow.collateralPreview') },
   );
   if (rate !== null) {
-    const interest = interestAtDue(r.fill, rate, BigInt(offerTermNow(o)));
+    const interest = interestAtDue(r.fill, rate, o.durationDays);
     const feeNote: ReceiptText =
       r.treasuryFeeBps === null
         ? text('lendNow.feeUnread')

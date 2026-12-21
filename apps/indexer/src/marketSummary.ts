@@ -273,9 +273,23 @@ export async function refreshMarketPairSummaries(
   pair: MarketPair,
   nowSec: number,
 ): Promise<void> {
+  await db.batch(marketPairSummaryStatements(db, chainId, pair, nowSec));
+}
+
+/**
+ * The pair refresh as statements, for a write that takes an order OUT of the
+ * source tables to run in its own batch (Codex #4884 r6). The sweep finds a
+ * pair only from the rows the source tables still hold, so a refresh that
+ * failed after the pair's last order was deleted would leave its total
+ * standing for good. Run in the same transaction as the delete, the removal
+ * and its invalidation land together or not at all, and no marker is needed.
+ */
+export function marketPairSummaryStatements(
+  db: D1Database,
+  chainId: number,
+  pair: MarketPair,
+  nowSec: number,
+): D1PreparedStatement[] {
   const binds = [chainId, pair.lendingAsset.toLowerCase(), nowSec, pair.collateralAsset.toLowerCase()] as const;
-  await db.batch([
-    db.prepare(deleteWhere(PAIR_SCOPE)).bind(...binds),
-    db.prepare(recomputeWhere(PAIR_SCOPE)).bind(...binds),
-  ]);
+  return [db.prepare(deleteWhere(PAIR_SCOPE)).bind(...binds), db.prepare(recomputeWhere(PAIR_SCOPE)).bind(...binds)];
 }

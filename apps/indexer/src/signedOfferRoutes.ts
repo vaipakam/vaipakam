@@ -79,6 +79,15 @@ import { signedTermAtSql } from './offerTermSql';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
+import {
+  DUE_BY_MIN_TERM_DAYS,
+  ENUM_MAX,
+  intakeTermDays,
+  LIFECYCLE_FLEX_MASK,
+  LIFECYCLE_FLEX_SHORTER_TERM,
+  MAX_INTEREST_BPS,
+  MAX_OFFER_DURATION_DAYS_CEIL,
+} from './contractBounds';
 
 /** A signed offer: the order struct and its signature, which for a smart
  *  account (ERC-6492) can run to a few kilobytes (#2756), and since #4810 the
@@ -171,9 +180,9 @@ const DEADLINE_HORIZON_SECONDS = 30n * 86_400n;
  *  itself is now capped at 365d the exemption can no longer be stretched
  *  past 365 days either. */
 const EXPIRY_HORIZON_SECONDS = 365n * 86_400n;
-/** Mirrors `LibVaipakam.MAX_INTEREST_BPS` — the create-time upper-sanity
- *  ceiling on `interestRateBpsMax` (`InterestRateAboveCeiling`). */
-const MAX_INTEREST_BPS = 10_000n;
+/** `LibVaipakam.MAX_INTEREST_BPS` (`contractBounds`), as a bigint for the
+ *  rate comparison. */
+const MAX_RATE_BPS = BigInt(MAX_INTEREST_BPS);
 /** Mirrors `LibVaipakam.intervalDays` (LibVaipakam.sol:6031-6043) — the
  *  per-cadence checkpoint interval in days, keyed by the wire enum value
  *  (`PeriodicInterestCadence`: 0 None, 1 Monthly, 2 Quarterly,
@@ -209,17 +218,19 @@ const U256_FIELDS = [
  *  OfferType 0..1, AssetType 0..2, FillMode 0..2,
  *  PeriodicInterestCadence 0..4). */
 const ENUM_FIELDS: Record<string, number> = {
-  offerType: 1,
-  assetType: 2,
-  collateralAssetType: 2,
-  fillMode: 2,
-  periodicInterestCadence: 4,
-  // #3621 — the lender's "either" marks: bit 0 partial repay, bit 1 prepay
-  // listing, nothing else (`LifecycleFlexUnknownBits`).
-  lifecycleFlex: 3,
+  offerType: ENUM_MAX.OfferType,
+  assetType: ENUM_MAX.AssetType,
+  collateralAssetType: ENUM_MAX.AssetType,
+  fillMode: ENUM_MAX.FillMode,
+  periodicInterestCadence: ENUM_MAX.PeriodicInterestCadence,
+  // #3621 / #4733 — the lender's "either" marks (bit 0 partial repay, bit 1
+  // prepay listing, bit 2 this term or shorter); any other bit is refused
+  // (`LifecycleFlexUnknownBits`). A bitmask, so its inclusive max is the
+  // contract's mask (Codex #4884 r6: this read a stale 3).
+  lifecycleFlex: LIFECYCLE_FLEX_MASK,
   // #3635 A — the maker's market link: 0 none, 1 the averaged reference,
   // 2 the term average (`IRateReference.LinkKind`).
-  linkKind: 2,
+  linkKind: ENUM_MAX.LinkKind,
 };
 
 const ADDRESS_FIELDS = [
@@ -251,7 +262,7 @@ const U16_FIELDS = [
 const STAMP_BOUND_MAX_BPS = 10_000;
 /** #3635 A — `LibVaipakam.MAX_INTEREST_BPS`: the furthest a link's margin
  *  may sit from the linked rate, either way. */
-const MAX_LINK_MARGIN_BPS = 10_000;
+const MAX_LINK_MARGIN_BPS = MAX_INTEREST_BPS;
 const U16_MAX = 0xffffn;
 
 const BOOL_FIELDS = [
@@ -412,19 +423,27 @@ function validateOrder(
   }
   const dated = out.dueBy !== '0';
 
-  // durationDays — the contracts' hard governance ceiling is
-  // MAX_OFFER_DURATION_DAYS_CEIL = 4385 (same bound parseMarketFilter uses).
-  // A dated order carries 0 (#4734).
+  // durationDays — a dated order carries 0 (#4734, `DueByWithTerm`); an
+  // undated one names a term of at least one day.
   {
     const v = raw.durationDays;
     if (typeof v !== 'string' || !DEC.test(v)) return { error: 'invalid-durationDays' };
     const n = Number(v);
     if (dated) {
       if (n !== 0) return { error: 'due-by-with-term' };
-    } else if (!Number.isInteger(n) || n < 1 || n > 4385) {
+    } else if (!Number.isInteger(n) || n < 1) {
       return { error: 'invalid-durationDays' };
     }
     out.durationDays = v;
+  }
+  // ONE term rule for both shapes (Codex #4884 r6): the term the contract
+  // creates the offer with (`LibDueBy.createTerm`: the named term, or the
+  // whole days left to the due-by date) is held to the hard ceiling
+  // MAX_OFFER_DURATION_DAYS_CEIL (`OfferDurationExceedsCap`). A dated
+  // order's term only shrinks after intake, so passing here at intake is
+  // what every later fill also passes.
+  if (!dated && intakeTermDays(Number(out.durationDays), 0n, now) > MAX_OFFER_DURATION_DAYS_CEIL) {
+    return { error: 'invalid-durationDays' };
   }
 
   // amount — the matcher rejects a zero signed minimum (#616 round-3) and
@@ -466,7 +485,9 @@ function validateOrder(
     const dueBy = BigInt(out.dueBy as string);
     if (out.offerType !== '1') return { error: 'due-by-not-borrower-request' };
     if (dueBy > TS_SANITY_MAX) return { error: 'invalid-dueBy' };
-    if (dueBy < BigInt(now) + DAY_SECONDS) return { error: 'due-by-too-close' };
+    const term = intakeTermDays(0, dueBy, now);
+    if (term < DUE_BY_MIN_TERM_DAYS) return { error: 'due-by-too-close' };
+    if (term > MAX_OFFER_DURATION_DAYS_CEIL) return { error: 'due-by-term-above-ceiling' };
     const end = BigInt(out.expiresAt as string);
     if (end === 0n || end > dueBy - DAY_SECONDS) return { error: 'due-by-end-too-late' };
   }
@@ -559,6 +580,12 @@ function validateOrder(
   if (out.lifecycleFlex !== '0' && out.offerType !== '0') {
     return { error: 'lifecycle-flex-not-allowed' };
   }
+  // (b1b) #4733 `ShorterTermNeedsFullTermInterest` — "this term or shorter"
+  // belongs only on an offer that owes the full term's interest; one that
+  // owes interest by time already takes any shorter term.
+  if ((Number(out.lifecycleFlex) & LIFECYCLE_FLEX_SHORTER_TERM) !== 0 && out.useFullTermInterest !== true) {
+    return { error: 'shorter-term-needs-full-term-interest' };
+  }
   // (b) `_createOfferSetup` self-lending guard: principal and collateral
   // must be distinct contracts (`SelfCollateralizedOffer`). The contract
   // exempts a zero lendingAsset from this guard, but the zero-address gate
@@ -622,7 +649,7 @@ function validateOrder(
   // legitimate no-interest shape and stays accepted).
   if (rateMax < rate) return { error: 'rate-range' };
   // `InterestRateAboveCeiling` — LibVaipakam.MAX_INTEREST_BPS = 10000.
-  if (rateMax > MAX_INTEREST_BPS) return { error: 'rate-above-ceiling' };
+  if (rateMax > MAX_RATE_BPS) return { error: 'rate-above-ceiling' };
   // `AonRequiresSingleValueAmount` — a range under AON is meaningless.
   if (out.fillMode === '1' && amount !== amountMax) {
     return { error: 'aon-single-value' };
@@ -1323,7 +1350,7 @@ export async function handleSignedOffersGet(
     return jsonResponse({ error: 'bad-collateral-asset' }, 400);
   }
   const durationDays = durationRaw === null ? NaN : Number(durationRaw);
-  if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 4385) {
+  if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > MAX_OFFER_DURATION_DAYS_CEIL) {
     return jsonResponse({ error: 'bad-duration-days' }, 400);
   }
   // #1247 PAG-011 — optional signer scope: the price-ordered per-side

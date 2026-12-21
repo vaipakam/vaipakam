@@ -13,7 +13,7 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { readFeeDiscountConsent } from '../consent/feeDiscount';
 import { readAssetClass, type AssetClass } from '../offers/assets';
 import type { PositionFlowReader, PositionFlowVerdict } from '../offers/positionFlow';
-import { termAtFill, type StoredOffer, type TermResolvedOffer } from '../offers/acceptTerms';
+import { resolveTermAt, type StoredOffer, type TermResolvedOffer } from '../offers/acceptTerms';
 import { StatedRefusal } from '../eligibility/refusal';
 import { readSignedPreview, readSignedRiskBlocks, storedOfferFromSigned, type SignedFillPreview, type SignedRiskBlocks } from '../desk/signedFill';
 import type { RiskPair } from '../risk/riskAccess';
@@ -459,12 +459,8 @@ export function termMoved(copy: Pick<CopyAccess, 'text'>): StatedRefusal {
   return new StatedRefusal({ code: 'AcceptTermMoved', reason: copy.text('accept.termMoved'), reopensAt: null, remedy: null });
 }
 
-/** #4734 — the offer with its term as a fill at `now` binds it: a due-by
- *  request's whole days left to its date (`LibDueBy.term`); any other offer
- *  unchanged. */
-export function resolveTermAt(o: StoredOffer, now: bigint): TermResolvedOffer {
-  return { ...o, durationDays: termAtFill(o, now) };
-}
+/** Resolved in one place for every review (`offers/acceptTerms`). */
+export { resolveTermAt };
 
 function offerKey(o: StoredOffer): string {
   return JSON.stringify(o, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));

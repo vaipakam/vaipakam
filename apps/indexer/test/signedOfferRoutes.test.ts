@@ -388,6 +388,18 @@ describe('POST /signed-offers — a borrower request due by a date (#4734)', () 
     }
   });
 
+  it('holds a dated term to the 4385-day ceiling, like a named one (OfferDurationExceedsCap, Codex #4884 r6)', async () => {
+    const far = await post(makeEnv(null), dated({ dueBy: String(NOW() + 5000 * DAY) }));
+    expect(await far.json()).toEqual({ error: 'due-by-term-above-ceiling' });
+    const edge = await post(
+      makeEnv(null),
+      dated({ dueBy: String(NOW() + 4386 * DAY - 600), periodicInterestCadence: '4' }),
+    );
+    expect(edge.status).toBe(201);
+    const named = await post(makeEnv(null), makeOrder({ durationDays: '4386' }));
+    expect(await named.json()).toEqual({ error: 'invalid-durationDays' });
+  });
+
   it('refuses a date past the timestamp sanity bound', async () => {
     const res = await post(makeEnv(null), dated({ dueBy: '99999999999999' }));
     expect(await res.json()).toEqual({ error: 'invalid-dueBy' });
@@ -411,6 +423,27 @@ describe('POST /signed-offers — a borrower request due by a date (#4734)', () 
     };
     expect(await book(10)).toBe(1);
     expect(await book(30)).toBe(0);
+  });
+});
+
+describe("POST /signed-offers — a lender's \"either\" marks (#3621, #4733, Codex #4884 r6)", () => {
+  it('admits every defined mark, "this term or shorter" on a full-term-interest offer', async () => {
+    for (const flex of ['1', '2', '3']) {
+      const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: flex }));
+      expect(res.status).toBe(201);
+    }
+    const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: '7', useFullTermInterest: true }));
+    expect(res.status).toBe(201);
+  });
+
+  it('refuses "this term or shorter" on an offer that owes interest by time (ShorterTermNeedsFullTermInterest)', async () => {
+    const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: '4', useFullTermInterest: false }));
+    expect(await res.json()).toEqual({ error: 'shorter-term-needs-full-term-interest' });
+  });
+
+  it('refuses a bit the contract does not define (LifecycleFlexUnknownBits)', async () => {
+    const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: '8', useFullTermInterest: true }));
+    expect(await res.json()).toEqual({ error: 'invalid-lifecycleFlex' });
   });
 });
 
@@ -663,7 +696,22 @@ const MIGRATION_0033 =
   // #4810: the chain's indexed time the hold is released on (0004's table).
   `CREATE TABLE IF NOT EXISTS indexer_cursor (
      chain_id INTEGER NOT NULL, kind TEXT NOT NULL, last_block INTEGER NOT NULL,
-     updated_at INTEGER NOT NULL, PRIMARY KEY (chain_id, kind));`;
+     updated_at INTEGER NOT NULL, PRIMARY KEY (chain_id, kind));` +
+  '\n' +
+  // Codex #4884 r6: a withdrawal recomputes its pair's market summary in the
+  // same batch, so the book's database carries the summary (0037) and the
+  // on-chain offers it is computed beside (the columns the recompute reads).
+  `CREATE TABLE IF NOT EXISTS offers (
+     chain_id INTEGER NOT NULL, offer_id INTEGER NOT NULL, status TEXT NOT NULL,
+     offer_type INTEGER NOT NULL, lending_asset TEXT NOT NULL, collateral_asset TEXT NOT NULL,
+     duration_days INTEGER NOT NULL, asset_type INTEGER NOT NULL DEFAULT 0,
+     collateral_asset_type INTEGER NOT NULL DEFAULT 0, interest_rate_bps INTEGER NOT NULL,
+     interest_rate_bps_max INTEGER NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0,
+     is_stub INTEGER NOT NULL DEFAULT 0, is_sale_vehicle INTEGER NOT NULL DEFAULT 0,
+     is_offset_vehicle INTEGER NOT NULL DEFAULT 0, takeover_loan_id INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0, due_by INTEGER, PRIMARY KEY (chain_id, offer_id));` +
+  '\n' +
+  readFileSync(new URL('../migrations/0037_market_summary.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;
@@ -1779,12 +1827,31 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     expect(res.status).toBe(201);
     const { withdrawnAt } = (await res.json()) as { withdrawnAt: number };
     expect(db.prepare(`SELECT COUNT(*) AS n FROM signed_offers WHERE order_hash = ?`).get(hash)).toEqual({ n: 0 });
+    // Its pair's market summary was recomputed in the same write: nothing
+    // still counts the withdrawn order (Codex #4884 r6).
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM market_summary WHERE chain_id = ?`).get(CHAIN_ID)).toEqual({ n: 0 });
     expect(await status(env, hash)).toMatchObject({ publication: 'withdrawn', at: withdrawnAt });
     // The same answer again, and the old consent cannot list it a second time.
     expect((await withdraw(env, hash, '0x')).status).toBe(200);
     const again = await postWith(env, order, { publication: consent });
     expect(again.status).toBe(409);
     expect(await again.json()).toMatchObject({ error: 'publication-withdrawn', withdrawnAt });
+  });
+
+  it('a withdrawal and its market summary recompute land together or not at all (Codex #4884 r6)', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    const consent = await sign(env, 'PublishSignedOffer', order);
+    expect((await postWith(env, order, { publication: consent })).status).toBe(201);
+    // The recompute cannot run: the whole withdrawal refuses, so the order
+    // is neither dropped nor marked withdrawn, and the maker can retry.
+    db.exec('DROP TABLE market_summary');
+    const res = await withdraw(env, hash, await sign(env, 'WithdrawSignedOfferPublication', order));
+    expect(res.status).toBe(500);
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM signed_offers WHERE order_hash = ?`).get(hash)).toEqual({ n: 1 });
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM signed_offer_withdrawals WHERE order_hash = ?`).get(hash)).toEqual({ n: 0 });
   });
 
   it('a withdrawal landing between the lookup and the write keeps the order out: the check and the insert are one statement (Codex #4884 r1)', async () => {

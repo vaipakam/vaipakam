@@ -230,6 +230,16 @@ export type TermResolvedOffer = Omit<StoredOffer, 'durationDays'> & {
   durationDays: bigint;
 };
 
+/** #4734 — the offer with its term as a fill at `now` binds it: a due-by
+ *  request's whole days left to its date (`LibDueBy.term`); any other offer
+ *  unchanged. Every review that shows or signs a term resolves it here, at
+ *  its own read's chain clock (the latest block's time), so two reviews of
+ *  one offer compare the terms each stated, never a term read again at
+ *  the device's clock (Codex #4884 r6). */
+export function resolveTermAt(o: StoredOffer, now: bigint): TermResolvedOffer {
+  return { ...o, durationDays: termAtFill(o, now) };
+}
+
 /** The message, from the offer as stored and the review's context. The Full
  *  fee tariff is never opted into here (an Advanced option, RW-20). */
 export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTermsMessage {
