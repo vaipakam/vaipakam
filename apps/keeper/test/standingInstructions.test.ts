@@ -373,13 +373,30 @@ describe('a run', () => {
     expect([...report.unread.keys()]).toEqual(['borrowing:1']);
   });
 
-  it('reads no shared plan while the top-up step is unarmed or nothing is below its trigger', async () => {
+  it('reads no shared plan while the top-up step is unarmed or no top-up is set', async () => {
     add(1n, borrowing({ trigger: TRIGGER, topUpSkips: [skip(5n, 1, 2)] }));
     add(2n, borrowing({ trigger: TRIGGER }));
+    add(3n, borrowing({ payInterest: true }));
     await run({ armed: new Set(['payments']) });
     expect(d.sharedReads).toEqual([]);
     await run({ visit: 1 });
-    expect(d.sharedReads).toEqual([1n]);
+    expect(d.sharedReads.sort()).toEqual([1n, 2n]);
+  });
+
+  it('sends the walk when the reserve plan is empty but the shared step would move (Codex #4882)', async () => {
+    // The loan was topped up by the reserve earlier in the block, so the
+    // reserve's plan leaves it out; the shared step still draws into it.
+    add(1n, borrowing({ trigger: TRIGGER, shared: { moves: [{ fromLoanId: 6n, toLoanId: 5n, amount: 4n, fromHfBefore: 3n * E18, toHfBefore: E18 }], skips: [] } }));
+    const report = await run();
+    expect(d.sent).toEqual(['runCollateralTopUp(1)']);
+    expect(report.ran[0].moved).toEqual(['5:4 from loan 6']);
+  });
+
+  it('names no unread shared plan for a quiet borrowing on a Diamond without the step', async () => {
+    add(1n, borrowing({ trigger: TRIGGER, shared: 'unrouted' }));
+    const report = await run();
+    expect(d.sent).toEqual([]);
+    expect(report.unread.size).toBe(0);
   });
 
   it('holds a walk that would only skip, naming why, and sends nothing', async () => {

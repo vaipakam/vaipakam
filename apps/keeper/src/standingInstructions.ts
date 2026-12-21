@@ -425,12 +425,16 @@ export function liveHolds(raw: string | undefined, now: bigint): Map<string, big
 export const encodeHolds = (holds: ReadonlyMap<string, bigint>) => JSON.stringify(Object.fromEntries([...holds].map(([k, v]) => [k, v.toString()])));
 
 /**
- * The shared top-up plans the run needs, by borrowing. Read only where the
- * top-up step is armed and the reserve's plan has a loan below its trigger
- * (an item or a skip): the shared step draws only into such a loan. `null`
- * marks a read that did not come back (a Diamond without the shared step
- * included), where the walk is judged on the reserve's plan alone; that read
- * is named on the run's line only when it could have sent the walk.
+ * The shared top-up plans the run needs, by borrowing: every borrowing with
+ * an owner and a top-up set, while the top-up step is armed. The reserve's
+ * plan is no filter: a loan the reserve topped up earlier in the same block
+ * is out of the reserve's plan (inside its top-up interval) yet may still be
+ * one the shared step draws into, and the walk runs for it (Codex #4882).
+ * `null` marks a read that did not come back (a Diamond without the shared
+ * step included), where the walk is judged on the reserve's plan alone. That
+ * read is named on the run's line only where the reserve's plan shows a loan
+ * below its trigger it cannot move: naming it for every quiet borrowing
+ * would repeat on every run of a Diamond that predates the step.
  */
 async function readSharedPlans(
   r: PassReader,
@@ -443,16 +447,15 @@ async function readSharedPlans(
   if (!armed.has('topUp')) return out;
   const ids = borrowings.filter((_, j) => {
     const p = plans[j];
-    return p !== undefined && p.owner !== zeroAddress && BigInt(p.instructions.topUpTriggerHf) !== 0n && p.topUpsNow.length + p.topUpSkipsNow.length > 0;
+    return p !== undefined && p.owner !== zeroAddress && BigInt(p.instructions.topUpTriggerHf) !== 0n;
   });
   if (ids.length === 0) return out;
   const res = await r.many(ids.map((b) => ({ functionName: 'previewSharedTopUp', args: [b] })), 'shared plans', blockNumber);
   ids.forEach((id, j) => {
     const got = res[j] as readonly [SharedPlan['moves'], SharedPlan['skips']] | undefined;
     if (got === undefined) {
-      // Only a walk the reserve alone would not send loses anything by it.
       const p = plans[borrowings.indexOf(id)]!;
-      out.set(id, p.topUpsNow.length === 0 ? null : { moves: [], skips: [] });
+      out.set(id, p.topUpsNow.length === 0 && p.topUpSkipsNow.length > 0 ? null : { moves: [], skips: [] });
       return;
     }
     out.set(id, { moves: got[0], skips: got[1] });
