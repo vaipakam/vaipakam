@@ -1,5 +1,6 @@
 import {
   newListId,
+  readList,
   readSignedList,
   checkListSignature,
   type SharedList,
@@ -32,10 +33,15 @@ const reasons: Record<ListProblem, string> = {
   empty: 'Choose at least one wallet.',
   version: 'Unsupported wallet list format.',
 }
+function visible(list: SharedList | { problem: ListProblem }) {
+  if ('problem' in list) throw Error(reasons[list.problem])
+  if ([list.name, ...list.wallets.map((w) => w.nickname)].some((t) => /[\p{Cc}\p{Cf}]/u.test(t)))
+    throw Error('Names must contain visible characters only.')
+  return list
+}
 export function checked(result: SignedList | { problem: ListProblem }) {
   if ('problem' in result) throw Error(reasons[result.problem])
-  if ([result.list.name, ...result.list.wallets.map((w) => w.nickname)].some((t) => /[\p{Cc}\p{Cf}]/u.test(t)))
-    throw Error('Names must contain visible characters only.')
+  visible(result.list)
   return result
 }
 
@@ -49,7 +55,7 @@ export function draft(owner: Address, name: string, wallets: ListWallet[], prior
     version: (prior?.version ?? 0) + 1,
     issuedAt: Math.floor(Date.now() / 1000),
   }
-  return checked(readSignedList({ v: 1, list, signature: '0x01' })).list
+  return visible(readList(list))
 }
 
 export async function verified(s: SignedList, client: Parameters<typeof checkListSignature>[0]) {
@@ -68,7 +74,7 @@ export function suggestion(book: Book, wallet: Address, reader: Address) {
 }
 
 // Commit under the wallet lock, against exactly the revision the reader saw.
-export function saveRevision(latest: Book, s: SignedList, prior?: SignedList, reader?: Address) {
+export function saveRevision(latest: Book, s: SignedList, prior?: SignedList, reader?: Address, reviewed?: Book) {
   const current = revision(latest, s.list)
   if (current && current.list.version >= s.list.version) throw Error('This version or a newer one is already saved.')
   if (current?.signature !== prior?.signature || current?.list.version !== prior?.list.version)
@@ -76,6 +82,8 @@ export function saveRevision(latest: Book, s: SignedList, prior?: SignedList, re
   const contacts = [...latest.contacts]
   if (reader)
     for (const { wallet, nickname } of s.list.wallets) {
+      if (reviewed && suggestion(reviewed, wallet, reader) !== suggestion(latest, wallet, reader))
+        throw Error('Contacts changed. Review the list again before saving.')
       if (suggestion(latest, wallet, reader) === 'Add contact') contacts.push({ wallet, name: nickname })
     }
   return { ...latest, contacts, shared: [s, ...(latest.shared ?? []).filter((x) => x !== current)] }

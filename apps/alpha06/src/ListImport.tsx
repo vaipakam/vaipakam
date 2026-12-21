@@ -113,7 +113,7 @@ export function ListImport({ book, owner, p, save, run, fragment }: ListProps) {
             onClick={() =>
               run(async () => {
                 const s = await verify(review.s)
-                await save((latest) => saveRevision(latest, s, review.prior, owner))
+                await save((latest) => saveRevision(latest, s, review.prior, owner, book))
                 set(undefined)
                 setLink('')
                 return 'List saved.'

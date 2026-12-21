@@ -157,7 +157,14 @@ export function readSignedList(raw: unknown): SignedList | { problem: ListProble
   const r = raw as Record<string, unknown>;
   if (r.v !== WIRE_VERSION) return { problem: r.v === undefined ? 'malformed' : 'version' };
   if (typeof r.signature !== 'string' || !/^0x(?:[0-9a-f]{2})+$/i.test(r.signature)) return { problem: 'malformed' };
-  const l = r.list as Record<string, unknown> | null;
+  const list = readList(r.list);
+  if ('problem' in list) return list;
+  return { list, signature: r.signature as Hex };
+}
+
+/** Validate the exact contents before asking for a signature, or when importing. */
+export function readList(raw: unknown): SharedList | { problem: ListProblem } {
+  const l = raw as Record<string, unknown> | null;
   if (l === null || typeof l !== 'object') return { problem: 'malformed' };
   if (typeof l.listId !== 'string' || !/^0x[0-9a-f]{64}$/i.test(l.listId)) return { problem: 'malformed' };
   const name = cleanText(l.name, LIST_NAME_MAX);
@@ -182,7 +189,7 @@ export function readSignedList(raw: unknown): SignedList | { problem: ListProble
     }
     wallets.push({ wallet, nickname });
   }
-  return { list: { listId: l.listId.toLowerCase() as Hex, name, owner, version, issuedAt, wallets }, signature: r.signature as Hex };
+  return { listId: l.listId.toLowerCase() as Hex, name, owner, version, issuedAt, wallets };
 }
 
 function wire(s: SignedList) {

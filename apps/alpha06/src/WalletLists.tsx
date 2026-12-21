@@ -83,7 +83,7 @@ export function WalletLists(props: ListProps) {
             </label>
             {entry && (
               <label>
-                Shared nickname
+                Shared nickname · 1–40 characters
                 <input
                   maxLength={40}
                   value={entry.nickname}
@@ -178,6 +178,8 @@ function SavedList({
             <button
               onClick={() =>
                 run(async () => {
+                  if (new TextEncoder().encode(JSON.stringify({ v: 1, ...valid })).length > 65536)
+                    throw Error('This list is too large for a link. Export the file instead.')
                   const fragment = await listFragment(valid)
                   await navigator.clipboard.writeText(location.origin + '/?network=84532#' + fragment)
                   return 'Link copied. Anyone with it can read the names and addresses.'
