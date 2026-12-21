@@ -359,8 +359,10 @@ contract BasketSaleTest is SetupTest {
         (uint256 sold, uint256 returned, uint256 drawn, uint256 asked) = _countLegEvents(logs);
         assertEq(sold, 1, "one leg sold");
         assertEq(returned, 2, "both legs' rest returned");
-        assertEq(drawn, 1, "one lien draw, for the leg sold");
-        assertEq(asked, 1, "one in-kind return");
+        // #4844: the rest returns through the in-kind split's release rule,
+        // one lien draw per leg released, never the whole-lien return.
+        assertEq(drawn, 3, "a lien draw for the leg sold and each leg's rest");
+        assertEq(asked, 0, "no whole-lien return");
     }
 
     /// @dev Leg A cannot cover alone: it is sold whole, and leg B only for

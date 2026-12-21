@@ -122,8 +122,8 @@ contract BasketInKindFacet is
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        // Every leg sold to need: what is left returns in kind, as before C4.
-        if (failedAsset == address(0)) return LibBasketLegSale.returnInKind(s, loanId, loan);
+        // Every leg sold to need: what is left returns in kind.
+        if (failedAsset == address(0)) return _returnRest(s, loanId, loan);
         holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         InKindPreview memory v = _plan(loan, lenderPaid, feePaid);
         emit BasketInKindSplit(loanId, failedAsset, v.lenderDue, v.treasuryDue, v.covered);
@@ -143,6 +143,12 @@ contract BasketInKindFacet is
         // Only the lender's slices are left in the leg record, under the lien.
         if (lenderLeft) s.basketSplitInKind[loanId] = true;
         LibBasketLegSale.closeBorrowerRow(s, loanId, loan);
+    }
+
+    /// @inheritdoc IBasketInKindHost
+    function returnRestInKind(uint256 loanId) external onlySelf returns (address holder) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return _returnRest(s, loanId, s.loans[loanId]);
     }
 
     /// @inheritdoc IBasketInKindHost
@@ -391,6 +397,24 @@ contract BasketInKindFacet is
         }
         _payRest(loan, i, amount);
         emit BasketLegReturned(loan.id, asset, amount, holder);
+    }
+
+    /// @dev Every leg's whole remainder back to the borrower side after a
+    ///      closing sale that sold every leg it needed (#4844): one release
+    ///      rule with the in-kind split, so a flagged borrower position
+    ///      holder's rest is held for the borrower claim instead of paid, and
+    ///      the close-out still runs. Then the borrower row closes.
+    function _returnRest(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Loan storage loan)
+        private
+        returns (address holder)
+    {
+        holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        bool frozen = LibSanctionedLock.mustFreezeParty(s, holder);
+        LibVaipakam.BasketLeg[] memory left = LibLoanCollateral.legs(loan);
+        for (uint256 i; i < left.length; ++i) {
+            _releaseRest(loan, i, left[i].asset, left[i].amount, holder, frozen);
+        }
+        LibBasketLegSale.closeBorrowerRow(s, loanId, loan);
     }
 
     /// @dev Lower leg `i`'s lien and record by `amount` and pay it to the

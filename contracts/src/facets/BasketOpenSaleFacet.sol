@@ -209,7 +209,7 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             hfPrev = hf;
         }
         if (proceeds < need) revert BasketHolderSaleShort(loanId, need, proceeds);
-        if (closes) LibBasketLegSale.returnInKind(s, loanId, loan);
+        if (closes) LibBasketLegSale.returnInKind(loanId);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────

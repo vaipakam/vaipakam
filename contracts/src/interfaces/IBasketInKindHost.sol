@@ -31,6 +31,14 @@ interface IBasketInKindHost {
         external
         returns (address holder);
 
+    /// @notice Return every leg's remainder of basket loan `loanId` to the
+    ///         borrower position holder after a closing sale that sold every
+    ///         leg it needed, by the in-kind split's release rule: a flagged
+    ///         holder's rest is held for the borrower claim (#4844). Closes
+    ///         the borrower row. Diamond-only.
+    /// @return holder The borrower position holder.
+    function returnRestInKind(uint256 loanId) external returns (address holder);
+
     /// @notice Hand every lender slice still under the lien of basket loan
     ///         `loanId` over to the lender position holder's vault; a slice
     ///         whose token refuses stays recorded. No-op on a loan with none.

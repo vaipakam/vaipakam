@@ -432,6 +432,35 @@ contract BasketInKindTest is SetupTest {
         BasketInKindFacet(address(diamond)).claimBasketSlices(LOAN);
     }
 
+    /// @dev #4844: when every leg sells to need, the remainder returns by the
+    ///      same release rule as the in-kind split, so a flagged borrower
+    ///      position holder's rest is held and the close-out still runs; the
+    ///      borrower claim pays it once the flag clears.
+    function test_allLegsSold_flaggedHolder_restHeld_closeRuns() public {
+        uint256[] memory q = _pastGrace(400 * 1e8);
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        _default(q);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "the close-out ran");
+        (, uint256[] memory held) = BasketInKindFacet(address(diamond)).getBasketRestHeld(LOAN);
+        LibVaipakam.BasketLeg[] memory legs = _legs();
+        uint256 total;
+        for (uint256 i; i < legs.length; ++i) {
+            assertEq(held[i], legs[i].amount, "the whole remainder is held, under the lien");
+            total += held[i];
+        }
+        assertGt(total, 0, "something is held");
+        assertFalse(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN), "no lender slice");
+
+        m.setFlagged(borrower, false);
+        vm.prank(borrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
+        (, held) = BasketInKindFacet(address(diamond)).getBasketRestHeld(LOAN);
+        assertEq(held[0] + held[1], 0, "the borrower claim released it");
+        assertEq(_legs()[0].amount + _legs()[1].amount, 0, "nothing left recorded");
+    }
+
     /// @dev Only the borrower position holder claims a held rest.
     function test_restClaim_onlyBorrowerHolder() public {
         uint256[] memory q = _pastGrace(400 * 1e8);
