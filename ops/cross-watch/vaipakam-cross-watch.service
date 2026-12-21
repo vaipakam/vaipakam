@@ -1,0 +1,48 @@
+# One run of the machine cross-watch (ops/cross-watch/README.md).
+#
+# A oneshot: it checks that each watched machine answers on its SSH port,
+# tells the ops chat once about a machine silent for 15 minutes and once when
+# it answers again, saves its state and exits. The timer starts it every five
+# minutes; `systemctl start` runs it now.
+# Logs: journalctl -u vaipakam-cross-watch
+#
+# The env file stays root-only (0600). LoadCredential hands a copy to this
+# run's dynamic user alone, and `env -i` starts Node with an EMPTY environment
+# so the file is the only source of settings. The watch holds no signing key
+# and no login on the watched machines.
+
+[Unit]
+Description=Vaipakam machine cross-watch
+Documentation=https://github.com/vaipakam/vaipakam/blob/main/ops/cross-watch/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=vaipakam-cross-watch
+StateDirectoryMode=0700
+LoadCredential=cross-watch.env:/etc/vaipakam/cross-watch.env
+ExecStart=/usr/bin/env -i STATE_DIRECTORY=/var/lib/vaipakam-cross-watch /usr/local/bin/node --max-old-space-size=32 --env-file=%d/cross-watch.env /opt/vaipakam-cross-watch/current/ops/cross-watch/src/watch.mjs
+# A run is a few TCP connections and at most a few chat messages. The cap
+# keeps it small on a 1 GB machine, and the weights leave the machine to
+# anything else it runs.
+MemoryMax=96M
+CPUWeight=20
+IOWeight=20
+Nice=10
+TimeoutStartSec=3min
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+# MemoryDenyWriteExecute is deliberately NOT set: V8's JIT needs W+X pages.
+SystemCallArchitectures=native

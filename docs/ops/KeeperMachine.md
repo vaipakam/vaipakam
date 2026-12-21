@@ -757,6 +757,13 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   the last send the RPC accepted, and the last skip or refusal with its reason.
   "Last scan" means a pass ran over the network; it never says a particular
   loan was looked at.
+- **Watched from outside (#4429).** These checks cannot speak when the
+  machine that would raise the alert is the one that is down, or when both
+  keeper machines are down at once. The machine cross-watch
+  ([`ops/cross-watch/README.md`](../../ops/cross-watch/README.md)) runs on a
+  third machine with no key and tells the ops chat when a keeper machine or
+  the services machine has not answered on its SSH port for 15 minutes, and
+  once when it answers again.
 
 ## 5. Start disarmed, validate, then arm
 

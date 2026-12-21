@@ -1892,6 +1892,25 @@ jobs:
       - name: Certificate watch tests
         run: node --test ops/cert-watch/test/*.test.mjs
 
+  # The machine cross-watch (#4429, ops/cross-watch): the silence and
+  # recovery rule, the SSH greeting probe against local servers, and that no
+  # host or token reaches a log. No dependencies and seconds to run, so not
+  # path-gated.
+  cross-watch:
+    name: machine cross-watch (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Cross-watch tests
+        run: node --test ops/cross-watch/test/*.test.mjs
+
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract
   # test, a contract, an app or a package test, and the job is seconds (only
