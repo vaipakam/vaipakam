@@ -2335,8 +2335,11 @@
         "accepting": "Wird ausgeführt…",
         "accepted": "Signierte Order ausgeführt — der Kredit ist live.",
         "close": "Schließen",
-        "restrictedBadgeTooltip": "Ein signiertes Angebot, das sein Ersteller eingeschränkt hat: Es ist für eine Wallet reserviert, oder jede Ausführung braucht die Freigabe seines Mitunterzeichners, die diese App noch nicht anfordern kann. Es zählt zur Tiefe, hat hier aber keinen Ausführen-Button.",
+        "restrictedBadgeTooltip": "Ein signiertes Angebot, das sein Ersteller eingeschränkt hat: Es ist für Wallets reserviert, die der Ersteller ausgewählt hat, oder jede Ausführung braucht die Zustimmung des Mitunterzeichners des Erstellers, die diese App noch nicht anfordern kann. Es zählt als Markttiefe, hat hier aber keine Schaltfläche zum Ausführen.",
         "reservedForOtherTaker": "Dieses Angebot ist für eine andere Wallet reserviert und kann von dieser nicht angenommen werden.",
+        "reservedForChosenTakers": "Dieses Angebot steht nur Wallets offen, die sein Ersteller ausgewählt hat, und diese App kann noch nicht zeigen, dass eine Wallet dazugehört, daher kann es hier nicht angenommen werden.",
+        "opensToAllAt": "Dieses Angebot steht bis {{when}} nur Wallets offen, die sein Ersteller ausgewählt hat. Ab dann kann jede Wallet es annehmen.",
+        "takerRuleMalformed": "Die Regel dieses Angebots dazu, wer es annehmen darf, wird vom Protokoll nicht akzeptiert, daher kann keine Wallet es annehmen.",
         "needsCoSigner": "Dieses Angebot braucht für jede Ausführung die Freigabe des Mitunterzeichners seines Erstellers, und diese App kann diese Freigabe noch nicht anfordern, daher kann es hier nicht angenommen werden.",
         "feeAboveCap": "Die Protokollgebühren sind jetzt höher, als der Ersteller dieses Angebots zugestimmt hat, daher kann es nicht angenommen werden, solange sie so hoch bleiben. Sinken die Gebühren wieder, kann es erneut angenommen werden."
       },
@@ -5765,7 +5768,6 @@
     "BasketWeakestLegShareOutOfRange": "Der Anteil, mit dem weniger liquide Korb-Assets neben liquideren zählen dürfen, muss zwischen 25 % und 75 % liegen. Wählen Sie einen Wert in diesem Bereich.",
     "BasketMatchNeedsBaskets": "Hier können nur zwei Korb-Angebote zusammengeführt werden. Führen Sie ein Angebot mit einer einzigen Sicherheit über den normalen Abgleich zusammen.",
     "NotABasketOffer": "Dieses Angebot nimmt keinen Korb von Sicherheiten-Assets an, daher gibt es keinen Korb, der vorab geprüft werden kann. Nehmen Sie es als gewöhnliches Angebot an.",
-    "BasketLoanNotOpen": "Die Sicherheit eines Korbdarlehens kann ihrer Kreditnehmerposition nur zu einem neuen Inhaber folgen, solange das Darlehen offen ist. Dieses Darlehen ist beendet, daher wurde nichts bewegt.",
-    "BasketExitTargetUnreachable": "Der Verkauf der Korb-Sicherheit kann die Gesundheit dieses Kredits nicht auf das Ziel der Anweisung heben, daher lief die Reduzierung nicht und nichts wurde verkauft. Senke das Ziel, wähle die Schließen-Form oder füge Sicherheit hinzu."
+    "BasketLoanNotOpen": "Die Sicherheit eines Korbdarlehens kann ihrer Kreditnehmerposition nur zu einem neuen Inhaber folgen, solange das Darlehen offen ist. Dieses Darlehen ist beendet, daher wurde nichts bewegt."
   }
 }

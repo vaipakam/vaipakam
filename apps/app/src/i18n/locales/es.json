@@ -2335,8 +2335,11 @@
         "accepting": "Llenando…",
         "accepted": "Orden firmada llenada — el préstamo está activo.",
         "close": "Cerrar",
-        "restrictedBadgeTooltip": "Una oferta firmada que su creador ha limitado: está reservada para una cartera, o cada ejecución necesita la aprobación de su cofirmante, que esta app aún no puede solicitar. Cuenta como profundidad, pero aquí no tiene botón de Ejecutar.",
+        "restrictedBadgeTooltip": "Una oferta firmada que su creador ha limitado: está reservada para las billeteras que su creador eligió, o cada ejecución necesita la aprobación del cofirmante del creador, que esta app aún no puede solicitar. Cuenta como profundidad, pero aquí no tiene botón para ejecutarla.",
         "reservedForOtherTaker": "Esta oferta está reservada para otra cartera, así que no se puede aceptar desde esta.",
+        "reservedForChosenTakers": "Esta oferta solo está abierta a las billeteras que eligió su creador, y esta app aún no puede mostrar que una billetera sea una de ellas, así que no se puede tomar aquí.",
+        "opensToAllAt": "Esta oferta solo está abierta a las billeteras que eligió su creador hasta {{when}}. Desde entonces, cualquier billetera puede tomarla.",
+        "takerRuleMalformed": "La regla de esta oferta sobre quién puede tomarla no es una que el protocolo acepte, así que ninguna billetera puede tomarla.",
         "needsCoSigner": "Esta oferta necesita que el cofirmante de su creador apruebe cada ejecución, y esta app aún no puede solicitar esa aprobación, así que no se puede aceptar aquí.",
         "feeAboveCap": "Las comisiones del protocolo son ahora más altas de lo que aceptó el creador de esta oferta, así que no se puede aceptar mientras sigan así. Vuelve a poder aceptarse si las comisiones bajan."
       },
@@ -5765,7 +5768,6 @@
     "BasketWeakestLegShareOutOfRange": "La parte que los activos menos líquidos de la cesta pueden contar junto a los más líquidos debe estar entre el 25 % y el 75 %. Elige un valor en ese rango.",
     "BasketMatchNeedsBaskets": "Aquí solo se pueden emparejar dos ofertas de cesta. Empareja una oferta con una sola garantía mediante el emparejamiento normal.",
     "NotABasketOffer": "Esta oferta no acepta una cesta de activos de garantía, así que no hay cesta que previsualizar. Acéptala como una oferta normal.",
-    "BasketLoanNotOpen": "La garantía de un préstamo de cesta solo puede seguir a su posición prestataria hacia un nuevo titular mientras el préstamo está abierto. Este préstamo ya terminó, así que no se movió nada.",
-    "BasketExitTargetUnreachable": "Vender la garantía de la cesta no puede elevar la salud de este préstamo hasta el objetivo de la instrucción, así que la reducción no se ejecutó y no se vendió nada. Baja el objetivo, elige la forma de cierre o añade garantía."
+    "BasketLoanNotOpen": "La garantía de un préstamo de cesta solo puede seguir a su posición prestataria hacia un nuevo titular mientras el préstamo está abierto. Este préstamo ya terminó, así que no se movió nada."
   }
 }

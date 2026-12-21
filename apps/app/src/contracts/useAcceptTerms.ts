@@ -871,8 +871,13 @@ export function useSignedOfferAcceptTermsSigning() {
         readLiveProtocolFees(publicClient, diamondAddr),
         readSignedOfferCancelFloor(publicClient, diamondAddr, o.signer as Address),
       ]);
-      const refusal = signedOrderTakerRefusal(o, address, { fees: liveFees, cancelFloor });
-      if (refusal !== null) throw new Error(signedTakerRefusalMessage(refusal));
+      const refusal = signedOrderTakerRefusal(o, address, {
+        // #4810 — the taker stages judged on chain time, as the fill is.
+        now: chainNow,
+        fees: liveFees,
+        cancelFloor,
+      });
+      if (refusal !== null) throw new Error(signedTakerRefusalMessage(refusal, o));
 
       // The compact fill confirm has NO surface for the in-kind
       // (illiquid) default disclosure, so it shows no leg as illiquid —

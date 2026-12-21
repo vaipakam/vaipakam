@@ -143,3 +143,23 @@ export interface SignedOfferPlacement {
 export const MAX_SIGNED_OFFER_SET: 32;
 export function placementProblem(value: unknown): string | null;
 export function canonicalPlacementJson(placement: SignedOfferPlacement): string;
+
+/** #4810 — the contract's taker-rule refusals, by `VetFailure` name. */
+export type SignedTakerFormProblem =
+  | 'ListTimeWithoutBoth'
+  | 'TakerListAndTaker'
+  | 'OpenTimeWithoutTaker'
+  | 'OpenTimeNotAfterListTime';
+export type SignedTakerStageRefusal =
+  | SignedTakerFormProblem
+  | 'TakerNotAllowed'
+  | 'TakerNotListed'
+  | 'ListNotYetOpen';
+type TakerFields = Pick<SignedOrderWire, 'allowedTaker' | 'takerRoot' | 'listOpenAt' | 'openToAllAt'>;
+export function signedTakerStage(
+  order: TakerFields,
+  taker: string | undefined,
+  now: bigint,
+  onList?: boolean,
+): SignedTakerStageRefusal | null;
+export function signedTakerFormProblem(order: TakerFields): SignedTakerFormProblem | null;
