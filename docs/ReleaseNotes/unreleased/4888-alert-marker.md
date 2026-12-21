@@ -1,4 +1,4 @@
-## Indexer, agent and app fixes — a marker beside the alert phrase (PR #TBD)
+## Indexer, agent and app fixes — a marker beside the alert phrase (PR #4908)
 
 The alert phrase can now carry a marker: one emoji the owner picks from a
 fixed list of sixteen (an owl, a fox, a turtle and so on), shown before the
