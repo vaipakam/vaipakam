@@ -11,9 +11,11 @@
 import {
   PROTECTION_PHASES,
   PROTECTION_STEP_KINDS,
+  protectionExitTerms,
   protectionStepAddresses,
   protectionStepFigure,
   type ProtectionAddressRole,
+  type ProtectionExitTerms,
   type ProtectionPhase,
   type ProtectionStepFigure,
   type ProtectionStepKind,
@@ -40,6 +42,9 @@ export interface ProtectionStepRow {
   tx?: string;
   /** What a payout moves, as its event states it (#4890). */
   payout?: StepPayout;
+  /** The settings an exit instruction loosening sets (#4890), as the
+   *  classifier's one reading states them. */
+  exit?: ProtectionExitTerms;
 }
 
 /**
@@ -57,6 +62,23 @@ export interface StepPayout {
   amount?: string;
   delivered?: string;
   remaining?: string;
+}
+
+/** An exit loosening's settings: each figure kept only when well formed,
+ *  then read by the classifier's one rule. */
+function exitOf(v: unknown): ProtectionExitTerms | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const d = v as Record<string, unknown>;
+  const int = (x: unknown) => (typeof x === 'number' && Number.isSafeInteger(x) && x >= 0 ? x : null);
+  const dec = (x: unknown) => (typeof x === 'string' && DEC_RE.test(x) ? x : null);
+  const terms = protectionExitTerms({
+    form: int(d.form),
+    levelHf: dec(d.levelHf),
+    targetHf: dec(d.targetHf),
+    toleranceBps: int(d.toleranceBps),
+    actInFastMarket: typeof d.actInFastMarket === 'boolean' ? d.actInFastMarket : null,
+  });
+  return terms ?? undefined;
 }
 
 function payoutOf(v: unknown): StepPayout | undefined {
@@ -99,6 +121,10 @@ export function protectionStepOf(row: Pick<IndexedNotification, 'kind' | 'data'>
     out.effectiveAt = d.effectiveAt;
   }
   if (typeof d.tx === 'string' && TX_RE.test(d.tx)) out.tx = d.tx.toLowerCase();
+  if (out.step === 'exitLoosen') {
+    const exit = exitOf(d.exit);
+    if (exit !== undefined) out.exit = exit;
+  }
   if (isPayoutStep(out.step)) {
     const payout = payoutOf(d.payout);
     if (payout !== undefined) out.payout = payout;

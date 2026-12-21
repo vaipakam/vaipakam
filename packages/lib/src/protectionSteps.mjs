@@ -108,8 +108,10 @@ const SPAN_KIND_SET = new Set(PROTECTION_SPAN_KINDS);
 const READY_IDLE_KINDS = new Set(['readyIdle', 'readyIdleSet']);
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
-/** `ProtectionRoleChanged.role` (VaultProtectionBase `ROLE_*`), by code. */
-const ROLE_NAMES = Object.freeze(['owner', 'signer', 'recoveryNominee', 'recoveryAddress']);
+/** `ProtectionRoleChanged.role` (VaultProtectionBase `ROLE_*`), by code. Role 2
+ *  (`ROLE_RECOVERY_NOMINEE`) is the nominee of an owner replacement, a proposed
+ *  new owner; the recovery address (the clawback destination) is role 3. */
+const ROLE_NAMES = Object.freeze(['owner', 'signer', 'ownerNominee', 'recoveryAddress']);
 
 /**
  * What a step's `value` (and `ref`) states, by its kind: the ONE reading every
@@ -156,6 +158,40 @@ export function protectionStepFigure(step) {
     return { kind: 'role', role: ROLE_NAMES[n] ?? null, code: n };
   }
   return null;
+}
+
+/** A 1e18 health factor as a plain decimal (at most 4 places); null if unreadable. */
+function hfText(v) {
+  if (typeof v !== 'string' || !DECIMAL.test(v)) return null;
+  const n = BigInt(v);
+  const whole = n / 10n ** 18n;
+  const frac = ((n % 10n ** 18n) / 10n ** 14n).toString().padStart(4, '0').replace(/0+$/, '');
+  return frac === '' ? whole.toString() : `${whole}.${frac}`;
+}
+
+/**
+ * An exit instruction's settings as the readers state them (#4890): the ONE
+ * reading the bell and the chat share. `form` is 'close' (sell the least that
+ * repays the borrowing), 'reduce' (sell the least that restores `targetHf`)
+ * or null for a code this reader does not know (`formCode`). Health factors
+ * are plain decimals, the tolerance a percent; a figure not carried is null.
+ *
+ * @param {{ form?: number | null, levelHf?: string | null, targetHf?: string | null, toleranceBps?: number | null, actInFastMarket?: boolean | null } | null | undefined} exit
+ */
+export function protectionExitTerms(exit) {
+  if (exit === null || exit === undefined || typeof exit !== 'object') return null;
+  const code = typeof exit.form === 'number' && Number.isSafeInteger(exit.form) ? exit.form : null;
+  const form = code === 1 ? 'close' : code === 2 ? 'reduce' : null;
+  const bps = typeof exit.toleranceBps === 'number' && Number.isSafeInteger(exit.toleranceBps) && exit.toleranceBps >= 0 ? exit.toleranceBps : null;
+  return {
+    form,
+    formCode: code,
+    levelHf: hfText(exit.levelHf ?? null),
+    // A close restores no level (the event records 0 there).
+    targetHf: form === 'close' ? null : hfText(exit.targetHf ?? null),
+    tolerancePercent: bps === null ? null : String(bps / 100),
+    fastMarket: typeof exit.actInFastMarket === 'boolean' ? exit.actInFastMarket : null,
+  };
 }
 
 /**
@@ -257,6 +293,7 @@ export const PROTECTION_STEP_EVENTS = Object.freeze([
   'SettingChangeApplied',
   'ReadyTopUpRequested',
   'ReadyTopUpCancelled',
+  'ReadyMoved',
   'ReadyIdlePeriodChangeRequested',
   'ReadyIdlePeriodSet',
   'ExitInstructionChangeQueued',
@@ -333,6 +370,27 @@ function payoutOf(a, extra) {
     amount: dec(a.amount),
     delivered: extra.delivered ?? null,
     remaining: extra.remaining ?? null,
+  };
+}
+
+/** `ReadyBalanceFacet.Direction.ProtectedToReady`: a matured top-up folded in. */
+const READY_PROTECTED_TO_READY = 1;
+
+/**
+ * An exit instruction's settings, as `ExitInstructionChange*` records them
+ * (`LibVaipakam.ExitSettings`): the form (1 close, 2 reduce), the health
+ * factor below which it runs and the one a reduction restores (1e18, as
+ * decimal strings), the price tolerance in bps and the fast-market switch.
+ * A field the event does not carry readably is null.
+ */
+function exitOf(v) {
+  if (v === null || typeof v !== 'object') return null;
+  return {
+    form: small(v.form),
+    levelHf: dec(v.levelHf),
+    targetHf: dec(v.targetHf),
+    toleranceBps: small(v.toleranceBps),
+    actInFastMarket: typeof v.actInFastMarket === 'boolean' ? v.actInFastMarket : null,
   };
 }
 
@@ -489,6 +547,12 @@ function stepOf(eventName, a) {
       return waiting('readyTopUp', a.liveAt, { account, subject: addr(a.asset), value: dec(a.amount), by: account });
     case 'ReadyTopUpCancelled':
       return { kind: 'readyTopUp', phase: 'cancelled', account, subject: addr(a.asset), value: dec(a.amount), by: addr(a.by) };
+    case 'ReadyMoved':
+      // A matured top-up folded into Ready completes the top-up (#4890). The
+      // other directions are the owner's own moves and spends, not a step.
+      return small(a.direction) === READY_PROTECTED_TO_READY
+        ? { kind: 'readyTopUp', phase: 'completed', account, subject: addr(a.asset), value: dec(a.amount) }
+        : null;
     case 'ReadyIdlePeriodChangeRequested':
       return waiting('readyIdle', a.liveAt, { account, value: dec(a.idle), by: account });
     case 'ReadyIdlePeriodSet':
@@ -496,11 +560,13 @@ function stepOf(eventName, a) {
       // recorded by this event, so it states the period set.
       return { kind: 'readyIdleSet', phase: 'completed', account, value: dec(a.idle) };
     case 'ExitInstructionChangeQueued':
-      return waiting('exitLoosen', a.effectiveAt, { account: addr(a.owner), value: dec(a.borrowingId), by: addr(a.setBy) });
+      // The settings the loosening sets (#4890): which sale it allows is the
+      // point of the step, so it is carried, never reduced to the id.
+      return waiting('exitLoosen', a.effectiveAt, { account: addr(a.owner), value: dec(a.borrowingId), by: addr(a.setBy), exit: exitOf(a.settings) });
     case 'ExitInstructionChangeCancelled':
       return { kind: 'exitLoosen', phase: 'cancelled', account: addr(a.owner), value: dec(a.borrowingId), by: addr(a.by) };
     case 'ExitInstructionChangeApplied':
-      return { kind: 'exitLoosen', phase: 'completed', account: addr(a.owner), value: dec(a.borrowingId) };
+      return { kind: 'exitLoosen', phase: 'completed', account: addr(a.owner), value: dec(a.borrowingId), exit: exitOf(a.settings) };
     // A payout states what it moves (#4890): the asset, the amount and, where
     // the event carries them, the asset kind, the token id, what the
     // recipient measurably received and what stays queued. A cancel names
@@ -583,6 +649,7 @@ export function classifyProtectionStep(log, blockTime) {
   };
   if (step.reason !== undefined) out.reason = step.reason;
   if (step.payout !== undefined) out.payout = step.payout;
+  if (step.exit !== undefined && step.exit !== null) out.exit = step.exit;
   if (out.phase !== 'requested') out.effectiveAt = null;
   else if (out.effectiveAt !== null && typeof blockTime === 'number' && out.effectiveAt <= blockTime) {
     out.phase = 'completed';
@@ -602,13 +669,19 @@ export function classifyProtectionStep(log, blockTime) {
  * records the nominee role moving from the earlier nominee to the new one,
  * and the proposal is `replaced` rather than `requested`. Returned as a set
  * of the replaced proposals' positions (`${tx}:${logIndex}`).
+ *
+ * The same rule drops the Diamond's `ProtectionApplied(enabled: false)` where
+ * the vault's own `ProtectionDisabled` for the same account is in the same
+ * transaction: one switch-off, said once. Alone it is kept.
  */
 export function withoutDuplicateRoleChanges(logs) {
   const specific = new Set();
   const nomineeMoves = new Map();
+  const switchOffs = new Set();
   for (const log of logs) {
     const tx = typeof log.transactionHash === 'string' ? log.transactionHash.toLowerCase() : null;
     if (tx === null || !PROTECTION_STEP_EVENTS.includes(log.eventName)) continue;
+    if (log.eventName === 'ProtectionDisabled') switchOffs.add(`${tx}:${addr((log.args ?? {}).account)}`);
     if (log.eventName === 'ProtectionRoleChanged') {
       const a = log.args ?? {};
       if (small(a.role) === ROLE_RECOVERY_NOMINEE && addr(a.oldAddr) !== null && addr(a.newAddr) !== null) {
@@ -625,6 +698,16 @@ export function withoutDuplicateRoleChanges(logs) {
   for (const log of logs) {
     const tx = typeof log.transactionHash === 'string' ? log.transactionHash.toLowerCase() : null;
     if (log.eventName === 'ProtectionRoleChanged' && tx !== null && specific.has(`${tx}:${addr((log.args ?? {}).account)}`)) {
+      continue;
+    }
+    // The Diamond's record of a switch-off restates the vault's in the same
+    // transaction; alone (no vault event in it) it stands.
+    if (
+      log.eventName === 'ProtectionApplied' &&
+      tx !== null &&
+      (log.args ?? {}).enabled === false &&
+      switchOffs.has(`${tx}:${addr((log.args ?? {}).account)}`)
+    ) {
       continue;
     }
     if (log.eventName === 'ReplacementProposed' && tx !== null) {

@@ -58,8 +58,18 @@ export type StepCopy = {
   /** A gather's joining loan; a raise of the asset access level; a role. */
   loan: (id: string) => string;
   riskLevel: (n: string) => string;
-  roleName: Record<'owner' | 'signer' | 'recoveryNominee' | 'recoveryAddress', string>;
+  roleName: Record<'owner' | 'signer' | 'ownerNominee' | 'recoveryAddress', string>;
   roleUnknown: (code: string) => string;
+  /** #4890 — an exit instruction's settings, read by `protectionExitTerms`. */
+  exitClose: string;
+  exitReduce: (hf: string) => string;
+  exitReduceNoTarget: string;
+  exitFormUnknown: (code: string) => string;
+  exitLevel: (hf: string) => string;
+  exitTolerance: (pct: string) => string;
+  exitFastOn: string;
+  exitFastOff: string;
+  exitNotStated: string;
 };
 
 const COPY: Record<Locale, StepCopy> = {
@@ -128,8 +138,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` Previous holder: ${a}.`,
     loan: (id) => ` Loan #${id}.`,
     riskLevel: (n) => ` New asset access level: ${n}.`,
-    roleName: { owner: " Role: owner.", signer: " Role: signer.", recoveryNominee: " Role: proposed recovery address.", recoveryAddress: " Role: recovery address." },
+    roleName: { owner: " Role: owner.", signer: " Role: signer.", ownerNominee: " Role: proposed new owner.", recoveryAddress: " Role: recovery address." },
     roleUnknown: (c) => ` Role: code ${c}, not one this alert knows.`,
+    exitClose: " Sale: close the borrowing, selling the least collateral that repays it.",
+    exitReduce: (hf) => ` Sale: reduce, selling the least collateral that brings the health factor back to ${hf}.`,
+    exitReduceNoTarget: " Sale: reduce, selling part of the collateral.",
+    exitFormUnknown: (code) => ` Sale: form code ${code}, not one this alert knows.`,
+    exitLevel: (hf) => ` Runs when the health factor is below ${hf}.`,
+    exitTolerance: (pct) => ` Price tolerance: up to ${pct}% below the oracle value.`,
+    exitFastOn: " In a fast-moving market: sells without waiting for calm.",
+    exitFastOff: " In a fast-moving market: waits for calm before selling.",
+    exitNotStated: " Settings: this record does not state them.",
   },
   es: {
     what: {
@@ -196,8 +215,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` Titular anterior: ${a}.`,
     loan: (id) => ` Préstamo n.º ${id}.`,
     riskLevel: (n) => ` Nuevo nivel de acceso a activos: ${n}.`,
-    roleName: { owner: " Rol: propietario.", signer: " Rol: firmante.", recoveryNominee: " Rol: dirección de recuperación propuesta.", recoveryAddress: " Rol: dirección de recuperación." },
+    roleName: { owner: " Rol: propietario.", signer: " Rol: firmante.", ownerNominee: " Rol: nuevo propietario propuesto.", recoveryAddress: " Rol: dirección de recuperación." },
     roleUnknown: (c) => ` Rol: código ${c}, que esta alerta no conoce.`,
+    exitClose: " Venta: cerrar el préstamo, vendiendo la menor garantía que lo pague.",
+    exitReduce: (hf) => ` Venta: reducir, vendiendo la menor garantía que devuelva el factor de salud a ${hf}.`,
+    exitReduceNoTarget: " Venta: reducir, vendiendo parte de la garantía.",
+    exitFormUnknown: (code) => ` Venta: código de forma ${code}, que esta app no conoce.`,
+    exitLevel: (hf) => ` Actúa cuando el factor de salud está por debajo de ${hf}.`,
+    exitTolerance: (pct) => ` Tolerancia de precio: hasta un ${pct}% por debajo del valor del oráculo.`,
+    exitFastOn: " En un mercado de movimientos rápidos: vende sin esperar calma.",
+    exitFastOff: " En un mercado de movimientos rápidos: espera calma antes de vender.",
+    exitNotStated: " Ajustes: este registro no los indica.",
   },
   fr: {
     what: {
@@ -264,8 +292,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` Titulaire précédent : ${a}.`,
     loan: (id) => ` Prêt n° ${id}.`,
     riskLevel: (n) => ` Nouveau niveau d'accès aux actifs : ${n}.`,
-    roleName: { owner: " Rôle : propriétaire.", signer: " Rôle : signataire.", recoveryNominee: " Rôle : adresse de récupération proposée.", recoveryAddress: " Rôle : adresse de récupération." },
+    roleName: { owner: " Rôle : propriétaire.", signer: " Rôle : signataire.", ownerNominee: " Rôle : nouveau propriétaire proposé.", recoveryAddress: " Rôle : adresse de récupération." },
     roleUnknown: (c) => ` Rôle : code ${c}, inconnu de cette alerte.`,
+    exitClose: " Vente : clore l’emprunt, en vendant le moins de garantie qui le rembourse.",
+    exitReduce: (hf) => ` Vente : réduire, en vendant le moins de garantie qui ramène le facteur de santé à ${hf}.`,
+    exitReduceNoTarget: " Vente : réduire, en vendant une partie de la garantie.",
+    exitFormUnknown: (code) => ` Vente : code de forme ${code}, inconnu de cette application.`,
+    exitLevel: (hf) => ` S’exécute quand le facteur de santé est sous ${hf}.`,
+    exitTolerance: (pct) => ` Tolérance de prix : jusqu’à ${pct} % sous la valeur de l’oracle.`,
+    exitFastOn: " Dans un marché qui bouge vite : vend sans attendre le calme.",
+    exitFastOff: " Dans un marché qui bouge vite : attend le calme avant de vendre.",
+    exitNotStated: " Réglages : cet enregistrement ne les indique pas.",
   },
   de: {
     what: {
@@ -332,8 +369,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` Bisheriger Inhaber: ${a}.`,
     loan: (id) => ` Kredit Nr. ${id}.`,
     riskLevel: (n) => ` Neue Zugriffsstufe für Vermögenswerte: ${n}.`,
-    roleName: { owner: " Rolle: Eigentümer.", signer: " Rolle: Unterzeichner.", recoveryNominee: " Rolle: vorgeschlagene Wiederherstellungsadresse.", recoveryAddress: " Rolle: Wiederherstellungsadresse." },
+    roleName: { owner: " Rolle: Eigentümer.", signer: " Rolle: Unterzeichner.", ownerNominee: " Rolle: vorgeschlagener neuer Eigentümer.", recoveryAddress: " Rolle: Wiederherstellungsadresse." },
     roleUnknown: (c) => ` Rolle: Code ${c}, dieser Meldung nicht bekannt.`,
+    exitClose: " Verkauf: den Kredit schließen, mit dem kleinsten Verkauf an Sicherheiten, der ihn tilgt.",
+    exitReduce: (hf) => ` Verkauf: verringern, mit dem kleinsten Verkauf an Sicherheiten, der den Gesundheitsfaktor auf ${hf} zurückbringt.`,
+    exitReduceNoTarget: " Verkauf: verringern, mit dem Verkauf eines Teils der Sicherheiten.",
+    exitFormUnknown: (code) => ` Verkauf: Form-Code ${code}, dieser App nicht bekannt.`,
+    exitLevel: (hf) => ` Läuft, wenn der Gesundheitsfaktor unter ${hf} liegt.`,
+    exitTolerance: (pct) => ` Preistoleranz: bis zu ${pct}% unter dem Orakelwert.`,
+    exitFastOn: " In einem schnellen Markt: verkauft, ohne auf Ruhe zu warten.",
+    exitFastOff: " In einem schnellen Markt: wartet vor dem Verkauf auf Ruhe.",
+    exitNotStated: " Einstellungen: in diesem Eintrag nicht genannt.",
   },
   ja: {
     what: {
@@ -400,8 +446,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` 以前の保有者：${a}。`,
     loan: (id) => ` ローン #${id}。`,
     riskLevel: (n) => ` 新しい資産アクセスレベル：${n}。`,
-    roleName: { owner: " 役割：所有者。", signer: " 役割：署名者。", recoveryNominee: " 役割：提案された復旧アドレス。", recoveryAddress: " 役割：復旧アドレス。" },
+    roleName: { owner: " 役割：所有者。", signer: " 役割：署名者。", ownerNominee: " 役割：提案された新しい所有者。", recoveryAddress: " 役割：復旧アドレス。" },
     roleUnknown: (c) => ` 役割：コード ${c}（この通知では不明）。`,
+    exitClose: " 売却：返済できる最小限の担保を売って借入を完済します。",
+    exitReduce: (hf) => ` 売却：ヘルスファクターを ${hf} に戻す最小限の担保を売って減らします。`,
+    exitReduceNoTarget: " 売却：担保の一部を売って減らします。",
+    exitFormUnknown: (code) => ` 売却：形式コード ${code}（このアプリでは不明）。`,
+    exitLevel: (hf) => ` ヘルスファクターが ${hf} を下回ると実行。`,
+    exitTolerance: (pct) => ` 価格許容幅：オラクル価格より最大 ${pct}% 低くまで。`,
+    exitFastOn: " 相場が急変しているとき：落ち着くのを待たずに売却。",
+    exitFastOff: " 相場が急変しているとき：落ち着くのを待ってから売却。",
+    exitNotStated: " 設定：この記録には記載がありません。",
   },
   zh: {
     what: {
@@ -468,8 +523,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` 原持有人：${a}。`,
     loan: (id) => ` 贷款 #${id}。`,
     riskLevel: (n) => ` 新的资产访问级别：${n}。`,
-    roleName: { owner: " 角色：所有者。", signer: " 角色：签名人。", recoveryNominee: " 角色：拟定的恢复地址。", recoveryAddress: " 角色：恢复地址。" },
+    roleName: { owner: " 角色：所有者。", signer: " 角色：签名人。", ownerNominee: " 角色：拟定的新所有者。", recoveryAddress: " 角色：恢复地址。" },
     roleUnknown: (c) => ` 角色：代码 ${c}，本提醒不认识。`,
+    exitClose: " 出售：结清借款，出售足以还清的最少抵押品。",
+    exitReduce: (hf) => ` 出售：减仓，出售使健康系数回到 ${hf} 的最少抵押品。`,
+    exitReduceNoTarget: " 出售：减仓，出售部分抵押品。",
+    exitFormUnknown: (code) => ` 出售：形式代码 ${code}，本应用不认识。`,
+    exitLevel: (hf) => ` 健康系数低于 ${hf} 时执行。`,
+    exitTolerance: (pct) => ` 价格容差：最多低于预言机价格 ${pct}%。`,
+    exitFastOn: " 市场快速变动时：不等待平稳即出售。",
+    exitFastOff: " 市场快速变动时：等待平稳后再出售。",
+    exitNotStated: " 设置：本记录未写明。",
   },
   ko: {
     what: {
@@ -536,8 +600,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` 이전 보유자: ${a}.`,
     loan: (id) => ` 대출 #${id}.`,
     riskLevel: (n) => ` 새 자산 접근 수준: ${n}.`,
-    roleName: { owner: " 역할: 소유자.", signer: " 역할: 서명자.", recoveryNominee: " 역할: 제안된 복구 주소.", recoveryAddress: " 역할: 복구 주소." },
+    roleName: { owner: " 역할: 소유자.", signer: " 역할: 서명자.", ownerNominee: " 역할: 제안된 새 소유자.", recoveryAddress: " 역할: 복구 주소." },
     roleUnknown: (c) => ` 역할: 코드 ${c}, 이 알림이 모르는 역할.`,
+    exitClose: " 매도: 대출을 갚을 수 있는 최소한의 담보를 팔아 대출을 종료.",
+    exitReduce: (hf) => ` 매도: 건전성 지수를 ${hf}(으)로 되돌리는 최소한의 담보를 팔아 축소.`,
+    exitReduceNoTarget: " 매도: 담보 일부를 팔아 축소.",
+    exitFormUnknown: (code) => ` 매도: 형식 코드 ${code}, 이 앱이 모르는 형식.`,
+    exitLevel: (hf) => ` 건전성 지수가 ${hf} 미만일 때 실행.`,
+    exitTolerance: (pct) => ` 가격 허용 범위: 오라클 가격보다 최대 ${pct}% 낮게.`,
+    exitFastOn: " 시장이 급변할 때: 안정을 기다리지 않고 매도.",
+    exitFastOff: " 시장이 급변할 때: 안정될 때까지 기다린 뒤 매도.",
+    exitNotStated: " 설정: 이 기록에는 나와 있지 않음.",
   },
   hi: {
     what: {
@@ -604,8 +677,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` पिछला धारक: ${a}।`,
     loan: (id) => ` ऋण #${id}।`,
     riskLevel: (n) => ` संपत्ति पहुँच का नया स्तर: ${n}।`,
-    roleName: { owner: " भूमिका: मालिक।", signer: " भूमिका: हस्ताक्षरकर्ता।", recoveryNominee: " भूमिका: प्रस्तावित रिकवरी पता।", recoveryAddress: " भूमिका: रिकवरी पता।" },
+    roleName: { owner: " भूमिका: मालिक।", signer: " भूमिका: हस्ताक्षरकर्ता।", ownerNominee: " भूमिका: प्रस्तावित नया मालिक।", recoveryAddress: " भूमिका: रिकवरी पता।" },
     roleUnknown: (c) => ` भूमिका: कोड ${c}, जिसे यह अलर्ट नहीं जानता।`,
+    exitClose: " बिक्री: उधार बंद करना, उतना कम संपार्श्विक बेचकर जितना उसे चुका दे।",
+    exitReduce: (hf) => ` बिक्री: घटाना, उतना कम संपार्श्विक बेचकर जो हेल्थ फ़ैक्टर को ${hf} पर लौटा दे।`,
+    exitReduceNoTarget: " बिक्री: घटाना, संपार्श्विक का एक हिस्सा बेचकर।",
+    exitFormUnknown: (code) => ` बिक्री: फ़ॉर्म कोड ${code}, जिसे यह ऐप नहीं जानता।`,
+    exitLevel: (hf) => ` तब चलता है जब हेल्थ फ़ैक्टर ${hf} से नीचे हो।`,
+    exitTolerance: (pct) => ` मूल्य सहनशीलता: ओरेकल मूल्य से ${pct}% तक नीचे।`,
+    exitFastOn: " तेज़ी से बदलते बाज़ार में: शांति की प्रतीक्षा किए बिना बेचता है।",
+    exitFastOff: " तेज़ी से बदलते बाज़ार में: बेचने से पहले शांति की प्रतीक्षा करता है।",
+    exitNotStated: " सेटिंग्स: यह रिकॉर्ड इन्हें नहीं बताता।",
   },
   ta: {
     what: {
@@ -672,8 +754,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` முந்தைய வைத்திருப்பவர்: ${a}.`,
     loan: (id) => ` கடன் #${id}.`,
     riskLevel: (n) => ` புதிய சொத்து அணுகல் நிலை: ${n}.`,
-    roleName: { owner: " பங்கு: உரிமையாளர்.", signer: " பங்கு: கையொப்பமிடுபவர்.", recoveryNominee: " பங்கு: முன்மொழியப்பட்ட மீட்பு முகவரி.", recoveryAddress: " பங்கு: மீட்பு முகவரி." },
+    roleName: { owner: " பங்கு: உரிமையாளர்.", signer: " பங்கு: கையொப்பமிடுபவர்.", ownerNominee: " பங்கு: முன்மொழியப்பட்ட புதிய உரிமையாளர்.", recoveryAddress: " பங்கு: மீட்பு முகவரி." },
     roleUnknown: (c) => ` பங்கு: குறியீடு ${c}, இந்த அறிவிப்புக்குத் தெரியாதது.`,
+    exitClose: " விற்பனை: கடனை அடைக்கும் அளவுக்கு குறைந்த பிணையை விற்று கடனை முடித்தல்.",
+    exitReduce: (hf) => ` விற்பனை: ஆரோக்கியக் காரணியை ${hf}-க்குத் திருப்பும் அளவுக்கு குறைந்த பிணையை விற்றுக் குறைத்தல்.`,
+    exitReduceNoTarget: " விற்பனை: பிணையின் ஒரு பகுதியை விற்றுக் குறைத்தல்.",
+    exitFormUnknown: (code) => ` விற்பனை: வடிவக் குறியீடு ${code}, இந்த ஆப்புக்குத் தெரியாதது.`,
+    exitLevel: (hf) => ` ஆரோக்கியக் காரணி ${hf}-க்குக் கீழே இருக்கும்போது இயங்கும்.`,
+    exitTolerance: (pct) => ` விலை சகிப்பு: ஆரக்கிள் மதிப்பைவிட ${pct}% வரை குறைவாக.`,
+    exitFastOn: " வேகமாக மாறும் சந்தையில்: அமைதிக்குக் காத்திருக்காமல் விற்கும்.",
+    exitFastOff: " வேகமாக மாறும் சந்தையில்: விற்கும் முன் அமைதிக்குக் காத்திருக்கும்.",
+    exitNotStated: " அமைப்புகள்: இந்தப் பதிவு அவற்றைக் குறிப்பிடவில்லை.",
   },
   ar: {
     what: {
@@ -740,8 +831,17 @@ const COPY: Record<Locale, StepCopy> = {
     previousHolder: (a) => ` الحائز السابق: ${a}.`,
     loan: (id) => ` القرض رقم ${id}.`,
     riskLevel: (n) => ` مستوى الوصول الجديد للأصول: ${n}.`,
-    roleName: { owner: " الدور: المالك.", signer: " الدور: موقّع.", recoveryNominee: " الدور: عنوان استرداد مقترح.", recoveryAddress: " الدور: عنوان الاسترداد." },
+    roleName: { owner: " الدور: المالك.", signer: " الدور: موقّع.", ownerNominee: " الدور: مالك جديد مقترح.", recoveryAddress: " الدور: عنوان الاسترداد." },
     roleUnknown: (c) => ` الدور: الرمز ${c}، لا يعرفه هذا التنبيه.`,
+    exitClose: " البيع: إغلاق الاقتراض، ببيع أقل قدر من الضمان يسدده.",
+    exitReduce: (hf) => ` البيع: تقليص، ببيع أقل قدر من الضمان يعيد عامل الصحة إلى ${hf}.`,
+    exitReduceNoTarget: " البيع: تقليص، ببيع جزء من الضمان.",
+    exitFormUnknown: (code) => ` البيع: رمز الشكل ${code}، لا يعرفه هذا التطبيق.`,
+    exitLevel: (hf) => ` يعمل عندما يكون عامل الصحة أقل من ${hf}.`,
+    exitTolerance: (pct) => ` هامش السعر: حتى ${pct}% دون قيمة المصدر السعري.`,
+    exitFastOn: " في سوق سريعة الحركة: يبيع دون انتظار الهدوء.",
+    exitFastOff: " في سوق سريعة الحركة: ينتظر الهدوء قبل البيع.",
+    exitNotStated: " الإعدادات: لا يذكرها هذا السجل.",
   },
 };
 

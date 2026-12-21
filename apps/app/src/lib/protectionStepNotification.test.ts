@@ -62,7 +62,7 @@ describe('#4890 — a protection_step row', () => {
     ]);
     expect(stepValueOf(s({ step: 'gather', value: '2', ref: '7' }))).toEqual({ kind: 'gather', borrowing: '2', loan: '7' });
     expect(stepValueOf(s({ step: 'riskTier', value: '3' }))).toEqual({ kind: 'riskLevel', level: 3 });
-    expect(stepValueOf(s({ step: 'role', value: '2' }))).toEqual({ kind: 'role', role: 'recoveryNominee', code: 2 });
+    expect(stepValueOf(s({ step: 'role', value: '2' }))).toEqual({ kind: 'role', role: 'ownerNominee', code: 2 });
   });
 
   it('reads a replacement delay of 0 as unset, so the payout delay applies, never as a duration (#4890)', () => {
@@ -70,6 +70,23 @@ describe('#4890 — a protection_step row', () => {
     expect(stepValueOf(s({ step: 'replacementDelay', value: '0' }))).toEqual({ kind: 'payoutDelayApplies' });
     expect(stepValueOf(s({ step: 'replacementDelay', value: '86400' }))).toEqual({ kind: 'span', label: 'delay', seconds: 86_400 });
     expect(stepValueOf(s({ step: 'claimSetting', value: '604800' }))).toEqual({ kind: 'span', label: 'claimWait', seconds: 604_800 });
+  });
+
+  it("reads an exit loosening's settings by the one rule, and only on that step (#4890)", () => {
+    const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
+    const exit = { form: 2, levelHf: '1100000000000000000', targetHf: '1350000000000000000', toleranceBps: 150, actInFastMarket: false };
+    expect(s({ step: 'exitLoosen', value: '3', exit }).exit).toEqual({
+      form: 'reduce',
+      formCode: 2,
+      levelHf: '1.1',
+      targetHf: '1.35',
+      tolerancePercent: '1.5',
+      fastMarket: false,
+    });
+    // A close restores no level; a malformed figure is dropped, not guessed.
+    expect(s({ step: 'exitLoosen', exit: { ...exit, form: 1, levelHf: 'x' } }).exit).toMatchObject({ form: 'close', targetHf: null, levelHf: null });
+    expect(s({ step: 'delayLower', exit }).exit).toBeUndefined();
+    expect(s({ step: 'exitLoosen' }).exit).toBeUndefined();
   });
 
   it('accepts every kind and phase the one classifier names', () => {

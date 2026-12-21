@@ -26,8 +26,10 @@ import { protectionStepCopy, stepSentence, type StepCopy } from './protectionSte
 import {
   PROTECTION_PHASES,
   PROTECTION_STEP_KINDS,
+  protectionExitTerms,
   protectionStepAddresses,
   protectionStepFigure,
+  type ProtectionExitSettings,
   type ProtectionPhase,
   type ProtectionStepKind,
 } from '../protectionSteps.mjs';
@@ -255,6 +257,12 @@ export type TelegramAlert =
        *  and token). Null when the sender could not format it; the alert then
        *  says so and names the token. */
       amount: string | null;
+      /** #4890 — on an exit loosening only (asked, asked again, dropped or
+       *  in force): the instruction's settings as the classifier records
+       *  them, read by the one rule `protectionExitTerms`. Null on every other
+       *  step, on a cancel, and where the record carries none (the alert then
+       *  says the settings are not stated). */
+      exit: ProtectionExitSettings | null;
     }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
@@ -502,6 +510,28 @@ export interface StepPayoutFigures {
 
 const PAYOUT_STEPS: readonly ProtectionStepKind[] = ['payout', 'payoutPart'];
 
+/** An exit loosening's settings: absent (null) on every other step and on a
+ *  cancel; each figure well formed or null; undefined when malformed. */
+function parseStepExit(step: ProtectionStepKind, phase: ProtectionPhase, v: unknown): ProtectionExitSettings | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (step !== 'exitLoosen' || phase === 'cancelled' || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const int = (x: unknown, max: number): number | null | undefined =>
+    x === null || x === undefined ? null : isInt(x, 0, max) ? (x as number) : undefined;
+  const dec = (x: unknown): string | null | undefined =>
+    x === null || x === undefined ? null : typeof x === 'string' && /^(0|[1-9][0-9]{0,77})$/.test(x) ? x : undefined;
+  const form = int(o.form, 255);
+  const toleranceBps = int(o.toleranceBps, 65535);
+  const levelHf = dec(o.levelHf);
+  const targetHf = dec(o.targetHf);
+  const fast = o.actInFastMarket;
+  const actInFastMarket = fast === null || fast === undefined ? null : typeof fast === 'boolean' ? fast : undefined;
+  if (form === undefined || toleranceBps === undefined || levelHf === undefined || targetHf === undefined || actInFastMarket === undefined) {
+    return undefined;
+  }
+  return { form, levelHf, targetHf, toleranceBps, actInFastMarket };
+}
+
 /** A step's payout figures: absent (null) on every step but a payout, and
  *  each figure a plain field or null; undefined when malformed. */
 function parseStepPayout(step: ProtectionStepKind, v: unknown): StepPayoutFigures | null | undefined {
@@ -537,6 +567,8 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
   if (a.effectiveAt !== null && !(phase === 'requested' && isInt(a.effectiveAt, 1, 2 ** 40))) return null;
   const payout = parseStepPayout(a.step as ProtectionStepKind, a.payout);
   if (payout === undefined) return null;
+  const exit = parseStepExit(a.step as ProtectionStepKind, phase, a.exit);
+  if (exit === undefined) return null;
   // The figure: a decimal the one rule can read for this kind, or none.
   const rawValue = a.value ?? null;
   const rawAmount = a.amount ?? null;
@@ -550,6 +582,7 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
   return {
     kind: 'protectionStep',
     payout,
+    exit,
     value,
     amount,
     other,
@@ -677,6 +710,7 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
           .map(({ role, address }) => sc[role](address))
           .join('') +
         figureText(sc, ctx.locale, a) +
+        exitText(sc, a) +
         payoutText(sc, a.step, a.phase, a.payout) +
         (a.by === null ? '' : sc.by(a.by)) +
         (a.lockHint ? sc.notYouLock : sc.notYou);
@@ -728,6 +762,32 @@ function figureText(
     case 'role':
       return f.role === null ? sc.roleUnknown(String(f.code)) : sc.roleName[f.role];
   }
+}
+
+/**
+ * An exit loosening's settings (#4890), read by the classifier's one rule, as
+ * the bell states them: the form (and the level a reduce restores), the level
+ * it runs at, the price tolerance and the fast-market choice. A cancel names
+ * none; a loosening without them says the record does not state them.
+ */
+function exitText(sc: StepCopy, a: Extract<TelegramAlert, { kind: 'protectionStep' }>): string {
+  if (a.step !== 'exitLoosen' || a.phase === 'cancelled') return '';
+  const e = protectionExitTerms(a.exit);
+  if (e === null) return sc.exitNotStated;
+  const parts =
+    (e.form === 'close'
+      ? sc.exitClose
+      : e.form === 'reduce'
+        ? e.targetHf === null
+          ? sc.exitReduceNoTarget
+          : sc.exitReduce(e.targetHf)
+        : e.formCode === null
+          ? ''
+          : sc.exitFormUnknown(String(e.formCode))) +
+    (e.levelHf === null ? '' : sc.exitLevel(e.levelHf)) +
+    (e.tolerancePercent === null ? '' : sc.exitTolerance(e.tolerancePercent)) +
+    (e.fastMarket === null ? '' : e.fastMarket ? sc.exitFastOn : sc.exitFastOff);
+  return parts === '' ? sc.exitNotStated : parts;
 }
 
 /**

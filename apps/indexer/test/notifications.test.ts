@@ -1111,6 +1111,37 @@ describe('#3719 — terms and protection rows', () => {
     expect(JSON.parse(rows[2].dataJson).payout).toBeUndefined();
   });
 
+  it("#4890: an exit loosening row carries the instruction's settings; a cancel carries none", () => {
+    const settings = { form: 2, actInFastMarket: false, toleranceBps: 150, levelHf: 1_100_000_000_000_000_000n, targetHf: 1_350_000_000_000_000_000n };
+    const rows = plan([
+      withTx(ev('ExitInstructionChangeQueued', { owner: LENDER, borrowingId: 3n, settings, effectiveAt: 2_000n, setBy: LENDER }, 400n, 1)),
+      withTx(ev('ExitInstructionChangeApplied', { owner: LENDER, borrowingId: 3n, settings }, 401n, 1)),
+      withTx(ev('ExitInstructionChangeCancelled', { owner: LENDER, borrowingId: 3n, by: LENDER }, 402n, 1)),
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual(['protection_step', 'protection_step', 'protection_step']);
+    const exit = { form: 2, actInFastMarket: false, toleranceBps: 150, levelHf: '1100000000000000000', targetHf: '1350000000000000000' };
+    expect(JSON.parse(rows[0].dataJson)).toMatchObject({ step: 'exitLoosen', phase: 'requested', value: '3', exit });
+    expect(JSON.parse(rows[1].dataJson)).toMatchObject({ step: 'exitLoosen', phase: 'completed', exit });
+    expect(JSON.parse(rows[2].dataJson).exit).toBeUndefined();
+  });
+
+  it("#4890: switching protected mode off is one row, not the vault's and the Diamond's record of it twice", () => {
+    const off = withTx(ev('ProtectionDisabled', { account: LENDER }, 400n, 1));
+    const applied = withTx(ev('ProtectionApplied', { account: LENDER, enabled: false, locked: false, retired: false, delaySeconds: 0n }, 400n, 2));
+    expect(plan([off, applied]).map((r) => r.kind)).toEqual(['protection_step']);
+    // In another transaction the Diamond's record stands as before.
+    expect(plan([off, withTx(applied, '0x' + 'cd'.repeat(32))]).length).toBe(plan([applied]).length + 1);
+  });
+
+  it('#4890: a matured top-up folded into Ready is the top-up completed; the other moves are not steps', () => {
+    const rows = plan([
+      withTx(ev('ReadyMoved', { account: LENDER, asset: SITE, direction: 1, amount: 5n, at: 2_000n }, 400n, 1)),
+      withTx(ev('ReadyMoved', { account: LENDER, asset: SITE, direction: 3, amount: 5n, at: 2_000n }, 401n, 1)),
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual(['protection_step']);
+    expect(JSON.parse(rows[0].dataJson)).toMatchObject({ step: 'readyTopUp', phase: 'completed', subject: SITE.toLowerCase(), value: '5' });
+  });
+
   it('#4890: the archive replay reads the transaction, so a replayed role change is not doubled either', async () => {
     const r = createSqliteD1(ALL_MIGRATIONS);
     const ins = r.db.prepare(

@@ -383,6 +383,8 @@ function planStep(log, blockTime, replaced) {
       // What a payout moves, as the event states it (#4890): the figures the
       // event lacks stay out of the row, so the reader says they are unknown.
       payout: step.payout === undefined ? null : compact(step.payout),
+      // The settings an exit instruction loosening sets (#4890).
+      exit: step.exit === undefined ? null : compact(step.exit),
     }),
   };
 }

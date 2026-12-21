@@ -612,6 +612,37 @@ describe('#4890 protection step alert', () => {
     expect(parseAddressedAlert(step({ ref: '1e3' }))).toBeNull();
   });
 
+  it("states an exit loosening's settings by the one rule, and only there (#4890)", () => {
+    const text = (over: Record<string, unknown>, locale = 'en') =>
+      renderTelegramAlert(parseAddressedAlert(step({ step: 'exitLoosen', effectiveAt: null, phase: 'completed', subject: null, ...over })) as AddressedAlert, { ...ctx, locale }).text;
+    const reduce = text({ exit: { form: 2, levelHf: '1100000000000000000', targetHf: '1350000000000000000', toleranceBps: 150, actInFastMarket: false } });
+    expect(reduce).toContain('brings the health factor back to 1.35.');
+    expect(reduce).toContain('below 1.1.');
+    expect(reduce).toContain('up to 1.5% below');
+    expect(reduce).toContain('waits for calm');
+    const close = text({ exit: { form: 1, levelHf: '1050000000000000000', targetHf: '0', toleranceBps: 300, actInFastMarket: true } });
+    expect(close).toContain('close the borrowing');
+    expect(close).not.toContain('back to');
+    expect(close).toContain('sells without waiting');
+    expect(text({ exit: { form: 9, levelHf: null, targetHf: null, toleranceBps: null, actInFastMarket: null } })).toContain('form code 9');
+    // A loosening without settings says so; a cancel names none.
+    expect(text({})).toContain('does not state them');
+    expect(text({ phase: 'cancelled' })).not.toContain('Sale:');
+    expect(text({ exit: { form: 2, targetHf: '1350000000000000000' } }, 'de')).toContain('1.35');
+    // Settings on another step, on a cancel, or malformed are refused.
+    expect(parseAddressedAlert(step({ step: 'delayLower', exit: { form: 1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'exitLoosen', phase: 'cancelled', effectiveAt: null, exit: { form: 1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'exitLoosen', exit: { form: 1, levelHf: 1.1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'exitLoosen', exit: { actInFastMarket: 'yes' } }))).toBeNull();
+  });
+
+  it('names role 2 as the proposed new owner, never a recovery address (#4890)', () => {
+    const m = parseAddressedAlert(step({ step: 'role', phase: 'completed', effectiveAt: null, value: '2' })) as AddressedAlert;
+    const t = renderTelegramAlert(m, ctx).text;
+    expect(t).toContain('Role: proposed new owner.');
+    expect(t).not.toContain('recovery address.');
+  });
+
   it("refuses a figure the step's kind cannot carry, or one that is not a decimal (#4890)", () => {
     expect(parseAddressedAlert(step({ step: 'signerAdd', value: '5' }))).toBeNull();
     expect(parseAddressedAlert(step({ step: 'delayLower', value: '-1' }))).toBeNull();

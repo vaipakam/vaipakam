@@ -1378,10 +1378,21 @@ const copySource = {
       roleName: {
         owner: 'Role: owner',
         signer: 'Role: signer',
-        recoveryNominee: 'Role: proposed recovery address',
+        // Role 2: the nominee of an owner replacement, never the recovery address.
+        ownerNominee: 'Role: proposed new owner',
         recoveryAddress: 'Role: recovery address',
       },
       roleUnknown: tmpl('Role: code {{code}}, not one this app knows', ['code']),
+      // #4890 — what an exit instruction loosening sets, as its event states it.
+      exitClose: 'Sale: close the borrowing, selling the least collateral that repays it',
+      exitReduce: tmpl('Sale: reduce, selling the least collateral that brings the health factor back to {{hf}}', ['hf']),
+      exitReduceNoTarget: 'Sale: reduce, selling part of the collateral',
+      exitFormUnknown: tmpl('Sale: form code {{code}}, not one this app knows', ['code']),
+      exitLevel: tmpl('Runs when the health factor is below {{hf}}', ['hf']),
+      exitTolerance: tmpl('Price tolerance: up to {{pct}}% below the oracle value', ['pct']),
+      exitFastOn: 'In a fast-moving market: sells without waiting for calm',
+      exitFastOff: 'In a fast-moving market: waits for calm before selling',
+      exitNotStated: 'Settings: this record does not state them',
       // #4890 — what a payout moves, as its event states it. The amount the
       // event records, what the recipient measurably received and what
       // stays queued are three figures, never folded into one.

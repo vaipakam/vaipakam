@@ -63,7 +63,7 @@ export type ProtectionStepFigure =
   /** A raise of the asset access level: the new level. */
   | { kind: 'riskLevel'; level: number }
   /** A role change: the role by name, null for a code this reader does not know. */
-  | { kind: 'role'; role: 'owner' | 'signer' | 'recoveryNominee' | 'recoveryAddress' | null; code: number };
+  | { kind: 'role'; role: 'owner' | 'signer' | 'ownerNominee' | 'recoveryAddress' | null; code: number };
 /** The one reading of a step's figure; null where it carries none. */
 export declare function protectionStepFigure(step: {
   kind: string;
@@ -71,6 +71,24 @@ export declare function protectionStepFigure(step: {
   subject?: string | null;
   ref?: string | null;
 }): ProtectionStepFigure | null;
+/** An exit instruction's settings, as the classifier carries them. */
+export interface ProtectionExitSettings {
+  form: number | null;
+  levelHf: string | null;
+  targetHf: string | null;
+  toleranceBps: number | null;
+  actInFastMarket: boolean | null;
+}
+/** An exit instruction's settings as the readers state them. */
+export interface ProtectionExitTerms {
+  form: 'close' | 'reduce' | null;
+  formCode: number | null;
+  levelHf: string | null;
+  targetHf: string | null;
+  tolerancePercent: string | null;
+  fastMarket: boolean | null;
+}
+export declare function protectionExitTerms(exit: Partial<ProtectionExitSettings> | null | undefined): ProtectionExitTerms | null;
 /** What an address a step names is. */
 export type ProtectionAddressRole = 'address' | 'lendAsset' | 'collateralAsset' | 'newHolder' | 'previousHolder';
 /** The one reading of a step's `subject` and `other`. */
@@ -114,6 +132,8 @@ export interface ProtectionStep {
   /** What a payout step moves, on a queued, released or partly released
    *  payout (#4890). A cancel carries none. */
   payout?: ProtectionPayout;
+  /** An exit instruction loosening: the settings it sets (#4890). */
+  exit?: ProtectionExitSettings;
 }
 
 /** What a payout event moves. Figures are decimal strings in the asset's own

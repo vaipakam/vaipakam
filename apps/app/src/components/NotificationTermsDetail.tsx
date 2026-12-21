@@ -184,6 +184,24 @@ function stepLine(s: ProtectionStepRow): string {
   }
 }
 
+/** The settings an exit instruction loosening sets (#4890): the form, the
+ *  level it runs below, the tolerance and the fast-market switch. A queued or
+ *  applied loosening whose record carries none says so; a cancel names none. */
+function exitLines(step: ProtectionStepRow): string[] {
+  const p = copy.notifications.protectionStep;
+  if (step.step !== 'exitLoosen' || step.phase === 'cancelled') return [];
+  const e = step.exit;
+  if (e === undefined) return [p.exitNotStated];
+  const out: string[] = [];
+  if (e.form === 'close') out.push(p.exitClose);
+  else if (e.form === 'reduce') out.push(e.targetHf === null ? p.exitReduceNoTarget : p.exitReduce(e.targetHf));
+  else if (e.formCode !== null) out.push(p.exitFormUnknown(String(e.formCode)));
+  if (e.levelHf !== null) out.push(p.exitLevel(e.levelHf));
+  if (e.tolerancePercent !== null) out.push(p.exitTolerance(e.tolerancePercent));
+  if (e.fastMarket !== null) out.push(e.fastMarket ? p.exitFastOn : p.exitFastOff);
+  return out.length > 0 ? out : [p.exitNotStated];
+}
+
 /** An ERC-20 payout figure as a line, or none when the event lacks it. */
 function payoutFigure(line: (value: string) => string, text: AmountText): string | null {
   const p = copy.notifications.protectionStep;
@@ -245,6 +263,7 @@ function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
     if (amount?.kind === 'shown') lines.push(p.amount(amount.text));
     else if (amount?.kind === 'unread') lines.push(p.amountUnread(amount.asset));
   }
+  lines.push(...exitLines(step));
   lines.push(...payoutLines);
   if (step.by !== undefined) lines.push(p.by(shortAddr(step.by)));
   lines.push(copy.notifications.terms.notYou);

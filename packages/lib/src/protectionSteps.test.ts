@@ -12,6 +12,7 @@ import {
   PROTECTION_STEP_KINDS,
   classifyProtectionStep,
   classifyProtectionSteps,
+  protectionExitTerms,
   protectionStepAddresses,
   protectionStepFigure,
   withoutDuplicateRoleChanges,
@@ -75,11 +76,13 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['SettingChangeApplied', { account: ACC, kind: 4 }, { kind: 'cosignOff', phase: 'completed' }],
   ['ReadyTopUpRequested', { account: ACC, asset: SUB, amount: 5n, liveAt: T }, { kind: 'readyTopUp', phase: 'requested', subject: SUB, value: '5', by: ACC, effectiveAt: Number(T) }],
   ['ReadyTopUpCancelled', { account: ACC, asset: SUB, amount: 5n, by: BY }, { kind: 'readyTopUp', phase: 'cancelled', subject: SUB, value: '5', by: BY }],
+  // A matured top-up folded into Ready completes it; the other directions are not steps.
+  ['ReadyMoved', { account: ACC, asset: SUB, direction: 1, amount: 5n, at: T }, { kind: 'readyTopUp', phase: 'completed', subject: SUB, value: '5' }],
   ['ReadyIdlePeriodChangeRequested', { account: ACC, idle: 0, liveAt: T }, { kind: 'readyIdle', phase: 'requested', value: '0', effectiveAt: Number(T) }],
   ['ReadyIdlePeriodSet', { account: ACC, idle: 86_400 }, { kind: 'readyIdleSet', phase: 'completed', value: '86400' }],
-  ['ExitInstructionChangeQueued', { borrowingId: 7n, owner: ACC, setBy: BY, settings: {}, effectiveAt: T, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'requested', value: '7', by: BY, effectiveAt: Number(T) }],
+  ['ExitInstructionChangeQueued', { borrowingId: 7n, owner: ACC, setBy: BY, settings: { form: 2, actInFastMarket: true, toleranceBps: 150, levelHf: 1100000000000000000n, targetHf: 1250000000000000000n }, effectiveAt: T, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'requested', value: '7', by: BY, effectiveAt: Number(T), exit: { form: 2, actInFastMarket: true, toleranceBps: 150, levelHf: '1100000000000000000', targetHf: '1250000000000000000' } }],
   ['ExitInstructionChangeCancelled', { borrowingId: 7n, owner: ACC, by: BY, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'cancelled', value: '7', by: BY }],
-  ['ExitInstructionChangeApplied', { borrowingId: 7n, owner: ACC, settings: {}, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'completed', value: '7' }],
+  ['ExitInstructionChangeApplied', { borrowingId: 7n, owner: ACC, settings: { form: 2, actInFastMarket: true, toleranceBps: 150, levelHf: 1100000000000000000n, targetHf: 1250000000000000000n }, settingsVersion: 2n }, { kind: 'exitLoosen', phase: 'completed', value: '7', exit: { form: 2, actInFastMarket: true, toleranceBps: 150, levelHf: '1100000000000000000', targetHf: '1250000000000000000' } }],
   ['PayoutQueued', { account: ACC, id: 3n, asset: OTHER, kind: 0, tokenId: 0n, amount: 9n, recipient: SUB, releaseAt: T }, { kind: 'payout', phase: 'requested', subject: SUB, value: '3', effectiveAt: Number(T), payout: { asset: OTHER.toLowerCase(), assetKind: 0, tokenId: '0', amount: '9', delivered: null, remaining: null } }],
   ['PayoutCancelled', { account: ACC, id: 3n, by: BY }, { kind: 'payout', phase: 'cancelled', value: '3', by: BY }],
   ['PayoutReleased', { account: ACC, id: 3n, asset: OTHER, amount: 9n, delivered: 8n, recipient: SUB }, { kind: 'payout', phase: 'completed', subject: SUB, value: '3', payout: { asset: OTHER.toLowerCase(), assetKind: null, tokenId: null, amount: '9', delivered: '8', remaining: null } }],
@@ -228,6 +231,8 @@ describe('protectionStepFigure: every figure the classifier carries (#4890)', ()
     expect(protectionStepFigure({ kind: 'gather', value: '2' })).toEqual({ kind: 'gather', borrowing: '2', loan: null });
     expect(protectionStepFigure({ kind: 'riskTier', value: '3' })).toEqual({ kind: 'riskLevel', level: 3 });
     expect(protectionStepFigure({ kind: 'role', value: '1' })).toEqual({ kind: 'role', role: 'signer', code: 1 });
+    // Role 2 is the owner replacement's nominee, never the recovery address (role 3).
+    expect(protectionStepFigure({ kind: 'role', value: '2' })).toEqual({ kind: 'role', role: 'ownerNominee', code: 2 });
     expect(protectionStepFigure({ kind: 'role', value: '9' })).toEqual({ kind: 'role', role: null, code: 9 });
   });
 
@@ -237,6 +242,21 @@ describe('protectionStepFigure: every figure the classifier carries (#4890)', ()
       if (step === null || step.value === null) continue;
       expect(protectionStepFigure(step), `${eventName} -> ${(expected as { kind: string }).kind}`).not.toBeNull();
     }
+  });
+});
+
+describe('protectionExitTerms (#4890)', () => {
+  it('states the form, the levels, the tolerance and the fast-market switch', () => {
+    expect(protectionExitTerms({ form: 2, levelHf: '1100000000000000000', targetHf: '1250000000000000000', toleranceBps: 150, actInFastMarket: true })).toEqual({
+      form: 'reduce', formCode: 2, levelHf: '1.1', targetHf: '1.25', tolerancePercent: '1.5', fastMarket: true,
+    });
+    expect(protectionExitTerms({ form: 1, levelHf: '1000000000000000000', targetHf: '0', toleranceBps: 50, actInFastMarket: false })).toEqual({
+      form: 'close', formCode: 1, levelHf: '1', targetHf: null, tolerancePercent: '0.5', fastMarket: false,
+    });
+    expect(protectionExitTerms({ form: 9, levelHf: null, targetHf: null, toleranceBps: null, actInFastMarket: null })).toEqual({
+      form: null, formCode: 9, levelHf: null, targetHf: null, tolerancePercent: null, fastMarket: null,
+    });
+    expect(protectionExitTerms(null)).toBeNull();
   });
 });
 
@@ -281,6 +301,20 @@ describe('the role-change duplicate', () => {
       role(ACC, null),
     ];
     expect(withoutDuplicateRoleChanges(logs).logs).toHaveLength(4);
+  });
+
+  it('says a switch-off once: the Diamond restatement beside the vault event is dropped, alone it stands (#4890)', () => {
+    const applied = (tx: string | null) => log('ProtectionApplied', { account: ACC, enabled: false, locked: false, retired: false, delaySeconds: 0 }, tx);
+    const both = withoutDuplicateRoleChanges([log('ProtectionDisabled', { account: ACC }, TX), applied(TX)]).logs;
+    expect(both.map((l) => l.eventName)).toEqual(['ProtectionDisabled']);
+    expect(withoutDuplicateRoleChanges([applied(TX)]).logs).toHaveLength(1);
+    expect(withoutDuplicateRoleChanges([log('ProtectionDisabled', { account: ACC }, TX), applied(TX2)]).logs).toHaveLength(2);
+  });
+
+  it('reads only a folded top-up from a Ready move (#4890)', () => {
+    for (const direction of [0, 2, 3]) {
+      expect(classifyProtectionStep(log('ReadyMoved', { account: ACC, asset: SUB, direction, amount: 5n, at: T }))).toBeNull();
+    }
   });
 
   it('marks a proposal that replaced a waiting one', () => {
