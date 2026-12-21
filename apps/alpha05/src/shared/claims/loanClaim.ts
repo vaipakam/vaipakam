@@ -12,6 +12,14 @@
  * still under the loan's lien in a token the row cannot carry. Each payout is
  * paid on its own; the claim refuses only when every one is empty.
  *
+ * A basket loan closed in kind (#4537 C4) adds two kinds of payout. The
+ * lender's claim also moves each leg's lender share (its slice) to the
+ * holder's vault; a slice whose token refuses stays recorded, the claim row
+ * is marked claimed all the same, and the holder collects it later with
+ * `BasketInKindFacet.claimBasketSlices`, the retry. The borrower's claim
+ * also releases the rest of a leg the close-out held for the borrower's side
+ * (`getBasketRestHeld`), which keeps that side open on its own.
+ *
  * The rules here mirror the protocol's own (`LibCloseoutFreeze`): which loan
  * states each side may claim in, and when a side still has something to pay.
  * The dry run stays the protocol's last word.
@@ -28,6 +36,7 @@ export const ASSET_ERC1155 = 2;
 /** `LibVaipakam.LoanStatus`. */
 const REPAID = 1;
 const DEFAULTED = 2;
+const SETTLED = 3;
 const FALLBACK_PENDING = 4;
 const INTERNAL_MATCHED = 5;
 
@@ -52,10 +61,33 @@ export interface SideClaim {
   /** Borrower side: collateral still under the loan's lien in a token the
    *  collateral row does not carry, paid with it. */
   liened: { asset: Hex; amount: bigint } | null;
+  /** #4537 C4 — a basket loan's in-kind close-out record for this side; null
+   *  on any other loan. */
+  basket: BasketClaim | null;
+}
+
+/** One leg's amount of a basket's collateral. */
+export interface BasketAmount {
+  asset: Hex;
+  amount: bigint;
+}
+
+/**
+ * What a basket close-out in kind left for one side, as the chain records it.
+ * Lender side: whether lender shares are still recorded
+ * (`basketSlicesRecorded`) and each one (the leg's record less the rest held
+ * for the borrower's side, the contract's own rule), or `'unread'` when the
+ * record says shares remain but their amounts could not be read. Borrower
+ * side: each leg's rest held for that side (`getBasketRestHeld`).
+ */
+export interface BasketClaim {
+  slicesRecorded: boolean;
+  slices: BasketAmount[] | 'unread';
+  heldRest: BasketAmount[];
 }
 
 /** What a payout is, so it is named the same way everywhere. */
-export type LaneKind = 'row' | 'held' | 'rentalReturn' | 'surplus' | 'liened';
+export type LaneKind = 'row' | 'held' | 'rentalReturn' | 'surplus' | 'liened' | 'basketSlice' | 'basketRest';
 
 /** One payout the claim makes. `amount` is a token amount, an ERC-1155
  *  quantity, or 1 for an ERC-721. */
@@ -73,6 +105,28 @@ export interface ClaimLane {
 export function sideClaimableStatus(side: ClaimSide, status: number): boolean {
   if (status === REPAID || status === DEFAULTED || status === INTERNAL_MATCHED) return true;
   return side === 'lender' && status === FALLBACK_PENDING;
+}
+
+/** Whether `side`'s claim record is worth reading on a loan in `status`: when
+ *  the side may claim, and for the lender also once the loan has settled,
+ *  since lender shares of a basket a token refused can still be recorded
+ *  then (the retry has no status rule of its own). */
+export function sideReadStatus(side: ClaimSide, status: number): boolean {
+  return sideClaimableStatus(side, status) || (side === 'lender' && status === SETTLED);
+}
+
+/** #4537 C4 — the lender's claim has run and only lender shares of a basket
+ *  a token refused are left: collected by `claimBasketSlices`, never by
+ *  `claimAsLender` (which refuses a claimed row). */
+export function slicesOnly(side: ClaimSide, c: SideClaim): boolean {
+  return side === 'lender' && c.claimed && c.basket !== null && c.basket.slicesRecorded;
+}
+
+/** The call that collects `side`'s payout now. */
+export type ClaimCall = 'claimAsLender' | 'claimAsBorrower' | 'claimBasketSlices';
+export function claimCall(side: ClaimSide, c: SideClaim | null): ClaimCall {
+  if (side === 'borrower') return 'claimAsBorrower';
+  return c !== null && slicesOnly(side, c) ? 'claimBasketSlices' : 'claimAsLender';
 }
 
 /** Whether the loan is in fallback (the lender's claim then settles it). */
@@ -94,10 +148,17 @@ export function sideShown(side: ClaimSide, status: number): boolean {
  */
 export function sideOpen(side: ClaimSide, c: SideClaim, loanAssetType: number): boolean {
   if (side === 'lender') {
-    if (c.claimed) return false;
-    return c.asset.toLowerCase() !== ZERO || c.amount > 0n || c.heldForLender > 0n || loanAssetType !== ASSET_ERC20 || c.assetType !== ASSET_ERC20;
+    if (c.claimed) return slicesOnly(side, c);
+    return (
+      c.asset.toLowerCase() !== ZERO ||
+      c.amount > 0n ||
+      c.heldForLender > 0n ||
+      loanAssetType !== ASSET_ERC20 ||
+      c.assetType !== ASSET_ERC20 ||
+      (c.basket !== null && c.basket.slicesRecorded)
+    );
   }
-  return collateralRowOpen(c) || (c.surplus !== null && c.surplus.amount > 0n);
+  return collateralRowOpen(c) || (c.surplus !== null && c.surplus.amount > 0n) || (c.basket !== null && c.basket.heldRest.length > 0);
 }
 
 function collateralRowOpen(c: SideClaim): boolean {
@@ -113,8 +174,39 @@ export interface LaneLoan {
   quantity: bigint;
 }
 
+const basketLanes = (kind: 'basketSlice' | 'basketRest', amounts: BasketAmount[] | 'unread' | undefined): ClaimLane[] =>
+  Array.isArray(amounts) ? amounts.map((a) => ({ kind, asset: a.asset, assetType: ASSET_ERC20, tokenId: 0n, amount: a.amount })) : [];
+
+/** Whether the lender shares of a basket are recorded but their amounts could
+ *  not be read: the payout then says so instead of a figure. */
+export function slicesUnread(side: ClaimSide, c: SideClaim): boolean {
+  return side === 'lender' && c.basket !== null && c.basket.slicesRecorded && c.basket.slices === 'unread';
+}
+
+/** Each leg's lender share: the leg's record less the rest held for the
+ *  borrower's side, matched by leg position (both reads are in leg order),
+ *  legs with nothing left out. The contract's own rule. */
+export function slicesFromLegs(legs: readonly BasketAmount[], rest: readonly BasketAmount[]): BasketAmount[] {
+  const out: BasketAmount[] = [];
+  legs.forEach((leg, i) => {
+    const r = rest[i];
+    const held = r && r.asset.toLowerCase() === leg.asset.toLowerCase() ? r.amount : 0n;
+    if (leg.amount > held) out.push({ asset: leg.asset, amount: leg.amount - held });
+  });
+  return out;
+}
+
+/** Whether a loan may carry a basket close-out in kind: an ERC-20 loan that
+ *  ended Defaulted (the close-out's end) or has since settled. Only these
+ *  spend the basket reads. */
+export function mayCarryBasketRecord(loan: { status: number; assetType: number }): boolean {
+  return loan.assetType === ASSET_ERC20 && (loan.status === DEFAULTED || loan.status === SETTLED);
+}
+
 /** The payouts the claim makes, in the order it makes them. Empty rows are
- *  left out: the protocol never withdraws them. */
+ *  left out: the protocol never withdraws them. A basket's lender shares
+ *  follow the lender's lanes (and are the whole payout of the retry); the
+ *  rest held for the borrower's side follows the borrower's. */
 export function claimLanes(side: ClaimSide, c: SideClaim, loan: LaneLoan): ClaimLane[] {
   const lanes: ClaimLane[] = [];
   const row = (): ClaimLane => ({
@@ -125,7 +217,7 @@ export function claimLanes(side: ClaimSide, c: SideClaim, loan: LaneLoan): Claim
     amount: c.assetType === ASSET_ERC721 ? 1n : c.assetType === ASSET_ERC1155 ? c.quantity : c.amount,
   });
   if (side === 'lender') {
-    if (c.claimed) return lanes;
+    if (c.claimed) return slicesOnly(side, c) ? basketLanes('basketSlice', c.basket?.slices) : lanes;
     if (c.assetType !== ASSET_ERC20 || c.amount > 0n) lanes.push(row());
     if (c.heldForLender > 0n)
       lanes.push({ kind: 'held', asset: loan.assetType === ASSET_ERC20 ? loan.principalAsset : loan.prepayAsset, assetType: ASSET_ERC20, tokenId: 0n, amount: c.heldForLender });
@@ -137,6 +229,7 @@ export function claimLanes(side: ClaimSide, c: SideClaim, loan: LaneLoan): Claim
         tokenId: loan.tokenId,
         amount: loan.assetType === ASSET_ERC721 ? 1n : loan.quantity,
       });
+    if (c.basket?.slicesRecorded) lanes.push(...basketLanes('basketSlice', c.basket.slices));
     return lanes;
   }
   // The liened collateral is paid whenever the claim runs, which takes an
@@ -145,6 +238,7 @@ export function claimLanes(side: ClaimSide, c: SideClaim, loan: LaneLoan): Claim
   if (collateralRowOpen(c)) lanes.push(row());
   if (c.liened && c.liened.amount > 0n) lanes.push({ kind: 'liened', asset: c.liened.asset, assetType: ASSET_ERC20, tokenId: 0n, amount: c.liened.amount });
   if (c.surplus && c.surplus.amount > 0n) lanes.push({ kind: 'surplus', asset: c.surplus.asset, assetType: ASSET_ERC20, tokenId: 0n, amount: c.surplus.amount });
+  lanes.push(...basketLanes('basketRest', c.basket?.heldRest));
   return lanes;
 }
 
