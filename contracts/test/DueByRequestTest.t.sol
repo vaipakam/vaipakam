@@ -18,6 +18,9 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
+import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /**
  * @title DueByRequestTest
@@ -254,5 +257,47 @@ contract DueByRequestTest is SetupTest {
         vm.prank(lender);
         uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(bo, t, sig);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 7, "loan runs the term at fill");
+    }
+
+    // ── Requests that cannot carry a date ────────────────────────────
+
+    /// @dev An open 30-day loan between `borrower` and `lender`.
+    function _openLoan() internal returns (uint256 loanId) {
+        uint256 bo = _post(borrower, _request(30, 0, 0, LibVaipakam.OfferType.Borrower));
+        loanId = OfferMatchFacet(address(diamond)).matchOffers(_lender(30), bo);
+    }
+
+    /// @dev A refinance request names the loan it refinances, and a due-by
+    ///      date is refused on it by name, with that loan's id.
+    function test_refusedOnARefinanceRequest() public {
+        uint256 loanId = _openLoan();
+        uint256 principal = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
+        vm.prank(borrower);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoRefinanceCaps(loanId, true, 1_000, uint64(t0 + 400 days));
+        uint64 dueBy = uint64(t0 + 10 days + 12 hours);
+        LibVaipakam.CreateOfferParams memory p =
+            _request(0, dueBy, uint64(t0 + 9 days), LibVaipakam.OfferType.Borrower);
+        p.refinanceTargetLoanId = loanId;
+        p.fillMode = LibVaipakam.FillMode.Aon;
+        p.amount = principal;
+        p.amountMax = principal;
+        p.collateralAmountMax = p.collateralAmount;
+        _expectCreateRevert(p, abi.encodeWithSelector(LibDueBy.DueByOnRefinanceRequest.selector, loanId));
+    }
+
+    /// @dev An offer to take over a loan's obligation keeps that loan's own
+    ///      term, so a due-by date is refused on it by name, with the loan.
+    function test_refusedOnAHandoverOffer() public {
+        uint256 loanId = _openLoan();
+        address incoming = makeAddr("incomingBorrower");
+        ERC20Mock(mockCollateralERC20).mint(incoming, 10_000);
+        vm.prank(incoming);
+        IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        uint64 dueBy = uint64(t0 + 10 days + 12 hours);
+        LibVaipakam.CreateOfferParams memory p =
+            _request(0, dueBy, uint64(t0 + 9 days), LibVaipakam.OfferType.Borrower);
+        vm.prank(incoming);
+        vm.expectRevert(abi.encodeWithSelector(LibDueBy.DueByOnHandover.selector, loanId));
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
     }
 }
