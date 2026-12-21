@@ -140,7 +140,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-061 walk` | after every step of the random walks, the promised step would still succeed |
 | `PLT-062 unit` |  |
 | `PLT-062 functional` |  |
-| `PLT-062 process` | on at least one path |
+| `PLT-062 process lien.release-a-held-rest` |  |
 | `PLT-062 extra` | with a flagged lender and a flagged borrower |
 | `PLT-063 unit` |  |
 | `PLT-063 functional` |  |
