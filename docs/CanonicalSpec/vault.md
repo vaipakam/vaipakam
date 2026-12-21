@@ -1869,6 +1869,22 @@ An asset whose token refuses a move stays recorded under the lien for the side i
 - **Tests owed:** the defaults for a rule, with the treasury refusing one asset, the slice handed
   over after a price change at the split's figures, and one asset refused at the hand-over.
 
+### VLT-179 · rule
+
+**Who:** the platform.
+**When:** a basket offer or slot names assets, one fills, or an asset is added (VLT-165).
+
+An asset may be named only while its effective tier (PRC-522) is at or above the lowest tier
+allowed in a basket (PRM-133). One below it is refused by name, and the step names nothing.
+The setting is asked at each of those steps, so a narrowing refuses a later fill of an offer or
+a slot posted before it. It never changes an open loan or an asset already in one, and a leg
+whose tier falls after opening stays.
+Governance widens it to a thinner tier after the delay of the setting; governance or the pauser
+narrows it at once. Each change is on record with the setting before and after and who made it.
+
+- **Tests owed:** the defaults for a rule, with each step one tier below the setting, a fill and an
+  add after a narrowing, and an open loan unchanged by it.
+
 ### Model: a lien
 
 **States:**
@@ -1883,13 +1899,13 @@ An asset whose token refuses a move stays recorded under the lien for the side i
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
-| None | Record | The authorization of the one entitled, or a draw on a standing commitment | VLT-121, VLT-122 | Recorded |
+| None | Record | The authorization of the one entitled, or a draw on a standing commitment | VLT-121, VLT-122, VLT-179 | Recorded |
 | Recorded | Draw an offer's lien into a loan | A match, a fill or an accept | VLT-121, VLT-123 | Recorded |
 | Recorded | Bind | The receipt of the opening payment, or the lender vault's record of a rental right | VLT-125, VLT-126, VLT-139 | Bound |
 | Recorded | Release | The one it answers to | VLT-125, VLT-131 | Released |
 | Recorded | Move custody to the new holder's vault | The platform, for the new holder | VLT-045 | Recorded |
 | Bound | Move custody to the new holder's vault | The platform, for the new holder | VLT-045 | Bound |
-| Bound | Add to it | The borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up, or a draw on a standing commitment | VLT-121, VLT-159, VLT-165 | Bound |
+| Bound | Add to it | The borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up, or a draw on a standing commitment | VLT-121, VLT-159, VLT-165, VLT-179 | Bound |
 | Bound | Pay the other side | A repayment, or a close-out | VLT-015, VLT-017, VLT-127, VLT-130 | Bound |
 | Bound | Pay the other side, leaving nothing | A close-out | VLT-015, VLT-017, VLT-127, VLT-130, VLT-142 | Released |
 | Bound | Replace the other side | The leaving side's record | VLT-132, VLT-133, VLT-134, VLT-135, VLT-136 | Bound |
@@ -1912,12 +1928,12 @@ An asset whose token refuses a move stays recorded under the lien for the side i
 
 | Step | Refused by |
 | --- | --- |
-| Record | On the platform's word alone, VLT-121. With a position token issued to anyone else, VLT-122 |
+| Record | On the platform's word alone, VLT-121. With a position token issued to anyone else, VLT-122. On a basket, an asset below the lowest tier allowed, VLT-179 |
 | Draw an offer's lien into a loan | Beyond the offer's lien, or with no collateral lien for the same position, VLT-123 |
 | Bind | A second binding, or one with no receipt for the opening payment, VLT-125, VLT-126 |
 | Release | By anyone but the one the lien answers to, VLT-131 |
 | Move custody to the new holder's vault | To any vault but that of the side's present holder, VLT-045 |
-| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up and a draw on a standing commitment, VLT-121. An asset the lien does not already name, unless VLT-165 allows it, or a fourth, VLT-164, VLT-165 |
+| Add to it | With none of the borrower's side's authorization, a draw on a loan reserve, a move under a shared top-up and a draw on a standing commitment, VLT-121. An asset the lien does not already name, unless VLT-165 allows it, or a fourth, VLT-164, VLT-165. On a basket, an asset below the lowest tier allowed, VLT-179 |
 | Pay the other side | From a lien that is not bound or split, VLT-125. Beyond the lien, VLT-015. From another loan's lien, VLT-130. By a repayment that leaves principal owed, while the lien is split, VLT-155. A slice above its ceiling, VLT-147. From a basket's split lien, VLT-178 |
 | Pay the other side, leaving nothing | As for any payment for the other side, and beyond the most the loan can owe, VLT-017 |
 | Replace the other side | Without the leaving side's own record, VLT-132 |

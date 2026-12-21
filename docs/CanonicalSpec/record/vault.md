@@ -155,6 +155,7 @@ section 8 at commit `fd82367df8`.
 | VLT-169 | N | New. Grouping the loans one transaction opens (#4786, from the grouped-opening brief `docs/DesignsAndPlans/Alpha06GroupedOrigination.md`, whose native engine was not taken): the loans opened for one holder in one transaction may join one group in that transaction, the group the transaction opened or a fresh one, never an older group, copying nothing, all or none. VLT-129 is unchanged: each loan keeps its own lien. The owner approved the text on 2026-12-20, 11:18 UTC. | fcba05bb84101868 |
 | VLT-177 | N | New, with VLT-168: a refill rule is refused when it is recorded with its trigger not below its target, a limit of zero, an end date already passed, or a group that is not the signer's. Raised by the refill's brief (`docs/DesignsAndPlans/Alpha06BoundedAutomation.md`, adopted for #4534 part 3). The owner approved the text on 2026-12-20, 11:18 UTC; the "Refused as" and "Refused for" lines are form only. | ac3cf034ac13f1c7 |
 | VLT-178 | N | New. A basket's close-out in kind (#4537 part C4): the split is final, since no retried sale, internal match, cure or repayment is offered for a basket; in the call that records it the treasury's share of each asset leaves and the rest is released, so a lender who never claims holds up no one else; only the lender's side's slice waits under the lien for its holder's claim, and an asset whose token refuses a move stays recorded. The lien model gains the step and its refusals. The owner approved the text on 2026-12-21, 00:39 UTC. | cd8497cc1ead18f4 |
+| VLT-179 | N | New. The lowest liquidity tier an asset may have to enter a basket (#4537, card #4829): asked when an offer or slot names basket assets, at each fill and at an add, never on an open loan; a narrowing refuses a later fill of an offer or slot posted before it. Governance widens it after the delay of the setting; governance or the pauser narrows it at once (PRM-133). The lien model names it on Record and Add to it. The owner approved the text on 2026-12-21, 00:52 UTC. | a7a2add7307cebd5 |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
 | VLT-152 | K | OP "3.7.2", item 5, last sentence. | f647cca085b0b246 |
@@ -540,6 +541,12 @@ owner's confirmation. Each was read for conflict before it was entered.
   lender's side's slice waits under the lien for its holder's claim. VLT-143 names it, and the
   model of a lien has its step and refusals. Raised by the build of the basket close-out (#4537,
   part C4); the owner approved on 2026-12-21, 00:39 UTC.
+- The new VLT-179 sets the lowest liquidity tier an asset may have to enter a basket, asked at
+  posting, at each fill and at an add, and never on an open loan. PRM-133 is new: the deepest tier
+  on a production network and the thinnest on a test network, widened by governance after the
+  setting's delay and narrowed by governance or the pauser at once. The glossary names the
+  pauser's part. Raised by the owner's choice of a governed setting (#4829); the owner approved
+  on 2026-12-21, 00:52 UTC.
 
 ## Mistakes answered
 

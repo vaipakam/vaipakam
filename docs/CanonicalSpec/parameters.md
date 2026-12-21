@@ -123,6 +123,7 @@ The ids are permanent.
 | PRM-130 | How long a due reset may stay not run before the keeper raises an operator alert | 1 | hour | A setting of the keeper. Range to be stated | The keeper's operator | None | PLT-127 |
 | PRM-131 | The refill window: the rolling time over which the owner's most for refills of one asset is counted | 24 | hours | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | VLT-167, VLT-168 |
 | PRM-132 | The refill spacing: the least time between two refills of one group's reserve | 1 | hour | Fixed in the platform's code | Nobody. A new figure needs a code change | The delay of a code change | VLT-047, VLT-167 |
+| PRM-133 | The lowest tier allowed in a basket | The deepest on a production network, the thinnest on a test network | a tier | The thinnest to the deepest of the three tiers | Governance. The pauser may also narrow it | A narrowing applies when made. A widening waits the delay of the setting | VLT-179 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.

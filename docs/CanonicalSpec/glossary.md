@@ -91,7 +91,7 @@ The check also refuses three uses of a word:
 | backstop | the backstop | platform | The backstop's vault (VLT-143, VLT-144) |
 | keeper | the keeper | platform | The wallet governance names as the platform's keeper (PRC-528). A wallet with no role that runs a step anyone may run is a stranger |
 | governance | governance | platform | Whoever governs the platform, by its own rules. Who that is, the authority rules state when they are entered |
-| pauser | the pauser | platform | The role that may cancel a waiting change of the vault code (VLT-222), revoke a version in a pause (VLT-224), cancel a replacement (PRC-312) and cancel a correction (PRC-362) |
+| pauser | the pauser | platform | The role that may cancel a waiting change of the vault code (VLT-222), revoke a version in a pause (VLT-224), cancel a replacement (PRC-312), cancel a correction (PRC-362) and narrow the lowest tier allowed in a basket (VLT-179) |
 | deployer | the deployer | platform | The wallet that wires a deployment, once (PRC-302) |
 | guard-owner | the guard's owner | price guard | The owner of the price guard |
 | guard-guardian | the guard's guardian | price guard | The guardian of the price guard |
@@ -195,3 +195,5 @@ two changes to the model "a recovery address" the owner approved on 2026-12-09 a
 clear ends what waits, and a new ask while one waits replaces it.
 
 The owner approved the term "basket", with VLT-164, on 2026-12-14 at 16:15 UTC.
+The owner approved that the pauser may narrow the lowest tier allowed in a basket, with VLT-179,
+on 2026-12-21 at 00:52 UTC.

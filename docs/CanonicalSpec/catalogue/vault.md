@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-285 statements and 16 models owe 8516 obligations:
-50 abuse, 14 cannot, 3 deploy, 5822 dimension-pair, 248 extra, 502 functional, 43 invariant, 578 pair, 23 path, 298 process, 433 refused, 114 route, 172 step, 214 unit, 2 walk.
+286 statements and 16 models owe 8521 obligations:
+50 abuse, 14 cannot, 3 deploy, 5822 dimension-pair, 249 extra, 503 functional, 43 invariant, 578 pair, 23 path, 300 process, 433 refused, 114 route, 172 step, 215 unit, 2 walk.
 
 ## Statements
 
@@ -529,6 +529,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-178 functional` |  |
 | `VLT-178 process lien.pay-the-treasurys-share-and-release-the-rest` |  |
 | `VLT-178 extra` | with the treasury refusing one asset, the slice handed over after a price change at the split's figures, and one asset refused at the hand-over |
+| `VLT-179 unit` |  |
+| `VLT-179 functional` |  |
+| `VLT-179 process lien.record` |  |
+| `VLT-179 process lien.add-to-it` |  |
+| `VLT-179 extra` | with each step one tier below the setting, a fill and an add after a narrowing, and an open loan unchanged by it |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |
