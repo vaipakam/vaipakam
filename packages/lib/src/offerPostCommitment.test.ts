@@ -84,6 +84,7 @@ function params(over: Partial<CreateOfferParamsLike> = {}): CreateOfferParamsLik
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: 0,
     maxLiqDiscountBps: 0,
+    dueBy: 1_800_000_000n, // #4734: carried into the signed post
     ...over,
   } as CreateOfferParamsLike;
 }
