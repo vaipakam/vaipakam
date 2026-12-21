@@ -1,4 +1,4 @@
-## Thread — Which pages may call the agent (PR #TBD)
+## Thread — Which pages may call the agent (PR #4899)
 
 The agent now answers every browser origin question through one rule.
 Our own apps, listed in FRONTEND_ORIGIN, may call every route as before.
