@@ -307,26 +307,29 @@ contract BasketInKindFacet is
 
     /// @dev Leg `i`'s borrower rest is released from the lien to the borrower
     ///      position holder. Both basket close-outs consolidate the borrower
-    ///      side to its holder first, so the rest normally stays where it is,
-    ///      now free; it moves only if the holder is someone else.
+    ///      side to its holder first, so the rest normally stays where it is
+    ///      and becomes free, withdrawable balance; it moves only if the
+    ///      holder is someone else.
     function _releaseRest(LibVaipakam.Loan storage loan, uint256 i, address asset, uint256 amount, address holder)
         private
     {
         if (amount == 0) return;
         LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.decrementBasketLegLien, (loan.id, i, amount)), bytes4(0));
         LibLoanCollateral.reduceLeg(loan, i, amount);
-        if (holder != loan.borrower) {
-            LibVaultOutflow.toPositionHolder(
-                loan.borrower,
-                LibVaultOutflow.ERC20,
-                asset,
-                0,
-                amount,
-                loan.id,
-                loan.borrowerTokenId,
-                OutflowReason.COLLATERAL_RELEASE
-            );
-        }
+        // One route for both cases: when the stored borrower still holds the
+        // position nothing moves and the policy books the rest as the
+        // holder's free, withdrawable balance (depository credit); otherwise
+        // it moves to the holder's vault and is credited there.
+        LibVaultOutflow.toPositionHolder(
+            loan.borrower,
+            LibVaultOutflow.ERC20,
+            asset,
+            0,
+            amount,
+            loan.id,
+            loan.borrowerTokenId,
+            OutflowReason.COLLATERAL_RELEASE
+        );
         emit BasketLegReturned(loan.id, asset, amount, holder);
     }
 

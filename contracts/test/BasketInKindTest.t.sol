@@ -232,10 +232,24 @@ contract BasketInKindTest is SetupTest {
         address bv = _vaultOf(borrower);
         uint256 a0 = IERC20(tokA).balanceOf(bv);
         uint256 b0 = IERC20(tokB).balanceOf(bv);
+        uint256 ha0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0);
+        uint256 hb0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokB, 0);
         vm.recordLogs();
         _default(q);
 
         assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in kind: Defaulted");
+        // Codex #4824 r1: the rest released in place is the holder's free,
+        // withdrawable balance (the depository holding rises by it).
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0) - ha0,
+            pv.borrowerRest[0],
+            "leg A rest withdrawable"
+        );
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokB, 0) - hb0,
+            pv.borrowerRest[1],
+            "leg B rest withdrawable"
+        );
         assertTrue(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN));
         LibVaipakam.BasketLeg[] memory legs = _legs();
         assertEq(legs[0].amount, pv.lenderSlice[0], "leg A record = lender slice");
