@@ -10,7 +10,7 @@ The tests now hold every receive to that figure, so a receive that grows past it
 - The Diamond share is what remains after the 1/64 a call keeps back. The four receives that move rewards are each run on real Diamonds within that share, with 20% to spare: a mirror's daily report and commitment report on Base, Base's armed-day broadcast on each mirror, and a remit ack on Base. These runs are isolated, so they pay cold storage as a live delivery does.
 - Each Diamond test first shows the same delivery failing with far less gas, which proves the limit really binds there.
 
-The messengers already deployed keep their 400,000 until their owner raises it (`setDestGasLimit` on Base and on each mirror). The failed days can then be re-run by hand on CCIP.
+On the live testnet, Base's limit has already been raised to 1,000,000. Messages from the mirrors to Base need about 138,000 there, so they pass at the mirrors' current 400,000. The keeper re-sends the failed days from Base to the mirrors unchanged, so nobody has to re-run them by hand on CCIP. The mirrors move to 1,000,000 at their next fresh deploy.
 
 Closes #4870
 
