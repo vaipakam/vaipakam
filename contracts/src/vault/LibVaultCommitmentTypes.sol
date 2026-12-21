@@ -202,7 +202,7 @@ library LibVaultCommitmentTypes {
         ",address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash,bool acceptorFull"
         ",uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade,address integrator"
         ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps"
-        ",uint16 maxLiqDiscountBps,address leg1Asset,uint256 leg1Amount,uint16 leg1CapBps"
+        ",uint16 maxLiqDiscountBps,uint64 dueBy,address leg1Asset,uint256 leg1Amount,uint16 leg1CapBps"
         ",uint16 leg1MinLineBps,address leg2Asset,uint256 leg2Amount,uint16 leg2CapBps"
         ",uint16 leg2MinLineBps,address leg3Asset,uint256 leg3Amount,uint16 leg3CapBps"
         ",uint16 leg3MinLineBps)";
