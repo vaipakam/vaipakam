@@ -322,6 +322,7 @@ function Editor({
       {pair && <ItemGate key={pair.id} pair={pair} account={account} connect={connect} />}
       {review && (
         <>
+          {review.tokenWarning && <p role="alert">Token risks · {review.tokenWarning}</p>}
           <p>
             Verified at block {String(review.block)} ·{' '}
             {offer

@@ -83,3 +83,31 @@ test('an outage does not clear a previous refusal and unrelated assets stay sepa
   assert.equal(applyReport('bad', { status: 'checked', reasons: [], warnings: [] })?.status, 'checked')
   assert.equal(applyReport('bad'), undefined)
 })
+
+test('a completed report with no counterfeit match clears a resolved restriction', () => {
+  const clear = {
+    is_open_source: '1',
+    is_honeypot: '0',
+    cannot_sell_all: '0',
+    cannot_buy: '0',
+    owner_change_balance: '0',
+    personal_slippage_modifiable: '0',
+    selfdestruct: '0',
+    hidden_owner: '0',
+    can_take_back_ownership: '0',
+    slippage_modifiable: '0',
+    is_blacklisted: '0',
+    is_whitelisted: '0',
+    transfer_pausable: '0',
+    is_mintable: '0',
+    is_proxy: '0',
+    sell_tax: '0',
+    buy_tax: '0',
+    transfer_tax: '0',
+  }
+  for (const fake_token of [null, undefined, { value: 0 }]) {
+    applyReport('resolved', assess({ ...clear, fake_token: { value: 1 } }))
+    assert.equal(applyReport('resolved', assess({ ...clear, fake_token }))?.status, 'checked')
+  }
+  assert.equal(assess({ ...clear, fake_token: null, cannot_sell_all: null }).status, 'unknown')
+})

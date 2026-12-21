@@ -122,7 +122,7 @@ export function PairAccess({
           </small>
         )}
       </div>
-      {ready && <small>Access is permission to trade. Check token risks separately.</small>}
+      {ready && <small>Your vault allows this pair. Check token risks separately.</small>}
       {data?.gate === false && <GateNotice />}
       {!data ? (
         failed ? (
@@ -159,13 +159,14 @@ export function PairAccess({
             {network.name} · {short(account)} · {review.pair.coin} / {review.pair.collectible ? review.pair.collectible.contract+' #'+review.pair.collectible.token : review.pair.pledge}
           </p>
           <p>Changing access cannot clear a token warning or prove that you can sell the collateral.</p>
+          {review.tokenWarning && <p role="alert">Token risks · {review.tokenWarning}</p>}
           {!review.gate && <GateNotice />}
           {step === 'Risk level' ? (
             <p>
               This changes your entire vault to tier {review.access.risk?.level} across all markets.{' '}
               {review.access.risk?.level === 2
                 ? 'It permits high-risk assets, including tokens that may be difficult to sell.'
-                : 'It allows trading in liquid assets.'}{' '}
+                : 'It allows pairs with liquid assets.'}{' '}
               Existing permissions may expand.
             </p>
           ) : step === 'Pair consent' ? (
@@ -174,7 +175,7 @@ export function PairAccess({
               sell and can lose its value.
             </p>
           ) : (
-            <p>Your strict mode requires a separate acknowledgement of this pair before trading.</p>
+            <p>Your strict mode requires a separate acknowledgement before you can use this pair.</p>
           )}
           <p>Funds can be lost. A waiting period may apply. This step places no order and pays network gas.</p>
           <label className="check">

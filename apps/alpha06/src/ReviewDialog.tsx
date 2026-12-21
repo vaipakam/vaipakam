@@ -261,6 +261,7 @@ export function ReviewDialog({
               </p>
             ))}
           </details>
+          {data.tokenWarning && <p role="alert">Token risks · {data.tokenWarning}</p>}
           {data.warning && <p role="alert">{data.warning}</p>}
           {data.stop ? (
             <p role="alert">

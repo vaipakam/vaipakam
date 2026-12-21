@@ -98,6 +98,17 @@ export async function checkTokens(names: SymbolName[], provider?: EIP1193Provide
     }
   })
 }
+// Bind displayed findings, not request times or unrelated market listings, to consent.
+export function tokenNotice(rows: { name: SymbolName; row?: Row }[]) {
+  return rows
+    .flatMap(({ name, row }) =>
+      row?.warnings.length
+        ? [name + ' · ' + row.warnings.join(' · ') + (row.status === 'unknown' ? ' · Incomplete report' : '')]
+        : [],
+    )
+    .join(' / ')
+}
+
 export async function requireTokens(names: SymbolName[], provider: EIP1193Provider) {
   const rows = await checkTokens([...new Set(names)], provider)
   for (const r of rows) {
@@ -106,4 +117,5 @@ export async function requireTokens(names: SymbolName[], provider: EIP1193Provid
     if (r.row?.status !== 'checked' && ![84532, 421614, 97].includes(networkId))
       throw Error('Token report unavailable.')
   }
+  return tokenNotice(rows)
 }

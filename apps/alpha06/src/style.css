@@ -2396,6 +2396,8 @@ html:not([lang='en']) nav a {
 .tokenCheck {margin: 12px 0; overflow-wrap: anywhere; font-size: 14px}
 .tokenCheck summary {cursor: pointer; font-weight: 600}
 .tokenCheck summary svg {vertical-align: middle; margin-right: 4px}
-.tokenCheck[data-level] summary {color:var(--text); text-decoration: underline #e59441 2px; text-underline-offset:4px}
+.tokenCheck[data-level] summary {color:var(--ink); text-decoration: underline #e59441 2px; text-underline-offset:4px}
 .tokenCheck[data-level=blocked] summary {text-decoration-color:#e75466}
-.tokenCheck a {font-family:monospace; font-size:13px}
+.tokenCheck .section {margin:14px 0; border-top:1px solid var(--line); padding-top:12px}
+.tokenCheck .section > a:first-of-type {font-family:monospace; font-size:12px; word-break:break-all; text-wrap:balance}
+.tokenCheck p {margin:8px 0}

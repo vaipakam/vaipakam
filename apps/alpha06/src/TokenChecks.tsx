@@ -28,11 +28,11 @@ export function TokenChecks({ pair }: { pair: Pair }) {
   return (
     <details className="panel pad tokenCheck" data-level={blocked ? 'blocked' : warn ? 'warn' : undefined}>
       <summary>
-        <ShieldQuestion size={18} /> Token checks ·{' '}
+        <ShieldQuestion size={18} /> Token risks ·{' '}
         {!rows
           ? 'Checking…'
           : blocked
-            ? blocked.name + ' · New orders blocked'
+            ? blocked.name + ' blocked'
             : warn
               ? 'Warnings'
               : incomplete
@@ -40,8 +40,8 @@ export function TokenChecks({ pair }: { pair: Pair }) {
                 : 'View report'}
       </summary>
       <p>
-        Test network · {network.name}. You can use supported test tokens without a full report. Your vault tier and
-        Strict mode control access separately.
+        Test network · {network.name}. Your tier and Strict mode control access separately.
+        {incomplete && !blocked && ' Supported test tokens can be used without a full report.'}
       </p>
       {rows?.map((r) => (
         <div className="section" key={r.name}>
@@ -52,7 +52,7 @@ export function TokenChecks({ pair }: { pair: Pair }) {
           </a>
           <p>{r.code}</p>
           <p>
-            Trading risks ·{' '}
+            Transfer and resale risks ·{' '}
             {r.row?.status === 'blocked'
               ? 'New orders blocked'
               : r.row?.status === 'checked'
@@ -62,7 +62,7 @@ export function TokenChecks({ pair }: { pair: Pair }) {
           </p>
           {r.row &&
             [...r.row.reasons, ...r.row.warnings].map((m) => (
-              <p className="warning" key={m}>
+              <p className="risk" key={m}>
                 {m}
               </p>
             ))}
@@ -80,7 +80,7 @@ export function TokenChecks({ pair }: { pair: Pair }) {
         </div>
       ))}
       <p>
-        Prices and volume can be manipulated. Listings and matching code do not guarantee safety or resale value.{' '}
+        Prices and volume can be manipulated. A listing cannot guarantee resale value.{' '}
         {pair.collectible && 'The NFT itself is not screened.'}
       </p>
       <button type="button" onClick={() => refresh((x) => x + 1)}>

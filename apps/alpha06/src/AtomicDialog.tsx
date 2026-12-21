@@ -160,6 +160,7 @@ export function AtomicDialog({
                   ? 'Term average ' + pct(Number(r.band.termAverage1e18) / 1e14)
                   : 'No term average available.'}
               </small>
+              {r.tokenWarning && <p role="alert">Token risks · {r.tokenWarning}</p>}
               {r.warning && <p role="alert">{r.warning}</p>}
               {!r.gate && <GateNotice />}
             </section>

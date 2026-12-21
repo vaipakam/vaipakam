@@ -11,11 +11,11 @@ const flags = {
   cannot_buy: 'Buying restricted',
   is_airdrop_scam: 'Reported scam',
   owner_change_balance: 'Owner can change balances',
-  personal_slippage_modifiable: 'Individual trading fees can be changed',
+  personal_slippage_modifiable: 'Fees can be changed for individual wallets',
   selfdestruct: 'Contract can be destroyed',
   hidden_owner: 'Hidden owner',
   can_take_back_ownership: 'Ownership can be reclaimed',
-  slippage_modifiable: 'Trading fees can change',
+  slippage_modifiable: 'Buy and sell fees can change',
   is_blacklisted: 'Addresses can be blocked',
   is_whitelisted: 'Transfers can be restricted',
   transfer_pausable: 'Transfers can be paused',
@@ -46,8 +46,8 @@ export function assess(row) {
   if (yes(row.is_blacklisted) && yes(row.transfer_pausable)) reasons.push('Transfers can be frozen selectively')
   let complete =
     yes(row.is_open_source) &&
-    Object.keys(flags).every((k) => known(row[k])) &&
-    known(row.fake_token?.value ?? row.fake_token)
+    Object.keys(flags).every((k) => known(row[k]) || (k === 'is_airdrop_scam' && row[k] == null)) &&
+    (row.fake_token == null || known(row.fake_token?.value ?? row.fake_token))
   for (const kind of ['transfer', 'buy', 'sell']) {
     const raw = row[kind + '_tax']
     if (!/^(0|1)(\.\d+)?$/.test(String(raw)) || Number(raw) > 1) {

@@ -177,13 +177,14 @@ async function check(data: Data, action: Action) {
         : action.kind === 'Add funds'
           ? now.rules.map((r) => r.collateralAsset)
           : []
+  let tokenWarning = ''
   if (affected.length || action.kind === 'Add funds') {
     const names = affected.map((a) => {
       const name = symbol(a)
       if (!name) throw Error('Unsupported collateral.')
       return name
     })
-    await requireTokens([coin, ...names], data.provider)
+    tokenWarning = await requireTokens([coin, ...names], data.provider)
   }
   const stop = affected.map((a) => now.stops[a.toLowerCase()]).find(Boolean)
   if (stop) throw Error(stop)
@@ -360,7 +361,7 @@ async function check(data: Data, action: Action) {
     args,
   })
   await guard()
-  return { wallet, client, request, review: { gate, warning, extra, debit, token, fee, route, vault } }
+  return { wallet, client, request, review: { gate, warning, tokenWarning, extra, debit, token, fee, route, vault } }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
