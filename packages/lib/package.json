@@ -62,6 +62,10 @@
       "types": "./src/acceptCommitment.ts",
       "default": "./src/acceptCommitment.ts"
     },
+    "./basketAcceptCommitment": {
+      "types": "./src/basketAcceptCommitment.ts",
+      "default": "./src/basketAcceptCommitment.ts"
+    },
     "./vaultFundingCommitment": {
       "types": "./src/vaultFundingCommitment.ts",
       "default": "./src/vaultFundingCommitment.ts"

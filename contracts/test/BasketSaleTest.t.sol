@@ -96,6 +96,9 @@ contract BasketSaleTestHost is IBasketLienHost {
         emit InKindReturnAsked(loanId, to);
     }
 
+    /// @dev The put-back seam; no sale here leaves a leg unsold.
+    function incrementBasketLegLien(uint256, uint256, uint256) external pure {}
+
     /// @dev Moves every leg to the holder's vault through the consolidation
     ///      class, as part B's host does; no lien to move here.
     function consolidateBasketLegs(uint256 loanId, address to) external {
@@ -165,16 +168,23 @@ contract BasketSaleTest is SetupTest {
 
     function _cutHost() internal {
         host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](6);
+        bytes4[] memory sel = new bytes4[](4);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
-        sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
-        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
-        sel[3] = BasketSaleTestHost.sellUnderGuard.selector;
-        sel[4] = BasketSaleTestHost.reduceLegAt.selector;
-        sel[5] = BasketSaleTestHost.restampLegs.selector;
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        sel[1] = BasketSaleTestHost.sellUnderGuard.selector;
+        sel[2] = BasketSaleTestHost.reduceLegAt.selector;
+        sel[3] = BasketSaleTestHost.restampLegs.selector;
+        // #4537 part B — the lien host routes the two seam entries on
+        // CollateralLienFacet; this test's stubs replace them to observe the
+        // calls on a seeded basket that has no basket lien.
+        bytes4[] memory seam = new bytes4[](2);
+        seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
+        seam[1] = IBasketLienHost.returnBasketLegsInKind.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        cuts[1] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Replace, functionSelectors: seam
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
     }

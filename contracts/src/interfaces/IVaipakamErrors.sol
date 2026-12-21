@@ -47,12 +47,6 @@ interface IVaipakamErrors {
     ///         basket offer is accepted through `BasketAcceptFacet`, with the
     ///         acceptor's signed legs.
     error BasketOfferNeedsBasketAccept(uint256 offerId);
-    /// @notice #4537 — the acceptor's signature over a basket acceptance
-    ///         (`LibBasketAcceptTerms`, checked in the Diamond's acceptance
-    ///         domain) does not recover to the acceptor. A single-collateral
-    ///         acceptance is proven to the acceptor's vault instead (#3379);
-    ///         the basket acceptance moves there with the basket liens (part B).
-    error BasketAcceptSignatureInvalid();
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();

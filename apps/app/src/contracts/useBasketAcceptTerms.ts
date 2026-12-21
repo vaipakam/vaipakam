@@ -32,6 +32,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { friendlyContractError } from '@vaipakam/lib';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { basketAcceptTypedData, type BasketAcceptLike } from '@vaipakam/lib/basketAcceptCommitment';
 import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
 import { translateContractError } from '../lib/errors';
@@ -51,7 +52,6 @@ import {
   type ReviewedTokenScreen,
 } from './acceptTokenScreen';
 import {
-  BASKET_ACCEPT_TERMS_TYPES,
   COLLATERAL_KIND_BASKET,
   acceptRateFor,
   legsBelowOfferBound,
@@ -66,6 +66,7 @@ import {
   type ReviewedBasketAccept,
   type SignedBasketLeg,
 } from './basketAccept';
+import { creatorVaultAddress } from './offerPostProof';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 const ASSET_TYPE_ERC20 = 0;
@@ -562,18 +563,15 @@ export function useBasketAcceptSigning() {
       });
 
       const basket: BasketAcceptTerms = { terms, legs };
+      // #4537 part B: the acceptor proves the accept to its OWN vault (the
+      // vault's EIP-712 domain, a `BasketAccept` commitment), as a single
+      // accept does. The vault may not exist yet: the accept creates it at
+      // the predicted address before the vault checks the signature.
+      const vault = await creatorVaultAddress(publicClient, diamond, address);
       const signature = (await walletClient.signTypedData({
         account: address,
-        domain: {
-          name: 'Vaipakam AcceptOffer',
-          version: '1',
-          chainId: walletChain.chainId,
-          verifyingContract: diamond,
-        },
-        types: BASKET_ACCEPT_TERMS_TYPES,
-        primaryType: 'BasketAcceptTerms',
-        message: basket as never,
-      })) as Hex;
+        ...basketAcceptTypedData(basket as unknown as BasketAcceptLike, walletChain.chainId, vault),
+      } as never)) as Hex;
       return { basket, signature };
     },
     [address, walletChain, walletClient, publicClient, queryClient],

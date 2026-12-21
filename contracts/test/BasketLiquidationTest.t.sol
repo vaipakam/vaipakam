@@ -93,15 +93,22 @@ contract BasketLiquidationTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](3);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
-        sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
-        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
-        sel[3] = BasketSaleTestHost.restampLegs.selector;
-        sel[4] = BasketSaleTestHost.unstampLegs.selector;
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        sel[1] = BasketSaleTestHost.restampLegs.selector;
+        sel[2] = BasketSaleTestHost.unstampLegs.selector;
+        // #4537 part B — the lien host routes the two seam entries on
+        // CollateralLienFacet; this test's stubs replace them to observe the
+        // calls on a seeded basket that has no basket lien.
+        bytes4[] memory seam = new bytes4[](2);
+        seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
+        seam[1] = IBasketLienHost.returnBasketLegsInKind.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        cuts[1] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Replace, functionSelectors: seam
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
     }

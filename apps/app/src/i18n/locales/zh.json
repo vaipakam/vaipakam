@@ -2028,6 +2028,8 @@
         "amountLoadingInline": "一笔金额（正在加载详情…）",
         "amountUnreadableInline": "一笔金额（无法读取其代币详情）",
         "heldFor": "为你保管的 {{amount}}",
+        "basketSliceOwed": "应归出借方的篮子抵押品 {{amount}}，等待其领取",
+        "basketRestHeld": "为借款方保留至其领取的篮子抵押品 {{amount}}",
         "swapSurplus": "偿还贷款的兑换剩余的 {{amount}}",
         "extraCollateral": "追加的抵押品 {{amount}}",
         "provisionalAmount": "{{payout}}（领取时可能变化）",
@@ -3121,6 +3123,7 @@
         "BasketReduceSettled": "篮子贷款减少已结算",
         "BasketRepaySettled": "以出售抵押品偿还篮子贷款",
         "BasketExitRun": "篮子贷款的退出指令已执行",
+        "BasketLegMoved": "篮子抵押品已转移给借款持有人",
         "LoanSaleListingTornDown": "贷款出售挂单已移除",
         "LoanStatusChanged": "贷款状态已更新",
         "NotificationFeeBilled": "已收取通知费",
@@ -5721,6 +5724,8 @@
     "BasketBorrowingPowerExceeded": "该组合不足以支持这么多借款：每种资产按自身上限计算，流动性较低的资产最多只能按流动性较高资产的一定比例计算。请减少借款或增加流动性较高的资产。",
     "BasketWeakestLegShareOutOfRange": "流动性较低的组合资产与流动性较高资产并列可计入的比例必须在 25% 到 75% 之间。请在此范围内选择一个值。",
     "BasketMatchNeedsBaskets": "这里只能撮合两个篮子报价。只有一种担保品的报价请通过普通撮合处理。",
-    "NotABasketOffer": "此报价不接受抵押资产篮子，因此没有可预览的篮子。请将其作为普通报价接受。"
+    "NotABasketOffer": "此报价不接受抵押资产篮子，因此没有可预览的篮子。请将其作为普通报价接受。",
+    "BasketLoanNotOpen": "篮子贷款的抵押品只有在贷款仍未结束时，才能随借款方头寸转给新的持有人。这笔贷款已经结束，因此没有任何资产移动。",
+    "BasketExitTargetUnreachable": "出售篮子抵押品无法将这笔贷款的健康度提升到指令的目标，因此减仓未执行，也没有出售任何资产。请降低目标、选择平仓形式或增加抵押品。"
   }
 }

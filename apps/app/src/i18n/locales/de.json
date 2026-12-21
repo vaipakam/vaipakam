@@ -2028,6 +2028,8 @@
         "amountLoadingInline": "ein Betrag (Details werden geladen…)",
         "amountUnreadableInline": "ein Betrag (die Token-Details konnten nicht gelesen werden)",
         "heldFor": "{{amount}} für Sie verwahrt",
+        "basketSliceOwed": "{{amount}} Korb-Sicherheiten, die der Kreditgeberseite zustehen und auf deren Anspruch warten",
+        "basketRestHeld": "{{amount}} Korb-Sicherheiten, für die Kreditnehmerseite bis zu deren Anspruch gehalten",
         "swapSurplus": "{{amount}} übrig aus dem Tausch, der den Kredit getilgt hat",
         "extraCollateral": "{{amount}} hinzugefügte Sicherheit",
         "provisionalAmount": "{{payout}} (kann sich beim Abholen ändern)",
@@ -3121,6 +3123,7 @@
         "BasketReduceSettled": "Verringerung des Korb-Kredits abgerechnet",
         "BasketRepaySettled": "Rückzahlung des Korb-Kredits aus einem Sicherheitenverkauf",
         "BasketExitRun": "Ausstiegsauftrag für den Korb-Kredit ausgeführt",
+        "BasketLegMoved": "Korb-Sicherheiten an den Inhaber der Kreditaufnahme übertragen",
         "LoanSaleListingTornDown": "Verkaufsangebot des Kredits entfernt",
         "LoanStatusChanged": "Kreditstatus aktualisiert",
         "NotificationFeeBilled": "Benachrichtigungsgebühr berechnet",
@@ -5721,6 +5724,8 @@
     "BasketBorrowingPowerExceeded": "Der Korb trägt nicht so viel Kredit: Jedes Asset zählt mit seiner eigenen Grenze, und weniger liquide Assets zählen nur bis zu einem Anteil der liquideren. Leihen Sie weniger oder fügen Sie liquidere Assets hinzu.",
     "BasketWeakestLegShareOutOfRange": "Der Anteil, mit dem weniger liquide Korb-Assets neben liquideren zählen dürfen, muss zwischen 25 % und 75 % liegen. Wählen Sie einen Wert in diesem Bereich.",
     "BasketMatchNeedsBaskets": "Hier können nur zwei Korb-Angebote zusammengeführt werden. Führen Sie ein Angebot mit einer einzigen Sicherheit über den normalen Abgleich zusammen.",
-    "NotABasketOffer": "Dieses Angebot nimmt keinen Korb von Sicherheiten-Assets an, daher gibt es keinen Korb, der vorab geprüft werden kann. Nehmen Sie es als gewöhnliches Angebot an."
+    "NotABasketOffer": "Dieses Angebot nimmt keinen Korb von Sicherheiten-Assets an, daher gibt es keinen Korb, der vorab geprüft werden kann. Nehmen Sie es als gewöhnliches Angebot an.",
+    "BasketLoanNotOpen": "Die Sicherheit eines Korbdarlehens kann ihrer Kreditnehmerposition nur zu einem neuen Inhaber folgen, solange das Darlehen offen ist. Dieses Darlehen ist beendet, daher wurde nichts bewegt.",
+    "BasketExitTargetUnreachable": "Der Verkauf der Korb-Sicherheit kann die Gesundheit dieses Kredits nicht auf das Ziel der Anweisung heben, daher lief die Reduzierung nicht und nichts wurde verkauft. Senke das Ziel, wähle die Schließen-Form oder füge Sicherheit hinzu."
   }
 }

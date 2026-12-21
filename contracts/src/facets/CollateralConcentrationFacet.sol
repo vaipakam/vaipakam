@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
@@ -712,8 +713,13 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     }
 
     /// @dev The ERC-20 `asset` amount loan `id`'s live collateral lien holds
-    ///      (PRC-630), or 0.
+    ///      (PRC-630), or 0. #4537 part B — a basket loan's lien holds each
+    ///      leg in its own asset, so its leg in `asset` counts.
     function _liveLien(LibVaipakam.Storage storage s, uint256 id, address asset) private view returns (uint256) {
+        if (s.loanBasketLien[id].user != address(0)) {
+            if (!LibVaipakam.loanPriced(s.loans[id])) return 0;
+            return LibEncumbrance.basketLienOf(id, asset);
+        }
         LibVaipakam.Encumbrance storage l = s.loanCollateralLien[id];
         // PRC-637 counts the liens PRC-630 names: a priced loan's ERC-20 lien.
         if (l.released || l.asset != asset || l.assetType != LibVaipakam.AssetType.ERC20) return 0;

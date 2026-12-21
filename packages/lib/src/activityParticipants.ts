@@ -151,6 +151,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 C3b — the borrower position holder who ran their own swap-to-repay
   // on a basket loan (full or partial).
   ['BasketRepaySettled', ['holder']],
+  // #4537 part B — a basket leg moved from the stored borrower's vault to
+  // the borrower position holder's (following the position, or released to
+  // it after the close).
+  ['BasketLegMoved', ['from', 'to']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],

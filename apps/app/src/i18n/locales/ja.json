@@ -2028,6 +2028,8 @@
         "amountLoadingInline": "金額（詳細を読み込み中…）",
         "amountUnreadableInline": "金額（トークンの詳細を読み取れませんでした）",
         "heldFor": "あなたのために保管されている {{amount}}",
+        "basketSliceOwed": "貸し手側に支払われるバスケット担保 {{amount}}（その請求待ち）",
+        "basketRestHeld": "借り手側の請求まで借り手側のために保持されるバスケット担保 {{amount}}",
         "swapSurplus": "ローンを返済したスワップの残り {{amount}}",
         "extraCollateral": "追加された担保 {{amount}}",
         "provisionalAmount": "{{payout}}（受け取り時に変わる可能性があります）",
@@ -3121,6 +3123,7 @@
         "BasketReduceSettled": "バスケットローンの縮小を決済",
         "BasketRepaySettled": "担保の売却によるバスケットローンの返済",
         "BasketExitRun": "バスケットローンの退出指示を実行",
+        "BasketLegMoved": "バスケット担保を借入の保有者へ移動",
         "LoanSaleListingTornDown": "ローン売却の出品を削除",
         "LoanStatusChanged": "ローンの状態を更新",
         "NotificationFeeBilled": "通知手数料を請求",
@@ -5721,6 +5724,8 @@
     "BasketBorrowingPowerExceeded": "このバスケットはこれほどの借入を裏付けません。各資産は自身の上限で計算され、流動性の低い資産は流動性の高い資産の一定割合までしか計算されません。借入額を減らすか、流動性の高い資産を追加してください。",
     "BasketWeakestLegShareOutOfRange": "流動性の低いバスケット資産が流動性の高い資産と並んで計算できる割合は、25% から 75% の間でなければなりません。その範囲の値を選んでください。",
     "BasketMatchNeedsBaskets": "ここで照合できるのはバスケットのオファー2件だけです。担保が1つのオファーは通常の照合で照合してください。",
-    "NotABasketOffer": "このオファーは担保資産のバスケットを受け付けないため、プレビューするバスケットがありません。通常のオファーとして受け入れてください。"
+    "NotABasketOffer": "このオファーは担保資産のバスケットを受け付けないため、プレビューするバスケットがありません。通常のオファーとして受け入れてください。",
+    "BasketLoanNotOpen": "バスケット融資の担保は、融資が継続中の間だけ、借り手ポジションに伴って新しい保有者へ移ります。この融資は終了しているため、何も移動していません。",
+    "BasketExitTargetUnreachable": "バスケットの担保を売却しても、このローンのヘルスを指示の目標まで上げられないため、削減は実行されず、何も売却されていません。目標を下げるか、クローズ形式を選ぶか、担保を追加してください。"
   }
 }

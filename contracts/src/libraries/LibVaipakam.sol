@@ -9857,6 +9857,13 @@ library LibVaipakam {
         ///      lender's own cap (`lenderCapBps`, 1 to 10,000), amount and
         ///      opening cap zero. Written only by `BasketSlotFacet`.
         mapping(address => mapping(address => mapping(uint8 => BasketLeg[]))) basketIntentLegs;
+        /// @dev #4537 part B — each borrower basket offer's lien on its legs
+        ///      in the creator's vault, leg by leg in the offer's leg order.
+        ///      Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) offerBasketLien;
+        /// @dev #4537 part B — each basket loan's collateral lien, leg by leg
+        ///      in the loan's leg order. Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) loanBasketLien;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in
@@ -11782,6 +11789,25 @@ library LibVaipakam {
         bool released;      // tombstone marker — already released, ignore
     }
 
+    /// @notice #4537 part B — a basket's lien as the Diamond records it: the
+    ///         vault owner whose legs it locks, whether it has ended, and what
+    ///         it holds of each leg, in the basket's leg order (the assets are
+    ///         the basket's leg record's, fixed at opening). The vault keeps
+    ///         the same lien as one row naming every leg
+    ///         (`LibVaultLienTypes.Leg`).
+    struct BasketLien {
+        address user;
+        bool released;
+        /// @dev Set once by the close-out's split: the legs now hold only
+        ///      what the split recorded, the lender holder's slices and a
+        ///      flagged borrower's held rest, each waiting for its own
+        ///      side's claim. Only a claim's hand-over of a recorded item, to
+        ///      its own side's holder and never past the record, may lower
+        ///      them; nothing else touches the lien.
+        bool split;
+        uint256[3] amounts;
+    }
+
     /// @notice T-087 Sub 3.B — per-buyback-order state.
     /// @param token       Source asset being swapped into VPFI.
     /// @param amountIn    Amount of `token` reserved out of
@@ -12035,7 +12061,9 @@ library LibVaipakam {
         return loan.principalLiquidity == LiquidityStatus.Liquid
             && loan.collateralLiquidity == LiquidityStatus.Liquid
             && loan.assetType == AssetType.ERC20
-            && LibLoanCollateral.assetType(loan) == AssetType.ERC20;
+            // #4537 part B — a basket pledges only liquid, priced ERC-20
+            // legs (its shape rule), each counted in its own asset's total.
+            && (LibLoanCollateral.isBasket(loan) || LibLoanCollateral.assetType(loan) == AssetType.ERC20);
     }
 
     function storageSlot() internal pure returns (Storage storage s) {

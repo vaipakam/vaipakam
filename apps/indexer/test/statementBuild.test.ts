@@ -1978,3 +1978,27 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(buildStatement(input(BORROWER, [e])).rows.filter((r) => r.rule === 'BasketSaleSettled.debtPaid')).toHaveLength(0);
   });
 });
+
+describe('statement rows: a basket leg moved with the borrower position (#4537 part B)', () => {
+  const NEW_HOLDER = '0x' + 'a3'.repeat(20);
+
+  it('states the leg as the old holder’s out and the new holder’s in, with a short arrival said', () => {
+    const e = ev('BasketLegMoved', { legIndex: 0, asset: WETH, from: BORROWER, to: NEW_HOLDER, asked: '50', arrived: '48', reason: 15 });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.asked')!;
+    expect(out.direction).toBe('out');
+    expect(out.amount).toBe('50');
+    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.arrived')!;
+    expect(got.kind).toBe('Collateral received with the position');
+    // Codex #4837 r2 — the receipt is the measured arrival, not what was sent.
+    expect(got.amount).toBe('48');
+    expect(got.note).toContain('received 48 of the 50');
+    expect(buildStatement(input(NEW_HOLDER, [e])).rows.filter((r) => r.rule === 'BasketLegMoved.asked')).toHaveLength(0);
+  });
+
+  it('states a release after the close the same way', () => {
+    const e = ev('BasketLegMoved', { legIndex: 1, asset: WETH, from: BORROWER, to: NEW_HOLDER, asked: '9', arrived: '9', reason: 7 });
+    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.arrived')!;
+    expect(got.direction).toBe('in');
+    expect(got.amount).toBe('9');
+  });
+});

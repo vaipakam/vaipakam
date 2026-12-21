@@ -2028,6 +2028,8 @@
         "amountLoadingInline": "una cantidad (cargando sus detalles…)",
         "amountUnreadableInline": "una cantidad (no se pudieron leer los detalles de su token)",
         "heldFor": "{{amount}} retenido para ti",
+        "basketSliceOwed": "{{amount}} de garantía de la cesta debida al lado del prestamista, a la espera de su reclamación",
+        "basketRestHeld": "{{amount}} de garantía de la cesta retenida para el lado del prestatario hasta su reclamación",
         "swapSurplus": "{{amount}} sobrantes del swap que pagó el préstamo",
         "extraCollateral": "{{amount}} de garantía añadida",
         "provisionalAmount": "{{payout}} (puede cambiar al reclamar)",
@@ -3121,6 +3123,7 @@
         "BasketReduceSettled": "Reducción del préstamo de cesta liquidada",
         "BasketRepaySettled": "Pago del préstamo de cesta con una venta de la garantía",
         "BasketExitRun": "Se ejecutó la instrucción de salida del préstamo de cesta",
+        "BasketLegMoved": "Garantía de la cesta trasladada al titular del préstamo tomado",
         "LoanSaleListingTornDown": "Anuncio de venta del préstamo retirado",
         "LoanStatusChanged": "Estado del préstamo actualizado",
         "NotificationFeeBilled": "Comisión de notificación cobrada",
@@ -5721,6 +5724,8 @@
     "BasketBorrowingPowerExceeded": "La cesta no respalda tanto préstamo: cada activo cuenta con su propio límite, y los activos menos líquidos cuentan solo hasta una parte de los más líquidos. Pide prestado menos o añade más de los activos más líquidos.",
     "BasketWeakestLegShareOutOfRange": "La parte que los activos menos líquidos de la cesta pueden contar junto a los más líquidos debe estar entre el 25 % y el 75 %. Elige un valor en ese rango.",
     "BasketMatchNeedsBaskets": "Aquí solo se pueden emparejar dos ofertas de cesta. Empareja una oferta con una sola garantía mediante el emparejamiento normal.",
-    "NotABasketOffer": "Esta oferta no acepta una cesta de activos de garantía, así que no hay cesta que previsualizar. Acéptala como una oferta normal."
+    "NotABasketOffer": "Esta oferta no acepta una cesta de activos de garantía, así que no hay cesta que previsualizar. Acéptala como una oferta normal.",
+    "BasketLoanNotOpen": "La garantía de un préstamo de cesta solo puede seguir a su posición prestataria hacia un nuevo titular mientras el préstamo está abierto. Este préstamo ya terminó, así que no se movió nada.",
+    "BasketExitTargetUnreachable": "Vender la garantía de la cesta no puede elevar la salud de este préstamo hasta el objetivo de la instrucción, así que la reducción no se ejecutó y no se vendió nada. Baja el objetivo, elige la forma de cierre o añade garantía."
   }
 }

@@ -7,10 +7,8 @@ pragma solidity ^0.8.29;
  * @notice #4537 — the seam between the basket close-out (part C) and the
  *         basket's collateral lien (part B). Every entry is
  *         `address(this)`-gated self-calls on the Diamond, hosted by part B
- *         beside the single-asset lien entries (`CollateralLienFacet`).
- *         Until part B routes them, every call reverts
- *         `FunctionDoesNotExist` at the Diamond: a basket close-out fails
- *         closed and nothing moves.
+ *         beside the single-asset lien entries (`CollateralLienFacet`),
+ *         with the consolidation's basket step, `consolidateBasketLegs`.
  */
 interface IBasketLienHost {
     /// @notice Lower the lien on leg `legIndex` of basket loan `loanId` by
@@ -18,11 +16,18 @@ interface IBasketLienHost {
     ///         borrower's vault for a sale. Reverts when the lien holds less.
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
+    /// @notice Raise the lien on leg `legIndex` of basket loan `loanId` by
+    ///         `amount`: part of the leg that left the lien for a sale no
+    ///         route took, already back in the lien holder's vault, goes back
+    ///         under it. Reverts beyond what that vault holds free.
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
+
     /// @notice Release what is left of the basket loan's lien and put every
     ///         leg's remaining amount (as the loan's leg record states it now)
     ///         in `to`'s vault: the borrower position holder's, after a step
-    ///         that closed the loan. Moves nothing when `to` is the stored
-    ///         borrower, whose vault already holds the legs.
+    ///         that closed the loan. When `to` is the stored borrower no
+    ///         token moves: the legs become that owner's withdrawable balance
+    ///         where they are.
     function returnBasketLegsInKind(uint256 loanId, address to) external;
 
     /// @notice Consolidate a basket loan's borrower side to `to`, the borrower

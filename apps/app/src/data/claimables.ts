@@ -229,6 +229,13 @@ export interface ClaimDetail {
    *  side. It never makes a claim actionable by itself — the contract's
    *  NothingToClaim guard does not count it. */
   extraCollateral: { asset: string; amount: bigint } | null;
+  /** #4537 part B — a basket loan closed out in kind: what its split lien
+   *  still holds for THIS side, per leg (read with C4's records). On the
+   *  lender side, the slices owed to the lender's side, waiting for its
+   *  claim; on the borrower side, a flagged borrower's rest held for the
+   *  borrower's side until its claim. Never one side's shown as the other's.
+   *  Null when there is none, or for a loan that is not a basket. */
+  basketSlices: { asset: string; amount: bigint }[] | null;
   /** #2374 — what the loan owed when it defaulted. `none` unless this is a
    *  defaulted or fallback-pending lender claim on an ERC-20 loan with a
    *  record. */
@@ -403,6 +410,12 @@ export async function probeClaim(
       }
     }
 
+    // #4537 part B — what a basket closed out in kind still holds for this
+    // side. Only C4's in-kind close-out splits a basket's lien, and the read
+    // that tells the two sides apart needs C4's own records, so it arrives
+    // with C4 (#4537 C4 on part B). Until then no claim names a slice.
+    const basketSlices: { asset: string; amount: bigint }[] | null = null;
+
     // #2374 — what the loan owed at default, for the comparison beside a
     // defaulted lender claim.
     const owedAtDefault =
@@ -461,6 +474,7 @@ export async function probeClaim(
             hasRentalNftReturn,
             surplus,
             extraCollateral,
+            basketSlices,
             owedAtDefault,
             owedAtInternalMatch,
           },

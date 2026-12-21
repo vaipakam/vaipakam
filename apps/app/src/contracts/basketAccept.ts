@@ -5,11 +5,13 @@
  * A basket offer's collateral is two or three ERC-20 legs. It is accepted
  * through `BasketAcceptFacet.acceptBasketOffer`, never the single accept:
  * the contract refuses a basket offer on every other route
- * (`BasketOfferNeedsBasketAccept`). The acceptor signs `BasketAcceptTerms`,
+ * (`BasketOfferNeedsBasketAccept`). The call carries `BasketAcceptTerms`,
  * the single `AcceptTerms` (every single-collateral field zero, the single
- * stamp bound zero) plus the acceptor's side of the basket as a typed
- * `CollateralLeg[]`, so the wallet shows each leg. Same domain and nonce
- * space as the single acceptance (`LibBasketAcceptTerms`).
+ * stamp bound zero) plus the acceptor's side of the basket as legs. The
+ * acceptor signs it as a `BasketAccept` commitment in its own vault's
+ * domain, each leg a field the wallet shows by name (#4537 part B; the one
+ * builder is `@vaipakam/lib/basketAcceptCommitment`). Same nonce space as
+ * the single acceptance (`LibBasketAcceptTerms`).
  *
  * The acceptor's side, as `BasketLoanFacet._compose` reads it:
  * - accepting a LENDER's offer (the acceptor borrows): any two of the
@@ -28,24 +30,7 @@
  * figures in.
  */
 import type { Address } from 'viem';
-import { ACCEPT_TERMS_TYPES, type AcceptTerms } from './useAcceptTerms';
-
-/** EIP-712 types of `LibBasketAcceptTerms.BasketAcceptTerms`. The leg's
- *  field order and types MUST match `COLLATERAL_LEG_TYPE` exactly; the test
- *  pins the whole type hash to the Solidity literals. */
-export const BASKET_ACCEPT_TERMS_TYPES = {
-  BasketAcceptTerms: [
-    { name: 'terms', type: 'AcceptTerms' },
-    { name: 'legs', type: 'CollateralLeg[]' },
-  ],
-  AcceptTerms: ACCEPT_TERMS_TYPES.AcceptTerms,
-  CollateralLeg: [
-    { name: 'asset', type: 'address' },
-    { name: 'amount', type: 'uint256' },
-    { name: 'capBps', type: 'uint16' },
-    { name: 'minLineBps', type: 'uint16' },
-  ],
-} as const;
+import type { AcceptTerms } from './useAcceptTerms';
 
 /** One leg as the acceptor signs it (`LibBasketAcceptTerms.CollateralLeg`). */
 export interface SignedBasketLeg {

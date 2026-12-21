@@ -401,6 +401,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   BasketRepaySettled: { label: 'Basket loan repayment from a collateral sale', category: 'loan-repay', priority: 86 },
   // #4537 C3c — the exit instruction ran on a basket loan; its BasketRepaySettled row states the amounts.
   BasketExitRun: { label: 'Basket loan exit instruction ran', category: 'loan-repay', priority: 85 },
+  BasketLegMoved: { label: 'Basket collateral moved to the borrowing’s holder', category: 'collateral', priority: 30 },
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },

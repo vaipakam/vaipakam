@@ -30,6 +30,8 @@ function client(reads: Reads): PublicClient {
     readContract: async ({ functionName }: { functionName: string }) => {
       // The holder read pairs `ownerOf` with the Diamond's retirement flag.
       if (functionName === 'isPositionRetired' && !('isPositionRetired' in reads)) return false;
+      // #4537 part B — a loan is single-collateral unless a case says otherwise.
+      if (functionName === 'getLoanCollateral' && !('getLoanCollateral' in reads)) return [0, []];
       if (!(functionName in reads)) throw new Error(`unexpected read ${functionName}`);
       const r = reads[functionName];
       return typeof r === 'function' ? (r as () => unknown)() : r;
