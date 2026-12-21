@@ -33,6 +33,7 @@ import {MockCrossChainMessenger} from "./mocks/MockCrossChainMessenger.sol";
 import {LibRewardRemitDispatch} from "../src/libraries/LibRewardRemitDispatch.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibD8Delivery} from "./helpers/LibD8Delivery.sol";
+import {CcipGas} from "../script/lib/CcipGas.sol";
 
 /**
  * @title RewardRemitLedgerTest — #1222 M3 B2-d2 delivered-backing ledger.
@@ -300,6 +301,26 @@ contract RewardRemitLedgerTest is SetupTest {
         // Re-delivered ack: exactly-once (no revert, no double count).
         rewardMessenger.deliverRemitAck(CHAIN_ARB, 1, total);
         assertEq(rlens.getRemitAckedTotal(CHAIN_ARB), total, "still once");
+    }
+
+    /// A mirror's remit ack, on a real Diamond, fits the Diamond's share of
+    /// the deployed CCIP limit with room to spare (the receive-gas budget,
+    /// `CcipGas`). Isolated, so the receive pays cold storage as a live
+    /// delivery does; the mock messenger's frame is inside the measured call,
+    /// so the figure errs high. The same ack under a tenth of the budget
+    /// fails first, which shows the cap really binds.
+    /// forge-config: default.isolate = true
+    function test_ReceiveGas_RemitAckFitsTheBudget() public {
+        _finalizeDay(1);
+        uint256 total = _remitDay1ToArb();
+        uint256 gas = CcipGas.diamondTestGas();
+        bytes memory ack = abi.encodeCall(MockRewardMessenger.deliverRemitAck, (CHAIN_ARB, 1, total));
+
+        (bool short,) = address(rewardMessenger).call{gas: gas / 10}(ack);
+        assertFalse(short, "fixture: a tenth of the budget is too little");
+        (bool ok,) = address(rewardMessenger).call{gas: gas}(ack);
+        assertTrue(ok, "a remit ack fits Base's receive budget");
+        assertEq(rlens.getRemitAckedTotal(CHAIN_ARB), total, "and it landed");
     }
 
     function test_Ack_WrongChain_Reverts() public {

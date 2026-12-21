@@ -168,7 +168,7 @@ Keys and accounts:
   equal this set EXACTLY.
 - `CCIP_GUARDIAN` — **required** by `ccip-wire` (refuses if unset/zero); the
   incident guardian, normally the Pauser Safe address.
-- Optional: `CCIP_DEST_GAS_LIMIT` (default 400000), `CCIP_RATE_CAPACITY`
+- Optional: `CCIP_DEST_GAS_LIMIT` (default 1000000, `CcipGas.DEST_GAS_LIMIT`; the heaviest receive, the mirror broadcast, needs about 490k on testnet), `CCIP_RATE_CAPACITY`
   (default 50,000 VPFI), `CCIP_RATE_REFILL` (default 5.8 VPFI/s).
 - `BASE_CHAIN_ID` — required on mirrors by preflight (=84532); the configure
   phase derives it itself.
