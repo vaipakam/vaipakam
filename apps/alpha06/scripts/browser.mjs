@@ -57,6 +57,15 @@ export async function visit(
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
       const u = new URL(route.request().url())
+      if (stage === 'atomic' && u.origin === 'https://sepolia.base.org' && route.request().method() === 'POST') {
+        const payload = route.request().postDataJSON()
+        async function read({method, params, id}) {
+          assert.match(method, /^eth_(chainId|call|estimateGas|gasPrice|blockNumber|maxPriorityFeePerGas|feeHistory|get(BlockByNumber|BlockByHash|TransactionCount|Code|Balance|TransactionReceipt|TransactionByHash|Logs))$/)
+          return {jsonrpc:'2.0',id,result:await request(method,params)}
+        }
+        const json = Array.isArray(payload) ? await Promise.all(payload.map(read)) : await read(payload)
+        return route.fulfill({json,headers:{'access-control-allow-origin':origin}})
+      }
       if (u.origin !== origin) return route.abort()
       if (u.pathname === '/api/token-check') {
         const rows = stage === 'welcome' ? {
@@ -147,7 +156,7 @@ export async function visit(
       if (method === 'eth_sendTransaction') tx.push(result)
       return result
     })
-    await page.addInitScript(() => {
+    await page.addInitScript(({scoped,account}) => {
       const events = new Map()
       window.ethereum = {
         on(event, fn) {
@@ -157,13 +166,27 @@ export async function visit(
         removeListener: (event, fn) => events.get(event)?.delete(fn),
         emit: (event, value) => events.get(event)?.forEach((fn) => fn(value)),
         request: async (payload) => {
+          if (scoped) {
+            if (payload.method === 'eth_chainId') return '0x61'
+            if (payload.method === 'wallet_getSession') return {sessionScopes:{
+              eip155:{references:['84532'],accounts:['eip155:84532:'+account],methods:['eth_signTypedData_v4','eth_sendTransaction']},
+            }}
+            if (payload.method === 'wallet_invokeMethod') {
+              if (payload.params.scope !== 'eip155:84532') throw Error('Unexpected network')
+              const inner = payload.params.request
+              const result = await window.walletRPC(inner)
+              return {scope:payload.params.scope, result:{method:inner.method,...(result === null ?
+                {error:{code:4001,message:'User rejected request'}}:{result})}}
+            } else if (['eth_signTypedData_v4','eth_sendTransaction','wallet_switchEthereumChain'].includes(payload.method))
+              throw Error('Unscoped wallet action')
+          }
           if (window.stallPairing && payload.method === 'eth_requestAccounts') {
             window.waitingForWallet = true
             return new Promise(() => {})
           }
           // The injected connector tries permissions first. Exercise the
           // legacy eth_requestAccounts path without forwarding wallet methods.
-          if (payload.method === 'wallet_requestPermissions' || payload.method === 'wallet_revokePermissions')
+          if (payload.method === 'wallet_getSession' || payload.method === 'wallet_requestPermissions' || payload.method === 'wallet_revokePermissions')
             throw Object.assign(Error('Unsupported wallet method'), { code: 4200 })
           const result = await window.walletRPC(payload)
           if (result === null && ['eth_sendTransaction', 'eth_signTypedData_v4'].includes(payload.method))
@@ -171,7 +194,7 @@ export async function visit(
           return result
         },
       }
-    })
+    }, {scoped: stage === 'atomic', account})
     const fill = async (amount, collateral, apr = '6') => {
       const iso = (n) => new Date(now + n * 86400000).toISOString().slice(0, 10)
       await ticket.locator('.dateTrigger').click()
@@ -822,6 +845,10 @@ export async function visit(
         await agree('Confirm all loans')
         await see(/Opened loans #\d+ and #\d+/)
         await verifyParts()
+        for (const hash of tx) {
+          const receipt = page.locator('section[role=status]').filter({hasText:hash})
+          assert.match(await receipt.innerText(), /Transaction succeeded at block/)
+        }
         assert.equal(tx.length, 2)
       },
       async mixed() {

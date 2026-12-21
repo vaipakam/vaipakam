@@ -1,7 +1,8 @@
-import {network} from './chains.ts'
+import { submitted, received } from './awaitingReceipt.ts'
+import { network } from './chains.ts'
 import { safeReceipt } from './safeReceipt.ts'
 import type { Address, EIP1193Provider, Hex } from 'viem'
-import {network as baseSepolia} from './chains.ts'
+import { scopedWallet, targetReader } from './scopedWallet.ts'
 
 type Connection = {
   address: Address
@@ -11,6 +12,7 @@ type Connection = {
 type Session = {
   generation: number
   status: 'idle' | 'switch' | 'checking' | 'failed' | 'ready'
+  scoped?: boolean
   safe?: boolean
   account?: Address
   provider?: EIP1193Provider
@@ -18,7 +20,7 @@ type Session = {
 
 // A connector can return the same provider after reconnect. Give each session
 // a distinct request handle so a previous review can never use the new session.
-export function createWalletSession() {
+export function createWalletSession(reader = targetReader) {
   const listeners = new Set<() => void>()
   let current: Session = { generation: 0, status: 'idle' }
   function publish(next: Session) {
@@ -28,21 +30,43 @@ export function createWalletSession() {
   async function select(connection?: Connection) {
     const generation = current.generation + (current.provider ? 1 : 0)
     if (!connection) return publish({ generation, status: 'idle' })
-    if (connection.chainId !== baseSepolia.id) return publish({ generation, status: 'switch' })
+    const scoped = connection.chainId !== network.id
+    if (scoped && connection.connector.type !== 'walletConnect' && connection.connector.type !== 'injected')
+      return publish({ generation, status: 'switch' })
     const pending: Session = { generation, status: 'checking' }
+    let provider: EIP1193Provider | undefined
+    const active = () => current === pending || (!!provider && current.provider === provider)
+    function unavailable() {
+      if (active()) publish({ generation: generation + (current.provider ? 1 : 0), status: 'switch' })
+    }
+    // A legacy wallet may ignore unknown discovery requests.
+    const timeout = scoped ? setTimeout(unavailable, 7000) : undefined
     publish(pending)
     try {
-      const raw = (await connection.connector.getProvider()) as EIP1193Provider
+      const source = (await connection.connector.getProvider()) as EIP1193Provider
+      if (current !== pending) return
+      const raw = scoped
+        ? await scopedWallet(
+            source,
+            connection.connector.type,
+            connection.address,
+            connection.chainId,
+            network.id,
+            active,
+            unavailable,
+            reader,
+          )
+        : source
       if (current !== pending) return
       const [chain, accounts] = await Promise.all([
         raw.request({ method: 'eth_chainId' }),
         raw.request({ method: 'eth_accounts' }),
       ])
       if (current !== pending) return
-      if (Number(chain) !== baseSepolia.id || accounts[0]?.toLowerCase() !== connection.address.toLowerCase())
+      if (Number(chain) !== network.id || accounts[0]?.toLowerCase() !== connection.address.toLowerCase())
         throw Error('Wallet changed')
       const safe = connection.connector.type === 'safe'
-      const provider: EIP1193Provider = {
+      provider = {
         request: async (args) => {
           if (current.provider !== provider) throw Error('Wallet changed. Reconnect on ' + network.name + '.')
           if (safe && args.method === 'eth_getTransactionReceipt') {
@@ -52,14 +76,22 @@ export function createWalletSession() {
             if (!receipt) return null
             return safeReceipt(raw, connection.address, hash, receipt)
           }
-          return Reflect.apply(raw.request, raw, [args])
+          const result = await Reflect.apply(raw.request, raw, [args])
+          if (scoped && args.method === 'eth_sendTransaction') submitted(connection.address, result)
+          if (args.method === 'eth_getTransactionReceipt') {
+            const [hash] = args.params as [Hex]
+            received(connection.address, hash, result)
+          }
+          return result
         },
         on: raw.on?.bind(raw),
         removeListener: raw.removeListener?.bind(raw),
       }
-      publish({ generation, status: 'ready', safe, account: connection.address, provider })
+      publish({ generation, status: 'ready', scoped, safe, account: connection.address, provider })
     } catch {
-      if (current === pending) publish({ generation, status: 'failed' })
+      if (current === pending) publish({ generation, status: scoped ? 'switch' : 'failed' })
+    } finally {
+      clearTimeout(timeout)
     }
   }
   return {
@@ -74,10 +106,19 @@ export function createWalletSession() {
 
 // An unsigned order may resume only in its originating view and wallet flow.
 export function pendingReview(
-  order: {path:string;until:number},
-  view: {path:string;now:number;open:boolean;pending:boolean;status:Session['status'];terms:boolean;account?:string}
-){
-  if(order.path!==view.path || view.now>=order.until || (!view.open && !view.pending && view.status==='idle')) return 'discard'
-  if(view.account && !view.open && view.terms && view.status==='ready') return 'review'
+  order: { path: string; until: number },
+  view: {
+    path: string
+    now: number
+    open: boolean
+    pending: boolean
+    status: Session['status']
+    terms: boolean
+    account?: string
+  },
+) {
+  if (order.path !== view.path || view.now >= order.until || (!view.open && !view.pending && view.status === 'idle'))
+    return 'discard'
+  if (view.account && !view.open && view.terms && view.status === 'ready') return 'review'
   return 'wait'
 }

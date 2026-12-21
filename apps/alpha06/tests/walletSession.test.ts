@@ -176,3 +176,183 @@ test('only resume the same order after connection and current terms, discard aba
   assert.equal(pendingReview(order, { ...ready, path: '#/portfolio' }), 'discard')
   assert.equal(pendingReview(order, { ...ready, now: order.until }), 'discard')
 })
+
+function multi(type: 'walletConnect' | 'injected') {
+  const scope = 'eip155:84532'
+  const permissions = { accounts: [scope + ':' + address], methods: ['eth_sendTransaction', 'eth_signTypedData_v4'] }
+  const record = { expiry: Date.now() / 1000 + 60, namespaces: { eip155: permissions } }
+  const prompts: string[] = []
+  const state = { error: 0, account: address as string }
+  function sign(chain: string) {
+    prompts.push(chain)
+    if (state.error) throw Object.assign(Error('Refused'), { code: state.error })
+    return '0x1234'
+  }
+  const raw = {
+    session: { topic: 'test' },
+    signer: {
+      client: {
+        session: { get: () => record },
+        request: ({ chainId, topic }: { chainId: string; topic: string }) => {
+          assert.equal(topic, 'test')
+          return sign(chainId)
+        },
+      },
+    },
+    async request({ method, params }: { method: string; params: { scope: string; request: { method: string } } }) {
+      if (method === 'eth_chainId') return '0x61'
+      if (method === 'eth_accounts') return [state.account]
+      if (method === 'wallet_getSession' && type === 'injected') return { sessionScopes: { [scope]: permissions } }
+      if (method === 'wallet_invokeMethod' && type === 'injected') {
+        prompts.push(params.scope)
+        return {
+          scope: params.scope,
+          result: {
+            method: params.request.method,
+            ...(state.error
+              ? { error: { code: state.error, message: 'Refused' } }
+              : { result: '0x' + 'ab'.repeat(32) }),
+          },
+        }
+      }
+      throw Error('Unexpected unscoped request')
+    },
+  }
+  const session = createWalletSession(async () => async ({ method }) => {
+    assert.equal(method, 'eth_chainId')
+    return '0x14a34'
+  })
+  const connection = { address, chainId: 97, connector: { uid: type, type, getProvider: async () => raw } }
+  return { session, connection, permissions, prompts, state, raw, record }
+}
+
+for (const type of ['injected', 'walletConnect'] as const) {
+  test(type + ' routes only verified requests and never resends after rejection', async () => {
+    const { session, connection, prompts, state, permissions } = multi(type)
+    await session.select(connection)
+    const p = session.snapshot().provider!
+    assert.equal(session.snapshot().scoped, true)
+    const tx = { method: 'eth_sendTransaction', params: [{ from: address, to: address }] } as const
+    await assert.rejects(p.request({ ...tx, params: [{ from: address, chainId: '0x61' }] }), /Unexpected/)
+    await assert.rejects(p.request({ method: 'eth_signTypedData_v4', params: [address, '{"domain":{"chainId":97}}'] }))
+    assert.deepEqual(prompts, [])
+    assert.equal(await p.request(tx), type === 'injected' ? '0x' + 'ab'.repeat(32) : '0x1234')
+    state.error = 4001
+    await assert.rejects(p.request({ method: 'eth_signTypedData_v4', params: [address, '{"domain":{}}'] }))
+    assert.equal(session.snapshot().status, 'ready')
+    permissions.accounts = []
+    await assert.rejects(p.request(tx))
+    assert.equal(session.snapshot().status, 'switch')
+    assert.deepEqual(prompts, ['eip155:84532', 'eip155:84532'])
+  })
+  test(type + ' requires both methods, exact target account and verified reads', async () => {
+    for (const modify of [
+      (m: ReturnType<typeof multi>) => m.permissions.methods.pop(),
+      (m: ReturnType<typeof multi>) => (m.permissions.accounts = ['eip155:97:' + address]),
+      (m: ReturnType<typeof multi>) => (m.state.account = '0x2222222222222222222222222222222222222222'),
+    ]) {
+      const m = multi(type)
+      modify(m)
+      await m.session.select(m.connection)
+      assert.equal(m.session.snapshot().status, 'switch')
+      assert.equal(m.session.snapshot().provider, undefined)
+    }
+    const m = multi(type)
+    const session = createWalletSession(async () => async () => '0x61')
+    await session.select(m.connection)
+    assert.equal(session.snapshot().status, 'switch')
+  })
+}
+test('session replacement, expiry or refusal disables scoped signing', async () => {
+  for (const reason of ['replaced', 'expired', 'unsupported']) {
+    const m = multi('walletConnect')
+    await m.session.select(m.connection)
+    if (reason === 'expired') m.record.expiry = 0
+    if (reason === 'replaced') m.raw.session.topic = 'other'
+    if (reason === 'unsupported') m.state.error = 4901
+    await assert.rejects(
+      m.session.snapshot().provider!.request({ method: 'eth_sendTransaction', params: [{ from: address }] }),
+    )
+    assert.equal(m.session.snapshot().status, 'switch')
+    assert.equal(m.prompts.length, reason === 'unsupported' ? 1 : 0)
+  }
+})
+test('disconnect during a scoped permission check cannot dispatch a signature', async () => {
+  const m = multi('injected')
+  await m.session.select(m.connection)
+  const provider = m.session.snapshot().provider!
+  const pending = provider.request({ method: 'eth_sendTransaction', params: [{ from: address }] })
+  await m.session.select()
+  await assert.rejects(pending)
+  assert.deepEqual(m.prompts, [])
+  assert.equal(m.session.snapshot().status, 'idle')
+})
+test('namespace permissions require the target reference and a correctly scoped invocation result', async () => {
+  for (const reference of ['97', '84532']) {
+    const m = multi('injected')
+    const original = m.raw.request.bind(m.raw)
+    m.raw.request = async (args) => {
+      if (args.method === 'wallet_getSession')
+        return { sessionScopes: { eip155: { ...m.permissions, references: [reference] } } }
+      if (args.method === 'wallet_invokeMethod')
+        return { scope: 'eip155:97', result: { method: 'eth_signTypedData_v4', result: '0xabcd' } }
+      return original(args)
+    }
+    await m.session.select(m.connection)
+    assert.equal(m.session.snapshot().status, reference === '97' ? 'switch' : 'ready')
+    if (reference === '84532')
+      await assert.rejects(
+        m.session.snapshot().provider!.request({
+          method: 'eth_signTypedData_v4',
+          params: [address, '{"domain":{}}'],
+        }),
+        /Unexpected wallet response/,
+      )
+  }
+})
+test('read transport failure restores manual switching, while a simulation revert keeps the session', async () => {
+  const m = multi('injected')
+  const session = createWalletSession(async () => async (args) => {
+    if (args.method === 'eth_chainId') return '0x14a34'
+    if (args.method === 'eth_call') throw Error('execution reverted')
+    throw Object.assign(Error('offline'), { name: 'HttpRequestError' })
+  })
+  await session.select(m.connection)
+  const p = session.snapshot().provider!
+  await assert.rejects(p.request({ method: 'eth_call', params: [{}, 'latest'] }))
+  assert.equal(session.snapshot().status, 'ready')
+  await assert.rejects(p.request({ method: 'eth_blockNumber' }))
+  assert.equal(session.snapshot().status, 'switch')
+  assert.equal(session.snapshot().provider, undefined)
+})
+
+import { submissions, dismissReceipt, received } from '../src/awaitingReceipt.ts'
+for (const status of ['0x0', '0x1'])
+  test('recover a receipt after a scoped read failure and remount: ' + status, async () => {
+    const m = multi('injected')
+    const session = createWalletSession(async () => async ({ method }) => {
+      if (method === 'eth_chainId') return '0x14a34'
+      throw Object.assign(Error('offline'), { name: 'HttpRequestError' })
+    })
+    await session.select(m.connection)
+    const p = session.snapshot().provider!
+    const hash = await p.request({ method: 'eth_sendTransaction', params: [{ from: address }] })
+    await assert.rejects(p.request({ method: 'eth_getTransactionReceipt', params: [hash] }))
+    assert.equal(session.snapshot().status, 'switch')
+    const remount = createWalletSession()
+    const { connection, raw } = fixture()
+    const original = raw.request.bind(raw)
+    raw.request = async (args) =>
+      args.method === 'eth_getTransactionReceipt'
+        ? { transactionHash: hash, blockNumber: '0x2', status }
+        : original(args)
+    await remount.select(connection)
+    assert.deepEqual(submissions(address), [{ hash }])
+    assert.equal(submissions('0x2222222222222222222222222222222222222222').length, 0)
+    received(address, hash, { transactionHash: '0x00', blockNumber: '0x1', status: '0x1' })
+    assert.deepEqual(submissions(address), [{ hash }])
+    await remount.snapshot().provider!.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+    assert.deepEqual(submissions(address), [{ hash, block: '2', outcome: status === '0x1' ? 'Succeeded' : 'Reverted' }])
+    dismissReceipt(address, hash)
+    assert.deepEqual(submissions(address), [])
+  })

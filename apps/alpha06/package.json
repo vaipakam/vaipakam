@@ -17,7 +17,8 @@
     "test:recent": "node scripts/anvil.mjs --recent",
     "test:anvil": "node scripts/anvil.mjs",
     "test:browser": "npm run build && node scripts/anvil.mjs --browser",
-    "test:release": "npm test && npm run test:browser"
+    "test:wallet-modes": "node scripts/walletModes.mjs",
+    "test:release": "npm test && npm run test:browser && npm run test:wallet-modes"
   },
   "dependencies": {
     "@vaipakam/wallet-lists": "workspace:*",
