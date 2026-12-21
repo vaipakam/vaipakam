@@ -57,7 +57,11 @@ export async function verifiedReads(id: Network, primary: Read, backup?: Read): 
     } catch (error) {
       const { code, details } = (error ?? {}) as { code?: number; details?: string }
       const limited = code === 429 || (code === -32007 && /request limit reached/i.test(details ?? ''))
-      if (!backup || first === backup || !(transportFailed(error) || limited)) throw error
+      // A public replica can lag the block pinned by a market snapshot. Keep
+      // the exact block on retry, and never match a contract revert message.
+      const lagging =
+        args.method === 'eth_call' && code === -32000 && /^unsupported block number [0-9]+$/.test(details ?? '')
+      if (!backup || first === backup || !(transportFailed(error) || limited || lagging)) throw error
       return (await fallback())(args)
     }
   }

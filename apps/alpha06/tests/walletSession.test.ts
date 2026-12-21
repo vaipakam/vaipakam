@@ -413,3 +413,27 @@ test('80 concurrent market reads retain their response timeout while queued', as
   assert.equal(calls, 80)
   assert.ok(results.every((value) => value === '0x01'))
 })
+
+test('a lagging public replica can retry a pinned call without changing its block', async () => {
+  const { verifiedReads } = await import('../src/scopedWallet.ts')
+  const call = { method: 'eth_call', params: [{ to: address }, '0x123'] }
+  let attempts = 0
+  let details = 'unsupported block number 291'
+  const read = await verifiedReads(
+    84532,
+    async ({ method }) => {
+      if (method === 'eth_chainId') return '0x14a34'
+      throw Object.assign(Error('RPC failure'), { code: -32000, details })
+    },
+    async (args) => {
+      if (args.method === 'eth_chainId') return '0x14a34'
+      assert.deepEqual(args, call)
+      attempts++
+      return '0xaa'
+    },
+  )
+  assert.equal(await read(call), '0xaa')
+  details = 'execution reverted: unsupported block number 291'
+  await assert.rejects(read(call), /RPC failure/)
+  assert.equal(attempts, 1)
+})
