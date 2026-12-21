@@ -52,10 +52,10 @@ contract CollateralLienFacet is IBasketLienHost {
     ///         `from` is the vault owner it left, `to` the one it reached,
     ///         `asked` what was sent and `arrived` what `to`'s vault received
     ///         (measured by the move). `reason` is the movement's
-    ///         `OutflowReason`: CONSOLIDATION when the legs follow the
-    ///         borrower position to its holder on an open loan (still under
-    ///         the lien), COLLATERAL_RELEASE when the loan has closed and what
-    ///         is left of each leg goes to the holder free.
+    ///         `OutflowReason`: CONSOLIDATION, the legs following the
+    ///         borrower position to its holder on an open loan, still under
+    ///         the lien. (What is left after a close goes out through the
+    ///         in-kind close-out's own release, `BasketInKindFacet`.)
     event BasketLegMoved(
         uint256 indexed loanId,
         uint256 legIndex,
@@ -214,55 +214,6 @@ contract CollateralLienFacet is IBasketLienHost {
     {
         if (!LibLoanCollateral.isBasket(LibVaipakam.storageSlot().loans[loanId])) revert NotABasketLoan(loanId);
         LibEncumbrance.incrementBasketLegLien(loanId, legIndex, amount);
-    }
-
-    /// @inheritdoc IBasketLienHost
-    /// @dev The lien is released first, so each leg is free when it leaves.
-    ///      Each leg's remaining amount goes from the stored borrower's vault
-    ///      to the borrower position holder's through the vault outflow
-    ///      policy (PositionHolder class, which resolves the payee from the
-    ///      position token), one `BasketLegMoved` per leg with what arrived.
-    ///      When the stored borrower still holds the position the policy
-    ///      moves no token and credits the legs to that owner's withdrawable
-    ///      balance, as every same-vault holder payout does: a basket leg
-    ///      arrived purpose-bound, so releasing its lien alone would leave it
-    ///      in the vault with no claim and nothing the owner may withdraw.
-    ///      That release is stated by the policy's own `VaultOutflow` per
-    ///      leg; `BasketLegMoved` is emitted only for a move between two
-    ///      owners.
-    ///      The leg record is the caller's to empty. The stored borrower's
-    ///      vault is resolved under the narrow move-out window, as a claim
-    ///      does: the stored borrower may have been flagged since the loan
-    ///      began, and this moves the legs away from them.
-    function returnBasketLegsInKind(uint256 loanId, address to) external override onlyDiamondInternal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
-        LibEncumbrance.releaseBasketCollateralLien(loanId);
-        address from = loan.borrower;
-        _requireHolder(loanId, loan, to);
-        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
-        for (uint256 i; i < legs.length; ++i) {
-            uint256 amount = legs[i].amount;
-            if (amount == 0) continue;
-            LibSanctionedLock.beginMoveOut(s, from);
-            uint256 arrived = LibVaultOutflow.toPositionHolder(
-                from,
-                LibVaultOutflow.ERC20,
-                legs[i].asset,
-                0,
-                amount,
-                loanId,
-                loan.borrowerTokenId,
-                OutflowReason.COLLATERAL_RELEASE
-            );
-            LibSanctionedLock.endMoveOut(s);
-            // A same-vault release moves nothing between owners: the policy's
-            // own outflow event states it, and no leg is reported moved.
-            if (to != from) {
-                emit BasketLegMoved(loanId, i, legs[i].asset, from, to, amount, arrived, OutflowReason.COLLATERAL_RELEASE);
-            }
-        }
     }
 
     /// @notice Move an open basket loan's legs, under their lien, from the

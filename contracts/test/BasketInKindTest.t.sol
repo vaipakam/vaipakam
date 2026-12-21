@@ -91,13 +91,12 @@ contract BasketInKindTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](6);
+        bytes4[] memory sel = new bytes4[](5);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
-        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
-        sel[3] = IBasketLienHost.incrementBasketLegLien.selector;
-        sel[4] = BasketSaleTestHost.confirmFlag.selector;
-        sel[5] = BasketSaleTestHost.setBorrowerSurplus.selector;
+        sel[2] = IBasketLienHost.incrementBasketLegLien.selector;
+        sel[3] = BasketSaleTestHost.confirmFlag.selector;
+        sel[4] = BasketSaleTestHost.setBorrowerSurplus.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel

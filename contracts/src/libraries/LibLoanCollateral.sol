@@ -235,6 +235,13 @@ library LibLoanCollateral {
         return LibVaipakam.storageSlot().loanBasketLegs[loanId];
     }
 
+    /// @notice Offer `offerId`'s basket legs as recorded, or none for an
+    ///         offer that names no basket: {basketLegs}' read for an offer.
+    ///         A copy, so a leg can be changed only through this library.
+    function offerBasketLegs(uint256 offerId) internal view returns (LibVaipakam.BasketLeg[] memory) {
+        return LibVaipakam.storageSlot().offerBasketLegs[offerId];
+    }
+
     // ─── Reads: an offer ─────────────────────────────────────────────────
 
     /// @notice Whether `offer` holds a basket.

@@ -3142,7 +3142,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `CollateralLienFacet` (#3685) — the collateral-lien
     ///      entries, split off EncumbranceMutateFacet for EIP-170.
     function _getCollateralLienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](13);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -3153,10 +3153,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = CollateralLienFacet.pledgeRecordStep.selector;
         s[8] = CollateralLienFacet.stateCollateralTerms.selector; // #3379 B3 2c-3c
         s[9] = CollateralLienFacet.decrementBasketLegLien.selector; // #4537 part B
-        s[10] = CollateralLienFacet.returnBasketLegsInKind.selector; // #4537 part B
-        s[11] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
-        s[12] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
-        s[13] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
+        s[10] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
+        s[11] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
+        s[12] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
     }
 
     /// @dev Selectors for `StandingInstructionFacet` (#3681) — the loan
