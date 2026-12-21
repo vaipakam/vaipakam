@@ -133,11 +133,12 @@ const STATUS_PATTERNS: readonly { rule: string; re: RegExp }[] = [
 const URL_RE = /\bhttps?:\/\/[^\s<>"'()]+|\bwww\.[^\s<>"'()]+/gi;
 /** A bare domain Telegram and most clients link without a scheme
  *  (`evil.com`, `app.example/loans/3`): labels joined by dots, ending in a
- *  letter-led label of two or more characters, with an optional path. It is
+ *  letter-led label of two or more characters, with the rest of the link
+ *  kept whole: a port, a path, a query or a fragment. It is
  *  matched only in the text left once the scheme and `www.` links are taken
  *  out, so a link is never counted twice. A dot before a letter is the same
  *  boundary `DOMAIN_DOT` breaks in free fields. */
-const BARE_DOMAIN_RE = /(?<![\p{L}\p{N}_.@\/:-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}](?:[/#][^\s<>"'()]*)?/gu;
+const BARE_DOMAIN_RE = /(?<![\p{L}\p{N}_.@\/:-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}](?:[/#?:][^\s<>"'()]*)?/gu;
 const DEEP_LINK_RE = /\b(?:wc|metamask|ethereum|trust|rainbow|cbwallet|coinbase|tg|zerion|uniswap|ledgerlive|rabby):[^\s]*/gi;
 /** Sentence punctuation that ends a link's sentence, not the link. */
 const TRAILING = new Set(['.', ',', ';', ':', '!', '?', '\u3002', '\u060C', '\u0964']);
@@ -162,8 +163,9 @@ export interface ContentCheck {
 
 /** Every link in `text`, trailing punctuation removed: the scheme and `www.`
  *  links first, then the bare domains in what is left. A bare domain on the
- *  configured origin's host is read as that origin plus its path, so the
- *  path rules apply to it as to a full link; any other bare domain is kept
+ *  configured origin's host is read as that origin plus everything after the
+ *  host (port, path, query, fragment), so the origin, query and path rules
+ *  apply to it as to a full link; any other bare domain is kept
  *  as written and reads as outside the origin. */
 function linksIn(text: string, base: string | null): string[] {
   const out: string[] = [];
@@ -174,7 +176,7 @@ function linksIn(text: string, base: string | null): string[] {
   const host = base === null ? null : base.replace(/^https?:\/\//, '').toLowerCase();
   for (const raw of rest.match(BARE_DOMAIN_RE) ?? []) {
     const bare = withoutTrailing(raw);
-    const cut = bare.search(/[/#]/);
+    const cut = bare.search(/[/#?:]/);
     const bareHost = (cut < 0 ? bare : bare.slice(0, cut)).toLowerCase();
     out.push(host !== null && bareHost === host ? `${base}${cut < 0 ? '' : bare.slice(cut)}` : bare);
   }
@@ -193,7 +195,9 @@ export function alertContentProblems(text: string, check: ContentCheck): string[
   const links = new Set<string>();
   for (const url of linksIn(text, base)) {
     links.add(url);
-    const onOrigin = base !== null && (url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}#`));
+    // The origin ends at the host: what follows it must start a path, a
+    // query or a fragment. A port (`:`) or a longer host is another origin.
+    const onOrigin = base !== null && (url === base || /^[/?#]/.test(url.slice(base.length)));
     if (!onOrigin) {
       problems.push(`links outside the app origin: ${url}`);
       continue;

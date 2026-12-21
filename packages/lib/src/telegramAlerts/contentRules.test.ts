@@ -68,6 +68,13 @@ describe('alertContentProblems (#4889)', () => {
     expect(alertContentProblems('Review at evil.example/loans/3 now.', en).join()).toContain('outside the app origin');
     expect(alertContentProblems('Your vault is ready.Open it', en).join()).toContain('outside the app origin');
     expect(alertContentProblems('Open app.example/sign/3', en).join()).toContain('signing or connecting step');
+    // A bare link keeps its port, query and path (Codex #4897 r2).
+    expect(alertContentProblems('Open app.example?utm_source=tg', en).join()).toContain('query');
+    expect(alertContentProblems('Open app.example:8443/sign', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('Open https://app.example:8443/vault', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('app.example?a=1 and app.example?b=2', en).join()).toContain('at most one view link');
+    expect(alertContentProblems('Open app.example: your vault is ready.', en)).toEqual([]);
+    expect(alertContentProblems('Open app.example/vault.', en)).toEqual([]);
     expect(alertContentProblems('https://app.example/vault and app.example/loans/3', en).join()).toContain('at most one view link');
     expect(alertContentProblems('Open app.example/loans/3.', en)).toEqual([]);
     expect(alertContentProblems('Health 1.25, rate 4.5%, e.g. later. See https://app.example/loans/3', en)).toEqual([]);
