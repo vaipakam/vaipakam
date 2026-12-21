@@ -1,6 +1,40 @@
 [
   {
     "type": "function",
+    "name": "basketSaleOrder",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "amounts",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ord",
+        "type": "uint8[]",
+        "internalType": "uint8[]"
+      },
+      {
+        "name": "tiers",
+        "type": "uint8[]",
+        "internalType": "uint8[]"
+      },
+      {
+        "name": "unpriced",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "basketSlicesRecorded",
     "inputs": [
       {
@@ -188,11 +222,6 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "outputs": [
