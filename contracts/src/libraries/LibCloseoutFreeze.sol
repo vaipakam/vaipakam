@@ -196,7 +196,7 @@ library LibCloseoutFreeze {
      *         keeps the borrower side open, so a lender claim never settles
      *         the loan over it and `ClaimFacet.claimAsBorrower` stays the one
      *         collection route (it releases the rest before the token
-     *         retires). Zero legs on a single-asset loan, so it reads false.
+     *         retires). A single-asset loan never writes the row, so it reads false.
      */
     function basketRestHeldOpen(
         LibVaipakam.Storage storage s,
@@ -210,6 +210,28 @@ library LibCloseoutFreeze {
             if (s.basketRestHeld[loanId][i] > 0) return true;
         }
         return false;
+    }
+
+    /**
+     * @notice Whether basket loan `loanId` still records a lender slice from
+     *         an in-kind close-out: its lien is split and not ended, and some
+     *         leg's liened amount is above the rest held there for the
+     *         borrower's side. The lender's side of a basket stays open while
+     *         one is recorded (`BasketInKindFacet.claimBasketSlices` moves it).
+     * @dev    #4537 C4 (Codex #4861 r1) - the lender-side twin of
+     *         {basketRestHeldOpen}: neither claim settles the loan over a
+     *         recorded slice, so a loan reads Settled only once nothing is
+     *         owed to either side. A single-asset loan never splits a basket
+     *         lien, so it reads false.
+     */
+    function basketSlicesOpen(
+        LibVaipakam.Storage storage s,
+        uint256 loanId
+    ) internal view returns (bool) {
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (!b.split || b.released) return false;
+        mapping(uint256 => uint256) storage h = s.basketRestHeld[loanId];
+        return b.amounts[0] > h[0] || b.amounts[1] > h[1] || b.amounts[2] > h[2];
     }
 
     /**

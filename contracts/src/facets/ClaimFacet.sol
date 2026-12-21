@@ -527,7 +527,7 @@ contract ClaimFacet is
         // stays recorded (BasketSliceKept) and the lender token is kept for a
         // later {BasketInKindFacet.claimBasketSlices}.
         bool slicesLeft;
-        if (s.basketSplitInKind[loanId]) {
+        if (s.loanBasketLien[loanId].split && !s.loanBasketLien[loanId].released) {
             bytes memory ret = LibFacet.crossFacetCallReturn(
                 abi.encodeCall(IBasketInKindHost.handOverLenderSlices, (loanId)),
                 InvalidLoanStatus.selector
@@ -687,7 +687,11 @@ contract ClaimFacet is
         // a collateral row a terminal wrote claimed (nothing left of the
         // collateral) no longer settles the loan over a surplus row held
         // earlier in the loan (a periodic forced sale's extra).
-        bool willSettle = !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
+        // #4537 C4 (Codex #4861 r1) - a basket slice the token refused stays
+        // recorded for the lender (`BasketInKindFacet.claimBasketSlices`), so
+        // the lender side is not done and the loan does not settle over it;
+        // the last slice's move settles it.
+        bool willSettle = !slicesLeft && !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
         // The borrower never ran a claim and never will: no collateral row
         // with an amount or an NFT, and no surplus row paid out by a claim.
         // (A claim that paid only a surplus lane leaves `amount == 0` but
@@ -949,7 +953,7 @@ contract ClaimFacet is
         // in-kind close-out goes with this claim, before the token retires.
         if (LibLoanCollateral.isBasket(loan)) {
             LibFacet.crossFacetCall(
-                abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId, msg.sender)), InvalidLoanStatus.selector
+                abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId)), InvalidLoanStatus.selector
             );
         }
 
@@ -975,7 +979,10 @@ contract ClaimFacet is
         // #2440 — "has nothing" is {LibCloseoutFreeze.lenderSideOpen}'s rule, the one the
         // lender's own claim reads: a written claim of zero (a forced close-out
         // that received nothing) still has to run, so it keeps the loan open.
-        bool willSettle = s.lenderClaims[loanId].claimed || !LibCloseoutFreeze.lenderSideOpen(s, loanId, loan);
+        // #4537 C4 (Codex #4861 r1) - nor while a basket lender slice is still
+        // recorded: the last slice's move settles the loan.
+        bool willSettle = (s.lenderClaims[loanId].claimed || !LibCloseoutFreeze.lenderSideOpen(s, loanId, loan))
+            && !LibCloseoutFreeze.basketSlicesOpen(s, loanId);
         // #585 — for an InternalMatched loan the lender side is now closed
         // through the standard lender claim path: the match records the
         // matched proceeds as a `lenderClaims` row owed to the current

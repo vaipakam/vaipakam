@@ -10,6 +10,7 @@ import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibForcedSalePlan} from "./LibForcedSalePlan.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {SaleFloorFacet} from "../facets/SaleFloorFacet.sol";
+import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
@@ -77,6 +78,7 @@ library LibBasketSale {
         uint256 sell;
         uint256 maxSell;
         uint256 floor;
+        bool unpriced;
     }
 
     /// @notice The whole plan.
@@ -93,37 +95,30 @@ library LibBasketSale {
         LegPlan[] legs;
     }
 
-    /// @notice The leg order: deepest close-out tier first, ties to the
-    ///         larger oracle value in the lending asset, then to the lower
-    ///         index.
-    /// @param legs         The loan's legs, as recorded.
-    /// @param lendingAsset The loan's lending asset.
-    /// @return order The leg indexes in sale order.
-    /// @return tiers Each leg's tier, by leg index.
-    function order(LibVaipakam.BasketLeg[] memory legs, address lendingAsset)
+    /// @notice The leg order, at the amounts in `legs`: priced legs first,
+    ///         by deepest close-out tier, ties to the larger oracle value in
+    ///         the lending asset, then to the lower index; a leg that has
+    ///         lost its price last, never sold (Codex #4861 r1). One runtime
+    ///         copy, `IBasketInKindHost.basketSaleOrder`, which classifies the
+    ///         price by the in-kind split's rule and refuses a distrusted one
+    ///         by name.
+    /// @param legs   The loan's legs (stored order; amounts as given).
+    /// @param loanId The loan.
+    /// @return ord      The leg indexes in sale order.
+    /// @return tiers    Each leg's tier, by leg index.
+    /// @return unpriced Bit `i` set when leg `i` has no price.
+    function order(LibVaipakam.BasketLeg[] memory legs, uint256 loanId)
         internal
         view
-        returns (uint8[] memory order, uint8[] memory tiers)
+        returns (uint8[] memory ord, uint8[] memory tiers, uint8 unpriced)
     {
-        uint256 n = legs.length;
-        order = new uint8[](n);
-        tiers = new uint8[](n);
-        uint256[] memory value = new uint256[](n);
-        for (uint256 i; i < n; ++i) {
-            order[i] = uint8(i);
-            tiers[i] = OracleFacet(address(this)).getCloseOutLiquidityTier(legs[i].asset);
-            value[i] = LibFallback.expectedSwapOutput(address(this), legs[i].asset, lendingAsset, legs[i].amount);
-        }
-        // At most three legs: an insertion sort is the whole cost.
-        for (uint256 i = 1; i < n; ++i) {
-            uint8 cur = order[i];
-            uint256 j = i;
-            while (j > 0 && _before(cur, order[j - 1], tiers, value)) {
-                order[j] = order[j - 1];
-                --j;
-            }
-            order[j] = cur;
-        }
+        return IBasketInKindHost(address(this)).basketSaleOrder(loanId, amountsOf(legs));
+    }
+
+    /// @notice The amounts of `legs`, in their order.
+    function amountsOf(LibVaipakam.BasketLeg[] memory legs) internal pure returns (uint256[] memory a) {
+        a = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) a[i] = legs[i].amount;
     }
 
     /// @notice The plan for selling `loan`'s legs to cover `debt`, with the
@@ -214,14 +209,13 @@ library LibBasketSale {
         uint256 raised,
         uint256 fixedFloorBps
     ) private view {
-        (uint8[] memory ord, uint8[] memory tiers) = order(legs, loan.principalAsset);
+        (uint8[] memory ord, uint8[] memory tiers, uint8 unpriced) = order(legs, loan.id);
         // The floor's cushion is the whole loan's, as on a single-asset loan.
         uint256 cushionDebt = Math.max(p.debt, LibEntitlement.currentBorrowBalance(loan));
         p.legs = new LegPlan[](legs.length);
         // The cushion values the basket this plan sells from, which on a
         // reduce's close is what the reduce left, not what is stored now.
-        uint256[] memory amounts = new uint256[](legs.length);
-        for (uint256 i; i < legs.length; ++i) amounts[i] = legs[i].amount;
+        uint256[] memory amounts = amountsOf(legs);
         uint256 left = p.need > raised ? p.need - raised : 0;
         for (uint256 k; k < ord.length; ++k) {
             LibVaipakam.BasketLeg memory leg = legs[ord[k]];
@@ -230,7 +224,10 @@ library LibBasketSale {
             lp.asset = leg.asset;
             lp.pledged = leg.amount;
             lp.tier = tiers[ord[k]];
-            if (leg.amount == 0) continue;
+            // A leg with no price is planned to no sale: with need left, the
+            // sale stops there and the loan goes to the in-kind close-out.
+            lp.unpriced = (unpriced >> ord[k]) & 1 == 1;
+            if (leg.amount == 0 || lp.unpriced) continue;
             // The one basket floor: the leg's stamped tier at least, its own
             // pair's calm, the whole basket's cushion.
             lp.floorBps = fixedFloorBps != RULE_FLOOR
@@ -305,13 +302,6 @@ library LibBasketSale {
         }
         bps = maxSlippageBps - realized;
         if (bps > capBps) bps = capBps;
-    }
-
-    /// @dev Whether leg `a` sells before leg `b`.
-    function _before(uint8 a, uint8 b, uint8[] memory tiers, uint256[] memory value) private pure returns (bool) {
-        if (tiers[a] != tiers[b]) return tiers[a] > tiers[b];
-        if (value[a] != value[b]) return value[a] > value[b];
-        return a < b;
     }
 
     // ─── The reducing form (#4537 C2b) ───────────────────────────────────
