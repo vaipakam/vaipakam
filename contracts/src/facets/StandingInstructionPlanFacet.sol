@@ -12,6 +12,7 @@ import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol"
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
 import {RiskFacet} from "./RiskFacet.sol";
+import {SharedTopUpFacet} from "./SharedTopUpFacet.sol";
 
 /**
  * @title StandingInstructionPlanFacet — the sizing of a borrowing's walks (Borrowing A).
@@ -105,15 +106,45 @@ contract StandingInstructionPlanFacet {
     }
 
     /// @notice What the borrowing's top-up walk would add to `loanId` now (0
-    ///         when it would not top it up), from the walk's own sizing.
-    function topUpNowFor(uint256 borrowingId, uint256 loanId) external view returns (uint256) {
+    ///         when it would not top it up), from the walk's own sizing: the
+    ///         reserve's step and, after it, the shared draw (VLT-167), whose
+    ///         plan is `SharedTopUpFacet.previewSharedTopUp`. The two plans
+    ///         are each sized to the top-up target from the loan as it is
+    ///         now, and the walk never takes a loan past that target, so the
+    ///         sum is capped at what the target needs. A shared plan that
+    ///         cannot be read counts as nothing. The exit instruction reads
+    ///         this to let a top-up act before a sale (§4.1 of
+    ///         ExitBeforeLiquidationDesign).
+    function topUpNowFor(uint256 borrowingId, uint256 loanId) external view returns (uint256 amount) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (s.borrowings[borrowingId].instructions.topUpTriggerHf == 0) return 0;
+        LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
+        if (br.instructions.topUpTriggerHf == 0) return 0;
         (TopUpItem[] memory items,) = _topUpPlan(s, borrowingId);
         for (uint256 i; i < items.length; ++i) {
-            if (items[i].loanId == loanId) return items[i].amount;
+            if (items[i].loanId == loanId) {
+                amount = items[i].amount;
+                break;
+            }
         }
-        return 0;
+        uint256 shared = _sharedInto(borrowingId, loanId);
+        if (shared == 0) return amount;
+        (bool ok, uint256 hf) = _healthFactor(loanId);
+        if (!ok) return amount;
+        uint256 need = _topUpAmount(s.loans[loanId].collateralAmount, hf, br.instructions.topUpTargetHf);
+        amount += shared;
+        if (amount > need) amount = need;
+    }
+
+    /// @dev What the shared draw's plan moves into `loanId` now; 0 when the
+    ///      plan cannot be read.
+    function _sharedInto(uint256 borrowingId, uint256 loanId) private view returns (uint256 total) {
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeCall(SharedTopUpFacet.previewSharedTopUp, (borrowingId)));
+        if (!ok) return 0;
+        (SharedTopUpFacet.Move[] memory moves,) = abi.decode(ret, (SharedTopUpFacet.Move[], SharedTopUpFacet.Skip[]));
+        for (uint256 i; i < moves.length; ++i) {
+            if (moves[i].toLoanId == loanId) total += moves[i].amount;
+        }
     }
 
     /// @notice What `StandingInstructionFacet.runPayments` would pay now, payment by payment, and the

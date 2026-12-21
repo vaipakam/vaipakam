@@ -231,6 +231,23 @@ contract SharedTopUpTest is SetupTest {
         );
     }
 
+    /// @dev The exit instruction's "top-up acts first" check reads
+    ///      topUpNowFor: with the reserve empty, the shared draw is what the
+    ///      walk would add, so it counts (#4882 r1, ExitBeforeLiquidation
+    ///      §4.1). With a reserve, the two are summed and capped at the need.
+    function test_topUpNowFor_countsTheSharedDraw() public {
+        StandingInstructionPlanFacet plan = StandingInstructionPlanFacet(address(diamond));
+        _mockHf(WEAK, 1.2e18);
+        _mockHf(STRONG, 4e18);
+        assertEq(plan.topUpNowFor(B, WEAK), 0, "shared off: nothing");
+        _turnOn(KEEP);
+        uint256 need = _need(1.2e18);
+        assertEq(plan.topUpNowFor(B, WEAK), need, "reserve empty: the shared draw");
+        _fundReserve(500 ether);
+        assertEq(plan.topUpNowFor(B, WEAK), need, "both: capped at the need");
+        assertEq(plan.topUpNowFor(B, STRONG), 0, "a source is not topped up");
+    }
+
     /// @dev The reserve acts first; the shared step takes only the rest.
     function test_move_reserveFirst_thenTheRest() public {
         _fundReserve(500 ether);

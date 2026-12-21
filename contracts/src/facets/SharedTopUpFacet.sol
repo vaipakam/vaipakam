@@ -427,6 +427,12 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
         );
         if (m.amount > limit) revert SharedTopUpOverLimit(m.fromLoanId, m.amount, limit);
 
+        // Each move states the health factors it found: an earlier move of
+        // the same run may already have changed either loan, so the plan's
+        // figures are read again here, not reused.
+        (, uint256 fromBefore) = _healthFactor(m.fromLoanId);
+        (, uint256 toBefore) = _healthFactor(m.toLoanId);
+
         // The source's lien goes down and the destination's goes up by the
         // same amount, in the same vault: no token moves.
         LibFacet.crossFacetCall(
@@ -439,7 +445,7 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
         );
         s.loanRunState[m.toLoanId].lastTopUpAt = uint64(block.timestamp);
         s.loanRunState[m.fromLoanId].lastSharedOutAt = uint64(block.timestamp);
-        _emitMoved(borrowingId, owner, from, to, m, caller);
+        _emitMoved(borrowingId, owner, from, to, m, fromBefore, toBefore, caller);
         return 0;
     }
 
@@ -451,6 +457,8 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibVaipakam.Loan storage from,
         LibVaipakam.Loan storage to,
         Move calldata m,
+        uint256 fromBefore,
+        uint256 toBefore,
         address caller
     ) private {
         (, uint256 fromAfter) = _healthFactor(m.fromLoanId);
@@ -462,9 +470,9 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
             owner,
             from.collateralAsset,
             m.amount,
-            m.fromHfBefore,
+            fromBefore,
             fromAfter,
-            m.toHfBefore,
+            toBefore,
             toAfter,
             from.collateralAmount,
             to.collateralAmount,
