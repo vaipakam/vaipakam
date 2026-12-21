@@ -56,7 +56,7 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['RecoveryClaimSettingChanged', { account: ACC, allowed: true, wait: 604_800 }, { kind: 'claimSetting', phase: 'completed', value: '604800' }],
   ['RecoveryClaimRequested', { account: ACC, recovery: SUB, requestedAt: T - 10n, runnableAt: T, lapsesAt: T + 10n }, { kind: 'recoveryClaim', phase: 'requested', subject: SUB, by: SUB, effectiveAt: Number(T) }],
   ['RecoveryClaimEnded', { account: ACC, requestedAt: T, by: BY, reason: 0, newRequestAt: T + 1n }, { kind: 'recoveryClaim', phase: 'cancelled', by: BY, reason: 0 }],
-  ['AccountRecovered', { account: ACC, recovery: SUB, by: BY, role: 0 }, { kind: 'recoveryClaim', phase: 'completed', subject: SUB, by: BY }],
+  ['AccountRecovered', { account: ACC, recovery: SUB, by: BY, role: 0 }, { kind: 'clawback', phase: 'completed', subject: SUB, by: BY }],
   ['PositionMoveRequested', { account: ACC, to: SUB, readyAt: T, by: BY }, { kind: 'positionMove', phase: 'requested', subject: SUB, effectiveAt: Number(T) }],
   ['PositionMoveCancelled', { account: ACC, readyAt: T, by: BY }, { kind: 'positionMove', phase: 'cancelled', by: BY, effectiveAt: null }],
   ['PositionMoveDropped', { account: ACC, readyAt: T }, { kind: 'positionMove', phase: 'removed', effectiveAt: null }],
@@ -144,6 +144,17 @@ describe('classifyProtectionStep', () => {
     const ended = (reason: number) => classifyProtectionStep(log('RecoveryClaimEnded', { account: ACC, requestedAt: T, by: BY, reason, newRequestAt: T }))?.phase;
     expect([0, 1, 2].map(ended)).toEqual(['cancelled', 'cancelled', 'cancelled']);
     expect([3, 4, 5, 6, 7].map(ended)).toEqual(['removed', 'removed', 'removed', 'removed', 'removed']);
+  });
+
+  it('tells the recovery address\'s claim from a direct clawback by who triggered it', () => {
+    const recovered = (role: unknown) => classifyProtectionStep(log('AccountRecovered', { account: ACC, recovery: SUB, by: BY, role }));
+    // TRIGGER_OWNER 0 and TRIGGER_SIGNER 1 claw back directly; no claim was made.
+    expect(recovered(0)).toMatchObject({ kind: 'clawback', phase: 'completed', subject: SUB, by: BY });
+    expect(recovered(1)).toMatchObject({ kind: 'clawback', phase: 'completed' });
+    // TRIGGER_RECOVERY_CLAIM 3: the recovery address ran its matured claim.
+    expect(recovered(3)).toMatchObject({ kind: 'recoveryClaim', phase: 'completed', subject: SUB, by: BY });
+    // An unreadable trigger names no step rather than guessing one.
+    expect(recovered('x')).toBeNull();
   });
 
   it('reads the claim setting and pair consent switched off', () => {

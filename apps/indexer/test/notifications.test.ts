@@ -974,6 +974,9 @@ describe('#3719 — terms and protection rows', () => {
       ]),
     ).toEqual([
       `${LENDER}:illiquid_pair_consent`,
+      // The withdrawal is not a lowering, but it is still a step on the
+      // account: a protection_step row, never silence (#4898 r1).
+      `${LENDER}:pairConsentOff`,
       `${LENDER}:asset_access_raised`,
       `${BORROWER}:nft_protection_off`,
       `${BORROWER}:protected_mode_off`,
@@ -1075,6 +1078,21 @@ describe('#3719 — terms and protection rows', () => {
       ev('IlliquidPairConsentSet', { vault: LENDER, lendAsset: SITE, collAsset: KEEPER, consent: true, usableFrom: 2_000n }, 400n, 2),
     ]);
     expect(rows.map((r) => r.kind)).toEqual(['protection_lowered', 'protection_lowered']);
+  });
+
+  it('#4890: withdrawing a pair consent is a pairConsentOff step row to the wallet, the grant still one protection_lowered row', () => {
+    const rows = plan([
+      ev('IlliquidPairConsentSet', { vault: LENDER, lendAsset: SITE, collAsset: KEEPER, consent: true, usableFrom: 2_000n }, 400n, 1),
+      ev('IlliquidPairConsentSet', { vault: LENDER, lendAsset: SITE, collAsset: KEEPER, consent: false, usableFrom: 0n }, 401n, 1),
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual(['protection_lowered', 'protection_step']);
+    expect(rows[1].recipient).toBe(LENDER);
+    expect(JSON.parse(rows[1].dataJson)).toMatchObject({
+      step: 'pairConsentOff',
+      phase: 'completed',
+      subject: SITE.toLowerCase(),
+      other: KEEPER.toLowerCase(),
+    });
   });
 
   it('#4890: the archive replay reads the transaction, so a replayed role change is not doubled either', async () => {

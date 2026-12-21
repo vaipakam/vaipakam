@@ -89,10 +89,13 @@ export const TERMS_ALERT_EVENTS = Object.freeze([
 
 import { PROTECTION_STEP_EVENTS, classifyProtectionStep, withoutDuplicateRoleChanges } from './protectionSteps.mjs';
 
-/** The protection events {@link planOne} already reports under its own kind
- *  (the asset access level and a pair consent stay `protection_lowered`; a
- *  bare role change stays `protection_changed`). */
-const OWN_KIND_EVENTS = new Set(['VaultRiskTierSet', 'IlliquidPairConsentSet', 'ProtectionRoleChanged']);
+/** The protection events {@link planOne} reports under its own kind in
+ *  every case (the asset access level stays `protection_lowered`; a bare role
+ *  change stays `protection_changed`). `IlliquidPairConsentSet` is NOT here:
+ *  {@link planOne} keeps only the grant (a `protection_lowered` row) and
+ *  returns null for a withdrawal, which then reaches {@link planStep} as a
+ *  `protection_step` row (`pairConsentOff`), so a withdrawal is never silent. */
+const OWN_KIND_EVENTS = new Set(['VaultRiskTierSet', 'ProtectionRoleChanged']);
 
 /** The protection events written as `protection_step` rows (#4890). The
  *  indexer's archive replay re-derives rows for these as well. */

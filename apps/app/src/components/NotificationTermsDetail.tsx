@@ -184,6 +184,11 @@ function stepLine(s: ProtectionStepRow): string {
   }
 }
 
+/** A Ready idle period is a period, not a delay: its figure says so. */
+function isReadyIdleStep(s: ProtectionStepRow): boolean {
+  return s.step === 'readyIdle' || s.step === 'readyIdleSet';
+}
+
 /** #4890 — one step of a change on a protected account. */
 function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
   const p = copy.notifications.protectionStep;
@@ -192,7 +197,10 @@ function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
   const lines = [stepLine(step)];
   const address = stepAddressOf(step);
   if (address !== null) lines.push(p.address(shortAddr(address)));
-  if (value?.kind === 'span') lines.push(p.delay(formatExactSpan(value.seconds)));
+  if (value?.kind === 'span') {
+    const span = formatExactSpan(value.seconds);
+    lines.push(isReadyIdleStep(step) ? p.idlePeriod(span) : p.delay(span));
+  } else if (value?.kind === 'noExpiry') lines.push(p.idleNoExpiry);
   else if (value?.kind === 'borrowing') lines.push(p.borrowing(value.id));
   else if (value?.kind === 'payout') lines.push(p.payoutRef(value.id));
   else if (value?.kind === 'amount') {

@@ -20,6 +20,7 @@ export type ProtectionStepKind =
   | 'claimSetting'
   | 'claimSettingOff'
   | 'recoveryClaim'
+  | 'clawback'
   | 'positionMove'
   | 'replacement'
   | 'replacementDelay'
@@ -36,6 +37,18 @@ export type ProtectionStepKind =
 
 export declare const PROTECTION_PHASES: readonly ProtectionPhase[];
 export declare const PROTECTION_STEP_KINDS: readonly ProtectionStepKind[];
+/** The kinds whose `value` is a span in seconds. */
+export type ProtectionSpanKind =
+  | 'delayLower'
+  | 'delaySet'
+  | 'protectionOn'
+  | 'claimSetting'
+  | 'replacementDelay'
+  | 'readyIdle'
+  | 'readyIdleSet';
+export declare const PROTECTION_SPAN_KINDS: readonly ProtectionSpanKind[];
+/** The span kinds where 0 means no expiry. */
+export declare const PROTECTION_ZERO_MEANS_NO_EXPIRY: readonly ProtectionSpanKind[];
 export declare const PROTECTION_STEP_EVENTS: readonly string[];
 export declare const PROTECTION_EVENTS_NOT_STEPS: Readonly<Record<string, string>>;
 

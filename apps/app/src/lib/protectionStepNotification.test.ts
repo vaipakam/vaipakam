@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PROTECTION_PHASES, PROTECTION_STEP_KINDS } from '@vaipakam/lib/protectionSteps';
 import { protectionStepOf, stepAddressOf, stepValueOf } from './protectionStepNotification';
 
 const A = '0x00000000000000000000000000000000000000Aa';
@@ -12,6 +13,10 @@ describe('#4890 — a protection_step row', () => {
     ).toEqual({ step: 'signerAdd', phase: 'requested', subject: A.toLowerCase(), effectiveAt: 2_000 });
     expect(protectionStepOf(row({ step: 'signerAdd', phase: 'inForce' }))).toBeNull();
     expect(protectionStepOf(row({ phase: 'completed' }))).toBeNull();
+    // A step the classifier does not name is refused, so a row can never
+    // carry a kind the copy has no line for.
+    expect(protectionStepOf(row({ step: 'notAStep', phase: 'completed' }))).toBeNull();
+    expect(protectionStepOf(row({ step: 'toString', phase: 'completed' }))).toBeNull();
     expect(protectionStepOf(row({ step: 'signerAdd', phase: 'completed' }, 'protection_changed'))).toBeNull();
   });
 
@@ -27,5 +32,22 @@ describe('#4890 — a protection_step row', () => {
     expect(stepValueOf(s({ step: 'payout', value: '9', subject: A }))).toEqual({ kind: 'payout', id: '9' });
     expect(stepAddressOf(s({ step: 'payout', value: '9', subject: A }))).toBe(A.toLowerCase());
     expect(stepValueOf(s({ step: 'lock' }))).toBeNull();
+  });
+
+  it('reads a Ready idle period of 0 as no expiry, never as a span of nothing', () => {
+    const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
+    expect(stepValueOf(s({ step: 'readyIdleSet', value: '0' }))).toEqual({ kind: 'noExpiry' });
+    expect(stepValueOf(s({ step: 'readyIdle', value: '0' }))).toEqual({ kind: 'noExpiry' });
+    expect(stepValueOf(s({ step: 'readyIdle', value: '3600' }))).toEqual({ kind: 'span', seconds: 3_600 });
+    // A zero delay stays a span: only the idle period reads 0 as "none".
+    expect(stepValueOf(s({ step: 'delaySet', value: '0' }))).toEqual({ kind: 'span', seconds: 0 });
+  });
+
+  it('accepts every kind and phase the one classifier names', () => {
+    for (const step of PROTECTION_STEP_KINDS) {
+      for (const phase of PROTECTION_PHASES) {
+        expect(protectionStepOf(row({ step, phase }))).toEqual({ step, phase });
+      }
+    }
   });
 });

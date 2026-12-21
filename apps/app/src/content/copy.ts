@@ -1329,6 +1329,7 @@ const copySource = {
         claimSetting: 'Changing the recovery claim setting',
         claimSettingOff: 'Switching the recovery claim off',
         recoveryClaim: 'A recovery claim on the account',
+        clawback: 'Clawing the account back to its recovery address',
         positionMove: 'Moving positions out of the account',
         replacement: 'Replacing the account owner',
         replacementDelay: 'Changing the owner replacement delay',
@@ -1355,6 +1356,9 @@ const copySource = {
       completed: tmpl('{{what}}: took effect.', ['what']),
       address: tmpl('Address: {{addr}}', ['addr']),
       delay: tmpl('Delay: {{span}}', ['span']),
+      idlePeriod: tmpl('Idle period: {{span}}', ['span']),
+      // A Ready idle period of 0 (#4890): the Ready balance never expires.
+      idleNoExpiry: 'Idle period: none, the Ready balance does not expire',
       amount: tmpl('Amount: {{value}}', ['value']),
       amountUnread: tmpl('Amount: not read yet (token {{asset}})', ['asset']),
       borrowing: tmpl('Borrowing #{{id}}', ['id']),

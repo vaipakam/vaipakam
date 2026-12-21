@@ -73,6 +73,7 @@ export const PROTECTION_STEP_KINDS = Object.freeze([
   'claimSetting',
   'claimSettingOff',
   'recoveryClaim',
+  'clawback',
   'positionMove',
   'replacement',
   'replacementDelay',
@@ -88,6 +89,27 @@ export const PROTECTION_STEP_KINDS = Object.freeze([
   'role',
 ]);
 
+/**
+ * The kinds whose `value` is a span in seconds. Every reader that states a
+ * step's figure reads this one list, so a span is never shown as a count.
+ */
+export const PROTECTION_SPAN_KINDS = Object.freeze([
+  'delayLower',
+  'delaySet',
+  'protectionOn',
+  'claimSetting',
+  'replacementDelay',
+  'readyIdle',
+  'readyIdleSet',
+]);
+
+/**
+ * The span kinds where a value of 0 means "no limit", not a span of nothing:
+ * a Ready idle period of 0 never expires (`setReadyIdlePeriod(0)`). A reader
+ * states it as no expiry, never as "under a minute".
+ */
+export const PROTECTION_ZERO_MEANS_NO_EXPIRY = Object.freeze(['readyIdle', 'readyIdleSet']);
+
 /** `ProtectionSettingRequested.action` and its companions (VaultProtectionBase `SETTINGS_*`). */
 const SETTINGS_DELAY = 2;
 const SETTINGS_DISABLE = 3;
@@ -101,6 +123,10 @@ const CHANGE_COSIGN_OFF = 4;
 const CLAIM_END_CHOSEN = new Set([0, 1, 2]);
 /** `ProtectionRoleChanged.role` for the recovery nominee (a proposed replacement). */
 const ROLE_RECOVERY_NOMINEE = 2;
+/** `AccountRecovered.role` when the recovery address ran its matured claim
+ *  (VaultRecovery `TRIGGER_RECOVERY_CLAIM`). The owner (0) and a signer (1)
+ *  claw the account back directly, with no claim. */
+const TRIGGER_RECOVERY_CLAIM = 3;
 
 /**
  * The events this classifier reads, each with how it is read. Kept as one
@@ -313,8 +339,20 @@ function stepOf(eventName, a) {
         reason,
       };
     }
-    case 'AccountRecovered':
-      return { kind: 'recoveryClaim', phase: 'completed', account, subject: addr(a.recovery), by: addr(a.by) };
+    case 'AccountRecovered': {
+      // One clawback, three triggers: the recovery address's matured claim
+      // completes that claim; the owner's or a signer's direct clawback is
+      // its own step, with no claim behind it.
+      const role = small(a.role);
+      if (role === null) return null;
+      return {
+        kind: role === TRIGGER_RECOVERY_CLAIM ? 'recoveryClaim' : 'clawback',
+        phase: 'completed',
+        account,
+        subject: addr(a.recovery),
+        by: addr(a.by),
+      };
+    }
     // ── Moving the account's positions ─────────────────────────────────
     case 'PositionMoveRequested':
       return waiting('positionMove', a.readyAt, { account, subject: addr(a.to), by: addr(a.by) });
