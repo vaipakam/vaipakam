@@ -229,6 +229,13 @@ describe('borrowerPayoutWhat', () => {
     );
   });
 
+  // #4537 part B — a flagged borrower's held rest of a basket closed out in
+  // kind: its own lane, never stated as the lender's.
+  it('states a basket rest held for the borrower’s side', () => {
+    const what = borrowerPayoutWhat({ ...base, basketHeld: [known('6 WBTC')] });
+    expect(what).toBe(labels.basketRestHeld('6 WBTC'));
+  });
+
   it('keeps a lane that is loading or unreadable rather than dropping it', () => {
     const what = borrowerPayoutWhat({ ...base, base: known('5 USDC'), surplus: loading, extraCollateral: unreadable });
     expect(what).toContain(labels.swapSurplus(labels.amountLoadingInline));

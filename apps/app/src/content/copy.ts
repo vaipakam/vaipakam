@@ -5775,8 +5775,13 @@ const copySource = {
       // #2373 r5 — proceeds held for the lender, in the loan's payment asset.
       heldFor: tmpl('{{amount}} held for you', ['amount']),
       // #4537 part B — a basket closed out in kind: a leg's slice owed to the
-      // lender's side, waiting in the borrower's vault for this claim.
-      basketSliceOwed: tmpl('{{amount}} of basket collateral owed to the lender’s side', ['amount']),
+      // lender's side, waiting in the borrower's vault for that side's claim
+      // (design C4 rulings 3a wording).
+      basketSliceOwed: tmpl('{{amount}} of basket collateral owed to the lender’s side, waiting for their claim', ['amount']),
+      // A flagged borrower's rest of a leg, held under the split lien for the
+      // borrower's side until its claim. The flag's reason is stated only in
+      // the flagged wallet's own banner, never here.
+      basketRestHeld: tmpl('{{amount}} of basket collateral held for the borrower’s side until their claim', ['amount']),
       // #2373 r2 — the borrower's frozen swap-to-repay surplus lane.
       swapSurplus: tmpl('{{amount}} left over from the swap that repaid the loan', ['amount']),
       // #2373 r3 — collateral still held for the borrower in a different

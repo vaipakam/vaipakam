@@ -15,7 +15,11 @@ less arrived than left), and the activity feed names it in every language.
 The same holds when what is left of the assets goes to the borrowing's holder
 after the loan closes.
 
-The lender's claim on a basket that was closed out in kind now states, beside
-the claim itself, each asset's share that is owed to the lender's side and
-still waiting in the borrower's vault for that claim. It is never shown as the
-borrower's collateral.
+A claim on a basket that was closed out in kind now states what the split
+still holds for that side, asset by asset. The lender's claim shows each share
+owed to the lender's side, waiting for that claim. When the borrower's wallet
+was flagged, the borrower's claim shows the rest held for the borrower's side
+until that claim. The two are told apart from the close-out's own record of
+the lender's shares, never from the lien's totals, so neither side's amount
+is ever shown as the other's. The reason for a flag is stated only in the
+flagged wallet's own banner.

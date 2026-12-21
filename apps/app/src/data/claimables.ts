@@ -229,12 +229,12 @@ export interface ClaimDetail {
    *  side. It never makes a claim actionable by itself — the contract's
    *  NothingToClaim guard does not count it. */
   extraCollateral: { asset: string; amount: bigint } | null;
-  /** #4537 part B — a basket loan closed out in kind: the lender side's
-   *  slices of each leg, waiting under the basket's split lien in the
-   *  borrower's vault until the lender's claim hands them over
-   *  (`getBasketLien`, leg assets from `getLoanCollateral`). Owed to the
-   *  lender's side, never the borrower's collateral. Null when there are
-   *  none, on the borrower side, or for a loan that is not a basket. */
+  /** #4537 part B — a basket loan closed out in kind: what its split lien
+   *  still holds for THIS side, per leg ({@link readBasketSplit}). On the
+   *  lender side, the slices owed to the lender's side, waiting for its
+   *  claim; on the borrower side, a flagged borrower's rest held for the
+   *  borrower's side until its claim. Never one side's shown as the other's.
+   *  Null when there is none, or for a loan that is not a basket. */
   basketSlices: { asset: string; amount: bigint }[] | null;
   /** #2374 — what the loan owed when it defaulted. `none` unless this is a
    *  defaulted or fallback-pending lender claim on an ERC-20 loan with a
@@ -292,39 +292,63 @@ export function loanClaimRefetchInterval(loan: ClaimableLoan | null | undefined)
 /** `LibVaipakam.CollateralKind.Basket`. */
 const COLLATERAL_KIND_BASKET = 1;
 
+/** What a split basket lien still holds, per side. */
+export interface BasketSplitRead {
+  /** Owed to the lender's side, waiting for the lender's claim. */
+  lender: { asset: string; amount: bigint }[];
+  /** A flagged borrower's rest, held for the borrower's side until its claim. */
+  borrower: { asset: string; amount: bigint }[];
+}
+
 /**
- * #4537 part B — the slices a basket loan's in-kind close-out left for the
- * lender's side, waiting under the split lien until the lender's claim:
- * each leg's asset (`getLoanCollateral`, the basket's leg order) with the
- * amount the lien still holds of it (`getBasketLien`). Null when the loan is
- * not a basket, the lien is not split or has ended, or nothing is left; a
- * deployment without either view reverts and reads as none. A transport
- * error is `'unconfirmed'`.
+ * #4537 part B / C4 — what a basket loan's in-kind close-out left under its
+ * split lien, told apart by side from C4's own record, never from the lien
+ * alone (`getBasketLien` gives only per-leg totals):
+ * - while `basketSlicesRecorded` is true, the leg record
+ *   (`getLoanCollateral`) is the lender side's slices, waiting for the
+ *   lender's claim;
+ * - whatever the split lien holds of a leg beyond that is a flagged
+ *   borrower's rest, held for the borrower's side until its claim
+ *   (design C4 rulings 3a).
+ * Null when the loan is not a basket, or the lien is not split or has ended.
+ * A deployment without one of the views reverts and reads as null. A
+ * transport error is `'unconfirmed'`.
  */
-export async function readBasketSlices(
+export async function readBasketSplit(
   publicClient: PublicClient,
   diamond: `0x${string}`,
   loanId: number | string,
-): Promise<{ asset: string; amount: bigint }[] | null | 'unconfirmed'> {
+): Promise<BasketSplitRead | null | 'unconfirmed'> {
+  const id = BigInt(loanId);
   try {
     const [kind, legs] = (await publicClient.readContract({
       address: diamond,
       abi: DIAMOND_ABI_VIEM,
       functionName: 'getLoanCollateral',
-      args: [BigInt(loanId)],
-    })) as readonly [number, readonly { asset: string }[]];
+      args: [id],
+    } as never)) as readonly [number, readonly { asset: string; amount: bigint }[]];
     if (Number(kind) !== COLLATERAL_KIND_BASKET) return null;
-    const [, released, split, amounts] = (await publicClient.readContract({
+    const [, released, split, held] = (await publicClient.readContract({
       address: diamond,
       abi: DIAMOND_ABI_VIEM,
       functionName: 'getBasketLien',
-      args: [BigInt(loanId)],
-    })) as readonly [string, boolean, boolean, readonly bigint[]];
+      args: [id],
+    } as never)) as readonly [string, boolean, boolean, readonly bigint[]];
     if (released || !split) return null;
-    const slices = legs
-      .map((leg, i) => ({ asset: leg.asset, amount: amounts[i] ?? 0n }))
-      .filter((s) => s.amount > 0n);
-    return slices.length > 0 ? slices : null;
+    const recorded = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'basketSlicesRecorded',
+      args: [id],
+    } as never)) as boolean;
+    const out: BasketSplitRead = { lender: [], borrower: [] };
+    legs.forEach((leg, i) => {
+      const total = held[i] ?? 0n;
+      const lender = recorded ? (leg.amount < total ? leg.amount : total) : 0n;
+      if (lender > 0n) out.lender.push({ asset: leg.asset, amount: lender });
+      if (total > lender) out.borrower.push({ asset: leg.asset, amount: total - lender });
+    });
+    return out;
   } catch (e) {
     return isRevert(e) ? null : 'unconfirmed';
   }
@@ -451,13 +475,14 @@ export async function probeClaim(
       }
     }
 
-    // #4537 part B — the lender side's slices of a basket closed out in
-    // kind. Only a defaulted or liquidated basket loan can hold them.
+    // #4537 part B — what a basket closed out in kind still holds for this
+    // side. Only a defaulted or liquidated basket loan can have a split lien.
     let basketSlices: { asset: string; amount: bigint }[] | null = null;
-    if (isLender && (loan.status === 'defaulted' || loan.status === 'liquidated')) {
-      const read = await readBasketSlices(publicClient, diamond, loan.loanId);
+    if (loan.status === 'defaulted' || loan.status === 'liquidated') {
+      const read = await readBasketSplit(publicClient, diamond, loan.loanId);
       if (read === 'unconfirmed') return UNCONFIRMED;
-      basketSlices = read;
+      const mine = read === null ? [] : isLender ? read.lender : read.borrower;
+      basketSlices = mine.length > 0 ? mine : null;
     }
 
     // #2374 — what the loan owed at default, for the comparison beside a

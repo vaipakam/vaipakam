@@ -472,41 +472,83 @@ describe('probeClaim — what internal matching cleared (#2427)', () => {
 describe('probeClaim — a basket closed out in kind (#4537 part B)', () => {
   const lender = { ...borrowerLoan, role: 'lender', lendingAsset: USDC } as unknown as PositionLoan;
   const WBTC = '0x00000000000000000000000000000000000000b1';
+  // C4's leg record after the split: the lender side's slices.
   const legs = [
-    { asset: WETH, amount: 5n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
+    { asset: WETH, amount: 4n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
     { asset: WBTC, amount: 0n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
   ];
-  const reads = { ownerOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false], getOwedAtDefault: () => { throw revert(); } };
+  const lenderReads = {
+    ownerOf: ME,
+    getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false],
+    getOwedAtDefault: () => {
+      throw revert();
+    },
+  };
 
-  it('carries the lender side’s waiting slices from a split lien, leaving out an emptied leg', async () => {
+  it('tells the lender side’s slices from a flagged borrower’s held rest by C4’s record, not the lien total', async () => {
+    // The lien holds 4 WETH + 6 WBTC; the leg record says 4 WETH is the
+    // lender's, so the 6 WBTC is the borrower's held rest.
+    const split = {
+      getLoanCollateral: [1, legs],
+      getBasketLien: [ME, false, true, [4n, 6n, 0n]],
+      basketSlicesRecorded: true,
+    };
+    const asLender = await probeClaim(client({ ...lenderReads, ...split }), DIAMOND, ME, lender);
+    expect(asLender.kind === 'claimable' && asLender.loan.claim.basketSlices).toEqual([{ asset: WETH, amount: 4n }]);
+    const asBorrower = await probeClaim(
+      client({
+        ownerOf: ME,
+        getClaimable: [WETH, 1n, false, 0n, 0n, 0n, 0n, false],
+        getBorrowerSurplusClaim: [ZERO, 0n, false],
+        getLoanCollateralLien: noLien,
+        ...split,
+      }),
+      DIAMOND,
+      ME,
+      borrowerLoan,
+    );
+    expect(asBorrower.kind === 'claimable' && asBorrower.loan.claim.basketSlices).toEqual([{ asset: WBTC, amount: 6n }]);
+  });
+
+  it('reads everything as the borrower’s held rest once no lender slice is recorded', async () => {
     const r = await probeClaim(
-      client({ ...reads, getLoanCollateral: [1, legs], getBasketLien: [ME, false, true, [4n, 0n, 0n]] }),
+      client({
+        ...lenderReads,
+        getLoanCollateral: [1, legs],
+        getBasketLien: [ME, false, true, [2n, 0n, 0n]],
+        basketSlicesRecorded: false,
+      }),
       DIAMOND,
       ME,
       lender,
     );
-    expect(r.kind === 'claimable' && r.loan.claim.basketSlices).toEqual([{ asset: WETH, amount: 4n }]);
+    expect(r.kind === 'claimable' && r.loan.claim.basketSlices).toBeNull();
   });
 
-  it('reads a lien that is not split, or has ended, as no slices', async () => {
+  it('reads a lien that is not split, or has ended, as nothing held', async () => {
     for (const lien of [
       [ME, false, false, [4n, 0n, 0n]],
       [ME, true, true, [4n, 0n, 0n]],
     ]) {
-      const r = await probeClaim(client({ ...reads, getLoanCollateral: [1, legs], getBasketLien: lien }), DIAMOND, ME, lender);
+      const r = await probeClaim(
+        client({ ...lenderReads, getLoanCollateral: [1, legs], getBasketLien: lien, basketSlicesRecorded: true }),
+        DIAMOND,
+        ME,
+        lender,
+      );
       expect(r.kind === 'claimable' && r.loan.claim.basketSlices).toBeNull();
     }
   });
 
-  it('does not read the lien of a single-collateral loan, nor on the borrower side', async () => {
-    const r = await probeClaim(client(reads), DIAMOND, ME, lender);
+  it('does not read the lien of a single-collateral loan', async () => {
+    const r = await probeClaim(client(lenderReads), DIAMOND, ME, lender);
     expect(r.kind === 'claimable' && r.loan.claim.basketSlices).toBeNull();
   });
 
-  it('is unconfirmed when the read fails for a reason other than a revert', async () => {
+  it('is unconfirmed when a read fails for a reason other than a revert', async () => {
     const r = await probeClaim(
       client({
-        ...reads,
+        ...lenderReads,
         getLoanCollateral: [1, legs],
         getBasketLien: () => {
           throw new Error('network');
