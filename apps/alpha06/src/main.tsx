@@ -1,4 +1,5 @@
-import { AccountNotices, ChannelSettings, useAccountNotices } from './AccountNotices.tsx'
+import { ChannelSettings, RecentEvents } from './Channels.tsx'
+import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
@@ -364,7 +365,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   available or reserved assets on one network.
                 </p>
               </details>
-              <ChannelSettings />
+              <ChannelSettings key={account} account={account} />
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
                 <ArrowUpRight aria-hidden /> Terms and risks
               </a>
@@ -441,6 +442,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>}
           </div>
         )}
+            {account && notices.page && <RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/>}
         {page === 'activity' && (
           <>
             <h1>{t('Activity')}<Help topic="settings/activity"/></h1>

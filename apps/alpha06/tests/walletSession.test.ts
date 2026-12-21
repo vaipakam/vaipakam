@@ -194,6 +194,7 @@ test('recheck wallet network, sender and signing domain before each prompt', asy
   await session.select(connection)
   const p = session.snapshot().provider!
   const tx = { method: 'eth_sendTransaction', params: [{ from: address, to: address }] } as const
+  await assert.rejects(p.request({ method: 'personal_sign', params: ['0x01', '0x2222222222222222222222222222222222222222'] }), /Unexpected/)
   await assert.rejects(p.request({ ...tx, params: [{ from: address, chainId: '0x61' }] }), /Unexpected/)
   await assert.rejects(
     p.request({ method: 'eth_signTypedData_v4', params: [address, '{"domain":{"chainId":97}}'] }),

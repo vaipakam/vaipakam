@@ -25,3 +25,10 @@ export function paymentStep(purpose: Purpose, approval: boolean, source: Source)
   if (source === 'Vault') return action + ' from your vault'
   return approval ? 'Step 1 of 2 · Approve the token amount' : 'Step 2 of 2 · ' + action
 }
+
+export function repaymentWindow(at: bigint, maturity: bigint, end: bigint) {
+  if (maturity <= 0n || end < maturity) return 'Deadline unavailable'
+  if (at > end) return 'Grace ended'
+  if (at > maturity) return 'In grace'
+  return 'In term'
+}

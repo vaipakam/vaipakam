@@ -88,15 +88,3 @@ export function AccountNotices({ state, review }: {
     </div>
   </section>
 }
-
-export function ChannelSettings() {
-  return <div className="channelSettings">
-    <strong>Telegram alerts<Help topic="settings/channels"/></strong>
-    <small>Setup unavailable in Alpha06. Existing subscriptions are unchanged.</small>
-    <details>
-      <summary>Coverage and privacy</summary>
-      <p>Supported alerts include payment reminders, health warnings and some account changes. Coverage differs from the in-app bell.</p>
-      <p>The service associates a chat with a wallet on one network. A private chat can use an optional alert phrase. Anyone who sees the phrase can copy it.</p>
-    </details>
-  </div>
-}

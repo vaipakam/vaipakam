@@ -743,6 +743,7 @@ export async function inspect(
     blockNumber: block.number,
   })
   let due = 0n,
+    graceEnd = 0n,
     maturity = 0n
   if (l.status === 4) {
     if (part) throw Error('Only full repayment is available during fallback.')
@@ -752,6 +753,7 @@ export async function inspect(
   if (l.status === 0) {
     const deadlines = await read<bigint[]>('getLoanDeadlines', id)
     maturity = deadlines[2]
+    graceEnd = deadlines[3]
     if (adding || interest) due = part
     else if (part > 0n) {
       const preview = await read<{ refusal: Hex; payerTotal: bigint }>('previewPartialRepay', id, part)
@@ -805,6 +807,8 @@ export async function inspect(
     cap,
     due,
     maturity,
+    graceEnd,
+    block: block.number,
     held,
     at: block.timestamp,
     purpose,

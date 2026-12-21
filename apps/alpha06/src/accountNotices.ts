@@ -1,3 +1,4 @@
+import { events } from './channels.ts'
 import { localTime } from './waitTime.ts'
 import type { Network } from './chains.ts'
 
@@ -65,5 +66,5 @@ export function accountNotices(input: unknown, wallet: string, chain: Network) {
   })
   // Keep role changes visible ahead of routine access events in the collapsed card.
   rows.sort((a, b) => Number(b.control) - Number(a.control))
-  return { rows, more: input.nextBefore != null }
+  return { rows, events: events(input.notifications), more: input.nextBefore != null }
 }

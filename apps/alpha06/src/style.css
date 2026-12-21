@@ -2794,3 +2794,13 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .funds article dl > div:first-child { padding-bottom: 8px; font-weight: 600 }
 .funds article dl > div:nth-child(4) { border-top: 1px solid var(--line); padding-top: 10px }
 .claimEstimate b { font-variant-numeric: tabular-nums }
+.channelSettings fieldset { display:grid; min-width:0; border:1px solid var(--line); border-radius:14px; gap:12px; padding:14px; margin:12px 0 }
+.channelSettings legend { padding-inline:6px; font-weight:600 }
+.channelSettings fieldset div { display:flex; flex-wrap:wrap; gap:8px }
+.channelSettings fieldset label { display:flex; align-items:flex-start; gap:8px; font-size:14px }
+.channelSettings input[type=checkbox] { width:18px; height:18px; flex:none; accent-color:var(--green) }
+.channelSettings details label { flex-direction:column }
+.channelSettings input:not([type=checkbox]) { border:1px solid var(--line); padding:10px; border-radius:10px; width:100% }
+.draftRisk { display:grid; gap:8px; padding:12px; border-radius:12px; border:1px solid var(--line); overflow-wrap:anywhere }
+.draftRisk input { width:100%; accent-color:var(--green) }
+.draftRisk button { white-space:normal; overflow-wrap:anywhere }
