@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibFacet} from "../src/libraries/LibFacet.sol";
@@ -15,6 +16,7 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @dev Test-only facet exposing the best-effort read and the fee log, cut
 ///      into the test Diamond so both run in the Diamond's context.
@@ -127,13 +129,24 @@ contract NumeraireValueReadTest is SetupTest {
         assertFalse(ok, "unreadable decimals");
         assertEq(v, 0);
 
+        // A named refusal from the guard reads as unvalued. An EMPTY revert
+        // is not a refusal: since wave 6a a self-call that fails empty with
+        // gas left is passed on as PriceReadEmptyRevert, never read as "no
+        // price" (Security, 2026-12-02).
+        vm.mockCallRevert(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, usd0),
+            abi.encodeWithSignature("NoPrice()")
+        );
+        (ok, v) = probe.probeTryValue(usd0, 1, false);
+        assertFalse(ok, "no price");
         vm.mockCallRevert(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, usd0),
             ""
         );
-        (ok, v) = probe.probeTryValue(usd0, 1, false);
-        assertFalse(ok, "no price");
+        vm.expectRevert(LibPriceGuard.PriceReadEmptyRevert.selector);
+        probe.probeTryValue(usd0, 1, false);
 
         // A value beyond 256 bits overflows inside the rule.
         mockOraclePrice(mockCollateralERC20, type(uint128).max, 8);
@@ -230,7 +243,7 @@ contract NumeraireValueReadTest is SetupTest {
 
     function _cadenceOffer(uint256 amount) internal returns (uint256) {
         vm.prank(lender);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

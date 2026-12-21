@@ -140,8 +140,36 @@ export interface LoanDeadlines {
   /** The effective due date: the late fee runs past it. */
   maturity: bigint;
   /** The effective grace end: past it the loan may be defaulted and may no
-   *  longer be repaid. */
+   *  longer be repaid. Moved to the end of the latest sequencer outage
+   *  window when it falls inside it, as the contract moves it (#3410). */
   graceEnd: bigint;
+  /** True when the caller passed no outage window: `graceEnd` is then the
+   *  unmoved figure, and an outage on the network can still move it later.
+   *  A surface showing it must say the date can move (#3525). */
+  graceEndMayMove: boolean;
+}
+
+/** The latest sequencer outage and its recovery window, as
+ *  `LoanClockFacet.getSequencerOutageWindow` reports it (#3410). `downAt` is
+ *  when the sequencer went down, `windowEnd` the end of its recovery time.
+ *  {@link NO_OUTAGE} where the network has no sequencer feed. */
+export interface OutageWindow {
+  downAt: bigint;
+  windowEnd: bigint;
+}
+
+/** The window a network with no sequencer feed reports: it moves nothing. */
+export const NO_OUTAGE: OutageWindow = { downAt: 0n, windowEnd: 0n };
+
+/**
+ * `deadline` moved to the end of the latest sequencer outage window when it
+ * falls inside that window, and unchanged otherwise: `LibLoanClock.outageMoved`
+ * (#3410, #3525). A grace end inside an outage gets the recovery time to act
+ * in. The window is read once per network per pass ({@link readOutageWindow})
+ * and passed to every deadline, never re-read per loan.
+ */
+export function outageMoved(deadline: bigint, window: OutageWindow): bigint {
+  return deadline >= window.downAt && deadline < window.windowEnd ? window.windowEnd : deadline;
 }
 
 /**
@@ -150,18 +178,30 @@ export interface LoanDeadlines {
  * `startTime` is the loan's CURRENT start: an in-place extension or an
  * obligation handover resets it on-chain, and the credit then counts only the
  * pauses after the new start. `graceSeconds` is the grace for the loan's
- * duration ({@link graceSecondsFromBuckets}).
+ * duration ({@link graceSecondsFromBuckets}). `outage` is the network's
+ * latest sequencer outage window ({@link readOutageWindow}), read once per
+ * pass; pass `null` only where it was not read, and then say the grace end
+ * can move ({@link LoanDeadlines.graceEndMayMove}). The due date never moves
+ * for an outage: only the grace end does.
  */
 export function loanDeadlines(
   loan: { startTime: bigint; durationDays: bigint },
   graceSeconds: bigint,
   log: PauseLog,
   at: bigint,
+  outage: OutageWindow | null,
 ): LoanDeadlines {
   const originalMaturity = loan.startTime + loan.durationDays * DAY;
   const pauseCredit = pausedSecondsBetween(log, loan.startTime, at);
   const maturity = originalMaturity + pauseCredit;
-  return { originalMaturity, pauseCredit, maturity, graceEnd: maturity + graceSeconds };
+  const unmoved = maturity + graceSeconds;
+  return {
+    originalMaturity,
+    pauseCredit,
+    maturity,
+    graceEnd: outage === null ? unmoved : outageMoved(unmoved, outage),
+    graceEndMayMove: outage === null,
+  };
 }
 
 /**
@@ -174,7 +214,7 @@ export function loanMaturity(
   log: PauseLog,
   at: bigint,
 ): bigint {
-  return loanDeadlines(loan, 0n, log, at).maturity;
+  return loanDeadlines(loan, 0n, log, at, NO_OUTAGE).maturity;
 }
 
 /** The late-fee schedule, in BPS of the principal the fee is based on: the
@@ -246,6 +286,39 @@ export function periodicPeriod(
   const periodEnd = loan.lastPeriodicInterestSettledAt + intervalDays * DAY;
   const pauseCredit = pausedSecondsBetween(log, loan.startTime, at);
   return { periodEnd, deadline: periodEnd + pauseCredit, pauseCredit };
+}
+
+/** A missed period's grace end, as the settle preview reports it. */
+export interface PeriodicGraceEnd {
+  /** From this moment anyone may settle the period by a forced sale:
+   *  `LibPeriodicInterest.settleAllowedFromAt`. */
+  graceEnd: bigint;
+  /** True when no outage window was passed: the date may still move. */
+  mayMove: boolean;
+}
+
+/**
+ * When a missed period may be settled by anyone, as of the period read at
+ * `period` — `LibPeriodicInterest.settleAllowedFromAt` (#3525): the payment
+ * deadline (the period's end plus the loan's pause credit) plus the grace for
+ * the interval, then moved to the end of the latest sequencer outage window
+ * when it falls inside it, exactly as a loan's grace end is. The payment
+ * deadline itself never moves for an outage.
+ *
+ * The grace is looked up for `intervalDays - 1`, as the contract does, so a
+ * 30-day cadence takes the under-30-days grace and not the next one.
+ * `buckets` is the chain's grace schedule ({@link graceSecondsFromBuckets}).
+ */
+export function periodicGraceEnd(
+  period: PeriodicPeriod,
+  intervalDays: bigint,
+  buckets: readonly GraceBucket[],
+  outage: OutageWindow | null,
+): PeriodicGraceEnd {
+  const unmoved = period.deadline + graceSecondsFromBuckets(buckets, intervalDays - 1n);
+  return outage === null
+    ? { graceEnd: unmoved, mayMove: true }
+    : { graceEnd: outageMoved(unmoved, outage), mayMove: false };
 }
 
 /**
@@ -448,4 +521,49 @@ export async function readPauseLog(opts: {
     if (page.length === 0 || from >= total) break;
   }
   return log;
+}
+
+/**
+ * Read the network's latest sequencer outage window from a Diamond, once per
+ * pass: `LoanClockFacet.getSequencerOutageWindow` (#3410). A Diamond that
+ * does not route it predates the outage clock and moves no deadline for an
+ * outage, so its window is DEFINITIVELY {@link NO_OUTAGE}, as with
+ * {@link readPauseLog}. Every other failure throws: a caller that cannot read
+ * the window passes `null` and says the grace end can move.
+ */
+export async function readOutageWindow(opts: {
+  client: PublicClient;
+  diamond: Address;
+  blockNumber?: bigint;
+}): Promise<OutageWindow> {
+  try {
+    const [downAt, windowEnd] = (await opts.client.readContract({
+      address: opts.diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getSequencerOutageWindow',
+      args: [],
+      blockNumber: opts.blockNumber,
+    })) as readonly [bigint, bigint];
+    return { downAt, windowEnd };
+  } catch (err) {
+    if (isFunctionDoesNotExistRevert(err)) return NO_OUTAGE;
+    throw err;
+  }
+}
+
+/** The window as stored and served off-chain: decimal strings. */
+export type OutageWindowJson = { downAt: string; windowEnd: string };
+
+export function outageWindowToJson(w: OutageWindow): OutageWindowJson {
+  return { downAt: w.downAt.toString(), windowEnd: w.windowEnd.toString() };
+}
+
+/** Parse a stored or served window; null for anything malformed (an unknown
+ *  window, so the reader says the grace end can move). */
+export function outageWindowFromJson(json: unknown): OutageWindow | null {
+  if (typeof json !== 'object' || json === null) return null;
+  const { downAt, windowEnd } = json as Record<string, unknown>;
+  if (![downAt, windowEnd].every((v) => typeof v === 'string' && /^\d+$/.test(v))) return null;
+  const w = { downAt: BigInt(downAt as string), windowEnd: BigInt(windowEnd as string) };
+  return w.windowEnd < w.downAt ? null : w;
 }

@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";

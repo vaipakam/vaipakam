@@ -30,6 +30,9 @@ import type { RiskNeed } from '../risk/riskAccess';
 import type { LifTerms } from '../offers/initiationFee';
 import { balanceKey, intentTermDays, type IntentSummary } from '../offers/intents';
 import { DEFAULT_INPUT, parseAmount, parseDays, parseRateBps, type ParseError, type PostInput } from '../post/postModel';
+import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
+import type { OpeningStamp } from '../risk/openingStamp';
+import type { AssetClass } from '../offers/assets';
 
 type Hex = `0x${string}`;
 
@@ -331,7 +334,9 @@ export const NEW_BORROWING = 0n;
 /** The request as the call carries it. `minTotal` is the least the
  *  borrower accepts: 0 for the question "what would fill", the figure shown
  *  for the transaction. */
-export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: bigint): InstantBorrowRequest {
+/** `bound` (#4475) is the borrower's bound on the opening stamp, from the
+ *  stamp the review showed; every question and the call carry the same one. */
+export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: bigint, bound: StampBound = NO_STAMP_BOUND): InstantBorrowRequest {
   return {
     lendingAsset: t.lending,
     collateralAsset: t.collateral,
@@ -345,8 +350,8 @@ export function instantRequest(t: BorrowNowTerms, minTotal: bigint, validUntil: 
     validUntil,
     riskAndTermsConsent: true,
     rateFarFromAverageAcknowledged: false,
-    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
-    maxLiqDiscountBps: 10_000,
+    minLiquidationLtvBps: bound.minLiquidationLtvBps, // #4475
+    maxLiqDiscountBps: bound.maxLiqDiscountBps,
     borrowingId: NEW_BORROWING,
   };
 }
@@ -583,6 +588,16 @@ export interface BorrowNowReview {
   /** The loan initiation fee's term rule, or null when it could not be read
    *  (the fee is then stated as unknown, never as zero). */
   lif: LifTerms | null;
+  /** #4475 — the liquidation line and discount each loan would fix at
+   *  opening, read before the plan, which the borrow signs as its bound;
+   *  null for collateral with no market price, which records none (the
+   *  borrow then signs no bound). */
+  stamp: OpeningStamp | null;
+  /** #4475 — the lent asset's class: the stamp is liquidated on only while
+   *  the lent asset is priced. */
+  lendingClass: AssetClass;
+  /** #4475 — the collateral's class: only priced collateral records a stamp. */
+  collateralClass: AssetClass;
   readAt: number;
 }
 

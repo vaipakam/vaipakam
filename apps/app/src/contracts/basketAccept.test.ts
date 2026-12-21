@@ -2,19 +2,11 @@
  * #4537 part F — the basket acceptance's type and the pure rules the
  * basket accept screen and its signer share.
  */
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  concat,
-  encodeAbiParameters,
-  hashStruct,
-  keccak256,
-  toBytes,
-  type Address,
-} from 'viem';
+import type { Address } from 'viem';
+import { BasketAcceptFacetABI } from '@vaipakam/contracts/abis';
 import { ACCEPT_TERMS_TYPES } from './useAcceptTerms';
 import {
-  BASKET_ACCEPT_TERMS_TYPES,
   basketReviewMismatches,
   borrowerPickRefusal,
   borrowerSignedLegs,
@@ -23,6 +15,7 @@ import {
   parseCapPercent,
   type OfferBasketLeg,
   type ReviewedBasketAccept,
+  type SignedBasketLeg,
   acceptRateFor,
   legsBelowOfferBound,
 } from './basketAccept';
@@ -32,20 +25,21 @@ const B = '0x00000000000000000000000000000000000000b2' as Address;
 const C = '0x00000000000000000000000000000000000000c3' as Address;
 const D = '0x00000000000000000000000000000000000000d4' as Address;
 
-/** The string a Solidity `string constant NAME = "..." "...";` concatenates
- *  to, read from the contract source (never from the app's own types). */
-function solidityString(file: string, name: string): string {
-  const src = readFileSync(
-    new URL(`../../../../contracts/src/libraries/${file}`, import.meta.url),
-    'utf8',
-  );
-  const m = new RegExp(`string internal constant ${name}\\s*=([^;]*);`).exec(src);
-  if (!m) throw new Error(`${name} not found in ${file}`);
-  return [...m[1]!.matchAll(/"([^"]*)"/g)].map((x) => x[1]).join('');
+/** The basket acceptance's call struct, read from the compiled ABI (never
+ *  from the app's own types). The signature is built by
+ *  `@vaipakam/lib/basketAcceptCommitment`, whose test pins the signed type to
+ *  the contract's literal. */
+function basketAcceptStruct(): { name: string; type: string; components?: { name: string; type: string }[] }[] {
+  const abi = BasketAcceptFacetABI as readonly {
+    type: string;
+    name?: string;
+    inputs?: readonly { name: string; type: string; components?: { name: string; type: string }[] }[];
+  }[];
+  const fn = abi.find((e) => e.type === 'function' && e.name === 'acceptBasketOffer');
+  const tuple = fn?.inputs?.find((i) => i.type === 'tuple');
+  if (!tuple?.components) throw new Error('acceptBasketOffer has no struct argument');
+  return tuple.components as never;
 }
-
-const ACCEPT_TYPE = solidityString('LibAcceptTerms.sol', 'ACCEPT_TERMS_TYPE');
-const LEG_TYPE = solidityString('LibBasketAcceptTerms.sol', 'COLLATERAL_LEG_TYPE');
 
 function zeroTerms(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -62,59 +56,16 @@ function zeroTerms(): Record<string, unknown> {
   return out;
 }
 
-describe('#4537 BasketAcceptTerms type', () => {
-  it('lists the single acceptance fields exactly as the contract does', () => {
-    const app = `AcceptTerms(${ACCEPT_TERMS_TYPES.AcceptTerms.map((f) => `${f.type} ${f.name}`).join(',')})`;
-    expect(app).toBe(ACCEPT_TYPE);
-    const leg = `CollateralLeg(${BASKET_ACCEPT_TERMS_TYPES.CollateralLeg.map((f) => `${f.type} ${f.name}`).join(',')})`;
-    expect(leg).toBe(LEG_TYPE);
-  });
-
-  it('hashes a basket acceptance the way LibBasketAcceptTerms.hashStruct does', () => {
-    const terms = {
-      ...zeroTerms(),
-      acceptor: B,
-      offerCreator: C,
-      amount: 1_000n,
-      interestRateBps: 700n,
-      durationDays: 30n,
-      nonce: 42n,
-    };
-    const legs = [
-      { asset: A, amount: 5n, capBps: 0, minLineBps: 8_000 },
-      { asset: D, amount: 9n, capBps: 6_500, minLineBps: 0 },
-    ];
-    const viemHash = hashStruct({
-      data: { terms, legs },
-      primaryType: 'BasketAcceptTerms',
-      types: BASKET_ACCEPT_TERMS_TYPES,
-    } as never);
-
-    // Independent computation from the Solidity literals.
-    const typeHash = keccak256(
-      toBytes(`BasketAcceptTerms(AcceptTerms terms,CollateralLeg[] legs)${ACCEPT_TYPE}${LEG_TYPE}`),
+describe('#4537 BasketAcceptTerms call struct', () => {
+  it('is the single acceptance terms plus the legs, field for field', () => {
+    const [terms, legs] = basketAcceptStruct();
+    expect(terms?.name).toBe('terms');
+    expect(terms?.components?.map((f) => `${f.type} ${f.name}`)).toEqual(
+      ACCEPT_TERMS_TYPES.AcceptTerms.map((f) => `${f.type} ${f.name}`),
     );
-    const legTypeHash = keccak256(toBytes(LEG_TYPE));
-    const legHashes = legs.map((l) =>
-      keccak256(
-        encodeAbiParameters(
-          [{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint16' }, { type: 'uint16' }],
-          [legTypeHash, l.asset, l.amount, l.capBps, l.minLineBps],
-        ),
-      ),
-    );
-    const termsHash = hashStruct({
-      data: terms,
-      primaryType: 'AcceptTerms',
-      types: ACCEPT_TERMS_TYPES,
-    } as never);
-    const expected = keccak256(
-      encodeAbiParameters(
-        [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }],
-        [typeHash, termsHash, keccak256(concat(legHashes))],
-      ),
-    );
-    expect(viemHash).toBe(expected);
+    expect(legs?.name).toBe('legs');
+    const leg: SignedBasketLeg = { asset: A, amount: 1n, capBps: 0, minLineBps: 0 };
+    expect(legs?.components?.map((f) => f.name)).toEqual(Object.keys(leg));
   });
 });
 

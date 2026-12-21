@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
@@ -92,22 +93,29 @@ contract BasketHolderStepTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](1);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
-        sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
-        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
-        sel[4] = IBasketLienHost.incrementBasketLegLien.selector;
-        sel[3] = IBasketLienHost.consolidateBasketLegs.selector;
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        // #4537 part B — the lien host routes the seam on
+        // CollateralLienFacet; this test's stubs replace it to observe the
+        // calls on a seeded basket that has no basket lien.
+        bytes4[] memory seam = new bytes4[](4);
+        seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
+        seam[1] = IBasketLienHost.returnBasketLegsInKind.selector;
+        seam[2] = IBasketLienHost.consolidateBasketLegs.selector;
+        seam[3] = IBasketLienHost.incrementBasketLegLien.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        cuts[1] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Replace, functionSelectors: seam
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
     }
 
     function _createLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond),
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

@@ -44,6 +44,7 @@ import {
 } from '../contracts/preflights';
 import {
   LOAN_STATUS_ACTIVE,
+  graceEndOf,
   loanEndTimeOf,
   lateFeeOnPrincipalAt,
   originalLoanEndTimeOf,
@@ -120,6 +121,7 @@ import { EarlyExitFlow } from '../components/EarlyExitFlow';
 import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow';
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
+import { GraceSaleCard } from '../components/GraceSaleCard';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -1282,12 +1284,21 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
 
   const forcedCloseReads = useForcedCloseReads({
     loanId: Number.isFinite(loanId) ? loanId : undefined,
-    // A rental's collateral leg is an NFT and `checkLiquidity` is an
-    // ERC-20 question — but the decision never asks it for a rental,
-    // so leaving this undefined disables a read nothing consults.
+    // The pair's price reads are ERC-20 questions on both legs (#4474).
+    // A rental's principal and an NFT collateral are not, and the
+    // decision never asks them there, so leaving either undefined
+    // disables reads nothing consults.
     collateralAsset:
-      loan.data && loan.data.collateralAssetType === AssetType.ERC20
+      loan.data &&
+      loan.data.assetType === AssetType.ERC20 &&
+      loan.data.collateralAssetType === AssetType.ERC20
         ? (loan.data.collateralAsset as `0x${string}`)
+        : undefined,
+    principalAsset:
+      loan.data &&
+      loan.data.assetType === AssetType.ERC20 &&
+      loan.data.collateralAssetType === AssetType.ERC20
+        ? (loan.data.lendingAsset as `0x${string}`)
         : undefined,
     // Round 28 P2 — the RECONCILED active predicate, not the raw
     // indexed row. A borrower who cures `FallbackPending` back to
@@ -1798,7 +1809,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // issued for it, so without this the decision waited on an answer
     // that could not arrive.
     collateralIsNft: forcedCloseReads.collateralIsNft,
-    collateralIlliquid: forcedCloseReads.collateralIlliquid,
+    liquidAtOpening: forcedCloseReads.liquidAtOpening,
+    pairPrice: forcedCloseReads.pairPrice,
     ltvCollapsed: forcedCloseReads.ltvCollapsed,
   };
   const forcedCloseReadiness = decideForcedClose(forcedCloseInput);
@@ -2634,7 +2646,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       });
       if (
         latestBlock.timestamp >
-        loanEndTimeOf(live, latestBlock.timestamp) + graceSec
+        graceEndOf(live, graceSec, latestBlock.timestamp)
       ) {
         setError(copy.errors.pastGrace);
         return;
@@ -4938,6 +4950,24 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           setBusy={setBusy}
         />
       ) : null}
+
+      {/* #3334 — the grace-period sale of ERC-20 collateral: the order now
+          open and whether buyers are shown it, the holder's opt-out and own
+          order, and the order anyone may post inside the grace period. Shown
+          to any viewer of an active ERC-20 loan; holder actions need a fresh
+          ownership read. */}
+      <GraceSaleCard
+        loanId={row.loanId}
+        active={row.status === 'active' && !closedThisSession}
+        erc20Pair={!isRental && !collateralIsNft}
+        holdsBorrower={isBorrowerHolder}
+        ownershipKnown={freshData(nftOwners) !== undefined}
+        collateralAmount={BigInt(row.collateralAmount ?? '0')}
+        principalMeta={principalMeta.data}
+        collateralMeta={collateralMeta.data}
+        busy={busy}
+        setBusy={setBusy}
+      />
 
       {/* #4068 — on a loan a refinance opened: the earlier loan's borrowing
           and its standing settings, and the one step that makes them act

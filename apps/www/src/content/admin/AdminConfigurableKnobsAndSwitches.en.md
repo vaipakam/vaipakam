@@ -2091,6 +2091,14 @@ The switch for loans that carry two or three ERC-20 collateral legs
   covered. Range **[0, 10%]**. Unset (`0`) refuses every new listing until
   it is set; the design default is **2%**.
 
+### Collection run by another (`claimRunEnabled`)
+
+Whether a side's holder may allow, for one side of one repaid loan, that
+anyone run that side's collection into the holder's own vault (#4736,
+VLT-036). Set by ADMIN with `setClaimRunEnabled`; off at every fresh deploy.
+Off refuses granting an allowance and refuses every run; withdrawing an
+allowance and the holder's own collection stay open either way.
+
 ### VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)
 
 Read together through `getVPFIDiscountConfig`. `weiPerVpfi` is the ETH

@@ -16,6 +16,7 @@ import { kitLink } from '@vaipakam/lend-kit';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { CHAIN_ID, connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 const WETH_ABI = [{ type: 'function', name: 'deposit', stateMutability: 'payable', inputs: [], outputs: [] }] as const;
 const INTEGRATOR = '0x4444444444444444444444444444444444444444' as const;
@@ -36,11 +37,13 @@ async function postOffer(page: Page, collateral: Hex): Promise<{ id: bigint; rec
   await page.getByTestId('pick-collateral').locator('select').selectOption(collateral);
   await page.getByTestId('lend-choice-once').check();
   await page.getByTestId('lend-offer-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
-  await page.getByTestId('request-amount').fill('0.02');
-  await page.getByTestId('request-collateral').fill('150');
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-expiry').selectOption('1d');
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
+  await (await formField(page, 'request-amount')).fill('0.02');
+  await (await formField(page, 'request-collateral')).fill('150');
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-expiry')).selectOption('1d');
   await page.getByRole('button', { name: 'Review offer' }).click();
   const flow = page.locator('.post-request');
   const receipt = flow.locator('.receipt');

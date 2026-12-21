@@ -1308,9 +1308,12 @@ contract RedeployFacets is Script {
     ///      `SaleFloorFacet.saleFloorBps`, which in turn reads OracleFacet's
     ///      close-out depth tier; this script carries neither of those hosts,
     ///      so against an older Diamond every forced sale and partial
-    ///      liquidation would revert `FunctionDoesNotExist`. The crossing is a
-    ///      fresh deploy or `RefreshAllFacetsInPlace`. Called before the
-    ///      broadcast starts.
+    ///      liquidation would revert `FunctionDoesNotExist`. #4422 changed
+    ///      the selector (the floor now takes the loan id), so a Diamond
+    ///      that routes only the older four-argument floor is refused here
+    ///      too. The crossing is a fresh deploy or `RefreshAllFacetsInPlace`
+    ///      (whose stale-route sweep removes the old selector). Called before
+    ///      the broadcast starts.
     function _requireSaleFloorRule(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(SaleFloorFacet.saleFloorBps.selector) == address(0)) {
             revert PredatesSaleFloorRule(diamond);
@@ -1752,13 +1755,19 @@ contract RedeployFacets is Script {
     }
 
     function _claimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](10);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         // #3629 — the mid-loan claims of held payments.
         s[3] = ClaimFacet.claimHeldForLender.selector;
         s[4] = ClaimFacet.claimHeldForBorrower.selector;
+        // #4736 — a side's collection run by another, into the holder's vault.
+        s[5] = ClaimFacet.setClaimRunEnabled.selector;
+        s[6] = ClaimFacet.claimRunEnabled.selector;
+        s[7] = ClaimFacet.setClaimRunConsent.selector;
+        s[8] = ClaimFacet.getClaimRunConsent.selector;
+        s[9] = ClaimFacet.runClaim.selector;
     }
 
     /// @dev The claim reads, mirrors `DeployDiamond._getClaimViewSelectors`.

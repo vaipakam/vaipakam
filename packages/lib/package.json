@@ -50,9 +50,29 @@
       "types": "./src/gasLimit.ts",
       "default": "./src/gasLimit.ts"
     },
+    "./flashFeesAnswer": {
+      "types": "./src/flashFeesAnswer.ts",
+      "default": "./src/flashFeesAnswer.ts"
+    },
     "./txDeadline": {
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"
+    },
+    "./acceptCommitment": {
+      "types": "./src/acceptCommitment.ts",
+      "default": "./src/acceptCommitment.ts"
+    },
+    "./basketAcceptCommitment": {
+      "types": "./src/basketAcceptCommitment.ts",
+      "default": "./src/basketAcceptCommitment.ts"
+    },
+    "./vaultFundingCommitment": {
+      "types": "./src/vaultFundingCommitment.ts",
+      "default": "./src/vaultFundingCommitment.ts"
+    },
+    "./offerPostCommitment": {
+      "types": "./src/offerPostCommitment.ts",
+      "default": "./src/offerPostCommitment.ts"
     },
     "./periodicEligibility": {
       "types": "./src/periodicEligibility.ts",
@@ -197,6 +217,10 @@
     "./tokenLabel": {
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
+    },
+    "./graceSaleOrder": {
+      "types": "./src/graceSaleOrder.ts",
+      "default": "./src/graceSaleOrder.ts"
     },
     "./saleHold": {
       "types": "./src/saleHold.ts",

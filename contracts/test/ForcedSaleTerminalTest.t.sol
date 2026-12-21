@@ -23,6 +23,7 @@ import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ForcedSaleTerminalTest
 /// @notice #2796 — the Health-Factor liquidation (single and split route) and
@@ -63,7 +64,7 @@ contract ForcedSaleTerminalTest is SetupTest {
 
     function _createLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

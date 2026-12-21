@@ -19,6 +19,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 // #3272 part 2 — the numeraire is the price guard's identity, recorded on the
 // Diamond once with the registry; there is no numeraire setter to test here.
@@ -116,7 +117,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
         LibVaipakam.CreateOfferParams memory p
     ) internal returns (uint256) {
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_); // #3443
         return oid_;
     }
@@ -518,7 +519,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
         LibVaipakam.CreateOfferParams memory b = _baseLenderParams(1000 ether, 730, NONE_C);
         b.offerType = LibVaipakam.OfferType.Borrower;
         vm.prank(borrower);
-        uint256 borrowerOfferId = OfferCreateFacet(address(diamond)).createOffer(b, type(uint64).max);
+        uint256 borrowerOfferId = LibTestOfferPost.poster().createOffer(address(diamond), b, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), borrowerOfferId); // #3443
         _enableFeature();
         LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(diamond)).previewMatch(
@@ -587,7 +588,7 @@ contract PeriodicInterestCadenceTest is SetupTest {
             assertEq(uint8(pv.cadences[i].cadence), i, "None first, in enum order");
             uint256 snap = vm.snapshotState();
             vm.prank(lender);
-            try OfferCreateFacet(address(diamond)).createOffer(
+            try LibTestOfferPost.poster().createOffer(address(diamond), 
                 _baseLenderParams(amount, duration, pv.cadences[i].cadence),
                 type(uint64).max
             ) {

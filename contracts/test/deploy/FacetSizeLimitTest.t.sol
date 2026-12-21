@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 import {DiamondFacetNames} from "./DiamondFacetNames.sol";
 import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
+import {LaunchPriceChecks} from "../../src/governance/LaunchPriceChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
 import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
@@ -17,6 +18,8 @@ import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
 import {VaultLedger} from "../../src/vault/VaultLedger.sol";
 import {VaultOutsideCalls} from "../../src/vault/VaultOutsideCalls.sol";
+import {VaultCodeSet} from "../../src/vault/VaultCodeSet.sol";
+import {VaultCommitments} from "../../src/vault/VaultCommitments.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
 /**
@@ -88,7 +91,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
 
     /// @notice Every facet's runtime bytecode must be within EIP-170.
     function test_EveryFacetUnderEip170SizeLimit() public view {
-        string[180] memory facets = cutFacetNames();
+        string[185] memory facets = cutFacetNames();
         for (uint256 i; i < facets.length; ++i) {
             _assertUnderLimit(facets[i]);
         }
@@ -123,10 +126,19 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
         _assertUnderLimit(type(VaultOutsideCalls).name);
         // The vault's creation code carries the ledger's and the outside
         // calls' (swap and flash bodies), which it creates.
+        _assertUnderLimit(type(VaultCommitments).name);
+        // #3379 B3 part 2c-2 — the code set creates the three code contracts,
+        // so its creation code carries theirs; the vault code only reads
+        // their addresses from it.
         assertLe(
             type(VaipakamVaultImplementation).creationCode.length,
             EIP3860_INITCODE_LIMIT,
             "vault code initcode exceeds the EIP-3860 49,152-byte limit"
+        );
+        assertLe(
+            type(VaultCodeSet).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "vault code set initcode exceeds the EIP-3860 49,152-byte limit"
         );
     }
 
@@ -139,6 +151,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_LaunchGateUnderSizeLimits() public view {
         _assertUnderLimit("LaunchGate");
         _assertUnderLimit("LaunchCrossChainChecks");
+        _assertUnderLimit("LaunchPriceChecks");
         assertLe(
             type(LaunchGate).creationCode.length,
             EIP3860_INITCODE_LIMIT,
@@ -148,6 +161,11 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
             type(LaunchCrossChainChecks).creationCode.length,
             EIP3860_INITCODE_LIMIT,
             "LaunchCrossChainChecks initcode exceeds the EIP-3860 limit"
+        );
+        assertLe(
+            type(LaunchPriceChecks).creationCode.length,
+            EIP3860_INITCODE_LIMIT,
+            "LaunchPriceChecks initcode exceeds the EIP-3860 limit"
         );
     }
 
@@ -185,7 +203,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///         actually OVER the limit is failed by the test above, which is
     ///         where enforcement belongs.
     function test_ReportFacetsNearSizeLimit() public view {
-        string[180] memory facets = cutFacetNames();
+        string[185] memory facets = cutFacetNames();
 
         // TWO passes, critical band first (#1842). The report is read top
         // down by someone who did not come looking for it, so the facets
@@ -214,7 +232,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///      reason the limit test checks it: the Diamond's constructor
     ///      installs it, so it never appears in `cutFacetNames()`.
     function _reportBand(
-        string[180] memory facets,
+        string[185] memory facets,
         uint256 lo,
         uint256 hi,
         string memory label

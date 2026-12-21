@@ -121,6 +121,7 @@ import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulato
 import {defaultQuote, liquidationQuote, forcedSalePlan} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestForcedSalePreview} from "./helpers/LibTestForcedSalePreview.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 contract DefaultedFacetTest is Test {
     VaipakamDiamond diamond;
@@ -251,7 +252,7 @@ contract DefaultedFacetTest is Test {
         helperTest = new HelperTest();
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
         // Cut facets into diamond
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](31);
@@ -744,7 +745,7 @@ contract DefaultedFacetTest is Test {
         // #2949 — a rental carries no collateral, so a rental caller's
         // collateral arguments are not sent.
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2395,6 +2396,35 @@ contract DefaultedFacetTest is Test {
         vm.clearMockedCalls();
     }
 
+    /// @dev #4474 (PRC-525, PRC-534, PRC-622): a loan liquid at opening whose
+    ///      collateral the live depth check now finds illiquid still defaults
+    ///      by sale; the depth read is not consulted and does not route it in
+    ///      kind.
+    /// @custom:spec PRC-525 functional
+    /// @custom:spec PRC-534 extra
+    function testTriggerDefault_liquidAtOpeningSellsWhateverLiveDepthSays() public {
+        uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
+            1000 ether, 2000 ether, 30, 0, 0
+        );
+        vm.warp(block.timestamp + 33 days + 3);
+        MockVaultWithdraw.deliversAll(address(diamond));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        vm.expectCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
+            0
+        );
+        vm.expectCall(address(diamond), abi.encodeWithSelector(ForcedSaleFacet.sellToNeed.selector));
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        vm.clearMockedCalls();
+    }
+
     /// @dev #2419 — a loan illiquid on either leg at origination defaults in
     ///      kind on its consent without consulting the live market check, so
     ///      a distrusted collateral price (the check would refuse it, #666)
@@ -2428,6 +2458,32 @@ contract DefaultedFacetTest is Test {
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Defaulted));
+        (address asset, uint256 amount,) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
+        assertEq(asset, mockCollateralERC20, "lender claims the collateral in kind");
+        assertEq(amount, 2000 ether);
+        vm.clearMockedCalls();
+    }
+
+    /// @dev #4474 (P3): a loan whose collateral was illiquid at opening and
+    ///      later passes the depth test defaults by its recorded route (in
+    ///      kind on consent), never by sale.
+    /// @custom:spec PRC-525 functional
+    function testTriggerDefault_illiquidAtOpeningKeepsRecordedRouteWhenDepthArrives() public {
+        uint256 loanId = createAndAcceptOffer(mockERC20, mockCollateralERC20, LibVaipakam.AssetType.ERC20,
+            1000 ether, 2000 ether, 30, 0, 0
+        );
+        {
+            LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+            l.collateralLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
+            l.riskAndTermsConsentFromBoth = true;
+            TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        }
+        vm.warp(block.timestamp + 33 days + 3);
+        MockVaultWithdraw.deliversAll(address(diamond));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
+        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Liquid);
+        uint256 sellQuote = defaultQuote(address(diamond), loanId);
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
         (address asset, uint256 amount,) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
         assertEq(asset, mockCollateralERC20, "lender claims the collateral in kind");
         assertEq(amount, 2000 ether);

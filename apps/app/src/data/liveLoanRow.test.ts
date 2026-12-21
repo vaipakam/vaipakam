@@ -20,6 +20,7 @@ const row = (over: Partial<IndexedLoan> = {}): IndexedLoan =>
 interface Chain {
   pauses?: { start: bigint; end: bigint; pausedBefore: bigint }[];
   fails?: boolean;
+  outage?: { downAt: bigint; windowEnd: bigint };
 }
 
 function client(chain: Chain, reads: string[] = []): PublicClient {
@@ -38,6 +39,9 @@ function client(chain: Chain, reads: string[] = []): PublicClient {
         return [chain.pauses ?? [], BigInt(chain.pauses?.length ?? 0)];
       }
       if (functionName === "getGraceBuckets") return [];
+      if (functionName === "getSequencerOutageWindow") {
+        return [chain.outage?.downAt ?? 0n, chain.outage?.windowEnd ?? 0n];
+      }
       throw new Error(`unexpected read ${functionName}`);
     },
   } as unknown as PublicClient;
@@ -63,10 +67,27 @@ describe("withChainDeadlines (#2808)", () => {
       maturity: START + 32 * DAY,
       // 30 days of duration takes the default 3-day grace.
       graceEnd: START + 35 * DAY,
+      graceEndMayMove: false,
       pauseInForce: false,
       asOf: NOW,
     });
-    expect(reads.sort()).toEqual(["getGraceBuckets@9", "getPauseIntervals@9"]);
+    expect(reads.sort()).toEqual([
+      "getGraceBuckets@9",
+      "getPauseIntervals@9",
+      "getSequencerOutageWindow@9",
+    ]);
+  });
+
+  it("moves the grace end past the sequencer outage window, at the same block (#3525)", async () => {
+    const unmoved = BigInt(START + 33 * DAY);
+    const outage = { downAt: unmoved - 3_600n, windowEnd: unmoved + 7_200n };
+    const [r] = await withChainDeadlines(client({ outage }), DIAMOND, [row()]);
+    expect(r.deadlines).toMatchObject({
+      available: true,
+      maturity: START + 30 * DAY,
+      graceEnd: Number(outage.windowEnd),
+      graceEndMayMove: false,
+    });
   });
 
   it("says a pause in force is still moving the dates", async () => {

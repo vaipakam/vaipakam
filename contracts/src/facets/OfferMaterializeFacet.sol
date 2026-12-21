@@ -37,7 +37,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
     ///         `VaultBacked` (0): the signer pre-funded their vault, so the
     ///         creator-side stake is already free vault balance — skip the
     ///         wallet pull, assert the free balance covers the stake, and let
-    ///         `LibOfferCreate.finish`'s offer-principal lien lock it.
+    ///         `LibOfferCreate.lienCreatorStake`'s offer-principal lien lock it.
     ///         `WalletWitness` (1): pull the stake from the signer's wallet via
     ///         Permit2 `permitWitnessTransferFrom`, the offer hash bound as the
     ///         witness so one signature authorizes the pull AND the terms.
@@ -212,7 +212,7 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
         if (fundingMode == SignedFunding.VaultBacked) {
             // Funds already sit in the signer's vault as free balance — assert
             // they cover the stake, then SKIP the wallet pull. The
-            // `LibOfferCreate.finish` offer-principal lien locks the verified free
+            // `LibOfferCreate.lienCreatorStake` offer-principal lien locks the verified free
             // balance; the immediate accept (caller side) consumes + releases
             // it. No `recordVaultDepositERC20` — the balance was tracked when
             // the signer originally deposited it.
@@ -252,6 +252,10 @@ contract OfferMaterializeFacet is DiamondPausable, IVaipakamErrors {
                 VaultDepositFailed.selector
             );
         }
+        // #3379 B3 part 2c: the signed offer presents the maker's commitment
+        // in a later slice (one signature for the book and the vault); until
+        // then the Diamond opens the lien's row itself.
+        LibOfferCreate.lienCreatorStake(creator, offerId, params, false);
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.SignedMaterialize);
     }
 

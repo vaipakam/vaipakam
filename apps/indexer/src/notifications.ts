@@ -239,6 +239,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   InterestPaidFromReserve: "PR2 — interest paid from the payment reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
   DueRepaymentRun: '#3681 — companion of LoanRepaid in the same transaction, which carries the loan_repaid row',
   RepaymentLegsFromReserve: "#3681 — companion of the reserve repayment's LoanRepaid, which carries the row",
+  GraceSaleOrderPosted: "#3334 — the open order is kept in grace_sale_orders and shown on the loan's page; an inbox row telling the holder that someone else posted one is a follow-up",
+  GraceSaleOrderEnded: "#3334 — ends the order row in grace_sale_orders; the repayment, cure or fill that ended it carries its own row where it has one",
   RepaidWithVaultAsset: "#4210 — companion of the LoanRepaid or PartialRepaid that RepayFacet emits in the same transaction, which carries the row",
   InterestPaymentBooked:
     'companion of InterestPaidFromReserve, the periodic sale or an internal match (#3819), which carry the user-facing meaning',

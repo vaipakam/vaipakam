@@ -87,6 +87,7 @@ export const TX_STEPS = {
   autoLendSetup: FIXED,
   autoLendPreset: FIXED,
   instantSlotConsent: FIXED,
+  flashConsent: FIXED,
   refinancePayoffPermit: FIXED,
   // A live price.
   borrowInstant: LIVE,

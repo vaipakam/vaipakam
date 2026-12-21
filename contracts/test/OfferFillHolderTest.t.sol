@@ -32,6 +32,7 @@ import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferFillHolderTest
 /// @notice #3744 — a borrower offer's borrower side is taken by the holder of
@@ -73,7 +74,7 @@ contract OfferFillHolderTest is SetupTest {
         vm.prank(who);
         ERC20Mock(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(who);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -250,7 +251,7 @@ contract OfferFillHolderTest is SetupTest {
 
     function _lenderOffer(uint256 amountMax) internal returns (uint256 id) {
         vm.prank(lender);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -530,7 +531,7 @@ contract OfferFillHolderTest is SetupTest {
         vm.prank(borrower);
         ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(borrower);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

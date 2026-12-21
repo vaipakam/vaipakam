@@ -19,6 +19,7 @@ import { tariffConsequences, tariffRows } from './tariffReview';
 import { guardConsequences, guardRows } from './guardPost';
 import { scheduleConsequences, scheduleRows } from './scheduleReview';
 import { loanRiskKey } from '../risk/keyRisks';
+import { stampRows } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -99,6 +100,8 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
       true,
     ),
     textRow('accept.rowDue', format('request.due', { days: String(parsed.durationDays) }), true),
+    // #4475 — the two figures a loan fixes at opening, posted as the bound.
+    ...(h.kind === 'erc20' && r.stampBasis ? stampRows(r.stampBasis, copy, 'later') : []),
     // Not bound by the request or the loan: the grace period is read from the
     // live configuration when it is applied, so it is today's figure.
     textRow('accept.rowGrace', format('accept.grace', { span: formatSpan(Number(r.graceSeconds)) }), false),

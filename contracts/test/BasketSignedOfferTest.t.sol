@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
@@ -19,6 +21,7 @@ import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 
 /// @notice #4537 A3c — a lender's signed basket offer: its own EIP-712 type
 ///         (the signed offer plus a typed `CollateralLeg[]`), filled whole by
@@ -160,7 +163,9 @@ contract BasketSignedOfferTest is SetupTest {
     }
 
     function _signBasket(LibBasketAcceptTerms.BasketAcceptTerms memory b) internal view returns (bytes memory) {
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(borrowerPk, LibBasketAcceptTerms.digestFor(b, address(diamond)));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+            borrowerPk, LibBasketAcceptTerms.digestFor(b, LibAcceptTestSigner.vaultOf(address(diamond), b.terms.acceptor))
+        );
         return abi.encodePacked(r, s, v);
     }
 
@@ -186,20 +191,25 @@ contract BasketSignedOfferTest is SetupTest {
 
     /// @notice A well-formed signed basket order materializes from the
     ///         lender's vault, runs the whole basket accept, passes part A2's
-    ///         opening rule and the stamps, and reaches the basket's lien,
-    ///         which refuses by name until part B fills it in.
-    function test_signedBasketFillReachesTheLien() public {
+    ///         opening rule and the stamps, and opens the basket's lien in
+    ///         the borrower's vault (#4537 part B).
+    function test_signedBasketFillOpensTheLien() public {
         LibSignedOffer.SignedOffer memory o = _order(1);
         LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
-        _expectFill(
-            o,
-            named,
-            _signOrder(o, named),
-            _twoLegs(),
-            abi.encodeWithSelector(
-                LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
-            )
+        LibBasketAcceptTerms.CollateralLeg[] memory legs = _twoLegs();
+        LibBasketAcceptTerms.BasketAcceptTerms memory b = _basket(o, _orderHash(o, named), legs);
+        bytes memory orderSig = _signOrder(o, named);
+        bytes memory acceptSig = _signBasket(b);
+        vm.prank(borrower);
+        uint256 loanId = BasketSignedOfferFacet(address(diamond)).acceptSignedBasketOffer(
+            o, named, orderSig, b, acceptSig, _noAuth()
         );
+        LT.Leg[] memory l = LibTestBasketLien.loanLegs(address(diamond), borrower, loanId);
+        assertEq(l.length, legs.length, "one lien names every leg");
+        for (uint256 i; i < legs.length; ++i) {
+            assertEq(l[i].asset, legs[i].asset);
+            assertEq(l[i].amount, legs[i].amount);
+        }
     }
 
     /// @notice #4475: the borrower's line bound per leg, signed in its

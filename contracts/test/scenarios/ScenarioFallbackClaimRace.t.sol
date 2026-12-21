@@ -14,6 +14,7 @@ import {AddCollateralFacet} from "../../src/facets/AddCollateralFacet.sol";
 import {LibAcceptTestSigner} from "../helpers/LibAcceptTestSigner.sol";
 import {LibTestPayout} from "../helpers/LibTestPayout.sol";
 import {LibTestVaultBeacon as LibTestVaultBeaconPayout} from "../helpers/LibTestVaultBeacon.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title ScenarioFallbackClaimRace
@@ -95,7 +96,7 @@ contract ScenarioFallbackClaimRaceTest is Test {
                 maxLiqDiscountBps: 10_000
         });
         vm.prank(lender);
-        offerId = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     function _acceptAsBorrower(address borrower, uint256 borrowerPk, uint256 offerId)

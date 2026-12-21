@@ -32,6 +32,15 @@ import {
   usePermit2Signing,
 } from '../../contracts/usePermit2Signing';
 import { useTxSimulation, type TxSimInput } from '../../contracts/useTxSimulation';
+import {
+  PREVIEW_PROOF,
+  creatorVaultAddress,
+  offerStake,
+  permitCanCarry,
+  signOfferPostPermitProof,
+  signOfferPostProof,
+  type VaultProof,
+} from '../../contracts/offerPostProof';
 import { PREVIEW_VALID_UNTIL, readTxValidUntil } from '../../contracts/txDeadline';
 import { SimulationPreview } from '../SimulationPreview';
 import { AmountPrecisionHint } from '../AmountPrecisionHint';
@@ -147,7 +156,7 @@ const EXPIRY_SUBMIT_MARGIN_SECONDS = 60n;
  *  BEFORE any Permit2 signature / classic approval is requested
  *  (Codex #1134 round-5: approval gas must never be spent on an
  *  already-lapsed deadline) and again immediately before the
- *  createOffer / createOfferWithPermit write. The payload is built
+ *  createOffer write. The payload is built
  *  (and validated against the DEVICE clock) at the top of submit —
  *  but sanction/fee/pause reads, wallet prompts, and a possible
  *  classic approval transaction all run between that and the write.
@@ -558,11 +567,15 @@ export function OrderTicket({
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
         allowAllowanceRevert: true,
+        // A stand-in signer at the creator's address answers the
+        // placeholder proof, so the dry run reaches every later check.
+        standInCreatorSignature: true,
       };
     } catch {
       return null;
@@ -592,11 +605,15 @@ export function OrderTicket({
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
         allowAllowanceRevert: true,
+        // A stand-in signer at the creator's address answers the
+        // placeholder proof, so the dry run reaches every later check.
+        standInCreatorSignature: true,
       };
     } catch {
       return null;
@@ -744,11 +761,12 @@ export function OrderTicket({
         void queryClient.invalidateQueries({ queryKey: ['protocolFees'] });
         throw new Error(copy.desk.ticket.overDurationCap(liveFees.maxOfferDurationDays));
       }
-      const token = (side === 'lender'
-        ? payload.lendingAsset
-        : payload.collateralAsset) as `0x${string}`;
-      const lockedAmount =
-        side === 'lender' ? payload.amountMax : payload.collateralAmount;
+      // What the post sets aside in the creator's vault: the asset and
+      // amount its commitment names, which the approval or the Permit2
+      // signature must cover (#3379 B3 part 2c).
+      const stake = offerStake(payload, { carryOver: false });
+      const token = stake.asset;
+      const lockedAmount = stake.amount;
       // Paused legs make createOffer revert, and balances are cached
       // reads — re-check all three live before the approval can mine.
       await Promise.all([
@@ -782,13 +800,19 @@ export function OrderTicket({
       // further down stay: the deadline can also lapse while the
       // approval itself sits in the wallet/mempool.
       await assertExpiryStillValidLive(publicClient, payload.expiresAt);
-      // Permit2 first (#1038): one gasless signature replaces the
-      // approval transaction — only when a fresh approval would be
-      // needed anyway AND the wallet holds a standing token→Permit2
-      // approval covering the amount. Signature failure falls to
-      // classic; a failed *WithPermit TRANSACTION surfaces (and trips
-      // the session breaker so the manual retry routes classic).
-      if (permit2.canSign) {
+      // The post's commitment is signed in the creator's vault domain
+      // (#3379 B3 part 2c). A wallet without a vault signs against the
+      // address the post itself creates it at, in the same transaction.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
+      // Permit2 first (#1038): one gasless signature — a witness transfer
+      // with the VAULT as spender and the post's commitment as witness —
+      // both proves the commitment and replaces the approval transaction.
+      // Only when a fresh approval would be needed anyway AND the wallet
+      // holds a standing token→Permit2 approval covering the amount.
+      // Signature failure falls to classic; a failed post TRANSACTION
+      // surfaces (and trips the session breaker so the manual retry
+      // routes classic).
+      if (permit2.canSign && permitCanCarry(stake)) {
         const [cur, permit2Cur] = await Promise.all([
           readAllowance({
             publicClient,
@@ -807,32 +831,31 @@ export function OrderTicket({
         const permit2Funded =
           permit2Cur !== undefined && permit2Cur >= lockedAmount;
         if (freshApprovalNeeded && permit2Funded) {
-          let signed: Awaited<ReturnType<typeof permit2.sign>> | null = null;
+          // The transaction deadline (#3412), read from chain time before
+          // the signature: it is also the commitment's deadline. Outside
+          // the catch: a failed read is not a Permit2 failure.
+          const validUntil = await readTxValidUntil(publicClient);
+          let proof: VaultProof | null = null;
           try {
-            signed = await permit2.sign({
-              token,
-              amount: lockedAmount,
-              spender: walletChain.diamondAddress,
+            proof = await signOfferPostPermitProof({
+              walletClient,
+              owner: address,
+              chainId: walletChain.chainId,
+              vault,
+              params: payload,
+              stake,
+              deadline: validUntil,
             });
           } catch {
-            signed = null; // wallet declined EIP-712 — classic path
+            proof = null; // wallet declined EIP-712 — classic path
           }
-          if (signed) {
+          if (proof) {
             // Last look BEFORE the write (and OUTSIDE the catch below
             // — a lapsed deadline is not a Permit2 failure and must
             // not trip the session breaker).
             await assertExpiryStillValidLive(publicClient, payload.expiresAt);
-            // The transaction deadline (#3412), read from chain time at
-            // the send — outside the catch too: a failed read is not a
-            // Permit2 failure.
-            const validUntil = await readTxValidUntil(publicClient);
             try {
-              const { hash } = await write('createOfferWithPermit', [
-                payload,
-                signed.permit,
-                signed.signature,
-                validUntil,
-              ]);
+              const { hash } = await write('createOffer', [payload, validUntil, proof]);
               afterPost(hash);
               return;
             } catch (permitErr) {
@@ -853,9 +876,20 @@ export function OrderTicket({
       // Last look AFTER the (possible) approval mined: the deadline
       // may have lapsed while the approval sat in the wallet/mempool.
       await assertExpiryStillValidLive(publicClient, payload.expiresAt);
-      // The transaction deadline (#3412), read from chain time at the send.
+      // The transaction deadline (#3412), read from chain time at the send;
+      // also the deadline of the creator's commitment, signed now in its
+      // vault's domain (#3379 B3 part 2c).
       const validUntil = await readTxValidUntil(publicClient);
-      const { hash } = await write('createOffer', [payload, validUntil]);
+      const proof = await signOfferPostProof({
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake,
+        deadline: validUntil,
+      });
+      const { hash } = await write('createOffer', [payload, validUntil, proof]);
       afterPost(hash);
     } catch (err) {
       setError(captureTxError(err));

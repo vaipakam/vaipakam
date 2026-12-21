@@ -226,9 +226,10 @@ contract OfferAcceptFacet is
     ///         decrement (see {OfferMatchFacet.matchOffers}).
     error OfferPartiallyFilled(uint256 offerId, uint256 amountFilled);
     // ── #662 — offer-accept term binding (anti-phishing) ───────────────
-    // `OfferTermsMismatch`, `AcceptSignatureInvalid`, `AcceptorMismatch` and
-    // `AcceptNonceUsed` moved to IVaipakamErrors with the accept-terms check
-    // (now `OfferAcceptTermsFacet`), so both facets' ABIs still carry them.
+    // `OfferTermsMismatch`, `AcceptorMismatch` and `AcceptNonceUsed` moved to
+    // IVaipakamErrors with the accept-terms check (now
+    // `OfferAcceptTermsFacet`), so both facets' ABIs still carry them. The
+    // acceptor's signature is checked by its own vault (#3379 B3 part 2c-2).
     // NotOfferCreator inherited from IVaipakamErrors
     // Create-side errors (InvalidOfferType, OfferDurationExceedsCap, the
     // Range Orders Phase 1 errors, GetUserVaultFailed) live on
@@ -272,8 +273,11 @@ contract OfferAcceptFacet is
      *        stored offer before any value moves. A phishing clone cannot
      *        hardcode an opaque `true` because the wallet renders these typed
      *        terms and the contract enforces the match.
-     * @param signature ECDSA / ERC-1271 signature over `terms`'s EIP-712 digest;
-     *        must recover to `terms.acceptor == msg.sender`.
+     * @param signature The acceptor's signature (ECDSA / ERC-1271) of its
+     *        `Accept` commitment to `terms`, in its vault's EIP-712 domain
+     *        (`LibAcceptTerms.digestFor`); the vault checks it (#3379 B3 part
+     *        2c-2). Empty = the acceptor authorized it in its vault earlier in
+     *        this transaction. `terms.acceptor` must be `msg.sender`.
      * @return loanId The ID of the initiated loan.
      */
     function acceptOffer(
@@ -414,7 +418,9 @@ contract OfferAcceptFacet is
      *                                (#662) — carries the single risk-and-terms
      *                                consent + every loan-affecting field bound
      *                                against the stored offer.
-     * @param acceptSignature         ECDSA / ERC-1271 signature over `terms`.
+     * @param acceptSignature         The acceptor's vault-domain signature of
+     *                                its `Accept` commitment to `terms`, as
+     *                                {acceptOffer}.
      * @param permit                  Signed Permit2 `PermitTransferFrom`.
      * @param permitSignature         65-byte Permit2 ECDSA signature.
      * @return loanId                 The initiated loan's id.
@@ -1219,7 +1225,7 @@ contract OfferAcceptFacet is
             // legs released for the loan's lien (a borrower's offer), by the
             // basket host, which reads the legs the basket entry staged.
             LibFacet.crossFacetCall(
-                abi.encodeWithSelector(BasketLoanFacet.takeBasketCollateralIn.selector, offer.id, borrower),
+                abi.encodeCall(BasketLoanFacet.takeBasketCollateralIn, (offer.id, borrower)),
                 BasketOpenFailed.selector
             );
         } else {

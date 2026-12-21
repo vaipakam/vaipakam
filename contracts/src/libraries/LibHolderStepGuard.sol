@@ -9,6 +9,7 @@ import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibWithdrawalDelay} from "./LibWithdrawalDelay.sol";
 import {LibLienDraw} from "./LibLienDraw.sol";
 import {LibListingEscrow} from "./LibListingEscrow.sol";
+import {LibGraceSale} from "./LibGraceSale.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultOutflowTypes, OutflowReason} from "../vault/VaultOutflowTypes.sol";
 
@@ -31,6 +32,8 @@ import {VaultOutflowTypes, OutflowReason} from "../vault/VaultOutflowTypes.sol";
  *           holder, checked to BE the borrower token), or
  *         - its reason is on ONE closed list of steps the platform forces
  *           ({isForced}), defined here and nowhere else, or
+ *         - it is the order-taker lot of a grace-period order anyone posted
+ *           (#3334, a forced close), or
  *         - it draws money a lien had committed to the lender side in the
  *           same transaction ({LibLienDraw}): a payment reserve's draw, a
  *           parked repayment leg's release.
@@ -136,6 +139,15 @@ library LibHolderStepGuard {
                 )
         ) return;
         if (!_holdsBorrowerSide(user, loan)) return;
+        // #3334 — the lot of a grace-period order posted by ANYONE is a forced
+        // close, not a step the holder chose: the platform sized and priced it
+        // under the default's own rules, the order pays only the Diamond, and
+        // the fill repays the loan. Like the other forced steps it neither
+        // waits nor stops for a lock. Only GraceSaleFacet writes the order,
+        // and only the intent fill's pre-hook opens this grant class for it.
+        if (
+            g.class_ == VaultOutflowTypes.GrantClass.OrderTaker && LibGraceSale.isForcedOrder(g.ref)
+        ) return;
         enforce(loan, user);
     }
 

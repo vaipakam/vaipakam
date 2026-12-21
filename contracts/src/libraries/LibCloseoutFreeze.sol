@@ -10,7 +10,6 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
-import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 
 /**
  * @title  LibCloseoutFreeze
@@ -197,17 +196,16 @@ library LibCloseoutFreeze {
      *         keeps the borrower side open, so a lender claim never settles
      *         the loan over it and `ClaimFacet.claimAsBorrower` stays the one
      *         collection route (it releases the rest before the token
-     *         retires). Zero legs on a single-asset loan, so it reads false.
+     *         retires). A single-asset loan never writes the row, so it reads false.
      */
     function basketRestHeldOpen(
         LibVaipakam.Storage storage s,
         uint256 loanId
     ) internal view returns (bool) {
-        uint256 n = LibLoanCollateral.basketLegCount(s.loans[loanId]);
-        for (uint256 i; i < n; ++i) {
-            if (s.basketRestHeld[loanId][i] > 0) return true;
-        }
-        return false;
+        // A basket has at most three legs (`BasketLien.amounts`), and a
+        // single-asset loan never writes the row, so three fixed reads answer.
+        mapping(uint256 => uint256) storage h = s.basketRestHeld[loanId];
+        return (h[0] | h[1] | h[2]) != 0;
     }
 
     /**

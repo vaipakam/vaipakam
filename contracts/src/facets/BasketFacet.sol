@@ -372,9 +372,8 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     function stampBasketLegs(uint256 loanId, uint16[] calldata minLinesBps) external {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = _basketLegs(loanId);
         uint256 n = legs.length;
-        if (n == 0) revert BasketLoanRequired(loanId);
         LibVaipakam.BasketLegStamp[] storage stamps = s.loanBasketLegStamps[loanId];
         if (stamps.length != 0) revert BasketLegsAlreadyStamped(loanId);
         if (minLinesBps.length != n) revert BasketLegCountMismatch(n, minLinesBps.length);
@@ -404,7 +403,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         returns (uint256 healthFactor, uint256 countedValue, uint256 debtValue)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
+        LibVaipakam.BasketLeg[] memory legs = _basketLegs(loanId);
         uint256[] memory amounts = new uint256[](legs.length);
         for (uint256 i; i < legs.length; ++i) amounts[i] = legs[i].amount;
         return _health(loanId, legs, amounts, LibEntitlement.currentBorrowBalanceOf(loan), loan.principalAsset);
@@ -416,7 +415,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         view
         returns (uint256 healthFactor, uint256 countedValue, uint256 debtValue)
     {
-        LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
+        LibVaipakam.BasketLeg[] memory legs = _basketLegs(loanId);
         if (legAmounts.length != legs.length) revert BasketLegCountMismatch(legs.length, legAmounts.length);
         return _health(
             loanId, legs, legAmounts, debtAfter, LibVaipakam.storageSlot().loans[loanId].principalAsset
@@ -429,7 +428,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         view
         returns (uint256 collateralValue, uint256 debtValue)
     {
-        LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
+        LibVaipakam.BasketLeg[] memory legs = _basketLegs(loanId);
         if (legAmounts.length != legs.length) revert BasketLegCountMismatch(legs.length, legAmounts.length);
         uint256[] memory values = _legValues(legs, legAmounts);
         for (uint256 i; i < values.length; ++i) collateralValue += values[i];
@@ -457,7 +456,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         returns (uint256 powerValue, uint256 debtValue)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        LibVaipakam.BasketLeg[] storage legs = _basketLegs(loanId);
+        LibVaipakam.BasketLeg[] memory legs = _basketLegs(loanId);
         uint256 n = legs.length;
         if (legAmounts.length != n) revert BasketLegCountMismatch(n, legAmounts.length);
         LibVaipakam.BasketLegStamp[] storage stamps = _stamps(loanId, n);
@@ -479,7 +478,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     ///      `amounts` times its stamped line, over `debt` of `lendingAsset`.
     function _health(
         uint256 loanId,
-        LibVaipakam.BasketLeg[] storage legs,
+        LibVaipakam.BasketLeg[] memory legs,
         uint256[] memory amounts,
         uint256 debt,
         address lendingAsset
@@ -498,7 +497,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     ///      amount is worth nothing and reads no price; any other amount the
     ///      price reader cannot value reverts there, so a leg is never
     ///      counted at a guessed figure.
-    function _legValues(LibVaipakam.BasketLeg[] storage legs, uint256[] memory amounts)
+    function _legValues(LibVaipakam.BasketLeg[] memory legs, uint256[] memory amounts)
         private
         view
         returns (uint256[] memory values)
@@ -530,8 +529,8 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     }
 
     /// @dev Loan `loanId`'s legs, refusing a loan that holds no basket.
-    function _basketLegs(uint256 loanId) private view returns (LibVaipakam.BasketLeg[] storage legs) {
-        legs = LibVaipakam.storageSlot().loanBasketLegs[loanId];
+    function _basketLegs(uint256 loanId) private view returns (LibVaipakam.BasketLeg[] memory legs) {
+        legs = LibLoanCollateral.basketLegs(loanId);
         if (legs.length == 0) revert BasketLoanRequired(loanId);
     }
 

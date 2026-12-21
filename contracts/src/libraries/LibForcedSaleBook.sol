@@ -129,10 +129,10 @@ library LibForcedSaleBook {
         bool parked;
         (lenderNet, parked) = abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeWithSelector(
-                    SettlementLegFacet.depositLenderShareOrPark.selector,
+                abi.encodeCall(
+                    SettlementLegFacet.depositLenderShareOrPark,
                     // #3268 — principal first, as booked above.
-                    LibVaipakam.LegTerms(
+                    (LibVaipakam.LegTerms(
                         loanId,
                         loan.lenderTokenId,
                         LibVaipakam.LegPurpose.Repayment,
@@ -140,7 +140,7 @@ library LibForcedSaleBook {
                         lenderNet,
                         sp.lender < loan.principal ? sp.lender : loan.principal
                     ),
-                    loan.borrower
+                    loan.borrower)
                 ),
                 IVaipakamErrors.VaultDepositFailed.selector
             ),

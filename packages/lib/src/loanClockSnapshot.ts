@@ -14,7 +14,13 @@
  * pause log are not unknown: they are the chain's definitive "no buckets" and
  * "never paused" (or a Diamond without the loan clock).
  */
-import { pauseLogFromJson, type GraceBucket, type PauseLog } from './loanClock';
+import {
+  outageWindowFromJson,
+  pauseLogFromJson,
+  type GraceBucket,
+  type OutageWindow,
+  type PauseLog,
+} from './loanClock';
 
 /** The narrow D1 surface the reader needs. */
 export interface D1FirstLike {
@@ -28,6 +34,21 @@ export interface LoanClockSnapshot {
   pauseLog: PauseLog;
   /** The block both were read at. */
   sourceBlock: number;
+  /**
+   * #3525 — the network's latest sequencer outage window
+   * (`LoanClockFacet.getSequencerOutageWindow`), which the indexer re-reads
+   * on every chain pass (`protocol_config.outage_window_json`, migration
+   * 0151): no event announces an outage, so the config refresh's event gate
+   * cannot keep it. `null` when it is not known here (never read, the last
+   * read failed, the value does not parse, or the database predates the
+   * column); a grace end computed then is the unmoved one and must be served
+   * as one that can still move (`LoanDeadlines.graceEndMayMove`). Unknown
+   * outage never makes the snapshot itself unknown: the due date does not
+   * depend on it.
+   */
+  outage: OutageWindow | null;
+  /** The block the outage window was read at, when it is known. */
+  outageBlock: number | null;
 }
 
 export type LoanClockSnapshotRead =
@@ -95,5 +116,43 @@ export async function readLoanClockSnapshot(
   const graceBuckets = graceBucketsFromJson(parse(row.grace_buckets_json));
   const pauseLog = pauseLogFromJson(parse(row.pause_intervals_json));
   if (graceBuckets === null || pauseLog === null) return { known: false, reason: 'damaged' };
-  return { known: true, snapshot: { graceBuckets, pauseLog, sourceBlock: row.source_block } };
+  const outage = await readOutageWindowSnapshot(db, chainId);
+  return {
+    known: true,
+    snapshot: {
+      graceBuckets,
+      pauseLog,
+      sourceBlock: row.source_block,
+      outage: outage?.window ?? null,
+      outageBlock: outage?.block ?? null,
+    },
+  };
+}
+
+/**
+ * #3525 — the stored outage window and the block it was read at, or `null`
+ * when it is not known (see {@link LoanClockSnapshot.outage}). A separate
+ * query so a database without the column (HTTP handlers run ahead of the
+ * schema gate) still serves the grace schedule and pause log.
+ */
+export async function readOutageWindowSnapshot(
+  db: D1FirstLike,
+  chainId: number,
+): Promise<{ window: OutageWindow; block: number } | null> {
+  let row: { outage_window_json: string | null; outage_window_block: number | null } | null;
+  try {
+    row = await db
+      .prepare(
+        `SELECT outage_window_json, outage_window_block
+         FROM protocol_config WHERE chain_id = ?`,
+      )
+      .bind(chainId)
+      .first();
+  } catch (err) {
+    if (/no such column/i.test(String(err))) return null;
+    throw err;
+  }
+  if (!row || row.outage_window_json === null || row.outage_window_block === null) return null;
+  const window = outageWindowFromJson(parse(row.outage_window_json));
+  return window === null ? null : { window, block: row.outage_window_block };
 }

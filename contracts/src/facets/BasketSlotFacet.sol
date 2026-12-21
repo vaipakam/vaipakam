@@ -260,7 +260,7 @@ contract BasketSlotFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamEr
     ///      ledger's one host.
     function _syncLedger(address lendingAsset, uint8 slot) private {
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(MarketLedgerFacet.syncSlot.selector, msg.sender, lendingAsset, address(0), slot),
+            abi.encodeCall(MarketLedgerFacet.syncSlot, (msg.sender, lendingAsset, address(0), slot)),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );
     }

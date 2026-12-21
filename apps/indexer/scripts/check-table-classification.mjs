@@ -200,6 +200,8 @@ export const CLASSIFICATION = {
       'cleared with notifications so band rows re-derive (#1450 r33)',
   },
   swap_to_repay_intents: { class: 'replay-derived', reason: 'chainIndexer-only writes (#1450 r32)' },
+  grace_sale_orders: { class: 'replay-derived', reason: 'grace-period sale orders from GraceSaleOrderPosted / GraceSaleOrderEnded and the intent fill and cancel events (#3334); chainIndexer-only writes' },
+  grace_sale_relay: { class: 'replay-derived', reason: 'the agent\'s relay status per grace-period sale order (#3334); cleared, the agent\'s pass hands every live order to the relay again (an idempotent submission) and records the answer afresh, and an ended order needs no status' },
   position_side_moves: { class: 'replay-derived', reason: 'chainIndexer-only writes from position-NFT Transfer logs (#3205)' },
   loan_orphans: {
     class: 'born-off-chain',
@@ -380,6 +382,11 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason:
       "the fee relayer's private spend ledger (#4201), keeper-private; a restore clears it with the shared queue it settles, so no send is left without its row, and the one cost is that the day's spend and per-signer counts start again from zero (the per-send cap and kept balance still hold). The operator's limits table is not written by any Worker and is not cleared",
+  },
+  keeper_due_notice: {
+    class: 'replay-derived',
+    reason:
+      'automatic-step notice record (#4425), keeper-private; an empty table re-sends at most one notice per loan, due date, stage and holder whose moment the watcher still sees',
   },
   keeper_ops_alert: {
     class: 'replay-derived',

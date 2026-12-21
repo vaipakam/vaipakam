@@ -36,6 +36,8 @@ function client(reads: Reads): PublicClient {
       // Codex #4824 r6 — an open defaulted lender claim also asks whether the
       // close-out recorded basket slices; a loan that is not a basket has none.
       if (functionName === 'basketSlicesRecorded' && !('basketSlicesRecorded' in reads)) return false;
+      // #4537 part B — a loan is single-collateral unless a case says otherwise.
+      if (functionName === 'getLoanCollateral' && !('getLoanCollateral' in reads)) return [0, []];
       if (!(functionName in reads)) throw new Error(`unexpected read ${functionName}`);
       const r = reads[functionName];
       return typeof r === 'function' ? (r as () => unknown)() : r;

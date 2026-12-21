@@ -38,6 +38,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {defaultQuote, periodicQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ForcedSalePeriodicTest
 /// @notice #2795 — the periodic-interest auto-liquidation sells through the
@@ -79,7 +80,7 @@ contract ForcedSalePeriodicTest is SetupTest {
 
     function _createMonthlyLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -489,7 +490,7 @@ contract ForcedSalePeriodicTest is SetupTest {
     function _incomingBorrowerOffer() internal returns (address incoming, uint256 offerId) {
         incoming = _provisionFundedActor("incoming-borrower", mockCollateralERC20, 10_000 ether);
         vm.prank(incoming);
-        offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             LOAN,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -624,7 +625,7 @@ contract ForcedSalePeriodicTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
     }
 
-    /// @dev The in-kind default (illiquid collateral) writes only the
+    /// @dev The in-kind default (collapsed collateral) writes only the
     ///      lender's claim, leaving the borrower's collateral row unwritten.
     ///      The claim pays the held extra and skips that empty row, rather
     ///      than withdrawing an unset asset.
@@ -632,11 +633,12 @@ contract ForcedSalePeriodicTest is SetupTest {
         uint256 held = _heldWhileFlaggedThenDelisted();
 
         vm.warp(startTs + 90 days + LibVaipakam.gracePeriod(90) + 1);
-        // Illiquid collateral takes the in-kind branch (both parties consented).
+        // A collapsed value takes the in-kind branch. (#4474: a live depth
+        // read no longer routes a loan liquid at opening in kind.)
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.checkLiquidityOnActiveNetwork.selector, mockCollateralERC20),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, LOAN),
+            abi.encode(uint256(20_000))
         );
         uint256 sellQuote = defaultQuote(address(diamond), LOAN);
         DefaultedFacet(address(diamond)).triggerDefault(LOAN, sellQuote, _calls());

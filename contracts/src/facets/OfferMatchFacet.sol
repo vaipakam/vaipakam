@@ -128,23 +128,20 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
                 st.offers[borrowerOfferId].creator,
                 result.reqCollateral
             );
-            if (r == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing) {
-                result.errorCode = LibOfferMatch.MatchError.NetworkClosing;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.TermsNotAccepted) {
-                result.errorCode = LibOfferMatch.MatchError.TermsNotAccepted;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted) {
-                result.errorCode = LibOfferMatch.MatchError.CadenceNotAdmitted;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.PriceGuardRefused) {
-                result.errorCode = LibOfferMatch.MatchError.PriceGuardRefused;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged) {
-                result.errorCode = LibOfferMatch.MatchError.OfferHolderFlagged;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached) {
-                result.errorCode = LibOfferMatch.MatchError.ExposureLimitReached;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort) {
-                result.errorCode = LibOfferMatch.MatchError.PledgeRecordShort;
-            } else if (r == OfferPriceGuardFacet.OriginationRefusal.OpeningStampOutsideBound) {
-                result.errorCode = LibOfferMatch.MatchError.OpeningStampOutsideBound; // #4475
-            }
+            // Each refusal by its match-error name, indexed by the refusal
+            // (None stays Ok). One table instead of a branch per refusal.
+            LibOfferMatch.MatchError[9] memory byRefusal = [
+                LibOfferMatch.MatchError.Ok, // None
+                LibOfferMatch.MatchError.CadenceNotAdmitted,
+                LibOfferMatch.MatchError.PriceGuardRefused,
+                LibOfferMatch.MatchError.TermsNotAccepted,
+                LibOfferMatch.MatchError.NetworkClosing,
+                LibOfferMatch.MatchError.OfferHolderFlagged,
+                LibOfferMatch.MatchError.ExposureLimitReached,
+                LibOfferMatch.MatchError.PledgeRecordShort,
+                LibOfferMatch.MatchError.OpeningStampOutsideBound // #4475
+            ];
+            result.errorCode = byRefusal[uint8(r)];
         }
     }
 

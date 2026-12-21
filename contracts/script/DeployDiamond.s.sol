@@ -20,6 +20,7 @@ import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultBeacon} from "../src/VaultBeacon.sol";
+import {VaultCodeSet} from "../src/vault/VaultCodeSet.sol";
 import {AddressPlan} from "./lib/AddressPlan.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
@@ -62,9 +63,13 @@ import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
@@ -121,6 +126,7 @@ import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -219,6 +225,7 @@ import {ArtifactRootBase} from "./lib/ArtifactRoot.sol";
 import {FacetSelectors} from "./lib/FacetSelectors.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
 import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
+import {AggregatorAdapterImplementation} from "../src/AggregatorAdapterImplementation.sol";
 import {FeedRegistryDeployment} from "./lib/FeedRegistryDeployment.sol";
 import {PriceGuardDeployment} from "./lib/PriceGuardDeployment.sol";
 import {PriceGuardReader} from "../src/oracle/PriceGuardReader.sol";
@@ -812,6 +819,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3748 — flash lending on a lender's lending balance.
         FlashLoanFacet flashLoanFacet = FlashLoanFacet(ArtifactDeploy.deploy(type(FlashLoanFacet).name));
         VaultRepayFacet vaultRepayFacet = VaultRepayFacet(ArtifactDeploy.deploy(type(VaultRepayFacet).name));
+        // #4132 - the rate auction: the borrower's and bidder's entries, and
+        // the close, settle and release anyone may call.
+        RateAuctionFacet rateAuctionFacet = RateAuctionFacet(ArtifactDeploy.deploy(type(RateAuctionFacet).name));
+        GraceSaleFacet graceSaleFacet = GraceSaleFacet(ArtifactDeploy.deploy(type(GraceSaleFacet).name));
+        GraceSaleQuoteFacet graceSaleQuoteFacet =
+            GraceSaleQuoteFacet(ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name));
+        RateAuctionSettleFacet rateAuctionSettleFacet =
+            RateAuctionSettleFacet(ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name));
         VaultAssetRepayFacet vaultAssetRepayFacet =
             VaultAssetRepayFacet(ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
@@ -868,7 +883,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](180);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](185);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1059,33 +1074,47 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[161] = _buildCut(address(loanOpenRecordFacet), _getLoanOpenRecordSelectors());
         // #4475 — the cadence rule's host, split off OfferPreviewFacet (EIP-170).
         cuts[162] = _buildCut(address(cadenceAdmissionFacet), _getCadenceAdmissionSelectors());
+        // #4083 — the pools' part in a reading, split off ConfidenceTierFacet
+        // (EIP-170). Deployed in place, with no local, to keep this frame's
+        // stack where it is; its address is written from the cut below.
+        cuts[163] = _buildCut(
+            ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name), _getConfidenceReadingSelectors()
+        );
+
+        // #4132 - the rate auction.
+        cuts[164] = _buildCut(address(rateAuctionFacet), _getRateAuctionSelectors());
+        cuts[165] = _buildCut(address(rateAuctionSettleFacet), _getRateAuctionSettleSelectors());
+        // #3334 - the grace-period sale on the limit-order route.
+        cuts[166] = _buildCut(address(graceSaleFacet), _getGraceSaleSelectors());
+        cuts[167] = _buildCut(address(graceSaleQuoteFacet), _getGraceSaleQuoteSelectors());
+
         // #4537 — basket loans: the switch and the collateral reads.
-        cuts[163] = _buildCut(address(basketFacet), _getBasketSelectors());
+        cuts[168] = _buildCut(address(basketFacet), _getBasketSelectors());
         // #4537 A3 — posting a basket offer.
-        cuts[164] = _buildCut(address(basketOfferFacet), _getBasketOfferSelectors());
+        cuts[169] = _buildCut(address(basketOfferFacet), _getBasketOfferSelectors());
         // #4537 A3b — opening a basket loan's collateral, and the basket accept.
-        cuts[165] = _buildCut(address(basketLoanFacet), _getBasketLoanSelectors());
-        cuts[166] = _buildCut(address(basketAcceptFacet), _getBasketAcceptSelectors());
+        cuts[170] = _buildCut(address(basketLoanFacet), _getBasketLoanSelectors());
+        cuts[171] = _buildCut(address(basketAcceptFacet), _getBasketAcceptSelectors());
         // #4537 A3c — accepting a lender's signed basket offer.
-        cuts[167] = _buildCut(address(basketSignedOfferFacet), _getBasketSignedOfferSelectors());
+        cuts[172] = _buildCut(address(basketSignedOfferFacet), _getBasketSignedOfferSelectors());
         // #4537 A3d — a lender's basket Auto-lend slot.
-        cuts[168] = _buildCut(address(basketSlotFacet), _getBasketSlotSelectors());
+        cuts[173] = _buildCut(address(basketSlotFacet), _getBasketSlotSelectors());
         // #4537 part C — the basket close-out sale.
-        cuts[169] = _buildCut(address(basketSaleFacet), _getBasketSaleSelectors());
+        cuts[174] = _buildCut(address(basketSaleFacet), _getBasketSaleSelectors());
         // #4537 part C2 — the one basket liquidation entry and the default.
-        cuts[170] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
+        cuts[175] = _buildCut(address(basketLiquidationFacet), _getBasketLiquidationSelectors());
         // #4537 part C2b — the reducing form's booking and preview.
-        cuts[171] = _buildCut(address(basketReduceFacet), _getBasketReduceSelectors());
+        cuts[176] = _buildCut(address(basketReduceFacet), _getBasketReduceSelectors());
         // #4537 A3b-2 — the basket match.
-        cuts[172] = _buildCut(address(basketMatchFacet), _getBasketMatchSelectors());
-        cuts[173] = _buildCut(address(basketSlotMatchFacet), _getBasketSlotMatchSelectors());
+        cuts[177] = _buildCut(address(basketMatchFacet), _getBasketMatchSelectors());
+        cuts[178] = _buildCut(address(basketSlotMatchFacet), _getBasketSlotMatchSelectors());
         // #4537 part C3 — the basket open-loan sale and its public entries.
-        cuts[174] = _buildCut(address(basketOpenSaleFacet), _getBasketOpenSaleSelectors());
-        cuts[175] = _buildCut(address(basketOpenStepFacet), _getBasketOpenStepSelectors());
-        cuts[176] = _buildCut(address(basketHolderStepFacet), _getBasketHolderStepSelectors());
-        cuts[177] = _buildCut(address(basketExitFacet), _getBasketExitSelectors());
-        cuts[178] = _buildCut(address(basketExitPlanFacet), _getBasketExitPlanSelectors());
-        cuts[179] = _buildCut(address(basketInKindFacet), _getBasketInKindSelectors());
+        cuts[179] = _buildCut(address(basketOpenSaleFacet), _getBasketOpenSaleSelectors());
+        cuts[180] = _buildCut(address(basketOpenStepFacet), _getBasketOpenStepSelectors());
+        cuts[181] = _buildCut(address(basketHolderStepFacet), _getBasketHolderStepSelectors());
+        cuts[182] = _buildCut(address(basketExitFacet), _getBasketExitSelectors());
+        cuts[183] = _buildCut(address(basketExitPlanFacet), _getBasketExitPlanSelectors());
+        cuts[184] = _buildCut(address(basketInKindFacet), _getBasketInKindSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1526,7 +1555,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // not at configure, because the storage-layout anchor this run
         // writes at the end of the run binds the adapter template: set later, it would
         // leave the chain's record describing a different template.
-        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation();
+        AggregatorAdapterFactoryFacet(diamond).initializeAdapterImplementation(
+            ArtifactDeploy.deploy(type(AggregatorAdapterImplementation).name)
+        );
 
         // 5d. #3204 — the vault code and the VaultBeacon every vault resolves
         // it through. The implementation's initializers must be disabled at
@@ -1539,8 +1570,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3205 part 2 / #3431 — the vault code fixes, as immutables, the
         // PositionNFT core (5c, a holder payout's payee) and every endpoint a
         // vault may pay or approve (5c-iii): it reads no registry.
+        // #3379 B3 part 2c-2 — the three code contracts every vault
+        // delegatecalls are created together by one code set, deployed just
+        // before the vault code that reads them.
         address vaultImpl = ArtifactDeploy.deploy(
-            type(VaipakamVaultImplementation).name, abi.encode(positionNFT, _vaultEndpoints(treasury))
+            type(VaipakamVaultImplementation).name,
+            abi.encode(positionNFT, _vaultEndpoints(treasury), ArtifactDeploy.deploy(type(VaultCodeSet).name))
         );
         require(
             uint256(vm.load(vaultImpl, _OZ_INITIALIZABLE_SLOT)) == type(uint64).max,
@@ -1769,6 +1804,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writePriceGuard(priceGuard);
         Deployments.writePriceGuardReader(PriceGuard(priceGuard).READER());
         Deployments.writeSequencerOutageClock(address(PriceGuardReader(PriceGuard(priceGuard).READER()).CLOCK()));
+        Deployments.writeSequencerOutageRecord(
+            address(PriceGuardReader(PriceGuard(priceGuard).READER()).CLOCK().RECORD())
+        );
         if (rateReference != address(0)) {
             Deployments.writeRateReference(rateReference);
             Deployments.writeRateReferenceReads(RateReference(rateReference).READS());
@@ -1932,6 +1970,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("collateralSwapCheckFacet", address(collateralSwapCheckFacet));
         Deployments.writeFacet("treasuryParkFacet", address(treasuryParkFacet));
         Deployments.writeFacet("confidenceTierFacet", address(confidenceTierFacet));
+        Deployments.writeFacet("confidenceReadingFacet", cuts[163].facetAddress);
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
         Deployments.writeFacet("exitInstructionFacet", address(exitInstructionFacet));
@@ -1957,6 +1996,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("autoLifecycleFacet",      address(autoLifecycleFacet));
         Deployments.writeFacet("autoLifecycleSettingsFacet", address(autoLifecycleSettingsFacet));
         Deployments.writeFacet("autoExtendChargeFacet", address(autoExtendChargeFacet));
+        Deployments.writeFacet("rateAuctionFacet", address(rateAuctionFacet));
+        Deployments.writeFacet("rateAuctionSettleFacet", address(rateAuctionSettleFacet));
+        Deployments.writeFacet("graceSaleFacet", address(graceSaleFacet));
+        Deployments.writeFacet("graceSaleQuoteFacet", address(graceSaleQuoteFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -2624,25 +2667,25 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      `_getOfferSelectors()` seven entries are partitioned across
     ///      the two getters below; selector VALUES are unchanged.
     function _getOfferCreateSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](7);
+        // #3379 B3 part 2c: one posting entry; a Permit2 post is a proof kind
+        // of it (the separate `createOfferWithPermit` is retired).
         s[0] = OfferCreateFacet.createOffer.selector;
         s[1] = OfferCreateFacet.getUserVault.selector;
-        // Phase 8b.1 Permit2 addition.
-        s[2] = OfferCreateFacet.createOfferWithPermit.selector;
         // Cross-facet entry used by `PrecloseOffsetFacet.offsetWithNewOffer`
         // (Option 3) to mint a new lender offer without colliding on
         // the shared diamond reentrancy guard the caller already holds.
         // `address(this)`-only gated inside the facet body.
-        s[3] = OfferCreateFacet.createOfferInternal.selector;
+        s[2] = OfferCreateFacet.createOfferInternal.selector;
         // #3328 — the collection offer's parent, posted for its lender.
-        s[4] = OfferCreateFacet.createCollectionParent.selector;
+        s[3] = OfferCreateFacet.createCollectionParent.selector;
         // #3844 — a borrower offer naming the loan whose obligation it takes
         // over, and the read of that record.
-        s[5] = OfferCreateFacet.createTakeoverOffer.selector;
-        s[6] = OfferCreateFacet.getTakeoverOfferLoan.selector;
+        s[4] = OfferCreateFacet.createTakeoverOffer.selector;
+        s[5] = OfferCreateFacet.getTakeoverOfferLoan.selector;
         // #3851 stage 2 — check and build a side that never rests on the book
         // (moved off `OfferBookFacet` for its EIP-170 room, #4537).
-        s[7] = OfferCreateFacet.buildOfferValue.selector;
+        s[6] = OfferCreateFacet.buildOfferValue.selector;
     }
 
     /// @dev Selectors for `OfferMaterializeFacet` (#3328, split off
@@ -3099,7 +3142,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `CollateralLienFacet` (#3685) — the collateral-lien
     ///      entries, split off EncumbranceMutateFacet for EIP-170.
     function _getCollateralLienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](14);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -3108,6 +3151,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
         s[6] = CollateralLienFacet.returnCollateralAndRelien.selector;
         s[7] = CollateralLienFacet.pledgeRecordStep.selector;
+        s[8] = CollateralLienFacet.stateCollateralTerms.selector; // #3379 B3 2c-3c
+        s[9] = CollateralLienFacet.decrementBasketLegLien.selector; // #4537 part B
+        s[10] = CollateralLienFacet.returnBasketLegsInKind.selector; // #4537 part B
+        s[11] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
+        s[12] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
+        s[13] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
     }
 
     /// @dev Selectors for `StandingInstructionFacet` (#3681) — the loan
@@ -3132,10 +3181,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      disclosure: a loan's deadlines (#668 / #935, moved off LoanFacet)
     ///      and the sequencer outage that moves them.
     function _getLoanClockSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = LoanClockFacet.getLoanDeadlines.selector;
         s[1] = LoanClockFacet.getSequencerOutageWindow.selector;
         s[2] = LoanClockFacet.getSequencerOutageBetween.selector;
+        // #4424 — the one due-window rule, reported.
+        s[3] = LoanClockFacet.getDueWindow.selector;
     }
 
     /// @dev Selectors for `FeeLevelsFacet` (#3649, #4226) — the opening fee's
@@ -3275,7 +3326,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      confidence tier: readings, steps, the keeper hold, the
     ///      governance lowering, the settings and the reads.
     function _getConfidenceTierSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
+        s = new bytes4[](10);
         s[0] = ConfidenceTierFacet.recordReading.selector;
         s[1] = ConfidenceTierFacet.callStep.selector;
         s[2] = ConfidenceTierFacet.holdTier.selector;
@@ -3286,7 +3337,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = ConfidenceTierFacet.getConfidenceHour.selector;
         s[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
         s[9] = ConfidenceTierFacet.confidenceCap.selector;
-        s[10] = ConfidenceTierFacet.readPool.selector;
+    }
+
+    /// @dev Selectors for `ConfidenceReadingFacet` (#4083) — the pools' part
+    ///      in a reading, Diamond-only.
+    function _getConfidenceReadingSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = ConfidenceReadingFacet.readPools.selector;
     }
 
     /// @dev Selectors for `FallbackMatchLegFacet` (see above).
@@ -4156,13 +4213,19 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getClaimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](10);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         // #3629 — the mid-loan claims of held payments.
         s[3] = ClaimFacet.claimHeldForLender.selector;
         s[4] = ClaimFacet.claimHeldForBorrower.selector;
+        // #4736 — a side's collection run by another, into the holder's vault.
+        s[5] = ClaimFacet.setClaimRunEnabled.selector;
+        s[6] = ClaimFacet.claimRunEnabled.selector;
+        s[7] = ClaimFacet.setClaimRunConsent.selector;
+        s[8] = ClaimFacet.getClaimRunConsent.selector;
+        s[9] = ClaimFacet.runClaim.selector;
     }
 
     /// @dev The claim reads, split off ClaimFacet along its read / write seam.
@@ -4278,6 +4341,70 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getAutoExtendChargeSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](1);
         s[0] = AutoExtendChargeFacet.chargeExtension.selector;
+    }
+
+    /// @dev #4132 - the rate auction's borrower and bidder entries, the
+    ///      settings, the views and the previews.
+    function _getRateAuctionSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](18);
+        s[0] = RateAuctionFacet.setRateAuctionEnabled.selector;
+        s[1] = RateAuctionFacet.setRateAuctionSettings.selector;
+        s[2] = RateAuctionFacet.getRateAuctionSettings.selector;
+        s[3] = RateAuctionFacet.openRateAuction.selector;
+        s[4] = RateAuctionFacet.checkOpenRateAuction.selector;
+        s[5] = RateAuctionFacet.cancelRateAuction.selector;
+        s[6] = RateAuctionFacet.addRateAuctionCollateral.selector;
+        s[7] = RateAuctionFacet.bidRateAuction.selector;
+        s[8] = RateAuctionFacet.checkRateAuctionBid.selector;
+        s[9] = RateAuctionFacet.improveRateAuctionBid.selector;
+        s[10] = RateAuctionFacet.getRateAuction.selector;
+        s[11] = RateAuctionFacet.getRateAuctionSteps.selector;
+        s[12] = RateAuctionFacet.getRateAuctionBids.selector;
+        s[13] = RateAuctionFacet.getAuctionBid.selector;
+        s[14] = RateAuctionFacet.getAuctionHeld.selector;
+        s[15] = RateAuctionFacet.getOpenRateAuctionCount.selector;
+        s[16] = RateAuctionFacet.rateAuctionLadder.selector;
+        s[17] = RateAuctionFacet.getLastRateAuctionId.selector;
+    }
+
+    /// @dev #4132 - the rate auction's steps anyone may call.
+    /// @dev Selectors for `GraceSaleFacet` (#3334) - the grace-period sale of
+    ///      collateral on the limit-order route, its fill rule and amount answers.
+    function _getGraceSaleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](9);
+        s[0] = GraceSaleFacet.postGraceSale.selector;
+        s[1] = GraceSaleFacet.postGraceSaleByAnyone.selector;
+        s[2] = GraceSaleFacet.cancelGraceSale.selector;
+        s[3] = GraceSaleFacet.clearGraceSaleByAnyone.selector;
+        s[4] = GraceSaleFacet.requireIntentFillAllowed.selector;
+        s[5] = GraceSaleFacet.graceSaleWindow.selector;
+        s[6] = GraceSaleFacet.graceSaleExtension.selector;
+        s[7] = GraceSaleFacet.setGraceSaleEnabled.selector;
+        s[8] = GraceSaleFacet.graceSaleEnabled.selector;
+    }
+
+    /// @dev Selectors for `GraceSaleQuoteFacet` (#3334) - the grace-period
+    ///      sale's reads: the order's amounts, the price now, the default
+    ///      route and the sizing of an order by anyone.
+    function _getGraceSaleQuoteSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](6);
+        s[0] = GraceSaleQuoteFacet.getTakingAmount.selector;
+        s[1] = GraceSaleQuoteFacet.getMakingAmount.selector;
+        s[2] = GraceSaleQuoteFacet.getGraceSale.selector;
+        s[3] = GraceSaleQuoteFacet.graceSalePriceNow.selector;
+        s[4] = GraceSaleQuoteFacet.graceSaleRouteNow.selector;
+        s[5] = GraceSaleQuoteFacet.planGraceSaleByAnyone.selector;
+    }
+
+    function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](7);
+        s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
+        s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
+        s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
+        s[3] = RateAuctionSettleFacet.settleRateAuction.selector;
+        s[4] = RateAuctionSettleFacet.settleAuctionBid.selector;
+        s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
+        s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
     }
 
     /// @dev #3902 — the listed sale's settlement, split off
@@ -5054,23 +5181,19 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// selectors. Carved off `ConfigFacet` after round-2 PR #420 CI
     /// block on EIP-170.
     function _getIntentConfigSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](16);
+        s = new bytes4[](12);
         s[0] = IntentConfigFacet.setIntentSwapToRepayEnabled.selector;
         s[1] = IntentConfigFacet.setIntentMinCommitHF.selector;
         s[2] = IntentConfigFacet.setIntentMinOutputBufferBps.selector;
         s[3] = IntentConfigFacet.setIntentAuctionSecondsBounds.selector;
         s[4] = IntentConfigFacet.setIntentCancelGraceSeconds.selector;
         s[5] = IntentConfigFacet.setFusionLimitOrderProtocol.selector;
-        s[6] = IntentConfigFacet.setIntentAllowedPrincipalToken.selector;
-        s[7] = IntentConfigFacet.setIntentAllowedCollateralToken.selector;
-        s[8] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
-        s[9] = IntentConfigFacet.getIntentMinCommitHF.selector;
-        s[10] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
-        s[11] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
-        s[12] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
-        s[13] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
-        s[14] = IntentConfigFacet.getIntentAllowedPrincipalToken.selector;
-        s[15] = IntentConfigFacet.getIntentAllowedCollateralToken.selector;
+        s[6] = IntentConfigFacet.getIntentSwapToRepayEnabled.selector;
+        s[7] = IntentConfigFacet.getIntentMinCommitHF.selector;
+        s[8] = IntentConfigFacet.getIntentMinOutputBufferBps.selector;
+        s[9] = IntentConfigFacet.getIntentAuctionSecondsBounds.selector;
+        s[10] = IntentConfigFacet.getIntentCancelGraceSeconds.selector;
+        s[11] = IntentConfigFacet.getFusionLimitOrderProtocol.selector;
     }
 
     function _getRewardAggregatorSelectors() internal pure returns (bytes4[] memory s) {

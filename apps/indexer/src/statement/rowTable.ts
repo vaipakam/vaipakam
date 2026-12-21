@@ -2357,6 +2357,36 @@ export const ROW_RULES: readonly RowRule[] = [
       { party: { arg: 'to' }, direction: 'in', kind: 'Held funds received with the position', side: 'lender', note: CONSOLIDATION_NOTE },
     ],
   },
+  // #4537 part B — a basket loan's legs move between vaults one leg at a
+  // time, each measured (`asked` left, `arrived` reached the vault), always
+  // from the stored borrower's vault to the borrower position's current
+  // holder's. On an open loan (`OutflowReason.CONSOLIDATION`) the legs
+  // follow the position, still under the loan's lien; once the loan has
+  // closed (`OutflowReason.COLLATERAL_RELEASE`) what is left of each leg goes
+  // to the holder free. A move into the same vault emits nothing, so every
+  // event is a move between two wallets.
+  // The vault it left is charged what was sent; the vault it reached is
+  // credited what arrived, measured (Codex #4837 r2), with a short arrival
+  // said beside it.
+  {
+    id: 'BasketLegMoved.asked',
+    event: 'BasketLegMoved',
+    amount: { arg: 'asked' },
+    asset: { arg: 'asset' },
+    legs: [
+      { party: { arg: 'from' }, direction: 'out', kind: 'Collateral moved to the position’s new holder', side: 'borrower' },
+    ],
+  },
+  {
+    id: 'BasketLegMoved.arrived',
+    event: 'BasketLegMoved',
+    amount: { arg: 'arrived' },
+    asset: { arg: 'asset' },
+    legs: [
+      { party: { arg: 'to' }, direction: 'in', kind: 'Collateral received with the position', side: 'borrower' },
+    ],
+    shortDelivery: { net: 'asked', received: 'arrived' },
+  },
   {
     id: 'PerkPurchased.vpfiSpent',
     event: 'PerkPurchased',
@@ -2494,6 +2524,13 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PartialRepayLateFee: 'A part of the interest already shown: the late fee is inside the gross the payment’s LoanInterestPaid states.',
   // Borrowings: a grouping of the owner's loans; nothing moves when it changes.
   BorrowingOpened: 'A grouping of loans opened; moves nothing.',
+  // Rate auctions (#4132): the loans a settle opens are rows through their own
+  // loan events; the auction's own events move nothing out of the vault.
+  RateAuctionOpened: 'An auction request; moves nothing until a loan opens.',
+  AuctionBidPlaced: 'A bid; moves nothing until a loan opens.',
+  RateAuctionLoanOpened: 'The auction’s side of a loan whose own LoanInitiated is the row.',
+  AuctionFundsHeld: 'Money set aside under a hold in the owner’s own vault (any wallet part arrives there first); nothing leaves the vault.',
+  AuctionFundsReleased: 'A hold lifted in the owner’s own vault; nothing moves.',
   BorrowingLoanAdded: 'A loan added to a grouping; moves nothing.',
   BorrowingLoanDropped: 'A loan taken off a grouping’s list; moves nothing.',
   BorrowingLoanSeparated: 'A loan taken out of a grouping; moves nothing.',

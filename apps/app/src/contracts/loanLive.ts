@@ -9,10 +9,13 @@ import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { lifFeeOf, type LifTerms } from '../lib/initiationFee';
 import {
   interestTermEnd,
+  outageMoved,
   pausedSecondsBetween,
   proRataInterestSeconds,
+  readOutageWindow,
   readPauseLog,
   settlementInterestAt,
+  type OutageWindow,
   type PauseLog,
 } from '@vaipakam/lib/loanClock';
 
@@ -79,6 +82,12 @@ export interface LoanLive {
    *  moved by the paused time since the loan's start. Empty on a Diamond
    *  without the loan clock, which never moves a deadline. */
   pauseLog: PauseLog;
+  /** #3525 — the network's latest sequencer outage window
+   *  (`LoanClockFacet.getSequencerOutageWindow`), read at the same block. A
+   *  grace end inside it moves to its end on chain; read every grace end
+   *  through {@link graceEndOf}. `(0, 0)` on an L1 or a Diamond without the
+   *  sequencer clock, which never moves one. */
+  outageWindow: OutageWindow;
   // Collateral identity — a refinance-tagged offer must repeat these
   // EXACTLY for the collateral to carry over instead of re-pledging.
   collateralAsset: `0x${string}`;
@@ -120,6 +129,19 @@ export function pauseCreditOf(live: LoanLive, at: bigint = live.readAtTimestamp)
  *  in force up to it, and cannot know about a pause that has not begun. */
 export function loanEndTimeOf(live: LoanLive, at: bigint = live.readAtTimestamp): bigint {
   return originalLoanEndTimeOf(live) + pauseCreditOf(live, at);
+}
+
+/** The loan's EFFECTIVE grace end as of `at` — `LibLoanClock.graceEnd`: the
+ *  effective maturity plus the grace for its term, moved to the end of the
+ *  latest sequencer outage window when it falls inside it (#3525). Every
+ *  "past grace" gate and grace-bounded figure reads this, never maturity plus
+ *  grace alone, which is early by the outage's recovery window. */
+export function graceEndOf(
+  live: LoanLive,
+  graceSeconds: bigint,
+  at: bigint = live.readAtTimestamp,
+): bigint {
+  return outageMoved(loanEndTimeOf(live, at) + graceSeconds, live.outageWindow);
 }
 
 /** Seconds of the interest term left at `at` — `LibLoanClock
@@ -236,7 +258,7 @@ export function refinanceApprovalOf(
   // The effective grace end at the snapshot. A pause that begins later moves
   // it, and the contract's pull with it — an intrinsic race this bound cannot
   // see; the request then needs a fresh approval, never a short-paid lender.
-  const graceEnd = loanEndTimeOf(live) + opts.graceSeconds;
+  const graceEnd = graceEndOf(live, opts.graceSeconds);
   // acceptOffer rejects at ts >= expiresAt, so the last fillable
   // moment under the offer's own clock is expiresAt - 1.
   const lastFillable =
@@ -445,7 +467,7 @@ export async function readLoanLive(
     blockNumber !== undefined ? { blockNumber } : { blockTag: 'latest' },
   );
   const at = atBlock.number;
-  const [rawResult, ledgerResult, pauseLogResult] = await Promise.allSettled([
+  const [rawResult, ledgerResult, pauseLogResult, outageResult] = await Promise.allSettled([
     publicClient.readContract({
       address: diamondAddress,
       abi: DIAMOND_ABI_VIEM,
@@ -465,13 +487,20 @@ export async function readLoanLive(
     // paused" — treating it so would show an early deadline as current. A
     // Diamond without the loan clock answers an empty log, definitively.
     readPauseLog({ client: publicClient, diamond: diamondAddress, blockNumber: at }),
+    // MANDATORY too (#3525): every grace end is outage-moved on chain, and a
+    // window that could not be read is not "no outage" — it would show a
+    // grace end earlier than the chain's. A Diamond without the sequencer
+    // clock answers (0, 0), definitively.
+    readOutageWindow({ client: publicClient, diamond: diamondAddress, blockNumber: at }),
   ]);
   if (rawResult.status === 'rejected') throw rawResult.reason;
   if (pauseLogResult.status === 'rejected') throw pauseLogResult.reason;
+  if (outageResult.status === 'rejected') throw outageResult.reason;
   const raw = rawResult.value;
   return {
     readAtTimestamp: atBlock.timestamp,
     pauseLog: pauseLogResult.value,
+    outageWindow: outageResult.value,
     // A FAILED read is "unknown", never zero (Codex #1801 r8 P2): a seller
     // quote built on it is unavailable, not free.
     sellerClaimOnSale:

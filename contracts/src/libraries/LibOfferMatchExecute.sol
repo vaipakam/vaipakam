@@ -334,13 +334,15 @@ library LibOfferMatchExecute {
     /// @notice The match core on two offer values (#3851). Each side is a
     ///         stored offer its entry loaded once (`id != 0`), or a side built
     ///         in the call by one of the closed list of builders (`id == 0`):
-    ///         a lender side from an Auto-lend slot, a borrower side from the
-    ///         instant borrower's request. Every match check runs on both. The
+    ///         a lender side from an Auto-lend slot or a rate auction's filled
+    ///         bid, a borrower side from the instant borrower's request or a
+    ///         rate auction's borrower. Every match check runs on both. The
     ///         steps that apply a fill to a resting offer (its lien, its
     ///         remaining amount, its close, its token, its events) run only
     ///         for a side that rests on the book.
     /// @dev    Funds are never free of a lien in between: a slot side's
-    ///         principal leaves the owner's lending balance in the step just
+    ///         principal leaves the owner's lending balance (a rate auction
+    ///         bid's principal, the fill lien) in the step just
     ///         before the accept delivers it, exactly where a stored lender
     ///         offer's lien is reduced; a built borrower side's collateral is
     ///         under the fill lien its builder placed when it funded it, and
@@ -405,9 +407,15 @@ library LibOfferMatchExecute {
                 ),
                 bytes4(0)
             );
-        } else {
-            if (kind != LibVaipakam.LoanSource.Slot) revert ValueLenderSourceUnsupported(kind);
+        } else if (kind == LibVaipakam.LoanSource.Slot) {
             LibEncumbrance.unlienLendingBalance(L.creator, L.lendingAsset, mr.matchAmount);
+        } else if (kind == LibVaipakam.LoanSource.RateAuction) {
+            // #4132 — a rate auction's filled bid: its builder moved exactly
+            // the fill from the bid's lien to the fill lien; it leaves that
+            // lien here, in the step that delivers it.
+            LibEncumbrance.releaseFillPrincipal(L.creator, L.lendingAsset, mr.matchAmount);
+        } else {
+            revert ValueLenderSourceUnsupported(kind);
         }
 
         // Cross-facet call into the accept's internal entry — same body as

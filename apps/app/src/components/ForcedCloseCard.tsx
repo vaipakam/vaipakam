@@ -589,9 +589,14 @@ export function ForcedCloseCard({
           // failing; the sentence also covers no route being found.
           matchFallback === 'ready-needs-route'
           ? copy.forcedClose.raceFallbackSale
-          : matchFallback === 'blocked-no-consent'
-            ? copy.forcedClose.raceFallbackFails
-            : copy.forcedClose.raceFallbackUnknown;
+          : matchFallback === 'ready-unpriced-fallback'
+            ? copy.forcedClose.raceFallbackUnpriced
+            : // A distrusted price reverts the whole default (#4474), just
+              // as a missing consent does: the fee is all that is spent.
+              matchFallback === 'blocked-no-consent' ||
+                matchFallback === 'blocked-price-distrusted'
+              ? copy.forcedClose.raceFallbackFails
+              : copy.forcedClose.raceFallbackUnknown;
 
   /** ONE EXHAUSTIVE TABLE, because choosing the set by hand is the bug.
    *
@@ -671,7 +676,7 @@ export function ForcedCloseCard({
       outcomeNote: string | null;
       claimNote: string | null;
       /** Which confirmation receipt describes this state's economics. */
-      receipt: 'standard' | 'rental' | 'sale';
+      receipt: 'standard' | 'rental' | 'sale' | 'fallback';
       /** Which submitter-incentive note applies, if any. Only the
        *  internal match pays a matcher incentive, and only a successful
        *  sale pays the caller one; every other route pays the submitter
@@ -744,6 +749,32 @@ export function ForcedCloseCard({
       outcomeNote: copy.forcedClose.outcomeNoteRental,
       claimNote: copy.forcedClose.claimNote,
       receipt: 'rental',
+      incentive: null,
+    },
+    'ready-unpriced-fallback': {
+      body: copy.forcedClose.readyUnpricedFallback,
+      overdue: true,
+      // The match dispatch runs before the route rule, so an opposing
+      // position appearing settles the loan that way instead.
+      matchRace: true,
+      actionBlock: true,
+      outcomeNote: copy.forcedClose.outcomeNoteFallback,
+      claimNote: copy.forcedClose.claimNoteFallback,
+      receipt: 'fallback',
+      // No sale, so no sale incentive; no match, so no matcher fee.
+      incentive: null,
+    },
+    'blocked-price-distrusted': {
+      body: copy.forcedClose.blockedPriceDistrusted,
+      // Reached only after `defaultable` answered true.
+      overdue: true,
+      // The match dispatch returns before the route rule reverts, so a
+      // match can still settle this loan.
+      matchRace: true,
+      actionBlock: false,
+      outcomeNote: null,
+      claimNote: null,
+      receipt: 'standard',
       incentive: null,
     },
     'blocked-no-consent': {
@@ -848,7 +879,9 @@ export function ForcedCloseCard({
       ? copy.forcedClose.rentalReceipt
       : view.receipt === 'sale'
         ? copy.forcedClose.saleReceipt
-        : copy.forcedClose.receipt;
+        : view.receipt === 'fallback'
+          ? copy.forcedClose.fallbackReceipt
+          : copy.forcedClose.receipt;
   const outcomeNote = view.outcomeNote ?? copy.forcedClose.outcomeNote;
   const claimNote = view.claimNote ?? copy.forcedClose.claimNote;
 

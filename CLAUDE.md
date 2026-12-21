@@ -139,6 +139,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **VaultRepayFacet** / **VaultAssetRepayFacet** | Repayment paid from the borrower-side holder's own vault (#4211, #4210). `VaultRepayFacet.repayLoanFromVault` / `repayPartialFromVault` pay in the lending asset from the holder's own free balance (`LibOwnSpend`); `VaultAssetRepayFacet.repayWithVaultAsset` sells exactly a stated amount of another vault token (a holder sale, `OutflowReason.HOLDER_SALE`, so the #4211 wait and lock apply) and its measured proceeds pay. Both bind the payer and source (`LibRepaymentPayer`: FROM_VAULT, FROM_SALE) and self-call the ordinary `RepayFacet.repayLoan` / `repayPartial`, which self-calls back the source's leg host (`payRepaymentFromVault` / `payPartialFromVault`, `payRepaymentFromSale` / `payPartialFromSale`). The sale's legs draw only from that step's proceeds (a transient budget), and the step refuses unless the Diamond's balance of the lending asset ends where it began. **Refreshed together with RepayFacet**: a RepayFacet without the host reverts `FunctionDoesNotExist` on that source, and a host without the RepayFacet branch never receives the binding |
 | **ClaimViewFacet** | The claim reads: `getClaimable`, `getClaimableAmount`, `getBorrowerSurplusClaim`, `getFallbackSnapshot`, `getOwedAtDefault` and `getOwedAtInternalMatch`. Split off `ClaimFacet` along its read / write seam when ClaimFacet went over EIP-170. **These reads are NOT on ClaimFacet any more**, so an app or keeper that reads them through `ClaimFacetABI` must use `ClaimViewFacetABI` or the combined Diamond ABI. Selectors and return shapes are unchanged. **Refreshed together with ClaimFacet**; `RedeployFacets` repoints the six selectors. Hand-built test Diamonds add it with `LibTestClaimViewCut.withClaimView` |
 | **LenderIntentViewFacet** | The standing-intent reads: `getLenderIntent`, `getLenderIntentLivePrincipal`, `getLenderIntentCapital`, `getLenderIntentPriority` and the three paginated feeds `getActiveLenderIntents`, `getRollableIntentLoans` and `getLenderIntentsByOwner`. Split off `LenderIntentFacet` along its read / write seam when LenderIntentFacet went over EIP-170. **These reads are NOT on LenderIntentFacet any more**: an app or keeper reading them through `LenderIntentFacetABI` must use `LenderIntentViewFacetABI` or the combined Diamond ABI. The kill-switch and fill-floor getters stay with their setters on LenderIntentFacet. Selectors and return shapes are unchanged. **Refreshed together with LenderIntentFacet** |
+| **ConfidenceReadingFacet** | The pools' part in a reading of an asset's confidence tier (#4083): `readPools`, the Diamond-only entry `OracleFacet.readConfidenceTier` self-calls once with every pool its tier search found, through `IConfidencePoolReader`. It reads the pools under one TOTAL read bound per reading (and one bound per pool): first the pool that cleared the highest size in the asset's last recorded keeper reading, then the rest by quote-token worth at the guard price, and it skips only exactly (a pool whose quote balance is below the least a sale must be paid fails that size unwalked). Reaching the total bound never fails a size: an uncleared size stays undecided and the pools not reached are named. The walk stops once every tested size is cleared, so a steady reading walks one pool; every pool found still has its price band checked from the one read of its state, so a material pool off the band refuses the reading however early the sizes were decided. Pool returns are read by word position with range checks (`LibPriceGuard.venueWord` / `readSlot0`), never `abi.decode`d. It writes nothing. Split off `ConfidenceTierFacet` when the walk bound took that facet over EIP-170. **The pool reading is NOT on ConfidenceTierFacet any more.** **Refreshed together with ConfidenceTierFacet and OracleFacet**: a reading with no host reverts `FunctionDoesNotExist` |
 | **LenderCashOutFacet** | The lender's one door for cash from a loan they made (#3760): `cashOptions(tokenId, caller, amount)` answers for the three choices (sell now, the listing, the advance) with every refusal and the route already open on the position; `sellNow` tries up to `MAX_SELL_NOW_SOURCES` (8) buyers in the seller's order through each route's own entry (`InstantTakeoverFacet.takeoverInstantFor`, `EarlyWithdrawalDirectFacet.sellLoanViaBuyOfferFor`), skipping and reporting a refusing one, reverting only below the seller's least; `previewSellNow` runs the same fills and unwinds them. Also hosts the buying slot's consent (`setBuyingSlot`, #3667 Part B) and the holder's per-loan sale instruction (`setSaleInstruction` / `clearSaleInstruction` / `getSaleInstruction`, #3790 K2), which lapses on any change of holder, any lock of the holder's positions or vault (it records the holder's lock generation, `ProtectedAccountFacet.lockGenerationOf`: the PositionNFT holder-lock epoch plus the protected vault's lock count), any sale or takeover, and its end time (at most 90 days out); a `BuyingSlot` source runs `InstantTakeoverFacet.sellToSlotFor`. **Refreshed together with InstantTakeoverFacet, EarlyWithdrawalDirectFacet and SaleExitVerdictFacet** |
 | **LenderAdvanceFacet** | The advance against a lender position (#3760): `takeAdvance` (an Auto-lend slot whose owner turned on `setAdvanceSlot` pays the holder part of the outstanding principal at the slot's rate), `previewAdvance`, `advanceRefusals` and the ADMIN switch `setAdvancesEnabled` (ships off). Top-tier pairs only. It OPENS the record (`s.advances`, keyed by loan); every later booking and payout is `LenderSideFacet`'s |
 | **LenderSideFacet** | The runtime host of `LibLenderSide`, the ONE writer of `heldForLender` and `lenderClaims` (#3760): `bookArrival`, `bookFinal` and `settleAtTake` are `address(this)`-gated self-calls that apply the advance's order of payment (advance interest, advance, holder) when an advance is open; `bookHeldArrival` and `paySellersFirstOpen` (#3396) are the open-loan lender payment's two bookings (the held store with the holder's interest record, and open seller claims first), self-called by `SettlementLegFacet` for a delivered payment and for a released held record alike; the held booking pays any seller claim still open (one a sale opened while the payment was parked, Codex #4405 r1) out of the interest that arrived, through `SellerClaimFacet.paySellersFromVault`, before the holder's part, so **refresh SettlementLegFacet and SellerClaimFacet with this facet**; `payAdvance` (anyone, keeper-backed) moves what was set aside to the slot owner; `repayAdvance` is the holder's own repayment; `getAdvance` the read. `check-lender-side-writer.mjs`, pre-deploy step 1d5, refuses a write to either store outside the library and this host. **Every facet that adds to or takes from either store self-calls it while an advance is open, so refresh it with them**; reaches a chain by fresh deploy |
@@ -627,6 +628,31 @@ runs half of it on old code:
   (origination, the in-place extension, the obligation handover);
   `check-loan-start-term-writer.mjs`, pre-deploy step 1d4, refuses any other
   write. Reaches a chain by fresh deploy.
+
+- **RiskAccessFacet + LegalFacet + RiskPreviewFacet + LoanFacet + every
+  host inlining `LibOfferCreate` + RateAuctionSettleFacet — a rate auction's
+  committed party (#4132 AUC-064, AUC-065).** A party of a rate auction's
+  loan is held to the Terms version and the risk standing it had when it
+  committed (the open, the bid), and to nothing else: sanctions, pause, the
+  closing switch, the price guard, LTV, health factor, cadence and the
+  concentration cap are all asked at the settle as they stand then. The
+  exception is keyed to the commitment, not the wallet: the settle binds
+  (auction, bid) in transient storage around that one loan's parts and match
+  (`LibRateAuction.bindSettle`), so it never outlives the call, never applies
+  after the end time or to a withdrawn bid, and the same wallet's ordinary
+  steps elsewhere ask afresh. It lives in two hosts: the risk part in
+  `RiskAccessFacet.requireActorMayTransact`, which offer creation
+  (`LibOfferCreate`, inlined in OfferCreateFacet and OfferMaterializeFacet),
+  loan creation (LoanFacet) and the match gate
+  (`RiskPreviewFacet.assertMatchAllowed`) all self-call instead of inlining
+  `LibRiskAccess`; the Terms part in `LegalFacet.requireMayOpen`. A caller
+  refreshed without the host still runs the live check inline and refuses
+  every auction loan whose party changed its standing; a host refreshed
+  without the callers is never asked. The previews (`previewAccept`,
+  `previewMatch` and their risk mirrors) need no copy: the binding exists
+  only inside the settle, which no preview reaches, so outside it they and
+  the live check agree by construction. Reaches a chain by fresh deploy or
+  `RefreshAllFacetsInPlace`.
 
 - **The position state guard (#3710).** Every value-out marks the loan's
   position tokens through `LibPositionNFT` (a per-token state number, a wait
@@ -1617,7 +1643,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `BASKET_MATCH_ENABLED`, `AUTO_EXTEND_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `BASKET_MATCH_ENABLED`, `AUTO_EXTEND_ENABLED`, `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1643,10 +1669,14 @@ artifacts and stay in their respective env / config:
   `TIER_PUSH_RETRY_ENABLED`, and its #3097 steps on
   `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED` and
   `SANCTIONS_FLAG_REFRESH_ENABLED`, and its #4399 pledge record step's alert
-  and count on `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED`), the liquidator's read-only internal
+  and count on `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED`, and its
+  #4738 collection run, `runClaim` for a repaid loan's side its holder allowed
+  anyone to run, on `CLAIM_RUN_ENABLED`), the liquidator's read-only internal
   match availability record (#4142) on `MATCH_AVAILABILITY_ENABLED`,
   `prepayAutoList` (#2984) on
-  `PREPAY_AUTO_LIST_ENABLED`, `protectedAccount` (#3088) on
+  `PREPAY_AUTO_LIST_ENABLED`, `graceSale` (#3334, the grace-period sale
+  order of ERC-20 collateral, `postGraceSaleByAnyone`) on
+  `GRACE_SALE_ENABLED`, `protectedAccount` (#3088) on
   `PROTECTED_ACCOUNT_ENABLED` (its Telegram LOCK step also on
   `PROTECTED_LOCK_ENABLED`, its owner alerts on `PROTECTED_ALERTS_ENABLED`),
   `sanctionsStandInRefresh` (#3113, testnets only) on
@@ -1672,6 +1702,10 @@ artifacts and stay in their respective env / config:
   `fallbackEnd` (#3865, the dated end of a loan left in the fallback state:
   holder notices on `FALLBACK_END_ENABLED`, the permissionless
   `finishFallbackInKind` sends also on `FALLBACK_FINISH_ENABLED`),
+  the pre-grace watcher's "automatic step has not run" notices (#4425,
+  read-only: told once when the repayment steps open with a continuation
+  pending, and once at the due date with nothing run) on
+  `AUTOMATION_NOTICE_ENABLED`,
   `assetRankings` (#3446, off-chain only: the daily market-cap rankings
   the app's asset trust tiers read) on `ASSET_RANKINGS_ENABLED`,
   `liquidityConfidence`'s `holdTier` sends (#4083: the tier is proven on
@@ -3118,7 +3152,8 @@ The rules (owner decision, CanonicalSpecDesign §15):
   statement changes to the owner with the design**, as text: this statement
   changed to read so, this one dropped, this one new. The folder changes only
   after the owner's approval, and only by the thread that keeps it (the
-  design thread). A pull request never edits it.
+  design thread), in a docs pull request of its own whose record carries the
+  approval. No other pull request edits it.
 - **A pull request that changes behaviour names the statements it
   implements**, by id, in its description's "Statements" section — or says
   "No behaviour change", or "No canonical section covers this change" with

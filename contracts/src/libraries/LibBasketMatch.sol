@@ -289,7 +289,7 @@ library LibBasketMatch {
         // amount; a slot side draws it from the owner's lending balance.
         if (L.id != 0) {
             LibFacet.crossFacetCall(
-                abi.encodeWithSelector(EncumbranceMutateFacet.decrementOfferPrincipalLien.selector, L.id, mr.matchAmount),
+                abi.encodeCall(EncumbranceMutateFacet.decrementOfferPrincipalLien, (L.id, mr.matchAmount)),
                 bytes4(0)
             );
         } else {
@@ -298,9 +298,9 @@ library LibBasketMatch {
         }
         loanId = abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeWithSelector(
-                    OfferAcceptFacet.acceptOfferInternal.selector,
-                    B,
+                abi.encodeCall(
+                    OfferAcceptFacet.acceptOfferInternal,
+                    (B,
                     /* acceptorRiskAndTermsConsent */ true,
                     LibCarried.Fill({
                         isMatch: true,
@@ -320,7 +320,7 @@ library LibBasketMatch {
                         // its offer's record at the opening.
                         boundMinLiquidationLtvBps: 0,
                         boundMaxLiqDiscountBps: 0
-                    })
+                    }))
                 ),
                 LibOfferMatchExecute.VaultWithdrawFailed.selector
             ),
@@ -334,7 +334,7 @@ library LibBasketMatch {
         _closeBorrower(s, B.id, mr.matchAmount);
         LibPositionNFT.markOffersValueOut(L.id, B.id);
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(VaipakamNFTFacet.retireTerminalOfferTokens.selector, L.id, B.id),
+            abi.encodeCall(VaipakamNFTFacet.retireTerminalOfferTokens, (L.id, B.id)),
             LibOfferMatchExecute.NFTBurnFailed.selector
         );
         LibOfferMatchExecute._emitMatched(s, L, B, loanId, matcher, mr, lenderRemaining);

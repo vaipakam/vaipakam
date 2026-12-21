@@ -16,57 +16,16 @@
 import { encodeAbiParameters, keccak256, parseEther, type Address, type Hex } from 'viem';
 import { TOKEN_ABI, type Party, type ScenarioChain } from './scenarioChain';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { acceptTypedData } from '@vaipakam/lib/acceptCommitment';
+import { createOfferSigned, vaultOf, type OfferParams } from './offerPost';
+
+/** `createOffer`'s offer and deadline, in the order the call takes them;
+ *  the vault commitment's proof is added by {@link createOfferSigned}. */
+const offerPostArgs = (a: readonly [OfferParams, bigint]): readonly [OfferParams, bigint] => a;
 
 export const WETH: Address = '0x4200000000000000000000000000000000000006';
 const ZERO: Address = '0x0000000000000000000000000000000000000000';
 const ZERO_HASH = `0x${'0'.repeat(64)}` as Hex;
-
-/** EIP-712 AcceptTerms — field order and types are `LibAcceptTerms`'s typehash
- *  (the app's `useAcceptTerms.ts` carries the same list). */
-const ACCEPT_TERMS_TYPES = {
-  AcceptTerms: [
-    { name: 'acceptor', type: 'address' },
-    { name: 'offerCreator', type: 'address' },
-    { name: 'offerKey', type: 'bytes32' },
-    { name: 'offerType', type: 'uint8' },
-    { name: 'lendingAsset', type: 'address' },
-    { name: 'collateralAsset', type: 'address' },
-    { name: 'amount', type: 'uint256' },
-    { name: 'collateralAmount', type: 'uint256' },
-    { name: 'interestRateBps', type: 'uint256' },
-    { name: 'durationDays', type: 'uint256' },
-    { name: 'tokenId', type: 'uint256' },
-    { name: 'collateralTokenId', type: 'uint256' },
-    { name: 'quantity', type: 'uint256' },
-    { name: 'collateralQuantity', type: 'uint256' },
-    { name: 'assetType', type: 'uint8' },
-    { name: 'collateralAssetType', type: 'uint8' },
-    { name: 'prepayAsset', type: 'address' },
-    { name: 'useFullTermInterest', type: 'bool' },
-    { name: 'allowsPartialRepay', type: 'bool' },
-    { name: 'allowsPrepayListing', type: 'bool' },
-    { name: 'allowsParallelSale', type: 'bool' },
-    { name: 'refinanceTargetLoanId', type: 'uint256' },
-    { name: 'linkedLoanId', type: 'uint256' },
-    { name: 'parallelSaleOrderHash', type: 'bytes32' },
-    { name: 'periodicInterestCadence', type: 'uint8' },
-    { name: 'riskAndTermsConsent', type: 'bool' },
-    { name: 'acknowledgedIlliquidLendingAsset', type: 'address' },
-    { name: 'acknowledgedIlliquidCollateralAsset', type: 'address' },
-    { name: 'nonce', type: 'uint256' },
-    { name: 'deadline', type: 'uint256' },
-    { name: 'riskTermsHash', type: 'bytes32' },
-    { name: 'acceptorFull', type: 'bool' },
-    { name: 'acceptorMaxCStar', type: 'uint256' },
-    { name: 'acceptorAllowFullDowngrade', type: 'bool' },
-    // #3682 — the integrator a borrower acceptor names, last in the typehash.
-    { name: 'integrator', type: 'address' },
-    { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
-    // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
-    { name: 'minLiquidationLtvBps', type: 'uint16' },
-    { name: 'maxLiqDiscountBps', type: 'uint16' },
-  ],
-} as const;
 
 export interface LoanTerms extends OfferTerms {
   borrower: Party;
@@ -115,7 +74,7 @@ export async function postLenderOffer(sc: ScenarioChain, t: OfferTerms): Promise
   // The transaction deadline (#3412): the chain's own time plus the shared
   // window, never the host clock.
   const validUntil = txValidUntil(BigInt(await sc.now()));
-  const created = await sc.diamondWrite(t.lender, 'createOffer', [
+  const created = await createOfferSigned(sc, t.lender, ...offerPostArgs([
     {
       offerType: 0,
       lendingAsset: WETH,
@@ -152,7 +111,7 @@ export async function postLenderOffer(sc: ScenarioChain, t: OfferTerms): Promise
       maxLiqDiscountBps: 10_000,
     },
     validUntil,
-  ]);
+  ]));
   const offerEv = sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated');
   if (!offerEv) throw new Error('createOffer emitted no OfferCreated');
   const offerId = BigInt(offerEv.args.offerId as bigint);
@@ -184,7 +143,7 @@ export async function postBorrowRequest(sc: ScenarioChain, t: RequestTerms): Pro
   // The transaction deadline (#3412): the chain's own time plus the shared
   // window, never the host clock.
   const validUntil = txValidUntil(BigInt(await sc.now()));
-  const created = await sc.diamondWrite(t.borrower, 'createOffer', [
+  const created = await createOfferSigned(sc, t.borrower, ...offerPostArgs([
     {
       offerType: 1,
       lendingAsset: WETH,
@@ -221,7 +180,7 @@ export async function postBorrowRequest(sc: ScenarioChain, t: RequestTerms): Pro
       maxLiqDiscountBps: 10_000,
     },
     validUntil,
-  ]);
+  ]));
   const offerEv = sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated');
   if (!offerEv) throw new Error('createOffer emitted no OfferCreated');
   const offerId = BigInt(offerEv.args.offerId as bigint);
@@ -317,13 +276,13 @@ export async function acceptPostedOffer(sc: ScenarioChain, who: Party, offerId: 
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
   };
-  const signature = await sc.wallet(who).signTypedData({
-    account: sc.wallet(who).account!,
-    domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: sc.chain.id, verifyingContract: sc.diamond },
-    types: ACCEPT_TERMS_TYPES,
-    primaryType: 'AcceptTerms',
-    message: terms,
-  });
+  // #3379 B3 part 2c-2: the accept is proven to the acceptor's own vault,
+  // as the app signs it (`@vaipakam/lib/acceptCommitment`).
+  const w = sc.wallet(who);
+  const signature = await w.signTypedData({
+    account: w.account!,
+    ...acceptTypedData(terms, sc.chain.id, await vaultOf(sc, who)),
+  } as never);
   const accepted = await sc.diamondWrite(who, 'acceptOffer', [offerId, terms, signature]);
   const loanEv = sc.decodeDiamondLogs(accepted.logs).find((e) => e.eventName === 'LoanInitiated');
   if (!loanEv) throw new Error('acceptOffer emitted no LoanInitiated');
