@@ -391,3 +391,25 @@ test('a throttled public endpoint can use a verified read backup without repeati
   )
   await assert.rejects(wrong({ method: 'eth_call' }), /Unexpected network/)
 })
+
+test('80 concurrent market reads retain their response timeout while queued', async (t) => {
+  const { targetReader } = await import('../src/scopedWallet.ts')
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    init?.signal?.throwIfAborted()
+    const body = await new Request(input, init).json()
+    assert.ok(Array.isArray(body) && body.length <= 8)
+    return Response.json(
+      body.map(({ id, method }) => {
+        if (method === 'eth_call') calls++
+        return { jsonrpc: '2.0', id, result: method === 'eth_chainId' ? '0x14a34' : '0x01' }
+      }),
+    )
+  })
+  const read = await targetReader(84532)
+  const results = await Promise.all(
+    Array.from({ length: 80 }, () => read({ method: 'eth_call', params: [{ to: address }, 'latest'] })),
+  )
+  assert.equal(calls, 80)
+  assert.ok(results.every((value) => value === '0x01'))
+})

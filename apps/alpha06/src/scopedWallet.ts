@@ -69,23 +69,28 @@ export async function targetReader(id: Network): Promise<Read> {
   function endpoint(url: string): Read {
     // Coalesce parallel inventory reads and pace bursts on shared public endpoints.
     // These requests are read-only. Signatures never enter this transport.
-    let next = 0
+    const batchSize = 8
+    let slots = batchSize
+    let release = Promise.resolve()
     const client = createPublicClient({
       chain,
       transport: http(url, {
         retryCount: 0,
         timeout: 3000,
-        batch: { wait: 40, batchSize: 8 },
-        async onFetchRequest() {
-          const now = performance.now()
-          const delay = Math.max(0, next - now)
-          // Leave headroom below the public endpoint’s 25 calls per second.
-          next = now + delay + 410
-          if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
-        },
+        batch: { wait: 40, batchSize },
       }),
     })
-    return (args) => client.request(args as Parameters<typeof client.request>[0])
+    return async (args) => {
+      // Admit eight reads per window before starting the HTTP timeout. Chain
+      // windows so a suspended tab cannot release the entire queue at once.
+      if (slots === 0) {
+        slots = batchSize
+        release = release.then(() => new Promise<void>((resolve) => setTimeout(resolve, 410)))
+      }
+      slots--
+      await release
+      return client.request(args as Parameters<typeof client.request>[0])
+    }
   }
   return verifiedReads(
     id,
