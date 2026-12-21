@@ -6,7 +6,17 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type AbiEvent, type Address, type Hex, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { collateralFunded, collateralWithdrawn, reserveLegSet, topUpCleared, topUpLevelsSet } from './basketTopUpRead';
+import {
+  collateralFunded,
+  collateralWithdrawn,
+  readBasketTopUp,
+  reserveLegSet,
+  topUpCalls,
+  topUpCleared,
+  topUpLevelsSet,
+  topUpRunMoved,
+  topUpTarget,
+} from './basketTopUpRead';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Address;
 const OTHER = '0x00000000000000000000000000000000000000e2' as Address;
@@ -112,5 +122,86 @@ describe('topUpCleared', () => {
     expect(topUpCleared([log], DIAMOND, ME, 8n)).toBe(false);
     expect(topUpCleared([log], DIAMOND, YOU, 7n)).toBe(false);
     expect(topUpCleared([log], OTHER, ME, 7n)).toBe(false);
+  });
+});
+
+describe('topUpTarget and topUpCalls', () => {
+  it('names the loan alone when it is known, so a borrowing already opened is never named beside it', () => {
+    expect(topUpTarget(7n, 42n)).toEqual([0n, 42n]);
+    expect(topUpTarget(0n, 42n)).toEqual([0n, 42n]);
+    expect(topUpTarget(7n, 0n)).toEqual([7n, 0n]);
+  });
+  it('builds every step that may open a borrowing with exactly one identifier', () => {
+    const calls = [
+      topUpCalls.setReserveLeg(7n, 42n, WETH).args,
+      topUpCalls.fund(7n, 42n, 5n).args,
+      topUpCalls.arm(7n, 42n, { any: 1 }).args,
+    ];
+    for (const a of calls) expect([a[0], a[1]]).toEqual([0n, 42n]);
+    expect(topUpCalls.arm(7n, 42n, 'x').functionName).toBe('setStandingInstructions');
+  });
+});
+
+describe('topUpRunMoved', () => {
+  const base = { loanId: 42n, borrowingId: 7n, holder: ME, amount: 5n, hfBefore: 1n, hfAfter: 2n, reserveLeft: 0n, caller: YOU };
+  it('reads a single-asset run and a basket leg run by the one rule', () => {
+    expect(topUpRunMoved('CollateralTopUpRun', { ...base, newCollateralAmount: 9n })).toEqual({ loanId: 42n, borrowingId: 7n, asset: null, amount: 5n });
+    expect(topUpRunMoved('BasketLegTopUpRun', { ...base, asset: WETH, legIndex: 1n, newLegAmount: 9n })).toEqual({
+      loanId: 42n,
+      borrowingId: 7n,
+      asset: WETH,
+      amount: 5n,
+    });
+  });
+  it('is null for any other event', () => {
+    expect(topUpRunMoved('StandingInstructionSkipped', base)).toBeNull();
+  });
+});
+
+describe('readBasketTopUp', () => {
+  const LOAN = 42n;
+  function ctx(view: Record<string, unknown>) {
+    const answers: Record<string, unknown> = {
+      getLoanCollateral: [1, [{ asset: WETH, amount: 10n }]],
+      borrowingOf: 7n,
+      getStandingInstructionConfig: { triggerMinHf: 1n, triggerMaxHf: 2n, targetMaxHf: 3n, minMarginHf: 0n },
+      checkLiquidity: 0,
+      getBorrowingReserve: {
+        owner: ME,
+        collateralAsset: WETH,
+        collateralReserve: 5n,
+        instructions: { topUpTriggerHf: 1n, topUpTargetHf: 2n },
+        topUpsNow: [],
+        accountSkipNow: 0,
+        topUpSkipsNow: [],
+        ...view,
+      },
+      getBorrowingLoans: [LOAN],
+    };
+    const client = {
+      getBlockNumber: async () => 100n,
+      readContract: async ({ functionName }: { functionName: string }) => answers[functionName],
+    };
+    return { client: client as never, diamond: DIAMOND };
+  }
+  const subject = { loanId: LOAN, wallet: ME, holdsBorrowerPosition: true, active: true, lendingAsset: OTHER };
+  it("states the plan's skip reason for this loan's top-up", async () => {
+    const r = await readBasketTopUp(
+      ctx({ topUpSkipsNow: [{ loanId: LOAN, reason: 5, missing: 0n, instruction: 1 }, { loanId: 9n, reason: 2, missing: 0n, instruction: 1 }] }),
+      subject,
+    );
+    expect(r?.topUpNow).toBeNull();
+    expect(r?.topUpSkipNow).toEqual({ reason: 5, missing: 0n });
+  });
+  it("states the whole borrowing's skip when the account is held", async () => {
+    const r = await readBasketTopUp(ctx({ accountSkipNow: 7 }), subject);
+    expect(r?.topUpSkipNow).toEqual({ reason: 7, missing: 0n });
+  });
+  it('names no skip when a run would move collateral, or when the plan names none', async () => {
+    const due = await readBasketTopUp(ctx({ topUpsNow: [{ loanId: LOAN, healthFactor: 1n, amount: 3n }] }), subject);
+    expect(due?.topUpNow).toEqual({ healthFactor: 1n, amount: 3n });
+    expect(due?.topUpSkipNow).toBeNull();
+    const none = await readBasketTopUp(ctx({}), subject);
+    expect(none?.topUpSkipNow).toBeNull();
   });
 });

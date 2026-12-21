@@ -32,6 +32,13 @@ export interface BasketTopUpRead {
    *  plan, `getBorrowingReserve(...).topUpsNow`); null when no run is due or
    *  there is no borrowing. */
   topUpNow: { healthFactor: bigint; amount: bigint } | null;
+  /** Why a top-up run now would move nothing for this loan, as the protocol's
+   *  own plan says (`getBorrowingReserve(...).topUpSkipsNow`, or the whole
+   *  borrowing's `accountSkipNow`): the `StandingInstructionSkipped` reason
+   *  code and what was missing. Null when the plan names no skip for it: the
+   *  loan is above its starting level, or nothing is set or reserved. A
+   *  surface states this reason, never a guessed cause. */
+  topUpSkipNow: { reason: number; missing: bigint } | null;
   /** The block every figure was read at. */
   block: bigint;
 }
@@ -87,6 +94,7 @@ export async function readBasketTopUp(ctx: Ctx, subject: BasketTopUpSubject, blo
   let triggerHf = 0n;
   let targetHf = 0n;
   let topUpNow: BasketTopUpRead['topUpNow'] = null;
+  let topUpSkipNow: BasketTopUpRead['topUpSkipNow'] = null;
   if (borrowingId !== 0n) {
     const [view, loans] = await Promise.all([
       read<{
@@ -95,6 +103,8 @@ export async function readBasketTopUp(ctx: Ctx, subject: BasketTopUpSubject, blo
         collateralReserve: bigint;
         instructions: { topUpTriggerHf: bigint; topUpTargetHf: bigint };
         topUpsNow: readonly { loanId: bigint; healthFactor: bigint; amount: bigint }[];
+        accountSkipNow: number;
+        topUpSkipsNow: readonly { loanId: bigint; reason: number; missing: bigint; instruction: number }[];
       }>(ctx, 'getBorrowingReserve', [borrowingId, wallet], at),
       read<readonly bigint[]>(ctx, 'getBorrowingLoans', [borrowingId], at),
     ]);
@@ -106,6 +116,9 @@ export async function readBasketTopUp(ctx: Ctx, subject: BasketTopUpSubject, blo
     targetHf = BigInt(view.instructions.topUpTargetHf);
     const item = view.topUpsNow.find((t) => t.loanId === loanId);
     topUpNow = item ? { healthFactor: item.healthFactor, amount: item.amount } : null;
+    const skip = view.topUpSkipsNow.find((t) => t.loanId === loanId && Number(t.instruction) === TOP_UP_INSTRUCTION);
+    if (!item && Number(view.accountSkipNow) !== 0) topUpSkipNow = { reason: Number(view.accountSkipNow), missing: 0n };
+    else if (!item && skip) topUpSkipNow = { reason: Number(skip.reason), missing: BigInt(skip.missing) };
   }
   return {
     facts: {
@@ -129,6 +142,7 @@ export async function readBasketTopUp(ctx: Ctx, subject: BasketTopUpSubject, blo
       minMarginHf: BigInt(cfg.minMarginHf),
     },
     topUpNow,
+    topUpSkipNow,
     block: at,
   };
 }
@@ -140,14 +154,37 @@ async function priced(ctx: Ctx, asset: Address, block: bigint): Promise<boolean 
   return status === null ? null : Number(status) === LIQUID;
 }
 
+/** `StandingInstructionSkipped.instruction` for the collateral top-up. */
+const TOP_UP_INSTRUCTION = 1;
+
+/**
+ * @notice The (borrowingId, loanId) pair a step that may open a borrowing
+ *         takes. The contract refuses both set (`BorrowingOrLoanRequired`),
+ *         so this names ONE: the loan when it is known (the contract finds
+ *         the borrowing it counts in, or opens one for it), else the
+ *         borrowing. Every call below builds its pair here.
+ */
+export function topUpTarget(borrowingId: bigint, loanId: bigint): readonly [bigint, bigint] {
+  return loanId !== 0n ? [0n, loanId] : [borrowingId, 0n];
+}
+
 /** The arguments of each step's call, one shape for both apps. The first
- *  three take the loan as well as the borrowing, so a step on a loan with no
- *  borrowing yet opens one for it (`borrowingId` 0). */
+ *  three name the loan or the borrowing through {@link topUpTarget}, so a
+ *  step on a loan with no borrowing yet opens one for it. */
 export const topUpCalls = {
-  setReserveLeg: (borrowingId: bigint, loanId: bigint, asset: Address) => ({ functionName: 'setReserveLeg' as const, args: [borrowingId, loanId, asset] as const }),
+  setReserveLeg: (borrowingId: bigint, loanId: bigint, asset: Address) => ({
+    functionName: 'setReserveLeg' as const,
+    args: [...topUpTarget(borrowingId, loanId), asset] as const,
+  }),
   fund: (borrowingId: bigint, loanId: bigint, amount: bigint) => ({
     functionName: 'fundBorrowingReserve' as const,
-    args: [borrowingId, loanId, COLLATERAL_RESERVE_KIND, amount] as const,
+    args: [...topUpTarget(borrowingId, loanId), COLLATERAL_RESERVE_KIND, amount] as const,
+  }),
+  /** `setStandingInstructions` with the top-up levels; `instructions` is
+   *  `topUpInstructionInput(trigger, target)`. */
+  arm: <I>(borrowingId: bigint, loanId: bigint, instructions: I) => ({
+    functionName: 'setStandingInstructions' as const,
+    args: [...topUpTarget(borrowingId, loanId), instructions] as const,
   }),
   withdraw: (account: Address, borrowingId: bigint, amount: bigint) => ({
     functionName: 'withdrawBorrowingReserve' as const,
@@ -212,4 +249,25 @@ export function topUpLevelsSet(logs: readonly Log[], diamond: Address, owner: Ad
  *  on the borrowing (`StandingInstructionsCleared`). */
 export function topUpCleared(logs: readonly Log[], diamond: Address, owner: Address, borrowingId: bigint): boolean {
   return ownEvents(logs, diamond, 'StandingInstructionsCleared').some((a) => sameAddr(a.owner, owner) && a.borrowingId === borrowingId);
+}
+
+/** The two events a collateral top-up run moves collateral with: one asset
+ *  (`CollateralTopUpRun`) or one leg of a basket (`BasketLegTopUpRun`). A
+ *  receipt consumer filters by these names, never by one of them. */
+export const TOP_UP_RUN_EVENTS = ['CollateralTopUpRun', 'BasketLegTopUpRun'] as const;
+
+/**
+ * @notice What a top-up run event moved: the loan, the borrowing, the asset
+ *         (the basket leg's asset; null for a single-asset loan, whose asset
+ *         is the loan's collateral) and the amount. Null for any other event,
+ *         so a consumer reads both forms through this one rule.
+ */
+export function topUpRunMoved(
+  eventName: string,
+  args: Record<string, unknown>,
+): { loanId: bigint; borrowingId: bigint; asset: Address | null; amount: bigint } | null {
+  if (!(TOP_UP_RUN_EVENTS as readonly string[]).includes(eventName)) return null;
+  if (typeof args.loanId !== 'bigint' || typeof args.borrowingId !== 'bigint' || typeof args.amount !== 'bigint') return null;
+  const asset = eventName === 'BasketLegTopUpRun' && typeof args.asset === 'string' ? (args.asset as Address) : null;
+  return { loanId: args.loanId, borrowingId: args.borrowingId, asset, amount: args.amount };
 }
