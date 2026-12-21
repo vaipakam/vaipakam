@@ -5658,6 +5658,7 @@ const copySource = {
     clear: 'Turn the top-up off',
     clearing: 'Turning off…',
     cleared: 'The top-up is off. Your reserve stays where it is until you withdraw it.',
+    clearedUnread: 'The step went through, but the receipt did not show the top-up turned off. The card re-reads it.',
     withdrawTitle: 'Your reserve',
     receiptLeg: {
       youReceive: tmpl('Nothing now. Your reserve for this loan’s borrowing will hold {{symbol}}.', ['symbol']),

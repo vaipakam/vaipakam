@@ -1,0 +1,11 @@
+## Indexer, agent and app fixes — basket loan collateral top-up in both apps (advances #4537)
+
+A borrower holding a basket loan can now set up a collateral top-up from the loan's page in both the app and alpha05. The steps are: name one of the basket's priced collateral tokens as the top-up token (the loan's borrowing opens in the same step if it has none), add some of that token to a reserve in the borrower's own vault, set a start level and a target level for the health factor, and later turn the top-up off or take the reserve back.
+
+Each step shows the facts it depends on before anything is signed: the basket's tokens and whether each has a price the protocol reads, the borrowing, what is reserved now, the current levels, and what a top-up would move if it ran now. A step that cannot be taken says why. Adding to the reserve asks for an exact approval only, and puts it back if the step stops part-way.
+
+What happened is read from the transaction's receipt, never assumed: the token named, the amount added and the total now reserved, the levels recorded, the top-up turned off, and the amount taken back. If the receipt does not show the expected change, the page says so.
+
+The read of the loan's top-up state and the receipt readers now live once in the shared library, so both apps read the same facts the same way.
+
+The reserve stays in the borrower's own vault, locked for this loan's top-up until it moves into collateral or is taken back. A top-up does not promise to stop a liquidation.
