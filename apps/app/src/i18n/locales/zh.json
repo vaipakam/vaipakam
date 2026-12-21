@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "已在利率拍卖中出价",
         "RateAuctionLoanOpened": "已从利率拍卖开立贷款",
         "AuctionFundsHeld": "已为利率拍卖保留",
-        "AuctionFundsReleased": "已从利率拍卖释放"
+        "AuctionFundsReleased": "已从利率拍卖释放",
+        "BorrowingReserveFundedFromVault": "从金库为借款储备注资",
+        "SharedTopUpSet": "已设置共享补充",
+        "SharedTopUpChangeQueued": "已安排共享补充变更",
+        "SharedTopUpCleared": "已关闭共享补充",
+        "SharedTopUpMoved": "担保品已在您的贷款之间转移"
       },
       "unavailableFallback": "您的当前贷款和租赁始终可在这里查看",
       "positionsLink": "我的持仓"
