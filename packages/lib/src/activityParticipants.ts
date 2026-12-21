@@ -587,6 +587,8 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'BasketClosingLineSet',
       // #4537 — the weakest leg's share of the basket limit, naming who set it.
       'BasketWeakestLegShareSet',
+      // #4829 — the lowest tier a basket asset may have, naming who set it.
+      'BasketLowestTierSet',
       'BuybackRemittanceReceiverSet',
       'CollateralListingExecutorUpdated',
       'CrossChainMessengerSet',

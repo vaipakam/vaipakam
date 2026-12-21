@@ -3921,6 +3921,8 @@
       "prepayListingBufferUnset": "未设置，因此所有新挂单都会被拒绝",
       "baskets": "抵押品组合",
       "basketsHint": "报价是否可以指定组合：用两到三种抵押代币代替一种。关闭时拒绝新的组合报价，也拒绝从已发布的组合报价开立贷款；已开立的组合贷款保留每一个步骤。",
+      "basketLowestTier": "组合中的最低等级",
+      "basketLowestTierHint": "资产被列入组合所需的最低流动性等级，从 1（最薄）到 3（最深）。在发布组合报价或槽位时以及每次成交时检查；已开立的组合贷款保留每一个步骤。",
       "rewardsHeading": "VPFI 费率与奖励",
       "fullTariff": "VPFI 完整费率",
       "fullTariffHint": "按其实际作用显示：仅在其开关开启且本网络为 VPFI 主网络时生效。关闭会拒绝所有选择完整费率的申请。",
@@ -5557,6 +5559,8 @@
     "BasketLegQuoteOutOfRange": "为组合中一种抵押资产报出的数量超出了平仓现在卖出该资产的范围。没有任何资金移动。请重新读取计划并在其范围内报价。",
     "BasketBorrowingPowerExceeded": "该组合不足以支持这么多借款：每种资产按自身上限计算，流动性较低的资产最多只能按流动性较高资产的一定比例计算。请减少借款或增加流动性较高的资产。",
     "BasketWeakestLegShareOutOfRange": "流动性较低的组合资产与流动性较高资产并列可计入的比例必须在 25% 到 75% 之间。请在此范围内选择一个值。",
+    "BasketLowestTierOutOfRange": "组合允许的最低等级必须是 1（最薄）、2 或 3（最深）。",
+    "BasketLegTierBelowLowest": "组合中有一项资产的流动性等级低于组合目前接受的最低等级。请将其移出组合，或选择流动性更深的资产。",
     "BasketMatchNeedsBaskets": "这里只能撮合两个篮子报价。只有一种担保品的报价请通过普通撮合处理。",
     "NotABasketOffer": "此报价不接受抵押资产篮子，因此没有可预览的篮子。请将其作为普通报价接受。"
   }

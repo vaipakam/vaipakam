@@ -8827,6 +8827,7 @@ export const copy = {
       rewardGraceSeconds: B('Reward day-close grace'),
       notificationFeeVpfi: B('Notification fee per loan side'),
       basketsEnabled: B('Collateral baskets'),
+      basketLowestTier: B('Lowest liquidity tier in a basket (1 thinnest, 3 deepest)'),
       periodicInterestEnabled: B('Periodic interest'),
       numeraireSymbol: B('Numeraire'),
       minPrincipalForFinerCadence: B('Smallest principal for a finer payment schedule'),

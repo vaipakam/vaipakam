@@ -3921,6 +3921,8 @@
       "prepayListingBufferUnset": "non défini, donc toute nouvelle mise en vente est refusée",
       "baskets": "Panier de garanties",
       "basketsHint": "Si une offre peut désigner un panier : deux ou trois jetons de garantie au lieu d'un seul. Désactivé refuse les nouvelles offres avec panier et l'ouverture d'un prêt à partir d'une offre déjà publiée ; les prêts avec panier déjà ouverts conservent chaque étape.",
+      "basketLowestTier": "Niveau le plus bas dans un panier",
+      "basketLowestTierHint": "Le niveau de liquidité le plus bas qu'un actif peut avoir pour figurer dans un panier, de 1 (le moins liquide) à 3 (le plus liquide). Il est vérifié à la publication d'une offre ou d'un emplacement avec panier et à chaque exécution ; les prêts avec panier déjà ouverts conservent chaque étape.",
       "rewardsHeading": "Barème de frais VPFI et récompenses",
       "fullTariff": "Barème complet de frais VPFI",
       "fullTariffHint": "Affiché tel qu’il agit : actif seulement tant que son interrupteur est activé et que ce réseau est le réseau principal de VPFI. Désactivé refuse toute adhésion au barème complet.",
@@ -5557,6 +5559,8 @@
     "BasketLegQuoteOutOfRange": "Le montant coté pour un actif en garantie du panier sort de ce que la clôture en vend maintenant. Rien n’a bougé. Relisez le plan et cotez dans sa fourchette.",
     "BasketBorrowingPowerExceeded": "Le panier ne garantit pas autant d’emprunt : chaque actif compte à sa propre limite, et les actifs moins liquides ne comptent que jusqu’à une part des plus liquides. Empruntez moins ou ajoutez des actifs plus liquides.",
     "BasketWeakestLegShareOutOfRange": "La part que les actifs moins liquides du panier peuvent compter à côté des plus liquides doit être comprise entre 25 % et 75 %. Choisissez une valeur dans cette plage.",
+    "BasketLowestTierOutOfRange": "Le niveau le plus bas autorisé dans un panier doit être 1 (le moins liquide), 2 ou 3 (le plus liquide).",
+    "BasketLegTierBelowLowest": "Le niveau de liquidité d'un actif est inférieur au niveau le plus bas que les paniers acceptent désormais. Retirez-le du panier ou choisissez un actif plus liquide.",
     "BasketMatchNeedsBaskets": "Seules deux offres de panier peuvent être appariées ici. Appariez une offre à une seule garantie via l’appariement ordinaire.",
     "NotABasketOffer": "Cette offre ne prend pas de panier d’actifs en garantie, donc il n’y a pas de panier à prévisualiser. Acceptez-la comme une offre ordinaire."
   }
