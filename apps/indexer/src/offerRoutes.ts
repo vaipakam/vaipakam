@@ -31,6 +31,7 @@
  * gracefully handle the case where rows are inserted between requests.
  */
 
+import { storedTermAtSql } from './offerTermSql';
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
@@ -653,8 +654,10 @@ export async function handleOffersActive(req: Request, env: Env): Promise<Respon
       binds.push(market.collateralAsset);
     }
     if (market.durationDays !== null) {
-      conds.push('duration_days = ?');
-      binds.push(market.durationDays);
+      // #4734 — an offer is in the tenor of its term now: a due-by request
+      // the indexer has read the date of, the whole days left to it.
+      conds.push(`${storedTermAtSql('', '?')} = ?`);
+      binds.push(Math.floor(Date.now() / 1000), market.durationDays);
     }
     if (excludeExpired) {
       // Same predicate /offers/markets applies: 0 = GTC (never expires).

@@ -392,6 +392,26 @@ describe('POST /signed-offers — a borrower request due by a date (#4734)', () 
     const res = await post(makeEnv(null), dated({ dueBy: '99999999999999' }));
     expect(await res.json()).toEqual({ error: 'invalid-dueBy' });
   });
+
+  it('is in the book of its term now (the whole days left), never at tenor 0 (Codex #4884 r1)', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env } = makeChainEnv();
+    const order = dated({ dueBy: String(NOW() + 10 * DAY + 3_600) });
+    expect((await post(env, order)).status).toBe(201);
+    const book = async (days: number) => {
+      const res = await handleSignedOffersGet(
+        new Request(
+          `http://indexer.test/signed-offers?chainId=${CHAIN_ID}&lendingAsset=${order.lendingAsset}` +
+            `&collateralAsset=${order.collateralAsset}&durationDays=${days}`,
+        ),
+        env,
+      );
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { offers: unknown[] }).offers.length;
+    };
+    expect(await book(10)).toBe(1);
+    expect(await book(30)).toBe(0);
+  });
 });
 
 describe('POST /signed-offers — who may take the order, in stages (#4810)', () => {
@@ -1765,6 +1785,28 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     const again = await postWith(env, order, { publication: consent });
     expect(again.status).toBe(409);
     expect(await again.json()).toMatchObject({ error: 'publication-withdrawn', withdrawnAt });
+  });
+
+  it('a withdrawal landing between the lookup and the write keeps the order out: the check and the insert are one statement (Codex #4884 r1)', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    const consent = await sign(env, 'PublishSignedOffer', order);
+    // The maker's withdrawal commits after the POST's lookup and before its
+    // write: injected at the moment the write is prepared.
+    const d1 = env.DB as unknown as { prepare: (sql: string) => unknown };
+    const prepare = d1.prepare.bind(d1);
+    d1.prepare = (sql: string) => {
+      if (sql.includes('INSERT OR IGNORE INTO signed_offers')) {
+        db.prepare(`INSERT OR IGNORE INTO signed_offer_withdrawals (chain_id, order_hash, withdrawn_at) VALUES (?, ?, ?)`).run(CHAIN_ID, hash, 1234);
+      }
+      return prepare(sql);
+    };
+    const res = await postWith(env, order, { publication: consent });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'publication-withdrawn', withdrawnAt: 1234 });
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM signed_offers WHERE order_hash = ?`).get(hash)).toEqual({ n: 0 });
   });
 
   it('reads the publication by the chain\'s indexed time: listed from the open time, or from the upload if later', async () => {

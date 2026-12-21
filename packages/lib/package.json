@@ -58,6 +58,10 @@
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"
     },
+    "./dueBy": {
+      "types": "./src/dueBy.ts",
+      "default": "./src/dueBy.ts"
+    },
     "./acceptCommitment": {
       "types": "./src/acceptCommitment.ts",
       "default": "./src/acceptCommitment.ts"

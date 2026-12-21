@@ -63,6 +63,7 @@ CREATE TABLE offers (
   is_offset_vehicle     INTEGER NOT NULL DEFAULT 0,
   takeover_loan_id      INTEGER NOT NULL DEFAULT 0,
   updated_at            INTEGER NOT NULL DEFAULT 0,
+  due_by                INTEGER,
   PRIMARY KEY (chain_id, offer_id)
 );`;
 
@@ -452,6 +453,42 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
       3_000,
     );
     expect(summaryRows(h)).toEqual([]);
+  });
+
+  it('a due-by request is in the market of its term NOW, and moves a tenor down as each whole day passes, with no write (#4734)', async () => {
+    const h = freshDb();
+    const DAY = 86_400;
+    const T0 = 1_000_000;
+    // A signed dated order (term 0 stored, the date in the canonical order)
+    // and a stored on-chain request whose read date leaves 10 days.
+    insertSigned(h, { orderHash: 'dated', offerType: 1, lendingAsset: L1, durationDays: 0, rateBps: 450 });
+    h.db.prepare(`UPDATE signed_offers SET order_json = ?, updated_at = ? WHERE order_hash = 'dated'`).run(
+      JSON.stringify({ dueBy: String(T0 + 10 * DAY + 100) }),
+      T0,
+    );
+    insertOffer(h, { offerType: 1, lendingAsset: L2, durationDays: 30, rateBps: 500 });
+    h.db.prepare(`UPDATE offers SET due_by = ?, updated_at = ? WHERE lending_asset = ?`).run(T0 + 10 * DAY + 100, T0, L2);
+    const tenors = () =>
+      h.db
+        .prepare(`SELECT lending_asset, duration_days, total FROM market_summary WHERE chain_id = ${CHAIN_ID} ORDER BY lending_asset`)
+        .all() as Array<{ lending_asset: string; duration_days: number; total: number }>;
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, T0 - 10, T0, 0, 0);
+    expect(tenors()).toEqual([
+      { lending_asset: L1, duration_days: 10, total: 1 },
+      { lending_asset: L2, duration_days: 10, total: 1 },
+    ]);
+    // A sweep inside the same day moves nothing.
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, T0, T0 + 50, 0, 0);
+    expect(tenors().map((r) => r.duration_days)).toEqual([10, 10]);
+    // The next whole day passes with no write: both leave 10 and join 9.
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, T0 + 50, T0 + DAY + 50, 0, 0);
+    expect(tenors()).toEqual([
+      { lending_asset: L1, duration_days: 9, total: 1 },
+      { lending_asset: L2, duration_days: 9, total: 1 },
+    ]);
+    // The one-market refresh groups the signed order at its term now.
+    await refreshOneMarketSummary(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1, durationDays: 8 }, T0 + 2 * DAY + 50);
+    expect(tenors().filter((r) => r.lending_asset === L1).map((r) => r.duration_days).sort()).toEqual([8, 9]);
   });
 
   it('migration 0037 seeds the sweep watermark for chains with existing rows (Codex #1288 r3)', () => {
