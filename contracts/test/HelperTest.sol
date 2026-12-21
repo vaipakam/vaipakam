@@ -1315,13 +1315,14 @@ contract HelperTest {
 
     /// @dev Borrowing A — mirrors `DeployDiamond._getBorrowingSelectors`.
     function getStandingInstructionPlanFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
         selectors[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
         selectors[2] = StandingInstructionPlanFacet.previewPayments.selector;
         selectors[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
         selectors[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
         selectors[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+        selectors[6] = StandingInstructionPlanFacet.topUpLiftsTo.selector;
     }
 
     function getExitInstructionSettingsFacetSelectors() public pure returns (bytes4[] memory selectors) {

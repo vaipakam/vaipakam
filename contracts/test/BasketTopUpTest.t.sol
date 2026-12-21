@@ -12,6 +12,7 @@ import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.s
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {IBasketHealth} from "../src/interfaces/IBasketHealth.sol";
 import {IBasketLienHost} from "../src/interfaces/IBasketLienHost.sol";
@@ -401,5 +402,75 @@ contract BasketTopUpTest is SetupTest {
         assertEq(reason, LibStandingInstructions.SKIP_PRICE_UNAVAILABLE, "for the price");
         assertEq(_legB(), legBefore, "nothing moved");
         assertEq(_reserve(b).collateralReserve, 10_000 ether, "the reserve is whole");
+    }
+
+    // ─── The top-up acts before an exit sale ──────────────────────────────
+
+    function _lifts(uint256 b, uint256 level) internal view returns (bool) {
+        return StandingInstructionPlanFacet(address(diamond)).topUpLiftsTo(b, LOAN, level);
+    }
+
+    function _exitSkip(uint64 level) internal view returns (uint8) {
+        LibVaipakam.ExitSettings memory st = LibVaipakam.ExitSettings({
+            form: LibVaipakam.EXIT_FORM_CLOSE, actInFastMarket: true, toleranceBps: 300, levelHf: level, targetHf: 0
+        });
+        return BasketExitPlanFacet(address(diamond)).planBasketExit(LOAN, borrower, st).skip;
+    }
+
+    /// @notice The one rule: a reserve that covers the need lifts the basket
+    ///         to any level up to the target; above the target it does not.
+    function test_liftsTo_fullReserveReachesTheTarget() public {
+        uint256 b = _ready(100_000 ether);
+        _drop();
+        assertTrue(_lifts(b, 1.5e18), "below the target");
+        assertTrue(_lifts(b, TARGET), "the target itself");
+        assertFalse(_lifts(b, TARGET + 0.01e18), "past the target");
+    }
+
+    /// @notice A short reserve lifts the basket in proportion to what it
+    ///         holds: to a level just above today's health, not to the target.
+    function test_liftsTo_shortReserveLiftsInProportion() public {
+        uint256 b = _ready(1 ether);
+        _drop();
+        uint256 hf = _hf();
+        assertTrue(_lifts(b, hf), "today's health is reached");
+        assertFalse(_lifts(b, 1.5e18), "a level the small add cannot reach");
+    }
+
+    /// @notice No top-up set, or a loan above its trigger: the walk adds
+    ///         nothing, so it acts first on no level.
+    function test_liftsTo_falseWhenTheWalkAddsNothing() public {
+        uint256 b = _open();
+        _nameLeg(b, tokB);
+        _fund(b, 100_000 ether);
+        _drop();
+        assertFalse(_lifts(b, 1.1e18), "no top-up instruction");
+        _setTopUp(b);
+        mockOraclePrice(mockCollateralERC20, 400 * 1e8, 8);
+        mockOraclePrice(tokB, 100 * 1e8, 8);
+        assertFalse(_lifts(b, 1.1e18), "above the trigger");
+    }
+
+    /// @notice The basket exit planner asks the same rule: a sale the top-up
+    ///         makes needless skips with SKIP_TOP_UP_FIRST, and one the
+    ///         top-up cannot spare does not.
+    /// @dev Past the newly-held wait the holder's own steps (the sale) take
+    ///      after the loan opens, with the prices dropped again at the new time.
+    function _pastHolderWait() internal {
+        vm.warp(block.timestamp + 30 days);
+        mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
+        _drop();
+    }
+
+    function test_basketExit_topUpActsFirst() public {
+        _ready(100_000 ether);
+        _pastHolderWait();
+        assertEq(_exitSkip(1.5e18), LibStandingInstructions.SKIP_TOP_UP_FIRST, "the top-up mends it");
+    }
+
+    function test_basketExit_shortTopUpDoesNotHoldTheSale() public {
+        _ready(1 ether);
+        _pastHolderWait();
+        assertEq(_exitSkip(1.5e18), 0, "too little to mend it: the sale goes ahead");
     }
 }

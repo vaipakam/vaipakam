@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -116,6 +117,36 @@ contract StandingInstructionPlanFacet {
             if (items[i].loanId == loanId) return items[i].amount;
         }
         return 0;
+    }
+
+    /// @notice Whether the borrowing's top-up walk, run now, would lift
+    ///         `loanId` to `levelHf` or above: the one rule both exit planners
+    ///         (single-asset and basket) ask before they sell, so a loan the
+    ///         walk would mend is never sold first (SKIP_TOP_UP_FIRST).
+    /// @dev    The health factor rises linearly with the added collateral on
+    ///         both loan kinds (one asset: in proportion to its amount; a
+    ///         basket: the named leg's counted value), so the figure after an
+    ///         add of `amount` against the full need `want` to the target is
+    ///         `hf + (target - hf) * amount / want`, rounded down. The walk's
+    ///         own plan gives `amount` (capped by the reserve) and `hf`; its
+    ///         own need rule gives `want`. False when the walk adds nothing.
+    function topUpLiftsTo(uint256 borrowingId, uint256 loanId, uint256 levelHf) external view returns (bool) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
+        if (br.instructions.topUpTriggerHf == 0) return false;
+        (TopUpItem[] memory items,) = _topUpPlan(s, borrowingId);
+        for (uint256 i; i < items.length; ++i) {
+            if (items[i].loanId != loanId) continue;
+            if (items[i].amount == 0) return false;
+            (bool ok, TopUpItem memory full) = _topUpNeed(br, loanId, s.loans[loanId]);
+            if (!ok || full.amount == 0) return false;
+            uint256 hf = items[i].healthFactor;
+            uint256 target = br.instructions.topUpTargetHf;
+            if (target <= hf) return hf >= levelHf;
+            uint256 amt = items[i].amount < full.amount ? items[i].amount : full.amount;
+            return hf + Math.mulDiv(target - hf, amt, full.amount) >= levelHf;
+        }
+        return false;
     }
 
     /// @notice What `StandingInstructionFacet.runPayments` would pay now, payment by payment, and the

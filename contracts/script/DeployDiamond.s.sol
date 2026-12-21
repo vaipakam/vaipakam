@@ -3639,13 +3639,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      sizing of the top-up walk and the payment step, the renewal
     ///      fence, and the reserve view.
     function _getStandingInstructionPlanSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
         s[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
         s[2] = StandingInstructionPlanFacet.previewPayments.selector;
         s[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
         s[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
         s[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+        s[6] = StandingInstructionPlanFacet.topUpLiftsTo.selector;
     }
 
     /// @dev Selectors for `ExitInstructionSettingsFacet` (Borrowing A) — the
