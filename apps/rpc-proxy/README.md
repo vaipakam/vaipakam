@@ -102,7 +102,11 @@ Each step needs the owner's go-ahead.
    binding at deploy, so `wrangler.jsonc` binds only the chains whose key
    exists. Today that is the three testnets (Base Sepolia, Arbitrum Sepolia,
    BNB Testnet). The five mainnet entries are added back with their keys at
-   mainnet. A chain with no binding answers `503 chain-not-configured`, and
+   mainnet. On mainnet `FRONTEND_ORIGIN` lists only apps we deploy and
+   control, so the same change removes any app we do not:
+   `https://alpha06.vaipakam.com`, another team's app on our subdomain, is
+   listed for the testnets only, and joins mainnet if and when we take it
+   over. A chain with no binding answers `503 chain-not-configured`, and
    the app falls back to that chain's public endpoint.
 2. Set `FRONTEND_ORIGIN` to the app's origins if they differ from the
    committed value.
