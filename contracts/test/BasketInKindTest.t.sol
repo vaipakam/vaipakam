@@ -24,6 +24,8 @@ import {IBasketSaleEvents} from "../src/interfaces/IBasketSaleEvents.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Vm} from "forge-std/Vm.sol";
 
@@ -317,6 +319,71 @@ contract BasketInKindTest is SetupTest {
         _default(q);
         assertEq(_legs()[1].amount, 0, "no lender slice of the unpriced leg");
         assertEq(_legs()[0].amount, pv.lenderSlice[0]);
+    }
+
+    /// @dev Codex #4824 r2: a flagged borrower does not stop the close-out.
+    ///      Its rest of each leg is held in the leg record, under the lien;
+    ///      the lender's claim moves only the slices; the borrower position
+    ///      holder claims the rest once the flag clears, as free balance.
+    function test_flaggedBorrower_restHeld_closeRuns_claimAfterClear() public {
+        uint256[] memory q = _pastGrace(400 * 1e8);
+        _noRouteFor(tokA);
+        BasketInKindFacet.InKindPreview memory pv = _preview();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+
+        _default(q);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "the close-out ran");
+        (, uint256[] memory held) = BasketInKindFacet(address(diamond)).getBasketRestHeld(LOAN);
+        LibVaipakam.BasketLeg[] memory legs = _legs();
+        for (uint256 i; i < 2; ++i) {
+            assertEq(held[i], pv.borrowerRest[i], "rest held");
+            assertEq(legs[i].amount, pv.lenderSlice[i] + pv.borrowerRest[i], "slice + held rest recorded");
+        }
+
+        // The lender's claim moves the slices only.
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(LOAN);
+        address lv = _vaultOf(lender);
+        assertEq(IERC20(tokA).balanceOf(lv), pv.lenderSlice[0], "leg A slice only");
+        assertEq(IERC20(tokB).balanceOf(lv), pv.lenderSlice[1], "leg B slice only");
+        assertEq(_legs()[0].amount, pv.borrowerRest[0], "held rest stays recorded");
+
+        // Flagged: the claim is refused.
+        vm.prank(borrower);
+        vm.expectRevert();
+        BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
+
+        // Cleared: the rest becomes the holder's free, withdrawable balance.
+        m.setFlagged(borrower, false);
+        uint256 ha0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0);
+        vm.prank(borrower);
+        uint256 released = BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
+        assertEq(released, 2, "both legs' rests released");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0) - ha0,
+            pv.borrowerRest[0],
+            "leg A rest withdrawable"
+        );
+        assertEq(_legs()[0].amount + _legs()[1].amount, 0, "nothing left recorded");
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(IBasketSaleEvents.BasketRestNone.selector, LOAN));
+        BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
+    }
+
+    /// @dev Only the borrower position holder claims a held rest.
+    function test_restClaim_onlyBorrowerHolder() public {
+        uint256[] memory q = _pastGrace(400 * 1e8);
+        _noRouteFor(tokA);
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        _default(q);
+        m.setFlagged(borrower, false);
+        vm.prank(lender);
+        vm.expectRevert();
+        BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
     }
 
     // ─── The lender's claim ───────────────────────────────────────────────

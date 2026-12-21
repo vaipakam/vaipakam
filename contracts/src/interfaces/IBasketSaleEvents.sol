@@ -45,6 +45,10 @@ interface IBasketSaleEvents {
     ///         its token this time; each stays recorded under the lien.
     error BasketSlicesRefused(uint256 loanId);
 
+    /// @notice #4537 C4 — basket loan `loanId` holds no borrower rest for a
+    ///         later claim.
+    error BasketRestNone(uint256 loanId);
+
     /// @notice One leg of a basket was sold: `amountSold` of `asset` left
     ///         `vault` (the stored borrower's vault, which a sale first brings
     ///         to the borrower position's current holder) and raised
@@ -153,7 +157,8 @@ interface IBasketSaleEvents {
     ///         side until its claim, `treasuryShare` left for the treasury in
     ///         the same call (or waits, liened, if the token refused it:
     ///         `TreasuryShareParked`), and `borrowerRest` was released to the
-    ///         borrower position holder ({BasketLegReturned}). `priced` is
+    ///         borrower position holder ({BasketLegReturned}), or held for its
+    ///         later claim when that holder was flagged ({BasketRestHeld}). `priced` is
     ///         whether the leg had a price when the split was recorded.
     /// @custom:event-category informational/liquidation
     event BasketLegSplit(
@@ -185,4 +190,21 @@ interface IBasketSaleEvents {
     ///         later claim by the lender position holder.
     /// @custom:event-category informational/settlement
     event BasketSliceKept(uint256 indexed loanId, address indexed asset, uint256 amount);
+
+    /// @notice #4537 C4 — leg `asset`'s borrower rest (`amount`) could not be
+    ///         released at the in-kind close-out because the borrower
+    ///         position's holder (`holder`) is flagged. It stays in the stored
+    ///         borrower's vault, under the lien, for a later
+    ///         `claimBasketRest` by the borrower position holder once the
+    ///         flag clears.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketRestHeld(uint256 indexed loanId, address indexed asset, uint256 amount, address indexed holder);
+
+    /// @notice #4537 C4 — a held borrower rest of leg `asset` (`amount`) was
+    ///         released to `to`, the borrower position holder: free in its
+    ///         vault, `arrived` measured.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketRestReleased(
+        uint256 indexed loanId, address indexed asset, uint256 amount, uint256 arrived, address indexed to
+    );
 }
