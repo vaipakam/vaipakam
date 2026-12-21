@@ -227,11 +227,6 @@ export interface OfferLite {
  *  term. */
 export const LIFECYCLE_FLEX_SHORTER_TERM = 4;
 
-/** #4733 — `LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM`: a full-term-interest
- *  lender offer takes a full-term borrower offer of the same or a shorter
- *  term. */
-export const LIFECYCLE_FLEX_SHORTER_TERM = 4;
-
 /** #4475 — what a loan on one collateral would stamp at opening now
  *  (`getOpeningStamp`), and whether the collateral is liquid: collateral
  *  that is not liquid stamps no line and no discount, so it meets any bound. */
