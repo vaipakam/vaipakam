@@ -230,7 +230,7 @@ export interface ClaimDetail {
    *  NothingToClaim guard does not count it. */
   extraCollateral: { asset: string; amount: bigint } | null;
   /** #4537 part B — a basket loan closed out in kind: what its split lien
-   *  still holds for THIS side, per leg ({@link readBasketSplit}). On the
+   *  still holds for THIS side, per leg (read with C4's records). On the
    *  lender side, the slices owed to the lender's side, waiting for its
    *  claim; on the borrower side, a flagged borrower's rest held for the
    *  borrower's side until its claim. Never one side's shown as the other's.
@@ -287,62 +287,6 @@ export function owedReadFailed(loan: ClaimableLoan | null | undefined): boolean 
 export const OWED_RETRY_MS = 30_000;
 export function loanClaimRefetchInterval(loan: ClaimableLoan | null | undefined): number | false {
   return owedReadFailed(loan) ? OWED_RETRY_MS : false;
-}
-
-/** `LibVaipakam.CollateralKind.Basket`. */
-const COLLATERAL_KIND_BASKET = 1;
-
-/** What a split basket lien still holds, per side. */
-export interface BasketSplitRead {
-  /** Owed to the lender's side, waiting for the lender's claim. */
-  lender: { asset: string; amount: bigint }[];
-  /** A flagged borrower's rest, held for the borrower's side until its claim. */
-  borrower: { asset: string; amount: bigint }[];
-}
-
-/**
- * #4537 part B / C4 — what a basket loan's in-kind close-out left under its
- * split lien, told apart by side from C4's own records, never from the lien
- * alone (`getBasketLien` gives only per-leg totals, equal to the leg record):
- * - `getBasketRestHeld` is a flagged borrower's rest, per leg in leg order,
- *   held for the borrower's side until its claim (`claimBasketRest`);
- * - while `basketSlicesRecorded` is true, the leg record
- *   (`getLoanCollateral`) less that held rest is the lender side's slice,
- *   waiting for the lender's claim. Once it is false no lender slice is
- *   left, though a held rest may remain.
- * Null when the loan is not a basket, or the lien is not split or has ended.
- * A deployment without one of the views reverts and reads as null. A
- * transport error is `'unconfirmed'`.
- */
-export async function readBasketSplit(
-  publicClient: PublicClient,
-  diamond: `0x${string}`,
-  loanId: number | string,
-): Promise<BasketSplitRead | null | 'unconfirmed'> {
-  const id = BigInt(loanId);
-  const read = (functionName: string) =>
-    publicClient.readContract({ address: diamond, abi: DIAMOND_ABI_VIEM, functionName, args: [id] } as never);
-  try {
-    const [kind, legs] = (await read('getLoanCollateral')) as readonly [
-      number,
-      readonly { asset: string; amount: bigint }[],
-    ];
-    if (Number(kind) !== COLLATERAL_KIND_BASKET) return null;
-    const [, released, split] = (await read('getBasketLien')) as readonly [string, boolean, boolean, readonly bigint[]];
-    if (released || !split) return null;
-    const recorded = (await read('basketSlicesRecorded')) as boolean;
-    const [, heldAmounts] = (await read('getBasketRestHeld')) as readonly [readonly string[], readonly bigint[]];
-    const out: BasketSplitRead = { lender: [], borrower: [] };
-    legs.forEach((leg, i) => {
-      const held = heldAmounts[i] ?? 0n;
-      const lender = recorded && leg.amount > held ? leg.amount - held : 0n;
-      if (lender > 0n) out.lender.push({ asset: leg.asset, amount: lender });
-      if (held > 0n) out.borrower.push({ asset: leg.asset, amount: held });
-    });
-    return out;
-  } catch (e) {
-    return isRevert(e) ? null : 'unconfirmed';
-  }
 }
 
 /** Probe ONE candidate: does `me` still hold this side's position NFT,
@@ -467,14 +411,10 @@ export async function probeClaim(
     }
 
     // #4537 part B — what a basket closed out in kind still holds for this
-    // side. Only a defaulted or liquidated basket loan can have a split lien.
-    let basketSlices: { asset: string; amount: bigint }[] | null = null;
-    if (loan.status === 'defaulted' || loan.status === 'liquidated') {
-      const read = await readBasketSplit(publicClient, diamond, loan.loanId);
-      if (read === 'unconfirmed') return UNCONFIRMED;
-      const mine = read === null ? [] : isLender ? read.lender : read.borrower;
-      basketSlices = mine.length > 0 ? mine : null;
-    }
+    // side. Only C4's in-kind close-out splits a basket's lien, and the read
+    // that tells the two sides apart needs C4's own records, so it arrives
+    // with C4 (#4537 C4 on part B). Until then no claim names a slice.
+    const basketSlices: { asset: string; amount: bigint }[] | null = null;
 
     // #2374 — what the loan owed at default, for the comparison beside a
     // defaulted lender claim.

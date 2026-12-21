@@ -5724,6 +5724,8 @@
     "BasketBorrowingPowerExceeded": "Le panier ne garantit pas autant d’emprunt : chaque actif compte à sa propre limite, et les actifs moins liquides ne comptent que jusqu’à une part des plus liquides. Empruntez moins ou ajoutez des actifs plus liquides.",
     "BasketWeakestLegShareOutOfRange": "La part que les actifs moins liquides du panier peuvent compter à côté des plus liquides doit être comprise entre 25 % et 75 %. Choisissez une valeur dans cette plage.",
     "BasketMatchNeedsBaskets": "Seules deux offres de panier peuvent être appariées ici. Appariez une offre à une seule garantie via l’appariement ordinaire.",
-    "NotABasketOffer": "Cette offre ne prend pas de panier d’actifs en garantie, donc il n’y a pas de panier à prévisualiser. Acceptez-la comme une offre ordinaire."
+    "NotABasketOffer": "Cette offre ne prend pas de panier d’actifs en garantie, donc il n’y a pas de panier à prévisualiser. Acceptez-la comme une offre ordinaire.",
+    "BasketLoanNotOpen": "La garantie d’un prêt panier ne peut suivre sa position emprunteur vers un nouveau détenteur que tant que le prêt est ouvert. Ce prêt est terminé, donc rien n’a bougé.",
+    "BasketExitTargetUnreachable": "Vendre la garantie du panier ne peut pas porter la santé de ce prêt à l’objectif de l’instruction, donc la réduction n’a pas eu lieu et rien n’a été vendu. Baissez l’objectif, choisissez la forme de clôture ou ajoutez de la garantie."
   }
 }

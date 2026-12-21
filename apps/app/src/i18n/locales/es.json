@@ -5724,6 +5724,8 @@
     "BasketBorrowingPowerExceeded": "La cesta no respalda tanto préstamo: cada activo cuenta con su propio límite, y los activos menos líquidos cuentan solo hasta una parte de los más líquidos. Pide prestado menos o añade más de los activos más líquidos.",
     "BasketWeakestLegShareOutOfRange": "La parte que los activos menos líquidos de la cesta pueden contar junto a los más líquidos debe estar entre el 25 % y el 75 %. Elige un valor en ese rango.",
     "BasketMatchNeedsBaskets": "Aquí solo se pueden emparejar dos ofertas de cesta. Empareja una oferta con una sola garantía mediante el emparejamiento normal.",
-    "NotABasketOffer": "Esta oferta no acepta una cesta de activos de garantía, así que no hay cesta que previsualizar. Acéptala como una oferta normal."
+    "NotABasketOffer": "Esta oferta no acepta una cesta de activos de garantía, así que no hay cesta que previsualizar. Acéptala como una oferta normal.",
+    "BasketLoanNotOpen": "La garantía de un préstamo de cesta solo puede seguir a su posición prestataria hacia un nuevo titular mientras el préstamo está abierto. Este préstamo ya terminó, así que no se movió nada.",
+    "BasketExitTargetUnreachable": "Vender la garantía de la cesta no puede elevar la salud de este préstamo hasta el objetivo de la instrucción, así que la reducción no se ejecutó y no se vendió nada. Baja el objetivo, elige la forma de cierre o añade garantía."
   }
 }
