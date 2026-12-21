@@ -24,6 +24,7 @@ import { ASSET_ERC20, OFFER_TYPE_LENDER, type LiveLoanRow } from '../positions/m
 import type { IndexerClient } from '../reads/world/indexerClient';
 import { bookRowFrom, lapsed, type BookRow } from '../offers/book';
 import type { BookLink } from '../offers/bookLinks';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 type Json = Record<string, unknown>;
@@ -241,7 +242,8 @@ export function deskLadder(
       r.collateralAssetType !== ASSET_ERC20 ||
       r.lendingAsset.toLowerCase() !== m.lending.toLowerCase() ||
       r.collateralAsset.toLowerCase() !== m.collateral.toLowerCase() ||
-      r.durationDays !== BigInt(m.durationDays)
+      // #4734 — the term a fill at `nowSec` binds, through the one rule.
+      offerTermNow(r, BigInt(nowSec)) !== m.durationDays
     ) {
       leftOut.notThisMarket += 1;
     } else if (r.kind === 'loan-sale' || r.kind === 'offset' || links?.get(r.id.toString()) === 'linked') leftOut.vehicle += 1;

@@ -55,7 +55,23 @@ import {
 } from '@vaipakam/lib/hashSignature';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import { NO_COLLECTION, canonicalOrderJson, signedOfferColumns } from '@vaipakam/lib/signedOfferWire';
+import {
+  NO_COLLECTION,
+  canonicalOrderJson,
+  signedOfferColumns,
+  signedTakerFormProblem,
+  type SignedTakerFormProblem,
+} from '@vaipakam/lib/signedOfferWire';
+
+/** #4810 — the intake's error code for each taker-rule form refusal
+ *  (`SignedOfferListTimeWithoutBoth`, `SignedOfferTakerListAndTaker`,
+ *  `SignedOfferOpenTimeWithoutTaker`, `SignedOfferOpenTimeNotAfterListTime`). */
+const TAKER_FORM_ERROR: Record<SignedTakerFormProblem, string> = {
+  ListTimeWithoutBoth: 'taker-list-time-without-both',
+  TakerListAndTaker: 'taker-list-and-taker',
+  OpenTimeWithoutTaker: 'taker-open-time-without-taker',
+  OpenTimeNotAfterListTime: 'taker-open-time-not-after-list-time',
+};
 import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferSet';
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
@@ -469,26 +485,15 @@ function validateOrder(
       if (typeof v !== 'string' || !DEC.test(v) || BigInt(v) > U64_MAX) return { error: `invalid-${f}` };
       out[f] = v;
     }
-    const named = out.allowedTaker !== ZERO_ADDRESS;
-    const listed = out.takerRoot !== ZERO_BYTES32;
+    // The form refusals come from the one off-chain copy of the contract's
+    // rule (`signedTakerFormProblem`), shared with the apps' fill checks.
+    const form = signedTakerFormProblem(out as Parameters<typeof signedTakerFormProblem>[0]);
+    if (form !== null) return { error: TAKER_FORM_ERROR[form] };
     const listOpenAt = BigInt(out.listOpenAt as string);
     const openToAllAt = BigInt(out.openToAllAt as string);
-    // SignedOfferListTimeWithoutBoth: the list's own start date needs a
-    // named wallet to hold the order before it, and a list to open.
-    if (listOpenAt !== 0n && !(named && listed)) return { error: 'taker-list-time-without-both' };
-    // SignedOfferTakerListAndTaker: a named wallet beside a list must say
-    // when the list joins it.
-    if (listOpenAt === 0n && named && listed) return { error: 'taker-list-and-taker' };
-    if (openToAllAt !== 0n) {
-      // SignedOfferOpenTimeWithoutTaker: opening to anyone needs a rule
-      // that held before it.
-      if (!named && !listed) return { error: 'taker-open-time-without-taker' };
-      // SignedOfferOpenTimeNotAfterListTime: stages only widen.
-      if (openToAllAt <= listOpenAt) return { error: 'taker-open-time-not-after-list-time' };
-      // An opening at or after the order's end is refused below, once the
-      // signature deadline is read (design #4810 item 9).
-      if (openToAllAt > TS_SANITY_MAX) return { error: 'invalid-openToAllAt' };
-    }
+    // An opening at or after the order's end is refused below, once the
+    // signature deadline is read (design #4810 item 9).
+    if (openToAllAt > TS_SANITY_MAX) return { error: 'invalid-openToAllAt' };
     if (listOpenAt > TS_SANITY_MAX) return { error: 'invalid-listOpenAt' };
   }
 

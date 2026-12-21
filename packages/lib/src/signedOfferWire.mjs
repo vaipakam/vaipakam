@@ -338,3 +338,56 @@ export function placementProblem(value) {
 export function canonicalPlacementJson(placement) {
   return JSON.stringify({ others: placement.others, index: placement.index });
 }
+
+/**
+ * #4810 (Codex #4884 r3) — the one off-chain copy of the contract's taker
+ * rule (`LibSignedOffer.takerRule`), stage by stage, so the apps and the
+ * indexer's intake answer exactly as a fill would. Returns null when the
+ * rule lets `taker` fill the order at `now` (unix seconds, a bigint; chain
+ * time wherever a fill is about to be sent), else the contract's refusal by
+ * its `VetFailure` name.
+ *
+ * Form first, the same for every taker: both taker fields need a list time
+ * and a list time needs both; an open time needs a taker rule and comes
+ * after the list time. Then at `now`: at and after `openToAllAt`, anyone;
+ * the named wallet, always; a wallet on the list (`onList`, which only a
+ * Merkle proof can show; the apps send none, so they pass false), at and
+ * after `listOpenAt` when one is set; no rule, anyone. A time is reached at
+ * and after it, as the contract's expiry reads one.
+ */
+export function signedTakerStage(order, taker, now, onList = false) {
+  const form = signedTakerFormProblem(order);
+  if (form !== null) return form;
+  const named = order.allowedTaker !== ZERO_ADDRESS;
+  const listed = order.takerRoot !== ZERO_BYTES32;
+  const listOpenAt = BigInt(order.listOpenAt);
+  const openToAllAt = BigInt(order.openToAllAt);
+  if (openToAllAt !== 0n && now >= openToAllAt) return null;
+  if (named && typeof taker === 'string' && taker.toLowerCase() === order.allowedTaker) return null;
+  if (!listed) return named ? 'TakerNotAllowed' : null;
+  if (listOpenAt !== 0n && now < listOpenAt) return onList ? 'ListNotYetOpen' : 'TakerNotAllowed';
+  return onList ? null : 'TakerNotListed';
+}
+
+/**
+ * #4810 — the taker rule's form refusals alone (the first stage of
+ * {@link signedTakerStage}), by the contract's `VetFailure` name; null when
+ * the fields form a rule the contract accepts. A malformed rule is refused
+ * for every taker at every time, so the intake refuses it at posting.
+ */
+export function signedTakerFormProblem(order) {
+  const named = order.allowedTaker !== ZERO_ADDRESS;
+  const listed = order.takerRoot !== ZERO_BYTES32;
+  const listOpenAt = BigInt(order.listOpenAt);
+  const openToAllAt = BigInt(order.openToAllAt);
+  if (listOpenAt !== 0n) {
+    if (!(named && listed)) return 'ListTimeWithoutBoth';
+  } else if (named && listed) {
+    return 'TakerListAndTaker';
+  }
+  if (openToAllAt !== 0n) {
+    if (!named && !listed) return 'OpenTimeWithoutTaker';
+    if (listOpenAt !== 0n && openToAllAt <= listOpenAt) return 'OpenTimeNotAfterListTime';
+  }
+  return null;
+}

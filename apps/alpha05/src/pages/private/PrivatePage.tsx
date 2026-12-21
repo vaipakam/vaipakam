@@ -2,12 +2,13 @@ import { Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { useAccount, usePublicClient } from 'wagmi';
+import { signedTakerStage } from '@vaipakam/lib/signedOfferWire';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence } from '../../shared/desk/cancelSigned';
-import { bookOrderFromLink, checkMakerSignature, isNamedTaker, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
+import { bookOrderFromLink, checkMakerSignature, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
 import { openToAllTime, opensToAll } from '../../shared/desk/signNew';
 import { SIGNED_LENDER } from '../../shared/desk/signedOrder';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
@@ -135,7 +136,6 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   const onNetwork = connected && chainId === offer.chainId && own !== null && walletChain !== null && own.chainId === offer.chainId;
   const viewer = own?.account ?? address ?? null;
   const signerIsYou = viewer !== null && viewer.toLowerCase() === o.signer;
-  const named = isNamedTaker(o, viewer);
   // #4810 — an order may open to any wallet at a stated time. Who may take
   // it is decided on the chain's clock, so the page reads the latest block
   // rather than this device's clock; until that read answers, only the named
@@ -145,12 +145,17 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   const chainNow = useQuery({
     queryKey: ['privateChainNow', offer.chainId],
     queryFn: async () => (await client!.getBlock({ blockTag: 'latest' })).timestamp,
-    enabled: opens && client !== undefined,
+    enabled: (opens || o.listOpenAt !== '0') && client !== undefined,
     refetchInterval: 60_000,
     retry: 1,
   });
   const openNow = opens && chainNow.data !== undefined && chainNow.data >= opensAt;
-  const mayTake = named || openNow;
+  // #4810 (Codex #4884 r3) — who may take it, by the one off-chain copy of
+  // the contract's taker rule (`signedTakerStage`), at the chain's clock.
+  // Before that read answers, no stated time counts as reached (clock 0), so
+  // only the named wallet passes. This app sends no list proof, so a listed
+  // wallet that is not the named one waits for the open time.
+  const mayTake = viewer !== null && signedTakerStage(o, viewer, chainNow.data ?? 0n) === null;
 
   const review = () => {
     if (terms.data?.kind === 'needed') {

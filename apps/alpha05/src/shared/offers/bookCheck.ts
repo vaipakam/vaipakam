@@ -87,6 +87,8 @@ const FIELD_OF: Record<Exclude<keyof BookRow, 'id' | 'kind' | 'moved' | 'makerTe
   collateralAmount: 'collateral',
   collateralAmountMax: 'collateral',
   durationDays: 'term',
+  // #4734 — a dated request's date is part of its term.
+  dueBy: 'term',
   expiresAt: 'expiry',
 };
 const COMPARED = Object.keys(FIELD_OF) as (keyof typeof FIELD_OF)[];

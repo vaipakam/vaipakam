@@ -33,13 +33,20 @@ export function nowSeconds(): bigint {
   return BigInt(Math.floor(Date.now() / 1000));
 }
 
-/** An indexed offer's term if it were taken at `now`. An offer whose date is
+/** An offer's term fields in any of the forms the apps carry them: an
+ *  indexed row (numbers), a signed order's wire form (decimal strings) or a
+ *  chain read (bigints). */
+export interface TermFields {
+  durationDays: number | string | bigint;
+  dueBy?: number | string | bigint | null;
+}
+
+/** An offer's term if it were taken at `now` (any form, {@link TermFields}). An offer whose date is
  *  not known (`dueBy` null or absent) shows its stored term; every accept
  *  reads the offer on chain before anything is signed and refuses terms that
  *  differ from its review. */
-export function offerTermNow(o: { durationDays: number; dueBy?: number | null }, now: bigint = nowSeconds()): number {
-  const dueBy = o.dueBy ?? 0;
-  return dueBy === 0 ? o.durationDays : Number(dueByDaysLeft(BigInt(dueBy), now));
+export function offerTermNow(o: TermFields, now: bigint = nowSeconds()): number {
+  return Number(termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? 0), now));
 }
 
 /** The first second at which a dated request's term (whole days left to
@@ -66,10 +73,7 @@ export interface OfferTermView {
   changesAt: bigint | null;
 }
 
-export function offerTermView(
-  o: { durationDays: number; dueBy?: number | null },
-  now: bigint = nowSeconds(),
-): OfferTermView {
+export function offerTermView(o: TermFields, now: bigint = nowSeconds()): OfferTermView {
   const dueBy = BigInt(o.dueBy ?? 0);
   return { termDays: offerTermNow(o, now), asOf: now, changesAt: termChangesAt(dueBy, now) };
 }

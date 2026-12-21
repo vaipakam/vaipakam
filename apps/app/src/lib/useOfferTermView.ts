@@ -7,12 +7,12 @@
  * showed, never one recomputed at submit.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { nowSeconds, offerTermView, type OfferTermView } from '@vaipakam/lib/dueBy';
+import { nowSeconds, offerTermView, type OfferTermView, type TermFields } from '@vaipakam/lib/dueBy';
 
 export type { OfferTermView };
 
 export function useOfferTermView(
-  offer: { durationDays: number; dueBy?: number | null } | null | undefined,
+  offer: TermFields | null | undefined,
 ): OfferTermView | null {
   const [now, setNow] = useState(() => nowSeconds());
   const durationDays = offer?.durationDays;
