@@ -78,6 +78,27 @@ that principle refuses.
 - **Tests at the root** for the rule, plus one per caller showing that it
   goes through the root.
 
+**When fixing a review finding**, from the first round (owner directive,
+2026-12-21, for every builder fixing a Codex finding):
+
+1. Ask whether the finding is one instance of a class: search the diff and
+   the code it reaches for the same helper, seam or shape of input.
+2. Fix the class at its shared rule, with one test at the root that covers
+   the class.
+3. Before pushing, check every caller and consumer of that rule. A path the
+   root fix would change wrongly keeps its own handling, stated in the reply.
+4. Patch the path alone only when there is no root, or the root is out of the
+   change's reach, and give the reason.
+5. Every reply on a finding names which it was: "Root fix: <rule>, covers
+   <paths>" or "Path fix: <reason>".
+6. A root fix larger than the change goes in when the class touches funds or
+   security; otherwise the instance is fixed, an issue is opened for the root,
+   and the reply says so.
+
+**A reviewer reports the class, not only the instance.** When a finding is
+one instance of a pattern, the review says so and names the other instances
+it can see, so the fix can be made once at the root.
+
 **A review checks it**, in every mode. It flags a change that patches
 several paths where one root exists, a root check whose downstream list
 misses a path the code shows, and a root fix that breaks a downstream path.
