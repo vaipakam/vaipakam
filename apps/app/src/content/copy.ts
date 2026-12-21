@@ -1183,6 +1183,8 @@ const copySource = {
       slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
       protection_lowered: 'A step on your account lowered its protection.',
       protection_changed: 'Who controls your protected account changed.',
+      // #4890 — one step of a change on a protected account.
+      protection_step: 'A change on your protected account.',
       // #3808 — a protected account's delayed gather into a borrowing.
       borrowing_gather: 'A loan of yours is scheduled to join a borrowing.',
       // Fallback for any future kind the client doesn't know yet.
@@ -1303,6 +1305,109 @@ const copySource = {
         recovery_address: 'Recovery address',
         unknown: tmpl('A role this app does not recognise ({{role}})', ['role']),
       },
+    },
+    // #4890 — one step of a change on a protected account, as the one
+    // classifier names it. A requested step states when it applies NO
+    // EARLIER than and never that it is in force: a cancel, a lock or
+    // another step can end it first.
+    protectionStep: {
+      what: {
+        signerAdd: 'Adding a signer',
+        signerRemove: 'Removing a signer',
+        signerChange: 'A signer change',
+        allowlistAdd: 'Adding a payout address',
+        allowlistRemove: 'Removing a payout address',
+        delayLower: 'Lowering the protection delay',
+        delaySet: 'Setting the protection delay',
+        protectionOff: 'Switching protected mode off',
+        protectionOn: 'Switching protected mode on',
+        unlock: 'Unlocking the account',
+        lock: 'Locking the account',
+        cosignOff: 'Switching co-signing off',
+        recoveryAddress: 'Setting the recovery address',
+        recoveryClear: 'Clearing the recovery address',
+        claimSetting: 'Changing the recovery claim setting',
+        claimSettingOff: 'Switching the recovery claim off',
+        recoveryClaim: 'A recovery claim on the account',
+        clawback: 'Clawing the account back to its recovery address',
+        positionMove: 'Moving positions out of the account',
+        replacement: 'Replacing the account owner',
+        replacementDelay: 'Changing the owner replacement delay',
+        readyTopUp: 'Adding to the Ready balance',
+        readyIdle: 'Changing the Ready idle period',
+        readyIdleSet: 'Setting the Ready idle period',
+        exitLoosen: 'Loosening an exit instruction',
+        payout: 'A payout from the account',
+        payoutPart: 'Part of a payout from the account',
+        gather: 'Adding a loan to a borrowing',
+        riskTier: 'Raising the asset access level',
+        pairConsent: 'An illiquid pair consent',
+        pairConsentOff: 'Withdrawing an illiquid pair consent',
+        role: 'A role change',
+        unknown: 'A protection change this app does not recognise',
+      } as Record<string, string>,
+      requested: tmpl(
+        '{{what}}: requested. It applies no earlier than {{when}}, and only if nothing cancels or ends it first. Check your account before then.',
+        ['what', 'when'],
+      ),
+      requestedWaiting: tmpl('{{what}}: requested. It waits for a step other than time, such as approvals.', ['what']),
+      replaced: tmpl('{{what}}: requested again, in place of the earlier request.', ['what']),
+      cancelled: tmpl('{{what}}: cancelled.', ['what']),
+      removed: tmpl('{{what}}: dropped by another step on your account.', ['what']),
+      completed: tmpl('{{what}}: took effect.', ['what']),
+      address: tmpl('Address: {{addr}}', ['addr']),
+      // #4890 — the addresses a step names, each with what it is.
+      lendAsset: tmpl('Lending asset: {{addr}}', ['addr']),
+      collateralAsset: tmpl('Collateral asset: {{addr}}', ['addr']),
+      newHolder: tmpl('New holder: {{addr}}', ['addr']),
+      previousHolder: tmpl('Previous holder: {{addr}}', ['addr']),
+      delay: tmpl('Delay: {{span}}', ['span']),
+      idlePeriod: tmpl('Idle period: {{span}}', ['span']),
+      // A Ready idle period of 0 (#4890): the Ready balance never expires.
+      idleNoExpiry: 'Idle period: none, the Ready balance does not expire',
+      // The recovery claim's wait (#4890).
+      claimWait: tmpl('Claim wait: {{span}}', ['span']),
+      // A replacement delay of 0 (#4890): unset, so the payout delay applies.
+      payoutDelayApplies: 'Delay: none set, the account’s payout delay applies',
+      amount: tmpl('Amount: {{value}}', ['value']),
+      amountUnread: tmpl('Amount: not read yet (token {{asset}})', ['asset']),
+      borrowing: tmpl('Borrowing #{{id}}', ['id']),
+      payoutRef: tmpl('Payout #{{id}}', ['id']),
+      loan: tmpl('Loan #{{id}}', ['id']),
+      riskLevel: tmpl('New asset access level: {{level}}', ['level']),
+      roleName: {
+        owner: 'Role: owner',
+        signer: 'Role: signer',
+        // Role 2: the nominee of an owner replacement, never the recovery address.
+        ownerNominee: 'Role: proposed new owner',
+        recoveryAddress: 'Role: recovery address',
+      },
+      roleUnknown: tmpl('Role: code {{code}}, not one this app knows', ['code']),
+      // #4890 — what an exit instruction loosening sets, as its event states it.
+      exitClose: 'Sale: close the borrowing, selling the least collateral that repays it',
+      exitReduce: tmpl('Sale: reduce, selling the least collateral that brings the health factor back to {{hf}}', ['hf']),
+      exitReduceNoTarget: 'Sale: reduce, selling part of the collateral',
+      exitFormUnknown: tmpl('Sale: form code {{code}}, not one this app knows', ['code']),
+      exitLevel: tmpl('Runs when the health factor is below {{hf}}', ['hf']),
+      exitTolerance: tmpl('Price tolerance: up to {{pct}}% below the oracle value', ['pct']),
+      exitFastOn: 'In a fast-moving market: sells without waiting for calm',
+      exitFastOff: 'In a fast-moving market: waits for calm before selling',
+      exitNotStated: 'Settings: this record does not state them',
+      untilClaimLapses: tmpl("The claim lapses at {{when}}: if it has not run by then, it is void", ['when']),
+      untilNewClaimFrom: tmpl("A new claim can be asked from {{when}}", ['when']),
+      untilCooldownEnds: tmpl("Changes that loosen the account's protection are refused until {{when}}", ['when']),
+      // #4890 — what a payout moves, as its event states it. The amount the
+      // event records, what the recipient measurably received and what
+      // stays queued are three figures, never folded into one.
+      payoutRecorded: tmpl('Amount: {{value}}', ['value']),
+      payoutReceived: tmpl('Received by the recipient: {{value}}', ['value']),
+      payoutRemaining: tmpl('Still queued: {{value}}', ['value']),
+      payoutUnread: tmpl('not shown, this app has not read the token {{asset}}', ['asset']),
+      payoutNft: tmpl('NFT {{asset}}, token #{{id}}', ['asset', 'id']),
+      payoutQuantity: tmpl('Quantity: {{n}}', ['n']),
+      payoutCancelled: 'The payout’s asset stays in your vault. The cancel record names no amount.',
+      payoutNotStated: 'Amount: this record does not state it.',
+      by: tmpl('Done by: {{who}}', ['who']),
     },
     // #3719 — asked once per wallet when the inbox holds a step above a
     // small value and this device shows no linked channel. Never blocks.

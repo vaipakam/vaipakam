@@ -189,6 +189,11 @@ import {
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { POSITION_NFT_EVENTS, positionNftForDiamond, readPositionHolder, scannedAddresses } from './positionNft';
 import { recordVaultScanState, scanVaultEventLogs, type VaultEventLog } from './vaultEventScan';
+import { PROTECTION_STEP_ROW_EVENTS } from '@vaipakam/lib/termsAlertNotifications';
+
+/** The vault-emitted events the inbox reads (#3719, #4890): the bare role
+ *  change and every protection step the one classifier names. */
+const INBOX_VAULT_EVENTS: ReadonlySet<string> = new Set(['ProtectionRoleChanged', ...PROTECTION_STEP_ROW_EVENTS]);
 import {
   USER_VAULT_SEED_CURSOR_KIND,
   USER_VAULT_SEED_PASS_COST,
@@ -3327,9 +3332,10 @@ async function runChainPass(
       now,
     );
   }
-  // #3719 — the kept manager and recovery changes of the blocks this pass
-  // finished reach the inbox; every finished block's time is already read.
-  const finishedProtectionLogs = keptVaultLogs.filter((l) => l.eventName === 'ProtectionRoleChanged');
+  // #3719 / #4890 — the kept protection steps of the blocks this pass
+  // finished reach the inbox (the role change and every vault step the one
+  // classifier reads); every finished block's time is already read.
+  const finishedProtectionLogs = keptVaultLogs.filter((l) => INBOX_VAULT_EVENTS.has(l.eventName));
   try {
     await materializeNotifications(env.DB, chainId, [...scannedLogs, ...finishedProtectionLogs], blockTimestamps, now);
   } catch (err) {

@@ -21,6 +21,7 @@ import {
 import { SUPPORTED_LOCALES } from './hfCopy';
 import { alertContentProblems } from './contentRules';
 import { durationParts } from './protectedCopy';
+import { PROTECTION_PHASES, PROTECTION_STEP_KINDS } from '../protectionSteps.mjs';
 
 const WALLET = '0xAbC0000000000000000000000000000000000001';
 const OTHER = '0x00000000000000000000000000000000000000Ff';
@@ -548,6 +549,24 @@ describe('content rules over every alert (#4889)', () => {
     },
     { kind: 'delegation', delegate: OTHER, previous: null },
     { kind: 'delegation', delegate: null, previous: OTHER },
+    // #4890 — every protection step kind in every phase, and the steps that
+    // carry figures, settings and later times, so the rules cover every line.
+    ...PROTECTION_STEP_KINDS.flatMap((step) =>
+      PROTECTION_PHASES.map((phase) => ({
+        kind: 'protectionStep', step, phase, subject: OTHER, by: OTHER,
+        effectiveAt: phase === 'requested' ? AT : null, lockHint: phase === 'requested',
+      })),
+    ),
+    { kind: 'protectionStep', step: 'exitLoosen', phase: 'requested', subject: null, by: OTHER, effectiveAt: AT, lockHint: true, value: '3',
+      exit: { form: 2, levelHf: '1100000000000000000', targetHf: '1350000000000000000', toleranceBps: 150, actInFastMarket: true } },
+    { kind: 'protectionStep', step: 'recoveryClaim', phase: 'requested', subject: OTHER, by: OTHER, effectiveAt: AT, lockHint: true,
+      until: { label: 'claimLapses', at: AT + 86_400 } },
+    { kind: 'protectionStep', step: 'replacement', phase: 'completed', subject: OTHER, by: null, effectiveAt: null, lockHint: false,
+      until: { label: 'cooldownEnds', at: AT } },
+    { kind: 'protectionStep', step: 'payoutPart', phase: 'completed', subject: OTHER, by: null, effectiveAt: null, lockHint: false, value: '4',
+      payout: { amount: '4 USDC', received: '3.9 USDC', remaining: '6 USDC' } },
+    { kind: 'protectionStep', step: 'readyTopUp', phase: 'requested', subject: OTHER, by: null, effectiveAt: AT, lockHint: true, value: '5', amount: '5 USDC' },
+    { kind: 'protectionStep', step: 'role', phase: 'completed', subject: OTHER, other: WALLET, by: null, effectiveAt: null, lockHint: false, value: '2' },
     // Every notice/change pairing the parser accepts (a reminder is about a
     // new current version only; the guardian's withdrawal has its own notice).
     ...([
@@ -639,6 +658,177 @@ describe('content rules over every alert (#4889)', () => {
         const r = renderTelegramAlert(m, { ...ctx, appOrigin });
         expect(r.text, appOrigin).not.toMatch(/https?:\/\/|javascript:/);
         expect(r.link.startsWith('/'), appOrigin).toBe(true);
+      }
+    }
+  });
+});
+
+describe('#4890 protection step alert', () => {
+  const step = (over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'protectionStep', step: 'recoveryAddress', phase: 'requested', subject: OTHER, by: OTHER, effectiveAt: 1_800_000_000, lockHint: true, ...over },
+  });
+
+  it('parses every kind and phase the classifier names', () => {
+    for (const k of PROTECTION_STEP_KINDS) {
+      for (const p of PROTECTION_PHASES) {
+        const m = parseAddressedAlert(step({ step: k, phase: p, effectiveAt: p === 'requested' ? 1_800_000_000 : null }));
+        expect(m, `${k}/${p}`).not.toBeNull();
+      }
+    }
+  });
+
+  it('refuses an unknown kind or phase, a bad address, and a time on a phase other than requested', () => {
+    expect(parseAddressedAlert(step({ step: 'nope' }))).toBeNull();
+    expect(parseAddressedAlert(step({ phase: 'done' }))).toBeNull();
+    expect(parseAddressedAlert(step({ subject: 'evil.example' }))).toBeNull();
+    expect(parseAddressedAlert(step({ by: 42 }))).toBeNull();
+    expect(parseAddressedAlert(step({ phase: 'cancelled' }))).toBeNull();
+    expect(parseAddressedAlert(step({ effectiveAt: 0 }))).toBeNull();
+    expect(parseAddressedAlert(step({ lockHint: 'yes' }))).toBeNull();
+  });
+
+  it('a requested step states a time no earlier than, never that it is in force', () => {
+    const m = parseAddressedAlert(step()) as AddressedAlert;
+    const { text } = renderTelegramAlert(m, ctx);
+    expect(text).toContain('2027-01-15 08:00');
+    expect(text).toContain(OTHER.toLowerCase());
+    expect(text).toContain('LOCK');
+    expect(text).not.toMatch(/in force/);
+  });
+
+  it('a requested step that waits on something other than time says so', () => {
+    const m = parseAddressedAlert(step({ effectiveAt: null, subject: null, lockHint: false })) as AddressedAlert;
+    const { text } = renderTelegramAlert(m, ctx);
+    expect(text).not.toContain('UTC');
+    expect(text).not.toContain('LOCK');
+  });
+
+  it('a payout step states its figures apart, and only on a payout (#4890)', () => {
+    const payout = { amount: '4 USDC', received: '3.9 USDC', remaining: '6 USDC' };
+    const m = parseAddressedAlert(step({ step: 'payoutPart', phase: 'completed', effectiveAt: null, payout })) as AddressedAlert;
+    const { text } = renderTelegramAlert(m, ctx);
+    expect(text).toContain('Amount: 4 USDC');
+    expect(text).toContain('Received by the recipient: 3.9 USDC');
+    expect(text).toContain('Still queued: 6 USDC');
+    // Figures on a step that moves nothing, or a figure that is not plain text, are refused.
+    expect(parseAddressedAlert(step({ payout }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'payout', payout: { amount: '<b>1</b>', received: null, remaining: null } }))).toBeNull();
+    // A cancel says the asset stays and names no amount; a payout without figures says so.
+    const cancel = parseAddressedAlert(step({ step: 'payout', phase: 'cancelled', effectiveAt: null })) as AddressedAlert;
+    expect(renderTelegramAlert(cancel, ctx).text).toContain('stays in the vault');
+    const bare = parseAddressedAlert(step({ step: 'payout' })) as AddressedAlert;
+    expect(renderTelegramAlert(bare, ctx).text).toContain('does not state the amount');
+  });
+
+  it("states the step's own figure by the one rule (#4890)", () => {
+    const text = (over: Record<string, unknown>, locale = 'en') =>
+      renderTelegramAlert(parseAddressedAlert(step({ effectiveAt: null, phase: 'completed', subject: null, ...over })) as AddressedAlert, { ...ctx, locale }).text;
+    expect(text({ step: 'delayLower', value: '172800' })).toContain('Delay: 2 days.');
+    expect(text({ step: 'claimSetting', value: '604800' })).toContain('Claim wait: 7 days.');
+    expect(text({ step: 'readyIdle', value: '3600' })).toContain('Idle period: 1 hour.');
+    expect(text({ step: 'readyIdle', value: '0' })).toContain('does not expire');
+    // A replacement delay of 0 is unset: the payout delay applies, never "0 seconds".
+    const unset = text({ step: 'replacementDelay', value: '0' });
+    expect(unset).toContain("the account's payout delay applies");
+    expect(unset).not.toMatch(/second/);
+    expect(text({ step: 'replacementDelay', value: '0' }, 'de')).toContain('Auszahlungsverzögerung');
+    expect(text({ step: 'exitLoosen', value: '42' })).toContain('Borrowing #42.');
+    expect(text({ step: 'payout', value: '7' })).toContain('Payout #7.');
+    // A Ready top-up: the sender's formatted amount, or the token when it has none.
+    expect(text({ step: 'readyTopUp', subject: OTHER, value: '5000000', amount: '5 USDC' })).toContain('Amount: 5 USDC.');
+    const unformatted = text({ step: 'readyTopUp', subject: OTHER, value: '5000000' });
+    expect(unformatted).toContain(`not stated here (token ${OTHER.toLowerCase()})`);
+    expect(unformatted).not.toContain('Address:');
+    expect(text({ step: 'delaySet', value: '86400' }, 'ja')).toContain('1 日');
+  });
+
+  it('names both assets of a pair consent, a role change and a gather with its loan (#4890)', () => {
+    const LEND = '0x00000000000000000000000000000000000000c3';
+    const text = (over: Record<string, unknown>) =>
+      renderTelegramAlert(parseAddressedAlert(step({ effectiveAt: null, phase: 'completed', ...over })) as AddressedAlert, ctx).text;
+    const pair = text({ step: 'pairConsentOff', subject: LEND, other: OTHER });
+    expect(pair).toContain(`Lending asset: ${LEND}`);
+    expect(pair).toContain(`Collateral asset: ${OTHER.toLowerCase()}`);
+    expect(pair).not.toContain('Address:');
+    const role = text({ step: 'role', subject: LEND, other: OTHER, value: '1' });
+    expect(role).toContain(`New holder: ${LEND}`);
+    expect(role).toContain(`Previous holder: ${OTHER.toLowerCase()}`);
+    expect(role).toContain('Role: signer.');
+    expect(text({ step: 'role', subject: null, value: '9' })).toContain('Role: code 9');
+    const gather = text({ step: 'gather', phase: 'cancelled', subject: null, value: '2', ref: '7' });
+    expect(gather).toContain('Borrowing #2.');
+    expect(gather).toContain('Loan #7.');
+    expect(text({ step: 'riskTier', subject: null, value: '3' })).toContain('New asset access level: 3.');
+    // A bad second address or reference is refused.
+    expect(parseAddressedAlert(step({ other: 'evil.example' }))).toBeNull();
+    expect(parseAddressedAlert(step({ ref: '1e3' }))).toBeNull();
+  });
+
+  it("states an exit loosening's settings by the one rule, and only there (#4890)", () => {
+    const text = (over: Record<string, unknown>, locale = 'en') =>
+      renderTelegramAlert(parseAddressedAlert(step({ step: 'exitLoosen', effectiveAt: null, phase: 'completed', subject: null, ...over })) as AddressedAlert, { ...ctx, locale }).text;
+    const reduce = text({ exit: { form: 2, levelHf: '1100000000000000000', targetHf: '1350000000000000000', toleranceBps: 150, actInFastMarket: false } });
+    expect(reduce).toContain('brings the health factor back to 1.35.');
+    expect(reduce).toContain('below 1.1.');
+    expect(reduce).toContain('up to 1.5% below');
+    expect(reduce).toContain('waits for calm');
+    const close = text({ exit: { form: 1, levelHf: '1050000000000000000', targetHf: '0', toleranceBps: 300, actInFastMarket: true } });
+    expect(close).toContain('close the borrowing');
+    expect(close).not.toContain('back to');
+    expect(close).toContain('sells without waiting');
+    expect(text({ exit: { form: 9, levelHf: null, targetHf: null, toleranceBps: null, actInFastMarket: null } })).toContain('form code 9');
+    // A loosening without settings says so; a cancel names none.
+    expect(text({})).toContain('does not state them');
+    expect(text({ phase: 'cancelled' })).not.toContain('Sale:');
+    expect(text({ exit: { form: 2, targetHf: '1350000000000000000' } }, 'de')).toContain('1.35');
+    // Settings on another step, on a cancel, or malformed are refused.
+    expect(parseAddressedAlert(step({ step: 'delayLower', exit: { form: 1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'exitLoosen', phase: 'cancelled', effectiveAt: null, exit: { form: 1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'exitLoosen', exit: { form: 1, levelHf: 1.1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'exitLoosen', exit: { actInFastMarket: 'yes' } }))).toBeNull();
+  });
+
+  it('states a later time the step names, by what it is, and refuses one the rule cannot read (#4890)', () => {
+    const text = (over: Record<string, unknown>, locale = 'en') =>
+      renderTelegramAlert(parseAddressedAlert(step({ step: 'recoveryClaim', ...over })) as AddressedAlert, { ...ctx, locale }).text;
+    const when = new Date(1_800_086_400 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    expect(text({ until: { label: 'claimLapses', at: 1_800_086_400 } })).toContain(`The claim lapses at ${when} UTC: if it has not run by then, it is void.`);
+    expect(text({ phase: 'cancelled', effectiveAt: null, until: { label: 'newClaimFrom', at: 1_800_086_400 } })).toContain(`A new claim can be asked from ${when} UTC.`);
+    expect(text({ step: 'replacement', phase: 'completed', effectiveAt: null, until: { label: 'cooldownEnds', at: 1_800_086_400 } })).toContain(
+      `refused until ${when} UTC.`,
+    );
+    expect(text({ until: { label: 'claimLapses', at: 1_800_086_400 } }, 'ja')).toContain(when);
+    expect(text({})).not.toContain('lapses');
+    expect(parseAddressedAlert(step({ until: { label: 'someday', at: 1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ until: { label: 'claimLapses', at: '1800000000' } }))).toBeNull();
+  });
+
+  it('names role 2 as the proposed new owner, never a recovery address (#4890)', () => {
+    const m = parseAddressedAlert(step({ step: 'role', phase: 'completed', effectiveAt: null, value: '2' })) as AddressedAlert;
+    const t = renderTelegramAlert(m, ctx).text;
+    expect(t).toContain('Role: proposed new owner.');
+    expect(t).not.toContain('recovery address.');
+  });
+
+  it("refuses a figure the step's kind cannot carry, or one that is not a decimal (#4890)", () => {
+    expect(parseAddressedAlert(step({ step: 'signerAdd', value: '5' }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'delayLower', value: '-1' }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'delayLower', value: 3600 }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'readyTopUp', subject: null, value: '5' }))).toBeNull();
+    // A formatted amount only beside a Ready top-up's amount, and only as plain text.
+    expect(parseAddressedAlert(step({ step: 'delayLower', value: '60', amount: '5 USDC' }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'readyTopUp', subject: OTHER, value: '5', amount: '<b>5</b>' }))).toBeNull();
+  });
+
+  it('renders every phase in every locale', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      for (const p of PROTECTION_PHASES) {
+        const m = parseAddressedAlert(step({ phase: p, effectiveAt: p === 'requested' ? 1_800_000_000 : null })) as AddressedAlert;
+        const { text, title } = renderTelegramAlert(m, { ...ctx, locale });
+        expect(text.length, `${locale}/${p}`).toBeGreaterThan(20);
+        expect(title.length).toBeGreaterThan(0);
       }
     }
   });

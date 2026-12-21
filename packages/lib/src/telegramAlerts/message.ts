@@ -20,9 +20,22 @@
  * origin, never a value from the request.
  */
 import { formatAlert, pushTitle } from './hfCopy';
-import { protectedCopy, shortAddress } from './protectedCopy';
+import { durationWords, protectedCopy, shortAddress } from './protectedCopy';
 import { appLink, plainField } from './contentRules';
 import { DOMAIN_DOT, PLAIN } from './plainText';
+import { protectionStepCopy, stepSentence, type StepCopy } from './protectionStepCopy';
+import {
+  PROTECTION_PHASES,
+  PROTECTION_STEP_KINDS,
+  protectionExitTerms,
+  protectionStepAddresses,
+  protectionStepFigure,
+  protectionStepUntil,
+  type ProtectionExitSettings,
+  type ProtectionUntil,
+  type ProtectionPhase,
+  type ProtectionStepKind,
+} from '../protectionSteps.mjs';
 
 export { plainField };
 
@@ -215,6 +228,52 @@ export type TelegramAlert =
       effectiveAt: number;
       lockHint: boolean;
     }
+  /** #4890 — one step of a change to a protected account, as the one
+   *  classifier (`protectionSteps.mjs`) names it, in any phase: asked,
+   *  asked again, cancelled, dropped by another step, or in force. A
+   *  requested step carries the time it applies no earlier than (null when it
+   *  waits on something other than time); every other phase carries none.
+   *  `subject` is the address the step names, `by` the key that took it. */
+  | {
+      kind: 'protectionStep';
+      step: ProtectionStepKind;
+      phase: ProtectionPhase;
+      subject: string | null;
+      /** #4890 — the step's second address, as the classifier records it (a
+       *  pair consent's collateral asset, a role's previous holder); null
+       *  where it names none. Read with `subject` by `protectionStepAddresses`. */
+      other: string | null;
+      /** #4890 — the step's reference, as the classifier records it (the loan
+       *  a gather adds); null where it carries none. */
+      ref: string | null;
+      by: string | null;
+      effectiveAt: number | null;
+      lockHint: boolean;
+      /** #4890 — on a payout or part payout only: what it moves, each figure
+       *  formatted by the sender (amount and token) and null where the event
+       *  does not carry it. Null on every other step, and on a cancel. */
+      payout: StepPayoutFigures | null;
+      /** #4890 — the step's own figure as the classifier records it (a
+       *  decimal string), read by the one rule `protectionStepFigure`: a
+       *  span, a Ready top-up amount, a borrowing or a payout id. Null where
+       *  the step carries none. */
+      value: string | null;
+      /** On a Ready top-up only: its amount formatted by the sender (amount
+       *  and token). Null when the sender could not format it; the alert then
+       *  says so and names the token. */
+      amount: string | null;
+      /** #4890 — on an exit loosening only (asked, asked again, dropped or
+       *  in force): the instruction's settings as the classifier records
+       *  them, read by the one rule `protectionExitTerms`. Null on every other
+       *  step, on a cancel, and where the record carries none (the alert then
+       *  says the settings are not stated). */
+      exit: ProtectionExitSettings | null;
+      /** #4890 — a later time the step names, with what it is (a recovery
+       *  claim's lapse, the earliest new claim, the end of a new owner's
+       *  cool-down), read by the one rule `protectionStepUntil`. Null where
+       *  the step names none. */
+      until: ProtectionUntil | null;
+    }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
    *  into force. Sent once per wallet per announcement. */
@@ -366,6 +425,8 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       return { kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint };
     case 'change':
       return parseChange(a);
+    case 'protectionStep':
+      return parseProtectionStep(a);
     case 'termsAnnounced':
       if (!isInt(a.version, 1, 2 ** 32 - 1) || !isInt(a.effectiveAt, 1, 2 ** 40)) return null;
       if (typeof a.offers !== 'boolean' || typeof a.autoLend !== 'boolean' || typeof a.instructions !== 'boolean' || typeof a.plans !== 'boolean') return null;
@@ -435,6 +496,108 @@ function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
     });
   }
   return { kind: 'outflow', txHash: a.txHash.toLowerCase(), items, more: a.more };
+}
+
+/** What a payout moves, as the chat states it (#4890). */
+export interface StepPayoutFigures {
+  /** The amount the event records: the whole row queued, or the part paid now. */
+  amount: string | null;
+  /** What the recipient measurably received. */
+  received: string | null;
+  /** What stays queued after a part release. */
+  remaining: string | null;
+}
+
+const PAYOUT_STEPS: readonly ProtectionStepKind[] = ['payout', 'payoutPart'];
+
+/** An exit loosening's settings: absent (null) on every other step and on a
+ *  cancel; each figure well formed or null; undefined when malformed. */
+function parseStepExit(step: ProtectionStepKind, phase: ProtectionPhase, v: unknown): ProtectionExitSettings | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (step !== 'exitLoosen' || phase === 'cancelled' || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const int = (x: unknown, max: number): number | null | undefined =>
+    x === null || x === undefined ? null : isInt(x, 0, max) ? (x as number) : undefined;
+  const dec = (x: unknown): string | null | undefined =>
+    x === null || x === undefined ? null : typeof x === 'string' && /^(0|[1-9][0-9]{0,77})$/.test(x) ? x : undefined;
+  const form = int(o.form, 255);
+  const toleranceBps = int(o.toleranceBps, 65535);
+  const levelHf = dec(o.levelHf);
+  const targetHf = dec(o.targetHf);
+  const fast = o.actInFastMarket;
+  const actInFastMarket = fast === null || fast === undefined ? null : typeof fast === 'boolean' ? fast : undefined;
+  if (form === undefined || toleranceBps === undefined || levelHf === undefined || targetHf === undefined || actInFastMarket === undefined) {
+    return undefined;
+  }
+  return { form, levelHf, targetHf, toleranceBps, actInFastMarket };
+}
+
+/** A step's payout figures: absent (null) on every step but a payout, and
+ *  each figure a plain field or null; undefined when malformed. */
+function parseStepPayout(step: ProtectionStepKind, v: unknown): StepPayoutFigures | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!PAYOUT_STEPS.includes(step) || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const fig = (x: unknown): string | null | undefined =>
+    x === null || x === undefined ? null : typeof x === 'string' && PLAIN.test(x) ? x.replace(DOMAIN_DOT, '\u2024') : undefined;
+  const amount = fig(o.amount);
+  const received = fig(o.received);
+  const remaining = fig(o.remaining);
+  if (amount === undefined || received === undefined || remaining === undefined) return undefined;
+  return { amount, received, remaining };
+}
+
+/** A protection step: a known kind and phase, addresses that are addresses,
+ *  and a time only on a requested step. */
+function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
+  if (!(PROTECTION_STEP_KINDS as readonly unknown[]).includes(a.step)) return null;
+  if (!(PROTECTION_PHASES as readonly unknown[]).includes(a.phase)) return null;
+  if (typeof a.lockHint !== 'boolean') return null;
+  const addr = (v: unknown): string | null | undefined =>
+    v === null ? null : typeof v === 'string' && ADDRESS.test(v) ? v.toLowerCase() : undefined;
+  const subject = addr(a.subject);
+  const by = addr(a.by);
+  // Absent reads as none, as `payout` does.
+  const other = addr(a.other ?? null);
+  if (subject === undefined || by === undefined || other === undefined) return null;
+  const rawRef = a.ref ?? null;
+  if (rawRef !== null && (typeof rawRef !== 'string' || !/^(0|[1-9][0-9]{0,77})$/.test(rawRef))) return null;
+  const ref = rawRef as string | null;
+  const phase = a.phase as ProtectionPhase;
+  if (a.effectiveAt !== null && !(phase === 'requested' && isInt(a.effectiveAt, 1, 2 ** 40))) return null;
+  const payout = parseStepPayout(a.step as ProtectionStepKind, a.payout);
+  if (payout === undefined) return null;
+  const exit = parseStepExit(a.step as ProtectionStepKind, phase, a.exit);
+  if (exit === undefined) return null;
+  // A later time: absent reads as none; present, it must be one the rule reads.
+  const until = a.until === null || a.until === undefined ? null : protectionStepUntil(a.until);
+  if (until === null && a.until !== null && a.until !== undefined) return null;
+  // The figure: a decimal the one rule can read for this kind, or none.
+  const rawValue = a.value ?? null;
+  const rawAmount = a.amount ?? null;
+  if (rawValue !== null && (typeof rawValue !== 'string' || rawValue.length > 78)) return null;
+  const value = rawValue as string | null;
+  const figure = value === null ? null : protectionStepFigure({ kind: a.step as string, value, subject, ref });
+  if (value !== null && figure === null) return null;
+  // A formatted amount only beside a Ready top-up's amount figure.
+  if (rawAmount !== null && (figure?.kind !== 'amount' || typeof rawAmount !== 'string' || !PLAIN.test(rawAmount))) return null;
+  const amount = rawAmount === null ? null : (rawAmount as string).replace(DOMAIN_DOT, '\u2024');
+  return {
+    kind: 'protectionStep',
+    payout,
+    exit,
+    until,
+    value,
+    amount,
+    other,
+    ref,
+    step: a.step as ProtectionStepKind,
+    phase,
+    subject,
+    by,
+    effectiveAt: a.effectiveAt as number | null,
+    lockHint: a.lockHint,
+  };
 }
 
 /** A delayed change: each field present exactly where its change carries it. */
@@ -514,6 +677,7 @@ export function alertLinkPath(m: AddressedAlert): string {
     case 'gather':
     case 'payout':
     case 'change':
+    case 'protectionStep':
       return '/vault/protection';
   }
 }
@@ -616,6 +780,22 @@ function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; titl
       const what = copy.change(a.change, { subject: a.subject, value: a.value, what: a.what });
       return { text: copy.alertChange(w, c, what, a.by, when, a.lockHint), title: copy.pushTitle };
     }
+    case 'protectionStep': {
+      const sc = protectionStepCopy(ctx.locale);
+      const text =
+        stepSentence(sc, w, c, a.step, a.phase, a.effectiveAt) +
+        // The addresses the step names, each by what it is (one rule).
+        protectionStepAddresses({ kind: a.step, subject: a.subject, other: a.other })
+          .map(({ role, address }) => sc[role](address))
+          .join('') +
+        figureText(sc, ctx.locale, a) +
+        exitText(sc, a) +
+        (a.until === null ? '' : sc.until[a.until.label](new Date(a.until.at * 1000).toISOString().slice(0, 16).replace('T', ' '))) +
+        payoutText(sc, a.step, a.phase, a.payout) +
+        (a.by === null ? '' : sc.by(a.by)) +
+        (a.lockHint ? sc.notYouLock : sc.notYou);
+      return { text, title: copy.pushTitle };
+    }
     case 'termsAnnounced':
       return { text: formatTermsAnnounced(ctx.chainName, a, ctx.appOrigin), title: 'New Terms of use announced' };
     case 'outflow':
@@ -625,6 +805,84 @@ function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; titl
     case 'vaultCode':
       return { text: formatVaultCode(ctx.chainName, m.wallet, a, ctx.appOrigin), title: vaultCodeTitle(a) };
   }
+}
+
+/**
+ * The step's own figure (#4890), read by the classifier's one rule, so the
+ * chat states it as the bell does: a duration in words with what it is, the
+ * meaning of a 0 that is not a span (no expiry; the payout delay applies), a
+ * Ready top-up's amount, or the borrowing or payout the step names.
+ */
+function figureText(
+  sc: StepCopy,
+  locale: string | null | undefined,
+  a: Extract<TelegramAlert, { kind: 'protectionStep' }>,
+): string {
+  const f = a.value === null ? null : protectionStepFigure({ kind: a.step, value: a.value, subject: a.subject, ref: a.ref });
+  if (f === null) return '';
+  switch (f.kind) {
+    case 'span': {
+      const d = durationWords(locale, f.seconds);
+      return f.label === 'idle' ? sc.idlePeriod(d) : f.label === 'claimWait' ? sc.claimWait(d) : sc.delay(d);
+    }
+    case 'noExpiry':
+      return sc.idleNoExpiry;
+    case 'payoutDelayApplies':
+      return sc.payoutDelayApplies;
+    case 'amount':
+      return a.amount === null ? sc.amountNotStated(f.asset) : sc.amount(a.amount);
+    case 'borrowing':
+      return sc.borrowing(f.id);
+    case 'payout':
+      return sc.payoutRef(f.id);
+    case 'gather':
+      return sc.borrowing(f.borrowing) + (f.loan === null ? '' : sc.loan(f.loan));
+    case 'riskLevel':
+      return sc.riskLevel(String(f.level));
+    case 'role':
+      return f.role === null ? sc.roleUnknown(String(f.code)) : sc.roleName[f.role];
+  }
+}
+
+/**
+ * An exit loosening's settings (#4890), read by the classifier's one rule, as
+ * the bell states them: the form (and the level a reduce restores), the level
+ * it runs at, the price tolerance and the fast-market choice. A cancel names
+ * none; a loosening without them says the record does not state them.
+ */
+function exitText(sc: StepCopy, a: Extract<TelegramAlert, { kind: 'protectionStep' }>): string {
+  if (a.step !== 'exitLoosen' || a.phase === 'cancelled') return '';
+  const e = protectionExitTerms(a.exit);
+  if (e === null) return sc.exitNotStated;
+  const parts =
+    (e.form === 'close'
+      ? sc.exitClose
+      : e.form === 'reduce'
+        ? e.targetHf === null
+          ? sc.exitReduceNoTarget
+          : sc.exitReduce(e.targetHf)
+        : e.formCode === null
+          ? ''
+          : sc.exitFormUnknown(String(e.formCode))) +
+    (e.levelHf === null ? '' : sc.exitLevel(e.levelHf)) +
+    (e.tolerancePercent === null ? '' : sc.exitTolerance(e.tolerancePercent)) +
+    (e.fastMarket === null ? '' : e.fastMarket ? sc.exitFastOn : sc.exitFastOff);
+  return parts === '' ? sc.exitNotStated : parts;
+}
+
+/**
+ * What a payout step says it moves (#4890). A cancel names no amount, and its
+ * asset stays in the vault; a payout without a figure says the record does
+ * not state one, rather than leaving the reader to assume it.
+ */
+function payoutText(sc: StepCopy, step: ProtectionStepKind, phase: ProtectionPhase, p: StepPayoutFigures | null): string {
+  if (!PAYOUT_STEPS.includes(step)) return '';
+  if (p === null) return phase === 'cancelled' ? sc.payoutCancelled : sc.payoutNotStated;
+  const parts =
+    (p.amount === null ? '' : sc.payoutAmount(p.amount)) +
+    (p.received === null ? '' : sc.payoutReceived(p.received)) +
+    (p.remaining === null ? '' : sc.payoutRemaining(p.remaining));
+  return parts === '' ? sc.payoutNotStated : parts;
 }
 
 /** The Push title of a vault code alert. */
