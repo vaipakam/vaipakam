@@ -92,10 +92,11 @@ contract BasketLiquidationTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](6);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
         sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
+        sel[5] = IBasketLienHost.incrementBasketLegLien.selector;
         sel[3] = BasketSaleTestHost.restampLegs.selector;
         sel[4] = BasketSaleTestHost.unstampLegs.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);

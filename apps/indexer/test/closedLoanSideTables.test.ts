@@ -153,6 +153,8 @@ describe('a close clears every side table', () => {
     ['BasketRepaySettled', { kind: 4 }],
     // #4537 C3c — the exit instruction's full close.
     ['BasketRepaySettled', { kind: 6 }],
+    // #4537 C4 — the in-kind close-out of a basket loan.
+    ['BasketInKindSplit', {}],
   ] as const) {
     it(`${eventName} clears the listing AND the intent`, async () => {
       const h = createSqliteD1(ALL_MIGRATIONS);

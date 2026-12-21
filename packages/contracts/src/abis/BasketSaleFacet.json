@@ -164,6 +164,11 @@
             "name": "treasuryInterest",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "inKind",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -247,6 +252,11 @@
             "name": "treasuryInterest",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "inKind",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

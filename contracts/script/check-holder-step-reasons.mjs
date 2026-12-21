@@ -59,7 +59,14 @@ export const EXEMPT = {
     // #3268 — the internal match's principal leg (payMatchedLeg) moved here.
     'SettlementLegFacet.sol',
   ],
-  DEFAULT_TRANSFER: ['FallbackCustodyFacet.sol', 'SettlementLegFacet.sol'],
+  DEFAULT_TRANSFER: [
+    'FallbackCustodyFacet.sol',
+    'SettlementLegFacet.sol',
+    // #4537 C4 — a basket loan's in-kind close-out: the lender's slice of a
+    // leg moves out of the borrower vault, as the single-asset fallback slice
+    // does (SettlementLegFacet.fallbackSliceMove).
+    'BasketInKindFacet.sol',
+  ],
   SWAP: ['FallbackCustodyFacet.sol'],
   CLAIM: ['ClaimFacet.sol'],
   SELLER_CLAIM: ['SellerClaimFacet.sol'],
