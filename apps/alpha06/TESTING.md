@@ -21,6 +21,21 @@ For each feature, update the relevant row below in the same PR. Cover an expecte
 
 For every regression, add the smallest failing example under tests, then fix it. Add the file to a focused suite in package.json. The full command discovers new test files automatically.
 
+## Reusing fork reads
+
+| Command | State | Scope |
+|---|---|---|
+| `npm run test:cache` | Simulated clock and archive | Offline cache policy, invalidation and isolation |
+| `npm run test:recent` | Base Sepolia finalized block, refreshed on the first run at or after six hours | Read-only local smoke check of protocol and token code and token decimals |
+| `npm run test:anvil` | Base Sepolia block 73702120 | Pinned transaction scenarios |
+| `npm run test:release` | Same pinned block | Full release workflow including Playwright |
+
+The recent check is on demand. No background polling runs. The six hours start when the runner selects a finalized block. A changed block hash or a backwards clock causes a new selection. If the endpoint cannot provide a recent finalized block, investigate the provider instead of substituting latest state. Historical browser scenarios depend on specific positions and balances and stay pinned. When deliberately changing that fixture, review the height and hash together with the rehearsal assertions and release workflow.
+
+Each invocation starts a clean local chain with a temporary home and fresh test accounts. The relay stores only successful, exact-height code, balance, nonce and storage reads after rechecking the chain and block. Cache keys include the network, height, hash, method and parameters. Replies reuse the caller's current request ID. Credentials, signatures, mutable tags, local writes, snapshots and transaction receipts are never saved. The two counters report individual requests and hits, not billable units. A working archive is still required for identity checks and uncached data.
+
+By default the private cache is under `~/.cache/vaipakam/alpha06`. On restricted machines set `ALPHA06_FORK_CACHE_DIR` to a persistent writable directory outside the checkout, for example `/workspace/scratch/alpha06-fork-cache` in Cloud. Use only a trusted private directory. Never commit, publish or restore this database from an untrusted build. Fresh hosted runners do not share it. To force a cold run, select a new empty directory. Discard an unreadable database only after all runners have exited. A new recent selection drops older recent entries but retains the pinned block.
+
 ## Deterministic contract rehearsal
 
 Install Foundry Anvil on PATH (tested with 1.7.1). Supply BASE_SEPOLIA_RPC_URL through the process environment using a provider with historical state at block 73702120. Run `npm run test:anvil`. A cold run may take several minutes and consume archive RPC quota. This is an opt-in integration test. It needs no wallet keys, live keeper or indexer.

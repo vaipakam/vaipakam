@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+import { forkCache, fixture } from '../scripts/forkCache.mjs'
+
+const hour = 3600000
+const address = '0x' + '12'.repeat(20)
+const request = (id = 1, height = fixture.number) => ({
+  jsonrpc: '2.0',
+  method: 'eth_getCode',
+  id,
+  params: [address, height],
+})
+function harness(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'alpha06-cache-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const state = {
+    time: 100 * hour,
+    chain: '0x14a34',
+    head: { ...fixture },
+    result: '0xab',
+    error: false,
+    finalized: 0,
+    age: 0,
+  }
+  const open = (recent = false) =>
+    forkCache({
+      recent,
+      root,
+      now: () => state.time,
+      read: async ({ method, params, id }) => {
+        const base = { id, jsonrpc: '2.0' }
+        if (method === 'eth_chainId') return { ...base, result: state.chain }
+        if (method === 'eth_getBlockByNumber') {
+          if (params[0] === 'finalized') state.finalized++
+          return {
+            ...base,
+            result: { ...state.head, timestamp: '0x' + Math.floor((state.time - state.age) / 1000).toString(16) },
+          }
+        }
+        return state.error ? { ...base, error: { code: -1 } } : { ...base, result: state.result }
+      },
+    })
+  return { state, open, root }
+}
+test('pinned reads survive restart and six hours, with the current request ID', async (t) => {
+  const { open, state, root } = harness(t)
+  let cache = await open()
+  await cache.relay(request())
+  await cache.verify()
+  cache.close()
+  state.time += 24 * hour
+  cache = await open()
+  const [a, b] = await cache.relay([request(10), request(20)])
+  assert.deepEqual([a.id, b.id, a.result, cache.stats.hits], [10, 20, '0xab', 2])
+  cache.close()
+  const db = new DatabaseSync(join(root, '84532-v1.sqlite'))
+  db.exec("UPDATE reads SET result='0xaa'")
+  db.close()
+  cache = await open()
+  assert.equal((await cache.relay(request())).result, '0xab')
+  assert.equal(cache.stats.hits, 0)
+  cache.close()
+})
+test('recent state refreshes exactly at six hours, and immediately on hash change or clock rollback', async (t) => {
+  const { open, state } = harness(t)
+  state.head = { number: '0x999', hash: '0x' + 'ab'.repeat(32) }
+  let cache = await open(true)
+  await cache.relay(request(1, '0x999'))
+  await cache.verify()
+  cache.close()
+  state.time += 6 * hour - 1
+  cache = await open(true)
+  await cache.relay(request(2, '0x999'))
+  assert.equal(cache.stats.hits, 1)
+  assert.equal(state.finalized, 1)
+  cache.close()
+  state.time++
+  ;(await open(true)).close()
+  assert.equal(state.finalized, 2)
+  state.head.hash = '0x' + 'cd'.repeat(32)
+  cache = await open(true)
+  await cache.relay(request(3, '0x999'))
+  assert.equal(cache.stats.hits, 0)
+  assert.equal(state.finalized, 3)
+  cache.close()
+  state.time--
+  ;(await open(true)).close()
+  assert.equal(state.finalized, 4)
+})
+test('wrong network, stale finalized head and fork changes fail closed', async (t) => {
+  const { open, state } = harness(t)
+  state.chain = '0x1'
+  await assert.rejects(open(), /Base Sepolia/)
+  state.chain = '0x14a34'
+  state.age = 6 * hour
+  await assert.rejects(open(true), /stale/)
+  const cache = await open()
+  await cache.relay(request())
+  state.head.hash = '0x' + '34'.repeat(32)
+  await assert.rejects(cache.verify(), /changed/)
+  cache.close()
+  await assert.rejects(open(), /identity/)
+  state.head = { ...fixture }
+  const retry = await open()
+  await retry.relay(request())
+  assert.equal(retry.stats.hits, 0)
+  retry.close()
+})
+test('mutable tags, malformed values and failures never persist, mixed write batches are refused before forwarding', async (t) => {
+  const { open, state } = harness(t)
+  const cache = await open()
+  await assert.rejects(cache.relay([request(), { method: 'eth_sendTransaction' }]), /read-only/)
+  assert.equal(cache.stats.upstream, 2)
+  state.error = true
+  await cache.relay(request())
+  state.error = false
+  state.result = '0xf'
+  await cache.relay(request())
+  state.result = '0xab'
+  for (const tag of ['latest', 'pending', '0x123']) {
+    await cache.relay(request(1, tag))
+    await cache.relay(request(2, tag))
+  }
+  assert.equal((await cache.relay(request())).result, '0xab')
+  assert.equal(cache.stats.hits, 0)
+  cache.close()
+})

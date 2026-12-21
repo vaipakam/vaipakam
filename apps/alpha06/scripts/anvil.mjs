@@ -1,4 +1,6 @@
-// Run one isolated historical rehearsal. Only the read relay sees the upstream URL.
+// Run one isolated fork. Only the read relay sees the upstream URL.
+import { forkCache } from './forkCache.mjs'
+import { smoke } from './recent.mjs'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -13,31 +15,34 @@ const archiveFetch = globalThis.fetch
 const rpc = process.env.BASE_SEPOLIA_RPC_URL
 delete process.env.BASE_SEPOLIA_RPC_URL
 if (!rpc) throw Error('Set BASE_SEPOLIA_RPC_URL to a Base Sepolia archive endpoint')
+const recent = process.argv.includes('--recent')
+if (recent && process.argv.includes('--browser')) throw Error('Browser fixtures require the pinned regression block')
+const cache = await forkCache({
+  recent,
+  async read(request) {
+    try {
+      const upstream = await archiveFetch(rpc, {
+        method: 'POST',
+        redirect: 'error',
+        body: JSON.stringify(request),
+        headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(30000),
+      })
+      if (upstream.ok) return await upstream.json()
+    } catch {}
+    throw Error('Archive request failed. Check quota and historical access.')
+  },
+})
+console.log(recent ? 'Recent finalized fork' : 'Regression fork', Number(cache.block.number), cache.block.hash)
 const token = '/' + randomUUID()
 const relay = createServer(async (req, res) => {
   try {
     if (req.method !== 'POST' || req.url !== token) throw Error()
     let body = ''
     for await (const chunk of req) body += chunk
-    if (
-      ![JSON.parse(body)]
-        .flat()
-        .every((x) =>
-          /^eth_(chainId|blockNumber|get(BlockByNumber|BlockByHash|StorageAt|Balance|TransactionCount|Code|Proof|TransactionByHash|TransactionReceipt))$/.test(
-            x.method,
-          ),
-        )
-    )
-      throw Error()
-    const upstream = await archiveFetch(rpc, {
-      method: 'POST',
-      body,
-      headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(30000),
-    })
-    if (!upstream.ok) throw Error()
+    const response = await cache.relay(JSON.parse(body))
     res.setHeader('Content-Type', 'application/json')
-    res.end(await upstream.text())
+    res.end(JSON.stringify(response))
   } catch {
     res.writeHead(502)
     res.end()
@@ -66,7 +71,7 @@ try {
       '--fork-url',
       'http://127.0.0.1:' + upstream + token,
       '--fork-block-number',
-      '73702120',
+      String(Number(cache.block.number)),
       '--accounts',
       '3',
       '--mnemonic-random',
@@ -94,40 +99,45 @@ try {
     await sleep(200)
   }
   if (!ready) throw Error('Local Anvil did not start')
-  const out = await build({
-    configFile: false,
-    logLevel: 'error',
-    build: {
-      target: 'node22',
-      write: false,
-      lib: { entry: 'scripts/rehearsal.ts', formats: ['es'], fileName: 'rehearsal' },
-      minify: false,
-      rolldownOptions: { external: ['node:assert/strict'], output: { codeSplitting: false } },
-    },
-  })
-  const code = out[0].output[0].code
-  const { writeFile } = await import('node:fs/promises')
-  const file = join(tmp, 'run.mjs')
-  await writeFile(file, code)
-  const { run } = await import(pathToFileURL(file).href)
-  // Keep the app's optional indexer checks offline during the rehearsal.
-  globalThis.fetch = async (input, init) => {
-    const target = new URL(input instanceof Request ? input.url : input)
-    if (target.origin !== url) throw Error('External service unavailable during fork tests')
-    return archiveFetch(input, init)
-  }
-  try {
-    let visit
-    if (process.argv.includes('--browser')) {
-      // Keep lazy chunks from the same build even if dist is rebuilt during a long rehearsal.
-      const bundle = join(tmp, 'dist')
-      await cp('dist', bundle, { recursive: true })
-      visit = (await import('./browser.mjs')).visit.bind(null, bundle)
+  if (recent) {
+    await smoke(url, cache.block)
+  } else {
+    const out = await build({
+      configFile: false,
+      logLevel: 'error',
+      build: {
+        target: 'node22',
+        write: false,
+        lib: { entry: 'scripts/rehearsal.ts', formats: ['es'], fileName: 'rehearsal' },
+        minify: false,
+        rolldownOptions: { external: ['node:assert/strict'], output: { codeSplitting: false } },
+      },
+    })
+    const code = out[0].output[0].code
+    const { writeFile } = await import('node:fs/promises')
+    const file = join(tmp, 'run.mjs')
+    await writeFile(file, code)
+    const { run } = await import(pathToFileURL(file).href)
+    // Keep the app's optional indexer checks offline during the rehearsal.
+    globalThis.fetch = async (input, init) => {
+      const target = new URL(input instanceof Request ? input.url : input)
+      if (target.origin !== url) throw Error('External service unavailable during fork tests')
+      return archiveFetch(input, init)
     }
-    await run(url, visit)
-  } finally {
-    globalThis.fetch = archiveFetch
+    try {
+      let visit
+      if (process.argv.includes('--browser')) {
+        // Keep lazy chunks from the same build even if dist is rebuilt during a long rehearsal.
+        const bundle = join(tmp, 'dist')
+        await cp('dist', bundle, { recursive: true })
+        visit = (await import('./browser.mjs')).visit.bind(null, bundle)
+      }
+      await run(url, visit)
+    } finally {
+      globalThis.fetch = archiveFetch
+    }
   }
+  await cache.verify()
 } finally {
   if (child?.pid && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, 'exit')
@@ -135,5 +145,7 @@ try {
     await exited
   }
   relay.close()
+  cache.close()
+  console.log('Historical cache hits', cache.stats.hits, '· Archive requests', cache.stats.upstream)
   await rm(tmp, { recursive: true, force: true })
 }
