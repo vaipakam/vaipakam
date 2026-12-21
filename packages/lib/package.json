@@ -26,6 +26,10 @@
       "types": "./src/basketValue.ts",
       "default": "./src/basketValue.ts"
     },
+    "./basketTopUp": {
+      "types": "./src/basketTopUp.ts",
+      "default": "./src/basketTopUp.ts"
+    },
     "./contacts": {
       "types": "./src/contacts.d.mts",
       "default": "./src/contacts.mjs"
