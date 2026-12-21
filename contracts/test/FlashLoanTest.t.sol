@@ -28,6 +28,7 @@ import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LaunchFlash} from "../script/lib/LaunchFlash.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 
 /**
  * @title  FlashLoanTest
@@ -540,9 +541,15 @@ contract FlashLoanTest is InstantMarketBase {
             ),
             allowFailure: false
         });
+        // #3379 B3 — the funding sets the money aside under the lender's own
+        // `LendingBalance` commitment, signed in the lender's vault domain (a
+        // signature proof travels inside the batch; no renewal terms).
+        LibVaultCommitmentTypes.VaultProof memory proof = LibTestOfferPost.signedLendingBalance(
+            address(diamond), lender3, uint256(keccak256(bytes("flashLender3"))), mockERC20, 1_000 ether
+        );
         calls[1] = MulticallFacet.Call({
-            callData: abi.encodeWithSelector(
-                LendingBalanceFacet.addLendingBalance.selector, mockERC20, 1_000 ether
+            callData: abi.encodeCall(
+                LendingBalanceFacet.addLendingBalance, (mockERC20, 1_000 ether, 0, false, 0, proof)
             ),
             allowFailure: false
         });
