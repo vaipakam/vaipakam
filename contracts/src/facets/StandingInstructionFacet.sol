@@ -801,6 +801,12 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         view
     {
         LibVaipakam.Loan storage loan = s.loans[loanId];
+        // #4537 C3c — a basket loan carries the exit instruction only
+        // (`BasketExitFacet`); the top-up, the interest payment and the
+        // due-date repayment have no basket run yet, so none is set on it.
+        if (LibLoanCollateral.isBasket(loan) && (ins.topUpTriggerHf != 0 || ins.payInterest || ins.repayAtDue)) {
+            revert LibLoanCollateral.BasketNotSupported(msg.sig);
+        }
         if (
             ins.topUpTriggerHf != 0 &&
             (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||

@@ -277,7 +277,7 @@ contract CollateralLienFacet is IBasketLienHost {
     ///         pledges the same legs.
     /// @param loanId The basket loan.
     /// @param to The borrower position's holder.
-    function consolidateBasketLegs(uint256 loanId, address to) external onlyDiamondInternal {
+    function consolidateBasketLegs(uint256 loanId, address to) external override onlyDiamondInternal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);

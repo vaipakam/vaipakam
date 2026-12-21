@@ -38,8 +38,11 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
     /// @param proceeds      Everything the leg sales raised, measured.
     /// @param lenderPaid    What the interest booking credited to the lender side.
     /// @param settlerBonus  The caller's one reward.
-    /// @param treasuryShare The handling fee.
+    /// @param handlingFee   The handling fee to the treasury.
+    /// @param treasuryInterest The treasury's share of the interest the sale paid.
     /// @param borrowerExtra What was held for the borrower position.
+    ///        proceeds = lenderPaid + settlerBonus + handlingFee
+    ///        + treasuryInterest + borrowerExtra.
     /// @param settler       Who ran it.
     /// @custom:event-category state-change/loan-mutation
     event BasketPeriodicInterestSettled(
@@ -49,7 +52,8 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         uint256 proceeds,
         uint256 lenderPaid,
         uint256 settlerBonus,
-        uint256 treasuryShare,
+        uint256 handlingFee,
+        uint256 treasuryInterest,
         uint256 borrowerExtra,
         address indexed settler
     );
@@ -132,6 +136,7 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
             out.lenderPaid,
             out.keeperBonus,
             out.handlingFee,
+            out.treasuryInterest,
             out.borrowerExtra,
             msg.sender
         );

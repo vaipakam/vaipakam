@@ -7,6 +7,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {LibVaultOutflow} from "../src/libraries/LibVaultOutflow.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {LibReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {LibForcedSaleSplit} from "../src/libraries/LibForcedSaleSplit.sol";
@@ -42,6 +43,7 @@ import {Vm} from "forge-std/Vm.sol";
 contract BasketSaleTestHost is IBasketLienHost {
     event LegLienDrawn(uint256 loanId, uint256 legIndex, uint256 amount);
     event InKindReturnAsked(uint256 loanId, address to);
+    event ConsolidationAsked(uint256 loanId, address to);
 
     function convertToBasket(uint256 loanId, LibVaipakam.BasketLeg[] memory legs) external {
         LibEncumbrance.releaseCollateralLien(loanId);
@@ -96,6 +98,19 @@ contract BasketSaleTestHost is IBasketLienHost {
 
     /// @dev The put-back seam; no sale here leaves a leg unsold.
     function incrementBasketLegLien(uint256, uint256, uint256) external pure {}
+
+    /// @dev Moves every leg to the holder's vault through the consolidation
+    ///      class, as part B's host does; no lien to move here.
+    function consolidateBasketLegs(uint256 loanId, address to) external {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        for (uint256 i; i < legs.length; ++i) {
+            LibVaultOutflow.toConsolidatedHolder(
+                loan.borrower, LibVaultOutflow.ERC20, legs[i].asset, 0, legs[i].amount, loanId, loan.borrowerTokenId
+            );
+        }
+        emit ConsolidationAsked(loanId, to);
+    }
 }
 
 /// @title BasketSaleTest

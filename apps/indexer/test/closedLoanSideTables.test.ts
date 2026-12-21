@@ -144,13 +144,22 @@ describe('a close clears every side table', () => {
   // One case per close-out shape that reaches the helper by a different
   // route: a specific handler, and the deferred `LoanStatusChanged` safety
   // net that fills a gap after the log loop.
-  for (const eventName of ['HFLiquidationTriggered', 'LiquidationDiscounted', 'BasketLiquidated', 'BasketDefaulted']) {
+  for (const [eventName, extra] of [
+    ['HFLiquidationTriggered', {}],
+    ['LiquidationDiscounted', {}],
+    ['BasketLiquidated', {}],
+    ['BasketDefaulted', {}],
+    // #4537 C3b — the holder's full basket swap-to-repay.
+    ['BasketRepaySettled', { kind: 4 }],
+    // #4537 C3c — the exit instruction's full close.
+    ['BasketRepaySettled', { kind: 6 }],
+  ] as const) {
     it(`${eventName} clears the listing AND the intent`, async () => {
       const h = createSqliteD1(ALL_MIGRATIONS);
       seedActiveLoan(h, 7);
       seedListing(h, 7);
       seedIntent(h, 7);
-      await run(h, [log(eventName, 7)]);
+      await run(h, [log(eventName, 7, extra)]);
       expect(hasListing(h, 7)).toBe(false);
       expect(hasIntent(h, 7)).toBe(false);
     });
