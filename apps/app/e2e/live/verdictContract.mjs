@@ -63,6 +63,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  * results and its report while still exiting 2.
  */
 export const THREE_VERDICT_DRIVERS = new Set([
+  // Exits 2 for a failed precondition only: keeper steps not armed, Terms or
+  // a risk level or pair consent missing, sizes that cannot prove reuse, or a
+  // step the chain refuses in simulation. A keeper that does not act in time,
+  // or a run the events do not prove, is FAIL.
+  'live-autolend-lifecycle.mjs',
   'live-alerts-link.mjs',
   // Exits 2 for a bad role selector, a browser/profile setup failure, or
   // an unreachable site — all PRECONDITIONS, not product regressions.

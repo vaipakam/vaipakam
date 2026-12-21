@@ -79,6 +79,7 @@ describe('lifecycleVerdict', () => {
   it('does not take a match that happened before the roll as the second loan', () => {
     const logs = reference();
     const early = { ...logs[5], blockNumber: logs[1].blockNumber, logIndex: 5 };
+    // not-a-source-region: drops the last reference event (match 2) from a list of events, not from source text.
     const v = lifecycleVerdict(run, [...logs.slice(0, 5), early]);
     expect(v.stages.find((s) => s.stage === 'match2').ok).toBe(false);
   });
