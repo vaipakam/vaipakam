@@ -72,6 +72,13 @@ describe('alertContentProblems (#4889)', () => {
     expect(alertContentProblems('Open app.example?utm_source=tg', en).join()).toContain('query');
     expect(alertContentProblems('Open app.example:8443/sign', en).join()).toContain('outside the app origin');
     expect(alertContentProblems('Open https://app.example:8443/vault', en).join()).toContain('outside the app origin');
+    // Another host or scheme of the same length as the origin is still another origin.
+    expect(alertContentProblems('See https://bad.example/vault', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('See http://evil.example/vault', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('See http://app.example/vault', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('See https://app.example@bad.example/vault', en).join()).toContain('outside the app origin');
+    // The origin's own case does not make it another origin.
+    expect(alertContentProblems('See HTTPS://APP.EXAMPLE/vault', en)).toEqual([]);
     expect(alertContentProblems('app.example?a=1 and app.example?b=2', en).join()).toContain('at most one view link');
     expect(alertContentProblems('Open app.example: your vault is ready.', en)).toEqual([]);
     expect(alertContentProblems('Open app.example/vault.', en)).toEqual([]);

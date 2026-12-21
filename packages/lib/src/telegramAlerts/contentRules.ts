@@ -184,6 +184,27 @@ function linksIn(text: string, base: string | null): string[] {
 }
 
 /**
+ * Whether `url` is on the configured origin `base` (from {@link linkOrigin}).
+ * The ONE origin test: the URL's own parsed origin must equal `base` (so a
+ * different scheme, host or port is another origin, whatever its length),
+ * and its text must start with `base`, so the path the rules read is the
+ * text after the origin. Scheme and host compare case-insensitively.
+ */
+function onOrigin(url: string, base: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.origin !== base) return false;
+  if (!url.toLowerCase().startsWith(base)) return false;
+  // The origin ends at the host: what follows must start a path, a query
+  // or a fragment, never a port or userinfo.
+  return url.length === base.length || /^[/?#]/.test(url.slice(base.length));
+}
+
+/**
  * The rules 1 to 3 `text` breaks, one line each; empty when it keeps them.
  * Every link must be on the configured origin, with no query and no
  * signing step in its path, and the text may carry at most one distinct
@@ -195,10 +216,7 @@ export function alertContentProblems(text: string, check: ContentCheck): string[
   const links = new Set<string>();
   for (const url of linksIn(text, base)) {
     links.add(url);
-    // The origin ends at the host: what follows it must start a path, a
-    // query or a fragment. A port (`:`) or a longer host is another origin.
-    const onOrigin = base !== null && (url === base || /^[/?#]/.test(url.slice(base.length)));
-    if (!onOrigin) {
+    if (base === null || !onOrigin(url, base)) {
       problems.push(`links outside the app origin: ${url}`);
       continue;
     }
