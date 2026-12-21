@@ -256,3 +256,7 @@ Run `npm run test:markets` for the file marker, raw deflate links, 1, 3 and 256 
 The private offer journey in `npm run test:release` imports a file, opens a newer link and checks the review on desktop and mobile in light and dark themes. It saves the revision, rejects replay, checks that a local nickname survives and signs two versions on the fork. These tests use disposable accounts and locally generated examples.
 
 The Alpha06 market tests also read the official Alpha05 fixtures from `apps/alpha05/src/shared/contacts/sharedList.fixtures.json`. They verify each signed file and link against its digest and wallet hash, exercise each refusal through both readers and check the three revision decisions. Keep the fixture file maintained by the app team as the common reference.
+
+### Testnet readiness
+
+Run `npm run test:readiness` with BASE_SEPOLIA_RPC_URL, ARB_SEPOLIA_RPC_URL and BNB_TESTNET_RPC_URL in the process environment. Missing endpoints use the chain's public RPC. Optional LENDER_ADDRESS and BORROWER_ADDRESS enable balance, terms and effective risk checks. This read-only check verifies the RPC chain, pause state, token identities, decimals, liquidity status and matching switches. A matching code hash does not establish token safety. Never put RPC credentials or test signing keys in Vite variables.

@@ -13,6 +13,7 @@
     "test:portfolio": "node --experimental-strip-types --test tests/actions.test.ts tests/confirmations.test.ts tests/funds.test.ts tests/claimPlan.test.ts tests/loanTools.test.ts tests/advanced.test.ts",
     "test:access": "node --experimental-strip-types --test tests/tokenChecks.test.ts tests/riskPolicy.test.ts tests/safeEmbed.test.ts tests/explicitWallet.test.ts tests/walletSession.test.ts tests/terms.test.ts tests/waitTime.test.ts tests/rules.test.ts tests/keeperScans.test.ts tests/worker.test.ts tests/coverage.test.ts",
     "test:cache": "node --experimental-strip-types --test tests/forkCache.test.ts",
+    "test:readiness": "node --experimental-strip-types scripts/readiness.mjs",
     "test:recent": "node scripts/anvil.mjs --recent",
     "test:anvil": "node scripts/anvil.mjs",
     "test:browser": "npm run build && node scripts/anvil.mjs --browser",
