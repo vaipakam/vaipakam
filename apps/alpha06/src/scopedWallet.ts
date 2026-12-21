@@ -33,7 +33,22 @@ export async function targetReader(id: Network): Promise<Read> {
   const proxy = import.meta.env?.VITE_RPC_PROXY_ORIGIN?.replace(/\/$/, '')
   if (proxy === 'https://rpc.vaipakam.com') urls.push(proxy + '/rpc/' + id)
   for (const url of urls) {
-    const client = createPublicClient({ chain, transport: http(url, { retryCount: 0, timeout: 3000, batch: true }) })
+    // Coalesce parallel inventory reads and pace bursts on shared public endpoints.
+    // These requests are read-only. Signatures never enter this transport.
+    let next = 0
+    const client = createPublicClient({
+      chain,
+      transport: http(url, {
+        retryCount: 0, timeout: 3000,
+        batch: { wait: 40, batchSize: 32 },
+        async onFetchRequest() {
+          const now = performance.now()
+          const delay = Math.max(0, next - now)
+          next = now + delay + 180
+          if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+        },
+      }),
+    })
     if ((await client.getChainId().catch(() => undefined)) === id)
       return (args) => client.request(args as Parameters<typeof client.request>[0])
   }

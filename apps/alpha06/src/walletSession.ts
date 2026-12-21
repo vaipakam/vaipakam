@@ -1,3 +1,4 @@
+import { submitted, received } from './awaitingReceipt.ts'
 import { network } from './chains.ts'
 import { safeReceipt } from './safeReceipt.ts'
 import type { Address, EIP1193Provider, Hex } from 'viem'
@@ -75,7 +76,13 @@ export function createWalletSession(reader = targetReader) {
             if (!receipt) return null
             return safeReceipt(raw, connection.address, hash, receipt)
           }
-          return Reflect.apply(raw.request, raw, [args])
+          const result = await Reflect.apply(raw.request, raw, [args])
+          if (scoped && args.method === 'eth_sendTransaction') submitted(connection.address, result)
+          if (args.method === 'eth_getTransactionReceipt') {
+            const [hash] = args.params as [Hex]
+            received(connection.address, hash, result)
+          }
+          return result
         },
         on: raw.on?.bind(raw),
         removeListener: raw.removeListener?.bind(raw),

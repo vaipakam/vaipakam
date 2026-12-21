@@ -325,3 +325,24 @@ test('read transport failure restores manual switching, while a simulation rever
   assert.equal(session.snapshot().status, 'switch')
   assert.equal(session.snapshot().provider, undefined)
 })
+
+import { awaitingReceipt, received } from '../src/awaitingReceipt.ts'
+test('a submitted hash survives transport loss and a session switch until its own receipt arrives', async () => {
+  const m = multi('injected')
+  const session = createWalletSession(async () => async ({method}) => {
+    if (method === 'eth_chainId') return '0x14a34'
+    throw Object.assign(Error('offline'), {name:'HttpRequestError'})
+  })
+  await session.select(m.connection)
+  const p = session.snapshot().provider!
+  const hash = await p.request({method:'eth_sendTransaction',params:[{from:address}]})
+  await assert.rejects(p.request({method:'eth_getTransactionReceipt',params:[hash]}))
+  assert.equal(session.snapshot().status,'switch')
+  await session.select(fixture().connection)
+  assert.ok(awaitingReceipt(address).includes(hash))
+  assert.equal(awaitingReceipt('0x2222222222222222222222222222222222222222').length,0)
+  received(address,hash,{transactionHash:'0x00',blockNumber:'0x1',status:'0x1'})
+  assert.ok(awaitingReceipt(address).includes(hash))
+  received(address,hash,{transactionHash:hash,blockNumber:'0x1',status:'0x0'})
+  assert.ok(!awaitingReceipt(address).includes(hash))
+})
