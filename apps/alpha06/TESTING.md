@@ -287,3 +287,5 @@ On small screens the selected market network badge must remain visible above Com
 Check an immediate direct take in the block where terms were set. A refusal for fresh terms must identify the affected order even later in a route. Show the unlock time if the chain supplies it. A new preview is still required. The additional network samples use the observed 100 mUSDC Auto-lend minimum. Check the live minimum before submitting.
 
 At the Auto-lend date limit, try a fifth distinct end date across pairs sharing one lending token. Review stays unavailable until choosing a compatible existing UTC date or explicitly selecting No end date. At the total slot limit neither option adds a rule. Missing limit reads leave contract simulation authoritative.
+
+The pinned rehearsal now creates 16 rules through Auto-lend on a disposable snapshot. It checks the fifth closing date refusal across pairs, reuses one date successfully, checks the asset slot refusal with a third pair, rereads state after each refusal and restores the snapshot.
