@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 
 // No historical wallet or order fixtures are assumed at the recent head.
-export async function smoke(url, block) {
+export async function smoke(url, block, chain = 84532) {
   async function call(method, params = []) {
     const reply = await (
       await fetch(url, {
@@ -15,9 +15,9 @@ export async function smoke(url, block) {
     return reply.result
   }
   assert.match(await call('web3_clientVersion'), /anvil/i)
-  assert.equal(Number(await call('eth_chainId')), 84532)
+  assert.equal(Number(await call('eth_chainId')), chain)
   assert.equal(Number(await call('eth_blockNumber')), Number(block.number))
-  const { diamond, testnetMocks: m, weth } = deployments[84532]
+  const { diamond, testnetMocks: m, weth } = deployments[chain]
   for (const to of [diamond, m.mWeth, m.liquidToken, m.liquidToken2, weth]) {
     const code = await call('eth_getCode', [to, 'latest'])
     assert.match(code, /^0x([a-f0-9]{2})+$/i, 'Missing deployed contract')

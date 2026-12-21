@@ -266,3 +266,18 @@ Run `npm run test:readiness` with BASE_SEPOLIA_RPC_URL, ARB_SEPOLIA_RPC_URL and 
 `scripts/testMarkets.mjs` describes the reproducible mock order matrix for networks 97 and 421614. The market tests check counts, distinct item IDs, sides and non-crossing rates. This is input data only. Running the tests never submits an order or uses a signing key. Live orders can expire, be taken, or change independently of this matrix.
 
 The atomic browser journey opens the comparison on the pair page and checks both network-specific destinations. Comparison reads the public directory on demand. Opening a destination starts a separate draft.
+
+### Recent multi-network browser checks
+
+Build once with `npm run build`. Set the public test addresses in `LENDER_ADDRESS` and `BORROWER_ADDRESS`, and supply the selected network's archive endpoint as for readiness. No wallet keys are needed.
+
+```sh
+npm run test:recent -- --chain=421614 --visuals
+npm run test:recent -- --chain=97 --visuals
+```
+
+Omit `--visuals` for a quick deployment and decimals check. The default remains Base Sepolia. The pinned transaction suite is Base Sepolia only. An unsupported network, wrong endpoint or mismatched block must fail. Each network caches read-only state separately. Recent tests reuse the selected finalized block for six hours and recheck its identity. Finality can lag the latest transaction. To deliberately refresh after finalization, use a fresh temporary directory for `ALPHA06_FORK_CACHE_DIR`. These settings never affect live wallet reads.
+
+The browser wallet forwards only reads to local Anvil. If the selected block predates terms acceptance the test chooses Browse for now. It exercises both accounts at 375 and 1280 pixels in light and dark, including network comparison, market tabs, token orders, NFT collateral and rental forms, personal activity, alerts, Portfolio, Auto-lend, the Base-only private entry and Settings. It checks for page errors and horizontal overflow. The default directory uses deterministic orders for both networks, including an own-order exclusion. Set `ALPHA06_MARKET_FILE` to a saved public market response for the selected chain to inspect real order rows. This file and the fork are independent snapshots. Third-party requests and WebSockets are blocked. These checks do not verify a keeper send or an indexer refresh.
+
+Optionally set `ALPHA06_SCREENSHOTS` to a private output directory outside the repository. Screenshots can contain balances and wallet addresses. Review navigation overlap and wrapping before release. Check live reinvestment coverage separately with `/keeper/steps`. A recent roll scan applies only to that network and deployment. Off and unverified must remain distinct, and a scan never guarantees a particular loan will reinvest.

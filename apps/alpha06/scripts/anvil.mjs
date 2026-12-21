@@ -12,13 +12,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const archiveFetch = globalThis.fetch
-const rpc = process.env.BASE_SEPOLIA_RPC_URL
-delete process.env.BASE_SEPOLIA_RPC_URL
-if (!rpc) throw Error('Set BASE_SEPOLIA_RPC_URL to a Base Sepolia archive endpoint')
+const sources = { 84532: 'BASE_SEPOLIA_RPC_URL', 97: 'BNB_TESTNET_RPC_URL', 421614: 'ARB_SEPOLIA_RPC_URL' }
+const args = process.argv.slice(2).filter((s) => s.startsWith('--chain'))
+if (args.length && (args.length !== 1 || !/^--chain=(84532|421614|97)$/.test(args[0])))
+  throw Error('Specify one supported --chain=ID')
+const chain = Number(args[0]?.split('=')[1] ?? 84532)
+const rpc = process.env[sources[chain]]
+for (const name of Object.values(sources)) delete process.env[name]
+if (!rpc) throw Error('Set ' + sources[chain] + ' to an archive endpoint')
 const recent = process.argv.includes('--recent')
+if (process.argv.includes('--visuals') && (!recent || chain === 84532))
+  throw Error('Visual matrix requires a recent fork of chain 97 or 421614')
 if (recent && process.argv.includes('--browser')) throw Error('Browser fixtures require the pinned regression block')
 const cache = await forkCache({
   recent,
+  chain,
   async read(request) {
     try {
       const upstream = await archiveFetch(rpc, {
@@ -100,7 +108,8 @@ try {
   }
   if (!ready) throw Error('Local Anvil did not start')
   if (recent) {
-    await smoke(url, cache.block)
+    await smoke(url, cache.block, chain)
+    if (process.argv.includes('--visuals')) await (await import('./visuals.mjs')).visuals(url, chain, cache.block)
   } else {
     const out = await build({
       configFile: false,
