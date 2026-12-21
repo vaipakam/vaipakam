@@ -373,6 +373,11 @@ export const CLASSIFICATION = {
     reason:
       'accepted private sends awaiting a possible public copy (#3408); an empty table only forgets the public fallback for sends still pending, which lasts minutes, far less than a restore takes',
   },
+  keeper_chain_only_journal: {
+    class: 'replay-derived',
+    reason:
+      "chain-only mode's uploaded journal (#4850), an audit copy of what the keeper machine sent while a database was down; the machine's own journal file is the source, and an empty table loses only the copy of past stays, never a send or a nonce",
+  },
   safety_relayer_send: {
     class: 'replay-derived',
     reason:

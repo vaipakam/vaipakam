@@ -1585,6 +1585,7 @@ DELETE FROM keeper_tier_evidence; \
 DELETE FROM keeper_tier_alert; \
 DELETE FROM keeper_market_source_answer; \
 DELETE FROM keeper_nonce_takeover; \
+DELETE FROM keeper_chain_only_journal; \
 DELETE FROM keeper_sanctions_freshness; \
 DELETE FROM keeper_runner_lease; \
 DELETE FROM keeper_deployment" )
