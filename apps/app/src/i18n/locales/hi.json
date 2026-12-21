@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "ब्याज दर नीलामी में बोली लगाई",
         "RateAuctionLoanOpened": "ब्याज दर नीलामी से ऋण खुला",
         "AuctionFundsHeld": "ब्याज दर नीलामी के लिए रोका गया",
-        "AuctionFundsReleased": "ब्याज दर नीलामी से मुक्त किया गया"
+        "AuctionFundsReleased": "ब्याज दर नीलामी से मुक्त किया गया",
+        "BorrowingReserveFundedFromVault": "वॉल्ट से उधारी रिज़र्व में राशि जोड़ी गई",
+        "SharedTopUpSet": "साझा टॉप-अप सेट किया गया",
+        "SharedTopUpChangeQueued": "साझा टॉप-अप बदलाव निर्धारित",
+        "SharedTopUpCleared": "साझा टॉप-अप बंद किया गया",
+        "SharedTopUpMoved": "आपके ऋणों के बीच संपार्श्विक स्थानांतरित"
       },
       "unavailableFallback": "आपके current loans और rentals हमेशा available हैं",
       "positionsLink": "My positions"

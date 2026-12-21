@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "Puja en subasta de tipo realizada",
         "RateAuctionLoanOpened": "Préstamo abierto desde una subasta de tipo",
         "AuctionFundsHeld": "Reservado para una subasta de tipo",
-        "AuctionFundsReleased": "Liberado de una subasta de tipo"
+        "AuctionFundsReleased": "Liberado de una subasta de tipo",
+        "BorrowingReserveFundedFromVault": "Reserva del préstamo financiada desde la bóveda",
+        "SharedTopUpSet": "Recarga compartida establecida",
+        "SharedTopUpChangeQueued": "Cambio de recarga compartida programado",
+        "SharedTopUpCleared": "Recarga compartida desactivada",
+        "SharedTopUpMoved": "Garantía movida entre tus préstamos"
       },
       "unavailableFallback": "Tus préstamos y alquileres actuales siempre están disponibles en",
       "positionsLink": "Mis posiciones"

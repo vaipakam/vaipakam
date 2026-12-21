@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "تم تقديم عرض في مزاد سعر الفائدة",
         "RateAuctionLoanOpened": "تم فتح قرض من مزاد سعر الفائدة",
         "AuctionFundsHeld": "محجوز لمزاد سعر الفائدة",
-        "AuctionFundsReleased": "تم الإفراج عنه من مزاد سعر الفائدة"
+        "AuctionFundsReleased": "تم الإفراج عنه من مزاد سعر الفائدة",
+        "BorrowingReserveFundedFromVault": "تمويل احتياطي الاقتراض من الخزنة",
+        "SharedTopUpSet": "تم ضبط التعزيز المشترك",
+        "SharedTopUpChangeQueued": "تمت جدولة تغيير التعزيز المشترك",
+        "SharedTopUpCleared": "تم إيقاف التعزيز المشترك",
+        "SharedTopUpMoved": "نُقل الضمان بين قروضك"
       },
       "unavailableFallback": "قروضك وعمليات تأجيرك الحالية متاحة دائمًا في",
       "positionsLink": "مراكزي"

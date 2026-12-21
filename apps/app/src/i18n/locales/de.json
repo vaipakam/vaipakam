@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "Gebot in einer Zinsauktion abgegeben",
         "RateAuctionLoanOpened": "Kredit aus einer Zinsauktion eröffnet",
         "AuctionFundsHeld": "Für eine Zinsauktion zurückgehalten",
-        "AuctionFundsReleased": "Aus einer Zinsauktion freigegeben"
+        "AuctionFundsReleased": "Aus einer Zinsauktion freigegeben",
+        "BorrowingReserveFundedFromVault": "Kreditreserve aus dem Tresor aufgefüllt",
+        "SharedTopUpSet": "Gemeinsame Aufstockung festgelegt",
+        "SharedTopUpChangeQueued": "Änderung der gemeinsamen Aufstockung geplant",
+        "SharedTopUpCleared": "Gemeinsame Aufstockung ausgeschaltet",
+        "SharedTopUpMoved": "Sicherheiten zwischen Ihren Krediten verschoben"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"

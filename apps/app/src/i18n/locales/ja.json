@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "金利オークションに入札",
         "RateAuctionLoanOpened": "金利オークションからローンを開始",
         "AuctionFundsHeld": "金利オークションのために確保",
-        "AuctionFundsReleased": "金利オークションから解放"
+        "AuctionFundsReleased": "金利オークションから解放",
+        "BorrowingReserveFundedFromVault": "ボールトから借入リザーブに入金",
+        "SharedTopUpSet": "共有補充を設定",
+        "SharedTopUpChangeQueued": "共有補充の変更を予定",
+        "SharedTopUpCleared": "共有補充をオフ",
+        "SharedTopUpMoved": "ローン間で担保を移動"
       },
       "unavailableFallback": "現在のローンとレンタルは常にこちらで利用できます",
       "positionsLink": "自分のポジション"

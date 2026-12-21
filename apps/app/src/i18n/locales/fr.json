@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "Offre placée dans une enchère de taux",
         "RateAuctionLoanOpened": "Prêt ouvert depuis une enchère de taux",
         "AuctionFundsHeld": "Réservé pour une enchère de taux",
-        "AuctionFundsReleased": "Libéré d'une enchère de taux"
+        "AuctionFundsReleased": "Libéré d'une enchère de taux",
+        "BorrowingReserveFundedFromVault": "Réserve de l’emprunt alimentée depuis le coffre",
+        "SharedTopUpSet": "Complément partagé défini",
+        "SharedTopUpChangeQueued": "Modification du complément partagé programmée",
+        "SharedTopUpCleared": "Complément partagé désactivé",
+        "SharedTopUpMoved": "Garantie déplacée entre vos prêts"
       },
       "unavailableFallback": "Vos prêts et locations actuels sont toujours disponibles dans",
       "positionsLink": "Mes positions"

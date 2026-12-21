@@ -261,6 +261,11 @@ describe('isExitWrite', () => {
     expect(isExitWrite('setVPFIDiscountConsent', [true])).toBe(false);
   });
 
+  it('permits turning a shared top-up off, never on or changing it (#4534, PLT-071)', () => {
+    expect(isExitWrite('clearSharedTopUp', [1n])).toBe(true);
+    expect(isExitWrite('setSharedTopUp', [1n, 1_300_000_000_000_000_000n])).toBe(false);
+  });
+
   it('permits turning auto-extend limits off, never on', () => {
     // #2814 — the lender's flag is the second argument: (loanId, enabled, …).
     expect(isExitWrite('setAutoExtendLenderCaps', [1n, false, 0, 0, 0n])).toBe(true);

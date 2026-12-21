@@ -3281,7 +3281,12 @@
         "AuctionBidPlaced": "금리 경매에 입찰",
         "RateAuctionLoanOpened": "금리 경매에서 대출 개시",
         "AuctionFundsHeld": "금리 경매를 위해 보류",
-        "AuctionFundsReleased": "금리 경매에서 해제"
+        "AuctionFundsReleased": "금리 경매에서 해제",
+        "BorrowingReserveFundedFromVault": "볼트에서 차입 적립금 충전",
+        "SharedTopUpSet": "공유 보충 설정됨",
+        "SharedTopUpChangeQueued": "공유 보충 변경 예약됨",
+        "SharedTopUpCleared": "공유 보충 해제됨",
+        "SharedTopUpMoved": "내 대출 간 담보 이동"
       },
       "unavailableFallback": "현재 대출과 임대는 항상 다음에서 확인할 수 있습니다",
       "positionsLink": "내 포지션"
