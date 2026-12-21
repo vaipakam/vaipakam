@@ -1224,3 +1224,58 @@ second signer alongside the VM.
 5. Recommitting held partial payments while a loan is open requires the
    separate owner-approved `HELD_RECOMMIT_ENABLED` switch. It is unnecessary
    for a clean full repayment. Loan extension is a separate operation.
+
+## Network readiness reference: Auto-lend lifecycle (#4855)
+
+Before a network is called ready for automatic Auto-lend, repeat this
+lifecycle on it and record the receipts here. It is the reference a
+network's readiness is measured against, alongside a READY line for its
+chain id from `--gas-readiness` (§5) and the `matcher` / `roll` row on
+`/keeper/steps` (above).
+
+The lifecycle, with no manual match, claim, roll or extra lender funding:
+
+1. The lender enables re-lending on a funded Auto-lend slot.
+2. A borrower request is matched by the keeper (loan A opens).
+3. The borrower repays part; the keeper recommits the held payment to the
+   slot (`HeldRecommittedToIntent`, needs `HELD_RECOMMIT_ENABLED`).
+4. The borrower repays the rest; the keeper rolls the proceeds back into the
+   slot (`IntentLoanRolled`).
+5. A second request larger than the balance before the roll is matched by
+   the keeper (loan B opens), which shows the roll's proceeds were lent.
+
+Check that every keeper step was sent by the keeper wallet to the current
+Diamond, and that the slot balance moves by exactly the recommitted and
+rolled amounts.
+
+**Arbitrum Sepolia (421614), 2026-12-21**, 120 mUSDC per loan at 6.05% APR,
+mWETH collateral. Run by an integrator's test wallets.
+
+| Step | Result | Transaction |
+| --- | --- | --- |
+| Keeper match | Loan 10 opened, 120 mUSDC | [0x02a0c50e…](https://sepolia.arbiscan.io/tx/0x02a0c50e199fe99435464c7cbef5a509b2cd9e8b126813bd6441d4efbdb01bc4) |
+| Partial repayment | 30 mUSDC principal repaid | [0x273d1335…](https://sepolia.arbiscan.io/tx/0x273d13351a37d4a38671a8a4397cf3480025544c2eb137860b32de4ad3d48194) |
+| Keeper recommit | 30.00001533 mUSDC back to the slot | [0xe930d409…](https://sepolia.arbiscan.io/tx/0xe930d4096b1712a031ddd43409cc828f86c84f1b243460c115fa71d0a0bb5a51) |
+| Full repayment | Rest of principal and interest | [0xfcdbae2d…](https://sepolia.arbiscan.io/tx/0xfcdbae2deba5aea14c3e67a9f1e6520a7b7e2d6ef6d253d0979cabac107dcdeb) |
+| Keeper roll | 90.00001647 mUSDC back to the slot | [0xe3bfca27…](https://sepolia.arbiscan.io/tx/0xe3bfca2726ebf01f7bb812fa3461479ce0bf105fe50f643ad93b4f499cd1e14a) |
+| Keeper match | Loan 11 opened, 120 mUSDC | [0x4b0055bb…](https://sepolia.arbiscan.io/tx/0x4b0055bb1fad3d9f3943df6ae3dab34ef4930696e86b39b4f2ce2904692f8ccc) |
+
+**BNB testnet (97), 2026-12-21 10:47-10:52 UTC**, same terms. All 15
+receipts succeeded. The four keeper steps were sent by the keeper wallet
+to the Diamond in consecutive nonces. The slot balance went from
+110.000005801369863014 mUSDC after the recommit to 200.000013571061643836
+after the roll, and loan 11 (120 mUSDC) left 80.000013571061643836.
+
+| Step | Result | Transaction |
+| --- | --- | --- |
+| Keeper match | Loan 10 opened, 120 mUSDC | [0x0def3226…](https://testnet.bscscan.com/tx/0x0def3226ee78ba752e4ec02351f484fc65b754f6cd59666ef916e14c2b11e65d) |
+| Partial repayment | 30 mUSDC principal repaid | [0xdcab7b34…](https://testnet.bscscan.com/tx/0xdcab7b342e1f7d9351d08219d806f3b7a472c685119a22a70fb142d6b541551b) |
+| Keeper recommit | 30.000005801369863014 mUSDC back to the slot | [0xc2fb4f97…](https://testnet.bscscan.com/tx/0xc2fb4f97280fe1f2146d75577e2674984030f8823152f0890aabbb6b291cacde) |
+| Full repayment | Rest of principal and interest | [0x54b822e6…](https://testnet.bscscan.com/tx/0x54b822e6eb914d26360b1cb8c7b12df757d653fb2847a23090b1cec163958225) |
+| Keeper roll | 90.000007769691780822 mUSDC back to the slot | [0x28e373ba…](https://testnet.bscscan.com/tx/0x28e373ba4eb263847a99b403003b7c85ecf06cb497bedae582ee30c3990161d9) |
+| Keeper match | Loan 11 opened, 120 mUSDC | [0x79917d09…](https://testnet.bscscan.com/tx/0x79917d0967c80a01a9c2a478820907c8140c96540c6a6f5e7445ed320fea396d) |
+
+What these runs do not show: the named skip reasons on `/keeper/steps`
+(#4864) need the indexer deployed from a build that carries them; check the
+`reason` field there separately before calling a network's refusals
+reportable.
