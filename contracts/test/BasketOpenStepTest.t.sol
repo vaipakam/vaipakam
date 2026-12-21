@@ -366,6 +366,13 @@ contract BasketOpenStepTest is SetupTest {
     function _assertSettledStatesEveryUnit(Vm.Log[] memory logs) internal view {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(diamond) || logs[i].topics.length == 0) continue;
+            if (logs[i].topics[0] == BasketOpenStepFacet.BasketPeriodicInterestSettled.selector) {
+                (,, uint256 pp, uint256 lp, uint256 bonus, uint256 fee, uint256 ti, uint256 extra) = abi.decode(
+                    logs[i].data, (uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256)
+                );
+                assertEq(pp, lp + bonus + fee + ti + extra, "period settled: every unit stated");
+                continue;
+            }
             if (logs[i].topics[0] != IBasketSaleEvents.BasketSaleSettled.selector) continue;
             assertEq(uint256(logs[i].topics[1]), LOAN, "settled: loan");
             assertEq(address(uint160(uint256(logs[i].topics[2]))), keeper, "settled: keeper");

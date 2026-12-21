@@ -15,6 +15,7 @@ import {LibFacet} from "./LibFacet.sol";
 import {LibVaultArrival} from "./LibVaultArrival.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {CollateralLienFacet} from "../facets/CollateralLienFacet.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {LenderIntentFacet} from "../facets/LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "../facets/InteractionRewardsFacet.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -60,6 +61,8 @@ library LibConsolidation {
     }
 
     /// @notice Emitted on a real consolidation (assets moved + re-anchored).
+    ///         For a basket borrower side `asset` is zero and `amount` 0: the
+    ///         basket lien host states each leg it moved (#4537).
     event CollateralConsolidated(
         uint256 indexed loanId,
         bool isLenderSide,
@@ -321,6 +324,13 @@ library LibConsolidation {
         address current,
         address toProxy
     ) private returns (address asset, uint256 amount) {
+        // #4537 — a basket's legs and their lien belong to the basket lien
+        // host (part B), which moves every leg and states each move; the
+        // aggregate {CollateralConsolidated} then names no single asset.
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.consolidateBasketLegs, (loanId, current)), bytes4(0));
+            return (address(0), 0);
+        }
         asset = LibLoanCollateral.asset(loan);
         LibVaipakam.AssetType t = LibLoanCollateral.assetType(loan);
         if (t == LibVaipakam.AssetType.ERC20) {

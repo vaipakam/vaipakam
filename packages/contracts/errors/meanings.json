@@ -2128,7 +2128,7 @@
     },
     "BasketLegLowersHealth": {
       "actor": "user",
-      "message": "Selling this collateral asset of the basket would leave the loan less healthy than before, so the sale on an open loan stops and nothing moves. The loan is close to its liquidation line; it is settled by the liquidation step instead."
+      "message": "Selling this collateral asset of the basket would leave the loan less healthy than before, so the sale on an open loan stops and nothing moves. The loan is close to its liquidation line: a smaller sale will not help; add collateral or repay from your vault, or the liquidation step settles it."
     },
     "BasketSaleNotDue": {
       "actor": "user",
@@ -2191,6 +2191,14 @@
       "actor": "operator",
       "message": "The share thinner basket assets may count beside deeper ones must be between 25% and 75%. Choose a value in that range.",
       "internal": false
+    },
+    "BasketHolderSaleShort": {
+      "actor": "user",
+      "message": "The basket's collateral cannot raise the amount needed within the price limit for this sale, so nothing was sold. Repay a smaller part, repay from your vault, or add collateral."
+    },
+    "BasketExitTargetUnreachable": {
+      "actor": "user",
+      "message": "Selling the basket's collateral cannot bring this loan's health up to the instruction's target, so the reduce did not run and nothing was sold. Lower the target, choose the close form, or add collateral."
     }
   }
 }

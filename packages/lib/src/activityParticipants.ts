@@ -148,6 +148,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 C2b — who ran the basket reduce (paid the reward).
   ['BasketReduced', ['liquidator']],
   ['BasketReduceSettled', ['keeper']],
+  // #4537 C3b — the borrower position holder who ran their own swap-to-repay
+  // on a basket loan (full or partial).
+  ['BasketRepaySettled', ['holder']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
@@ -207,6 +210,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AutoExtendBorrowerCapsChangeCancelled', ['owner']],
   ['ExitInstructionRun', ['holder', 'caller']],
   ['ExitReductionRun', ['holder', 'caller']],
+  // #4537 C3c — the exit instruction's run on a basket loan: the holder it
+  // ran for and whoever ran it (who receives nothing).
+  ['BasketExitRun', ['holder', 'caller']],
   // The wallet that paid an extension's fee for the added term.
   ['ExtensionFeeCharged', ['payer']],
   // Settled with the reserve's repayment legs, in the holder's name.

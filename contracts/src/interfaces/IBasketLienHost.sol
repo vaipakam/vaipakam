@@ -5,7 +5,7 @@ pragma solidity ^0.8.29;
  * @title  IBasketLienHost
  * @author Vaipakam Developer Team
  * @notice #4537 — the seam between the basket close-out (part C) and the
- *         basket's collateral lien (part B). Both entries are
+ *         basket's collateral lien (part B). Every entry is
  *         `address(this)`-gated self-calls on the Diamond, hosted by part B
  *         beside the single-asset lien entries (`CollateralLienFacet`).
  *         Until part B routes them, every call reverts
@@ -24,4 +24,17 @@ interface IBasketLienHost {
     ///         that closed the loan. Moves nothing when `to` is the stored
     ///         borrower, whose vault already holds the legs.
     function returnBasketLegsInKind(uint256 loanId, address to) external;
+
+    /// @notice Consolidate a basket loan's borrower side to `to`, the borrower
+    ///         position's current holder (`LibConsolidation`, which calls it
+    ///         from its collateral step on a basket, after the side's held
+    ///         surplus reservation moved and before `loan.borrower` is
+    ///         re-anchored): move the lien on every leg from the stored
+    ///         borrower to `to`, then move each leg's amount, as the loan's
+    ///         leg record states it now, from the stored borrower's vault to
+    ///         `to`'s vault through the outflow policy's consolidation class.
+    ///         A leg that arrives short lowers that leg and its lien to what
+    ///         arrived (outcome 3 of `LibDelivery`). One event per leg moved.
+    ///         Moves nothing when `to` is the stored borrower.
+    function consolidateBasketLegs(uint256 loanId, address to) external;
 }

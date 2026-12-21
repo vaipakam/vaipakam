@@ -178,6 +178,7 @@ import {
 } from './reorgGuard';
 import { activityRefs } from '@vaipakam/lib/activityRefs';
 import { activityActor } from '@vaipakam/lib/activityActor';
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
 import {
   ensureActivityParticipantsBackfill,
   eventParticipants,
@@ -7251,13 +7252,39 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
-    } else if (log.eventName === 'BasketReduced') {
+    } else if (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'close') {
+      // #4537 C3b — the holder's full swap-to-repay on a basket loan
+      // (`BasketHolderStepFacet.swapToRepayBasketFull`, kind 4), and (C3c) the
+      // exit instruction's close run for the holder (`runBasketExit`, kind 6;
+      // its run record is BasketExitRun). The settlement moves
+      // the loan Active → Repaid through `EncumbranceMutateFacet.terminalize`
+      // and emits neither LoanRepaid nor SwapToRepayExecuted, so without this
+      // branch the loan would sit `active`. The division (lender, treasury,
+      // borrower) is this event's own arguments, recorded by the activity
+      // ledger; the sale figures are the BasketLegSold rows and the unsold
+      // legs went back in kind (BasketLegReturned). The flip is guarded on
+      // `status = 'active'`, so a re-scan is a no-op.
+      const r = await flipLoanStatus(env, chainId, a, log, 'repaid');
+      if (r) statusUpdates++;
+      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (
+      log.eventName === 'BasketReduced' ||
+      (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'partial')
+    ) {
       // #4537 part E — the reducing form left the basket loan open with a
       // lower principal and lower legs, and restarted its accrual. Like the
       // partial swap-to-repay, the post-state is read from the chain at the
       // event's block and written as absolute values, so a retried range
       // writes the same figures. The row's last event moves to this block,
       // which makes the legs lane read the lowered legs again.
+      //
+      // #4537 C3b — the holder's partial swap-to-repay on a basket loan
+      // (`swapToRepayBasketPartial`, BasketRepaySettled kind 5) has the same
+      // shape: the loan stays open with a lower principal, lower legs and a
+      // restarted accrual, and no SwapToRepayPartialExecuted is emitted. So
+      // it takes this same read, and so does the exit instruction's reduce
+      // (C3c, kind 7). Which kinds close and which reduce is read in one place,
+      // `basketSettlementForm`; any other kind falls through to no loan change.
       //
       // Block-order guard (Codex #4563): a replay of this event after the row
       // has recorded a LATER block must not write this older read over the
@@ -8175,6 +8202,7 @@ export async function processLoanLogs(
 
   return { newLoans, statusUpdates, entitlementUpdates, ownershipTransfers };
 }
+
 
 async function flipLoanStatus(
   env: Env,
