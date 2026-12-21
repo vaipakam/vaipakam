@@ -16,7 +16,7 @@ import {
 } from '../../../packages/lib/src/alertsMessage.ts'
 import { clients } from './protocol.ts'
 import { network, networkId } from './chains.ts'
-import { agent, configured, paths, answer, type Action, type events } from './channels.ts'
+import { agent, configured, paths, answer, markerChoice, type Action, type events } from './channels.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { Help } from './help/Guide.tsx'
 
@@ -167,6 +167,8 @@ export function ChannelSettings({ account }: { account?: string }) {
   )
 }
 
+const markerIds = ALERT_MARKERS.map((m) => m.id)
+
 function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Provider }) {
   const { history, browser } = usePreferences(wallet)
   const [busy, wait] = useState(false)
@@ -291,7 +293,7 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
           <small>No secrets, links or wallet credentials. The phrase goes to the alert service.</small>
           <label>
             Marker beside the phrase · optional
-            <select value={marker} onChange={(e) => pick(Number(e.target.value))}>
+            <select value={marker} onChange={(e) => pick(markerChoice(e.target.value, markerIds))}>
               <option value={ALERT_MARKER_NONE}>None</option>
               {ALERT_MARKERS.map((m) => (
                 <option key={m.id} value={m.id}>
