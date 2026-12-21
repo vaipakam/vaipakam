@@ -5649,6 +5649,8 @@
     "SharedTopUpOverLimit": "Un déplacement du complément partagé demandait à un prêt plus que sa garantie ne peut libérer à sa propre limite de ratio prêt-valeur : ce déplacement n’a donc pas eu lieu. Rien n’a bougé pour lui.",
     "SharedTopUpNeedsTopUp": "Le complément partagé sert le complément de garantie du groupe de prêts : définissez d’abord le complément. Rien n’a été modifié.",
     "SharedTopUpDisabled": "Le complément partagé est éteint sur ce réseau : il ne peut donc pas être activé maintenant. La désactivation reste possible. Rien n’a été modifié.",
-    "SharedTopUpNotSet": "Ce groupe de prêts n’a aucun complément partagé activé ou en attente : il n’y a donc rien à désactiver. Rien n’a été modifié."
+    "SharedTopUpNotSet": "Ce groupe de prêts n’a aucun complément partagé activé ou en attente : il n’y a donc rien à désactiver. Rien n’a été modifié.",
+    "ReserveFromVaultTakesNoPermit": "Une réserve financée depuis votre coffre utilise le solde de votre coffre : elle ne prend donc aucun permis du portefeuille. Financez-la depuis votre coffre sans permis, ou depuis votre portefeuille.",
+    "ShorterTermNeedsFullTermInterest": "« Cette durée ou moins » ne s’applique qu’à une offre qui facture les intérêts sur toute la durée. Une offre qui ne facture les intérêts que pour le temps écoulé accepte déjà des durées plus courtes : désactivez l’option et réessayez."
   }
 }

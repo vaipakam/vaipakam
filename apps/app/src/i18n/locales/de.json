@@ -5649,6 +5649,8 @@
     "SharedTopUpOverLimit": "Eine Verschiebung des geteilten Nachschusses verlangte von einem Kredit mehr, als seine Sicherheiten bei seiner eigenen Beleihungsgrenze freigeben dürfen, daher lief diese Verschiebung nicht. Dafür wurde nichts verschoben.",
     "SharedTopUpNeedsTopUp": "Der geteilte Nachschuss dient dem Nachschuss von Sicherheiten der Kreditgruppe, legen Sie also zuerst den Nachschuss fest. Nichts wurde geändert.",
     "SharedTopUpDisabled": "Der geteilte Nachschuss ist in diesem Netzwerk ausgeschaltet und lässt sich daher jetzt nicht einschalten. Ausschalten bleibt möglich. Nichts wurde geändert.",
-    "SharedTopUpNotSet": "Diese Kreditgruppe hat keinen eingeschalteten oder wartenden geteilten Nachschuss, daher gibt es nichts auszuschalten. Nichts wurde geändert."
+    "SharedTopUpNotSet": "Diese Kreditgruppe hat keinen eingeschalteten oder wartenden geteilten Nachschuss, daher gibt es nichts auszuschalten. Nichts wurde geändert.",
+    "ReserveFromVaultTakesNoPermit": "Eine aus Ihrem Tresor finanzierte Reserve nutzt Ihr Tresorguthaben und braucht daher keine Wallet-Freigabe. Finanzieren Sie sie ohne Freigabe aus Ihrem Tresor oder aus Ihrer Wallet.",
+    "ShorterTermNeedsFullTermInterest": "„Diese Laufzeit oder kürzer“ gilt nur für ein Angebot, das Zinsen für die ganze Laufzeit berechnet. Ein Angebot, das Zinsen nur für die gehaltene Zeit berechnet, nimmt kürzere Laufzeiten bereits an. Schalten Sie die Option aus und versuchen Sie es erneut."
   }
 }

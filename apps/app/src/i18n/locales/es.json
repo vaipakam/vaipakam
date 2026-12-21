@@ -5649,6 +5649,8 @@
     "SharedTopUpOverLimit": "Un movimiento del aporte compartido pidió a un préstamo más de lo que su garantía puede liberar con su propio límite de préstamo-valor, así que ese movimiento no se hizo. No se movió nada para él.",
     "SharedTopUpNeedsTopUp": "El aporte compartido sirve al aporte de garantía del grupo de préstamos, así que configura primero el aporte. No se cambió nada.",
     "SharedTopUpDisabled": "El aporte compartido está apagado en esta red, así que ahora no se puede activar. Desactivarlo sigue disponible. No se cambió nada.",
-    "SharedTopUpNotSet": "Este grupo de préstamos no tiene un aporte compartido activado ni en espera, así que no hay nada que desactivar. No se cambió nada."
+    "SharedTopUpNotSet": "Este grupo de préstamos no tiene un aporte compartido activado ni en espera, así que no hay nada que desactivar. No se cambió nada.",
+    "ReserveFromVaultTakesNoPermit": "Una reserva financiada desde tu bóveda usa el saldo de tu bóveda, así que no lleva permiso de la cartera. Finánciala desde tu bóveda sin permiso, o desde tu cartera.",
+    "ShorterTermNeedsFullTermInterest": "«Este plazo o uno más corto» solo se aplica a una oferta que cobra intereses por todo el plazo. Una oferta que cobra intereses solo por el tiempo que se mantiene ya acepta plazos más cortos, así que desactiva la opción y vuelve a intentarlo."
   }
 }
