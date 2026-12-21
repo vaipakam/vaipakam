@@ -110,9 +110,12 @@ Each step needs the owner's go-ahead.
    the app falls back to that chain's public endpoint.
 2. Set `FRONTEND_ORIGIN` to the app's origins if they differ from the
    committed value.
-3. `pnpm --filter @vaipakam/rpc-proxy run deploy`. The hostname
-   `rpc.vaipakam.com` is declared in `wrangler.jsonc` (`routes`), so a
-   deploy attaches it and keeps it attached.
+3. `pnpm --filter @vaipakam/rpc-proxy run deploy`, from a clean checkout.
+   It runs `wrangler deploy` through the shared stamped wrapper, which
+   records the commit on the version so the hourly deploy-lag check can
+   place it. The hostname `rpc.vaipakam.com` is declared in
+   `wrangler.jsonc` (`routes`), so a deploy attaches it and keeps it
+   attached.
 4. Check it: `curl -s -H 'origin: https://app.vaipakam.com' -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' https://rpc.vaipakam.com/rpc/84532`
    should return a block number. Without the `origin` header the answer is
    `403`, which is correct.
