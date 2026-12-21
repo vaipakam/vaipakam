@@ -13,11 +13,13 @@ import {
   outflowClassOf,
   parseAddressedAlert,
   plainField,
+  renderPushAlert,
   renderTelegramAlert,
   type AddressedAlert,
   type ChangeKind,
 } from './message';
 import { SUPPORTED_LOCALES } from './hfCopy';
+import { alertContentProblems } from './contentRules';
 import { durationParts } from './protectedCopy';
 import { PROTECTION_PHASES, PROTECTION_STEP_KINDS } from '../protectionSteps.mjs';
 
@@ -103,8 +105,8 @@ describe('renderTelegramAlert', () => {
     expect(text).toContain('Base Sepolia');
   });
 
-  it('lists a borrowing\'s parts earliest first, each with its own link, and counts the rest', () => {
-    const { text, title } = render({
+  it('lists a borrowing\'s parts earliest first, links the earliest only, and counts the rest', () => {
+    const { text, title, link } = render({
       chainId: 84532,
       wallet: WALLET,
       alert: { kind: 'preGraceBorrowing', borrowingId: 4, parts: [{ loanId: 12, hoursToEnd: 30 }, { loanId: 11, hoursToEnd: 6 }], pastDue: 0, more: 1 },
@@ -112,8 +114,10 @@ describe('renderTelegramAlert', () => {
     expect(title).toBe('Auto-refinance: no match found yet for your borrowing');
     expect(text).toContain('Borrowing #4 on Base Sepolia');
     expect(text.indexOf('Loan #11')).toBeLessThan(text.indexOf('Loan #12'));
+    // #4889 rule 2: one view link, the earliest part's page.
+    expect(link).toBe('https://app.example/loans/11');
     expect(text).toContain('https://app.example/loans/11');
-    expect(text).toContain('https://app.example/loans/12');
+    expect(text).not.toContain('https://app.example/loans/12');
     expect(text).toContain('1 other part not listed');
     expect(text).not.toContain('\u2014');
   });
@@ -383,7 +387,11 @@ describe('owner alerts (#3434)', () => {
     expect(text).toContain('1.5 USDC as a fee or share, 0x00000000000000000000000000000000000000ff (Treasury, for #7)');
     expect(text).toContain('and 2 more in the same transaction');
     expect(text).toContain(`Transaction ${TX}`);
-    expect(text).toContain('https://app.example/vault/protection');
+    // #4889 rule 2: one view link, the vault page; the protection page is
+    // named, not linked.
+    expect(text).toContain('https://app.example/vault');
+    expect(text).not.toContain('https://app.example/vault/protection');
+    expect(text).toContain('Vault protection page');
     expect(text.toLowerCase()).not.toMatch(/\bsafe\b|secure/);
   });
 
@@ -506,6 +514,152 @@ describe('vault code alerts (#3422)', () => {
     expect(code({ version: 0, next: 0 })).toBeNull();
     expect(code({ effectiveAt: 0 })).toBeNull();
     expect(code({ notice: 'later' })).toBeNull();
+  });
+});
+
+// ─── #4889 — the content rules over every alert ─────────────────────────────
+
+describe('content rules over every alert (#4889)', () => {
+  const AT = 1_800_000_000;
+  /** One well-formed alert of every kind and shape the renderer has. */
+  const everyAlert = (): unknown[] => [
+    ...(['warn', 'alert', 'critical'] as const).map((band) => ({ kind: 'hf', band, loanId: 3, hf: 1.02 })),
+    { kind: 'preGrace', loanId: 3, hoursToEnd: 12 },
+    { kind: 'preGraceBorrowing', borrowingId: 2, parts: [{ loanId: 4, hoursToEnd: 29 }, { loanId: 3, hoursToEnd: 5 }], pastDue: 1, more: 1 },
+    ...(['lender', 'borrower'] as const).flatMap((role) =>
+      (['entered', 'week', 'day'] as const).map((stage) => ({ kind: 'fallbackEnd', loanId: 3, role, stage, endAt: AT })),
+    ),
+    ...LOCK_OUTCOMES.map((outcome) => (outcome === 'refused' ? { kind: 'lock', outcome, reason: 'NotOwner' } : { kind: 'lock', outcome })),
+    { kind: 'locked', by: null },
+    { kind: 'locked', by: OTHER },
+    { kind: 'replacement', nominee: OTHER, by: OTHER },
+    { kind: 'gather', loanId: 7, borrowingId: 2, by: OTHER, effectiveAt: AT },
+    payout().alert,
+    payout({ lockHint: false }).alert,
+    ...CHANGE_KINDS.flatMap((k) => [changeOf(k).alert, changeOf(k, { by: null, lockHint: true }).alert]),
+    { kind: 'termsAnnounced', version: 5, effectiveAt: AT, offers: true, autoLend: true, instructions: true, plans: true },
+    {
+      kind: 'outflow',
+      txHash: `0x${'ab'.repeat(32)}`,
+      items: [
+        { what: '1.5 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0 },
+        { what: '2 WETH', to: OTHER, route: 'sale', className: 'Sale', ref: 4, byAllowance: true },
+      ],
+      more: 1,
+    },
+    { kind: 'delegation', delegate: OTHER, previous: null },
+    { kind: 'delegation', delegate: null, previous: OTHER },
+    // #4890 — every protection step kind in every phase, and the steps that
+    // carry figures, settings and later times, so the rules cover every line.
+    ...PROTECTION_STEP_KINDS.flatMap((step) =>
+      PROTECTION_PHASES.map((phase) => ({
+        kind: 'protectionStep', step, phase, subject: OTHER, by: OTHER,
+        effectiveAt: phase === 'requested' ? AT : null, lockHint: phase === 'requested',
+      })),
+    ),
+    { kind: 'protectionStep', step: 'exitLoosen', phase: 'requested', subject: null, by: OTHER, effectiveAt: AT, lockHint: true, value: '3',
+      exit: { form: 2, levelHf: '1100000000000000000', targetHf: '1350000000000000000', toleranceBps: 150, actInFastMarket: true } },
+    { kind: 'protectionStep', step: 'recoveryClaim', phase: 'requested', subject: OTHER, by: OTHER, effectiveAt: AT, lockHint: true,
+      until: { label: 'claimLapses', at: AT + 86_400 } },
+    { kind: 'protectionStep', step: 'replacement', phase: 'completed', subject: OTHER, by: null, effectiveAt: null, lockHint: false,
+      until: { label: 'cooldownEnds', at: AT } },
+    { kind: 'protectionStep', step: 'payoutPart', phase: 'completed', subject: OTHER, by: null, effectiveAt: null, lockHint: false, value: '4',
+      payout: { amount: '4 USDC', received: '3.9 USDC', remaining: '6 USDC' } },
+    { kind: 'protectionStep', step: 'readyTopUp', phase: 'requested', subject: OTHER, by: null, effectiveAt: AT, lockHint: true, value: '5', amount: '5 USDC' },
+    { kind: 'protectionStep', step: 'role', phase: 'completed', subject: OTHER, other: WALLET, by: null, effectiveAt: null, lockHint: false, value: '2' },
+    // Every notice/change pairing the parser accepts (a reminder is about a
+    // new current version only; the guardian's withdrawal has its own notice).
+    ...([
+      ['proposed', 'current', 3],
+      ['proposed', 'revoke', 4],
+      ['reminder', 'current', 3],
+      ['withdrawn', 'current', 3],
+      ['withdrawn', 'revoke', 4],
+      ['revoked', 'guardian', 4],
+    ] as const).flatMap(([notice, change, next]) =>
+      [
+        { pinned: 0, pinPending: false, pinDelay: 0 },
+        { pinned: null, pinPending: null, pinDelay: null },
+        { pinned: 2, pinPending: false, pinDelay: 86_400 },
+        { pinned: 0, pinPending: true, pinDelay: 3_600 },
+      ].map((pin) => ({ kind: 'vaultCode', notice, change, version: 3, next, runs: 2, effectiveAt: AT, ...pin })),
+    ),
+  ];
+
+  const raw = everyAlert().map((alert) => ({ alert, m: parseAddressedAlert({ chainId: 84532, wallet: WALLET, to: OTHER, alert }) }));
+  const parsed = raw.flatMap((p) => (p.m ? [p.m] : []));
+
+  it('parses every alert in the set', () => {
+    for (const p of raw) expect(p.m, JSON.stringify(p.alert)).not.toBeNull();
+  });
+
+  it('covers every alert kind and every change kind', () => {
+    const kinds = new Set(parsed.map((m) => m.alert.kind));
+    for (const k of ['hf', 'preGrace', 'preGraceBorrowing', 'fallbackEnd', 'lock', 'locked', 'replacement', 'gather', 'payout', 'change', 'termsAnnounced', 'outflow', 'delegation', 'vaultCode']) {
+      expect(kinds.has(k as AddressedAlert['alert']['kind']), k).toBe(true);
+    }
+    const changes = new Set(parsed.flatMap((m) => (m.alert.kind === 'change' ? [m.alert.change] : [])));
+    for (const k of CHANGE_KINDS) expect(changes.has(k), k).toBe(true);
+  });
+
+  it('keeps rules 1 to 3 in the chat text and the Push title, in every language, with one link on the app origin', () => {
+    for (const locale of [...SUPPORTED_LOCALES, null]) {
+      for (const m of parsed) {
+        const r = renderTelegramAlert(m, { ...ctx, locale });
+        const where = `${m.alert.kind} ${JSON.stringify(m.alert)} ${locale}`;
+        const english = locale === 'en' || locale === null;
+        // Chat text, which is also the Push body.
+        expect(alertContentProblems(r.text, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+        expect(alertContentProblems(r.title, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+        // The one view link is on the app origin, and is the link the text
+        // carries wherever the text links at all.
+        expect(alertContentProblems(r.link, { appOrigin: ctx.appOrigin, english: true }), where).toEqual([]);
+        expect(r.link.startsWith(`${ctx.appOrigin}/`) || r.link === ctx.appOrigin, where).toBe(true);
+        const linked = r.text.match(/https?:\/\/[^\s<>"'()]+/g) ?? [];
+        for (const l of linked) expect(l.replace(/[.,;:!?]+$/, ''), where).toBe(r.link);
+      }
+    }
+  });
+
+  it('keeps rules 1 to 3 in the Push title and body, in every language, with the link on the app origin', () => {
+    for (const locale of [...SUPPORTED_LOCALES, null]) {
+      for (const m of parsed) {
+        const p = renderPushAlert(m, { ...ctx, locale });
+        const where = `push ${m.alert.kind} ${JSON.stringify(m.alert)} ${locale}`;
+        // The owner alerts' short bodies are written in English whatever the
+        // locale, so the English word rules apply to them too.
+        const shortBody = m.alert.kind === 'outflow' || m.alert.kind === 'vaultCode' || m.alert.kind === 'delegation';
+        const english = locale === 'en' || locale === null || shortBody;
+        expect(alertContentProblems(p.title, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+        expect(alertContentProblems(p.body, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+        expect(p.link, where).not.toBeNull();
+        expect(alertContentProblems(p.link!, { appOrigin: ctx.appOrigin, english: true }), where).toEqual([]);
+        expect(p.link!.startsWith(`${ctx.appOrigin}/`) || p.link === ctx.appOrigin, where).toBe(true);
+        // The body and the link together still carry one view link.
+        expect(alertContentProblems(`${p.title}\n${p.body}\n${p.link}`, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+      }
+    }
+  });
+
+  it('gives a Push notice no link, and no link in its body, when the configured origin is not a plain https origin', () => {
+    for (const appOrigin of ['', 'https://app.example/path', 'https://app.example?x=1', 'javascript:alert(1)']) {
+      for (const m of parsed) {
+        const p = renderPushAlert(m, { ...ctx, appOrigin });
+        expect(p.link, appOrigin).toBeNull();
+        expect(p.body, appOrigin).not.toMatch(/https?:\/\/|javascript:/);
+        expect(alertContentProblems(p.body, { appOrigin: 'https://app.example', english: true }), appOrigin).toEqual([]);
+      }
+    }
+  });
+
+  it('names a page without linking it when the configured origin is not a plain https origin', () => {
+    for (const appOrigin of ['', 'https://app.example/path', 'https://app.example?x=1', 'javascript:alert(1)']) {
+      for (const m of parsed) {
+        const r = renderTelegramAlert(m, { ...ctx, appOrigin });
+        expect(r.text, appOrigin).not.toMatch(/https?:\/\/|javascript:/);
+        expect(r.link.startsWith('/'), appOrigin).toBe(true);
+      }
+    }
   });
 });
 

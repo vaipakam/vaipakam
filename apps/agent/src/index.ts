@@ -139,7 +139,7 @@ import { decidePushOptIn, handlePushStatus, servicePushStatus } from './pushRail
 import { handlePasskeySignupStatus } from './passkeySignup';
 import { handle1inchQuote, handleQuoteReadiness } from './quoteProxy';
 import { slotRefusal, takeCallerSlot } from './rateLimit';
-import { parseOriginList } from '@vaipakam/lib/originAllowList';
+import { isAllowedOrigin, preflight, resolveAllowedOrigin } from './originGate';
 import { lockRequestIsStale } from '@vaipakam/lib/protectedLock';
 import { handleOpenSeaListingPost } from './openseaProxy';
 import { handleIntentFusionPost } from './intentFusionPost';
@@ -183,7 +183,8 @@ import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from '
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
-import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { linkOrigin } from '@vaipakam/lib/telegramAlerts/contentRules';
 import { createPublicClient, http as viemHttp, type Abi, type Address, type PublicClient } from 'viem';
 import { verifyRpcChainIdentity } from '@vaipakam/lib/rpcIdentity';
 import { DEPLOYMENTS, getDeployment } from '@vaipakam/contracts/deployments';
@@ -200,6 +201,7 @@ import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDe
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
 import { pushRailConfigOf } from './pushRail';
+import { makeOwnerAlertPush } from './ownerAlertPush';
 import { alertPhraseFingerprint, alertPhraseProblem } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
@@ -1145,7 +1147,7 @@ async function pushChatChanged(env: Env, wallet: string, chainId: number): Promi
     const { title, body } = chatChangedPush(row.locale, network);
     await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: env.FRONTEND_ORIGIN.split(',')[0]!.trim() },
+      { subscriber: wallet, title, body, deepLinkUrl: linkOrigin(env.FRONTEND_ORIGIN.split(',')[0]!.trim()) ?? undefined },
     );
   } catch (err) {
     console.error('[agent] chat-change Push not sent:', redactedError(err));
@@ -1314,38 +1316,20 @@ function rotated<T>(chains: readonly T[]): T[] {
   return [...chains.slice(start), ...chains.slice(0, start)];
 }
 
-/** #3434 — the Push notice for an owner alert, to a wallet that opted in to
- *  Push on that chain; undefined when this agent has no Push signer. The
- *  notice carries the alert's title, the network and one link, the app's
- *  vault page; the full detail is in the app and in Telegram. Resolves true
- *  only when a notice was sent. */
+/** #3434 — the Push notice for an owner alert; undefined when this agent has
+ *  no Push signer. The notice itself is written by the one Push renderer
+ *  (`ownerAlertPush.ts`, #4889). */
 function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
   const signer = env.PUSH_CHANNEL_PK;
   if (!signer) return undefined;
-  const origin = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
   const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
-  return async (wallet, m) => {
-    const row = await env.DB.prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
-      .bind(wallet.toLowerCase(), m.chainId)
-      .first<{ push_channel: string | null }>();
-    // Not opted in: nothing is sent, and the caller must not count it.
-    if (!row?.push_channel) return false;
-    const network = names.get(m.chainId) ?? String(m.chainId);
-    const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
-    const body =
-      m.alert.kind === 'outflow'
-        ? `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`
-        : m.alert.kind === 'vaultCode'
-          ? `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`
-          : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
-    const where = m.alert.kind === 'delegation' ? '/protection' : m.alert.kind === 'vaultCode' ? '#vault-code' : '';
+  return makeOwnerAlertPush({
+    db: env.DB,
+    appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
+    chainName: (chainId) => names.get(chainId) ?? String(chainId),
     // Only an accepted send counts: the helper reports a failure, it does not throw.
-    const sent = await sendPush(
-      { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
-    );
-    return sent === 'accepted';
-  };
+    send: (notice) => sendPush({ ...pushRailConfigOf(env), channelPk: signer }, notice),
+  });
 }
 
 /** #1722 — what the keeper routes need: the token, the state object, the
@@ -1801,78 +1785,9 @@ async function handleTelegramWebhook(
 
 // ─── CORS helpers ──────────────────────────────────────────────────
 
-/**
- * The CORS policy is a function of `FRONTEND_ORIGIN` ALONE, so these helpers
- * take that field rather than the resolved `Env` (#2252 r3 P1). The
- * maintenance branch answers BEFORE `resolveEnv`, and a CORS policy that
- * demanded a resolved env would have forced either a duplicate policy there
- * or a resolve the branch exists to avoid. `FRONTEND_ORIGIN` is a plain var,
- * present identically on the raw and resolved envs.
- */
-type CorsEnv = { FRONTEND_ORIGIN?: string };
-
-function preflight(req: Request, env: CorsEnv): Response {
-  const origin = req.headers.get('Origin') ?? '';
-  if (!isOriginMatch(origin, env)) return new Response(null, { status: 403 });
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
-      // #3922 — a write carries the app's request reference.
-      'Access-Control-Allow-Headers': `Content-Type, ${REQUEST_REF_HEADER}`,
-      'Access-Control-Max-Age': '86400',
-    },
-  });
-}
-
-function isAllowedOrigin(req: Request, env: CorsEnv): boolean {
-  const origin = req.headers.get('Origin') ?? '';
-  return isOriginMatch(origin, env);
-}
-
-function isOriginMatch(origin: string, env: CorsEnv): boolean {
-  if (!origin) return false;
-  return allowList(env).includes(origin);
-}
-
-/**
- * The configured origins, tolerating an ABSENT `FRONTEND_ORIGIN`.
- *
- * The type said `string` and the runtime does not guarantee it: it is a
- * wrangler var, and a deployment can simply not carry it. Both helpers used
- * to call `.split` on it directly, which threw a `TypeError` — harmless while
- * every caller sat behind route handling that would have failed anyway, and
- * NOT harmless once the maintenance branch runs before everything else
- * (#2252 r3 P1). A throw there turns the deliberate 503 into a 500, which is
- * precisely the indistinguishable failure the maintenance answer exists to
- * replace. Caught by the entry-point tests, which pass an env with no vars at
- * all — which is also what a maintenance build can look like.
- *
- * Empty entries are dropped so a trailing comma cannot put `''` in the list
- * and make an empty `Origin` header match. The parse is the shared one
- * (`@vaipakam/lib/originAllowList`), which the indexer's push channel
- * reads too (#2756).
- */
-function allowList(env: CorsEnv): string[] {
-  return parseOriginList(env.FRONTEND_ORIGIN);
-}
-
-/**
- * Resolve the CORS origin to echo back per request. Returns the
- * requesting Origin iff it appears in the allow-list; otherwise
- * the first allow-list entry as a safe fallback for non-browser
- * callers (curl / debug). The CORS spec requires
- * `Access-Control-Allow-Origin` to EXACTLY equal the inbound Origin
- * — returning a different allow-list entry, even one that's also
- * authorized, makes the browser reject the response.
- */
-function resolveAllowedOrigin(req: Request, env: CorsEnv): string {
-  const origin = req.headers.get('Origin') ?? '';
-  const allow = allowList(env);
-  if (origin && allow.includes(origin)) return origin;
-  return allow[0] ?? '*';
-}
+// The CORS policy is the one origin rule in `originGate.ts` (#4891):
+// `preflight`, `isAllowedOrigin` and `resolveAllowedOrigin` are imported from
+// there and read one route-class table.
 
 function json(data: unknown, status: number, corsOrigin: string): Response {
   return new Response(JSON.stringify(data), {

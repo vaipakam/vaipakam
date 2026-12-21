@@ -410,7 +410,7 @@
       "linkStatusNotLinkedHere": "Not linked from this browser. This wallet may still be linked from another device: check the link status to see what the alert service holds.",
       "linkStatusUnconfirmed": "This browser linked Telegram on this network earlier. That may have changed since (unlinked on another device, removed after protected mode’s wait), so check with the alert service to see whether it is still linked.",
       "linkStatusLinked": "Telegram is linked: the alert service sends this wallet’s alerts on this network to your chat. Checked {{date}}.",
-      "linkStatusLinkedByTest": "The test alert reached your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.",
+      "linkStatusLinkedByTest": "The alert service accepted the test alert for your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.",
       "linkStatusNotLinked": "Telegram is not linked: the alert service holds no chat for this wallet on this network. Checked {{date}}.",
       "linkStatusRemovalPending": "A removal is waiting. Protected mode is on, so this chat keeps getting every alert until {{date}}, and then it stops.",
       "linkStatusRemovalPendingUntold": "A removal is waiting. Protected mode is on, so this chat keeps getting every alert. The wait before it stops starts only once the chat receives our message about it.",
@@ -910,7 +910,7 @@
         },
         "alerts": {
           "q": "How do I get alerts before a deadline or liquidation?",
-          "a": "On the alerts card you can link Telegram (and enable browser push) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert confirms the channel actually works before you rely on it."
+          "a": "On the alerts card you can link Telegram (and turn on alerts from Vaipakam’s Push Protocol channel) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it."
         },
         "claimCenter": {
           "q": "What is the Claim Center for?",

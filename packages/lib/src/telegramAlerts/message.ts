@@ -21,6 +21,7 @@
  */
 import { formatAlert, pushTitle } from './hfCopy';
 import { durationWords, protectedCopy, shortAddress } from './protectedCopy';
+import { appLink, plainField } from './contentRules';
 import { DOMAIN_DOT, PLAIN } from './plainText';
 import { protectionStepCopy, stepSentence, type StepCopy } from './protectionStepCopy';
 import {
@@ -35,6 +36,8 @@ import {
   type ProtectionPhase,
   type ProtectionStepKind,
 } from '../protectionSteps.mjs';
+
+export { plainField };
 
 /** The LOCK outcomes the keeper reports (`protectedTelegram.ts`). */
 export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'not-protected', 'not-allowed', 'expired', 'refused'] as const;
@@ -343,16 +346,6 @@ export interface AddressedAlert {
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const NAME = /^[A-Za-z0-9_]{1,64}$/;
 
-/** `s` reduced to what a free field of a message accepts (`PLAIN`): every
- *  other character dropped, spaces collapsed, at most 96 characters. Null when
- *  nothing is left. The keeper fills a payout's asset description from a
- *  token's own symbol, which any deployer chooses, so it reduces it here
- *  rather than have the agent refuse the whole alert. */
-export function plainField(s: string): string | null {
-  const kept = [...s.replace(/\s+/g, ' ')].filter((ch) => PLAIN.test(ch)).join('').trim();
-  const cut = [...kept].slice(0, 96).join('').trim();
-  return cut.length > 0 && PLAIN.test(cut) ? cut : null;
-}
 const CODE = /^[A-Z0-9-]{1,24}$/;
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
@@ -651,8 +644,83 @@ export interface RenderContext {
   appOrigin: string;
 }
 
-/** The text and the Push title of a message. */
-export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { text: string; title: string } {
+/** A rendered message: its text (the chat message and the Push body), its
+ *  Push title, and its one view link (#4889), which the text carries where it
+ *  links at all and which a Push notification opens. */
+export interface RenderedAlert {
+  text: string;
+  title: string;
+  link: string;
+}
+
+/** The one page each alert kind links (#4889 rule 2): a page path the
+ *  renderer chose, never event text. */
+export function alertLinkPath(m: AddressedAlert): string {
+  const a = m.alert;
+  switch (a.kind) {
+    case 'hf':
+    case 'preGrace':
+    case 'fallbackEnd':
+      return `/loans/${a.loanId}`;
+    case 'preGraceBorrowing':
+      return `/loans/${earliestPart(a.parts).loanId}`;
+    case 'termsAnnounced':
+      return '/';
+    case 'outflow':
+      return '/vault';
+    case 'vaultCode':
+      return '/vault#vault-code';
+    case 'delegation':
+    case 'lock':
+    case 'locked':
+    case 'replacement':
+    case 'gather':
+    case 'payout':
+    case 'change':
+    case 'protectionStep':
+      return '/vault/protection';
+  }
+}
+
+/** The text, the Push title and the one view link of a message. */
+export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): RenderedAlert {
+  return { ...renderBody(m, ctx), link: appLink(ctx.appOrigin, alertLinkPath(m)) };
+}
+
+/** A Push notification: its title, its body and its one link. */
+export interface RenderedPush {
+  title: string;
+  body: string;
+  /** The view link on the app origin, or null when the configured origin
+   *  cannot be linked ({@link appLink} then gives a bare path, which a Push
+   *  button cannot open). */
+  link: string | null;
+}
+
+/**
+ * #4889 — the one way a Push notification is written, so every rail sends
+ * the same rules as the chat. The body is the chat text, except for the
+ * owner's vault alerts (outflow, vault code, delegation), whose full text
+ * lists every movement or version: their Push body is a short pointer to the
+ * page the link opens, written here once rather than by each sender.
+ */
+export function renderPushAlert(m: AddressedAlert, ctx: RenderContext): RenderedPush {
+  const r = renderTelegramAlert(m, ctx);
+  const link = /^https?:\/\//.test(r.link) ? r.link : null;
+  const network = ctx.chainName;
+  switch (m.alert.kind) {
+    case 'outflow':
+      return { title: r.title, body: `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`, link };
+    case 'vaultCode':
+      return { title: r.title, body: `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`, link };
+    case 'delegation':
+      return { title: r.title, body: `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`, link };
+    default:
+      return { title: r.title, body: r.text, link };
+  }
+}
+
+function renderBody(m: AddressedAlert, ctx: RenderContext): { text: string; title: string } {
   const a = m.alert;
   const copy = protectedCopy(ctx.locale);
   const w = shortAddress(m.wallet);
@@ -874,7 +942,7 @@ const ver = (id: number) => `version ${id}`;
  * like the other owner alerts.
  */
 export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeAlert, frontendOrigin: string): string {
-  const page = `${frontendOrigin}/vault#vault-code`;
+  const page = appLink(frontendOrigin, '/vault#vault-code');
   const runsNow = a.runs > 0 ? `Your vault runs ${ver(a.runs)} now.` : `The version your vault runs now could not be read.`;
   const keep = keepStep(a, page);
   const lines: string[] = [];
@@ -986,6 +1054,7 @@ export function formatVaultOutflow(
   a: { txHash: string; items: readonly OutflowItem[]; more: number },
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, '/vault');
   const lines = [`\u{1F4E4} Money left your vault on ${chainName}`, ``, `Vault of ${wallet}`];
   for (const i of a.items) {
     const ref = i.ref > 0 ? `, for #${i.ref}` : '';
@@ -1000,7 +1069,8 @@ export function formatVaultOutflow(
     ``,
     `Transaction ${a.txHash}`,
     ``,
-    `Your vault and its activity: ${frontendOrigin}/vault. If you did not expect this, the Vault protection page has the emergency lock: ${frontendOrigin}/vault/protection.`,
+    `Your vault and its activity: ${link}`,
+    `If you did not expect this, the emergency lock is on the Vault protection page, reached from your vault page.`,
   );
   return lines.join('\n');
 }
@@ -1018,6 +1088,7 @@ export function formatDelegationChange(
   a: { delegate: string | null; previous: string | null },
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, '/vault/protection');
   const head =
     a.delegate === null
       ? `Your wallet ${wallet} on ${chainName} no longer has an EIP-7702 delegation. It was delegated to ${a.previous}.`
@@ -1031,7 +1102,7 @@ export function formatDelegationChange(
       `While it is delegated, that contract's code runs for your wallet: it can take any step your wallet can, including every step on your vault. Vaipakam never asks you to sign a delegation.`,
     );
   }
-  lines.push(``, `If you did not sign this, the Vault protection page has the emergency lock: ${frontendOrigin}/vault/protection.`);
+  lines.push(``, `If you did not sign this, the Vault protection page has the emergency lock: ${link}`);
   return lines.join('\n');
 }
 
@@ -1049,6 +1120,7 @@ export function formatTermsAnnounced(
   a: { version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean; plans: boolean },
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, '/');
   const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
   const stops: string[] = [];
   if (a.offers) stops.push('• your open offers stop filling');
@@ -1057,7 +1129,7 @@ export function formatTermsAnnounced(
     `📜 New Terms of use on ${chainName}`,
     ``,
     `Version ${a.version} comes into force on ${when} UTC.`,
-    `To keep your commitments working after that, open ${frontendOrigin} and accept it. Accepting is one small transaction from your wallet; the platform charges nothing for it.`,
+    `To keep your commitments working after that, open ${link} and accept it. Accepting is one small transaction from your wallet; the platform charges nothing for it.`,
   ];
   lines.push(``, `Until you accept, from that date:`, ...stops);
   if (a.plans) lines.push(`• a loan of yours set to extend or roll does not start a new term; it runs to its agreed end`);
@@ -1071,6 +1143,7 @@ export function formatTermsAnnounced(
 /** The pre-grace warning (moved from the keeper's pre-grace watcher). English
  *  only for now, as it was. */
 export function formatPreGraceWarning(chainName: string, loanId: number, hoursToEnd: number, frontendOrigin: string): string {
+  const link = appLink(frontendOrigin, `/loans/${loanId}`);
   return [
     `⚠️ Auto-refinance pre-grace warning`,
     ``,
@@ -1078,10 +1151,20 @@ export function formatPreGraceWarning(chainName: string, loanId: number, hoursTo
     `Auto-refinance is best-effort — if no compatible lender offer is matched before grace expires, your loan will default.`,
     ``,
     `What to do now:`,
-    `• Open ${frontendOrigin}/loans/${loanId} to review terms`,
+    `• Open ${link} to review terms`,
     `• Tighten your refinance caps if the market has moved`,
     `• Or repay manually before grace ends to avoid liquidation`,
   ].join('\n');
+}
+
+/** A borrowing's parts, earliest first (the order the reminder lists them). */
+function sortParts(parts: readonly PreGracePart[]): PreGracePart[] {
+  return [...parts].sort((x, y) => x.hoursToEnd - y.hoursToEnd || x.loanId - y.loanId);
+}
+
+/** The part whose page a borrowing's reminder links: the earliest. */
+function earliestPart(parts: readonly PreGracePart[]): PreGracePart {
+  return sortParts(parts)[0];
 }
 
 /** The title of a borrowing's pre-grace reminder, also the Push title. */
@@ -1101,13 +1184,16 @@ export function formatPreGraceBorrowingWarning(
   more: number,
   frontendOrigin: string,
 ): string {
-  const sorted = [...parts].sort((x, y) => x.hoursToEnd - y.hoursToEnd || x.loanId - y.loanId);
+  const sorted = sortParts(parts);
+  // One view link (#4889 rule 2): the earliest part's page; the others are
+  // listed by number.
+  const link = appLink(frontendOrigin, sorted.length > 0 ? `/loans/${sorted[0].loanId}` : '/');
   const lines = [
     `⚠️ Auto-refinance pre-grace warning`,
     ``,
     `Borrowing #${borrowingId} on ${chainName}: ${sorted.length === 1 ? 'a part' : `${sorted.length} parts`} set to auto-refinance ${sorted.length === 1 ? 'has' : 'have'} no match yet.`,
     `Each part has its own due date and its own grace period:`,
-    ...sorted.map((p) => `• Loan #${p.loanId}: enters its grace period in ~${p.hoursToEnd}h (${frontendOrigin}/loans/${p.loanId})`),
+    ...sorted.map((p) => `• Loan #${p.loanId}: enters its grace period in ~${p.hoursToEnd}h `),
   ];
   if (pastDue > 0) {
     lines.push(
@@ -1122,7 +1208,7 @@ export function formatPreGraceBorrowingWarning(
     `Auto-refinance is best-effort: a part with no compatible lender offer matched before its grace period ends will default.`,
     ``,
     `What to do now:`,
-    `• Review each part's terms`,
+    `• Review each part's terms; the earliest: ${link}`,
     `• Tighten your refinance caps if the market has moved`,
     `• Or repay the parts by hand before their grace periods end`,
   );
@@ -1156,6 +1242,7 @@ export function formatFallbackEndNotice(
   endAt: number,
   frontendOrigin: string,
 ): string {
+  const link = appLink(frontendOrigin, `/loans/${loanId}`);
   const when = `${new Date(endAt * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   const lead =
     stage === 'entered'
@@ -1178,6 +1265,6 @@ export function formatFallbackEndNotice(
     before,
     after,
     ``,
-    `Open ${frontendOrigin}/loans/${loanId} to review the loan.`,
+    `Open ${link} to review the loan.`,
   ].join('\n');
 }

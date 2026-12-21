@@ -326,6 +326,10 @@
       "types": "./src/requestCode.ts",
       "default": "./src/requestCode.ts"
     },
+    "./telegramAlerts/contentRules": {
+      "types": "./src/telegramAlerts/contentRules.ts",
+      "default": "./src/telegramAlerts/contentRules.ts"
+    },
     "./telegramAlerts/hfCopy": {
       "types": "./src/telegramAlerts/hfCopy.ts",
       "default": "./src/telegramAlerts/hfCopy.ts"

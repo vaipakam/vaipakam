@@ -102,6 +102,7 @@ pnpm --filter @vaipakam/agent exec tsc -p . --noEmit
 Worker `wrangler.jsonc:vars`:
 
 - `FRONTEND_ORIGIN`, `TG_BOT_USERNAME`, `DIAG_*` knobs.
+- `PARTNER_ORIGINS` (#4891) — another team's app origins, allowed only the `alert-preferences` routes. See "Which pages may call the agent" below.
 - `PUSH_CHANNEL_ADDRESS` (optional, #1456) — the Push channel the signer posts for. Unset, the channel is the signer's own address; set, `PUSH_CHANNEL_PK` signs as that channel's delegate. `GET /push/status` reports the channel the rail will use, and the app's subscribe link reads it from there. Since #2667 it also covers the keeper's rail, as the keeper last published it to the shared `push_rail_status` row: `scope: 'service'` while that row is under 15 minutes old (both rails must be able to send, on the same channel), `scope: 'agent'` otherwise. Every answer also carries `billedChainIds` (#2723), the chains on which this service charges the paid-Push notification fee. It is a constant in code, not a setting, and it is empty because no sender here calls `markNotifBilled`. The app offers the on-chain agreement to pay only on a listed chain, and withdrawing that agreement everywhere.
 - `PASSKEY_SIGNUP_ENABLED` (optional, dashboard only) — whether alpha05 offers NEW passkey accounts. The app reads it at run time from `GET /passkey/signup` (`{ open, reason }`, never cached), so a flip needs no rebuild and no redeploy. Unset or `true` is open; `false` is closed (`switched-off`); any other value is closed and reported as `misconfigured`. The app also treats an unreadable answer as closed. It never affects an existing passkey account: continuing, finding, resuming a funded account, signing, relays, the any-wallet route and the way out all stay. The relayer has its own switch, `SAFETY_RELAYER_ENABLED`. Do not add it to `wrangler.jsonc`'s `vars`: a value there would overwrite the dashboard's on every deploy.
 
@@ -143,6 +144,27 @@ The wallet's `user_thresholds` row, which the keeper's watchers and the pre-noti
 **There is no `apps/agent/migrations/` directory by design.** The canonical schema for every table this Worker touches lives in [`apps/indexer/migrations/`](../indexer/migrations/) — the indexer owns the schema, the other two Workers share the database. Schema changes for tables only agent writes still land as a new `apps/indexer/migrations/NNNN_*.sql` file; applying it via `wrangler d1 migrations apply vaipakam-warm --remote` from inside `apps/indexer/` updates the live staging db for all three consumers.
 
 **Scheduled work waits for the schema (#2410).** This Worker auto-deploys on merge, so a build can be live before the indexer's deploy has applied the migrations it was written against. Each cron tick therefore first checks that every migration in [`packages/lib/src/sharedD1Migrations.json`](../../packages/lib/src/sharedD1Migrations.json) is recorded in `d1_migrations`. Until then the tick runs no pass and logs `[vaipakam-agent] this tick declined: D1 migration(s) … not applied`, and it resumes by itself on the first tick after they land. HTTP routes are not gated: a route that reads or writes a new column must tolerate the previous schema itself.
+
+### Which pages may call the agent (#4891)
+
+One rule decides it, in [`src/originGate.ts`](src/originGate.ts). The CORS preflight, the gate in front of the page-facing routes and the origin each answer echoes all read it.
+
+- `FRONTEND_ORIGIN` lists the apps we deploy and control. They may call every route.
+- `PARTNER_ORIGINS` lists another team's app (today `https://alpha06.vaipakam.com`). It may call only the routes in the `alert-preferences` class: `POST /link/telegram`, `POST /unlink/telegram`, `POST /telegram/test`, `GET` and `POST /telegram/phrase`, `POST /telegram/phrase/clear`, `POST /telegram/status`, `PUT /thresholds`, `GET /thresholds/fields` and `GET /push/status`.
+- A route with no class (the quotes, the order post, the safety step intake, view links, the support form, diagnostics and erasure, passkey sign-up, the OpenSea routes) answers `FRONTEND_ORIGIN` only. A new route therefore never reaches a partner unless it is added to the table.
+- `PARTNER_ORIGINS` is honoured only while every chain in this build's deployments bundle is a test network. A build that carries any other chain ignores it, whatever the dashboard says, and `test/originGate.test.ts` refuses a config that sets it on such a build. On mainnet the agent allows only apps we deploy and control.
+
+The origin is not the security boundary. Every write behind the gate is wallet-signed and each signed request is used once, and the per-caller rate limits apply to every origin. An allowed origin only lets that site's pages read the answers in a browser. A partner builds its signed messages with the shared builders (`@vaipakam/lib/alertsMessage` and the link-auth messages), so the wallet signs the same text as in our apps.
+
+### What already stops repeated or outdated alerts
+
+These are the rules in place, so no app builds its own:
+
+- `ownerAlertBudget` (`src/ownerAlertBudget.ts`) does not suppress anything. It is a per-run subrequest budget (40, under the plan's 50); work it cannot reach is left for the next run, and nothing is marked done that was not done.
+- Pre-grace reminders (the keeper's `preGraceWatcher.ts`): at most one per loan in 12 hours, inside the 24-hour window before grace ends, and one per borrowing for grouped loans. Only active loans before their end get one, so a repaid or closed loan gets none.
+- Health bands (the keeper's `hfBandNotifications.ts`): sent on a band edge only, from the keeper's edge state. The in-app rows only step down, one per day per band.
+- Payment reminders from the agent (`src/periodicPreNotify.ts`): one per payment period, from the loan's own sent mark.
+- Protection alerts: one per event, keyed by its position in the chain's log.
 
 ## Related
 

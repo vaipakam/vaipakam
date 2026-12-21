@@ -868,7 +868,7 @@ const copySource = {
       ['date'],
     ),
     linkStatusLinkedByTest:
-      'The test alert reached your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
+      'The alert service accepted the test alert for your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
     linkStatusNotLinked: tmpl(
       'Telegram is not linked: the alert service holds no chat for this wallet on this network. Checked {{date}}.',
       ['date'],
@@ -1707,7 +1707,7 @@ const copySource = {
       },
       alerts: {
         q: 'How do I get alerts before a deadline or liquidation?',
-        a: 'On the alerts card you can link Telegram (and enable browser push) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert confirms the channel actually works before you rely on it.',
+        a: 'On the alerts card you can link Telegram (and turn on alerts from Vaipakam’s Push Protocol channel) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it.',
       },
       claimCenter: {
         q: 'What is the Claim Center for?',
