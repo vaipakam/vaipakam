@@ -3,6 +3,8 @@ import type { Address, EIP1193Provider } from 'viem'
 import {
   alertPhraseProblem,
   alertPhraseFingerprint,
+  ALERT_MARKER_NONE,
+  ALERT_MARKERS,
   buildAlertPhraseMessage,
   buildAlertPhraseClearMessage,
   buildTelegramLinkMessage,
@@ -157,8 +159,8 @@ export function ChannelSettings({ account }: { account?: string }) {
           service associates a chat with a wallet and network.
         </p>
         <p>
-          A personal phrase is visible in private chats. Anyone who sees it can copy it. It does not prove who sent the
-          message.
+          A personal phrase, and an optional marker beside it, are visible in private chats. Anyone who sees them can
+          copy them. They do not prove who sent the message.
         </p>
       </details>
     </div>
@@ -169,6 +171,7 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
   const { history, browser } = usePreferences(wallet)
   const [busy, wait] = useState(false)
   const [phrase, edit] = useState('')
+  const [marker, pick] = useState(ALERT_MARKER_NONE)
   const [result, show] = useState<ReturnType<typeof answer>>()
   const [controller] = useState(() => new AbortController())
   useEffect(() => () => controller.abort(), [controller])
@@ -208,7 +211,7 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
       }
       const message =
         action === 'set'
-          ? buildAlertPhraseMessage(wallet, networkId, alertPhraseFingerprint(requestKey, phrase), issuedAt, hash)
+          ? buildAlertPhraseMessage(wallet, networkId, alertPhraseFingerprint(requestKey, phrase, marker), issuedAt, hash)
           : build[action](wallet, networkId, issuedAt, hash)
       const signature = await session.wallet.signMessage({ message })
       await session.guard()
@@ -224,7 +227,7 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
           issuedAt,
           signature,
           requestKey,
-          ...(action === 'set' ? { phrase } : {}),
+          ...(action === 'set' ? { phrase, marker } : {}),
         }),
       })
       const data = await res.json()
@@ -241,6 +244,7 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
       show({ text: 'Request cancelled or result unavailable. The service may have received it.' })
     } finally {
       edit('')
+      pick(ALERT_MARKER_NONE)
       wait(false)
     }
   }
@@ -285,6 +289,21 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
             <input autoComplete="off" spellCheck={false} value={phrase} onChange={(e) => edit(e.target.value)} />
           </label>
           <small>No secrets, links or wallet credentials. The phrase goes to the alert service.</small>
+          <label>
+            Marker beside the phrase · optional
+            <select value={marker} onChange={(e) => pick(Number(e.target.value))}>
+              <option value={ALERT_MARKER_NONE}>None</option>
+              {ALERT_MARKERS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.emoji} {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            A recognition cue only, never proof of the sender. Setting the phrase sets the marker too. The service never
+            shows which marker is set.
+          </small>
           {phrase && alertPhraseProblem(phrase) && <p>Use plain text with single spaces and no links.</p>}
           <div>
             <button disabled={!!alertPhraseProblem(phrase)} onClick={() => send('set')}>

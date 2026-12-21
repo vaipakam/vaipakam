@@ -56,7 +56,12 @@ try {
         assert.equal(data.wallet.toLowerCase(), signer.address.toLowerCase())
         assert.ok(await verifyMessage({ address: signer.address, signature: data.signature, message }))
         assert.ok(!message.includes('quiet sunset'))
-        if (u.pathname === '/telegram/phrase') assert.equal(data.phrase, 'quiet sunset')
+        if (u.pathname === '/telegram/phrase') {
+          assert.equal(data.phrase, 'quiet sunset')
+          // #4888 — the marker rides the request; the signed text names neither.
+          assert.equal(data.marker, 2)
+          assert.ok(!message.includes('\u{1F98A}'))
+        }
         paths.push(u.pathname)
         return route.fulfill({
           headers,
@@ -121,6 +126,7 @@ try {
     await input.fill('ab')
     assert.ok(await button('Set phrase').isDisabled())
     await input.fill('quiet sunset')
+    await card.getByLabel(/Marker beside the phrase/).selectOption('2')
     await button('Set phrase').click()
     await card.getByText(/Phrase set/).waitFor()
     assert.equal(await input.inputValue(), '')

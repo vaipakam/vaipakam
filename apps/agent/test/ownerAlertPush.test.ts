@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseAddressedAlert, renderPushAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import { alertContentProblems } from '@vaipakam/lib/telegramAlerts/contentRules';
+import { ALERT_MARKERS } from '@vaipakam/lib/alertsMessage';
 import { makeOwnerAlertPush, type OwnerPushNotice } from '../src/ownerAlertPush';
 
 const WALLET = '0xAbC0000000000000000000000000000000000001';
@@ -58,6 +59,18 @@ describe('owner alert Push caller (#4889)', () => {
       expect(sent).toEqual([{ subscriber: WALLET, title: want.title, body: want.body, deepLinkUrl: want.link }]);
       const n = sent[0]!;
       expect(alertContentProblems(`${n.title}\n${n.body}\n${n.deepLinkUrl}`, { appOrigin: ORIGIN, english: true }), m.alert.kind).toEqual([]);
+    }
+  });
+
+  it('carries neither the alert phrase nor its marker (#4888): Push takes no mark', async () => {
+    const sent: OwnerPushNotice[] = [];
+    const push = makeOwnerAlertPush({ db: fakeDb(true).db, appOrigin: ORIGIN, chainName: () => 'Base Sepolia', send: async (n) => (sent.push(n), 'accepted') });
+    for (const m of alerts) await push(WALLET, m);
+    expect(sent.length).toBe(alerts.length);
+    for (const n of sent) {
+      const text = `${n.title}\n${n.body}`;
+      expect(text).not.toMatch(/[«»]/);
+      for (const mk of ALERT_MARKERS) expect(text.includes(mk.emoji), mk.name).toBe(false);
     }
   });
 

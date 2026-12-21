@@ -74,6 +74,28 @@ export interface LinkStatus {
   pending: { kind: 'unlink' | 'replace'; delaySeconds: number; requestedAt: number; effectiveAt: number | null } | null;
 }
 
+/**
+ * #4888 — what a chat is shown beside a message for a wallet: the alert
+ * phrase (#3346) and the recognition marker picked with it (an id on the
+ * fixed list in `@vaipakam/lib/alertsMessage`, 0 for none). They are set,
+ * told and shown together, so one value carries both.
+ */
+export interface AlertMark {
+  phrase: string;
+  marker: number;
+}
+
+/** The mark a row holds, or null when it holds no phrase. A marker never
+ *  stands without its phrase. */
+function markOf(phrase: string | null | undefined, marker: number | null | undefined): AlertMark | null {
+  return phrase === null || phrase === undefined ? null : { phrase: String(phrase), marker: Number(marker ?? 0) };
+}
+
+/** One string per distinct mark, for grouping and comparing ('' for none). */
+export function markKeyOf(mark: AlertMark | null): string {
+  return mark === null ? '' : `${mark.marker}:${mark.phrase}`;
+}
+
 /** One write a channel decision makes. The whole list is applied, or none of
  *  it, by {@link TelegramStateStore.commit}. */
 export type ChannelOp =
@@ -89,7 +111,7 @@ export type ChannelOp =
   | { op: 'link'; chainId: number; chatId: string }
   /** #3346 — queue a notice to `chatId` about a change this commit makes at
    *  once, so the notice exists exactly when the change does. */
-  | { op: 'chatNotice'; chatId: string; chainId: number; kind: 'unlink' | 'replace' | 'added'; phrase: string | null };
+  | { op: 'chatNotice'; chatId: string; chainId: number; kind: 'unlink' | 'replace' | 'added'; mark: AlertMark | null };
 
 /** What {@link TelegramStateStore.commit} did: nothing (the rows in scope
  *  moved after the caller read them), or every op, with the id of each
@@ -283,6 +305,13 @@ const SCHEMA: readonly string[] = [
      created_at INTEGER NOT NULL,
      attempt_at INTEGER
    );`,
+  // #4888 — the recognition marker beside the phrase: in the phrase record,
+  // in what each chat was told, in the notice of a change, and in a chat
+  // notice's captured mark. 0 is none; a row with no phrase has none.
+  `ALTER TABLE alert_phrases ADD COLUMN marker INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE phrase_told ADD COLUMN marker INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE phrase_notices ADD COLUMN target_marker INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE chat_notices ADD COLUMN marker INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** Bring the schema to the current version. Idempotent. */
@@ -484,29 +513,32 @@ export class TelegramStateStore {
     return row !== undefined && Number(row.p) === 1;
   }
 
-  /** What `chatId` was last told for `w` on `chainId`: that network's own
-   *  record when it has one, else the wallet-wide one. */
-  private toldFor(w: string, chatId: string, chainId: number): string | null {
+  /** What `chatId` was last told for `w` on `chainId` (the phrase and its
+   *  marker): that network's own record when it has one, else the
+   *  wallet-wide one. */
+  private toldFor(w: string, chatId: string, chainId: number): AlertMark | null {
     const row = this.sql
-      .exec<{ phrase: string | null }>(
-        `SELECT phrase FROM phrase_told WHERE wallet = ? AND chat_id = ? AND chain_id IN (?, 0)
+      .exec<{ phrase: string | null; marker: number }>(
+        `SELECT phrase, marker FROM phrase_told WHERE wallet = ? AND chat_id = ? AND chain_id IN (?, 0)
           ORDER BY chain_id DESC LIMIT 1`,
         w,
         chatId,
         chainId,
       )
       .toArray()[0];
-    return row && row.phrase !== null && row.phrase !== undefined ? String(row.phrase) : null;
+    return row ? markOf(row.phrase, row.marker) : null;
   }
 
   /**
-   * The phrase each message should lead with, in input order: the phrase
-   * `chatId` was last told for `wallet` (the recipient wallet) on `chainId`
-   * (the network the message is about), and only for a private chat still
-   * linked for that wallet. Null otherwise, including for a chat linked
-   * after the phrase was set, until the owner sets it again.
+   * The mark each message should lead with, in input order: the phrase and
+   * marker `chatId` was last told for `wallet` (the recipient wallet) on
+   * `chainId` (the network the message is about), and only for a private
+   * chat still linked for that wallet. Null otherwise, including for a chat
+   * linked after the phrase was set, until the owner sets it again. This is
+   * the one step that puts a mark on a message (#4888): every send path
+   * reads it here.
    */
-  phraseMarksOf(items: readonly { wallet: string; chatId: string; chainId: number }[]): (string | null)[] {
+  phraseMarksOf(items: readonly { wallet: string; chatId: string; chainId: number }[]): (AlertMark | null)[] {
     return items.map(({ wallet, chatId, chainId }) => {
       const w = lower(wallet);
       if (!this.isPrivateChat(chatId)) return null;
@@ -520,7 +552,7 @@ export class TelegramStateStore {
 
   /** The chat linked to each (wallet, chain) and the phrase that chat was
    *  last told for it, in one read: the due-date reminder's batch lookup. */
-  chatMarksOf(pairs: readonly { wallet: string; chainId: number }[]): { chatId: string | null; mark: string | null }[] {
+  chatMarksOf(pairs: readonly { wallet: string; chainId: number }[]): { chatId: string | null; mark: AlertMark | null }[] {
     const chats = this.chatsOf(pairs);
     return pairs.map((p, i) => {
       const chatId = chats[i] ?? null;
@@ -528,26 +560,33 @@ export class TelegramStateStore {
     });
   }
 
-  /** Whether `wallet` has a phrase on `chainId`, since when, and whether it
+  /** Whether `wallet` has a phrase on `chainId`, since when, whether it
    *  is that network's own (`network`) or the wallet's on every network
-   *  (`all`). Never the phrase. */
-  phraseStatus(wallet: string, chainId: number): { set: boolean; setAt: number | null; scope: 'all' | 'network' | null } {
+   *  (`all`), and whether a marker is set with it (#4888). Never the phrase
+   *  and never the marker's id. */
+  phraseStatus(
+    wallet: string,
+    chainId: number,
+  ): { set: boolean; setAt: number | null; scope: 'all' | 'network' | null; markerSet: boolean } {
     const row = this.sql
-      .exec<{ phrase: string | null; set_at: number; chain_id: number }>(
-        `SELECT phrase, set_at, chain_id FROM alert_phrases WHERE wallet = ? AND chain_id IN (?, 0)
+      .exec<{ phrase: string | null; marker: number; set_at: number; chain_id: number }>(
+        `SELECT phrase, marker, set_at, chain_id FROM alert_phrases WHERE wallet = ? AND chain_id IN (?, 0)
           ORDER BY chain_id DESC LIMIT 1`,
         lower(wallet),
         chainId,
       )
       .toArray()[0];
-    if (!row) return { set: false, setAt: null, scope: null };
+    if (!row) return { set: false, setAt: null, scope: null, markerSet: false };
     const scope = Number(row.chain_id) === 0 ? ('all' as const) : ('network' as const);
-    return row.phrase !== null ? { set: true, setAt: Number(row.set_at), scope } : { set: false, setAt: Number(row.set_at), scope };
+    return row.phrase !== null
+      ? { set: true, setAt: Number(row.set_at), scope, markerSet: Number(row.marker) !== 0 }
+      : { set: false, setAt: Number(row.set_at), scope, markerSet: false };
   }
 
   /**
-   * Set (or, with `phrase` null, remove) the alert phrase of `wallet`, for a
-   * request signed at `issuedAt`. The scope follows the signer's authority:
+   * Set (or, with `mark` null, remove) the alert phrase of `wallet` and the
+   * marker picked with it (#4888), for a request signed at `issuedAt`.
+   * Removing the phrase removes the marker: a marker never stands alone. The scope follows the signer's authority:
    * `chainId` null (a key-signed request) is the wallet's phrase on every
    * network and replaces every record the wallet has; a network id (a
    * contract wallet's approval, which proves control there only) sets that
@@ -567,7 +606,7 @@ export class TelegramStateStore {
   setPhrase(
     wallet: string,
     chainId: number | null,
-    phrase: string | null,
+    mark: AlertMark | null,
     issuedAt: number,
     now: number,
   ): { kind: 'superseded' } | { kind: 'no-private-chat' } | { kind: 'set'; groupLinked: boolean; scope: 'all' | 'network' } {
@@ -593,7 +632,7 @@ export class TelegramStateStore {
         .toArray()
         .map((r) => String(r.chat_id));
       const privateChats = chats.filter((id) => this.isPrivateChat(id));
-      if (phrase !== null && privateChats.length === 0) return { kind: 'no-private-chat' as const };
+      if (mark !== null && privateChats.length === 0) return { kind: 'no-private-chat' as const };
       if (c === 0) {
         // The wallet's phrase everywhere: no network keeps its own, and no
         // notice of a network's earlier change is still to be sent.
@@ -601,11 +640,13 @@ export class TelegramStateStore {
         this.sql.exec(`DELETE FROM phrase_notices WHERE wallet = ? AND chain_id <> 0`, w);
       }
       this.sql.exec(
-        `INSERT INTO alert_phrases (wallet, chain_id, phrase, issued_at, set_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (wallet, chain_id) DO UPDATE SET phrase = excluded.phrase, issued_at = excluded.issued_at, set_at = excluded.set_at`,
+        `INSERT INTO alert_phrases (wallet, chain_id, phrase, marker, issued_at, set_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (wallet, chain_id) DO UPDATE SET phrase = excluded.phrase, marker = excluded.marker,
+           issued_at = excluded.issued_at, set_at = excluded.set_at`,
         w,
         c,
-        phrase,
+        mark?.phrase ?? null,
+        mark?.marker ?? 0,
         issuedAt,
         now,
       );
@@ -615,11 +656,12 @@ export class TelegramStateStore {
         // a send of the replaced notice can never close this one.
         this.sql.exec(`DELETE FROM phrase_notices WHERE wallet = ? AND chat_id = ? AND chain_id = ?`, w, chatId, c);
         this.sql.exec(
-          `INSERT INTO phrase_notices (wallet, chat_id, chain_id, target, created_at, attempt_at) VALUES (?, ?, ?, ?, ?, NULL)`,
+          `INSERT INTO phrase_notices (wallet, chat_id, chain_id, target, target_marker, created_at, attempt_at) VALUES (?, ?, ?, ?, ?, ?, NULL)`,
           w,
           chatId,
           c,
-          phrase,
+          mark?.phrase ?? null,
+          mark?.marker ?? 0,
           now,
         );
       }
@@ -642,8 +684,8 @@ export class TelegramStateStore {
     wallet: string;
     chatId: string;
     chainId: number;
-    told: (string | null)[];
-    target: string | null;
+    told: (AlertMark | null)[];
+    target: AlertMark | null;
     chainIds: number[];
   }[] {
     // A notice that covers no network any more (every chat link it named was
@@ -652,8 +694,8 @@ export class TelegramStateStore {
     const out: ReturnType<TelegramStateStore['duePhraseNotices']> = [];
     for (;;) {
       const rows = this.sql
-        .exec<{ id: number; wallet: string; chat_id: string; chain_id: number; target: string | null }>(
-          `SELECT id, wallet, chat_id, chain_id, target FROM phrase_notices
+        .exec<{ id: number; wallet: string; chat_id: string; chain_id: number; target: string | null; target_marker: number }>(
+          `SELECT id, wallet, chat_id, chain_id, target, target_marker FROM phrase_notices
             WHERE attempt_at IS NULL OR attempt_at < ?
             ORDER BY COALESCE(attempt_at, 0), id
             LIMIT ?`,
@@ -680,13 +722,20 @@ export class TelegramStateStore {
   }
 
   /** One due phrase notice, with the networks it covers now. */
-  private phraseNoticeOf(r: { id: number; wallet: string; chat_id: string; chain_id: number; target: string | null }): {
+  private phraseNoticeOf(r: {
+    id: number;
+    wallet: string;
+    chat_id: string;
+    chain_id: number;
+    target: string | null;
+    target_marker: number;
+  }): {
     id: number;
     wallet: string;
     chatId: string;
     chainId: number;
-    told: (string | null)[];
-    target: string | null;
+    told: (AlertMark | null)[];
+    target: AlertMark | null;
     chainIds: number[];
   } {
     const c = Number(r.chain_id);
@@ -715,7 +764,7 @@ export class TelegramStateStore {
       // What the chat was last told on each network the notice covers,
       // the same phrase its other messages there lead with.
       told: chainIds.map((x) => this.toldFor(r.wallet, String(r.chat_id), x)),
-      target: r.target === null ? null : String(r.target),
+      target: markOf(r.target, r.target_marker),
       chainIds,
     };
   }
@@ -731,8 +780,8 @@ export class TelegramStateStore {
     const w = lower(wallet);
     this.tx(() => {
       const row = this.sql
-        .exec<{ target: string | null }>(
-          `SELECT target FROM phrase_notices WHERE id = ? AND wallet = ? AND chat_id = ? AND chain_id = ?`,
+        .exec<{ target: string | null; target_marker: number }>(
+          `SELECT target, target_marker FROM phrase_notices WHERE id = ? AND wallet = ? AND chat_id = ? AND chain_id = ?`,
           id,
           w,
           chatId,
@@ -750,20 +799,21 @@ export class TelegramStateStore {
         // was last told on its own row first, so replacing the wallet-wide
         // record below does not tell it a phrase it never received.
         const prior = this.sql
-          .exec<{ phrase: string | null; told_at: number }>(
-            `SELECT phrase, told_at FROM phrase_told WHERE wallet = ? AND chat_id = ? AND chain_id = 0`,
+          .exec<{ phrase: string | null; marker: number; told_at: number }>(
+            `SELECT phrase, marker, told_at FROM phrase_told WHERE wallet = ? AND chat_id = ? AND chain_id = 0`,
             w,
             chatId,
           )
           .toArray()[0];
         if (prior) {
           this.sql.exec(
-            `INSERT INTO phrase_told (wallet, chat_id, chain_id, phrase, told_at)
-             SELECT l.wallet, l.chat_id, l.chain_id, ?, ? FROM links l
+            `INSERT INTO phrase_told (wallet, chat_id, chain_id, phrase, marker, told_at)
+             SELECT l.wallet, l.chat_id, l.chain_id, ?, ?, ? FROM links l
               WHERE l.wallet = ? AND l.chat_id = ? AND l.chain_id <> 0
                 AND EXISTS (SELECT 1 FROM alert_phrases a WHERE a.wallet = l.wallet AND a.chain_id = l.chain_id)
                 AND NOT EXISTS (SELECT 1 FROM phrase_told t WHERE t.wallet = l.wallet AND t.chat_id = l.chat_id AND t.chain_id = l.chain_id)`,
             prior.phrase,
+            prior.marker,
             prior.told_at,
             w,
             chatId,
@@ -779,12 +829,13 @@ export class TelegramStateStore {
         );
       }
       this.sql.exec(
-        `INSERT INTO phrase_told (wallet, chat_id, chain_id, phrase, told_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (wallet, chat_id, chain_id) DO UPDATE SET phrase = excluded.phrase, told_at = excluded.told_at`,
+        `INSERT INTO phrase_told (wallet, chat_id, chain_id, phrase, marker, told_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (wallet, chat_id, chain_id) DO UPDATE SET phrase = excluded.phrase, marker = excluded.marker, told_at = excluded.told_at`,
         w,
         chatId,
         chainId,
         row.target,
+        row.target === null ? 0 : Number(row.target_marker),
         now,
       );
       this.sql.exec(`DELETE FROM phrase_notices WHERE id = ?`, id);
@@ -810,22 +861,23 @@ export class TelegramStateStore {
   /**
    * Queue a notice to `chatId` about `wallet` on `chainId` (#3346): it
    * stopped getting the alerts (`unlink`, `replace`) or another chat started
-   * (`added`). `phrase` is what the chat was last told, captured now since
+   * (`added`). `mark` is what the chat was last told, captured now since
    * the chat may no longer be linked when it is sent. Kept only until it is
    * sent, or for {@link CHAT_NOTICE_TTL_SECONDS}. Reached only through a
    * `chatNotice` op of {@link commit}, so a notice is queued in the same
    * transaction as the change it reports.
    */
-  queueChatNotice(chatId: string, wallet: string, chainId: number, kind: 'unlink' | 'replace' | 'added', phrase: string | null, now: number): number {
+  queueChatNotice(chatId: string, wallet: string, chainId: number, kind: 'unlink' | 'replace' | 'added', mark: AlertMark | null, now: number): number {
     return Number(
       this.sql
         .exec<{ id: number }>(
-          `INSERT INTO chat_notices (chat_id, wallet, chain_id, kind, phrase, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+          `INSERT INTO chat_notices (chat_id, wallet, chain_id, kind, phrase, marker, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
           chatId,
           lower(wallet),
           chainId,
           kind,
-          phrase,
+          mark?.phrase ?? null,
+          mark?.marker ?? 0,
           now,
         )
         .toArray()[0]!.id,
@@ -844,11 +896,11 @@ export class TelegramStateStore {
     retryBefore: number,
     now: number,
     limit: number,
-  ): { id: number; chatId: string; wallet: string; chainId: number; kind: 'unlink' | 'replace' | 'added'; phrase: string | null }[] {
+  ): { id: number; chatId: string; wallet: string; chainId: number; kind: 'unlink' | 'replace' | 'added'; mark: AlertMark | null }[] {
     this.sql.exec(`DELETE FROM chat_notices WHERE created_at < ?`, now - CHAT_NOTICE_TTL_SECONDS);
     return this.sql
-      .exec<{ id: number; chat_id: string; wallet: string; chain_id: number; kind: 'unlink' | 'replace' | 'added'; phrase: string | null }>(
-        `SELECT id, chat_id, wallet, chain_id, kind, phrase FROM chat_notices
+      .exec<{ id: number; chat_id: string; wallet: string; chain_id: number; kind: 'unlink' | 'replace' | 'added'; phrase: string | null; marker: number }>(
+        `SELECT id, chat_id, wallet, chain_id, kind, phrase, marker FROM chat_notices
           WHERE attempt_at IS NULL OR attempt_at < ? ORDER BY COALESCE(attempt_at, 0), id LIMIT ?`,
         retryBefore,
         limit,
@@ -860,7 +912,7 @@ export class TelegramStateStore {
         wallet: r.wallet,
         chainId: Number(r.chain_id),
         kind: r.kind,
-        phrase: r.phrase === null ? null : String(r.phrase),
+        mark: markOf(r.phrase, r.marker),
       }));
   }
 
@@ -914,7 +966,7 @@ export class TelegramStateStore {
       for (const o of ops) {
         switch (o.op) {
           case 'chatNotice':
-            noticeIds.push(this.queueChatNotice(o.chatId, w, o.chainId, o.kind, o.phrase, now));
+            noticeIds.push(this.queueChatNotice(o.chatId, w, o.chainId, o.kind, o.mark, now));
             break;
           case 'supersede':
             this.supersede(w, o.chainId, now);

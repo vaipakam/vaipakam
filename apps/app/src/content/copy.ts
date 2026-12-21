@@ -960,7 +960,7 @@ const copySource = {
     phraseStatusNone: 'No phrase is set.',
     phraseStatusUnknown: 'We could not check just now whether a phrase is set.',
     phraseSignNote:
-      'Your wallet signs a free message naming a fingerprint of the phrase, never the phrase itself. It is not a transaction.',
+      'Your wallet signs a free message naming one fingerprint of the phrase and its marker, never either of them. It is not a transaction.',
     phraseSaved:
       'Saved for every network. Your private Telegram chat gets a message stating the phrase, and our messages there lead with it from then on.',
     phraseCleared: 'Removed on every network. Your private Telegram chat is told, and our messages there no longer lead with a phrase.',
@@ -974,8 +974,18 @@ const copySource = {
     phraseNotNormalised: 'Remove the spaces at the start or end of the phrase, then try again.',
     phraseInvalid: 'That phrase cannot be used. Check the rules under the field and try again.',
     phraseMismatch:
-      'That is not the phrase this request was signed for. Type the same phrase, or discard the request and start again.',
-    phraseRetype: 'Type the phrase again to finish this request: this browser does not keep it.',
+      'That phrase and marker are not the pair this request was signed for. Type the same phrase and pick the same marker, or discard the request and start again.',
+    phraseRetype: 'Type the phrase and pick the marker again to finish this request: this browser keeps neither.',
+    // #4888 — the recognition marker: an emoji from a fixed list shown beside
+    // the phrase on Telegram. A recognition aid, never proof.
+    markerTitle: 'Marker beside the phrase (optional)',
+    markerBody:
+      'Pick a picture to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.',
+    markerRepick:
+      'Setting the phrase sets the marker too, so pick it each time you change the phrase. We never show which marker you picked.',
+    markerNone: 'No marker',
+    phraseStatusMarkerSet: 'A marker is set beside it.',
+    phraseStatusMarkerNone: 'No marker is set beside it.',
     phraseScopeNote:
       'Signed with your wallet’s own key, the phrase applies on every network. A contract wallet’s approval covers only the network it is given on, so such a wallet sets the phrase on each network separately.',
     phraseStatusSetAll: tmpl('A phrase is set for every network (since {{date}}).', ['date']),

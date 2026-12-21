@@ -10,7 +10,7 @@
  */
 import { lockRequestIsStale } from '@vaipakam/lib/protectedLock';
 import type { LocaleReader } from './alertChannelChange';
-import type { ChainDeployment, IssueResult, LockLink, PendingChange, UnansweredLock, LockRequest } from './telegramState/store';
+import type { AlertMark, ChainDeployment, IssueResult, LockLink, PendingChange, UnansweredLock, LockRequest } from './telegramState/store';
 import { lockUnanswered, phraseCopy } from './i18n';
 import { newLinkCode, type TelegramOutcome } from './telegram';
 import { shortWallet } from './alertChannelChange';
@@ -45,7 +45,7 @@ export interface KeeperStatePort {
   takeUnansweredLocks(sentBefore: number, now: number, limit: number): Promise<UnansweredLock[]>;
   chatsOf(pairs: { wallet: string; chainId: number }[]): Promise<(string | null)[]>;
   /** #3346 — the phrase each (recipient wallet, chat) message leads with. */
-  phraseMarksOf(items: { wallet: string; chatId: string; chainId: number }[]): Promise<(string | null)[]>;
+  phraseMarksOf(items: { wallet: string; chatId: string; chainId: number }[]): Promise<(AlertMark | null)[]>;
 }
 
 /** A recorded LOCK no keeper has answered within this long gets one warning

@@ -37,6 +37,7 @@ import { pushRailStatus, sendPush } from '@vaipakam/push';
 import { pushRailConfigOf } from './pushRail';
 import { sendMessage } from './telegram';
 import { phraseCopy } from './i18n';
+import type { AlertMark } from './telegramState/store';
 import { appLink, linkOrigin } from '@vaipakam/lib/telegramAlerts/contentRules';
 import {
   periodicIntervalDays,
@@ -185,7 +186,7 @@ export const BATCH_READS = 2;
  *  `unreadable` when the state object did not answer. */
 /** Per wallet: the linked chat and the alert phrase that chat was last told
  *  (#3346), or `unreadable` when the state object could not be read. */
-type BatchChats = ReadonlyMap<string, { chat: string | null; mark: string | null }> | 'unreadable';
+type BatchChats = ReadonlyMap<string, { chat: string | null; mark: AlertMark | null }> | 'unreadable';
 
 /**
  * How many candidates one batched chain read covers, and how many such reads
