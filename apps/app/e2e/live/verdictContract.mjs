@@ -292,6 +292,12 @@ export const TWO_VERDICT_DRIVERS = new Map([
  */
 export const MANUAL_ONLY_DRIVERS = new Map([
   [
+    'live-autolend-lifecycle.mjs',
+    'without --run it only plans, and with --run it funds a slot, opens two ' +
+      'loans and waits hours for the keeper; it is run by hand once per network ' +
+      'after a fresh deploy (#4858), never as a batch PASS',
+  ],
+  [
     'live-lender-close-out.mjs',
     'needs LOAN_ID naming a real Active loan past its grace period whose lender ' +
       'position ROLE holds, and with CLOSE=1 it closes that loan out, which ends ' +

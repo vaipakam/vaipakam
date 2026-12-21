@@ -45,6 +45,9 @@
 //     [BNB_TESTNET_RPC=…] node live-autolend-lifecycle.mjs          # plan only
 //   … node live-autolend-lifecycle.mjs --run                         # writes
 //
+// MANUAL-ONLY (MANUAL_ONLY_DRIVERS): the batch skips it; run it by hand once
+// per network after a fresh deploy.
+//
 // Knobs (all optional except CHAIN_ID): LENDER_ROLE (lender), BORROWER_ROLE
 // (borrower), LENDING_SYMBOL (mUSDC), COLLATERAL_SYMBOL (mWETH, as in the
 // reference run; WETH names the network's recorded `weth`), SLOT (0),
@@ -349,9 +352,22 @@ async function main() {
     }
   }
 
+  // Adding to the lending balance draws the lender's spendable free vault
+  // funds first and takes only the rest from the wallet (LendingBalanceFacet
+  // `_fund`), so read both, as that rule does, before sizing the wallet's part.
+  const lenderVault = await read('getUserVaultAddress', [LENDER]);
+  let vaultSpendable = 0n;
+  if (lenderVault !== zeroAddress) {
+    const held = await read('balanceOf', [lenderVault], lending.address, erc20Abi);
+    const free = await read('getFreeBalance', [LENDER, lending.address, 0n, held]);
+    const ready = await read('readySpendable', [LENDER, lending.address]);
+    vaultSpendable = ready < free ? ready : free;
+  }
+  const fromVault = vaultSpendable < funding ? vaultSpendable : funding;
+  const fromWallet = funding - fromVault;
   const lenderWallet = await read('balanceOf', [LENDER], lending.address, erc20Abi);
   const borrowerCollateral = await read('balanceOf', [BORROWER], collateral.address, erc20Abi);
-  if (lenderWallet < funding) BLOCK(`the lender's wallet holds ${fmt(lenderWallet)}, less than FUNDING ${fmt(funding)} (use the faucet)`);
+  if (lenderWallet < fromWallet) BLOCK(`the lender's wallet holds ${fmt(lenderWallet)}, less than the ${fmt(fromWallet)} of FUNDING ${fmt(funding)} its vault cannot cover (use the faucet)`);
   if (borrowerCollateral < 2n * collateralEach) BLOCK(`the borrower's wallet holds ${fmt(borrowerCollateral, collateral)}, less than ${fmt(2n * collateralEach, collateral)} for two requests (use the faucet, or wrap gas tokens for WETH)`);
   const borrowerLending = await read('balanceOf', [BORROWER], lending.address, erc20Abi);
   // Loan 1 pays the borrower its principal less the opening fee, and the two
@@ -365,7 +381,7 @@ async function main() {
   }
 
   console.log('\nMoney this run moves (testnet tokens):');
-  console.log(`  - lender wallet -> its own vault, as lending balance: ${fmt(funding)} (balance now ${fmt(startBalance)})`);
+  console.log(`  - to the lender's lending balance: ${fmt(funding)} (balance now ${fmt(startBalance)}): ${fmt(fromVault)} from free funds already in its vault, ${fmt(fromWallet)} from its wallet into its own vault`);
   console.log(`  - borrower wallet -> its own vault, locked as collateral: ${fmt(collateralEach, collateral)} per request, two requests`);
   console.log(`  - loan 1 ${fmt(request1)} and loan 2 ${fmt(request2)} paid to the borrower, less the initiation fee`);
   console.log(`  - borrower repays loan 1 in two parts (${fmt(partial)} first, then the rest with interest); borrower holds ${fmt(borrowerLending)} now`);
@@ -378,7 +394,7 @@ async function main() {
 
   const startBlock = await pub.getBlockNumber();
   console.log('\nLender:');
-  await approveExact(LENDER_ROLE, lending, funding, 'lender');
+  await approveExact(LENDER_ROLE, lending, fromWallet, 'lender');
   await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', [lending.address, funding]));
   const now = (await pub.getBlock()).timestamp;
   await send(
@@ -394,7 +410,9 @@ async function main() {
       Math.max(30, Number(env('DURATION_DAYS', '7'))),
       request1 < request2 ? request1 : request2,
       false,
-      now + 30n * 86_400n,
+      // Lend-until must leave room for a whole loan term after the second
+      // match: the term plus a week covers the keeper waits.
+      now + BigInt(Math.max(30, Number(env('DURATION_DAYS', '7')) + 7)) * 86_400n,
       true,
       true,
       { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false },
