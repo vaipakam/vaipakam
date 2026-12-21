@@ -78,6 +78,9 @@ export const ABI = [
     'runCollateralTopUp',
     'runPayments',
     'CollateralTopUpRun',
+    // A basket loan's top-up (#4537 A4) adds to the borrowing's reserve leg
+    // and states that leg in its own event instead of CollateralTopUpRun.
+    'BasketLegTopUpRun',
     'InterestPaidFromReserve',
     'DueRepaymentRun',
     'StandingInstructionSkipped',
@@ -355,6 +358,9 @@ export function landedWalk(diamond: Address, step: Step, borrowingId: bigint, pl
     }
     if (args.borrowingId !== borrowingId) continue;
     if (step === 'topUp' && name === 'CollateralTopUpRun') run.moved.push(`${loanId}:${args.amount}`);
+    // A basket top-up moved collateral too: without this the walk would read
+    // as moving nothing and be held for SKIP_HOLD_SEC (#4537 A4).
+    if (step === 'topUp' && name === 'BasketLegTopUpRun') run.moved.push(`${loanId}:${args.amount} leg ${args.legIndex}`);
     if (step === 'payments' && name === 'InterestPaidFromReserve') run.moved.push(`${loanId}:${args.amount}`);
     if (step === 'payments' && name === 'DueRepaymentRun') run.moved.push(`${loanId}:${args.amount} repaid`);
   }
