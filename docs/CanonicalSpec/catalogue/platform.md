@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-45 statements and 0 models owe 220 obligations:
-15 abuse, 31 extra, 80 functional, 10 invariant, 27 path, 28 process, 27 unit, 2 walk.
+45 statements and 0 models owe 221 obligations:
+15 abuse, 31 extra, 80 functional, 10 invariant, 27 path, 29 process, 27 unit, 2 walk.
 
 ## Statements
 
@@ -141,6 +141,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-062 unit` |  |
 | `PLT-062 functional` |  |
 | `PLT-062 process lien.release-a-held-rest` |  |
+| `PLT-062 process lien.release-a-held-rest-leaving-nothing` |  |
 | `PLT-062 extra` | with a flagged lender and a flagged borrower |
 | `PLT-063 unit` |  |
 | `PLT-063 functional` |  |

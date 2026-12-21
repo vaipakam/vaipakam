@@ -1924,7 +1924,9 @@ narrows it at once. Each change is on record with the setting before and after a
 | Split | Repay the last of the debt | A repayment | VLT-127, VLT-128 | Released |
 | Split | Pay the treasury's share and release the rest | The step that records a basket's split | VLT-178 | Split |
 | Split | Hand over the slice, or the backstop's buyout | The lender's side's holder, or the backstop | VLT-143, VLT-144 | Released |
-| Split | Release a held rest | The borrower's side's holder's claim | VLT-178, PLT-062 | Released |
+| Split | Hand over the slice, leaving a held rest | The lender's side's holder | VLT-143, VLT-178 | Split |
+| Split | Release a held rest | The borrower's side's holder's claim | VLT-178, PLT-062 | Split |
+| Split | Release a held rest, leaving nothing | The borrower's side's holder's claim | VLT-178, PLT-062 | Released |
 | Bound | Release in full | Its own side's holder, or the step that pays the last of the debt | VLT-128, VLT-072 | Released |
 | Bound | End a rental | A close in time, or a default | VLT-148 | Released |
 
@@ -1950,8 +1952,10 @@ narrows it at once. Each change is on record with the setting before and after a
 | Add to the rest | On a lien that is not split, VLT-149. On a basket, VLT-178 |
 | Cure | With no price the guard vouches for, or short of cover, VLT-149. On a basket, VLT-178 |
 | Repay the last of the debt | A release while principal is still owed, VLT-128. On a basket, VLT-178 |
-| Hand over the slice, or the backstop's buyout | With no split, above the recorded slice, or a buyout without proof of its payment, VLT-143, VLT-144 |
-| Release a held rest | On a lien that is not a basket's, above the recorded rest, or to anyone but that side's holder, VLT-178. A flagged holder, PLT-062 |
+| Hand over the slice, or the backstop's buyout | With no split, above the recorded slice, or a buyout without proof of its payment, VLT-143, VLT-144. On a basket, while a held rest stays under the lien, VLT-178 |
+| Hand over the slice, leaving a held rest | On a lien that is not a basket's, or with no held rest, VLT-178. As for any hand-over of the slice, VLT-143 |
+| Release a held rest | On a lien that is not a basket's, with nothing else left under the lien, above the recorded rest, or to anyone but that side's holder, VLT-178. A flagged holder, PLT-062 |
+| Release a held rest, leaving nothing | As for any release of a held rest, and while a slice is still under the lien, VLT-178 |
 | Release in full | While principal is owed, outside a close-out in kind, VLT-128 |
 | End a rental | At a close in time, before the renter's right has ended and the rent owed has a receipt or a held record, VLT-148 |
 
