@@ -1987,14 +1987,17 @@ describe('statement rows: a basket leg moved with the borrower position (#4537 p
     const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.asked')!;
     expect(out.direction).toBe('out');
     expect(out.amount).toBe('50');
-    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.asked')!;
+    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.arrived')!;
     expect(got.kind).toBe('Collateral received with the position');
+    // Codex #4837 r2 — the receipt is the measured arrival, not what was sent.
+    expect(got.amount).toBe('48');
     expect(got.note).toContain('received 48 of the 50');
+    expect(buildStatement(input(NEW_HOLDER, [e])).rows.filter((r) => r.rule === 'BasketLegMoved.asked')).toHaveLength(0);
   });
 
   it('states a release after the close the same way', () => {
     const e = ev('BasketLegMoved', { legIndex: 1, asset: WETH, from: BORROWER, to: NEW_HOLDER, asked: '9', arrived: '9', reason: 7 });
-    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.asked')!;
+    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.arrived')!;
     expect(got.direction).toBe('in');
     expect(got.amount).toBe('9');
   });

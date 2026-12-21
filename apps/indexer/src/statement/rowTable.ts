@@ -2301,6 +2301,9 @@ export const ROW_RULES: readonly RowRule[] = [
   // closed (`OutflowReason.COLLATERAL_RELEASE`) what is left of each leg goes
   // to the holder free. A move into the same vault emits nothing, so every
   // event is a move between two wallets.
+  // The vault it left is charged what was sent; the vault it reached is
+  // credited what arrived, measured (Codex #4837 r2), with a short arrival
+  // said beside it.
   {
     id: 'BasketLegMoved.asked',
     event: 'BasketLegMoved',
@@ -2308,6 +2311,14 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { arg: 'asset' },
     legs: [
       { party: { arg: 'from' }, direction: 'out', kind: 'Collateral moved to the position’s new holder', side: 'borrower' },
+    ],
+  },
+  {
+    id: 'BasketLegMoved.arrived',
+    event: 'BasketLegMoved',
+    amount: { arg: 'arrived' },
+    asset: { arg: 'asset' },
+    legs: [
       { party: { arg: 'to' }, direction: 'in', kind: 'Collateral received with the position', side: 'borrower' },
     ],
     shortDelivery: { net: 'asked', received: 'arrived' },
