@@ -264,3 +264,5 @@ Run `npm run test:readiness` with BASE_SEPOLIA_RPC_URL, ARB_SEPOLIA_RPC_URL and 
 ### Additional test markets
 
 `scripts/testMarkets.mjs` describes the reproducible mock order matrix for networks 97 and 421614. The market tests check counts, distinct item IDs, sides and non-crossing rates. This is input data only. Running the tests never submits an order or uses a signing key. Live orders can expire, be taken, or change independently of this matrix.
+
+The atomic browser journey opens the comparison on the pair page and checks both network-specific destinations. Comparison reads the public directory on demand. Opening a destination starts a separate draft.

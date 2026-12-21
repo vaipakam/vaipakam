@@ -708,6 +708,12 @@ export async function visit(
         await page.getByLabel('Order side').selectOption({ index: 1 })
         await link('markets')
         await link(market)
+        await page.locator('.comparison summary').click()
+        for (const id of [97, 421614]) {
+          await page.locator('.comparison a[href^="?network=' + id + '#/' + market + '/"]').waitFor()
+        }
+        await width()
+        await page.locator('.comparison summary').click()
         const tab = (name) => click(name, page.locator('.marketTabs'))
         await tab('Rates')
         await tab('Loan history')

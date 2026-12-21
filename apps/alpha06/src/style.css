@@ -2401,3 +2401,7 @@ html:not([lang='en']) nav a {
 .tokenCheck .section {margin:14px 0; border-top:1px solid var(--line); padding-top:12px}
 .tokenCheck .section > a:first-of-type {font-family:monospace; font-size:12px; word-break:break-all; text-wrap:balance}
 .tokenCheck p {margin:8px 0}
+
+.comparison summary { cursor: pointer; font-weight: 600; }
+.comparison a { flex-wrap: wrap; padding: .7rem 0; gap: .4rem; }
+.comparison a span { overflow-wrap: anywhere; }
