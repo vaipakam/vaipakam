@@ -239,7 +239,10 @@ contract BasketInKindTest is SetupTest {
         uint256 ha0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0);
         uint256 hb0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokB, 0);
         vm.recordLogs();
-        _default(q);
+        // The close statement names the failed leg and the dues it split.
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit IBasketSaleEvents.BasketInKindSplit(LOAN, tokA, pv.lenderDue, pv.treasuryDue, pv.covered);
+        this._defaultExact(q);
 
         assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in kind: Defaulted");
         // Codex #4824 r1: the rest released in place is the holder's free,
@@ -336,7 +339,9 @@ contract BasketInKindTest is SetupTest {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
         m.setFlagged(borrower, true);
 
-        _default(q);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IBasketSaleEvents.BasketRestHeld(LOAN, tokA, pv.borrowerRest[0], borrower);
+        this._defaultExact(q);
         assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "the close-out ran");
         (, uint256[] memory held) = BasketInKindFacet(address(diamond)).getBasketRestHeld(LOAN);
         LibVaipakam.BasketLeg[] memory legs = _legs();
@@ -365,6 +370,8 @@ contract BasketInKindTest is SetupTest {
         // withdrawable balance, then settles the loan.
         m.setFlagged(borrower, false);
         uint256 ha0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IBasketSaleEvents.BasketRestReleased(LOAN, tokA, pv.borrowerRest[0], pv.borrowerRest[0], borrower);
         vm.prank(borrower);
         ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
         assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Settled), "settled once the rest is out");
@@ -487,6 +494,8 @@ contract BasketInKindTest is SetupTest {
         _default(q);
         LibVaipakam.BasketLeg[] memory legs = _legs();
 
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IBasketSaleEvents.BasketSliceHandedOver(LOAN, tokA, legs[0].amount, legs[0].amount, lender);
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(LOAN);
 
@@ -510,10 +519,17 @@ contract BasketInKindTest is SetupTest {
         LibVaipakam.BasketLeg[] memory legs = _legs();
 
         vm.mockCallRevert(tokA, abi.encodeWithSelector(IERC20.transfer.selector), "paused token");
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit IBasketSaleEvents.BasketSliceKept(LOAN, tokA, legs[0].amount);
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(LOAN);
         address lv = _vaultOf(lender);
         assertEq(IERC20(tokB).balanceOf(lv), legs[1].amount, "leg B moved");
+        // The token still refuses: a slice claim that moves nothing refuses
+        // by name, and the slice stays recorded.
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(IBasketSaleEvents.BasketSlicesRefused.selector, LOAN));
+        BasketInKindFacet(address(diamond)).claimBasketSlices(LOAN);
         assertEq(_legs()[0].amount, legs[0].amount, "leg A slice still recorded");
         assertTrue(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN));
         // The lender token is kept: the later claim below is asked by it (a
