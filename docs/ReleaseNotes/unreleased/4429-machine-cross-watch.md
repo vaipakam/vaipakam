@@ -1,4 +1,4 @@
-## Keeper — machine cross-watch (PR #TBD)
+## Keeper — machine cross-watch (PR #4846)
 
 A new small check, `ops/cross-watch`, runs on a machine of its own and tells the operators' chat when a keeper machine or the services machine stops answering. Every five minutes it opens each machine's SSH port and waits for the SSH server's greeting. A machine with no answer for 15 minutes gets one message, and one more when it answers again; nothing in between.
 
