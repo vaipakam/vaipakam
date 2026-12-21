@@ -1,0 +1,2509 @@
+{
+  "format": "vaipakam-shared-list-fixtures",
+  "note": "Test fixtures only. The signer is a public development test key that holds nothing; never use it on a live network.",
+  "signer": {
+    "privateKey": "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+    "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+  },
+  "domain": {
+    "name": "Vaipakam Wallet List",
+    "version": "1"
+  },
+  "domainSeparator": "0x0a41c0dc016104d3014ff2037fc7cfcd76dfc79f8862591d2d39e8c943e8d66d",
+  "typeString": "VaipakamWalletList(address owner,bytes32 listId,string name,uint64 version,uint16 count,bytes32 walletsHash,uint64 issuedAt)",
+  "typeHash": "0xbbcd5b14c4d11070678a171833dcdff769ff3378859b30cec57e84834764eb33",
+  "walletsEncoding": "keccak256(abi.encode((address wallet, string nickname)[] sortedByLowercaseAddress))",
+  "valid": [
+    {
+      "case": "one wallet",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      },
+      "walletsHash": "0x608dd30745929449eb727d0d745996a72df699a40a843c825b906c21f4b5a598",
+      "digest": "0x15a13ecd8781550b5aef0d3e413249e47551948ac1e46338111c7cf373be1ec2",
+      "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c",
+      "fragment": "l=LY7NSgNBEIRfRfq8h57f7tlbXBEE30A89Ez36JK4gWw0Qsi7i0vqUnWq77vCD4xugMO8nmG8bv2iMAL-1qSskTQwtpCrF4-hd5LaOOWelSP7REU1GEXfmjF6qewyBkwuEgywyJfBCK-2qJ3Wh5eH_XK8wADHy2KnDUJYChXCKTl2XlvYocOJFF1NaKiOtFGZGAb4sdM6H5dNd17Xb9PdGUbHeM8AFzkc7LzC-Ha9740RphgnfdLHLAWxi6-Jk6ovxTCo88-76Et4nP6F57a_S-_WT4Hb-22Adf5Y5Px9su2tkVcJ5FL3LVoWTNg4p-ILc43RMmLGFn2K1MSyZ0-hCBUhF1BqCgHJrKjEWCj3nK2HrL3nzoG7CSFLFuaERKyxYpPSW0oszQVM3TW4_QE"
+    },
+    {
+      "case": "three wallets",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know — Chennai",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 3,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+              "nickname": "Zoë"
+            },
+            {
+              "wallet": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+              "nickname": "ரவி"
+            },
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0x6a7d6685f2ba32879ec16c9d9d21745f4fa3c0afb8d1d83fb696f95f100d3b3d1c67c9e1cafc74fcda0beae777116c6cc32aeb6bbf4640cf973cc22b10f701541c"
+      },
+      "walletsHash": "0xd7cca96161071d741cab8366bb9fd6e1f5da8ff0073e4d144e89ae7c4863592a",
+      "digest": "0x1048fb9682ba1c7759464086f45be43d59da7ddc79537a0f9bf2188111e47901",
+      "signature": "0x6a7d6685f2ba32879ec16c9d9d21745f4fa3c0afb8d1d83fb696f95f100d3b3d1c67c9e1cafc74fcda0beae777116c6cc32aeb6bbf4640cf973cc22b10f701541c",
+      "fragment": "l=Xc9NihtBDAXgqxiteyHVn6p61257YCAnSMiiSqrKmHHa4PaMA8aQQ-QWAZNN1lnkIiYnCTHeTLR5Wn1POsEr9NTBdjMfoD_d8lGhB_xSvEZ1rDai2FBMNmhb41wk-tCCRheN56RqKzsjUiOaXCIFtOjJMXQw5c8VenhXJ637efG4eJ52x8Wfr98W41OdpryBDnbHqe5vhYwpcWIcPUUyKnZAwpEVqXisqMQqnMYIHbzW_bzZTdDbDjbz_FJ1OEBPEe_TwTFvt_UwQ__hdN9vHeTVumFo3pnAqyWvWGzgaNMwNKYBMZsxDMH_O34jz_cH3u9-f4dz90ZK-MCptLBeGnEtMtrg1xx9imZNjZDWyZaE4a10vfy4Xn5eL7_-5-zo3KgrXYacEFs2xUevalKqaJXMw-BMssvxLTfMTxnOH88dzJtPUz687OtNC5k1hOibKdmayKkKBUma1BA731zLVjC3EpU02lZCCi35Rohqi1WSwJIqSW7CrolmLDVXZiYKEkSsybWEUpoLDqUltiLGFMLGSN6RwPkv"
+    },
+    {
+      "case": "maximum 256 wallets",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Everyone",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 7,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3Cd2aA8dDDA5dC1C05BfaaBb208CeF511dA21015",
+              "nickname": "Wallet 001"
+            },
+            {
+              "wallet": "0x78645adf7094D5E929A6F6a5dC32320522bF0CE6",
+              "nickname": "Wallet 002"
+            },
+            {
+              "wallet": "0x7f58721600a672d804f0f1F0aFF6d62DcA2B7c2C",
+              "nickname": "Wallet 003"
+            },
+            {
+              "wallet": "0x614ed4ab81740049E7aC774EEF75E26BAe00c522",
+              "nickname": "Wallet 004"
+            },
+            {
+              "wallet": "0x4a56C48E2a11D720f424F5061449d2035b14f5FB",
+              "nickname": "Wallet 005"
+            },
+            {
+              "wallet": "0xbE55C38A204800741A0F52BAad158cB3466e98C9",
+              "nickname": "Wallet 006"
+            },
+            {
+              "wallet": "0x493C2E844A5b2d4AB40EF277E4c63b1D07aC1F67",
+              "nickname": "Wallet 007"
+            },
+            {
+              "wallet": "0xD9bE12F59aB3a023625CB097633Eb747F80db286",
+              "nickname": "Wallet 008"
+            },
+            {
+              "wallet": "0xE980c1FC4907Cf9045985a6ADe630CF38134170A",
+              "nickname": "Wallet 009"
+            },
+            {
+              "wallet": "0xD982913776311d8b2855059CE50689edCF813abD",
+              "nickname": "Wallet 010"
+            },
+            {
+              "wallet": "0x3db657651c897BaeC689C6e9848A7927705C824a",
+              "nickname": "Wallet 011"
+            },
+            {
+              "wallet": "0xd3b4419A7CC257B1D42E2e0C22991F99F70B8de0",
+              "nickname": "Wallet 012"
+            },
+            {
+              "wallet": "0xE378CD1c2a9E69051EAf1D8C98ED2FB5dbE6245D",
+              "nickname": "Wallet 013"
+            },
+            {
+              "wallet": "0x8495A81d3Dc08Aef60054571841338D09F9C4252",
+              "nickname": "Wallet 014"
+            },
+            {
+              "wallet": "0x06824Fb86116aD7EC16b8206162ad196eF9b0C6D",
+              "nickname": "Wallet 015"
+            },
+            {
+              "wallet": "0x6cC932BF4fdaC23a7026E8dE341CbDBf15d7A301",
+              "nickname": "Wallet 016"
+            },
+            {
+              "wallet": "0xF4bAa826BcE2Ad28B0d102e2fEb49F2bFA1a12A3",
+              "nickname": "Wallet 017"
+            },
+            {
+              "wallet": "0xd53C2DbF5258a305D379f2D66170E843cA4B16ff",
+              "nickname": "Wallet 018"
+            },
+            {
+              "wallet": "0x26Fd1F223A3D9BD476F1584fe8702ad7bA247B81",
+              "nickname": "Wallet 019"
+            },
+            {
+              "wallet": "0xB2b43F70e81287A8F38D0b6ca981C2CBbF33363F",
+              "nickname": "Wallet 020"
+            },
+            {
+              "wallet": "0x27aAAd166B6429b7332178282D021725c658E694",
+              "nickname": "Wallet 021"
+            },
+            {
+              "wallet": "0xe1e35aD2Be5d656e014F5f6E7f1158BC56D8728f",
+              "nickname": "Wallet 022"
+            },
+            {
+              "wallet": "0xc9Abc24196765Ae24Ca0c3D525277DdA69e1f94c",
+              "nickname": "Wallet 023"
+            },
+            {
+              "wallet": "0xfe2102bCE58aD862B2f51253acF6CEA519C85Cb0",
+              "nickname": "Wallet 024"
+            },
+            {
+              "wallet": "0x4bcca465d1765178D6aCb4C67A6b82E808DEe7dc",
+              "nickname": "Wallet 025"
+            },
+            {
+              "wallet": "0xb0ab179Af2B504A3163f088B25b0B5d9693Fc19D",
+              "nickname": "Wallet 026"
+            },
+            {
+              "wallet": "0x20fC9085a3B962052c75c20Fca014F0EAe92372F",
+              "nickname": "Wallet 027"
+            },
+            {
+              "wallet": "0x96CfC747f8661102cbC6b270F00E5a3c779F1E33",
+              "nickname": "Wallet 028"
+            },
+            {
+              "wallet": "0xbfFDb2FFBF62d5e515683C210FA687A33d41A80F",
+              "nickname": "Wallet 029"
+            },
+            {
+              "wallet": "0x55B430a8e92D904496B4EEFFa1B1853eb844Cb11",
+              "nickname": "Wallet 030"
+            },
+            {
+              "wallet": "0xf136E1F09D6238333263ff491429179212fD4206",
+              "nickname": "Wallet 031"
+            },
+            {
+              "wallet": "0x0282aa421C2F7Ff1b69B35418509c554fa6D0b52",
+              "nickname": "Wallet 032"
+            },
+            {
+              "wallet": "0xe6A43CE51BA6CFC4C24A4533e9BE461c82d1477F",
+              "nickname": "Wallet 033"
+            },
+            {
+              "wallet": "0x7bfE1A1ed703599bC456c387fe4FDD6ceb440BE3",
+              "nickname": "Wallet 034"
+            },
+            {
+              "wallet": "0xf2fD57E679922f29f5B3e7260b7b1550537F9beb",
+              "nickname": "Wallet 035"
+            },
+            {
+              "wallet": "0x718a51C38C3C8A53EFe6A21a3F1A132f0aeA971e",
+              "nickname": "Wallet 036"
+            },
+            {
+              "wallet": "0x2184DB7756c07e11dA9A4AD85471477855a735Fb",
+              "nickname": "Wallet 037"
+            },
+            {
+              "wallet": "0xD3332dBB140DAf1D71e717B1AEa1170F82cA495B",
+              "nickname": "Wallet 038"
+            },
+            {
+              "wallet": "0x0B93663DC479cAFFE85Ac594d1932Ff00b684258",
+              "nickname": "Wallet 039"
+            },
+            {
+              "wallet": "0x7288e7e3D64da96Ad275748142AE18beeF44dde6",
+              "nickname": "Wallet 040"
+            },
+            {
+              "wallet": "0xC33aD9a386Aa7363deaaB5Dceea9Eb5630ab975F",
+              "nickname": "Wallet 041"
+            },
+            {
+              "wallet": "0x602543A0e5692e858Efeb0E855E316fb2182f339",
+              "nickname": "Wallet 042"
+            },
+            {
+              "wallet": "0x7C81616A75Bd1Db0f1467ddEf237665fe2741cE1",
+              "nickname": "Wallet 043"
+            },
+            {
+              "wallet": "0x7E6A4bb334B342CB43860A1F51FcC98caf5fEa88",
+              "nickname": "Wallet 044"
+            },
+            {
+              "wallet": "0xfB877380cb04f1FF1D854320380E17902C6f45c7",
+              "nickname": "Wallet 045"
+            },
+            {
+              "wallet": "0x654CE8a5b805CFaeC1f90684f26de86adfce74d1",
+              "nickname": "Wallet 046"
+            },
+            {
+              "wallet": "0x8B257FBcC66Fd1E4a30527970793c71fa2FF6f41",
+              "nickname": "Wallet 047"
+            },
+            {
+              "wallet": "0x11be9B058B401862eB9f1a3c54B045889638B80E",
+              "nickname": "Wallet 048"
+            },
+            {
+              "wallet": "0x995989E5Bd0ac46C407E7A7B79b6229C28f84315",
+              "nickname": "Wallet 049"
+            },
+            {
+              "wallet": "0xd74592142AD8Bf26D44620ee85636Da8f6e7B607",
+              "nickname": "Wallet 050"
+            },
+            {
+              "wallet": "0x8c959e357Fa363c64F916E2011Fb79Efd3691766",
+              "nickname": "Wallet 051"
+            },
+            {
+              "wallet": "0xE2b93f8470435AeDc775D010F2a2F35FF9dad886",
+              "nickname": "Wallet 052"
+            },
+            {
+              "wallet": "0xd2807907dAe0032298A615f61A5cBd01dbAD3878",
+              "nickname": "Wallet 053"
+            },
+            {
+              "wallet": "0x54df62E25d466aA672B9969adb8A9eF87Cb0B435",
+              "nickname": "Wallet 054"
+            },
+            {
+              "wallet": "0x6265bE59dF7E7BBeA89E8E3beED4c5B4e8FCe48e",
+              "nickname": "Wallet 055"
+            },
+            {
+              "wallet": "0xDC7B7A556F4490aecce426aAFa4D3AC9A410Bbb6",
+              "nickname": "Wallet 056"
+            },
+            {
+              "wallet": "0x82ccA0c4551796f20188D64ecc46eF77C88C0eEb",
+              "nickname": "Wallet 057"
+            },
+            {
+              "wallet": "0x7DBB6b434021246bA22B67665960F7616E9298fD",
+              "nickname": "Wallet 058"
+            },
+            {
+              "wallet": "0x59ADD2a59887D08751320b6Fc2E7C5faF738701D",
+              "nickname": "Wallet 059"
+            },
+            {
+              "wallet": "0x8D5F200f1e62966dD209c9fcA7295D15B121E448",
+              "nickname": "Wallet 060"
+            },
+            {
+              "wallet": "0x38A5942cFA49a9f25f664caeA7aAFEEDd6Abe11a",
+              "nickname": "Wallet 061"
+            },
+            {
+              "wallet": "0x2687deC74FE196CD397F3BE4361FfD236786e94c",
+              "nickname": "Wallet 062"
+            },
+            {
+              "wallet": "0x0BD365AD745Fb6C5f86001854F9696145c59Dd19",
+              "nickname": "Wallet 063"
+            },
+            {
+              "wallet": "0xE0B603963DBCA52aAA90eB1911De4C670BbC1961",
+              "nickname": "Wallet 064"
+            },
+            {
+              "wallet": "0xF0e81bF6E16fA5C2A26Ae5C9004128433f340c36",
+              "nickname": "Wallet 065"
+            },
+            {
+              "wallet": "0xf72356d3988BCa5c6e98F9f84608fdABFa4a916B",
+              "nickname": "Wallet 066"
+            },
+            {
+              "wallet": "0xBeb2B5bEf8C5d31D3cba1a845D4B2F80ee2e0Ff3",
+              "nickname": "Wallet 067"
+            },
+            {
+              "wallet": "0xE63476BA0eD6e2bb619dae12572C3393A93a722f",
+              "nickname": "Wallet 068"
+            },
+            {
+              "wallet": "0xF0f788f169858019589f7B76ad37654486D46B33",
+              "nickname": "Wallet 069"
+            },
+            {
+              "wallet": "0x0C18886d5200FE5c0DFEC7841b4Cecd25Dd30c25",
+              "nickname": "Wallet 070"
+            },
+            {
+              "wallet": "0x8D12B9FE5D15c2EDA051c85724FC8364591056F7",
+              "nickname": "Wallet 071"
+            },
+            {
+              "wallet": "0xBff7672486B7Ca8d2ae7BfdBf557452955B4B689",
+              "nickname": "Wallet 072"
+            },
+            {
+              "wallet": "0xcEddF2c1e7d6Bb57c7b48fD0060C92841763427C",
+              "nickname": "Wallet 073"
+            },
+            {
+              "wallet": "0x5f26d489C2Eb15B4862Fd6234D6E5033e75529F6",
+              "nickname": "Wallet 074"
+            },
+            {
+              "wallet": "0x0d45aC66abd4C4E78bc6908616C83272741ee63A",
+              "nickname": "Wallet 075"
+            },
+            {
+              "wallet": "0x0B2eB752f1a19A1904319acEFC28536054a606aB",
+              "nickname": "Wallet 076"
+            },
+            {
+              "wallet": "0x0aF0F4448dBA2f458bA476c3370a7d557b431a5b",
+              "nickname": "Wallet 077"
+            },
+            {
+              "wallet": "0xcD79FD0BA55db039e36d1F6D9CBBF01c68bA0925",
+              "nickname": "Wallet 078"
+            },
+            {
+              "wallet": "0x8283dE7993013977712499C2ea5411c97D702f0C",
+              "nickname": "Wallet 079"
+            },
+            {
+              "wallet": "0xe891BeAA47f70D1156eEafD2663EaCc873Bf5328",
+              "nickname": "Wallet 080"
+            },
+            {
+              "wallet": "0xE945E329c87CA00b03d46709c87e54B5Eeb588e6",
+              "nickname": "Wallet 081"
+            },
+            {
+              "wallet": "0xaD6655540aaE568fd744CAD4B27BF124A4fAb717",
+              "nickname": "Wallet 082"
+            },
+            {
+              "wallet": "0xb6fB0053109DF453CF9904AB6d0FC26519679B1E",
+              "nickname": "Wallet 083"
+            },
+            {
+              "wallet": "0x4f64279424DFb0c163e288668b24484f90A05a08",
+              "nickname": "Wallet 084"
+            },
+            {
+              "wallet": "0xCF5Ad1aFa00582e4f8200206119Db9195c3f631A",
+              "nickname": "Wallet 085"
+            },
+            {
+              "wallet": "0xf39588B8a7994Eb62cC05353411D3Bbb048c21eb",
+              "nickname": "Wallet 086"
+            },
+            {
+              "wallet": "0x5D57e1AA7185046B7F56E826072D3208B248B3e1",
+              "nickname": "Wallet 087"
+            },
+            {
+              "wallet": "0x69CF5938AC23Ca1D9Ed41BB822da2f832A1Fb78a",
+              "nickname": "Wallet 088"
+            },
+            {
+              "wallet": "0x598Cc12036dD2F5577e8Bd809aEa7BdA159C29F5",
+              "nickname": "Wallet 089"
+            },
+            {
+              "wallet": "0xbf843513C249Ce845b285427f912b20eE54F3b72",
+              "nickname": "Wallet 090"
+            },
+            {
+              "wallet": "0x5185156f81704d52D65eA89EbeeDAC0e04d3E936",
+              "nickname": "Wallet 091"
+            },
+            {
+              "wallet": "0x54b8453e5A23B4c4456fd42D1ea435f7404CEDcc",
+              "nickname": "Wallet 092"
+            },
+            {
+              "wallet": "0x3a37e01bab1F71aE451D724743AC99d6F9F36658",
+              "nickname": "Wallet 093"
+            },
+            {
+              "wallet": "0xD78F595653CaA3097043928534Aed04975B809EE",
+              "nickname": "Wallet 094"
+            },
+            {
+              "wallet": "0x79C90D8f5bcF73410231A9c9af8ffd27C732F7dc",
+              "nickname": "Wallet 095"
+            },
+            {
+              "wallet": "0x2f460f5F4b3c996f1A2e5c82da1133fB78580520",
+              "nickname": "Wallet 096"
+            },
+            {
+              "wallet": "0x32C382BE8D96e226d77dCe9BE0Be7d09c6e26C1c",
+              "nickname": "Wallet 097"
+            },
+            {
+              "wallet": "0x3D7f89C643C21F1E274389E882c2837652586424",
+              "nickname": "Wallet 098"
+            },
+            {
+              "wallet": "0x0CBA86aB783fDb30a3A317D86f46CD15376DD13c",
+              "nickname": "Wallet 099"
+            },
+            {
+              "wallet": "0x7e6d8093CC265aebfB701085f7C6Ea201d699BED",
+              "nickname": "Wallet 100"
+            },
+            {
+              "wallet": "0x6de03f5cbf8898D5335cae4d7A6753Fe57700f74",
+              "nickname": "Wallet 101"
+            },
+            {
+              "wallet": "0x0796b2D3094E90CA90E8D536E0D788636B403caC",
+              "nickname": "Wallet 102"
+            },
+            {
+              "wallet": "0x26C591B01e3d50A3eB083f16ea47BF0D305d2618",
+              "nickname": "Wallet 103"
+            },
+            {
+              "wallet": "0x26Dba4acaC5c81FCD21c674Aa92a495a66bA609E",
+              "nickname": "Wallet 104"
+            },
+            {
+              "wallet": "0x748F2CCfE63CE5da6e4b7cC9f6463e72EDFcC85c",
+              "nickname": "Wallet 105"
+            },
+            {
+              "wallet": "0x95AA73e44e99F4B0a9BdAB31c34435fb688D7d90",
+              "nickname": "Wallet 106"
+            },
+            {
+              "wallet": "0x7F7fAEc4A0C66dA1681F986e945391186BC234Be",
+              "nickname": "Wallet 107"
+            },
+            {
+              "wallet": "0x86700bd9812030292f5dE6A2f3c8C952941D3c90",
+              "nickname": "Wallet 108"
+            },
+            {
+              "wallet": "0x1725F4E6c818561364131Fd45e2c12607060a187",
+              "nickname": "Wallet 109"
+            },
+            {
+              "wallet": "0xCc27825DC2e706ECc618Af82f9155bcaD5830d37",
+              "nickname": "Wallet 110"
+            },
+            {
+              "wallet": "0x6CFC108eE955d950e701f347850AFeFD05e4F6a6",
+              "nickname": "Wallet 111"
+            },
+            {
+              "wallet": "0x8942429e43DCbec9ECEFb57Fbde517629B4e0D04",
+              "nickname": "Wallet 112"
+            },
+            {
+              "wallet": "0x250FC8b466bBc745E002747B0b3a22711b6ca77E",
+              "nickname": "Wallet 113"
+            },
+            {
+              "wallet": "0xd258A869F9e9F2263432331cef1896A65CBCa037",
+              "nickname": "Wallet 114"
+            },
+            {
+              "wallet": "0xc353333F383d4D384B31CAe103cF5Db4AbD97126",
+              "nickname": "Wallet 115"
+            },
+            {
+              "wallet": "0x85d628761d89C3C9AADA692a0f7F1b5e29e31eA5",
+              "nickname": "Wallet 116"
+            },
+            {
+              "wallet": "0x673C61F36dd7E5180bc8EdB86ABedC1F27e9720f",
+              "nickname": "Wallet 117"
+            },
+            {
+              "wallet": "0xbD5F1797D38AFFF6f0AA8C186A9e2A6b72ED5F7b",
+              "nickname": "Wallet 118"
+            },
+            {
+              "wallet": "0xDbb76926116fae087E50e004B924e15bC7F2285d",
+              "nickname": "Wallet 119"
+            },
+            {
+              "wallet": "0x8D82cb60d3AE65fB6b476e26De4A472b0D749fEA",
+              "nickname": "Wallet 120"
+            },
+            {
+              "wallet": "0xfe8BE1d6a16Cf23ce088D1ebC4fc7355E3A6786A",
+              "nickname": "Wallet 121"
+            },
+            {
+              "wallet": "0x7A19aF4D707bB4Bd3d9587B86252E8C0c7F04cf6",
+              "nickname": "Wallet 122"
+            },
+            {
+              "wallet": "0x59C55b2D9073B06881F987879140de19dB568659",
+              "nickname": "Wallet 123"
+            },
+            {
+              "wallet": "0x0aF88184A9e145cc86eE60d575e20523a44c5edA",
+              "nickname": "Wallet 124"
+            },
+            {
+              "wallet": "0x237503f5cA47Ea12cd319e007Be7aC7d71b8847a",
+              "nickname": "Wallet 125"
+            },
+            {
+              "wallet": "0x0A92FDf0311B995A0a5CF1B2E0e10B408f4abd03",
+              "nickname": "Wallet 126"
+            },
+            {
+              "wallet": "0x751c8fdA085Ba8D55b537cb3A9a6DCA8f1045a8a",
+              "nickname": "Wallet 127"
+            },
+            {
+              "wallet": "0xB877059FA0AE2FF6d11F478188216dFc718277f8",
+              "nickname": "Wallet 128"
+            },
+            {
+              "wallet": "0xABaddffffE5D6d259160f4b72A9420C05ED5B656",
+              "nickname": "Wallet 129"
+            },
+            {
+              "wallet": "0x84c5e05ea59f3Fac8982f4C40669788326244206",
+              "nickname": "Wallet 130"
+            },
+            {
+              "wallet": "0xf89fa3DD73d7aD9862048989248c2Fe26ee648D5",
+              "nickname": "Wallet 131"
+            },
+            {
+              "wallet": "0xBB742f5Bdcb23222bB079c70d54a7b94FFF4e23F",
+              "nickname": "Wallet 132"
+            },
+            {
+              "wallet": "0x68dC6eFD924a6DEB3cA960C5a9e973f5270BCAAc",
+              "nickname": "Wallet 133"
+            },
+            {
+              "wallet": "0xeeF082c7c0d67C1a782b2878F40b3117173638F7",
+              "nickname": "Wallet 134"
+            },
+            {
+              "wallet": "0xf06CB90d138675f58E5ec075e37460275fa84139",
+              "nickname": "Wallet 135"
+            },
+            {
+              "wallet": "0x073809A55D6D3f8f4f2E31c316432A8FBc1D9067",
+              "nickname": "Wallet 136"
+            },
+            {
+              "wallet": "0xbFF9BE615016527348a62b920f554d609fC2f5f6",
+              "nickname": "Wallet 137"
+            },
+            {
+              "wallet": "0x8249f7203675c03083479848b4A0c2879f4cab47",
+              "nickname": "Wallet 138"
+            },
+            {
+              "wallet": "0x4d88F27b9Fe9Fc1D32299F1a5150aeC7b9a177E0",
+              "nickname": "Wallet 139"
+            },
+            {
+              "wallet": "0x8fc1C92c52373f5C3E541F9710bCa8A802d29B73",
+              "nickname": "Wallet 140"
+            },
+            {
+              "wallet": "0x6bD79A9bCC61B77C348c60BAF147048b7108dCbE",
+              "nickname": "Wallet 141"
+            },
+            {
+              "wallet": "0x9c0CfD968942BD4FC766bd76A011Af07FaDdCE2f",
+              "nickname": "Wallet 142"
+            },
+            {
+              "wallet": "0xF6ca74A732c895E17662e5Df960b240ca12530E9",
+              "nickname": "Wallet 143"
+            },
+            {
+              "wallet": "0x7f9EeFd6c6e8614a9AE175d41C13aEE2ee8807Fe",
+              "nickname": "Wallet 144"
+            },
+            {
+              "wallet": "0xa15Fb7CCb5e30b79AE8769327A91703d6d82d4f8",
+              "nickname": "Wallet 145"
+            },
+            {
+              "wallet": "0xc319AE970f215c1B9141C4ff3B46016199807Dea",
+              "nickname": "Wallet 146"
+            },
+            {
+              "wallet": "0xb39f66cbFDeAe21D2f422cD1ad9705779047eD2F",
+              "nickname": "Wallet 147"
+            },
+            {
+              "wallet": "0x73eC65eF592d2Ea2f0132503B72b0215311730f8",
+              "nickname": "Wallet 148"
+            },
+            {
+              "wallet": "0xE5138d7D41Cba83e101F8167D42f6524E3c4DC70",
+              "nickname": "Wallet 149"
+            },
+            {
+              "wallet": "0xFbcb86f1EB89a34429b0Ed86a442FE9Eac2A6D62",
+              "nickname": "Wallet 150"
+            },
+            {
+              "wallet": "0x4a97f5567F29A4335DD5B58B223331A554f588E8",
+              "nickname": "Wallet 151"
+            },
+            {
+              "wallet": "0x9e43498E79fa023d08Db7fF7B3B02873ca01195d",
+              "nickname": "Wallet 152"
+            },
+            {
+              "wallet": "0x0f2f24a37a7b4E607C1c82c8fD862144C25611Eb",
+              "nickname": "Wallet 153"
+            },
+            {
+              "wallet": "0x1ce61B5e86F074f1380B69F689135D8359cEa267",
+              "nickname": "Wallet 154"
+            },
+            {
+              "wallet": "0x7eAB1e0e2b8C347dCD9Ba92d4650710069b93023",
+              "nickname": "Wallet 155"
+            },
+            {
+              "wallet": "0x9Eb86Cec58B942cB8E2252dfe13D535A6F164D8B",
+              "nickname": "Wallet 156"
+            },
+            {
+              "wallet": "0xa82c1fBB62f55b9294CD3BE12db278DfC40c6c60",
+              "nickname": "Wallet 157"
+            },
+            {
+              "wallet": "0xE9a29D51742CC16C1690a2cf8C39a0292E303506",
+              "nickname": "Wallet 158"
+            },
+            {
+              "wallet": "0x4e1E03812B1d10621b358DCa0b700388da7ef4ea",
+              "nickname": "Wallet 159"
+            },
+            {
+              "wallet": "0x936009207ade4B37526A3cb48B020AE46c616e18",
+              "nickname": "Wallet 160"
+            },
+            {
+              "wallet": "0x9e8321b6251A51f85c9A58Fea91399674E7F9821",
+              "nickname": "Wallet 161"
+            },
+            {
+              "wallet": "0x160Cf6fccec72b8a22059C8f6B2A847849cadB61",
+              "nickname": "Wallet 162"
+            },
+            {
+              "wallet": "0xc82Ed9947Df79861986DAc7e88EdF53DAdBc5c50",
+              "nickname": "Wallet 163"
+            },
+            {
+              "wallet": "0xf7255dfc5fe5bFBe417337696511d5fDF323fDe5",
+              "nickname": "Wallet 164"
+            },
+            {
+              "wallet": "0xaAd168F822dCA532D0cA38A27a00b1C986dBE1b5",
+              "nickname": "Wallet 165"
+            },
+            {
+              "wallet": "0x51c434422E6d4FAAe89E16454C4880Ed6581FE38",
+              "nickname": "Wallet 166"
+            },
+            {
+              "wallet": "0xE01F960f20D001Bcc6a10f5e0351cC8e19eB1783",
+              "nickname": "Wallet 167"
+            },
+            {
+              "wallet": "0x33B25d1409957BC689F6D95a17C03a197693Cc9D",
+              "nickname": "Wallet 168"
+            },
+            {
+              "wallet": "0xEB69148bBE3B6444CF19Dc176e20966fd18d8Dcf",
+              "nickname": "Wallet 169"
+            },
+            {
+              "wallet": "0x1f7A5d714dbE910fe674C5f3b7C59B75eb12B8fe",
+              "nickname": "Wallet 170"
+            },
+            {
+              "wallet": "0x9c704c216C5723da1556a0729150d4165d7108fA",
+              "nickname": "Wallet 171"
+            },
+            {
+              "wallet": "0xf09Ca1DF3885d24bB99C6c9FdD009b7f76d4e460",
+              "nickname": "Wallet 172"
+            },
+            {
+              "wallet": "0x25c87C2cB34b9d7638401abBBFcb0074e9843F27",
+              "nickname": "Wallet 173"
+            },
+            {
+              "wallet": "0xfdE6f72440CE0F9E55DB3d2b86d4e3B6e63Fe83E",
+              "nickname": "Wallet 174"
+            },
+            {
+              "wallet": "0x92f95b20BfA7ad63f7C4a16Dc542E8c3988769f7",
+              "nickname": "Wallet 175"
+            },
+            {
+              "wallet": "0x8D72A87B22a116Ba82c06119B16DB622b7D81CA8",
+              "nickname": "Wallet 176"
+            },
+            {
+              "wallet": "0x8C7536173Fba44Ab10aEFbF8F1680a5006083bBf",
+              "nickname": "Wallet 177"
+            },
+            {
+              "wallet": "0x3221bEED931CC78e2336d2F0605291BA8a75349D",
+              "nickname": "Wallet 178"
+            },
+            {
+              "wallet": "0x2350494692100566957Ce6b936adDf88191f5894",
+              "nickname": "Wallet 179"
+            },
+            {
+              "wallet": "0x356087d21668F44F6351D06D33820b979e879F8f",
+              "nickname": "Wallet 180"
+            },
+            {
+              "wallet": "0x4bbe98cc24B3A50Bf4edC2BcB9667A72EfF3D19e",
+              "nickname": "Wallet 181"
+            },
+            {
+              "wallet": "0x2fCBc3b2BdDEDFf10753Ef5B58EaF1f3822416f8",
+              "nickname": "Wallet 182"
+            },
+            {
+              "wallet": "0xdf7230C77AF5191Bfe965feBa80786B79d2443a4",
+              "nickname": "Wallet 183"
+            },
+            {
+              "wallet": "0x495D4D622d9e73D8b6D52366dD5DF271a476ac6A",
+              "nickname": "Wallet 184"
+            },
+            {
+              "wallet": "0x2E38EE2b7C3D1ff75B244FF6DA1f18e0707d9C8e",
+              "nickname": "Wallet 185"
+            },
+            {
+              "wallet": "0x66B9b91c23dF55cB5341db422730E7DEC4942947",
+              "nickname": "Wallet 186"
+            },
+            {
+              "wallet": "0x183456Ad23592C184BF774E5AcfF1004f39A437e",
+              "nickname": "Wallet 187"
+            },
+            {
+              "wallet": "0x2E9Ef05Fd20339e4d5a9167fbEaF4E91a975195D",
+              "nickname": "Wallet 188"
+            },
+            {
+              "wallet": "0xa5180525D8EB0251Ab60289B57a28F823885bCf2",
+              "nickname": "Wallet 189"
+            },
+            {
+              "wallet": "0xea7EA55daD469B10cefcCb4AB425Ad33c766fb4B",
+              "nickname": "Wallet 190"
+            },
+            {
+              "wallet": "0x84f9Ae07E84b88A096aB806a2d1b906D4BA9E7FB",
+              "nickname": "Wallet 191"
+            },
+            {
+              "wallet": "0xF59632E300628F5cf76B8A115Aab7395CC81F8aa",
+              "nickname": "Wallet 192"
+            },
+            {
+              "wallet": "0x51ACEe3d32f8F1fBCf96D3423D67db83AB5b6F94",
+              "nickname": "Wallet 193"
+            },
+            {
+              "wallet": "0x2BB8c3AceC56DAaBF61AEA43fd9d264C88F1992f",
+              "nickname": "Wallet 194"
+            },
+            {
+              "wallet": "0xa54a289CCeC572A718644aC9101474603EA70125",
+              "nickname": "Wallet 195"
+            },
+            {
+              "wallet": "0xd837dD9021b28605F6e5BDe1Cea204FB2E4Cbb62",
+              "nickname": "Wallet 196"
+            },
+            {
+              "wallet": "0xE3883aAD4381D6E57c16772b7Aa7974b9dFAe4C4",
+              "nickname": "Wallet 197"
+            },
+            {
+              "wallet": "0x27b2d87Bd5edCA66D8a5b74C1d30D27f9e553f21",
+              "nickname": "Wallet 198"
+            },
+            {
+              "wallet": "0x13E325Bf0F59E927f5818373ffBb7C6853E034c6",
+              "nickname": "Wallet 199"
+            },
+            {
+              "wallet": "0xB5B80f0ac59e240A5218E8fCEDF3Ce5b06510A92",
+              "nickname": "Wallet 200"
+            },
+            {
+              "wallet": "0x05ba1EA3331f85985b31052e351c65cba5476773",
+              "nickname": "Wallet 201"
+            },
+            {
+              "wallet": "0x1aC772e8cccC655Bba9dD37e008bd8d645708605",
+              "nickname": "Wallet 202"
+            },
+            {
+              "wallet": "0xE83AC96D60Aa3b17c7b9B81BF17224b42722028c",
+              "nickname": "Wallet 203"
+            },
+            {
+              "wallet": "0x278c1DB57a51fE3C525C046B80333990b4A29bd6",
+              "nickname": "Wallet 204"
+            },
+            {
+              "wallet": "0x1107Db75d4A1572c4939f4fDf5d0DF492a5be3Ca",
+              "nickname": "Wallet 205"
+            },
+            {
+              "wallet": "0x6B1AfE5F04D49203D9E3b943aa8ba7BDB1fE21c1",
+              "nickname": "Wallet 206"
+            },
+            {
+              "wallet": "0x83d2d24D044823280e78a5173A7C191215464e25",
+              "nickname": "Wallet 207"
+            },
+            {
+              "wallet": "0xAfB27E9F44eb23d33DF4346d6Fd2c42D5275095a",
+              "nickname": "Wallet 208"
+            },
+            {
+              "wallet": "0xA590Bf67D0F6cdD73aFC0F4E2CF599C5BDB1303f",
+              "nickname": "Wallet 209"
+            },
+            {
+              "wallet": "0xCBfB99E2aff3BAF6025DDB25c80a23D219eFF3ab",
+              "nickname": "Wallet 210"
+            },
+            {
+              "wallet": "0x4D961a93459cdACCB9d982cEC803047D1A833366",
+              "nickname": "Wallet 211"
+            },
+            {
+              "wallet": "0x35B5a25Bc258230ad61dA853F3F5090eE919faaC",
+              "nickname": "Wallet 212"
+            },
+            {
+              "wallet": "0x8aDb8551CE9Aa9F93613ef9307fF947E61ad7473",
+              "nickname": "Wallet 213"
+            },
+            {
+              "wallet": "0xE7Be6E77c6A7768A37442fD322dE62d07E103389",
+              "nickname": "Wallet 214"
+            },
+            {
+              "wallet": "0x1eFAc17BAb9Da0423302db1f29cEbC3c21570365",
+              "nickname": "Wallet 215"
+            },
+            {
+              "wallet": "0xb77A7219f56D1370e1cC4960bfA62A1F78c61674",
+              "nickname": "Wallet 216"
+            },
+            {
+              "wallet": "0x4E0B22cc37912571aE68C7Ee1D5Dce72cD5Bf552",
+              "nickname": "Wallet 217"
+            },
+            {
+              "wallet": "0xc8Bd254Cd86fE63DeE1F897d4173DF13Fd18cB9A",
+              "nickname": "Wallet 218"
+            },
+            {
+              "wallet": "0xC938C414002A89BD4BBa4AB139b639eB0b988eE3",
+              "nickname": "Wallet 219"
+            },
+            {
+              "wallet": "0xe32BBF5B57aCD990Ed222b4Fe1867eD1bA7a4b42",
+              "nickname": "Wallet 220"
+            },
+            {
+              "wallet": "0xec7842e3769Cf65F061796De146F885BBbdEAE27",
+              "nickname": "Wallet 221"
+            },
+            {
+              "wallet": "0xa55eF86A54781bE5d63179444a590C29c5572728",
+              "nickname": "Wallet 222"
+            },
+            {
+              "wallet": "0x478d93bf6e3b295e3D196fc9096F017Cc7CC83b8",
+              "nickname": "Wallet 223"
+            },
+            {
+              "wallet": "0x01fCCC0cCb208980aE27E317343d14461D2F2222",
+              "nickname": "Wallet 224"
+            },
+            {
+              "wallet": "0xf684fCB4160e205c6b99Cf6943b618F90C47F0d5",
+              "nickname": "Wallet 225"
+            },
+            {
+              "wallet": "0xa94C1fFD1a20F80be3AFF6b6bf8406E79A79e890",
+              "nickname": "Wallet 226"
+            },
+            {
+              "wallet": "0x9B4e70488C9c5188341E931B23A4ceb46Cc07740",
+              "nickname": "Wallet 227"
+            },
+            {
+              "wallet": "0x2f36B5921Ed1A9Bc3b4e6561Ab8ba3621eC11e3c",
+              "nickname": "Wallet 228"
+            },
+            {
+              "wallet": "0xb45Bfd5e3afF063a1F58E288c52a141a9EA8815b",
+              "nickname": "Wallet 229"
+            },
+            {
+              "wallet": "0x5630EcD84d455F34E7e62CD375C263817fa030dD",
+              "nickname": "Wallet 230"
+            },
+            {
+              "wallet": "0xa4db0A5dcad86738f1E582166c907d32803AB5E9",
+              "nickname": "Wallet 231"
+            },
+            {
+              "wallet": "0xc958CCeceCB1EDd00b5171d522dFc821320Ced78",
+              "nickname": "Wallet 232"
+            },
+            {
+              "wallet": "0x282C9BF07a2af212CF4040DB3Ce0adD6A988Ac2B",
+              "nickname": "Wallet 233"
+            },
+            {
+              "wallet": "0x38c707333f42500BCcfd8216FCDfd8De3b70111C",
+              "nickname": "Wallet 234"
+            },
+            {
+              "wallet": "0xc3e82ba88a8BA859fe29cfDDaEDdD55fd79a1DD1",
+              "nickname": "Wallet 235"
+            },
+            {
+              "wallet": "0x76dF7b9DCe3a7E446407bC493af01793A68164ce",
+              "nickname": "Wallet 236"
+            },
+            {
+              "wallet": "0xFAC20A7A479Cc3e0938b820EC167416bC523c8Ce",
+              "nickname": "Wallet 237"
+            },
+            {
+              "wallet": "0xAE332A07d9e986626786B3874F7dAAa1BEb6206a",
+              "nickname": "Wallet 238"
+            },
+            {
+              "wallet": "0x381a8a836AbE6B2231e21354fBfa08aAac14E003",
+              "nickname": "Wallet 239"
+            },
+            {
+              "wallet": "0xf77b2066Efc4c97EE85954f642331fb0607A38d4",
+              "nickname": "Wallet 240"
+            },
+            {
+              "wallet": "0x4E38870EA019402b383eB76d0Debac16438e0b03",
+              "nickname": "Wallet 241"
+            },
+            {
+              "wallet": "0x1563306B82Eb2b842898068d7a00D49e8636eFAf",
+              "nickname": "Wallet 242"
+            },
+            {
+              "wallet": "0xF8931376a10AcE6c4BA3D07263f87cd67a21CB8d",
+              "nickname": "Wallet 243"
+            },
+            {
+              "wallet": "0x953ec25a1d6509b95cDD6d8fC8Ecc679a7cdFc3C",
+              "nickname": "Wallet 244"
+            },
+            {
+              "wallet": "0xDCd557Fff7E7e7a7b7e639D2c7AFE73529E298bF",
+              "nickname": "Wallet 245"
+            },
+            {
+              "wallet": "0xFb3198F6Ed5b36aF8B1F773B65eC5a0fE1489ABf",
+              "nickname": "Wallet 246"
+            },
+            {
+              "wallet": "0x9520C742932215d2aF206B81db4c55eBfa8c54eb",
+              "nickname": "Wallet 247"
+            },
+            {
+              "wallet": "0x3FDaB84F23B4FCe0eAf134661De453a0027f6a8F",
+              "nickname": "Wallet 248"
+            },
+            {
+              "wallet": "0x66BF508cA0dF81491653fbBeCa62c904B28d5b8B",
+              "nickname": "Wallet 249"
+            },
+            {
+              "wallet": "0x68b416365280e8a4C811310B1f1D5E4B8c3afAea",
+              "nickname": "Wallet 250"
+            },
+            {
+              "wallet": "0x1342FBe118deE27e133046e6f15BE0071a28A5D4",
+              "nickname": "Wallet 251"
+            },
+            {
+              "wallet": "0x86Fbf4CB94AA82Fc9B10B5594BC1b5b4c2e7B9Fe",
+              "nickname": "Wallet 252"
+            },
+            {
+              "wallet": "0x4728e876D50e64807AfcF407D874e7c2C9F8B59E",
+              "nickname": "Wallet 253"
+            },
+            {
+              "wallet": "0x3Cc1Cf52F67D151b32eFf4E4596599cbdEE370d4",
+              "nickname": "Wallet 254"
+            },
+            {
+              "wallet": "0x8E1F11711c4d6173A6AEeAbA00bD41f053696A7D",
+              "nickname": "Wallet 255"
+            },
+            {
+              "wallet": "0x2b916790ae7329A442d93cC21E65475Bb177d2Ad",
+              "nickname": "Wallet 256"
+            }
+          ]
+        },
+        "signature": "0x9931c413ed5a687f452fa5ffe77376b12bf4a8495c255a6008cf8a58225496e96ea831f09fec17479ab140790e92c153f47fd5f40de62727ca30ce95b2bb992c1b"
+      },
+      "walletsHash": "0x7e129b4f804b887f1883fae05ad865df162ee06044f2361b17dd0e5db4a21f5e",
+      "digest": "0x69f79b5b7cb7952d1a7a9fae5f9f5104858d0ac72a910437198f864ac13ac8e9",
+      "signature": "0x9931c413ed5a687f452fa5ffe77376b12bf4a8495c255a6008cf8a58225496e96ea831f09fec17479ab140790e92c153f47fd5f40de62727ca30ce95b2bb992c1b",
+      "fragment": "l=dZzJzi5Jbp5vxTjrWpAMTlG7GAFfgReGFzEaDbVbQHdLsiHo3o0sa-POP2tTdYACT04vg-Tz8vv3X__663f87def__S3v__6_d__-Pd_3b9-_wX_e8r2zbaDwwo6aRCEe23M5aJXt7OTWNw7HGNa6zjQmI4KAQTZfv326y_jf51fv_9q_3r--n_--S_n12-__vnf_nL--kd4gxgtGhRBR9orJEAotgGnwIGNtpfF4r9--_Wv569_-9M__-XX7_bbrz_97W__cnb6-6_f0eE___nt17-NP__5_P1vv37_7__-n__9x98RyqaRfNeaZBcsIPmOkSeBl9MFcSdCQHku9U_rn_7zcv_bHwH-CwD--o_f_r945soy9jWIXKVFikm7DtklUCAQotmhNP2IR694V9wIFWCo0XbgCxc7jN51K9WVKNui8hEv_GM8RT6bn5dgDMCx2Shm3Fo3aaQ5HYAlRB_x-B_j8RAt7I0GYjWCy8RdQJE5boIgE_lKzx_x5B_jzSZSgicCdgBjTNCFchobxVcOrHqil_gRT1_XF0Oh5sxJJm1OmaF1Mmu8NEysYKNgV_uIZ_8Yr8bZkLrEkcMACkpSMkTTENo0tu6wJ_nX-_V_jNeiw8JeOIKVG4ElugxN9WiA0oNjYDRIH_Hi-_qcIgYzDYjbJ7kISCxNQD2eXbpjGLP-HA_hH-OFPVVMBZdHy-MU9VieV8CeLJIZSHHi8RHvpY8dJjPGZKWQWMbK1OhAIYoRe4zdIPs-8BHvpY8WzEvFRSM2jSDY0sXqJXqr1LPs2ZRYvu73pQ_nKMlxh7rA07kKICyGzhiCV4g9Fib50Ae-9AHqxH26Iuqo1grqdAJFpbEx6ulxQtGv63vpQ1eJgXLnu0ehMAxIm-8WGMus-aJsSwHwI95LH51nGk6aV6O0yTNsBDp02-TYafaEAymFj3gvfWwJhersQuIjgNRg8VJVRYPmHFbijHrvR7yXPkj7xk4UUqgxVzbtKM73uAGNbTMRW_av-33pI9Pk0A2OI7kl789LnbpGdCxU8uwhBA3953j00gfZSGmjalamOC0EQnNyqkBoJEvFm0b-iPfSx8ETZFTKR7aKHkDucrXZRRTPRbS6kX88P3rpY8U0FzFGNZV0iMuAFaqQkFndSePBG3l9xHvp4x5CoFma-KiulOkKkoSxupaWBGNxKfNDv_Q-P-Zag1U2PknGvOook4taenTSHLy2Y_vr-t7nB4yJFtOlLMApoIYL7plkQpYdNYa-MH7ojV76ILglgssIOepzfi-TRdDXeN4MtHQiBaOv7-Wlj6jlFmO7rooItGbRSQYdoMkIyyx2bOFDb_TSx7y9Tuo9d6UtR1DUQyGEntQthbAZk8PX9b30IZI5wPATqUZgjpqf4qAPzOgSznTmMvFDb-Glj4tBG3aIVSl4CIE03MsRmSJaJKRbmeDjvAwvfQA5jcGEhbr1i1NjDsLoAnGJ8B1aYX7l5_DSx9HEoTTBnLT0woU4sYRwYm6suJw2stnH8wsvfdi8DROebRAkxllYdAW3e7jXqutMZsjt4_2Glz4u3SrW1GIkuhSv5HCMFKZNfI72YD3OMz_ivfRh6EOwBC-heJLQ-tFEOELHhIEujJOi4fmI99YHOtdsJrrAzlMux8SpurA9z81FhgXpX9f3rq-eT2TnjAz1OckNj6FlTG0gGnSnlTjKRz0ZXvqAHINqqIUtrtR7c0lLIm-MgfoFmOpM4h_xXvowcj92QlXeI2raZGLsyJQa-jynM-99Pr5nfumjhDBqHME1DQsa9hkjS13njNimaIAxo8nH98cvfSiQcEhwRCMdF2_3TGgu0gLqnYRON4SP-pnf_UdxVNRkkjfWCRdZbe92KZiq3EPGuNpHPuC3PpomnjMEzoGpZA6ukLAL9lWir3HltuEf74Pf-shu9vSfE_hi7_h8eoEgODS0CFT0sqyP-p7f9ZVwaT5kOkjp4xS8EdT5ku7jOvZdx3h_3e9LH8_JYz2vok8h0_ipiehpai2GZXgH9a6Xv-K99IE4T8wgnhnQlU6OF0dYwhlY3KMGzw7tI95LHzFK9NgkbxiLtTBYs2TZ4lSiWMivc_jqf_mlj20skR45VM-XtDIrwTkuGrQOv3osK3y8D3npw1eUeIJYH0HDUu4RtREg9mmx3R00oumH3uSlj0YzhutswEHSqctMKiB0GtSD9B732P7Vv8lLH5scLILtp3EORNGTolzFJCtvwD1TDW4f37O89CG8r1Ij2aw6khrlGDWOPT3F093KhMzh433ISx9KKrNJ3N2a5XySx-YtzNMqL8l8vJfD_pHv5aWPWixbEtHOHGGctQ6TjtQH15BKTIyQ5_x6fm990FoJFougRb0E6F6Vz1qsp5sV9wKnfZwf8tKH1Zx1cmAgJNaZiLI-mSoqdFPUZyTj96P-k5c-JKZaaUh0twpugoFgal_UrMgd3YIb4Fe8lz68SieAi0cpqu5KEFe8KxlFqSgZCRvzx_ei7_7ck0Sm1RPHES_JVeU1TrKRemt1a5oH8aM_15c-SN32Kca9YdRSQ7QecuOg2G-loOZ6PvsFfekDcg0qqRpLn1rkugKgC_eoUZFlSawbP84jfemjQVYIUUPNJQmNlCKcjBGxnqdtgDwLRv3Ip_rSR386wdm1od4khRJpOlIiACM5h3ADP8PNj3gvfVyjILpDdM9lyHpGJT1eZwW_O-U-eETUj_pFX_rIZ1KW2a4X2QFrWHPgcJbKmbrDOXSg3496Ul_6aBrYNCc4VQ_NqRj3OEhiVEKIIcUwjOijv9SXPjpcc7-o0cUBo3i8lk3HDqbC7FpZ81c_oy99QEF31y0E0JssqL0Vc8bJ5axNUneARR_5z97nR0XKsbdHW4taTfCMssSIe_GgLBFBtH-cR_bSR77X1Ihds5Xhm8axfHe-IsZC8emfsvrH92zv_rzt3Wnhsa15ii2b7LcCKJRIzmgamOxjvmvv8-MpVNhjoTZRMrtS30qBqzaBEI6JUOwf37O951ebZRTVMTcXbuZzaQRX1OKB7Kn-ztHwMZ-0lz4g08kmdHFgTBiBA8axWi_kEhSEh4KOD33YSx8wOnRm9p0TXRafiU1XCAbDtohNDjjk4_ywlz5Wtdgr5CSyJ4R4gm7sWmPJuQMu9Zkgfn5_L304edjNYgyAIZoZEsdY6AxhxBWtGtCFr_f70sfxiPmkxHYNKqLoaeNWUg1tlOUW8pVAH-eHv_TRIksLFJdbSQATwmY1eP58hLO0M8X9q5_xlz5GVRURhjGaqN9tzCU9ycpyx6e5vmkafujNX_qYejOABIRYO0soPUbglHVDL6TyDLZixo9611_64KtMFpm49gkLNRxyV_VJzM43QgIZ8PX8XvooXdLG0QeAOB2-TgDPfBdjnRGjrHA14Ic-_H1-hCju2YfFyG0qrQISJDBiDXlOYF-EX_2-v_QhVexgSvZMSFizddHmpGBUA4FnYs_hfJyX_tKHxtIlBk-FQhlYY9uMOTvRHnQ9UHoKc_-oN_yH-srLQoLwlEJdxOx43g5xtGF5J5RYKPYPvflLH_NpVwRDIY7lOMtDQJjsRqRJcJpwD9M-5kPxpQ9Bf2Zq19GAt1BV-aOGnufUVOAA79DiV30QX_oQns4SjiQKmRez6N1MFc_gINcYuLS6Puqr-NJHGMEO4BwTu-FoLA-GY-OnGI9be-xB9Wu-EV_6qOZdoqiEMlKA-PRJ8UnNnM4GjibZIbYPvcWXPiyWCNWvzNUtMAIFTHHFcf3eTVYsUP-c78aXPuiywpXOM6wY9WKiI8-UbiCGcLM9ZYjQx_w5vvQRqASn3LxGPUS6zXZ5hn-Qj22ISw9pwa_re-kjVLsPIeNnCNuxkXF4Wi6nRf6URCSuTB88IL7nVyUn15HNw60zwAgpoFXXy1oqSjCtFcPX9b3nV0cfdYXyJM9x5s0GCC7XirZBgFtjzO3nfgbhpQ_dB8KVNa979CohyBqHtyU1Cf2IGcC1n-8X3_wcLOqkGiByi1BShPZE1QbV3DVoZghr_Hxe4pufkxaJmAFP2AIpnAweLuoZbLlDDSCbFH_WB775OWmdg8caRZZjL5VwqXEakQZHGaozKcSf9YFvfm7snUq5TZ8p9B56eNoq8SrrM-htta_i8vP7xTc_j5KShcN8YuycYcS8Uw64Aj_5Zap7tR1_1ge--bl1u6ktTlBUd0J17PGPFlBCRHTNhQLnn-cH-ObnrgYwd_Qn5wNFurKbJrpheYlCkZ8e5_P6Xvp4GFvnpsvRRTEoY8C-WQ4tfI45UBjoP9cb-ObnZZE5SS10DLSVpejpOt2IInONKh5gh494b37-QAUEPy2K7ChwDPAGNhdI_fQKcrjr-Pn8wDc_96d0oXg41DLPiq20PsX63EfQlGLmAxU-9Pbm5yTQi09WnXkZSwMgY8swwyAyxIeNmn18z29-vkk8ucYeT-xEGjhQCLjORY-aVEouAz6f30sfK0gIIfTgYXMNzjlgSQchrC51cpo1GtLX83vpw2UruSlujyWUmFJNGmnAtY5TDsUT8KSf6w1883O1UBR70L2tCTrM5W1n15TPLtjJTnxsMR_xXvqYVTpatBo89Wc0DCl5QdcUDyWdT0aQbj_Xf_jm53VO00iP_eCOA27tsU4B50h8UGaxTuSyP-L9ML9yWlNhh9RU7jNrs-eIrIcTG02oxvG2n-tdfPPzezw33DpQy6WwDrhXPLPwXRYeapGekdNXvLf_KmEcnauBzcx5hx3FLbuSUPMCyzrwuh_fy5ufSywi82GhFjKo_5H-zC0iwz4YdxZ1lZ_7fXzzcxjdHZ1TPM_wa7meprDF5Dx0OQzmJWd_3e9LHxRM_jiAE1sbSGsHjAfA8nmcXdtwurP9XI_jm59DitTrhYCYY5QEQ0rHTA0OQmbwy2Nu-Hmeg29-bs-45e4ELnl4FZkSbM2Q4tBakl8ElvHRL-Cbnz-4ByT2BKk96GQjdjZHd0LdfRk6md2P8_zNz1Mee997b5OqmySiwuVplCITFJBWJat8fS9vfTyvD-QMiTf0sTw6XS4MqtHcAynxJ-_GH_i5xztCrRa2jRpdH2Nc9EhPH9gP6TnKXj_y1Zuf52xMV_JekwIRzQwWl8EWHjYj99750If_Bd_8XH0XPb1G4qG15bBSVCgy4okWrpBBLil91C9vfn5OB6dlC7ZawWFOk9y8M8yAaPhAUv-Y1-EP_By05Agbg6vJFW9yFpicYKxAJnc81q4P_b75OTywMSaRqjVcv3ypPdUVKgdK3vPCGuHDT4hvfj57j7kpCqAKWWAfSjMSXBHeCvEWuvKVr9783InjtaefNlkQwAPbY9abnGCRW7y8xuSv63vpg7d7J5uxn9gX1gdxxY5DUGCcYjMONGsf9dqbn_tdWCItofB8HiU0YezREGYZnhxoU8z2kV_e_FxntZjiLEUxm5XAvhRy6vggPp-G4LvMj_rlzc_jgnJr1KfOypV7MdW5TRMgpgvWR92lfczH8c3P-1M-cbJAy6O0B1XSkXqjwiSGNR7zFLSP7-8Hfn5jO33r0uOKPGJqaLIZC4bRGp3jDtY_6vE3Px8ofVopU06AaTE1N42BLEU0CFu30-avfPrm5ytgTC0aXEJZmCMyFr43ZFZAxRgdrJ6PfP_m5zPEq7pmrycdwkqXiVbFsaOBmEVgO_XDf4Vvfm7hFJXTJdKmNugCBhII-aldCOXJMQE-7_ft3xUMvq0-9svh4SBgd1SrTFeFuIXFtdiHPt78vM81XS-27HEEfjyF0LbrYKbeYhuLklb9eX6Fb37OI9oVUesUE4cgtUoWz0QhBEyPY0rc28f9vvn503lw9GbxPvbnDV6n3W45ZCC38PjiMH7Vk29-Dpcu8Qg2bHJTsPJ4rpbfx1yIzIVEET_4L775Oa6jmOW4djC-GByyxq4eMUj1IHG1QV_5-c3P7aSMBw5NL4FtlxrziLRZBQwBNM4YHp_kz_He_XmbruUs8fxg2-yNSGjfg6FKkKQdlav_zD_wzc-H08Kbs9IVmZEilxpyQ9qTzOstDEuXfnx_b37e4qBYBY2pFNSCGmHQul5CHE-_3gIE-apf3vycDzYIjpRxIyjhDOK1DJgGENz3sHP5Kx-8-XkMChAJbOzDOZiQprAmewaC1FiXop6vec6bn8fjgXAqCSbB67JiEu9nRAwxqnGzHp1-no_jm5-jQrl61zrLaPogetz3fjVTcjbnuMbOH3wa3_x8ObUdI1u9Fl0xuta07Li33SXUtPOSJR_v983Pr5HIvkvukdnzYbQQTKM-qy5yaw8Ubj0f9eSbn4_H_Oz9mf-XJIEqrPSsb9gAmFii684N51e8lz4EFz9pj5pu7ikdjw2VhQu7Q9sqjr2Fr_f70kcD7FHhElQAzGvpQLhyIAiu4gfjyWj-od83Pw8hk2xkiFEsP9sQDxyUgVYgDIzP4VnWh78Y3_y8ZY3IPnMLWZm5dIx14dNTQ1S9G317XR_1xpuf47Uk25D3bBHhHjUucsO0IjGbnImU_X7UB29-_vQGvAi1iFHYA0V0gFFEgc2oz98Ffj_61Tc_vxAfbNSDu2zimWMsumLfFSBOu6abD3_lqzc_J3nIJT2bQTNu0-AMOGbOfc1nf-jZVAmdPvL9m5_f3fQaMUNp0GMTqTlsmv5cV8h6NPTj4aOefPPzSDfKJMg32dgarhUeqHUJU_P1-ERM4_26vvf8qholt0zPwpXmJ_3_ARszas1KNK06lvShjzc_92ISFC30OZjTRBitz-4d1WHI40PwMPPH9_fm54EIZ2s1BizF_FAIuqmDglDEnHyYBP7Sx5ufUxDgyBoJAUQ1ipWjMwYdu153jHjFP_Yr8M3Pgyi4bUJV78xdg2AFrSE4wYwWj1vsH_sV-ObnPOeJvhZxDkkgXz67UF45qloyareHivFDb29-TrfkFSblXVvtF8EktPuUbG10vMGJGPWrPn3z8_0YkqCYpS4YMd8TH9duHg72eFjiJuYwPp7fD_w8SuWqRDseC9WnVqHwGNmkdjIcbDrW17zuzc-pBW-NppVQ8V6TTMy9a0140Q8Y2I7lw5-Ib36umuOMuCjsLrLyQ873ZCIL0Ky2wpEpfvW_b36OHlgem3eQSAWdc3_WJSWt2xGAb3jKavu6vpc-qMV2QfqzGxni4S2PHczubKNziziiCcaPfTV88_PxzJyFpHrL8BQxU4E8ZrFBz7H85NlZ7ke_8ObnZ1h7vC-jssaMsM5dZT57kyRph7BM9U7-qE_f_PyxVKQD1pyne4KoIzvooI0zglbOKTb72A_FNz_vEjU8RSgoeZd1TbMnREljWohSimP38VFPvvm5YCrthB3oeseby41aA1Ooant6SFmm9q_88ubnlLOvkNZ5NrXSyF0xtcTh7rhJubh3jPFrfvDm50N4kMdSznMAPzYOZR4lIiA_E6zQkgF--JHwzc-3B9s1AuGzpQrS9UiuB8sZBNwzNS5zfvWXb37egnsYqXJwfCxmtlDNaFoaFu05k3s6XL6e31sfNmm75S1nl6RaHy--ccEdoD42jiMS7lc9_ubnGFogyRe6xBbpWadGf0ZPN08r6hIaBF4f_cybn-fH_3BhLImHGJIQevNbWu2hHJmggs8M_cd49ObnIHNgS08zfv3Z_Z0BQeg85anKmkPY1D7mYfTm5_isc9PxtVZRkTxH3PWxiIDP7VtZDJ73_hHvvV_rj5FEq0IaYeLjT4zZMXc0Ip5MRgTkP8936Qd-br6wPulJ8LZQhKQ8viSHEEKMMDlRnPvn90Fvfo4IVuczAUsoRotjiJdvvbKhdo40ZJ5Qfs4H9ObnmjHdJh24ciQINbYwI4cxfA7LNeNthOvn74_e_NzDpk1cgdkpkMOxZwHLQrKCEQmFlc-HfunNz9PNZC125jMp7BBq58C6tW9aTFXIBKJ83e-bf0iEfNUqdF27Whi9QOdGj80rFnnuOED4OV_RD_w83xxjo_GM_FJ_1pFqzU-VDoNCJYyn9zB-nufQm59zjYojBpa4diolxx2dVisOAdgqpmep8GP_g978PEiWQZIXiVOAsRV3cgk9dIEIp0WMd3z4S-jNz33U6SJYWkwj9hgUw7kxgN0e2Zri2MZf-n3z82b5aDNbmszUUzBmus_YfTelDdYQQvjwF9Obn-PpaaHlNGMdwBQC0J54Ka42S1iEYhD04_t78_NpT1WL8YpWDAYHV-FnmH2TPt4_82cA8-H3oTc_5waZaK1g8TGh42jqxdrB-izBGa0qj7f6I5---fnyvEm4bNfHU1NPw-7R9jPnqB1D3-grx5_rU3rz8xKDF0YGoOTPAnrOg1PGEKeGeDLM6H4-9jnpzc9PoJy7PAmw1Bih7QfCcT_oaqfiTDaetPpzvDc_P8uc6TwjnHJVOuizR1MPsnZ3yXnultpH_0tvfj5ETndN8kDV2WRrQIvMPCRCoWfH1sg-_MX05udsvmOYV0-YFOU8zZDeFSFqB7SyrBQP8yvem5_jLaXAKs8vtESH0chaQAscNjIrVupEH79fQm9-fp_dvpIZFR4Av3TG50FGDlPRe4TC1mF_6OPNz0fkgrdXHATdYZ6Qetepjy8VtFlMT4v54W-iNz9__DwPyPISl6B7YGwxYKaQ-Fkm1rLAjL_iveurGzQ_G3ptY4pPq8lHRTFNnyMo4SmI58NPSD_sn7Pku-WEcTtoGNjFG7kvoYGMI7bkjh_-e_ph_1wDtFWdN4v0wM2OUqnBpJAGR7sDAuyf-yN68_PBe0KSvcZ2teAXmzxWAV3P0t5zID8l_gd_ozc_X1G8lLNOydjqBpiChluIdl9Oz3ZYOftj34_e_JycSswdbNC4hFQ6A0PNoRwYu2qK7mnRz_0Rvfl58GVgIYTLJAC5rLuf--2l3u31hGmAiB_n25ufr3Cc5nAfnpNLvIfiurWOVncVudviwFo_6qEf9s91d5uxlhOGNWZlsFk4hnEBLYakjsrr536a3vy8p0KQLLHFssKBGPz5fZXnd1aMUWcRepyFX_He9VULgdIzdDjRVekxH-Xgxt12SgPz48kH_aiv3vw8OA4fHjTNpg91w0MYhG--A3yksZAbfPhp6M3Pr9kkUG138YrWmkuUP5Yang5igoKl4Pvj_H3zc34aOIOWACMDzeDhZNMN9cyxHleDn2cr5CPeu_8QDQE0O7VJ05meJK2-Hx5QOZ7Hwnt6-qgnf-DnHgMGe6b2aTVdnFOoYM-vSLitrTYIS_afeSO9-XmUcBbJwK0CcUZZter2W7ytpRaHrd1X-NDHm5_X8iwZ9Xut2Xkgph0NsdKy1JsFodgo-vyZT9Obn_cZMHrXtmUGHd0zdrOQVU6RAbche0wf81h68_MoBMWY4jOYlU2j0_N2npnYEjn5Dl_CH_sk9ObnodeRnfuzvdDLgZMuPj_K9axfShiPe_Tq8K_7felDNXcBXwl2d-SIKuHOfMpQWhE4k2-ZHzyU3vxcfTJqUHlaLR9cHDEgZLxYpfEznBk3ffBGevNzDEw9H0Tfp5EdDAFYj16U3AAMB3mS-qG3Nz937fNyyZFTcurrmbFlkci54JTJi47l-OHfoDc_ZyM_bloFHiMYWLqrM1h14_P8MFzsnuXDj05vfh7KwnKFulpFwRno9MuNJarEuOZuLRh85Zc3P_eG_bFt4eL9YIakqZ00n1WzynhBgkZN9nGev_k5zWdc-myeW3gcDUw7hlUImwqb5Ilmm9JHPnj4-f_4j99-_e1P__Mv4-__8tfz_zQSAy7GcLYMdbssdIfce8yC6USal8fzw2CLRIYC-Lo-xImEo56oZ3jAC_GehcYWx0R-fhXgRFoo4bLdLfcxjOqzMrlGgHUeLDRnfP6X-es__i8"
+    }
+  ],
+  "refused": [
+    {
+      "case": "no wallets",
+      "problem": "empty",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": []
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "more than 256 wallets",
+      "problem": "tooMany",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3Cd2aA8dDDA5dC1C05BfaaBb208CeF511dA21015",
+              "nickname": "Wallet 001"
+            },
+            {
+              "wallet": "0x78645adf7094D5E929A6F6a5dC32320522bF0CE6",
+              "nickname": "Wallet 002"
+            },
+            {
+              "wallet": "0x7f58721600a672d804f0f1F0aFF6d62DcA2B7c2C",
+              "nickname": "Wallet 003"
+            },
+            {
+              "wallet": "0x614ed4ab81740049E7aC774EEF75E26BAe00c522",
+              "nickname": "Wallet 004"
+            },
+            {
+              "wallet": "0x4a56C48E2a11D720f424F5061449d2035b14f5FB",
+              "nickname": "Wallet 005"
+            },
+            {
+              "wallet": "0xbE55C38A204800741A0F52BAad158cB3466e98C9",
+              "nickname": "Wallet 006"
+            },
+            {
+              "wallet": "0x493C2E844A5b2d4AB40EF277E4c63b1D07aC1F67",
+              "nickname": "Wallet 007"
+            },
+            {
+              "wallet": "0xD9bE12F59aB3a023625CB097633Eb747F80db286",
+              "nickname": "Wallet 008"
+            },
+            {
+              "wallet": "0xE980c1FC4907Cf9045985a6ADe630CF38134170A",
+              "nickname": "Wallet 009"
+            },
+            {
+              "wallet": "0xD982913776311d8b2855059CE50689edCF813abD",
+              "nickname": "Wallet 010"
+            },
+            {
+              "wallet": "0x3db657651c897BaeC689C6e9848A7927705C824a",
+              "nickname": "Wallet 011"
+            },
+            {
+              "wallet": "0xd3b4419A7CC257B1D42E2e0C22991F99F70B8de0",
+              "nickname": "Wallet 012"
+            },
+            {
+              "wallet": "0xE378CD1c2a9E69051EAf1D8C98ED2FB5dbE6245D",
+              "nickname": "Wallet 013"
+            },
+            {
+              "wallet": "0x8495A81d3Dc08Aef60054571841338D09F9C4252",
+              "nickname": "Wallet 014"
+            },
+            {
+              "wallet": "0x06824Fb86116aD7EC16b8206162ad196eF9b0C6D",
+              "nickname": "Wallet 015"
+            },
+            {
+              "wallet": "0x6cC932BF4fdaC23a7026E8dE341CbDBf15d7A301",
+              "nickname": "Wallet 016"
+            },
+            {
+              "wallet": "0xF4bAa826BcE2Ad28B0d102e2fEb49F2bFA1a12A3",
+              "nickname": "Wallet 017"
+            },
+            {
+              "wallet": "0xd53C2DbF5258a305D379f2D66170E843cA4B16ff",
+              "nickname": "Wallet 018"
+            },
+            {
+              "wallet": "0x26Fd1F223A3D9BD476F1584fe8702ad7bA247B81",
+              "nickname": "Wallet 019"
+            },
+            {
+              "wallet": "0xB2b43F70e81287A8F38D0b6ca981C2CBbF33363F",
+              "nickname": "Wallet 020"
+            },
+            {
+              "wallet": "0x27aAAd166B6429b7332178282D021725c658E694",
+              "nickname": "Wallet 021"
+            },
+            {
+              "wallet": "0xe1e35aD2Be5d656e014F5f6E7f1158BC56D8728f",
+              "nickname": "Wallet 022"
+            },
+            {
+              "wallet": "0xc9Abc24196765Ae24Ca0c3D525277DdA69e1f94c",
+              "nickname": "Wallet 023"
+            },
+            {
+              "wallet": "0xfe2102bCE58aD862B2f51253acF6CEA519C85Cb0",
+              "nickname": "Wallet 024"
+            },
+            {
+              "wallet": "0x4bcca465d1765178D6aCb4C67A6b82E808DEe7dc",
+              "nickname": "Wallet 025"
+            },
+            {
+              "wallet": "0xb0ab179Af2B504A3163f088B25b0B5d9693Fc19D",
+              "nickname": "Wallet 026"
+            },
+            {
+              "wallet": "0x20fC9085a3B962052c75c20Fca014F0EAe92372F",
+              "nickname": "Wallet 027"
+            },
+            {
+              "wallet": "0x96CfC747f8661102cbC6b270F00E5a3c779F1E33",
+              "nickname": "Wallet 028"
+            },
+            {
+              "wallet": "0xbfFDb2FFBF62d5e515683C210FA687A33d41A80F",
+              "nickname": "Wallet 029"
+            },
+            {
+              "wallet": "0x55B430a8e92D904496B4EEFFa1B1853eb844Cb11",
+              "nickname": "Wallet 030"
+            },
+            {
+              "wallet": "0xf136E1F09D6238333263ff491429179212fD4206",
+              "nickname": "Wallet 031"
+            },
+            {
+              "wallet": "0x0282aa421C2F7Ff1b69B35418509c554fa6D0b52",
+              "nickname": "Wallet 032"
+            },
+            {
+              "wallet": "0xe6A43CE51BA6CFC4C24A4533e9BE461c82d1477F",
+              "nickname": "Wallet 033"
+            },
+            {
+              "wallet": "0x7bfE1A1ed703599bC456c387fe4FDD6ceb440BE3",
+              "nickname": "Wallet 034"
+            },
+            {
+              "wallet": "0xf2fD57E679922f29f5B3e7260b7b1550537F9beb",
+              "nickname": "Wallet 035"
+            },
+            {
+              "wallet": "0x718a51C38C3C8A53EFe6A21a3F1A132f0aeA971e",
+              "nickname": "Wallet 036"
+            },
+            {
+              "wallet": "0x2184DB7756c07e11dA9A4AD85471477855a735Fb",
+              "nickname": "Wallet 037"
+            },
+            {
+              "wallet": "0xD3332dBB140DAf1D71e717B1AEa1170F82cA495B",
+              "nickname": "Wallet 038"
+            },
+            {
+              "wallet": "0x0B93663DC479cAFFE85Ac594d1932Ff00b684258",
+              "nickname": "Wallet 039"
+            },
+            {
+              "wallet": "0x7288e7e3D64da96Ad275748142AE18beeF44dde6",
+              "nickname": "Wallet 040"
+            },
+            {
+              "wallet": "0xC33aD9a386Aa7363deaaB5Dceea9Eb5630ab975F",
+              "nickname": "Wallet 041"
+            },
+            {
+              "wallet": "0x602543A0e5692e858Efeb0E855E316fb2182f339",
+              "nickname": "Wallet 042"
+            },
+            {
+              "wallet": "0x7C81616A75Bd1Db0f1467ddEf237665fe2741cE1",
+              "nickname": "Wallet 043"
+            },
+            {
+              "wallet": "0x7E6A4bb334B342CB43860A1F51FcC98caf5fEa88",
+              "nickname": "Wallet 044"
+            },
+            {
+              "wallet": "0xfB877380cb04f1FF1D854320380E17902C6f45c7",
+              "nickname": "Wallet 045"
+            },
+            {
+              "wallet": "0x654CE8a5b805CFaeC1f90684f26de86adfce74d1",
+              "nickname": "Wallet 046"
+            },
+            {
+              "wallet": "0x8B257FBcC66Fd1E4a30527970793c71fa2FF6f41",
+              "nickname": "Wallet 047"
+            },
+            {
+              "wallet": "0x11be9B058B401862eB9f1a3c54B045889638B80E",
+              "nickname": "Wallet 048"
+            },
+            {
+              "wallet": "0x995989E5Bd0ac46C407E7A7B79b6229C28f84315",
+              "nickname": "Wallet 049"
+            },
+            {
+              "wallet": "0xd74592142AD8Bf26D44620ee85636Da8f6e7B607",
+              "nickname": "Wallet 050"
+            },
+            {
+              "wallet": "0x8c959e357Fa363c64F916E2011Fb79Efd3691766",
+              "nickname": "Wallet 051"
+            },
+            {
+              "wallet": "0xE2b93f8470435AeDc775D010F2a2F35FF9dad886",
+              "nickname": "Wallet 052"
+            },
+            {
+              "wallet": "0xd2807907dAe0032298A615f61A5cBd01dbAD3878",
+              "nickname": "Wallet 053"
+            },
+            {
+              "wallet": "0x54df62E25d466aA672B9969adb8A9eF87Cb0B435",
+              "nickname": "Wallet 054"
+            },
+            {
+              "wallet": "0x6265bE59dF7E7BBeA89E8E3beED4c5B4e8FCe48e",
+              "nickname": "Wallet 055"
+            },
+            {
+              "wallet": "0xDC7B7A556F4490aecce426aAFa4D3AC9A410Bbb6",
+              "nickname": "Wallet 056"
+            },
+            {
+              "wallet": "0x82ccA0c4551796f20188D64ecc46eF77C88C0eEb",
+              "nickname": "Wallet 057"
+            },
+            {
+              "wallet": "0x7DBB6b434021246bA22B67665960F7616E9298fD",
+              "nickname": "Wallet 058"
+            },
+            {
+              "wallet": "0x59ADD2a59887D08751320b6Fc2E7C5faF738701D",
+              "nickname": "Wallet 059"
+            },
+            {
+              "wallet": "0x8D5F200f1e62966dD209c9fcA7295D15B121E448",
+              "nickname": "Wallet 060"
+            },
+            {
+              "wallet": "0x38A5942cFA49a9f25f664caeA7aAFEEDd6Abe11a",
+              "nickname": "Wallet 061"
+            },
+            {
+              "wallet": "0x2687deC74FE196CD397F3BE4361FfD236786e94c",
+              "nickname": "Wallet 062"
+            },
+            {
+              "wallet": "0x0BD365AD745Fb6C5f86001854F9696145c59Dd19",
+              "nickname": "Wallet 063"
+            },
+            {
+              "wallet": "0xE0B603963DBCA52aAA90eB1911De4C670BbC1961",
+              "nickname": "Wallet 064"
+            },
+            {
+              "wallet": "0xF0e81bF6E16fA5C2A26Ae5C9004128433f340c36",
+              "nickname": "Wallet 065"
+            },
+            {
+              "wallet": "0xf72356d3988BCa5c6e98F9f84608fdABFa4a916B",
+              "nickname": "Wallet 066"
+            },
+            {
+              "wallet": "0xBeb2B5bEf8C5d31D3cba1a845D4B2F80ee2e0Ff3",
+              "nickname": "Wallet 067"
+            },
+            {
+              "wallet": "0xE63476BA0eD6e2bb619dae12572C3393A93a722f",
+              "nickname": "Wallet 068"
+            },
+            {
+              "wallet": "0xF0f788f169858019589f7B76ad37654486D46B33",
+              "nickname": "Wallet 069"
+            },
+            {
+              "wallet": "0x0C18886d5200FE5c0DFEC7841b4Cecd25Dd30c25",
+              "nickname": "Wallet 070"
+            },
+            {
+              "wallet": "0x8D12B9FE5D15c2EDA051c85724FC8364591056F7",
+              "nickname": "Wallet 071"
+            },
+            {
+              "wallet": "0xBff7672486B7Ca8d2ae7BfdBf557452955B4B689",
+              "nickname": "Wallet 072"
+            },
+            {
+              "wallet": "0xcEddF2c1e7d6Bb57c7b48fD0060C92841763427C",
+              "nickname": "Wallet 073"
+            },
+            {
+              "wallet": "0x5f26d489C2Eb15B4862Fd6234D6E5033e75529F6",
+              "nickname": "Wallet 074"
+            },
+            {
+              "wallet": "0x0d45aC66abd4C4E78bc6908616C83272741ee63A",
+              "nickname": "Wallet 075"
+            },
+            {
+              "wallet": "0x0B2eB752f1a19A1904319acEFC28536054a606aB",
+              "nickname": "Wallet 076"
+            },
+            {
+              "wallet": "0x0aF0F4448dBA2f458bA476c3370a7d557b431a5b",
+              "nickname": "Wallet 077"
+            },
+            {
+              "wallet": "0xcD79FD0BA55db039e36d1F6D9CBBF01c68bA0925",
+              "nickname": "Wallet 078"
+            },
+            {
+              "wallet": "0x8283dE7993013977712499C2ea5411c97D702f0C",
+              "nickname": "Wallet 079"
+            },
+            {
+              "wallet": "0xe891BeAA47f70D1156eEafD2663EaCc873Bf5328",
+              "nickname": "Wallet 080"
+            },
+            {
+              "wallet": "0xE945E329c87CA00b03d46709c87e54B5Eeb588e6",
+              "nickname": "Wallet 081"
+            },
+            {
+              "wallet": "0xaD6655540aaE568fd744CAD4B27BF124A4fAb717",
+              "nickname": "Wallet 082"
+            },
+            {
+              "wallet": "0xb6fB0053109DF453CF9904AB6d0FC26519679B1E",
+              "nickname": "Wallet 083"
+            },
+            {
+              "wallet": "0x4f64279424DFb0c163e288668b24484f90A05a08",
+              "nickname": "Wallet 084"
+            },
+            {
+              "wallet": "0xCF5Ad1aFa00582e4f8200206119Db9195c3f631A",
+              "nickname": "Wallet 085"
+            },
+            {
+              "wallet": "0xf39588B8a7994Eb62cC05353411D3Bbb048c21eb",
+              "nickname": "Wallet 086"
+            },
+            {
+              "wallet": "0x5D57e1AA7185046B7F56E826072D3208B248B3e1",
+              "nickname": "Wallet 087"
+            },
+            {
+              "wallet": "0x69CF5938AC23Ca1D9Ed41BB822da2f832A1Fb78a",
+              "nickname": "Wallet 088"
+            },
+            {
+              "wallet": "0x598Cc12036dD2F5577e8Bd809aEa7BdA159C29F5",
+              "nickname": "Wallet 089"
+            },
+            {
+              "wallet": "0xbf843513C249Ce845b285427f912b20eE54F3b72",
+              "nickname": "Wallet 090"
+            },
+            {
+              "wallet": "0x5185156f81704d52D65eA89EbeeDAC0e04d3E936",
+              "nickname": "Wallet 091"
+            },
+            {
+              "wallet": "0x54b8453e5A23B4c4456fd42D1ea435f7404CEDcc",
+              "nickname": "Wallet 092"
+            },
+            {
+              "wallet": "0x3a37e01bab1F71aE451D724743AC99d6F9F36658",
+              "nickname": "Wallet 093"
+            },
+            {
+              "wallet": "0xD78F595653CaA3097043928534Aed04975B809EE",
+              "nickname": "Wallet 094"
+            },
+            {
+              "wallet": "0x79C90D8f5bcF73410231A9c9af8ffd27C732F7dc",
+              "nickname": "Wallet 095"
+            },
+            {
+              "wallet": "0x2f460f5F4b3c996f1A2e5c82da1133fB78580520",
+              "nickname": "Wallet 096"
+            },
+            {
+              "wallet": "0x32C382BE8D96e226d77dCe9BE0Be7d09c6e26C1c",
+              "nickname": "Wallet 097"
+            },
+            {
+              "wallet": "0x3D7f89C643C21F1E274389E882c2837652586424",
+              "nickname": "Wallet 098"
+            },
+            {
+              "wallet": "0x0CBA86aB783fDb30a3A317D86f46CD15376DD13c",
+              "nickname": "Wallet 099"
+            },
+            {
+              "wallet": "0x7e6d8093CC265aebfB701085f7C6Ea201d699BED",
+              "nickname": "Wallet 100"
+            },
+            {
+              "wallet": "0x6de03f5cbf8898D5335cae4d7A6753Fe57700f74",
+              "nickname": "Wallet 101"
+            },
+            {
+              "wallet": "0x0796b2D3094E90CA90E8D536E0D788636B403caC",
+              "nickname": "Wallet 102"
+            },
+            {
+              "wallet": "0x26C591B01e3d50A3eB083f16ea47BF0D305d2618",
+              "nickname": "Wallet 103"
+            },
+            {
+              "wallet": "0x26Dba4acaC5c81FCD21c674Aa92a495a66bA609E",
+              "nickname": "Wallet 104"
+            },
+            {
+              "wallet": "0x748F2CCfE63CE5da6e4b7cC9f6463e72EDFcC85c",
+              "nickname": "Wallet 105"
+            },
+            {
+              "wallet": "0x95AA73e44e99F4B0a9BdAB31c34435fb688D7d90",
+              "nickname": "Wallet 106"
+            },
+            {
+              "wallet": "0x7F7fAEc4A0C66dA1681F986e945391186BC234Be",
+              "nickname": "Wallet 107"
+            },
+            {
+              "wallet": "0x86700bd9812030292f5dE6A2f3c8C952941D3c90",
+              "nickname": "Wallet 108"
+            },
+            {
+              "wallet": "0x1725F4E6c818561364131Fd45e2c12607060a187",
+              "nickname": "Wallet 109"
+            },
+            {
+              "wallet": "0xCc27825DC2e706ECc618Af82f9155bcaD5830d37",
+              "nickname": "Wallet 110"
+            },
+            {
+              "wallet": "0x6CFC108eE955d950e701f347850AFeFD05e4F6a6",
+              "nickname": "Wallet 111"
+            },
+            {
+              "wallet": "0x8942429e43DCbec9ECEFb57Fbde517629B4e0D04",
+              "nickname": "Wallet 112"
+            },
+            {
+              "wallet": "0x250FC8b466bBc745E002747B0b3a22711b6ca77E",
+              "nickname": "Wallet 113"
+            },
+            {
+              "wallet": "0xd258A869F9e9F2263432331cef1896A65CBCa037",
+              "nickname": "Wallet 114"
+            },
+            {
+              "wallet": "0xc353333F383d4D384B31CAe103cF5Db4AbD97126",
+              "nickname": "Wallet 115"
+            },
+            {
+              "wallet": "0x85d628761d89C3C9AADA692a0f7F1b5e29e31eA5",
+              "nickname": "Wallet 116"
+            },
+            {
+              "wallet": "0x673C61F36dd7E5180bc8EdB86ABedC1F27e9720f",
+              "nickname": "Wallet 117"
+            },
+            {
+              "wallet": "0xbD5F1797D38AFFF6f0AA8C186A9e2A6b72ED5F7b",
+              "nickname": "Wallet 118"
+            },
+            {
+              "wallet": "0xDbb76926116fae087E50e004B924e15bC7F2285d",
+              "nickname": "Wallet 119"
+            },
+            {
+              "wallet": "0x8D82cb60d3AE65fB6b476e26De4A472b0D749fEA",
+              "nickname": "Wallet 120"
+            },
+            {
+              "wallet": "0xfe8BE1d6a16Cf23ce088D1ebC4fc7355E3A6786A",
+              "nickname": "Wallet 121"
+            },
+            {
+              "wallet": "0x7A19aF4D707bB4Bd3d9587B86252E8C0c7F04cf6",
+              "nickname": "Wallet 122"
+            },
+            {
+              "wallet": "0x59C55b2D9073B06881F987879140de19dB568659",
+              "nickname": "Wallet 123"
+            },
+            {
+              "wallet": "0x0aF88184A9e145cc86eE60d575e20523a44c5edA",
+              "nickname": "Wallet 124"
+            },
+            {
+              "wallet": "0x237503f5cA47Ea12cd319e007Be7aC7d71b8847a",
+              "nickname": "Wallet 125"
+            },
+            {
+              "wallet": "0x0A92FDf0311B995A0a5CF1B2E0e10B408f4abd03",
+              "nickname": "Wallet 126"
+            },
+            {
+              "wallet": "0x751c8fdA085Ba8D55b537cb3A9a6DCA8f1045a8a",
+              "nickname": "Wallet 127"
+            },
+            {
+              "wallet": "0xB877059FA0AE2FF6d11F478188216dFc718277f8",
+              "nickname": "Wallet 128"
+            },
+            {
+              "wallet": "0xABaddffffE5D6d259160f4b72A9420C05ED5B656",
+              "nickname": "Wallet 129"
+            },
+            {
+              "wallet": "0x84c5e05ea59f3Fac8982f4C40669788326244206",
+              "nickname": "Wallet 130"
+            },
+            {
+              "wallet": "0xf89fa3DD73d7aD9862048989248c2Fe26ee648D5",
+              "nickname": "Wallet 131"
+            },
+            {
+              "wallet": "0xBB742f5Bdcb23222bB079c70d54a7b94FFF4e23F",
+              "nickname": "Wallet 132"
+            },
+            {
+              "wallet": "0x68dC6eFD924a6DEB3cA960C5a9e973f5270BCAAc",
+              "nickname": "Wallet 133"
+            },
+            {
+              "wallet": "0xeeF082c7c0d67C1a782b2878F40b3117173638F7",
+              "nickname": "Wallet 134"
+            },
+            {
+              "wallet": "0xf06CB90d138675f58E5ec075e37460275fa84139",
+              "nickname": "Wallet 135"
+            },
+            {
+              "wallet": "0x073809A55D6D3f8f4f2E31c316432A8FBc1D9067",
+              "nickname": "Wallet 136"
+            },
+            {
+              "wallet": "0xbFF9BE615016527348a62b920f554d609fC2f5f6",
+              "nickname": "Wallet 137"
+            },
+            {
+              "wallet": "0x8249f7203675c03083479848b4A0c2879f4cab47",
+              "nickname": "Wallet 138"
+            },
+            {
+              "wallet": "0x4d88F27b9Fe9Fc1D32299F1a5150aeC7b9a177E0",
+              "nickname": "Wallet 139"
+            },
+            {
+              "wallet": "0x8fc1C92c52373f5C3E541F9710bCa8A802d29B73",
+              "nickname": "Wallet 140"
+            },
+            {
+              "wallet": "0x6bD79A9bCC61B77C348c60BAF147048b7108dCbE",
+              "nickname": "Wallet 141"
+            },
+            {
+              "wallet": "0x9c0CfD968942BD4FC766bd76A011Af07FaDdCE2f",
+              "nickname": "Wallet 142"
+            },
+            {
+              "wallet": "0xF6ca74A732c895E17662e5Df960b240ca12530E9",
+              "nickname": "Wallet 143"
+            },
+            {
+              "wallet": "0x7f9EeFd6c6e8614a9AE175d41C13aEE2ee8807Fe",
+              "nickname": "Wallet 144"
+            },
+            {
+              "wallet": "0xa15Fb7CCb5e30b79AE8769327A91703d6d82d4f8",
+              "nickname": "Wallet 145"
+            },
+            {
+              "wallet": "0xc319AE970f215c1B9141C4ff3B46016199807Dea",
+              "nickname": "Wallet 146"
+            },
+            {
+              "wallet": "0xb39f66cbFDeAe21D2f422cD1ad9705779047eD2F",
+              "nickname": "Wallet 147"
+            },
+            {
+              "wallet": "0x73eC65eF592d2Ea2f0132503B72b0215311730f8",
+              "nickname": "Wallet 148"
+            },
+            {
+              "wallet": "0xE5138d7D41Cba83e101F8167D42f6524E3c4DC70",
+              "nickname": "Wallet 149"
+            },
+            {
+              "wallet": "0xFbcb86f1EB89a34429b0Ed86a442FE9Eac2A6D62",
+              "nickname": "Wallet 150"
+            },
+            {
+              "wallet": "0x4a97f5567F29A4335DD5B58B223331A554f588E8",
+              "nickname": "Wallet 151"
+            },
+            {
+              "wallet": "0x9e43498E79fa023d08Db7fF7B3B02873ca01195d",
+              "nickname": "Wallet 152"
+            },
+            {
+              "wallet": "0x0f2f24a37a7b4E607C1c82c8fD862144C25611Eb",
+              "nickname": "Wallet 153"
+            },
+            {
+              "wallet": "0x1ce61B5e86F074f1380B69F689135D8359cEa267",
+              "nickname": "Wallet 154"
+            },
+            {
+              "wallet": "0x7eAB1e0e2b8C347dCD9Ba92d4650710069b93023",
+              "nickname": "Wallet 155"
+            },
+            {
+              "wallet": "0x9Eb86Cec58B942cB8E2252dfe13D535A6F164D8B",
+              "nickname": "Wallet 156"
+            },
+            {
+              "wallet": "0xa82c1fBB62f55b9294CD3BE12db278DfC40c6c60",
+              "nickname": "Wallet 157"
+            },
+            {
+              "wallet": "0xE9a29D51742CC16C1690a2cf8C39a0292E303506",
+              "nickname": "Wallet 158"
+            },
+            {
+              "wallet": "0x4e1E03812B1d10621b358DCa0b700388da7ef4ea",
+              "nickname": "Wallet 159"
+            },
+            {
+              "wallet": "0x936009207ade4B37526A3cb48B020AE46c616e18",
+              "nickname": "Wallet 160"
+            },
+            {
+              "wallet": "0x9e8321b6251A51f85c9A58Fea91399674E7F9821",
+              "nickname": "Wallet 161"
+            },
+            {
+              "wallet": "0x160Cf6fccec72b8a22059C8f6B2A847849cadB61",
+              "nickname": "Wallet 162"
+            },
+            {
+              "wallet": "0xc82Ed9947Df79861986DAc7e88EdF53DAdBc5c50",
+              "nickname": "Wallet 163"
+            },
+            {
+              "wallet": "0xf7255dfc5fe5bFBe417337696511d5fDF323fDe5",
+              "nickname": "Wallet 164"
+            },
+            {
+              "wallet": "0xaAd168F822dCA532D0cA38A27a00b1C986dBE1b5",
+              "nickname": "Wallet 165"
+            },
+            {
+              "wallet": "0x51c434422E6d4FAAe89E16454C4880Ed6581FE38",
+              "nickname": "Wallet 166"
+            },
+            {
+              "wallet": "0xE01F960f20D001Bcc6a10f5e0351cC8e19eB1783",
+              "nickname": "Wallet 167"
+            },
+            {
+              "wallet": "0x33B25d1409957BC689F6D95a17C03a197693Cc9D",
+              "nickname": "Wallet 168"
+            },
+            {
+              "wallet": "0xEB69148bBE3B6444CF19Dc176e20966fd18d8Dcf",
+              "nickname": "Wallet 169"
+            },
+            {
+              "wallet": "0x1f7A5d714dbE910fe674C5f3b7C59B75eb12B8fe",
+              "nickname": "Wallet 170"
+            },
+            {
+              "wallet": "0x9c704c216C5723da1556a0729150d4165d7108fA",
+              "nickname": "Wallet 171"
+            },
+            {
+              "wallet": "0xf09Ca1DF3885d24bB99C6c9FdD009b7f76d4e460",
+              "nickname": "Wallet 172"
+            },
+            {
+              "wallet": "0x25c87C2cB34b9d7638401abBBFcb0074e9843F27",
+              "nickname": "Wallet 173"
+            },
+            {
+              "wallet": "0xfdE6f72440CE0F9E55DB3d2b86d4e3B6e63Fe83E",
+              "nickname": "Wallet 174"
+            },
+            {
+              "wallet": "0x92f95b20BfA7ad63f7C4a16Dc542E8c3988769f7",
+              "nickname": "Wallet 175"
+            },
+            {
+              "wallet": "0x8D72A87B22a116Ba82c06119B16DB622b7D81CA8",
+              "nickname": "Wallet 176"
+            },
+            {
+              "wallet": "0x8C7536173Fba44Ab10aEFbF8F1680a5006083bBf",
+              "nickname": "Wallet 177"
+            },
+            {
+              "wallet": "0x3221bEED931CC78e2336d2F0605291BA8a75349D",
+              "nickname": "Wallet 178"
+            },
+            {
+              "wallet": "0x2350494692100566957Ce6b936adDf88191f5894",
+              "nickname": "Wallet 179"
+            },
+            {
+              "wallet": "0x356087d21668F44F6351D06D33820b979e879F8f",
+              "nickname": "Wallet 180"
+            },
+            {
+              "wallet": "0x4bbe98cc24B3A50Bf4edC2BcB9667A72EfF3D19e",
+              "nickname": "Wallet 181"
+            },
+            {
+              "wallet": "0x2fCBc3b2BdDEDFf10753Ef5B58EaF1f3822416f8",
+              "nickname": "Wallet 182"
+            },
+            {
+              "wallet": "0xdf7230C77AF5191Bfe965feBa80786B79d2443a4",
+              "nickname": "Wallet 183"
+            },
+            {
+              "wallet": "0x495D4D622d9e73D8b6D52366dD5DF271a476ac6A",
+              "nickname": "Wallet 184"
+            },
+            {
+              "wallet": "0x2E38EE2b7C3D1ff75B244FF6DA1f18e0707d9C8e",
+              "nickname": "Wallet 185"
+            },
+            {
+              "wallet": "0x66B9b91c23dF55cB5341db422730E7DEC4942947",
+              "nickname": "Wallet 186"
+            },
+            {
+              "wallet": "0x183456Ad23592C184BF774E5AcfF1004f39A437e",
+              "nickname": "Wallet 187"
+            },
+            {
+              "wallet": "0x2E9Ef05Fd20339e4d5a9167fbEaF4E91a975195D",
+              "nickname": "Wallet 188"
+            },
+            {
+              "wallet": "0xa5180525D8EB0251Ab60289B57a28F823885bCf2",
+              "nickname": "Wallet 189"
+            },
+            {
+              "wallet": "0xea7EA55daD469B10cefcCb4AB425Ad33c766fb4B",
+              "nickname": "Wallet 190"
+            },
+            {
+              "wallet": "0x84f9Ae07E84b88A096aB806a2d1b906D4BA9E7FB",
+              "nickname": "Wallet 191"
+            },
+            {
+              "wallet": "0xF59632E300628F5cf76B8A115Aab7395CC81F8aa",
+              "nickname": "Wallet 192"
+            },
+            {
+              "wallet": "0x51ACEe3d32f8F1fBCf96D3423D67db83AB5b6F94",
+              "nickname": "Wallet 193"
+            },
+            {
+              "wallet": "0x2BB8c3AceC56DAaBF61AEA43fd9d264C88F1992f",
+              "nickname": "Wallet 194"
+            },
+            {
+              "wallet": "0xa54a289CCeC572A718644aC9101474603EA70125",
+              "nickname": "Wallet 195"
+            },
+            {
+              "wallet": "0xd837dD9021b28605F6e5BDe1Cea204FB2E4Cbb62",
+              "nickname": "Wallet 196"
+            },
+            {
+              "wallet": "0xE3883aAD4381D6E57c16772b7Aa7974b9dFAe4C4",
+              "nickname": "Wallet 197"
+            },
+            {
+              "wallet": "0x27b2d87Bd5edCA66D8a5b74C1d30D27f9e553f21",
+              "nickname": "Wallet 198"
+            },
+            {
+              "wallet": "0x13E325Bf0F59E927f5818373ffBb7C6853E034c6",
+              "nickname": "Wallet 199"
+            },
+            {
+              "wallet": "0xB5B80f0ac59e240A5218E8fCEDF3Ce5b06510A92",
+              "nickname": "Wallet 200"
+            },
+            {
+              "wallet": "0x05ba1EA3331f85985b31052e351c65cba5476773",
+              "nickname": "Wallet 201"
+            },
+            {
+              "wallet": "0x1aC772e8cccC655Bba9dD37e008bd8d645708605",
+              "nickname": "Wallet 202"
+            },
+            {
+              "wallet": "0xE83AC96D60Aa3b17c7b9B81BF17224b42722028c",
+              "nickname": "Wallet 203"
+            },
+            {
+              "wallet": "0x278c1DB57a51fE3C525C046B80333990b4A29bd6",
+              "nickname": "Wallet 204"
+            },
+            {
+              "wallet": "0x1107Db75d4A1572c4939f4fDf5d0DF492a5be3Ca",
+              "nickname": "Wallet 205"
+            },
+            {
+              "wallet": "0x6B1AfE5F04D49203D9E3b943aa8ba7BDB1fE21c1",
+              "nickname": "Wallet 206"
+            },
+            {
+              "wallet": "0x83d2d24D044823280e78a5173A7C191215464e25",
+              "nickname": "Wallet 207"
+            },
+            {
+              "wallet": "0xAfB27E9F44eb23d33DF4346d6Fd2c42D5275095a",
+              "nickname": "Wallet 208"
+            },
+            {
+              "wallet": "0xA590Bf67D0F6cdD73aFC0F4E2CF599C5BDB1303f",
+              "nickname": "Wallet 209"
+            },
+            {
+              "wallet": "0xCBfB99E2aff3BAF6025DDB25c80a23D219eFF3ab",
+              "nickname": "Wallet 210"
+            },
+            {
+              "wallet": "0x4D961a93459cdACCB9d982cEC803047D1A833366",
+              "nickname": "Wallet 211"
+            },
+            {
+              "wallet": "0x35B5a25Bc258230ad61dA853F3F5090eE919faaC",
+              "nickname": "Wallet 212"
+            },
+            {
+              "wallet": "0x8aDb8551CE9Aa9F93613ef9307fF947E61ad7473",
+              "nickname": "Wallet 213"
+            },
+            {
+              "wallet": "0xE7Be6E77c6A7768A37442fD322dE62d07E103389",
+              "nickname": "Wallet 214"
+            },
+            {
+              "wallet": "0x1eFAc17BAb9Da0423302db1f29cEbC3c21570365",
+              "nickname": "Wallet 215"
+            },
+            {
+              "wallet": "0xb77A7219f56D1370e1cC4960bfA62A1F78c61674",
+              "nickname": "Wallet 216"
+            },
+            {
+              "wallet": "0x4E0B22cc37912571aE68C7Ee1D5Dce72cD5Bf552",
+              "nickname": "Wallet 217"
+            },
+            {
+              "wallet": "0xc8Bd254Cd86fE63DeE1F897d4173DF13Fd18cB9A",
+              "nickname": "Wallet 218"
+            },
+            {
+              "wallet": "0xC938C414002A89BD4BBa4AB139b639eB0b988eE3",
+              "nickname": "Wallet 219"
+            },
+            {
+              "wallet": "0xe32BBF5B57aCD990Ed222b4Fe1867eD1bA7a4b42",
+              "nickname": "Wallet 220"
+            },
+            {
+              "wallet": "0xec7842e3769Cf65F061796De146F885BBbdEAE27",
+              "nickname": "Wallet 221"
+            },
+            {
+              "wallet": "0xa55eF86A54781bE5d63179444a590C29c5572728",
+              "nickname": "Wallet 222"
+            },
+            {
+              "wallet": "0x478d93bf6e3b295e3D196fc9096F017Cc7CC83b8",
+              "nickname": "Wallet 223"
+            },
+            {
+              "wallet": "0x01fCCC0cCb208980aE27E317343d14461D2F2222",
+              "nickname": "Wallet 224"
+            },
+            {
+              "wallet": "0xf684fCB4160e205c6b99Cf6943b618F90C47F0d5",
+              "nickname": "Wallet 225"
+            },
+            {
+              "wallet": "0xa94C1fFD1a20F80be3AFF6b6bf8406E79A79e890",
+              "nickname": "Wallet 226"
+            },
+            {
+              "wallet": "0x9B4e70488C9c5188341E931B23A4ceb46Cc07740",
+              "nickname": "Wallet 227"
+            },
+            {
+              "wallet": "0x2f36B5921Ed1A9Bc3b4e6561Ab8ba3621eC11e3c",
+              "nickname": "Wallet 228"
+            },
+            {
+              "wallet": "0xb45Bfd5e3afF063a1F58E288c52a141a9EA8815b",
+              "nickname": "Wallet 229"
+            },
+            {
+              "wallet": "0x5630EcD84d455F34E7e62CD375C263817fa030dD",
+              "nickname": "Wallet 230"
+            },
+            {
+              "wallet": "0xa4db0A5dcad86738f1E582166c907d32803AB5E9",
+              "nickname": "Wallet 231"
+            },
+            {
+              "wallet": "0xc958CCeceCB1EDd00b5171d522dFc821320Ced78",
+              "nickname": "Wallet 232"
+            },
+            {
+              "wallet": "0x282C9BF07a2af212CF4040DB3Ce0adD6A988Ac2B",
+              "nickname": "Wallet 233"
+            },
+            {
+              "wallet": "0x38c707333f42500BCcfd8216FCDfd8De3b70111C",
+              "nickname": "Wallet 234"
+            },
+            {
+              "wallet": "0xc3e82ba88a8BA859fe29cfDDaEDdD55fd79a1DD1",
+              "nickname": "Wallet 235"
+            },
+            {
+              "wallet": "0x76dF7b9DCe3a7E446407bC493af01793A68164ce",
+              "nickname": "Wallet 236"
+            },
+            {
+              "wallet": "0xFAC20A7A479Cc3e0938b820EC167416bC523c8Ce",
+              "nickname": "Wallet 237"
+            },
+            {
+              "wallet": "0xAE332A07d9e986626786B3874F7dAAa1BEb6206a",
+              "nickname": "Wallet 238"
+            },
+            {
+              "wallet": "0x381a8a836AbE6B2231e21354fBfa08aAac14E003",
+              "nickname": "Wallet 239"
+            },
+            {
+              "wallet": "0xf77b2066Efc4c97EE85954f642331fb0607A38d4",
+              "nickname": "Wallet 240"
+            },
+            {
+              "wallet": "0x4E38870EA019402b383eB76d0Debac16438e0b03",
+              "nickname": "Wallet 241"
+            },
+            {
+              "wallet": "0x1563306B82Eb2b842898068d7a00D49e8636eFAf",
+              "nickname": "Wallet 242"
+            },
+            {
+              "wallet": "0xF8931376a10AcE6c4BA3D07263f87cd67a21CB8d",
+              "nickname": "Wallet 243"
+            },
+            {
+              "wallet": "0x953ec25a1d6509b95cDD6d8fC8Ecc679a7cdFc3C",
+              "nickname": "Wallet 244"
+            },
+            {
+              "wallet": "0xDCd557Fff7E7e7a7b7e639D2c7AFE73529E298bF",
+              "nickname": "Wallet 245"
+            },
+            {
+              "wallet": "0xFb3198F6Ed5b36aF8B1F773B65eC5a0fE1489ABf",
+              "nickname": "Wallet 246"
+            },
+            {
+              "wallet": "0x9520C742932215d2aF206B81db4c55eBfa8c54eb",
+              "nickname": "Wallet 247"
+            },
+            {
+              "wallet": "0x3FDaB84F23B4FCe0eAf134661De453a0027f6a8F",
+              "nickname": "Wallet 248"
+            },
+            {
+              "wallet": "0x66BF508cA0dF81491653fbBeCa62c904B28d5b8B",
+              "nickname": "Wallet 249"
+            },
+            {
+              "wallet": "0x68b416365280e8a4C811310B1f1D5E4B8c3afAea",
+              "nickname": "Wallet 250"
+            },
+            {
+              "wallet": "0x1342FBe118deE27e133046e6f15BE0071a28A5D4",
+              "nickname": "Wallet 251"
+            },
+            {
+              "wallet": "0x86Fbf4CB94AA82Fc9B10B5594BC1b5b4c2e7B9Fe",
+              "nickname": "Wallet 252"
+            },
+            {
+              "wallet": "0x4728e876D50e64807AfcF407D874e7c2C9F8B59E",
+              "nickname": "Wallet 253"
+            },
+            {
+              "wallet": "0x3Cc1Cf52F67D151b32eFf4E4596599cbdEE370d4",
+              "nickname": "Wallet 254"
+            },
+            {
+              "wallet": "0x8E1F11711c4d6173A6AEeAbA00bD41f053696A7D",
+              "nickname": "Wallet 255"
+            },
+            {
+              "wallet": "0x2b916790ae7329A442d93cC21E65475Bb177d2Ad",
+              "nickname": "Wallet 256"
+            },
+            {
+              "wallet": "0x74a4a1fC22dd7D23f23352EcCeF68ee0d8243c01",
+              "nickname": "Wallet 257"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "one address twice (any case)",
+      "problem": "duplicate",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            },
+            {
+              "wallet": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+              "nickname": "Asha again"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "two lookalike addresses (same first and last 3 hex digits)",
+      "problem": "lookalike",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            },
+            {
+              "wallet": "0x3c400000000000000000000000000000000003BC",
+              "nickname": "Not Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "the owner listed",
+      "problem": "ownerListed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+              "nickname": "Me"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "name with a leading space",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": " Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "name with two spaces in a row",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders  I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "nickname with a trailing space",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha "
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "empty nickname",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": ""
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "empty name",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "name over 60 characters",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "nickname over 40 characters",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "mixed-case address with a bad checksum",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293Bc",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "the zero address",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x0000000000000000000000000000000000000000",
+              "nickname": "Nobody"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "version 0",
+      "problem": "malformed",
+      "wire": {
+        "v": 1,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 0,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    },
+    {
+      "case": "a wire format other than 1",
+      "problem": "version",
+      "wire": {
+        "v": 2,
+        "list": {
+          "listId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+          "name": "Lenders I know",
+          "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          "version": 1,
+          "issuedAt": 1800000000,
+          "wallets": [
+            {
+              "wallet": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+              "nickname": "Asha"
+            }
+          ]
+        },
+        "signature": "0xc72da3715f2c4e6a050c86592988b44e60060c42547cae6282739a79a7130ab53307ee9da44976f66ef36dff6f838fea708a6a8850778d4b0ca9fc558ac1305f1c"
+      }
+    }
+  ],
+  "standing": [
+    {
+      "case": "an older version than the one kept",
+      "keptVersion": 2,
+      "incomingVersion": 1,
+      "standing": "stale",
+      "keptListId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+      "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+    },
+    {
+      "case": "the same version as the one kept",
+      "keptVersion": 2,
+      "incomingVersion": 2,
+      "standing": "same",
+      "keptListId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+      "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+    },
+    {
+      "case": "a newer version than the one kept",
+      "keptVersion": 2,
+      "incomingVersion": 3,
+      "standing": "newer",
+      "keptListId": "0xb5d8d47d380c36b2a203ff7abc856f6d8482579dd3e742cce802ab8160305147",
+      "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+    }
+  ]
+}
