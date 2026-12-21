@@ -1,3 +1,4 @@
+import { DraftRisk } from './DraftRisk.tsx'
 import { WalletAction } from './walletContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
@@ -326,6 +327,8 @@ export function Ticket({initialPost,
                 max={access.data.pledge}
               />
             )}
+            {!find && account && a>0n && c>0n && <DraftRisk key={[account,pair.id,lend,a,c].join(':')}
+              account={account} pair={pair} lend={lend} a={a} c={c} set={lend?lock:amount}/>}
             <label>
               {lend ? 'Minimum APR' : 'Maximum APR'}
               <span className="input">

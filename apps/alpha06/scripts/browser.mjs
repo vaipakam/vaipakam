@@ -477,6 +477,7 @@ export async function visit(
           assert.ok(await review.getByRole('alert').count(), 'Review stopped on a protocol condition')
         }
         assert.ok(recoveredReads > 0, 'Recheck did not fetch the funding window')
+        if(!await confirm.isVisible()) console.error('Review refusal',await review.getByRole('alert').allTextContents())
         assert.ok(await confirm.isVisible(), 'Request still refused after read-only recheck')
         const midnight = new Date(now)
         midnight.setUTCHours(24, 0, 0, 0)

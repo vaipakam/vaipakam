@@ -44,7 +44,7 @@ export function createWalletSession() {
       const provider: EIP1193Provider = {
         request: async (args) => {
           if (current.provider !== provider) throw Error('Wallet changed. Reconnect on ' + network.name + '.')
-          if (args.method === 'eth_sendTransaction' || args.method === 'eth_signTypedData_v4') {
+          if (args.method === 'personal_sign' || args.method === 'eth_sendTransaction' || args.method === 'eth_signTypedData_v4') {
             const [id, accounts] = await Promise.all([
               raw.request({ method: 'eth_chainId' }),
               raw.request({ method: 'eth_accounts' }),
@@ -63,6 +63,8 @@ export function createWalletSession() {
               const [tx] = args.params as [{ from: string; chainId?: string }]
               from = tx.from
               chainId = tx.chainId
+            } else if(args.method === 'personal_sign') {
+              from = (args.params as [string,string])[1]
             } else {
               const [address, data] = args.params as [string, string]
               from = address

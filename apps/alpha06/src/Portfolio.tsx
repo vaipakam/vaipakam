@@ -16,7 +16,7 @@ import { Alternatives, RefinanceLookup } from './Advanced.tsx'
 import { Automation, ReserveLookup } from './Automation.tsx'
 import { claimedFunds, loanOutcome } from './receipt.ts'
 import { Earnings } from './Earnings.tsx'
-import { projectedHealth, type Purpose, type Source } from './loanTools.ts'
+import { repaymentWindow, projectedHealth, type Purpose, type Source } from './loanTools.ts'
 import { Slider } from './Slider.tsx'
 import { Auto } from './Auto.tsx'
 import { Alerts, Insights, Health } from './Insights.tsx'
@@ -718,11 +718,17 @@ function Manage({
                   ? ' · Fallback pending. Full repayment may stop settlement only if it confirms before the lender claim.'
                   : ' · Due ' + new Date(Number(r.maturity) * 1000).toLocaleString()}
               </p>
+              {r.l.status === 0 && <section className="draftRisk">
+                <strong>{repaymentWindow(r.at,r.maturity,r.graceEnd)} at review <Help topic="portfolio/deadlines"/></strong>
+                {r.graceEnd >= r.maturity && r.maturity > 0n && <small>Grace ends {new Date(Number(r.graceEnd)*1000).toLocaleString()}</small>}
+                {r.at > r.graceEnd ? <small>Ordinary repayment has closed. Default settlement may still be pending.</small> :
+                  r.at > r.maturity && <small>Late charges can accrue. The due date has passed.</small>}
+              </section>}
               <p>
                 Collateral {exact(r.l.collateralAmount)} {position.pair.pledge} · {pct(Number(r.l.interestRateBps))} APR
               </p>
               <p>
-                {r.purpose} · {r.purpose === 'Interest only' ? 'Up to ' : ''}
+                {position.borrower ? r.purpose : "Borrower payoff quote"} · {r.purpose === 'Interest only' ? 'Up to ' : ''}
                 {exact(r.due)} {token}
               </p>
               {r.held && (

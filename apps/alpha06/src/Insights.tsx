@@ -8,7 +8,7 @@ import { diamond } from './protocol.ts'
 
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { ChannelSettings } from './AccountNotices.tsx'
+import { ChannelSettings } from './Channels.tsx'
 import { CircleCheck, CalendarClock, CircleAlert, ArrowRight } from 'lucide-react'
 import { exact, compactBalance, names, pct } from './model.ts'
 import { health, outstanding } from './planning.ts'
@@ -205,7 +205,7 @@ export function Alerts({
               })
             }
           />
-          <ChannelSettings />
+          <ChannelSettings key={account} account={account} />
           <div className="alertSettings">
             <div>
               <strong>Browser alerts</strong>

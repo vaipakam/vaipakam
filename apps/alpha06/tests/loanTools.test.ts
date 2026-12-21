@@ -111,3 +111,11 @@ test('wallet payments distinguish approval from repayment while vault payments n
   assert.match(paymentStep('Partial repayment', false, 'Wallet'), /^Step 2 of 2 · Repay part/)
   assert.equal(paymentStep('Full repayment', false, 'Vault'), 'Repay the loan in full from your vault')
 })
+
+import { repaymentWindow } from '../src/loanTools.ts'
+test('effective grace runs through the final second and does not establish settlement',()=>{
+  assert.equal(repaymentWindow(10n,10n,12n),'In term')
+  assert.equal(repaymentWindow(12n,10n,12n),'In grace')
+  assert.equal(repaymentWindow(13n,10n,12n),'Grace ended')
+  assert.equal(repaymentWindow(13n,10n,0n),'Deadline unavailable')
+})
