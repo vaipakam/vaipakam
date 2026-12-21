@@ -28,7 +28,7 @@ import { armSigningGuard, armedGasCeiling, runUnderLeaseFence, type LeaseFence, 
 import { armSubmissionRoutes, readSubmissionRoutes } from '../submissionRoute';
 import { d1NonceReservations } from '../privateNonce';
 import { d1PrivateSendRecords } from '../privateRebroadcast';
-import { privateRouteEvents } from '../privateRouteOps';
+import { privateRouteEvents, runPrivateRebroadcast } from '../privateRouteOps';
 import { claimRunnerLease, createPassLeaseFence, LEASE_NAME } from '../runnerLease';
 import { d1TakeoverRecord } from '../nonceTakeover';
 import { createPublicClient, http, type Address, type PublicClient } from 'viem';
@@ -188,6 +188,8 @@ export async function runChainOnlyTick(
   const stayVerdict = () =>
     deps.stayActive() ? null : 'the chain-only stay ended or reached its cap';
   let baseFence: (pass: string) => LeaseFence;
+  // Case A keeps the private route's public fallback, as the normal tick runs it.
+  let rebroadcast: (() => Promise<void>) | null = null;
 
   if (c === 'A') {
     // The keeper database answers: the lease is claimed and renewed as ever.
@@ -209,7 +211,12 @@ export async function runChainOnlyTick(
       return { declined: 'the lease takeover record could not be read' };
     }
     const routes = readSubmissionRoutes(resolved.PRIVATE_TX_RPCS, resolved.PRIVATE_TX_FALLBACK_CHAIN_IDS, resolved.PRIVATE_TX_PUBLIC_AFTER_SECONDS);
-    armSubmissionRoutes(routes, d1NonceReservations(keeperDb), privateRouteEvents(resolved, chains, d1PrivateSendRecords(keeperDb)));
+    const privateSends = d1PrivateSendRecords(keeperDb);
+    armSubmissionRoutes(routes, d1NonceReservations(keeperDb), privateRouteEvents(resolved, chains, privateSends));
+    // A private send accepted but not mined gets its public copy after the
+    // chain's stated time, exactly as in the normal tick: the keeper database
+    // that records it answers.
+    rebroadcast = () => runPrivateRebroadcast(resolved, chains, routes, privateSends, runDeadline({ cadenceMinutes: 1 }, scheduledTimeMs));
     armDecisionRecord(keeperDb, chains);
     setRunSink(null);
     const takeoverRefusal = (chainId: number) =>
@@ -257,6 +264,12 @@ export async function runChainOnlyTick(
 
   const ran: string[] = [];
   const skipped: string[] = [];
+  if (rebroadcast !== null) {
+    const copy = rebroadcast;
+    const fence = baseFence('privateRebroadcast');
+    ran.push('privateRebroadcast');
+    launch('privateRebroadcast', () => runUnderLeaseFence(fence, () => timedPass('privateRebroadcast', copy)));
+  }
   for (const allowed of CHAIN_ONLY_PASSES) {
     const found = chainOnlyRun(allowed.pass);
     if (found === null) {

@@ -401,11 +401,18 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
     }
 
     const live = spend;
+    const stayEnteredAt = stay!.enteredAt;
     const outcome: ChainOnlyTickOutcome = await runChainOnly(env, scheduledTimeMs, trackLaunch(launch, c), {
       case: c,
       record: record.record,
       spend: live,
-      stayActive: () => state?.stay !== null && state?.stay?.case === c && !state.stay.capped,
+      // This stay, not merely this case: a pass that outlives its stay (the
+      // databases came back, then failed again) is fenced off for good, so a
+      // later stay's spend never counts its sends and never has two writers.
+      stayActive: () => {
+        const now = state?.stay;
+        return now !== null && now !== undefined && now.case === c && now.enteredAt === stayEnteredAt && !now.capped;
+      },
       journalRun: (run) => s.appendJournal(runEntry(c, runnerId, run, nowWall())),
       journalSend: (pass, send) => s.appendJournal(sendEntry(c, runnerId, build, pass, send)),
       alert: (line) => post(env, line),

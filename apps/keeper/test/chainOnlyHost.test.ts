@@ -11,7 +11,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import type { Hex } from 'viem';
 import { ChainOnlyStore, JOURNAL_FILE, RECORD_FILE, STAY_FILE } from '../host/chainOnlyStore';
 import { createChainOnlyHost, probeDb, PROBE_TIMEOUT_MS, SPEND_FILE } from '../host/chainOnlyHost';
-import { D1HttpError } from '../host/d1Http';
+import { D1HttpDatabase, D1HttpError } from '../host/d1Http';
 import { modeEntry, runEntry, sendEntry, uploadJournal } from '../src/chainOnly/journal';
 import { buildRecord } from '../src/chainOnly/record';
 import { ChainOnlySpend } from '../src/chainOnly/spendCap';
@@ -151,6 +151,16 @@ describe('probing a database', () => {
     expect(await probeDb(silent, 20)).toEqual({ kind: 'transport' });
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(PROBE_TIMEOUT_MS).toBeLessThanOrEqual(5_000);
+  });
+  it('sees a 403 whose body never arrives as a refusal inside the probe window', async () => {
+    const stalled = new ReadableStream({ start() {} });
+    const db = new D1HttpDatabase({
+      accountId: 'a'.repeat(32),
+      databaseId: 'b'.repeat(32),
+      apiToken: 't',
+      fetchFn: (async () => new Response(stalled, { status: 403 })) as unknown as typeof fetch,
+    }) as unknown as D1Database;
+    expect(await probeDb(db)).toEqual({ kind: 'refused' });
   });
 });
 
@@ -361,6 +371,30 @@ describe('the host step', () => {
     wall += 60_000;
     await tick(baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', DB: down }), 0, launch, normal as never);
     expect(chainOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it('fences a pass off for good once its stay ends, even when a later stay of the same case begins', async () => {
+    const env = baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', DB: down });
+    writeGoodRecord(env);
+    const seen: { stayActive: () => boolean }[] = [];
+    const chainOnly = vi.fn(async (_e: unknown, _t: unknown, _l: unknown, deps: { stayActive: () => boolean }) => {
+      seen.push(deps);
+      return { ran: [], skipped: [] };
+    });
+    const tick = host(chainOnly as never);
+    const launch = () => undefined;
+    await tick(env, 0, launch, vi.fn()); // stay 1, case A
+    expect(seen[0]!.stayActive()).toBe(true);
+    wall += 60_000;
+    mono += 60_000;
+    await tick(baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true' }), 0, launch, vi.fn()); // the databases answer: stay 1 ends
+    expect(seen[0]!.stayActive()).toBe(false);
+    wall += 60_000;
+    mono += 60_000;
+    await tick(env, 0, launch, vi.fn()); // stay 2, case A again
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.stayActive()).toBe(true);
+    expect(seen[0]!.stayActive()).toBe(false);
   });
 
   it('holds when the stay spend on disk is malformed, never taking it as zero', async () => {
