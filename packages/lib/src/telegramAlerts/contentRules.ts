@@ -139,7 +139,18 @@ const URL_RE = /\bhttps?:\/\/[^\s<>"'()]+|\bwww\.[^\s<>"'()]+/gi;
  *  boundary `DOMAIN_DOT` breaks in free fields. */
 const BARE_DOMAIN_RE = /(?<![\p{L}\p{N}_.@\/:-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}](?:[/#][^\s<>"'()]*)?/gu;
 const DEEP_LINK_RE = /\b(?:wc|metamask|ethereum|trust|rainbow|cbwallet|coinbase|tg|zerion|uniswap|ledgerlive|rabby):[^\s]*/gi;
-const TRAILING = /[.,;:!?\u3002\u060C\u0964]+$/u;
+/** Sentence punctuation that ends a link's sentence, not the link. */
+const TRAILING = new Set(['.', ',', ';', ':', '!', '?', '\u3002', '\u060C', '\u0964']);
+
+/** `s` without its trailing sentence punctuation. A walk back from the end,
+ *  not an end-anchored regex: `/[…]+$/` retries from every start in a long
+ *  run of punctuation, which is quadratic in the length of text the caller
+ *  controls (CodeQL js/polynomial-redos). */
+function withoutTrailing(s: string): string {
+  let end = s.length;
+  while (end > 0 && TRAILING.has(s[end - 1] as string)) end--;
+  return s.slice(0, end);
+}
 
 export interface ContentCheck {
   /** The deployment's own app origin, from configuration. */
@@ -157,12 +168,12 @@ export interface ContentCheck {
 function linksIn(text: string, base: string | null): string[] {
   const out: string[] = [];
   const rest = text.replace(URL_RE, (raw) => {
-    out.push(raw.replace(TRAILING, ''));
+    out.push(withoutTrailing(raw));
     return ' ';
   });
   const host = base === null ? null : base.replace(/^https?:\/\//, '').toLowerCase();
   for (const raw of rest.match(BARE_DOMAIN_RE) ?? []) {
-    const bare = raw.replace(TRAILING, '');
+    const bare = withoutTrailing(raw);
     const cut = bare.search(/[/#]/);
     const bareHost = (cut < 0 ? bare : bare.slice(0, cut)).toLowerCase();
     out.push(host !== null && bareHost === host ? `${base}${cut < 0 ? '' : bare.slice(cut)}` : bare);
@@ -192,7 +203,7 @@ export function alertContentProblems(text: string, check: ContentCheck): string[
     else if (!LINK_PATH.test(path)) problems.push(`link is not a plain page path: ${url}`);
     if (STEP_SEGMENT.test(path)) problems.push(`link names a signing or connecting step: ${url}`);
   }
-  for (const raw of text.match(DEEP_LINK_RE) ?? []) problems.push(`carries a wallet or app deep link: ${raw.replace(TRAILING, '')}`);
+  for (const raw of text.match(DEEP_LINK_RE) ?? []) problems.push(`carries a wallet or app deep link: ${withoutTrailing(raw)}`);
   if (links.size > 1) problems.push(`carries ${links.size} links; at most one view link`);
   if (check.english) {
     for (const p of REQUEST_PATTERNS) if (p.re.test(text)) problems.push(p.rule);

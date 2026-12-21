@@ -113,3 +113,19 @@ describe('alertContentProblems (#4889)', () => {
     expect(alertContentProblems('Sign the message now.', { appOrigin: APP, english: false })).toEqual([]);
   });
 });
+
+describe('trailing punctuation is cut in linear time (#4889, CodeQL js/polynomial-redos)', () => {
+  it('a link followed by a long run of punctuation is read without it, quickly', () => {
+    const tail = '!'.repeat(200_000);
+    const t0 = Date.now();
+    const problems = alertContentProblems(`see https://evil.example/x${tail}`, { appOrigin: 'https://app.example', english: true });
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(problems).toContain('links outside the app origin: https://evil.example/x');
+  });
+
+  it('a deep link and a bare domain lose their trailing punctuation too', () => {
+    const problems = alertContentProblems('wc:abc?!. and evil.com.,;', { appOrigin: 'https://app.example', english: false });
+    expect(problems).toContain('carries a wallet or app deep link: wc:abc');
+    expect(problems).toContain('links outside the app origin: evil.com');
+  });
+});
