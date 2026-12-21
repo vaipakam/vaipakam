@@ -91,7 +91,7 @@ import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription'
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { reportScan } from './stepStatus';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
-import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
+import { estimateTxFeeWei, gasPricingReadiness, txFeeConfigRefusal, type GasPricingRefusal } from './txFee';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -1966,18 +1966,21 @@ async function runIntentRollPass(
   recommitArmed = false,
   passEndMs = Number.POSITIVE_INFINITY,
   onScan?: () => void,
+  gasReady: Promise<GasPricingRefusal | null> = Promise.resolve(txFeeConfigRefusal(ctx.chainId)),
 ): Promise<void> {
   if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
   if (!ctx.wallet.account) return;
 
   const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run, onScan);
   if (rollable.length === 0) return;
-  // #2760 item 3 — a chain whose fee the keeper cannot value gets no rolls at
-  // all: say it once and leave the loans to their owners.
-  const unpriced = txFeeUnpricedReason(ctx.chainId);
-  if (unpriced) {
+  // #2760 item 3, #4855 — a chain whose fee the keeper cannot value now gets
+  // no rolls at all: say it once, by its named reason, and leave the loans to
+  // their owners. The steps row carries the same reason. The check started
+  // with the chain's tick, so the match pass never waited for it.
+  const gasRefusal = await gasReady;
+  if (gasRefusal) {
     console.log(
-      `[matcher] chain=${ctx.chainId} roll pass: not rolling, ${unpriced}; owners can roll or claim their loans themselves`,
+      `[matcher] chain=${ctx.chainId} roll pass: not rolling, ${gasRefusal.code}: ${gasRefusal.detail}; owners can roll or claim their loans themselves`,
     );
     return;
   }
@@ -2385,6 +2388,7 @@ async function runOfferMatcherTickForChain(
   share: number,
   recommitArmed = false,
   onScan?: () => void,
+  gasReady: Promise<GasPricingRefusal | null> = Promise.resolve(txFeeConfigRefusal(ctx.chainId)),
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2502,7 +2506,7 @@ async function runOfferMatcherTickForChain(
   // #625 WI-2c part 2b — auto-roll fully-repaid intent loans, sharing the
   // per-tick submit + wall-time budget carried through the match + fill passes.
   if (!overBudget()) {
-    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd, onScan);
+    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd, onScan, gasReady);
   }
 
   if (overBudget()) {
@@ -2537,11 +2541,18 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         if (!ctx) return;
         // Observe a real registry read, including a successful empty scan.
         // Report after the pass so a slow database never consumes its send budget.
+        // #4855 — one gas pricing check per chain per tick, started now and
+        // read only by the roll step (it never rejects, and is bounded): the
+        // roll runs only when it passes, and its row says why when it does not.
+        const gasReady = gasPricingReadiness(publicClient, ctx.diamond as Address, ctx.chainId);
         let observedAt = 0;
         await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, () => {
           observedAt = Math.floor(Date.now() / 1000);
-        });
-        if (observedAt) await reportScan(env.DB, ctx.chainId, ctx.diamond, 'roll', observedAt, !txFeeUnpricedReason(ctx.chainId));
+        }, gasReady);
+        if (observedAt) {
+          const gasRefusal = await gasReady;
+          await reportScan(env.DB, ctx.chainId, ctx.diamond, 'roll', observedAt, gasRefusal === null, gasRefusal?.code ?? null);
+        }
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,

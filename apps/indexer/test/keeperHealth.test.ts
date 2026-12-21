@@ -113,6 +113,12 @@ describe('matcher roll scan status', () => {
     expect(db.seen[0]!.binds).toEqual([84532]);
     expect(db.seen[0]!.sql).toContain('reset_pending = 0');
   });
+  it('carries the named reason a step is not running, and publishes nothing but a known code (#4855)', async () => {
+    const rows = [['GAS_PRICE_UNAVAILABLE', 0], [null, 1], ['rpc https://secret.example down', 0], [undefined, 1]].map(
+      ([reason, armed]) => ({ chain_id: 84532, pass: 'matcher', step: 'roll', diamond: '0xabc', observed_at: 990, armed, reason }));
+    const body = await (await handleKeeperSteps(req, fakeDb(rows), 1000)).json() as { steps: { reason: unknown }[] };
+    expect(body.steps.map((s) => s.reason)).toEqual(['GAS_PRICE_UNAVAILABLE', null, null, null]);
+  });
   it('distinguishes unavailable data and invalid chain ids', async () => {
     expect((await handleKeeperSteps(req, fakeDb(new Error('missing table')))).status).toBe(503);
     expect((await handleKeeperSteps(new Request('https://example.com/keeper/steps'), fakeDb([]))).status).toBe(400);
@@ -120,10 +126,10 @@ describe('matcher roll scan status', () => {
 });
 
 it('reports independent loan scans and only rolls up complete evidence for the settled deployment', async () => {
-  const h = createSqliteD1(['0063_indexer_deployment', '0159_keeper_step_status'].map((name) =>
+  const h = createSqliteD1(['0063_indexer_deployment', '0159_keeper_step_status', '0160_keeper_step_reason'].map((name) =>
     readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8')));
   h.db.prepare("INSERT INTO indexer_deployment VALUES (84532, '0xABC', 1, 1, 0, 0)").run();
-  const put = h.db.prepare('INSERT OR REPLACE INTO keeper_step_status VALUES (84532, ?, ?, ?, ?, ?)');
+  const put = h.db.prepare('INSERT OR REPLACE INTO keeper_step_status (chain_id, pass, step, diamond, observed_at, armed) VALUES (84532, ?, ?, ?, ?, ?)');
   put.run('matcher', 'roll', '0xabc', NOW, 1);
   put.run('standingInstructions', 'payments', '0xabc', NOW, 1);
   put.run('autoLifecycle', 'extend', '0xabc', NOW, 0);
