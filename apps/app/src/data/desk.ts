@@ -885,7 +885,7 @@ export function topOfBookMatchPair(
   return { lenderOfferId: lender.offerId, borrowerOfferId: borrower.offerId };
 }
 
-/** `OfferMatchFacet.previewMatch` result, decoded. `errorCode === 0`
+/** `MatchPreviewFacet.previewMatch` result, decoded. `errorCode === 0`
  *  (`MatchError.Ok`) is the ONLY state that renders the crossable band
  *  — bid >= ask alone is NOT matchable (range offers' amount/collateral
  *  constraints can still fail), and showing a band the contract would
