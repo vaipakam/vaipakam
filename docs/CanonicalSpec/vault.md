@@ -1863,11 +1863,14 @@ end date has passed, or if the group is not the signer's.
 The split is final: no retried sale, internal match, cure or repayment takes from it or changes it.
 In the call that records it, the treasury's share of each asset leaves under the lien's budget
 for the treasury (VLT-019), and the rest of each asset is released to the lien's own side's holder.
-Only the lender's side's slice stays under the lien, and it leaves as VLT-143 states.
+Only the lender's side's slice stays under the lien, and a rest owed to a flagged holder (PLT-062).
+Each leaves only at a claim by the holder of the side it is owed to, never past the record:
+the slice as VLT-143 states, and a held rest once its release screens that holder (PLT-062).
 An asset whose token refuses a move stays recorded under the lien for the side it is owed to.
 
 - **Tests owed:** the defaults for a rule, with the treasury refusing one asset, the slice handed
-  over after a price change at the split's figures, and one asset refused at the hand-over.
+  over after a price change at the split's figures, one asset refused at the hand-over, and a
+  flagged borrower's rest held, refused while the flag stands and claimed once it clears.
 
 ### VLT-179 · rule
 
@@ -1921,6 +1924,7 @@ narrows it at once. Each change is on record with the setting before and after a
 | Split | Repay the last of the debt | A repayment | VLT-127, VLT-128 | Released |
 | Split | Pay the treasury's share and release the rest | The step that records a basket's split | VLT-178 | Split |
 | Split | Hand over the slice, or the backstop's buyout | The lender's side's holder, or the backstop | VLT-143, VLT-144 | Released |
+| Split | Release a held rest | The borrower's side's holder's claim | VLT-178, PLT-062 | Released |
 | Bound | Release in full | Its own side's holder, or the step that pays the last of the debt | VLT-128, VLT-072 | Released |
 | Bound | End a rental | A close in time, or a default | VLT-148 | Released |
 
@@ -1947,6 +1951,7 @@ narrows it at once. Each change is on record with the setting before and after a
 | Cure | With no price the guard vouches for, or short of cover, VLT-149. On a basket, VLT-178 |
 | Repay the last of the debt | A release while principal is still owed, VLT-128. On a basket, VLT-178 |
 | Hand over the slice, or the backstop's buyout | With no split, above the recorded slice, or a buyout without proof of its payment, VLT-143, VLT-144 |
+| Release a held rest | On a lien that is not a basket's, above the recorded rest, or to anyone but that side's holder, VLT-178. A flagged holder, PLT-062 |
 | Release in full | While principal is owed, outside a close-out in kind, VLT-128 |
 | End a rental | At a close in time, before the renter's right has ended and the rent owed has a receipt or a held record, VLT-148 |
 
@@ -1972,6 +1977,7 @@ The platform may ask for a smaller slice than that ceiling, and never a larger o
 A split lien takes no repayment that leaves principal owed (VLT-155).
 At a hand-over or a buyout the treasury's share is paid in the same call (for a basket, when
 the split is recorded, VLT-178).
+A basket's split lien ends when the last of what stays under it has left (VLT-178).
 A custody move ends no lien: the lien continues in the other vault, in the same state (VLT-045).
 A lien carried to a new loan is bound for the new loan.
 Which steps replace each side is stated in the exits domain
