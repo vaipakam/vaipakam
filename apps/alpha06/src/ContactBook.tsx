@@ -1,14 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
-import {
-  address,
-  editContact,
-  type EditBook,
-  listId,
-  verifyList,
-  type Book,
-  type SignedList,
-} from './contacts.ts'
+import { address, editContact, type EditBook, listId, verifyList, type Book, type SignedList } from './contacts.ts'
 import { WalletLists } from './WalletLists.tsx'
 import { short } from './model.ts'
 
@@ -21,6 +13,7 @@ export function download(data: string, file: string) {
 }
 export type Run = (action: () => Promise<string>) => void
 export function ContactBook({
+  fragment,
   a,
   p,
   book,
@@ -28,6 +21,7 @@ export function ContactBook({
   choose,
   run,
 }: {
+  fragment?: string
   a: Address
   p: EIP1193Provider
   book: Book
@@ -49,7 +43,10 @@ export function ContactBook({
   return (
     <>
       <h2>Contacts</h2>
-      <p>Saved in this browser for this wallet. Clearing site data removes them. Only nicknames you include in a signed list are shared.</p>
+      <p>
+        Saved in this browser for this wallet. Clearing site data removes them. Only nicknames you include in a signed
+        list are shared.
+      </p>
       <div className="privGrid">
         <label>
           Nickname
@@ -103,8 +100,21 @@ export function ContactBook({
           </div>
         </div>
       ))}
-      <WalletLists owner={owner} p={p} book={book} save={save} run={run} choose={choose} download={download}
-        older={start=>book.lists.map(s=><Saved key={s.signature} s={s} p={p} choose={choose} owner={owner} edit={()=>start(s.list)} />)} />
+      <WalletLists
+        fragment={fragment}
+        owner={owner}
+        p={p}
+        book={book}
+        save={save}
+        run={run}
+        choose={choose}
+        download={download}
+        older={(start) =>
+          book.lists.map((s) => (
+            <Saved key={s.signature} s={s} p={p} choose={choose} owner={owner} edit={() => start(s.list)} />
+          ))
+        }
+      />
     </>
   )
 }

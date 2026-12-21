@@ -298,7 +298,15 @@ function Review({
   )
 }
 
-export default function Private({ account: a, payload }: { account: Address; payload?: string }) {
+export default function Private({
+  account: a,
+  payload,
+  fragment,
+}: {
+  account: Address
+  fragment?: string
+  payload?: string
+}) {
   const p = useWalletProvider()
   const [book, set] = useState<Book | undefined>(() => {
     try {
@@ -307,7 +315,7 @@ export default function Private({ account: a, payload }: { account: Address; pay
       return undefined
     }
   })
-  const [tab, open] = useState('New offer'),
+  const [tab, open] = useState(fragment ? 'Contacts' : 'New offer'),
     [v, review] = useState<Checked>(),
     [busy, lock] = useState(false),
     [message, tell] = useState('')
@@ -545,6 +553,7 @@ export default function Private({ account: a, payload }: { account: Address; pay
           book &&
           (tab === 'Contacts' ? (
             <ContactBook
+              fragment={fragment}
               a={a}
               p={p!}
               book={book}

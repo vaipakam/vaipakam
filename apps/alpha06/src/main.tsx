@@ -39,7 +39,10 @@ const tabs = [
   ['portfolio', 'Portfolio', BriefcaseBusiness],
   ['activity', 'Activity', Activity],
 ] as const
-const route = () => location.hash.slice(2).split('/')
+const route = () =>
+  location.hash.startsWith('#l=')
+    ? ['portfolio', 'private', '', location.hash.slice(1)]
+    : location.hash.slice(2).split('/', 3)
 function Root() {
   const [appearance, theme] = useState(() =>
     ['system', 'light'].includes(localStorage.theme) ? String(localStorage.theme) : 'dark',
@@ -84,7 +87,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   } = useWallet()
   const [lang, setLang] = useState(initial)
   const t = (key: string) => translate(lang, key)
-  const [[path, id, payload], go] = useState(route),
+  const [[path, id, payload, listLink], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
   const [safeMenu, showSafeMenu] = useState(false)
@@ -424,11 +427,22 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           account &&
           (privatePage ? (
             networkId !== 84532 ? (
-              <a href={destination(84532, 'portfolio/private' + (payload ? '/' + payload : ''))}>
+              <a
+                href={
+                  listLink
+                    ? '?network=84532#' + listLink
+                    : destination(84532, 'portfolio/private' + (payload ? '/' + payload : ''))
+                }
+              >
                 Open private offers on Base Sepolia →
               </a>
             ) : (
-              <Private key={account + payload} account={account} payload={payload} />
+              <Private
+                key={account + (listLink ?? payload ?? '')}
+                account={account}
+                payload={payload}
+                fragment={listLink}
+              />
             )
           ) : (
             <>
