@@ -1,4 +1,4 @@
-# Chain-only copy: carries the Terms and checks them against the chain (#4431)
+## Chain-only copy: carries the Terms and checks them against the chain (#4431, PR #4639)
 
 The chain-only copy of the app now carries the text of every Terms version
 it was built with, and shows it on its own Terms page with the version, the

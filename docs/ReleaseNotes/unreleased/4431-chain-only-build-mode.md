@@ -1,4 +1,4 @@
-# App: a chain-only build mode, first part (#4431)
+## App: a chain-only build mode, first part (#4431, PR #4630)
 
 The app can now be built as a copy that reads only the chain. That copy is meant to be published on IPFS with each release, so users can still reach their positions and the recovery page when our hosting is down.
 

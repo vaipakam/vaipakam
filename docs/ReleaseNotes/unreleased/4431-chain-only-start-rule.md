@@ -1,4 +1,4 @@
-# App: where the chain-only copy starts, and the line it shows (#4431)
+## App: where the chain-only copy starts, and the line it shows (#4431, PR #4631)
 
 The chain-only copy now checks, before it reads any browser storage or reaches a wallet, whether it has a browser origin of its own.
 

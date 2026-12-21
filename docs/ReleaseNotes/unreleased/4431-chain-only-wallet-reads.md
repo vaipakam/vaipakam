@@ -1,4 +1,4 @@
-# Chain-only copy: reads through your wallet, token check not run (#4431)
+## Chain-only copy: reads through your wallet, token check not run (#4431, PR #4636)
 
 The chain-only copy of the app now sends its reads to the connected wallet
 first, when the wallet is on the network being read, and only what the

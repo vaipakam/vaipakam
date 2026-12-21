@@ -1,4 +1,4 @@
-# Keeper machines report their own state, and the standby checks it could take over (#4795)
+## Keeper machines report their own state, and the standby checks it could take over (#4795, PR #4800)
 
 Closes #4795. Advances #4429.
 

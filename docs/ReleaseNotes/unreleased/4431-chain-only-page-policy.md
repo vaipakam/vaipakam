@@ -1,4 +1,4 @@
-# Chain-only copy: page policy and browser wallets only (#4431)
+## Chain-only copy: page policy and browser wallets only (#4431, PR #4633)
 
 The chain-only copy of the app, the one that will be published on IPFS with
 each release, now carries its own content security policy as the first

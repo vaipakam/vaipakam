@@ -1,4 +1,4 @@
-# Keeper sender pool: one decider, several sending wallets (#4783)
+## Keeper sender pool: one decider, several sending wallets (#4783, PR #4784)
 
 Closes #4783.
 
