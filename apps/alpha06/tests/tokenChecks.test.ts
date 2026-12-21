@@ -1,0 +1,85 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { assess, contracts, screening } from '../screening.mjs'
+import { marketWorker } from '../worker.mjs'
+import { inspectToken, requireTokens, legs } from '../src/tokenChecks.ts'
+import { assets } from '../src/model.ts'
+
+test('partial data never clears a token or hides a known refusal', () => {
+  for (const row of [undefined, {}, { is_honeypot: '0' }, { is_open_source: '1', is_proxy: '1' }])
+    assert.equal(assess(row).status, 'unknown')
+  for (const row of [
+    { is_honeypot: '1' },
+    { fake_token: { value: 1 } },
+    { cannot_sell_all: 1 },
+    { sell_tax: '0.51' },
+    { transfer_tax: '0.00001' },
+    { owner_change_balance: true },
+    { is_blacklisted: '1', transfer_pausable: '1' },
+  ])
+    assert.equal(assess(row).status, 'blocked')
+  assert.equal(assess({ is_mintable: 1 }).warnings.length, 1)
+})
+test('report keys use only deployment contracts and never relay supplied addresses', async () => {
+  const seen: string[] = []
+  const [a, b, c] = contracts(84532)
+  const worker = marketWorker(async (url: string) => {
+    seen.push(url)
+    if (url.endsWith('/asset_platforms')) return Response.json([{ chain_identifier: 84532, id: 'base-test' }])
+    if (url.includes('/coins/')) return Response.json({ id: 'same-name', platforms: { 'base-test': a } })
+    return Response.json({ code: 1, result: { [a]: { cannot_buy: '1' }, [b]: { is_proxy: '1' } } })
+  })
+  const query = async (id: number) =>
+    worker.fetch(new Request('https://example.org/api/token-check?network=' + id + '&address=attacker'))
+  assert.equal((await query(1)).status, 400)
+  assert.equal(seen.length, 0)
+  const { rows } = await (await query(84532)).json()
+  assert.deepEqual(
+    Object.keys(rows),
+    Object.values(assets).map((x) => x.toLowerCase()),
+  )
+  assert.equal(rows[a].status, 'blocked')
+  assert.equal(rows[a].listing, 'same-name')
+  assert.equal(rows[b].listing, undefined)
+  assert.equal(rows[c].status, 'unknown')
+  await query(84532)
+  assert.equal(seen.length, 6)
+  assert(!seen.join('').includes('attacker'))
+})
+test('service failure and wrong platform keep listings unconfirmed', async () => {
+  const screen = screening(async (url: string) => {
+    if (url.endsWith('/asset_platforms')) return Response.json([{ chain_identifier: 1, id: 'wrong' }])
+    throw Error()
+  })
+  const { rows } = await (await screen('/?network=97')).json()
+  for (const a of contracts(97)) {
+    assert.equal(rows[a].status, 'unknown')
+    assert.equal(rows[a].listing, undefined)
+  }
+})
+test('no wallet, wrong chain, missing code, altered code and wrong units cannot open exposure', async () => {
+  assert.equal((await inspectToken('mUSDC')).ok, false)
+  for (const [id, code, units] of [
+    [1, '0x01', 18],
+    [84532, '0x', 18],
+    [84532, '0x01', 18],
+    [84532, '0x01', 6],
+  ]) {
+    const provider = {
+      request: async ({ method }) => (method === 'eth_chainId' ? id : method === 'eth_call' ? units : code),
+    }
+    await assert.rejects(requireTokens(['mUSDC'], provider), /Token check/)
+  }
+  assert.deepEqual(legs({ coin: 'mUSDC', pledge: 'mWETH', collectible: {} }), ['mUSDC'])
+})
+
+import { applyReport } from '../src/tokenChecks.ts'
+test('an outage does not clear a previous refusal and unrelated assets stay separate', () => {
+  const bad = { status: 'blocked' as const, reasons: ['Selling restricted'], warnings: [] }
+  applyReport('bad', bad)
+  assert.equal(applyReport('another'), undefined)
+  assert.equal(applyReport('bad')?.status, 'blocked')
+  assert.equal(applyReport('bad', { status: 'unknown', reasons: [], warnings: [] })?.status, 'blocked')
+  assert.equal(applyReport('bad', { status: 'checked', reasons: [], warnings: [] })?.status, 'checked')
+  assert.equal(applyReport('bad'), undefined)
+})

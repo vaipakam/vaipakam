@@ -2392,3 +2392,10 @@ html:not([lang='en']) nav a {
 .intentGrid button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--accent)}
 .orderCreator label{display:grid;gap:6px}
 .orderCreator .primary,.networks .primary{display:inline-flex;align-items:center;justify-content:center;border-radius:10px;padding:12px;color:#081a17;background:var(--accent);gap:6px}
+
+.tokenCheck {margin: 12px 0; overflow-wrap: anywhere; font-size: 14px}
+.tokenCheck summary {cursor: pointer; font-weight: 600}
+.tokenCheck summary svg {vertical-align: middle; margin-right: 4px}
+.tokenCheck[data-level] summary {color:var(--text); text-decoration: underline #e59441 2px; text-underline-offset:4px}
+.tokenCheck[data-level=blocked] summary {text-decoration-color:#e75466}
+.tokenCheck a {font-family:monospace; font-size:13px}

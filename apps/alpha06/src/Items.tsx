@@ -1,3 +1,4 @@
+import { TokenChecks } from './TokenChecks.tsx'
 import { knownItem, supportedCollections } from './discovery.ts'
 import { Pages } from './ui.tsx'
 import { useMemo, useState } from 'react'
@@ -224,7 +225,7 @@ function Editor({
     } catch (e) {
       say(
         e instanceof Error &&
-          /^(Invalid collection|This wallet does|Not enough units|Insufficient mUSDC|This order uses|Review market access|Order unavailable|Check the NFT)/.test(
+          /^(Token check|Invalid collection|This wallet does|Not enough units|Insufficient mUSDC|This order uses|Review market access|Order unavailable|Check the NFT)/.test(
             e.message,
           )
           ? e.message
@@ -297,6 +298,7 @@ function Editor({
       </div>
       <p>Collection · {contract}</p>
       <p>mUSDC · {tokens(networkId).mUSDC}</p>
+      {pair && <TokenChecks pair={pair} />}
       {cash && (
         <p>
           Check the exact NFT and its utility independently. Anyone who can supply this token may fill an open order. A

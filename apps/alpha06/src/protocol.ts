@@ -1,3 +1,4 @@
+import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId,network} from './chains.ts'
 import { sameMembers } from './borrowings.ts'
 import { cushion, type Rules } from './rules.ts'
@@ -208,6 +209,7 @@ export type Offer = {
   linkKind: number
 }
 export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider, fromVault = false) {
+  await requireTokens(legs(trade.pair), provider)
   const { client, guard } = clients(provider, account)
   await guard()
   const block = await client.getBlock({ blockTag: 'latest' })
@@ -1354,6 +1356,7 @@ export async function marketAccess(pair: Pair, account: Address, provider: EIP11
 export type AccessSnapshot = Awaited<ReturnType<typeof marketAccess>>
 export async function enableAccess(snapshot: AccessSnapshot, progress: Progress) {
   const { pair, account, provider, access } = snapshot
+  await requireTokens(legs(pair), provider)
   const current = await marketAccess(pair, account, provider)
   if (current.gate !== snapshot.gate || !access.setup || access.stop || json(access) !== json(current.access))
     throw Error('Access changed. Check again.')

@@ -86,8 +86,8 @@ export function PairAccess({
       })
       status('Access update confirmed. Checking the next step.')
       select(undefined)
-    } catch {
-      status('Could not confirm the update. Check your wallet and any receipt before retrying.')
+    } catch (error) {
+      status(error instanceof Error && error.message.startsWith('Token check ·') ? error.message : 'Could not confirm the update. Check your wallet and any receipt before retrying.')
       select(undefined)
     } finally {
       wait(false)
@@ -111,7 +111,7 @@ export function PairAccess({
           {ready
             ? data?.gate
               ? 'Market access ready'
-              : 'Risk checks off'
+              : 'Protocol tier checks off'
             : a?.unlock
               ? 'Waiting for access'
               : 'Market access'}
@@ -122,6 +122,7 @@ export function PairAccess({
           </small>
         )}
       </div>
+      {ready && <small>Access is permission to trade. Check token risks separately.</small>}
       {data?.gate === false && <GateNotice />}
       {!data ? (
         failed ? (
@@ -157,6 +158,7 @@ export function PairAccess({
           <p>
             {network.name} · {short(account)} · {review.pair.coin} / {review.pair.collectible ? review.pair.collectible.contract+' #'+review.pair.collectible.token : review.pair.pledge}
           </p>
+          <p>Changing access cannot clear a token warning or prove that you can sell the collateral.</p>
           {!review.gate && <GateNotice />}
           {step === 'Risk level' ? (
             <p>

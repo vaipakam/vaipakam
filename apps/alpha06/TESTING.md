@@ -227,3 +227,7 @@ Refuse a protected Ready limit below principal for either side before approvals.
 - Browser checks open settings, change appearance, use the network filter and start a rate order. Exercise all four NFT entry points and check the approval gate.
 - Fork scenarios post and take NFT collateral and rental orders with each side as maker. Verify repayment or return, claims and final ownership after withdrawal.
 - On desktop and narrow mobile, check both wallet roles in both themes. Search networks, exclude the connected chain and verify order entry stays on a selected network even when that feed is unavailable. Compare an empty pair with a missing snapshot. Confirm collection and token id before signing. Use read-only live checks separately from disposable fork transactions.
+
+## Independent token checks
+
+Run npm run test:access for fee and impersonation flags, wrong network, wallet read failure, changed bytecode, provider outage, cached refusals and exact contract listing matches. The browser rehearsal injects a selling restriction during market discovery. The remaining fork journeys exercise configured tokens without external coverage. In both themes on phone and desktop, expand Token checks, verify both contract links, status and fallback, then check the access tier remains separate. A simulated report tests the UI and does not establish live provider coverage.

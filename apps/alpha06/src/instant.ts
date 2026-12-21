@@ -1,3 +1,4 @@
+import { requireTokens, legs } from './tokenChecks.ts'
 import guards from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import instant from '@vaipakam/contracts/abis/InstantMarketFacet.json'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
@@ -420,6 +421,7 @@ export async function quoteInstant(
   t: Terms,
   prior?: { sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
 ) {
+  await requireTokens(legs(k.pair), k.provider)
   const s = await snapshot(k)
   if (s.stop) throw Error(s.stop)
   if (t.pair.id !== k.pair.id) throw Error('Market changed.')

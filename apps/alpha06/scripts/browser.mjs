@@ -55,6 +55,12 @@ export async function visit(
     await page.route('**/*', async (route) => {
       const u = new URL(route.request().url())
       if (u.origin !== origin) return route.abort()
+      if (u.pathname === '/api/token-check') {
+        const rows = stage === 'welcome' ? {
+          '0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': { status: 'blocked', reasons: ['Selling may be blocked'], warnings: [] },
+        } : {}
+        return route.fulfill({ json: { id: 84532, time: Number(now), rows } })
+      }
       if (u.pathname === '/api/market') {
         if (offline) return route.fulfill({ status: 503 })
         const assets = {
@@ -371,7 +377,7 @@ export async function visit(
         // permissions and inserts the minimum-fill and collateral controls.
         await ticket
           .getByText('Market access ready', { exact: true })
-          .or(ticket.getByText('Risk checks off', { exact: true }))
+          .or(ticket.getByText('Protocol tier checks off', { exact: true }))
           .waitFor()
         await click('Borrow', ticket)
         await click('Set rate', ticket)
@@ -847,6 +853,8 @@ export async function visit(
         await click('Create order')
         await click('Borrow',dialog)
         await dialog.getByText('Set my own rate').click()
+        await page.locator('.tokenCheck summary').click()
+        await see('Selling may be blocked')
         assert.equal(await btn('Set rate',ticket).getAttribute('aria-pressed'),'true')
         await page.locator('header nav a[href="#/markets"]').click()
         await click('All pairs')
