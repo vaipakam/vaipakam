@@ -10,8 +10,9 @@
 //
 // WHAT IT DOES, in order. The lender and borrower steps are this drive's own
 // transactions; the keeper steps are only waited for, never sent:
-//   1. LENDER: adds FUNDING to its lending balance in the lending asset, sets
-//      an Auto-lend slot on the pair, and turns "reinvest returns" on.
+//   1. LENDER: sets an Auto-lend slot on the pair, turns "reinvest returns"
+//      on, then adds FUNDING to its lending balance in the lending asset (the
+//      slot first, so a refused slot leaves nothing funded).
 //   2. BORROWER: posts borrow request 1 (REQUEST1, collateral COLLATERAL).
 //   3. KEEPER: matches request 1 from the slot (IntentMatched) -> loan 1.
 //   4. BORROWER: repays PARTIAL of loan 1.
@@ -99,7 +100,8 @@ const LENDER_ROLE = env('LENDER_ROLE', 'lender');
 const BORROWER_ROLE = env('BORROWER_ROLE', 'borrower');
 if (LENDER_ROLE === BORROWER_ROLE) BLOCK('LENDER_ROLE and BORROWER_ROLE must be different wallets');
 const SLOT = Number(env('SLOT', '0'));
-if (!Number.isInteger(SLOT) || SLOT < 0 || SLOT > 255) BLOCK('SLOT must be 0..255');
+// A lender has 8 slots per pair (LibVaipakam.MAX_INTENT_SLOTS).
+if (!Number.isInteger(SLOT) || SLOT < 0 || SLOT > 7) BLOCK('SLOT must be 0..7 (a lender has 8 slots per pair)');
 
 const deployment = readJson('packages/contracts/src/deployments.json')[String(CHAIN_ID)];
 if (!deployment?.diamond) BLOCK(`no deployment recorded for chain ${CHAIN_ID}`);
@@ -395,8 +397,8 @@ async function main() {
 
   const startBlock = await pub.getBlockNumber();
   console.log('\nLender:');
-  await approveExact(LENDER_ROLE, lending, fromWallet, 'lender');
-  await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', [lending.address, funding]));
+  // The slot is set before any money moves, so every refusal of its terms
+  // stops the run with nothing funded; it cannot fill before a request exists.
   const limits = slotLimits({ request1, request2 });
   const now = (await pub.getBlock()).timestamp;
   await send(
@@ -422,6 +424,8 @@ async function main() {
     ]),
   );
   await send(LENDER_ROLE, 'turn reinvest returns on', diamondCall('setRelendReturns', [lending.address, collateral.address, SLOT, true]));
+  await approveExact(LENDER_ROLE, lending, fromWallet, 'lender');
+  await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', [lending.address, funding]));
 
   console.log('\nBorrower and keeper:');
   const r1 = await postRequest(lending, collateral, request1, collateralEach, 'request 1');
