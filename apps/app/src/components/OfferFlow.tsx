@@ -191,6 +191,7 @@ import { idleAware } from '../lib/idle';
 import { readPositionOwnerOn } from '../contracts/positionNft';
 import { FailedReadNote } from './ServiceReference';
 import { LenderWaitFacts } from './LenderWaitFacts';
+import { offerTermNow } from '../lib/dueBy';
 
 /** #4475 — the stamp bound every PREVIEW of a posting carries (the receipt,
  *  the locked amount, the cadence terms, the dry runs). `createOffer` only
@@ -339,7 +340,7 @@ function MatchOfferRow({
         </span>
         <br />
         <span className="row-sub">
-          {formatDurationDays(offer.durationDays)} ·{' '}
+          {formatDurationDays(offerTermNow(offer))} ·{' '}
           {side === 'borrower'
             ? copy.offerFlow.receipts.youLockCollateral(collateralStr)
             : copy.offerFlow.receipts.theyLockCollateral(collateralStr)}{' '}
@@ -1190,7 +1191,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     mode === 'accept'
       ? saleData?.kind === 'sale'
         ? Number(saleData.live.durationDays)
-        : (selected?.durationDays ?? 0)
+        : (selected ? offerTermNow(selected) : 0)
       : Number(form.durationDays) || 0;
   // If the label MOVES after the user already ticked consent (the live
   // bucket read resolving to a non-default window), that consent predates
@@ -1383,12 +1384,12 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         const interest = fullTermInterest(
           principal,
           offerRateBps(selected),
-          selected.durationDays,
+          offerTermNow(selected),
         );
         const principalStr = `${formatTokenAmountExact(principal, lending.decimals)} ${lending.symbol}`;
         const interestStr = `${formatTokenAmountExact(interest, lending.decimals)} ${lending.symbol}`;
         const collateralStr = `${formatTokenAmountExact(selected.collateralAmount, collateral.decimals)} ${collateral.symbol}`;
-        const durationStr = formatDurationDays(selected.durationDays);
+        const durationStr = formatDurationDays(offerTermNow(selected));
         const graceStr = grace.label;
         const illiquidSuffix = reviewIsIlliquid
           ? ` ${copy.match.illiquidWarning}`
@@ -2214,7 +2215,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         interestRateBps: BigInt(offerRateBps(selected)),
         durationDays: saleReviewed
           ? BigInt(saleReviewed.durationDays)
-          : BigInt(selected.durationDays),
+          : BigInt(offerTermNow(selected)),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity),
@@ -2422,7 +2423,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           await recheckCeiling({
             lendingAsset: selected.lendingAsset as `0x${string}`,
             amount: offerPrincipal(selected),
-            durationDays: BigInt(selected.durationDays),
+            durationDays: BigInt(offerTermNow(selected)),
             fullTariff,
           });
           let permitSigned: Awaited<ReturnType<typeof permit2.sign>> | null =
@@ -2449,7 +2450,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             await recheckCeiling({
               lendingAsset: selected.lendingAsset as `0x${string}`,
               amount: offerPrincipal(selected),
-              durationDays: BigInt(selected.durationDays),
+              durationDays: BigInt(offerTermNow(selected)),
               fullTariff,
             });
             try {
@@ -2492,7 +2493,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           recheckCeiling({
             lendingAsset: selected.lendingAsset as `0x${string}`,
             amount: offerPrincipal(selected),
-            durationDays: BigInt(selected.durationDays),
+            durationDays: BigInt(offerTermNow(selected)),
             fullTariff,
           }),
       });
@@ -2502,7 +2503,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     await recheckCeiling({
       lendingAsset: selected.lendingAsset as `0x${string}`,
       amount: offerPrincipal(selected),
-      durationDays: BigInt(selected.durationDays),
+      durationDays: BigInt(offerTermNow(selected)),
       fullTariff,
     });
     const { hash } = await write('acceptOffer', [BigInt(selected.offerId), terms, signature], {
@@ -3271,7 +3272,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
               <FullTariffOptIn
                 lendingAsset={selected.lendingAsset as `0x${string}`}
                 principal={offerPrincipal(selected)}
-                durationDays={selected.durationDays}
+                durationDays={offerTermNow(selected)}
                 value={fullTariff}
                 onChange={(v) => {
                   setFullTariff(v);

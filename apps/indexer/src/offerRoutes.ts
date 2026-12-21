@@ -133,6 +133,10 @@ export interface OfferRow {
   // backfill could not reach); `undefined` = this build reading a database
   // before 0068 (`SELECT *` keeps that working). Both serve as null: unknown.
   refinance_target_loan_id?: number | null;
+  // 0163 (#4734) — a borrower request's due date (unix seconds); 0 = the
+  // offer names a term. NULL = not read yet; `undefined` = a database before
+  // 0163. Both serve as null: unknown.
+  due_by?: number | null;
   // 0085 (#3205) — the loan a sale or offset vehicle is bound to, and the log
   // index of the offer's OfferCreated (its block is `first_seen_block`).
   // NULL = not known; `undefined` = a database before 0085.
@@ -260,6 +264,11 @@ function toJson(
     isOffsetVehicle: row.is_offset_vehicle === 1,
     // #2528 — null means UNKNOWN (not read yet), never "not a refinance".
     refinanceTargetLoanId: row.refinance_target_loan_id ?? null,
+    // #4734 — the date a borrower request must be repaid by, or 0 when it
+    // names a term (`durationDays`). null = UNKNOWN (not read yet). On a
+    // dated request `durationDays` is the term as of creation or the latest
+    // fill; a fill binds the whole days left to `dueBy` at that fill.
+    dueBy: row.due_by ?? null,
     // #3845 — the loan this offer was posted to take over, or null for an
     // ordinary offer. Only that loan's obligation handover can consume it.
     takeoverLoanId: row.takeover_loan_id ? row.takeover_loan_id : null,

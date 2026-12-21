@@ -7,7 +7,8 @@
  * aggregate globally per request. This module recomputes rows only
  * where writes happen:
  *
- *   - `refreshMarketSummaries(db, chainId, sinceSec, nowSec)` — the
+ *   - `refreshMarketSummaries(db, chainId, sinceSec, nowSec, chainSince,
+ *     chainNow)` — the
  *     ingest scan tail: refreshes every market a window touched
  *     (offers / signed_offers rows stamped `updated_at >= sinceSec`,
  *     plus rows whose `expires_at`/`deadline` LAPSED inside
@@ -45,6 +46,8 @@
  * caller's window cursor is only advanced after a successful sweep,
  * so a failed window is re-covered next scan.
  */
+
+import { signedOfferPublicSql } from './signedOfferPublic';
 
 export interface MarketTriple {
   lendingAsset: string;
@@ -113,6 +116,15 @@ const TOUCHED_MARKETS = `
       FROM signed_offers
      WHERE chain_id = ?1 AND status = 'active'
        AND deadline > ?2 AND deadline <= ?3
+    UNION ALL
+    -- #4810 — an order held for a named wallet or a list that opened to
+    -- anyone in the window joins its market's figures. The hold ends on the
+    -- chain's indexed time, so this leg's window is in chain time:
+    -- (?4, ?5], the indexed time the last sweep read and the one now.
+    SELECT lending_asset, collateral_asset, duration_days
+      FROM signed_offers
+     WHERE chain_id = ?1 AND status = 'active'
+       AND public_from > ?4 AND public_from <= ?5
   )`;
 
 /** The exact discovery aggregate over a scoped market set. `SCOPE` is
@@ -161,6 +173,7 @@ function recomputeSql(scope: string): string {
          AND asset_type = 0 AND collateral_asset_type = 0
          AND (expires_at = 0 OR expires_at > ?3)
          AND (deadline = 0 OR deadline > ?3)
+         AND ${signedOfferPublicSql('')}
          AND collateral_asset <> '${ZERO_COLLATERAL}'
          AND (lending_asset, collateral_asset, duration_days) IN (${scope})
        GROUP BY lending_asset, collateral_asset, duration_days
@@ -176,18 +189,29 @@ function deleteSql(scope: string): string {
      AND (lending_asset, collateral_asset, duration_days) IN (${scope})`;
 }
 
-/** Sweep every market touched in (sinceSec, nowSec] and recompute the
- *  whole set atomically. Constant D1 cost regardless of touched-set
- *  size; safe to advance the caller's window cursor on success. */
+/** #4810 — the chain-time half of the sweep's window: the chain's indexed
+ *  time (`ingested-before-time`) the last sweep read, so a held order that
+ *  opened between two sweeps is caught however far the server clock and the
+ *  chain's indexed time sit apart. */
+export const MARKET_SWEEP_CHAIN_TIME_KIND = 'market_summary_sweep_chain_time';
+
+/** Sweep every market touched in (sinceSec, nowSec] (server time), and every
+ *  market a held signed order joined in (chainSince, chainNow] (the chain's
+ *  indexed time), and recompute the whole set atomically. Constant D1 cost
+ *  regardless of touched-set size; safe to advance the caller's window
+ *  cursors on success. */
 export async function refreshMarketSummaries(
   db: D1Database,
   chainId: number,
   sinceSec: number,
   nowSec: number,
+  chainSince: number,
+  chainNow: number,
 ): Promise<void> {
+  const binds = [chainId, sinceSec, nowSec, chainSince, chainNow] as const;
   await db.batch([
-    db.prepare(deleteSql(TOUCHED_MARKETS)).bind(chainId, sinceSec, nowSec),
-    db.prepare(recomputeSql(TOUCHED_MARKETS)).bind(chainId, sinceSec, nowSec),
+    db.prepare(deleteSql(TOUCHED_MARKETS)).bind(...binds),
+    db.prepare(recomputeSql(TOUCHED_MARKETS)).bind(...binds),
   ]);
 }
 

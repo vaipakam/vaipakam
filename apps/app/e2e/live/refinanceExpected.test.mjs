@@ -320,6 +320,7 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
       rateFarFromAverageAcknowledged: false, // #3713
       minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
       maxLiqDiscountBps: 10_000,
+      dueBy: 0n, // #4734
     };
     // #3379 B3 part 2c — the holder signs the commitment, then posts with it.
     const SIG_POST = `0x${'ab'.repeat(65)}`;
@@ -604,6 +605,7 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
         rateFarFromAverageAcknowledged: false, // #3713
         minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
         maxLiqDiscountBps: 10_000,
+        dueBy: 0n, // #4734
   };
   // The app's chain read at the send, 2 s after the anchor (#3412).
   const TX_DEADLINE = ANCHOR + 2n + TX_DEADLINE_SEC;

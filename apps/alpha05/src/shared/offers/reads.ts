@@ -73,6 +73,12 @@ const SIGNED_ONLY: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** Codes this build reads with `previewAccept` and that call never reports:
@@ -93,6 +99,12 @@ const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErro
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** The refusal as the page states it: a code the preview that was read
@@ -139,6 +151,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     collateralAmountMax: (raw.collateralAmountMax as bigint) === 0n ? (raw.collateralAmount as bigint) : (raw.collateralAmountMax as bigint),
     collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
+    dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     tokenId: raw.tokenId as bigint,
     collateralTokenId: raw.collateralTokenId as bigint,
     quantity: raw.quantity as bigint,

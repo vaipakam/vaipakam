@@ -74,6 +74,8 @@ export function listParams(d: ListDraft): CreateOfferParams {
     // #4475 — a rental has no liquidation line or discounted sale, so it
     // signs the bound that accepts any stamp.
     ...NO_STAMP_BOUND,
+    // #4734 — a rental names a term, never a due-by date.
+    dueBy: 0n,
   } as const;
 }
 

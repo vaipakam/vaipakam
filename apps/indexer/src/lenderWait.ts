@@ -28,6 +28,11 @@
  *    address on both sides): `oneAddress`. Such a fill says nothing about how
  *    long a lender waits for a borrower, and counting it would let one wallet
  *    set the figure.
+ *  - A signed order reserved for one wallet or a list (#4810) joins the
+ *    market only when it opens to everyone: it is counted as posted at that
+ *    time. One that filled, was cancelled or expired before then never
+ *    waited in the market and goes on its own line, `endedHeld`; one still
+ *    reserved is not counted yet.
  *  - Sale, offset and refinance vehicles, stubs and non-ERC-20 legs: they are
  *    not lending offers waiting for a borrower (the pass's query leaves them
  *    out).
@@ -68,6 +73,10 @@ export interface WaitOffer {
   expiresAt: number | null;
   /** Made at the moment it filled (see the header). */
   madeAtFill: boolean;
+  /** A signed order reserved for one wallet or a list (#4810): when it
+   *  opens to everyone, unix seconds, or `Infinity` when it never does.
+   *  Null for an offer open to everyone from its posting. */
+  heldUntil: number | null;
 }
 
 /** Why a figure shows no number. */
@@ -88,6 +97,9 @@ export interface WaitFigure {
   open: number;
   /** Offers left out because the posting wallet took the first fill. */
   oneAddress: number;
+  /** Reserved signed orders (#4810) left out because they filled, were
+   *  cancelled or expired before they opened to everyone. */
+  endedHeld: number;
   /** Distinct wallets among the counted offers. */
   lenders: number;
   /** Time to fill, seconds: the fastest quarter's edge, median, slowest quarter's edge. Null when withheld or none filled. */
@@ -126,17 +138,36 @@ export function waitFigures(offers: readonly WaitOffer[], windowDays: WaitWindow
   const from = asOf - windowDays * DAY;
   const byPair = new Map<
     string,
-    { lending: string; collateral: string; counted: WaitOffer[]; oneAddress: number }
+    { lending: string; collateral: string; counted: WaitOffer[]; oneAddress: number; endedHeld: number }
   >();
-  for (const o of offers) {
-    if (o.madeAtFill) continue;
-    if (!(o.postedAt > from && o.postedAt <= asOf)) continue;
+  const bucketOf = (o: WaitOffer) => {
     const key = pairKey(o.lendingAsset, o.collateralAsset);
     let bucket = byPair.get(key);
     if (!bucket) {
-      bucket = { lending: o.lendingAsset, collateral: o.collateralAsset, counted: [], oneAddress: 0 };
+      bucket = { lending: o.lendingAsset, collateral: o.collateralAsset, counted: [], oneAddress: 0, endedHeld: 0 };
       byPair.set(key, bucket);
     }
+    return bucket;
+  };
+  const inWindow = (t: number) => t > from && t <= asOf;
+  for (const raw of offers) {
+    if (raw.madeAtFill) continue;
+    let o = raw;
+    if (raw.heldUntil !== null) {
+      // A reserved order (#4810): did it end before it opened to everyone?
+      const ends = [raw.firstFillAt, raw.cancelledAt, raw.expiresAt].filter((t): t is number => t !== null && t > 0 && t <= asOf);
+      const endedAt = ends.length ? Math.min(...ends) : null;
+      if (endedAt !== null && endedAt < raw.heldUntil) {
+        if (inWindow(raw.postedAt)) bucketOf(raw).endedHeld++;
+        continue;
+      }
+      // Still reserved: not in the market yet. Otherwise it joined the
+      // market when it opened, and is counted as posted then.
+      if (raw.heldUntil > asOf) continue;
+      o = { ...raw, postedAt: raw.heldUntil, heldUntil: null };
+    }
+    if (!inWindow(o.postedAt)) continue;
+    const bucket = bucketOf(o);
     const filled = outcomeOf(o, asOf) === 'filled';
     if (filled && o.firstFillBorrower !== null && o.firstFillBorrower === o.creator) {
       bucket.oneAddress++;
@@ -166,6 +197,7 @@ export function waitFigures(offers: readonly WaitOffer[], windowDays: WaitWindow
       posted,
       ...counts,
       oneAddress: b.oneAddress,
+      endedHeld: b.endedHeld,
       lenders: new Set(b.counted.map((o) => o.creator)).size,
       p25Sec: shown ? nearestRank(times, 0.25) : null,
       medianSec: shown ? nearestRank(times, 0.5) : null,

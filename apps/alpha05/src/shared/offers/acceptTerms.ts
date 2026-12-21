@@ -106,7 +106,13 @@ export interface StoredOffer {
   collateralAmountMax: bigint;
   /** Collateral of a ranged request already committed to loans. */
   collateralAmountFilled: bigint;
+  /** The term in days. On a due-by request (#4734) the protocol keeps here
+   *  the term as of creation or the latest fill; the term a fill binds is
+   *  the whole days left to {@link StoredOffer.dueBy} at that fill. */
   durationDays: bigint;
+  /** #4734 — a borrower request's due date (unix seconds), or 0 for an
+   *  offer that names a term. */
+  dueBy: bigint;
   tokenId: bigint;
   collateralTokenId: bigint;
   quantity: bigint;
@@ -186,6 +192,24 @@ export interface AcceptContext {
    *  as a floor the loan must still hold. Each comes from the loan as the
    *  review read it. Absent for every other accept. */
   sale?: { principal: bigint; collateralAmount: bigint; durationDays: bigint };
+  /** #4734 — the time (unix seconds) the term of a due-by request is read
+   *  at. Absent reads the clock now. The protocol binds the term to the
+   *  whole days left at the fill, so a fill landing after the next whole
+   *  day passes refuses (`OfferTermsMismatch(9)`) and the reader signs
+   *  again. */
+  now?: bigint;
+}
+
+/** #4734 — whole days from `now` to `dueBy`, rounded down, as
+ *  `LibDueBy.daysLeft` counts them; 0 once the date has passed. */
+export function dueByDaysLeft(dueBy: bigint, now: bigint): bigint {
+  return dueBy > now ? (dueBy - now) / 86_400n : 0n;
+}
+
+/** The term a fill binds: the stored term, or on a due-by request the whole
+ *  days left to the due date at `now` (`LibDueBy.term`). */
+export function termAtFill(o: Pick<StoredOffer, 'durationDays' | 'dueBy'>, now: bigint): bigint {
+  return o.dueBy === 0n ? o.durationDays : dueByDaysLeft(o.dueBy, now);
 }
 
 /** The message, from the offer as stored and the review's context. The Full
@@ -202,7 +226,7 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     amount: ctx.sale?.principal ?? amount,
     collateralAmount: ctx.sale?.collateralAmount ?? o.collateralAmount,
     interestRateBps: rateBps,
-    durationDays: ctx.sale?.durationDays ?? o.durationDays,
+    durationDays: ctx.sale?.durationDays ?? termAtFill(o, ctx.now ?? BigInt(Math.floor(Date.now() / 1000))),
     tokenId: o.tokenId,
     collateralTokenId: o.collateralTokenId,
     quantity: o.quantity,

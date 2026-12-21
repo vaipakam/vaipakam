@@ -439,6 +439,8 @@ export function createParams(
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: bound.minLiquidationLtvBps, // #4475
     maxLiqDiscountBps: bound.maxLiqDiscountBps,
+    // #4734 — this page posts a term, never a due-by date.
+    dueBy: 0n,
   } as const;
 }
 

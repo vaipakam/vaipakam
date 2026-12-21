@@ -160,6 +160,11 @@ const ARCHIVE_TABLES_REQUIRED_ONCE_MIGRATED: Array<{
   //     them. Kept 90 days and capped per hour, so small.
   { table: 'service_errors', migrationPrefix: '0131' },
   { table: 'service_error_hours', migrationPrefix: '0131' },
+  //   - signed_offer_withdrawals (#4810, migration 0161) — the orders their
+  //     makers withdrew from the book. A withdrawal is final: without the
+  //     record a restore would let the order's old consent list it again.
+  //     Seen as the maker asked; no replay recreates it.
+  { table: 'signed_offer_withdrawals', migrationPrefix: '0161' },
 ];
 
 // Re-derivable tables (backed up as restore-performance optimisation only).

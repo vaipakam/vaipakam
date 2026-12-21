@@ -56,6 +56,7 @@ import { readPositionOwnerOn } from '../contracts/positionNft';
 // One deadline window for every price-exposed transaction (#3412): the
 // signed accept terms, the Permit2 pulls and every `validUntil` share it.
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { termAtFill } from '../lib/dueBy';
 import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
 import { creatorVaultAddress } from './offerPostProof';
 
@@ -242,6 +243,13 @@ export function useAcceptTermsSigning() {
         publicClient.getBlock({ blockTag: 'latest' }),
       ]);
       const chainNow = latestBlock.timestamp;
+      // #4734 — the term this fill binds: the stored term, or on a request due
+      // by a date the whole days left to it at the chain's clock.
+      const storedTermAtFill = termAtFill(
+        o.durationDays as bigint,
+        BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
+        chainNow,
+      );
 
       await assertStoredOfferOpen(publicClient, diamondAddr, o, chainNow);
 
@@ -475,7 +483,7 @@ export function useAcceptTermsSigning() {
           ? saleLoan.collateralAmount
           : (o.collateralAmount as bigint),
         interestRateBps: roleRate,
-        durationDays: saleLoan ? saleLoan.durationDays : (o.durationDays as bigint),
+        durationDays: saleLoan ? saleLoan.durationDays : storedTermAtFill,
         tokenId: o.tokenId as bigint,
         collateralTokenId: o.collateralTokenId as bigint,
         quantity: o.quantity as bigint,
@@ -543,7 +551,7 @@ export function useAcceptTermsSigning() {
         diamondAddress: diamondAddr,
         lendingAsset,
         amount: roleAmount,
-        durationDays: saleLoan ? saleLoan.durationDays : (o.durationDays as bigint),
+        durationDays: saleLoan ? saleLoan.durationDays : storedTermAtFill,
         full: fullTariff.acceptorFull,
         allowDowngrade: fullTariff.acceptorAllowFullDowngrade,
         maxCStar: fullTariff.acceptorMaxCStar,
@@ -825,6 +833,8 @@ export function useSignedOfferAcceptTermsSigning() {
         }) as Promise<boolean>,
       ]);
       const chainNow = latestBlock.timestamp;
+      // #4734 — the term this fill binds (a dated order signs no term).
+      const signedTermAtFill = termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? '0'), chainNow);
       if (filled !== 0n || nonceUsed) {
         throw new Error(copy.desk.signed.gone);
       }
@@ -936,7 +946,7 @@ export function useSignedOfferAcceptTermsSigning() {
         // A signed order carries durationDays as a STRING, unlike the direct
         // path's bigint — the surrounding code uses BigInt(o.amount) for the
         // same reason.
-        durationDays: BigInt(o.durationDays),
+        durationDays: signedTermAtFill,
         full: fullTariff.acceptorFull,
         allowDowngrade: fullTariff.acceptorAllowFullDowngrade,
         maxCStar: fullTariff.acceptorMaxCStar,
@@ -956,7 +966,7 @@ export function useSignedOfferAcceptTermsSigning() {
         amount: roleAmount,
         collateralAmount: BigInt(o.collateralAmount),
         interestRateBps: roleRate,
-        durationDays: BigInt(o.durationDays),
+        durationDays: signedTermAtFill,
         tokenId: BigInt(o.tokenId),
         collateralTokenId: BigInt(o.collateralTokenId),
         quantity: BigInt(o.quantity),

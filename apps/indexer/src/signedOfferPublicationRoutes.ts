@@ -1,0 +1,238 @@
+/**
+ * #4810 ("Scheduled publication: formats and status") — the two routes about
+ * one signed order's place in the book, both keyed by its order hash.
+ *
+ *   POST /signed-offers/withdrawal — the maker withdraws the order from the
+ *     book (`WithdrawSignedOfferPublication(bytes32 orderHash)`, signed by the
+ *     order's signer under the deployment's signing domain). Final for that
+ *     order: the stored order is dropped, only its hash and the time stay,
+ *     and the book refuses the order and its consent from then on. It removes
+ *     a listing only: anyone who already holds the order can still take it
+ *     until the maker cancels it on chain.
+ *
+ *   GET /signed-offers/status?chainId=&orderHash= — the order's publication
+ *     (not held, scheduled with its time, listed since, withdrawn at) and, for
+ *     a held order, its state from indexed events (open, partly filled with
+ *     what remains, filled, cancelled, expired). There is no list of a
+ *     signer's orders: the hash can only be computed from the whole order,
+ *     which before a fill only the maker and the link holders have. The
+ *     answer never carries a taker list, a proof or a taker. For an order the
+ *     book does not hold, the app reads the order's state from the chain.
+ *
+ * Times are the chain's indexed time (`ingested-before-time`), the clock the
+ * hold is released on (`signedOfferPublic.ts`), never the server's.
+ */
+import { type Address, type Hex } from 'viem';
+import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
+import { readJsonBody } from '@vaipakam/lib/requestBody';
+import { redactedError } from '@vaipakam/lib/errorDescription';
+import {
+  approvesOnChain,
+  hasDeployedCode,
+  type AccountCodeReader,
+  type HashSignatureChecker,
+} from '@vaipakam/lib/hashSignature';
+import { type Env } from './env';
+import { chainConfig, jsonResponse } from './signedOfferRoutes';
+import { checkPublicationSignature } from './signedOfferConsent';
+import { ceilingOf } from './signedOfferEip712';
+import { refreshOneMarketSummary } from './marketSummary';
+import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
+
+const HEX64 = /^0x[0-9a-fA-F]{64}$/;
+
+/** A withdrawal body: the chain, the order hash and one signature. */
+const MAX_WITHDRAWAL_BODY_BYTES = 12 * 1024;
+const WITHDRAWAL_FIELDS: ReadonlySet<string> = new Set(['chainId', 'orderHash', 'signature']);
+
+/** The chain's indexed time, or null before the indexer has caught up. */
+async function chainTimeOf(db: D1Database, chainId: number): Promise<number | null> {
+  const row = await db
+    .prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`)
+    .bind(chainId, INGESTED_BEFORE_TIME_KIND)
+    .first<{ last_block: number }>();
+  return row ? Number(row.last_block) : null;
+}
+
+export async function handleSignedOfferWithdrawal(
+  req: Request,
+  env: Env,
+  signatureChecker: HashSignatureChecker = approvesOnChain,
+  accountCodeReader: AccountCodeReader = hasDeployedCode,
+): Promise<Response> {
+  // Metered like the POST: a contract account's signature costs one call.
+  const refusal = slotRefusalStatus(await takeCallerSlot(req, env.SIGNED_OFFERS_RATELIMIT));
+  if (refusal) return jsonResponse({ error: refusal.error }, refusal.status);
+  const read = await readJsonBody(req, MAX_WITHDRAWAL_BODY_BYTES);
+  if (!read.ok) return jsonResponse({ error: read.error }, read.status);
+  const b = read.value;
+  if (b === null || typeof b !== 'object' || Array.isArray(b)) return jsonResponse({ error: 'invalid-body' }, 400);
+  const body = b as Record<string, unknown>;
+  for (const key of Object.keys(body)) {
+    if (!WITHDRAWAL_FIELDS.has(key)) return jsonResponse({ error: 'unexpected-field', field: key }, 400);
+  }
+  if (typeof body.chainId !== 'number' || !Number.isInteger(body.chainId) || body.chainId <= 0) {
+    return jsonResponse({ error: 'bad-chain-id' }, 400);
+  }
+  const chainId = body.chainId;
+  const chain = chainConfig(env, chainId);
+  if (!chain) return jsonResponse({ error: 'chain-not-configured' }, 503);
+  if (typeof body.orderHash !== 'string' || !HEX64.test(body.orderHash)) return jsonResponse({ error: 'bad-order-hash' }, 400);
+  const orderHash = body.orderHash.toLowerCase() as Hex;
+
+  let row: { signer: string; lending_asset: string; collateral_asset: string; duration_days: number } | null;
+  try {
+    const done = await env.DB.prepare(
+      `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
+    )
+      .bind(chainId, orderHash)
+      .first<{ withdrawn_at: number }>();
+    // Already withdrawn: the same answer again, nothing changes.
+    if (done) return jsonResponse({ chainId, orderHash, withdrawnAt: done.withdrawn_at }, 200);
+    row = await env.DB.prepare(
+      `SELECT signer, lending_asset, collateral_asset, duration_days
+         FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
+    )
+      .bind(chainId, orderHash)
+      .first();
+  } catch (err) {
+    console.error('[signedOfferPublication] lookup failed', redactedError(err));
+    return jsonResponse({ error: 'lookup-failed' }, 500);
+  }
+  // Only a held order can be withdrawn: the signer is read from it, never
+  // from the request.
+  if (!row) return jsonResponse({ error: 'not-held' }, 404);
+
+  const verdict = await checkPublicationSignature(
+    'WithdrawSignedOfferPublication',
+    body.signature,
+    chain.rpc,
+    chainId,
+    chain.diamond as Address,
+    row.signer as Address,
+    orderHash,
+    signatureChecker,
+    accountCodeReader,
+  );
+  if (!verdict.ok) {
+    return jsonResponse(verdict.message === undefined ? { error: verdict.error } : { error: verdict.error, message: verdict.message }, verdict.status);
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    // One batch: the record of the withdrawal and the drop of the order land
+    // together or not at all.
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO signed_offer_withdrawals (chain_id, order_hash, withdrawn_at) VALUES (?, ?, ?)`,
+      ).bind(chainId, orderHash, now),
+      env.DB.prepare(`DELETE FROM signed_offers WHERE chain_id = ? AND order_hash = ?`).bind(chainId, orderHash),
+    ]);
+  } catch (err) {
+    console.error('[signedOfferPublication] withdrawal write failed', redactedError(err));
+    return jsonResponse({ error: 'write-failed' }, 500);
+  }
+  // The market's discovery row, as the POST keeps it; the sweep repairs a
+  // miss.
+  try {
+    await refreshOneMarketSummary(
+      env.DB,
+      chainId,
+      { lendingAsset: row.lending_asset, collateralAsset: row.collateral_asset, durationDays: Number(row.duration_days) },
+      now,
+    );
+  } catch (err) {
+    console.error('[signedOfferPublication] market_summary refresh failed', redactedError(err));
+  }
+  return jsonResponse({ chainId, orderHash, withdrawnAt: now }, 201);
+}
+
+/** The publication of one order. */
+export type PublicationStatus =
+  | { publication: 'not-held' }
+  | { publication: 'withdrawn'; at: number }
+  // `from` is null only for a row stored before the book required an open
+  // time: it is never listed.
+  | { publication: 'scheduled'; from: number | null }
+  | { publication: 'listed'; since: number };
+
+/** A held order's state from indexed events. */
+export type HeldOrderState =
+  | { state: 'open' }
+  | { state: 'partly-filled'; remaining: string }
+  | { state: 'filled' }
+  | { state: 'cancelled' }
+  | { state: 'expired'; at: number };
+
+export async function handleSignedOfferStatus(req: Request, env: Env): Promise<Response> {
+  const url = new URL(req.url);
+  const chainRaw = url.searchParams.get('chainId');
+  const chainId = chainRaw !== null && /^[1-9][0-9]{0,15}$/.test(chainRaw) ? Number(chainRaw) : null;
+  if (chainId === null) return jsonResponse({ error: 'bad-chain-id' }, 400);
+  const hashRaw = url.searchParams.get('orderHash');
+  if (hashRaw === null || !HEX64.test(hashRaw)) return jsonResponse({ error: 'bad-order-hash' }, 400);
+  const orderHash = hashRaw.toLowerCase();
+  try {
+    const withdrawn = await env.DB.prepare(
+      `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
+    )
+      .bind(chainId, orderHash)
+      .first<{ withdrawn_at: number }>();
+    if (withdrawn) return jsonResponse({ chainId, orderHash, publication: 'withdrawn', at: withdrawn.withdrawn_at });
+    const row = await env.DB.prepare(
+      `SELECT status, filled_amount, amount, amount_max, expires_at, deadline, public_from, created_at
+         FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
+    )
+      .bind(chainId, orderHash)
+      .first<{
+        status: string;
+        filled_amount: string;
+        amount: string;
+        amount_max: string;
+        expires_at: number;
+        deadline: number;
+        public_from: number | null;
+        created_at: number;
+      }>();
+    if (!row) return jsonResponse({ chainId, orderHash, publication: 'not-held' });
+    const chainTime = await chainTimeOf(env.DB, chainId);
+    return jsonResponse({ chainId, orderHash, chainTime, ...publicationOf(row, chainTime), ...heldStateOf(row, chainTime) });
+  } catch (err) {
+    console.error('[signedOfferPublication] status read failed', redactedError(err));
+    return jsonResponse({ error: 'lookup-failed' }, 500);
+  }
+}
+
+/** Listed from the open time, or from when the consent arrived (the row's
+ *  creation) if that is later. Before the indexer has a chain time, a held
+ *  order is scheduled, never listed. */
+export function publicationOf(
+  row: { public_from: number | null; created_at: number },
+  chainTime: number | null,
+): PublicationStatus {
+  if (row.public_from === null) return { publication: 'scheduled', from: null };
+  const from = Math.max(Number(row.public_from), Number(row.created_at));
+  if (Number(row.public_from) === 0 || (chainTime !== null && chainTime >= Number(row.public_from))) {
+    return { publication: 'listed', since: from };
+  }
+  return { publication: 'scheduled', from };
+}
+
+/** The state the indexed events give. An order past its expiry or signature
+ *  deadline by the chain's indexed time is expired. */
+export function heldStateOf(
+  row: { status: string; filled_amount: string; amount: string; amount_max: string; expires_at: number; deadline: number },
+  chainTime: number | null,
+): HeldOrderState {
+  if (row.status === 'filled') return { state: 'filled' };
+  if (row.status === 'cancelled' || row.status === 'nonce_burned') return { state: 'cancelled' };
+  const ends = [Number(row.expires_at), Number(row.deadline)].filter((t) => t > 0);
+  const end = ends.length === 0 ? null : Math.min(...ends);
+  if (end !== null && chainTime !== null && chainTime >= end) return { state: 'expired', at: end };
+  const filled = BigInt(row.filled_amount);
+  if (filled > 0n) {
+    const remaining = ceilingOf(row.amount, row.amount_max) - filled;
+    return { state: 'partly-filled', remaining: (remaining > 0n ? remaining : 0n).toString() };
+  }
+  return { state: 'open' };
+}
