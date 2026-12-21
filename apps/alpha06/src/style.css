@@ -2546,3 +2546,4 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
   .portfolioTabs a { flex-direction:column; gap:3px; min-height:56px; font-size:12px }
   .loanMarket { flex-direction:row; align-items:center; flex-wrap:wrap; justify-content:space-between }
 }
+.itemPositions { display:block; font-size:13px; color:var(--green); margin:0 0 12px }

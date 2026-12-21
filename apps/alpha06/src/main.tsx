@@ -103,7 +103,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const [[path, id, payload, listLink], go] = useState(route),
     [feed, data] = useState<Feed>(),
     [error, fail] = useState(false)
-  const [safeMenu, showSafeMenu] = useState(false)
+  const [walletMenu, showWalletMenu] = useState(false)
   const [prefs, settings] = useState(false)
   const [security, protect] = useState<'account' | 'access'>()
   useEffect(() => protect(undefined), [account])
@@ -168,7 +168,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
 
   const section = sections.find(([key]) => key === id)?.[0] ?? 'positions'
   const switching = status === 'switch'
-  useEffect(() => showSafeMenu(false), [status, viewing])
+  useEffect(() => showWalletMenu(false), [status, viewing])
   const privatePage = page === 'portfolio' && id === 'private'
   const inbox = page === 'activity' && id === 'alerts',
     personal = page === 'activity' && id === 'mine'
@@ -219,17 +219,19 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const books = networks.books
   const directory = browse && !(itemPage && payload)
   const showCurrent = !directory || networks.ids.includes(networkId)
+  const needsWallet = page === 'portfolio' || personal || inbox || pair || (itemPage && payload)
   const switchPanel = (
     <section className="walletRoute panel">
       <Mark id={networkId} />
       <div>
-        <strong>{network.name}</strong>
+        <strong>Actions on {network.name}</strong>
         <small>Wallet on {chains.find(c => c.id === chainId)?.name ?? ('chain ' + chainId)}. Browsing works across networks.</small>
         {switchError && <small role="alert">Switch in your wallet or try again here.</small>}
       </div>
       <button onClick={connect} disabled={isPending}>{isPending ? 'Switching…' : 'Switch to ' + network.name}</button>
     </section>
   )
+  const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
       <header>
@@ -268,7 +270,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </button>
             <button
               className="primary"
-              onClick={safe || switching ? () => showSafeMenu(true) : connect}
+              onClick={safe || switching ? () => showWalletMenu(true) : connect}
               aria-label={switching ? 'Wallet network options' : undefined}
               disabled={status === 'checking' || isPending}
             >
@@ -382,7 +384,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {openError && !account && (
           <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
         )}
-        {switching && (page === 'portfolio' || personal || inbox || pair || (itemPage && payload) || switchError) && switchPanel}
+        {switching && !walletMenu && (needsWallet || switchError) && switchPanel}
         {status === 'failed' && (
           <div role="alert" className="alertNote">
             Could not verify this wallet.
@@ -432,7 +434,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         )}
         {((page === 'portfolio' && !privatePage) || page === 'activity') &&
-          <NetworkNav path={inbox?'activity/alerts':personal?'activity/mine':page === 'portfolio' && section !== 'positions' ? 'portfolio/' + section : page}/>}
+          <NetworkNav path={inbox?'activity/alerts':personal?'activity/mine':page === 'portfolio' ? portfolioPath : page}/>}
         {page === 'activity' && (
           <>
             <h1>{t('Activity')}</h1>
@@ -484,6 +486,9 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   </a>
                 ))}
               </div>
+              {(section === 'orders' || section === 'positions') && (
+                <a className="itemPositions" href="#/portfolio/networks">NFT loans and rentals across networks →</a>
+              )}
               {section === 'orders' && <a
                 className="privateEntry"
                 href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
@@ -494,7 +499,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           ))}
         {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
         {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
-          <NetworkPositions data={networks} owner={viewing} alerts={inbox} />
+          <NetworkPositions data={networks} owner={viewing} verified={!!account} alerts={inbox} />
         )}
         {account && (
           <Portfolio
@@ -639,15 +644,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             next={
               trade.route && trade.route.index + 1 < trade.route.orders.length
                 ? () => {
-                    const sections = [
-  ['positions', 'Positions', Layers],
-  ['orders', 'Orders', ListOrdered],
-  ['funds', 'Vault', WalletCards],
-  ['auto', 'Auto-lend', Repeat2],
-  ['history', 'History', ClockHistory],
-  ['networks', 'Networks', Globe2],
-] as const
-const route = trade.route!
+                    const route = trade.route!
                     review(routeStep(trade.pair, route.orders, route.index + 1))
                   }
                 : undefined
@@ -659,8 +656,8 @@ const route = trade.route!
           />
         )
       )}
-      {(safe || switching) && safeMenu && (
-        <Dialog title="Connected wallet" close={() => showSafeMenu(false)}>
+      {(safe || switching) && walletMenu && (
+        <Dialog title="Connected wallet" close={() => showWalletMenu(false)}>
           <p className="walletAddress">{viewing}</p>
           {switching && switchPanel}
           <button onClick={() => disconnect()}>Disconnect</button>

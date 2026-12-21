@@ -263,10 +263,12 @@ export function marketLink(id: Network, path: string) {
 export function NetworkPositions({
   data,
   owner,
+  verified,
   alerts = false,
 }: {
   data: ReturnType<typeof useNetworks>
   owner: string
+  verified: boolean
   alerts?: boolean
 }) {
   const address = owner.toLowerCase()
@@ -329,9 +331,9 @@ export function NetworkPositions({
                 </b>{' '}
                 <small>{n.state}</small>
               </div>
-              <a href={marketLink(n.id, alerts ? 'activity/alerts' : 'portfolio')}>
-                {n.id === networkId ? 'Selected' : 'Open →'}
-              </a>
+              {n.id !== networkId ? <a href={marketLink(n.id, alerts ? 'activity/alerts' : 'portfolio/networks')}>
+                Open →
+              </a> : <small>Selected</small>}
             </div>
             {owned.map((l) => {
               const borrower = l.borrowerCurrentOwner.toLowerCase() === address
@@ -352,7 +354,7 @@ export function NetworkPositions({
                     {l.status === 'active' && (end ? new Date(end).toLocaleString() : 'Deadline unavailable')}
                     {l.deadlines?.pauseInForce ? ' · Paused · deadline may move' : ''}
                   </p>
-                  {n.id === networkId &&
+                  {verified && n.id === networkId &&
                     !!(l.assetType || l.collateralAssetType) &&
                     (borrower || l.status !== 'active') && (
                       <ManageItem
@@ -374,7 +376,7 @@ export function NetworkPositions({
                     {o.assetType ? 'Rental' : 'NFT collateral'} order #{o.offerId} ·{' '}
                     {o.assetType ? o.lendingAsset : o.collateralAsset} #{o.assetType ? o.tokenId : o.collateralTokenId}
                   </p>
-                  {n.id === networkId && <CancelItem account={owner as Address} id={o.offerId} />}
+                  {verified && n.id === networkId && <CancelItem account={owner as Address} id={o.offerId} />}
                 </div>
               ))}
           </div>

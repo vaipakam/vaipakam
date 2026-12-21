@@ -215,7 +215,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
         <small>Newest first · Selected networks</small>
       </div>
       <section className="panel">
-        <History loans={recentLoans(books)} market={(id, pair) => (
+        <History key={books.map(b => b.id).join()} loans={recentLoans(books)} market={(id, pair) => (
           <a className="loanMarket" href={marketLink(id, 'markets/' + pair.id)}>
             <Identity pair={pair} />
             <Badge id={id} />

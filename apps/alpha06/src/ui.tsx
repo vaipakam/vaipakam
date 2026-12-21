@@ -148,7 +148,7 @@ export function History({ loans, market }: {
                     </a>}
                   </td>
                   <td data-label="Opening amount">
-                    {l.initPrincipal ? number(units(BigInt(l.initPrincipal))) : 'Unknown'}
+                    {l.initPrincipal && /^[0-9]{1,78}$/.test(l.initPrincipal) ? number(units(BigInt(l.initPrincipal))) : 'Unknown'}
                   </td>
                   <td data-label="APR">{l.initRateBps == null ? 'Unknown' : pct(l.initRateBps)}</td>
                   <td data-label="Term">{l.initDurationDays ? l.initDurationDays + 'd' : 'Unknown'}</td>

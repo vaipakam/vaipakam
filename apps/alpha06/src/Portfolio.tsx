@@ -134,7 +134,7 @@ export function Portfolio({
     select(undefined)
     open(undefined)
     automate(undefined)
-  }, [view, market])
+  }, [view, market, section])
   const payout = !error && items ? payoutSummary(items.loans) : undefined
   const alerts = error ? (
     <>
