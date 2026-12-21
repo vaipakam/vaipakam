@@ -1065,6 +1065,30 @@
       "actor": "user",
       "message": "This borrowing already holds as many loans as it may. Repay or separate a loan from it, or start a new borrowing. Nothing was changed."
     },
+    "GroupNothingOpened": {
+      "actor": "user",
+      "message": "This step only groups loans that the same transaction opened for this account, and it opened none. Nothing was changed."
+    },
+    "GroupManyBorrowingsOpened": {
+      "actor": "user",
+      "message": "This transaction opened more than one borrowing, so the loans it opened could not be placed in one. Open at most one borrowing in the same transaction. Nothing was changed."
+    },
+    "GroupLoanInEarlierBorrowing": {
+      "actor": "user",
+      "message": "A loan this transaction opened is already in a borrowing from before, so it cannot join the new one. Nothing was changed."
+    },
+    "GroupPairMismatch": {
+      "actor": "user",
+      "message": "The loans this transaction opened are not all on the same lending and collateral pair, and a borrowing holds one pair only. Open them in separate transactions. Nothing was changed."
+    },
+    "GroupLoanNotHolders": {
+      "actor": "user",
+      "message": "A loan this transaction opened has its borrower position held by another account, so it cannot be grouped for this one. Nothing was changed."
+    },
+    "GroupWouldWait": {
+      "actor": "user",
+      "message": "Adding this loan to the borrowing would loosen a setting that a protected account must wait to loosen, so it cannot join in the same transaction. Add it later through the borrowing, which applies the wait. Nothing was changed."
+    },
     "BorrowingLoanNotEligible": {
       "actor": "user",
       "message": "This loan cannot join the borrowing: it must be an active loan of a token, on the same pair, and you must hold its borrower position. Nothing was changed."

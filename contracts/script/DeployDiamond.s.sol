@@ -3460,7 +3460,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `BorrowingFacet` (Borrowing A) — open, gather,
     ///      separate and prune a borrowing, the list cap, and the views.
     function _getBorrowingSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](13);
+        s = new bytes4[](14);
         s[0] = BorrowingFacet.openBorrowing.selector;
         s[1] = BorrowingFacet.gather.selector;
         s[2] = BorrowingFacet.completeGather.selector;
@@ -3474,6 +3474,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[10] = BorrowingFacet.borrowingOf.selector;
         s[11] = BorrowingFacet.borrowingDropReason.selector;
         s[12] = BorrowingFacet.getPendingGather.selector;
+        s[13] = BorrowingFacet.groupOpenedLoans.selector;
     }
 
     /// @dev Selectors for `LendingBalanceFacet` (#3811) — add to and withdraw
