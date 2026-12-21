@@ -902,6 +902,28 @@ journalctl -u vaipakam-keeper -f
    it (§6, "Apply an env-file change"). Cover at least one full 5-minute
    cycle. A pass's `done in Nms` line does not prove it acted: a pass that is
    not armed returns at once, and its log line names the flag that held it.
+   Before arming, run the gas pricing check on this machine and on the
+   standby (#4855):
+
+   ```bash
+   sudo /usr/bin/env -i /usr/local/bin/node \
+     --env-file=/etc/vaipakam/keeper.env \
+     /opt/vaipakam-keeper/current/keeper-host.mjs --gas-readiness
+   ```
+
+   It reads only, and prints READY or NOT READY per network with a named
+   reason: `GAS_TOKEN_UNCONFIGURED` (the network has no entry in
+   `contracts/deployments/network-gas.json`), `FEE_MODEL_UNSUPPORTED` (no
+   fee model there, or a recent receipt disagrees with it) or
+   `GAS_PRICE_UNAVAILABLE` (the gas price or the Diamond's value of the gas
+   token cannot be read). The Auto-lend roll runs this same check each
+   minute and does not roll on a network that fails it; its keeper steps
+   row carries the reason. The other steps that weigh their own fee (the
+   discounted liquidation, the flash-loan discount path, the safety
+   relayer's quote) read the same record and fail closed when it is missing
+   or a read fails. Both machines run
+   the same bundle, so they read the same record; a network that differs
+   between them points at its RPC, not the configuration.
 3. **Per-pass flags** are each the owner's decision: `GRACE_DEFAULT_ENABLED`
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment

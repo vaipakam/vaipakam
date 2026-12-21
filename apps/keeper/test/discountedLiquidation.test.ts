@@ -257,7 +257,7 @@ describe('planFlashLoanLiquidation', () => {
   it('skips on a chain whose gas cannot be valued, before reading anything', async () => {
     let read = false;
     const { d } = deps({
-      chainId: 97,
+      chainId: 999_999, // no network-gas.json record (#4855)
       readPreview: async () => {
         read = true;
         return ready();

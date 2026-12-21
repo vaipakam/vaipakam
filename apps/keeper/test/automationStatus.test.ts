@@ -5,6 +5,7 @@ import { runAutoLifecycle } from '../src/autoLifecycle';
 import { getChainConfigs, type Env } from '../src/env';
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
+import { reportScan } from '../src/stepStatus';
 import { createSharedD1, createKeeperD1, bindings } from './helpers/schemas';
 
 afterEach(() => {
@@ -118,3 +119,15 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
   served = 1;
   expect(await scan()).toEqual(states(0, 0, 0));
 }, 20000);
+
+it('records a step\'s public named reason with its scan, and clears it on the next clean scan (#4855)', async () => {
+  const shared = createSharedD1();
+  const env = { ...bindings(shared, createKeeperD1()), RPC_BASE_SEPOLIA: 'https://example.invalid' } as Env;
+  const chain = getChainConfigs(env).find((c) => c.id === 84532)!;
+  settleIndexer(shared, chain.id, chain.diamond!);
+  const read = () => shared.db.prepare('SELECT armed, reason FROM keeper_step_status WHERE step = ?').get('roll');
+  await reportScan(shared.d1 as never, chain.id, chain.diamond!, 'roll', 100, false, 'GAS_PRICE_UNAVAILABLE');
+  expect(await read()).toEqual({ armed: 0, reason: 'GAS_PRICE_UNAVAILABLE' });
+  await reportScan(shared.d1 as never, chain.id, chain.diamond!, 'roll', 101, true);
+  expect(await read()).toEqual({ armed: 1, reason: null });
+});

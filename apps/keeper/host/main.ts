@@ -27,7 +27,9 @@
  * `--readiness` runs the standby readiness check once and exits (#4795,
  * `readinessHost.ts`; started by `vaipakam-keeper-readiness.timer` with the
  * keeper's env file); `--status` prints the private operator status once.
- * Neither claims the lease nor signs anything.
+ * Neither claims the lease nor signs anything. `--gas-readiness` checks, per
+ * network, that a transaction fee can be valued now (#4855,
+ * `gasReadinessHost.ts`); it reads only.
  *
  * `--check` loads everything, reports the configuration it would run with,
  * and exits 0 without starting the clock or touching the database. CI runs
@@ -48,6 +50,8 @@ import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
 import { RELAYER_KEY, createRelayerLeaseRenewal, createRelayerTick, relayerArmed, relayerEnvRefusal } from './safetyRelayerHost';
 import { parseUpdateRecord, setUpdateRecordReader } from '../src/machineStatus';
 import { runReadiness, runStatus } from './readinessHost';
+import { runGasReadiness } from './gasReadinessHost';
+import { redactedError } from '@vaipakam/lib/errorDescription';
 import { AUTO_PAUSE_KEY, autoPauseEnvRefusal, autoPauseStartLines, createAutoPauseLeaseRenewal, createAutoPauseTick } from './autoPauseHost';
 
 function log(line: string): void {
@@ -90,6 +94,17 @@ function main(): void {
       log(`[keeper-host] ${other} is set in the keeper's environment; the keeper never holds the ${what} key. Not starting.`);
       process.exit(1);
     }
+  }
+  if (process.argv.includes('--gas-readiness')) {
+    // #4855 — one read-only run over every network, then exit.
+    void runGasReadiness({ vars: () => process.env, log }).then(
+      (code) => process.exit(code),
+      (err: unknown) => {
+        log(`[keeper-host] gas readiness failed: ${redactedError(err, { stack: false })}`);
+        process.exit(1);
+      },
+    );
+    return;
   }
   if (process.argv.includes('--readiness') || process.argv.includes('--status')) {
     // #4795 — one run, then exit. Never the clock, never the lease.

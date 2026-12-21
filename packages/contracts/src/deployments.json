@@ -177,6 +177,10 @@
       "vpfiTokenFacet": "0x48eDf745AAd9d00d2EB5c0bB831E541d952FB862"
     },
     "feedRegistry": "0xa2aD88125aCF900425e4F51691a169090BE5E3bc",
+    "gas": {
+      "feeModel": "gasOnly",
+      "wrappedNativeToken": "0x980B62Da83eFf3D4576C647993b0c1D7faf17c73"
+    },
     "interactionLaunchTimestamp": 1797292800,
     "isCanonicalReward": false,
     "keeperAddress": "0xD9257B636E17D5714DD54F260c9F7EB81349E49B",
@@ -422,6 +426,10 @@
       "vpfiTokenFacet": "0x5c4290d72059eC8D029A0462251D840A498A1B85"
     },
     "feedRegistry": "0x52a8c45b6E0b6A3FBF724b5BF4e6Fe1977b25cF1",
+    "gas": {
+      "feeModel": "opStack",
+      "wrappedNativeToken": "0x4200000000000000000000000000000000000006"
+    },
     "interactionLaunchTimestamp": 1797292800,
     "isCanonicalReward": true,
     "keeperAddress": "0xD9257B636E17D5714DD54F260c9F7EB81349E49B",
@@ -664,6 +672,10 @@
       "vpfiTokenFacet": "0x7f7BA1EA89596ac620129beB027CdF47bAF47258"
     },
     "feedRegistry": "0x9a5c9e3f4099FE4fC919Ae174dbe6d387F2048e3",
+    "gas": {
+      "feeModel": "gasOnly",
+      "wrappedNativeToken": "0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd"
+    },
     "interactionLaunchTimestamp": 1797292800,
     "isCanonicalReward": false,
     "keeperAddress": "0xD9257B636E17D5714DD54F260c9F7EB81349E49B",
