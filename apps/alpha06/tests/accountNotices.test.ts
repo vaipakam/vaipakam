@@ -10,13 +10,15 @@ const page = { address, chainId: 84532, notifications: [row], nextBefore: null }
 const read = (data: unknown) => accountNotices(data, address, 84532)
 
 test('account control history validates wallet, chain and role data', () => {
-  assert.deepEqual(read(page).rows, [{ id: 1, control: true, at: 123000, block: 17, detail: 'Recovery address added · 0x9011…1ddd' }])
+  assert.deepEqual(read(page).rows, [{ id: 1, control: true, recovery: true, at: 123000, block: 17, detail: 'Recovery address update · 0x9011…1ddd' }])
   assert.throws(() => read({ ...page, address: newAddr }))
   assert.throws(() => read({ ...page, chainId: 97 }))
   assert.throws(() => read({ ...page, notifications: null }))
   const change = (data: unknown) => read({ ...page, notifications: [{ ...row, data }] }).rows[0].detail
-  assert.match(change({ ...row.data, oldAddr: address }), /changed from/)
-  assert.match(change({ ...row.data, oldAddr: address, newAddr: undefined }), /removed/)
+  assert.equal(change({ ...row.data, oldAddr: address }), 'Recovery address update · 0xaaaa…aaaa → 0x9011…1ddd')
+  assert.equal(change({ ...row.data, oldAddr: address, newAddr: undefined }), 'Recovery address update · 0xaaaa…aaaa')
+  assert.match(change({ ...row.data, role: 1, oldAddr: address }), /changed from/)
+  assert.match(change({ ...row.data, role: 1, oldAddr: address, newAddr: undefined }), /removed/)
   for (const data of [null, { ...row.data, role: 9 }, { ...row.data, oldAddr: 'broken' }, { ...row.data, newAddr: 'x' }])
     assert.equal(change(data), 'Change details unavailable')
 })

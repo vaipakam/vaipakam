@@ -25,6 +25,9 @@ function roleChange(data: Bag) {
   const before = address(data.oldAddr), after = address(data.newAddr)
   if (data.step !== 'protection_role' || typeof role !== 'number' || !Number.isInteger(role) || !roles[role] ||
       (data.oldAddr !== undefined && !before) || (data.newAddr !== undefined && !after)) return
+  // Requests and cancellations emit the same role event before the delay ends.
+  if (role === 3 && (before || after))
+    return 'Recovery address update · ' + [before, after].filter(Boolean).join(' → ')
   if (before && after) return roles[role] + ' changed from ' + before + ' to ' + after
   if (after) return roles[role] + ' added · ' + after
   if (before) return roles[role] + ' removed · ' + before
@@ -45,7 +48,7 @@ export function accountNotices(input: unknown, wallet: string, chain: Network) {
     const data = bag(row.data) ? row.data : {}
     const detail = control ? roleChange(data) : typeof data.step === 'string' ? changes.get(data.step) : undefined
     const at = integer(row.createdAt) && row.createdAt <= 8640000000000 ? row.createdAt * 1000 : undefined
-    return [{ id: row.id, control, detail: detail ?? 'Change details unavailable', at,
+    return [{ id: row.id, control, recovery: control && data.role === 3, detail: detail ?? 'Change details unavailable', at,
       block: integer(row.blockNumber) ? row.blockNumber : undefined }]
   })
   // Keep role changes visible ahead of routine access events in the collapsed card.

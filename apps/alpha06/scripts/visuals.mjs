@@ -281,7 +281,7 @@ export async function visuals(url, chain, block) {
             }
             await page.waitForTimeout(200)
             if (route === 'activity/alerts') {
-              await page.getByText('Recovery address added · 0x9011…1ddd').waitFor()
+              await page.getByText('Recovery address update · 0x9011…1ddd').waitFor()
               await page.locator('.changeDot').waitFor()
               await button('About Account changes').click()
               await button('How it works →').click()

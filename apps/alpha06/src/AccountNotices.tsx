@@ -72,8 +72,9 @@ export function AccountNotices({ state, review }: {
     {page?.rows.slice(0, all ? undefined : 1).map(row => <article key={row.id}>
       <ShieldAlert aria-hidden />
       <div>
-        <strong>{row.control ? 'Protected account control changed' : 'Access settings changed'}</strong>
+        <strong>{row.control ? 'Protected account update' : 'Access settings changed'}</strong>
         <p>{row.detail}</p>
+        {row.recovery && <p>A request or cancellation can produce this record. Account controls shows the active address and any pending change.</p>}
         <small>{row.at ? 'Recorded ' + new Date(row.at).toLocaleString() : 'Time unavailable'}
           {row.block && ' · Block ' + row.block}</small>
       </div>
