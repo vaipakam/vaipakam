@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-284 statements and 16 models owe 8476 obligations:
-50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 247 extra, 501 functional, 43 invariant, 568 pair, 23 path, 297 process, 429 refused, 114 route, 171 step, 213 unit, 2 walk.
+285 statements and 16 models owe 8516 obligations:
+50 abuse, 14 cannot, 3 deploy, 5822 dimension-pair, 248 extra, 502 functional, 43 invariant, 578 pair, 23 path, 298 process, 433 refused, 114 route, 172 step, 214 unit, 2 walk.
 
 ## Statements
 
@@ -525,6 +525,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-169 extra` | with an accept and an instant fill in one transaction |
 | `VLT-177 functional owner` | refused, and nothing changed |
 | `VLT-177 extra` | one test for each reason |
+| `VLT-178 unit` |  |
+| `VLT-178 functional` |  |
+| `VLT-178 process lien.pay-the-treasurys-share-and-release-the-rest` |  |
+| `VLT-178 extra` | with the treasury refusing one asset, the slice handed over after a price change at the split's figures, and one asset refused at the hand-over |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |
@@ -1460,7 +1464,7 @@ Owed to the path runner: 27 obligations.
 
 ## Model: a lien
 
-Owed to the path runner: 740 obligations.
+Owed to the path runner: 776 obligations.
 
 | Obligation |
 | --- |
@@ -1484,6 +1488,7 @@ Owed to the path runner: 740 obligations.
 | `model:lien step split.pay-the-other-side` |
 | `model:lien step split.pay-the-other-side-leaving-nothing` |
 | `model:lien step split.repay-the-last-of-the-debt` |
+| `model:lien step split.pay-the-treasurys-share-and-release-the-rest` |
 | `model:lien step split.hand-over-the-slice-or-the-backstops-buyout` |
 | `model:lien step bound.release-in-full` |
 | `model:lien step bound.end-a-rental` |
@@ -1552,6 +1557,10 @@ Owed to the path runner: 740 obligations.
 | `model:lien refused recorded.repay-the-last-of-the-debt` |
 | `model:lien refused bound.repay-the-last-of-the-debt` |
 | `model:lien refused released.repay-the-last-of-the-debt` |
+| `model:lien refused none.pay-the-treasurys-share-and-release-the-rest` |
+| `model:lien refused recorded.pay-the-treasurys-share-and-release-the-rest` |
+| `model:lien refused bound.pay-the-treasurys-share-and-release-the-rest` |
+| `model:lien refused released.pay-the-treasurys-share-and-release-the-rest` |
 | `model:lien refused none.hand-over-the-slice-or-the-backstops-buyout` |
 | `model:lien refused recorded.hand-over-the-slice-or-the-backstops-buyout` |
 | `model:lien refused bound.hand-over-the-slice-or-the-backstops-buyout` |
@@ -1689,12 +1698,14 @@ Owed to the path runner: 740 obligations.
 | `model:lien pair bound.split-for-a-close-out-in-kind>split.pay-the-other-side` |
 | `model:lien pair bound.split-for-a-close-out-in-kind>split.pay-the-other-side-leaving-nothing` |
 | `model:lien pair bound.split-for-a-close-out-in-kind>split.repay-the-last-of-the-debt` |
+| `model:lien pair bound.split-for-a-close-out-in-kind>split.pay-the-treasurys-share-and-release-the-rest` |
 | `model:lien pair bound.split-for-a-close-out-in-kind>split.hand-over-the-slice-or-the-backstops-buyout` |
 | `model:lien pair split.add-to-the-rest>split.add-to-the-rest` |
 | `model:lien pair split.add-to-the-rest>split.cure` |
 | `model:lien pair split.add-to-the-rest>split.pay-the-other-side` |
 | `model:lien pair split.add-to-the-rest>split.pay-the-other-side-leaving-nothing` |
 | `model:lien pair split.add-to-the-rest>split.repay-the-last-of-the-debt` |
+| `model:lien pair split.add-to-the-rest>split.pay-the-treasurys-share-and-release-the-rest` |
 | `model:lien pair split.add-to-the-rest>split.hand-over-the-slice-or-the-backstops-buyout` |
 | `model:lien pair split.cure>bound.move-custody-to-the-new-holders-vault` |
 | `model:lien pair split.cure>bound.add-to-it` |
@@ -1713,7 +1724,15 @@ Owed to the path runner: 740 obligations.
 | `model:lien pair split.pay-the-other-side>split.pay-the-other-side` |
 | `model:lien pair split.pay-the-other-side>split.pay-the-other-side-leaving-nothing` |
 | `model:lien pair split.pay-the-other-side>split.repay-the-last-of-the-debt` |
+| `model:lien pair split.pay-the-other-side>split.pay-the-treasurys-share-and-release-the-rest` |
 | `model:lien pair split.pay-the-other-side>split.hand-over-the-slice-or-the-backstops-buyout` |
+| `model:lien pair split.pay-the-treasurys-share-and-release-the-rest>split.add-to-the-rest` |
+| `model:lien pair split.pay-the-treasurys-share-and-release-the-rest>split.cure` |
+| `model:lien pair split.pay-the-treasurys-share-and-release-the-rest>split.pay-the-other-side` |
+| `model:lien pair split.pay-the-treasurys-share-and-release-the-rest>split.pay-the-other-side-leaving-nothing` |
+| `model:lien pair split.pay-the-treasurys-share-and-release-the-rest>split.repay-the-last-of-the-debt` |
+| `model:lien pair split.pay-the-treasurys-share-and-release-the-rest>split.pay-the-treasurys-share-and-release-the-rest` |
+| `model:lien pair split.pay-the-treasurys-share-and-release-the-rest>split.hand-over-the-slice-or-the-backstops-buyout` |
 | `model:lien route none.record>recorded.bind>bound.pay-the-other-side-leaving-nothing` |
 | `model:lien route none.record>recorded.bind>bound.split-for-a-close-out-in-kind>split.pay-the-other-side-leaving-nothing` |
 | `model:lien route none.record>recorded.bind>bound.split-for-a-close-out-in-kind>split.repay-the-last-of-the-debt` |
@@ -2141,6 +2160,27 @@ Owed to the path runner: 740 obligations.
 | `model:lien dimension-pair split.repay-the-last-of-the-debt.who-is-present=standing-commitment-with-no-owner-present,collaterals-price=vouched-for-by-the-guard` |
 | `model:lien dimension-pair split.repay-the-last-of-the-debt.who-is-present=standing-commitment-with-no-owner-present,collaterals-price=not-vouched-for` |
 | `model:lien dimension-pair split.repay-the-last-of-the-debt.who-is-present=standing-commitment-with-no-owner-present,collaterals-price=none` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=open-offers,who-is-present=one-entitled-in-that-transaction` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=open-offers,who-is-present=standing-commitment-with-no-owner-present` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=loans-collateral,who-is-present=one-entitled-in-that-transaction` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=loans-collateral,who-is-present=standing-commitment-with-no-owner-present` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=rentals-prepayment,who-is-present=one-entitled-in-that-transaction` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=rentals-prepayment,who-is-present=standing-commitment-with-no-owner-present` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=open-offers,collaterals-price=vouched-for-by-the-guard` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=open-offers,collaterals-price=not-vouched-for` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=open-offers,collaterals-price=none` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=loans-collateral,collaterals-price=vouched-for-by-the-guard` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=loans-collateral,collaterals-price=not-vouched-for` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=loans-collateral,collaterals-price=none` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=rentals-prepayment,collaterals-price=vouched-for-by-the-guard` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=rentals-prepayment,collaterals-price=not-vouched-for` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.kind-of-lien=rentals-prepayment,collaterals-price=none` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.who-is-present=one-entitled-in-that-transaction,collaterals-price=vouched-for-by-the-guard` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.who-is-present=one-entitled-in-that-transaction,collaterals-price=not-vouched-for` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.who-is-present=one-entitled-in-that-transaction,collaterals-price=none` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.who-is-present=standing-commitment-with-no-owner-present,collaterals-price=vouched-for-by-the-guard` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.who-is-present=standing-commitment-with-no-owner-present,collaterals-price=not-vouched-for` |
+| `model:lien dimension-pair split.pay-the-treasurys-share-and-release-the-rest.who-is-present=standing-commitment-with-no-owner-present,collaterals-price=none` |
 | `model:lien dimension-pair split.hand-over-the-slice-or-the-backstops-buyout.kind-of-lien=open-offers,who-is-present=one-entitled-in-that-transaction` |
 | `model:lien dimension-pair split.hand-over-the-slice-or-the-backstops-buyout.kind-of-lien=open-offers,who-is-present=standing-commitment-with-no-owner-present` |
 | `model:lien dimension-pair split.hand-over-the-slice-or-the-backstops-buyout.kind-of-lien=loans-collateral,who-is-present=one-entitled-in-that-transaction` |
