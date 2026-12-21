@@ -960,11 +960,20 @@ async function sweepMarketSummaries(
   nowSec: number,
 ): Promise<void> {
   try {
-    const sweepRow = await env.DB.prepare(
-      `SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`,
+    // #4810 — the sweep's three watermarks in ONE read: the server-time
+    // window, the chain-time window, and the chain's indexed time. Every
+    // statement counts against the pass's D1 allowance, and a sweep that
+    // spends three where one does leaves the heal lanes after it short.
+    const marks = await env.DB.prepare(
+      `SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?, ?)`,
     )
-      .bind(chainId, MARKET_SWEEP_CURSOR_KIND)
-      .first<{ last_block: number }>();
+      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, MARKET_SWEEP_CHAIN_TIME_KIND, INGESTED_BEFORE_TIME_KIND)
+      .all<{ kind: string; last_block: number }>();
+    const markOf = (kind: string): number | null => {
+      const row = (marks.results ?? []).find((r) => r.kind === kind);
+      return row === undefined ? null : row.last_block;
+    };
+    const sweepMark = markOf(MARKET_SWEEP_CURSOR_KIND);
     // Missing watermark → sweep from 0 (Codex #1288 r6). This is the
     // CORRECTNESS backstop: a `since = 0` window's touched-set covers
     // EVERY market with any row regardless of age, so no matter how
@@ -978,30 +987,26 @@ async function sweepMarketSummaries(
     // signed-POST seed (fresh signed-only chains) are OPTIMIZATIONS
     // that skip this one-time full recompute in the common case — a
     // failed seed is harmless because this fallback still corrects it.
-    const since = sweepRow === null ? 0 : Math.max(0, sweepRow.last_block - 60);
+    const since = sweepMark === null ? 0 : Math.max(0, sweepMark - 60);
     // #4810 — the chain-time half: a held signed order joins its market when
     // the chain's indexed time reaches its open time. Missing watermark →
     // from 0, the same backstop; no indexed time yet → an empty window.
-    const [chainSweepRow, chainTimeRow] = await Promise.all([
-      env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`)
-        .bind(chainId, MARKET_SWEEP_CHAIN_TIME_KIND)
-        .first<{ last_block: number }>(),
-      env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`)
-        .bind(chainId, INGESTED_BEFORE_TIME_KIND)
-        .first<{ last_block: number }>(),
-    ]);
-    const chainSince = chainSweepRow === null ? 0 : chainSweepRow.last_block;
-    const chainNow = chainTimeRow === null ? chainSince : Math.max(chainSince, chainTimeRow.last_block);
+    const chainSweepMark = markOf(MARKET_SWEEP_CHAIN_TIME_KIND);
+    const chainTimeMark = markOf(INGESTED_BEFORE_TIME_KIND);
+    const chainSince = chainSweepMark === null ? 0 : chainSweepMark;
+    const chainNow = chainTimeMark === null ? chainSince : Math.max(chainSince, chainTimeMark);
     await refreshMarketSummaries(env.DB, chainId, since, nowSec, chainSince, chainNow);
-    const advance = `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at)
-       VALUES (?, ?, ?, ?)
+    // Both watermarks advance in one statement, together: a sweep that moved
+    // one without the other would re-cover or skip half its window.
+    await env.DB.prepare(
+      `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at)
+       VALUES (?, ?, ?, ?), (?, ?, ?, ?)
        ON CONFLICT (chain_id, kind) DO UPDATE SET
          last_block = excluded.last_block,
-         updated_at = excluded.updated_at`;
-    await env.DB.batch([
-      env.DB.prepare(advance).bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec),
-      env.DB.prepare(advance).bind(chainId, MARKET_SWEEP_CHAIN_TIME_KIND, chainNow, nowSec),
-    ]);
+         updated_at = excluded.updated_at`,
+    )
+      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec, chainId, MARKET_SWEEP_CHAIN_TIME_KIND, chainNow, nowSec)
+      .run();
   } catch (err) {
     console.error('[chainIndexer] market_summary sweep failed', redactedError(err));
   }
