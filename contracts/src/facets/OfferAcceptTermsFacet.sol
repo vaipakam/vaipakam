@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -16,6 +17,7 @@ import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibOfferMatchExecute} from "../libraries/LibOfferMatchExecute.sol";
+import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 
 /**
  * @title OfferAcceptTermsFacet
@@ -298,7 +300,10 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         } else {
             if (t.amount != roleAmount) revert OfferTermsMismatch(6);
             if (!basket && t.collateralAmount != LibLoanCollateral.amount(o)) revert OfferTermsMismatch(7);
-            if (t.durationDays != o.durationDays) revert OfferTermsMismatch(9);
+            // #4734 — a due-by request binds the term a fill takes now: the
+            // whole days left to its date ({LibDueBy.term}). An acceptor who
+            // signed on one day and lands on the next re-signs.
+            if (t.durationDays != LibDueBy.term(o.durationDays, o.dueBy)) revert OfferTermsMismatch(9);
         }
         // #3635 A — on a rate-linked offer the signed rate is the acceptor's
         // limit, not an equality: the endpoint follows the reference, and
@@ -327,6 +332,8 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         uint256 linked = saleLoanId;
         if (linked == 0) linked = s.offsetOfferToLoanId[offerId];
         if (t.linkedLoanId != linked) revert OfferTermsMismatch(24);
+        // #4734 — the acceptor signs the request's due-by date (0 = none).
+        if (t.dueBy != o.dueBy) revert OfferTermsMismatch(25);
     }
 
     /// @notice Diamond-internal: refuses an offer whose stored state does not
@@ -490,5 +497,25 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     function requireStoredMatchable(uint256 lenderOfferId, uint256 borrowerOfferId) external view {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibOfferMatchExecute.requireStoredMatchable(LibVaipakam.storageSlot(), lenderOfferId, borrowerOfferId);
+    }
+
+    /// @notice #627 — the KYC transaction value the accept applies to a loan
+    ///         opening from stored offer `offerId` at `lendingAmount`
+    ///         ({LibTransactionValue.ofOffer}), so an off-loan caller applies the
+    ///         SAME numeraire valuation the accept path uses.
+    /// @dev    Lets the ERC-4626 aggregator adapter screen its real
+    ///         principal's KYC at the exact value the Diamond would otherwise
+    ///         apply to the adapter, and the accept and intent previews ask
+    ///         it. Moved off `OfferAcceptFacet` (#4734, EIP-170 room),
+    ///         selector unchanged. Pure read; no state change.
+    /// @param  offerId       The counterparty (borrower) offer being filled.
+    /// @param  lendingAmount The loan principal for this fill.
+    /// @return valueNumeraire The transaction value, scaled to 1e18.
+    function calculateTransactionValueNumeraire(uint256 offerId, uint256 lendingAmount)
+        external
+        view
+        returns (uint256 valueNumeraire)
+    {
+        return LibTransactionValue.ofOffer(LibVaipakam.storageSlot().offers[offerId], lendingAmount);
     }
 }

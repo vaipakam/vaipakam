@@ -29,6 +29,10 @@ import { interestAtDue, listFee } from '../offers/model';
 import type { LifTerms } from '../offers/initiationFee';
 import type { CreateOfferParams } from '../abi/contractStructs';
 
+/** #4734 — the params this app posts: never a dated request, and the type
+ *  says so, so the term these params name is the term posted. */
+export type UndatedCreateOfferParams = CreateOfferParams & { dueBy: 0n };
+
 import type { Cadence } from '../offers/cadence';
 import type { TariffChoice } from '../offers/fullTariff';
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
@@ -398,7 +402,7 @@ export function createParams(
   side: PostSide,
   integrator: Hex = ZERO,
   stampBound: StampBound = NO_STAMP_BOUND,
-): CreateOfferParams {
+): UndatedCreateOfferParams {
   const bound = side === 'borrower' ? stampBound : NO_STAMP_BOUND;
   const leg = pair.leg;
   const nft = leg.kind !== 'erc20';
@@ -439,6 +443,8 @@ export function createParams(
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: bound.minLiquidationLtvBps, // #4475
     maxLiqDiscountBps: bound.maxLiqDiscountBps,
+    // #4734 — this page posts a term, never a due-by date.
+    dueBy: 0n,
   } as const;
 }
 

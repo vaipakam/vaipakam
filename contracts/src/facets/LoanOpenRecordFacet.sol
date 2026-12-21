@@ -36,6 +36,17 @@ import {BasketLoanFacet} from "./BasketLoanFacet.sol";
  *         opens (a hard revert, never an unannounced loan).
  */
 contract LoanOpenRecordFacet is IVaipakamErrors {
+    /// @notice #4734 — the loan `loanId` opened from a borrower request that
+    ///         named the date it must be repaid by: its term is the whole days
+    ///         left to that date when it filled (rounded down), so the loan is
+    ///         due on or before `dueBy`. Emitted once, as the loan opens; the
+    ///         loan clock itself is unchanged.
+    /// @param loanId   The loan that opened.
+    /// @param offerId  The borrower request it opened from.
+    /// @param dueBy    The date the request named.
+    /// @param termDays The loan's term, the whole days left at the fill.
+    event LoanTermFromDueBy(uint256 indexed loanId, uint256 indexed offerId, uint64 dueBy, uint256 termDays);
+
     /// @notice State the loan `loanId` just opened.
     /// @param loanId The loan `LoanFacet.initiateLoan` just wrote.
     /// @param r The figures loan creation hands over ({LibCarried.OpenRecord}):
@@ -88,6 +99,10 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
         // §3.6 — companion event with the full loan row.
         _emitLoanInitiatedDetails(loanId, r, basket);
         if (basket) _emitBasketLegsOpened(loanId);
+        // #4734 — a request with a due-by date states the date and the term
+        // the fill gave it (offers are never deleted on fill, only on cancel).
+        uint64 dueBy = LibVaipakam.storageSlot().offers[loan.offerId].dueBy;
+        if (dueBy != 0) emit LoanTermFromDueBy(loanId, loan.offerId, dueBy, loan.durationDays);
     }
 
     /// @dev Emits the {LoanFacet.LoanInitiatedDetails} companion. The

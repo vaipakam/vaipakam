@@ -62,6 +62,7 @@ function signedTerms(): AcceptTerms {
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
+    dueBy: 0n,
   };
 }
 

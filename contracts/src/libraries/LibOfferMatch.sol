@@ -19,6 +19,7 @@ import {RiskPreviewFacet} from "../facets/RiskPreviewFacet.sol";
 import {RateLinkFacet} from "../facets/RateLinkFacet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibIntentTerms} from "./LibIntentTerms.sol";
+import {LibDueBy} from "./LibDueBy.sol";
 
 /**
  * @title LibOfferMatch
@@ -255,7 +256,11 @@ library LibOfferMatch {
         // obligation handover. `executeMatch` reverts
         // `TakeoverOfferNotFillable` on it, so `matchIntent` reverts too.
         // Checked beside `SaleVehicleTagged`. APPENDED.
-        TakeoverOffer
+        TakeoverOffer,
+        // #4734 — the counterparty request names a due-by date with less than
+        // one whole day left; `matchIntent` reverts `LibDueBy.DueByTooClose`.
+        // APPENDED.
+        DueByTooClose
     }
 
     /// @notice Structured outcome of `IntentPreviewFacet.previewIntent`. `ok` is
@@ -563,6 +568,15 @@ library LibOfferMatch {
             r.errorCode = MatchError.OfferExpired;
             return r;
         }
+        // #4734 — a due-by request's term is the whole days left to its date,
+        // taken now ({LibDueBy}); every check below (the term agreement, the
+        // cadence, the rate link's window, the fee) reads it from `B`. The
+        // caller's value is updated in place, so `executeMatchValues` carries
+        // the same term into the accept and the loan. A request that has not
+        // expired always has a whole day left (its end is at least a day
+        // before its date), so none is ever missing past the check above; the
+        // accept's own {LibDueBy.resolve} would refuse it by name.
+        LibDueBy.tryResolve(B);
         // #194 — self-trade short-circuit. Matching two offers from the
         // same creator would land both lender and borrower on a single
         // address; `_acceptOffer` reverts `SelfTradeForbidden(party)`
@@ -1033,7 +1047,11 @@ library LibOfferMatch {
             return _intentFail(res, IntentError.ExposureExceeded);
         }
 
-        LibVaipakam.Offer storage cp = s.offers[counterpartyOfferId];
+        // #4734 — the request as a value, its term taken now ({LibDueBy}):
+        // the slot's longest term, its lend-until date, the slice and the
+        // match core below all read the same term `matchIntent` fills at.
+        LibVaipakam.Offer memory cp = s.offers[counterpartyOfferId];
+        if (!LibDueBy.tryResolve(cp)) return _intentFail(res, IntentError.DueByTooClose);
         if (cp.durationDays > intent.maxDurationDays) {
             return _intentFail(res, IntentError.DurationTooLong);
         }
@@ -1226,8 +1244,8 @@ library LibOfferMatch {
         uint256 fillAmount,
         uint256 reqColl,
         LibVaipakam.LenderIntent memory intent,
-        LibVaipakam.Offer storage cp
-    ) private view returns (LibVaipakam.Offer memory o) {
+        LibVaipakam.Offer memory cp
+    ) private pure returns (LibVaipakam.Offer memory o) {
         o.creator = creator;
         o.offerType = LibVaipakam.OfferType.Lender;
         o.lendingAsset = lendingAsset;

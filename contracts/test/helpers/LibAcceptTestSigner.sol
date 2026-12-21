@@ -79,6 +79,7 @@ library LibAcceptTestSigner {
             ? (isLender ? o.interestRateBps : o.interestRateBpsMax)
             : o.interestRateBps;
         t.durationDays = o.durationDays;
+        t.dueBy = o.dueBy; // #4734
         t.tokenId = o.tokenId;
         t.collateralTokenId = o.collateralTokenId;
         t.quantity = o.quantity;

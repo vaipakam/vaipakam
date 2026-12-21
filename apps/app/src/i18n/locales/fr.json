@@ -2335,8 +2335,11 @@
         "accepting": "Remplissage…",
         "accepted": "Ordre signé rempli — le prêt est live.",
         "close": "Fermer",
-        "restrictedBadgeTooltip": "Une offre signée que son créateur a limitée : elle est réservée à un portefeuille, ou chaque exécution exige l’accord de son cosignataire, que cette app ne peut pas encore demander. Elle compte dans la profondeur mais n’a pas de bouton Exécuter ici.",
+        "restrictedBadgeTooltip": "Une offre signée que son créateur a limitée : elle est réservée aux portefeuilles choisis par son créateur, ou chaque exécution nécessite l’approbation du cosignataire du créateur, que cette app ne peut pas encore demander. Elle compte comme profondeur mais n’a pas de bouton d’exécution ici.",
         "reservedForOtherTaker": "Cette offre est réservée à un autre portefeuille, elle ne peut donc pas être prise depuis celui-ci.",
+        "reservedForChosenTakers": "Cette offre n’est ouverte qu’aux portefeuilles choisis par son créateur, et cette app ne peut pas encore montrer qu’un portefeuille en fait partie, elle ne peut donc pas être prise ici.",
+        "opensToAllAt": "Cette offre n’est ouverte qu’aux portefeuilles choisis par son créateur jusqu’au {{when}}. À partir de ce moment, n’importe quel portefeuille peut la prendre.",
+        "takerRuleMalformed": "La règle de cette offre sur qui peut la prendre n’est pas une règle que le protocole accepte, aucun portefeuille ne peut donc la prendre.",
         "needsCoSigner": "Cette offre exige que le cosignataire de son créateur approuve chaque exécution, et cette app ne peut pas encore demander cette approbation, elle ne peut donc pas être prise ici.",
         "feeAboveCap": "Les frais du protocole sont désormais plus élevés que ce que le créateur de cette offre a accepté, elle ne peut donc pas être prise tant qu’ils restent aussi élevés. Elle redevient disponible si les frais redescendent."
       },
@@ -5108,7 +5111,8 @@
       "autoLendWithheld": "Pas assez d’activité pour l’afficher : moins de {{min}} jours avec de l’argent Auto-lend sur les {{window}} derniers jours.",
       "autoLendStale": "Le dernier relevé du registre de marché date de plus d’un jour ; aucun chiffre n’est donc affiché.",
       "autoLendNotComputed": "Pas encore de relevé de l’argent Auto-lend pour cet actif.",
-      "autoLendUnsettled": "Certains relevés ont été pris à un bloc que le réseau n’avait pas encore déclaré finalisé."
+      "autoLendUnsettled": "Certains relevés ont été pris à un bloc que le réseau n’avait pas encore déclaré finalisé.",
+      "leftOutHeld": "Également exclues : {{count}} offres signées réservées à des portefeuilles désignés qui ont été remplies, annulées ou ont pris fin avant de s'ouvrir à tous. Une offre réservée compte à partir de son ouverture."
     },
     "graceSale": {
       "title": "Vente de la garantie avant le défaut",
@@ -5766,6 +5770,18 @@
     "BasketMatchNeedsBaskets": "Seules deux offres de panier peuvent être appariées ici. Appariez une offre à une seule garantie via l’appariement ordinaire.",
     "NotABasketOffer": "Cette offre ne prend pas de panier d’actifs en garantie, donc il n’y a pas de panier à prévisualiser. Acceptez-la comme une offre ordinaire.",
     "BasketLoanNotOpen": "La garantie d’un prêt panier ne peut suivre sa position emprunteur vers un nouveau détenteur que tant que le prêt est ouvert. Ce prêt est terminé, donc rien n’a bougé.",
-    "BasketExitTargetUnreachable": "Vendre la garantie du panier ne peut pas porter la santé de ce prêt à l’objectif de l’instruction, donc la réduction n’a pas eu lieu et rien n’a été vendu. Baissez l’objectif, choisissez la forme de clôture ou ajoutez de la garantie."
+    "SignedOfferListTimeWithoutBoth": "Cette offre signée fixe une heure à partir de laquelle sa liste de portefeuilles peut la prendre, mais ne désigne pas à la fois le portefeuille pour lequel elle est d'abord réservée et la liste. Elle ne peut pas être prise. Demandez à son auteur de la signer à nouveau.",
+    "DueByTooClose": "Il reste moins d'un jour entier avant la date à laquelle cette demande doit être remboursée, aucun prêt ne peut donc en naître maintenant. Choisissez une date plus tardive et publiez une nouvelle demande.",
+    "SignedOfferTakerListAndTaker": "Cette offre signée désigne à la fois un portefeuille et une liste de portefeuilles comme pouvant la prendre. Elle ne peut porter que l'un des deux, elle ne peut donc pas être prise. Demandez à son auteur de la signer à nouveau.",
+    "DueByOnRefinanceRequest": "Une demande qui fait passer un emprunt existant à de nouvelles conditions ne peut pas encore indiquer de date de remboursement. Indiquez plutôt une durée en jours et réessayez.",
+    "SignedOfferListNotYetOpen": "Ce portefeuille figure sur la liste de l'auteur de cette offre signée, mais la liste ne peut la prendre qu'à partir de l'heure fixée. D'ici là, seul le portefeuille désigné en premier peut la prendre. Réessayez à partir de cette heure.",
+    "DueByWithTerm": "Une demande indique soit une durée, soit une date de remboursement, pas les deux. Retirez l'une des deux et réessayez.",
+    "SignedOfferOpenTimeNotAfterListTime": "Cette offre signée s'ouvre à tous au plus tard au moment où elle s'ouvre à sa liste de portefeuilles, l'étape de la liste n'aurait donc jamais lieu. Elle ne peut pas être prise. Demandez à son auteur de la signer à nouveau avec une ouverture après l'heure de la liste.",
+    "DueByOnHandover": "Une offre qui reprend un emprunt existant ne peut pas encore indiquer de date de remboursement. Indiquez plutôt une durée en jours et réessayez.",
+    "DueByNotBorrowerErc20Request": "Seule une demande d'emprunt d'un jeton peut indiquer une date de remboursement. Indiquez plutôt une durée en jours et réessayez.",
+    "SignedOfferTakerNotListed": "Cette offre signée a été faite pour une liste de portefeuilles, et rien n'indique que ce portefeuille en fasse partie. Seul un portefeuille de la liste de l'auteur peut la prendre.",
+    "ShorterTermNeedsFullTermInterest": "« Cette durée ou moins » ne s'applique qu'à une offre qui facture les intérêts sur toute la durée. Une offre qui facture les intérêts seulement pour le temps écoulé accepte déjà des durées plus courtes : désactivez l'option et réessayez.",
+    "DueByEndTooLate": "Une demande avec date de remboursement doit cesser d'accepter des prises au moins un jour entier avant cette date. Faites fermer la demande plus tôt et réessayez.",
+    "SignedOfferOpenTimeWithoutTaker": "Cette offre signée fixe une heure d'ouverture à tous, mais ne désigne aucun portefeuille ni aucune liste pour qui elle est réservée d'ici là, elle ne peut donc pas être prise. Demandez à son auteur de la signer à nouveau sans cette heure."
   }
 }

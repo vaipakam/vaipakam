@@ -31,10 +31,13 @@
  * gracefully handle the case where rows are inserted between requests.
  */
 
+import { storedTermAtSql } from './offerTermSql';
+import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { offerPositionFlows, type PositionFlowJson } from './positionFlowMoves';
 import { nearestOpposite } from './nearestOpposite';
@@ -133,6 +136,10 @@ export interface OfferRow {
   // backfill could not reach); `undefined` = this build reading a database
   // before 0068 (`SELECT *` keeps that working). Both serve as null: unknown.
   refinance_target_loan_id?: number | null;
+  // 0163 (#4734) — a borrower request's due date (unix seconds); 0 = the
+  // offer names a term. NULL = not read yet; `undefined` = a database before
+  // 0163. Both serve as null: unknown.
+  due_by?: number | null;
   // 0085 (#3205) — the loan a sale or offset vehicle is bound to, and the log
   // index of the offer's OfferCreated (its block is `first_seen_block`).
   // NULL = not known; `undefined` = a database before 0085.
@@ -260,6 +267,11 @@ function toJson(
     isOffsetVehicle: row.is_offset_vehicle === 1,
     // #2528 — null means UNKNOWN (not read yet), never "not a refinance".
     refinanceTargetLoanId: row.refinance_target_loan_id ?? null,
+    // #4734 — the date a borrower request must be repaid by, or 0 when it
+    // names a term (`durationDays`). null = UNKNOWN (not read yet). On a
+    // dated request `durationDays` is the term as of creation or the latest
+    // fill; a fill binds the whole days left to `dueBy` at that fill.
+    dueBy: row.due_by ?? null,
     // #3845 — the loan this offer was posted to take over, or null for an
     // ordinary offer. Only that loan's obligation handover can consume it.
     takeoverLoanId: row.takeover_loan_id ? row.takeover_loan_id : null,
@@ -644,8 +656,10 @@ export async function handleOffersActive(req: Request, env: Env): Promise<Respon
       binds.push(market.collateralAsset);
     }
     if (market.durationDays !== null) {
-      conds.push('duration_days = ?');
-      binds.push(market.durationDays);
+      // #4734 — an offer is in the tenor of its term now: a due-by request
+      // the indexer has read the date of, the whole days left to it.
+      conds.push(`${storedTermAtSql('', '?')} = ?`);
+      binds.push(Math.floor(Date.now() / 1000), market.durationDays);
     }
     if (excludeExpired) {
       // Same predicate /offers/markets applies: 0 = GTC (never expires).
@@ -783,7 +797,8 @@ export async function handleOfferNearest(req: Request, env: Env, offerIdRaw: str
       exclude: me.creator,
       rateMin: me.interest_rate_bps,
       rateMax: Math.max(me.interest_rate_bps, me.interest_rate_bps_max),
-      durationDays: me.duration_days,
+      // #4734 — a dated request is placed by its term now.
+      durationDays: offerTermNow({ durationDays: me.duration_days, dueBy: me.due_by }, now),
       term: 'distance',
       now,
       limit,
@@ -1040,12 +1055,12 @@ function parseMarketFilter(url: URL): MarketFilter | 'bad' {
   if (rawDays !== null) {
     const n = Number(rawDays);
     // Upper bound is the contracts' hard governance ceiling:
-    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL = 4385` (LibVaipakam.sol:417)
+    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL` (contractBounds)
     // — `ConfigFacet.setMaxOfferDurationDays` range-bounds every value to it,
     // so no offer/loan can ever carry a longer tenor. Anything above is
     // clearly malformed input, never a tenor the contracts could allow
     // (Codex #1134 round-5 P2 — the earlier 3650 under-shot the ceiling).
-    if (!Number.isInteger(n) || n < 1 || n > 4385) return 'bad';
+    if (!Number.isInteger(n) || n < 1 || n > MAX_OFFER_DURATION_DAYS_CEIL) return 'bad';
     out.durationDays = n;
   }
   return out;

@@ -10,6 +10,7 @@ import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 
 /**
@@ -195,7 +196,7 @@ contract IntentPreviewFacet {
         address boHolder = LibOfferRefund.holder(s.offers[counterpartyOfferId]);
         bool kycBlocked;
         if (s.kycEnforcementEnabled) {
-            uint256 valueNumeraire = OfferAcceptFacet(address(this))
+            uint256 valueNumeraire = OfferAcceptTermsFacet(address(this))
                 .calculateTransactionValueNumeraire(
                     counterpartyOfferId, res.matchAmount
                 );

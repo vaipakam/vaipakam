@@ -53,6 +53,7 @@ import { OpeningStampList } from '../OpeningStampList';
 import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
 import { acceptorBindsStamp } from '../../contracts/openingStamp';
 import { reviewedTermsFromOrder } from '../../contracts/acceptReview';
+import { useOfferTermView } from '../../lib/useOfferTermView';
 import { screenTargets, useTokenScreen } from '../../contracts/acceptTokenScreen';
 import { TokenScreenBanner } from '../TokenScreenBanner';
 import {
@@ -113,9 +114,15 @@ export function SignedFillConfirm({
     false,
   );
   const reviewedStamp = openingStamp.stamp ?? null;
+  // #4734 (Codex #4884 r3) — the term this card shows, resolved once from
+  // the one rule and again when the clock crosses a day of an order due by
+  // a date. The terms below, the ceiling checks and the tariff quote all
+  // read this one value, and the signer compares it with the chain's term.
+  const termView = useOfferTermView(o);
+  const termAsOf = termView?.asOf;
   const reviewed = useMemo(
-    () => reviewedTermsFromOrder(o, reviewedStamp),
-    [o, reviewedStamp],
+    () => reviewedTermsFromOrder(o, reviewedStamp, termAsOf),
+    [o, reviewedStamp, termAsOf],
   );
   const isLenderOrder = Number(o.offerType) === 0;
   // The taker's escrowed leg (see the header note). Role amount for a
@@ -341,7 +348,7 @@ export function SignedFillConfirm({
           recheckCeiling({
             lendingAsset: o.lendingAsset as `0x${string}`,
             amount: signedOfferCeiling(o),
-            durationDays: BigInt(o.durationDays),
+            durationDays: reviewed.durationDays,
             fullTariff,
           }),
         publicClient,
@@ -403,7 +410,7 @@ export function SignedFillConfirm({
       await recheckCeiling({
         lendingAsset: o.lendingAsset as `0x${string}`,
         amount: signedOfferCeiling(o),
-        durationDays: BigInt(o.durationDays),
+        durationDays: reviewed.durationDays,
         fullTariff,
       });
       const { hash } = await write('acceptSignedOffer', [
@@ -455,7 +462,7 @@ export function SignedFillConfirm({
         <span title={`${rateBps} bps`}>
           {text.rateLine(
             formatBpsAsPercent(rateBps),
-            formatDurationDays(Number(o.durationDays)),
+            formatDurationDays(Number(reviewed.durationDays)),
           )}
         </span>{' '}
         ·{' '}
@@ -485,7 +492,7 @@ export function SignedFillConfirm({
           // lender order's `amountMax == 0` sentinel would otherwise
           // zero the quote and dead-end the card.
           principal={signedOfferCeiling(o)}
-          durationDays={Number(o.durationDays)}
+          durationDays={Number(reviewed.durationDays)}
           value={fullTariff}
           onChange={(v) => {
             setFullTariff(v);

@@ -315,7 +315,7 @@ export const LENIENT_SITES = [
     reason: "Routing of a cancelled offer's refund, not a refusal.",
   },
   {
-    site: "src/facets/OfferMatchFacet.sol:OfferMatchFacet.previewMatch",
+    site: "src/facets/MatchPreviewFacet.sol:MatchPreviewFacet.previewMatch",
     uses: 1,
     reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },

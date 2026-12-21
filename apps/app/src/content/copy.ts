@@ -6429,9 +6429,20 @@ const copySource = {
       // #3327 — a signed offer whose maker limited who may take it, or
       // that needs a co-signer this app cannot ask yet: depth, no Fill.
       restrictedBadgeTooltip:
-        'A signed offer its maker has limited: it is reserved for one wallet, or each fill needs approval from the maker’s co-signer, which this app can’t request yet. It counts as depth but has no Fill button here.',
+        'A signed offer its maker has limited: it is reserved for wallets its maker chose, or each fill needs approval from the maker’s co-signer, which this app can’t request yet. It counts as depth but has no Fill button here.',
       reservedForOtherTaker:
         'This offer is reserved for another wallet, so it can’t be taken from this one.',
+      // #4810 — an order whose maker chose who may take it first: a named
+      // wallet, then a list, then everyone from a set time. This app sends
+      // no list proof, so a listed wallet waits for the open time too.
+      reservedForChosenTakers:
+        'This offer is open only to wallets its maker chose, and this app can’t yet show that a wallet is one of them, so it can’t be taken here.',
+      opensToAllAt: tmpl(
+        `This offer is open only to wallets its maker chose until {{when}}. From then, any wallet can take it.`,
+        ['when'],
+      ),
+      takerRuleMalformed:
+        'This offer’s rule for who may take it is not one the protocol accepts, so no wallet can take it.',
       needsCoSigner:
         'This offer needs its maker’s co-signer to approve each fill, and this app can’t request that approval yet, so it can’t be taken here.',
       feeAboveCap:
@@ -8611,6 +8622,10 @@ const copySource = {
     leftOut: tmpl(
       'Left out: {{oneAddress}} offers whose first fill was taken by the wallet that posted them, offers made at the moment they filled, and sale, offset and refinance offers.',
       ['oneAddress'],
+    ),
+    leftOutHeld: tmpl(
+      'Also left out: {{count}} signed offers reserved for named wallets that filled, were cancelled or ended before they opened to everyone. A reserved offer counts from when it opens.',
+      ['count'],
     ),
     rule: tmpl('Counted from offers posted in the window, at least {{min}} of them; times read as nearest rank.', ['min']),
     asOf: tmpl('Computed {{when}}.', ['when']),

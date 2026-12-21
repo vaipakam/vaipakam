@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
@@ -101,7 +102,7 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
         uint256 amount = cp.amount;
         LibIntentFill.admitTerms(
             s, intent, lender, lendingAsset, address(0), slot,
-            cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay, amount
+            LibDueBy.term(cp.durationDays, cp.dueBy), cp.useFullTermInterest, cp.allowsPartialRepay, amount
         );
         _requireLegsCalm(s, lender, lendingAsset, slot, named, LibLoanCollateral.legs(cp));
 
@@ -185,7 +186,10 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
         L.amountMax = cp.amount;
         L.interestRateBps = intent.minRateBps;
         L.interestRateBpsMax = LibVaipakam.MAX_INTEREST_BPS;
-        L.durationDays = cp.durationDays;
+        // #4734 — a due-by request's term taken now; where none can be taken
+        // the basket preview reports `DueByTooClose` before the terms meet.
+        (uint256 termDays, bool ok) = LibDueBy.tryTerm(cp.durationDays, cp.dueBy);
+        L.durationDays = ok ? termDays : cp.durationDays;
         L.assetType = LibVaipakam.AssetType.ERC20;
         L.collateralAssetType = LibVaipakam.AssetType.ERC20;
         L.prepayAsset = lendingAsset;

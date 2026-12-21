@@ -25,7 +25,7 @@
  * transfers that reached the sender's wallet or its vault.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { ConfigFacetABI, FeeLevelsFacetABI, OfferMatchFacetABI, ServiceCapacityFacetABI, VaultFactoryFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
+import { ConfigFacetABI, FeeLevelsFacetABI, MatchPreviewFacetABI, OfferMatchFacetABI, ServiceCapacityFacetABI, VaultFactoryFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -43,6 +43,8 @@ type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 export const MATCH = OfferMatchFacetABI as Abi;
+/** #4734 — `previewMatch` is on MatchPreviewFacet (split off OfferMatchFacet for EIP-170 room). */
+export const MATCH_PREVIEW = MatchPreviewFacetABI as Abi;
 const OUTFLOW = VaultOutflowFacetABI as Abi;
 /** The `VaultOutflow` class of a payment to the actor of an action (a
  *  matcher's share of the initiation fee): `OutflowClass.Incentive`. */
@@ -281,7 +283,7 @@ export async function readMatchSettings(c: PublicClient, diamond: Hex, blockNumb
 
 export async function readPairVerdict(c: PublicClient, diamond: Hex, pair: MatchPair, sender: Hex, blockNumber: bigint): Promise<PairVerdict | null> {
   const v = await answerOrNull(
-    c.readContract({ address: diamond, abi: MATCH, functionName: 'previewMatch', args: [pair.ask.id, pair.bid.id, sender, sender], blockNumber }),
+    c.readContract({ address: diamond, abi: MATCH_PREVIEW, functionName: 'previewMatch', args: [pair.ask.id, pair.bid.id, sender, sender], blockNumber }),
   );
   return verdictFrom(v);
 }

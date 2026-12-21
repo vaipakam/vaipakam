@@ -30,6 +30,7 @@ import {
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
 import { scanAll } from '../reads/scan';
+import { readOfferDueBys } from '../offers/reads';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_DEFAULTED, LOAN_STATUS_SETTLED, isLiveStatus, positionKey, type Deadlines, type EndedLoanRow, type LiveLoanRow, type LoanSummary } from './model';
 
 const DASHBOARD = MetricsDashboardFacetABI as Abi;
@@ -263,6 +264,9 @@ export interface OpenOffer {
   interestRateBps: bigint;
   interestRateBpsMax: bigint;
   durationDays: bigint;
+  /** #4734 — a dated request's due date; 0 when undated. The dashboard view
+   *  does not carry it, so {@link readOpenOffers} reads it per request. */
+  dueBy: bigint;
   tokenId: bigint;
   /** An ERC-1155 rental's unit count (1 or 0 for an ERC-721). */
   quantity: bigint;
@@ -286,10 +290,18 @@ export async function readOpenOffers(client: PublicClient, diamond: Hex, account
   const views = await inBatches(
     inventory.rows.map((r) => r.id),
     async (chunk) =>
-      (await client.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [chunk] })) as readonly (OpenOffer & {
+      (await client.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [chunk] })) as readonly (Omit<OpenOffer, 'dueBy'> & {
         state: number;
       })[],
   );
-  const rows = views.filter((v) => v.id !== 0n && v.state === OFFER_STATE_OPEN);
-  return { rows: rows.sort((a, b) => (a.id > b.id ? -1 : a.id < b.id ? 1 : 0)), complete: inventory.complete };
+  const open = views.filter((v) => v.id !== 0n && v.state === OFFER_STATE_OPEN);
+  // #4734 — a request whose due date could not be read is left out and the
+  // list marked incomplete: its stored term is not its term.
+  const dueBys = await readOfferDueBys(client, diamond, open);
+  const rows: OpenOffer[] = [];
+  open.forEach((v, i) => {
+    const dueBy = dueBys[i];
+    if (dueBy !== null && dueBy !== undefined) rows.push({ ...v, dueBy });
+  });
+  return { rows: rows.sort((a, b) => (a.id > b.id ? -1 : a.id < b.id ? 1 : 0)), complete: inventory.complete && rows.length === open.length };
 }

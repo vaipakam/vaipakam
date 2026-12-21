@@ -54,7 +54,7 @@ contract LibAcceptTermsTest is Test {
         a.deadline = type(uint256).max;
     }
 
-    /// The terms are the header plus the 35 `Accept` fields, and the struct
+    /// The terms are the header plus the 36 `Accept` fields, and the struct
     /// hash is the vault's rule over them (`LibVaultCommitmentTypes`).
     function test_terms_areTheKindsWords() public view {
         LibAcceptTerms.AcceptTerms memory a = _terms();

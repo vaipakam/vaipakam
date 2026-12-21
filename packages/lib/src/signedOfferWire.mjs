@@ -1,7 +1,7 @@
 /**
  * A signed offer as the platform stores it (#1131, #1481).
  *
- * The maker signs a 51-field `SignedOffer` struct (EIP-712, struct order
+ * The maker signs a 55-field `SignedOffer` struct (EIP-712, struct order
  * exactly as `LibSignedOffer.SignedOffer` declares it). The indexer keeps
  * that order as `order_json` — the payload a taker replays on chain — beside
  * the market columns the book filters and sorts on, which are copies of
@@ -18,14 +18,17 @@
  * the taker cannot replay, or as one market while filling another — so it
  * is refused rather than restored.
  *
- * Plain JavaScript with no imports, because the converter runs under plain
- * Node outside the pnpm workspace; `signedOfferWire.d.mts` carries the types.
+ * Plain JavaScript importing only sibling plain modules (`clock.mjs`), never a
+ * package, because the converter runs under plain Node outside the pnpm
+ * workspace; `signedOfferWire.d.mts` carries the types.
  * What this module does NOT decide is whether the signature is the signer's
  * over this order on this deployment: that needs the EIP-712 domain and is
  * the indexer's `signedOfferEip712.ts`.
  */
 
-/** The 51 fields, in struct order, with their EIP-712 types. Field order is
+import { wholeSeconds } from './clock.mjs';
+
+/** The 55 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
  *  The indexer's typehash test pins this list to the type string it reads
  *  from `LibSignedOffer.sol`. */
@@ -97,9 +100,23 @@ export const SIGNED_OFFER_FIELDS = Object.freeze([
   // order carries them too (the struct is one shape) but they are not read.
   { name: 'minLiquidationLtvBps', type: 'uint16' },
   { name: 'maxLiqDiscountBps', type: 'uint16' },
+  // #4734 — a borrower maker's due-by date (unix seconds; 0 = none, the
+  // order names a term instead). Each fill's term is the whole days left to
+  // it at that fill. Zero on a lender's order.
+  { name: 'dueBy', type: 'uint64' },
+  // #4810 — who may take the order, in stages. `takerRoot` is the root of a
+  // list of wallets (a sorted-pair Merkle tree over the leaves
+  // keccak256(keccak256(abi.encode(address)))); zero = no list. With both a
+  // named taker and a list, `listOpenAt` is when the list joins the named
+  // wallet. `openToAllAt` is when anyone may take; zero = never. The list
+  // itself is never signed or stored: each listed taker brings its own proof.
+  { name: 'takerRoot', type: 'bytes32' },
+  { name: 'listOpenAt', type: 'uint64' },
+  { name: 'openToAllAt', type: 'uint64' },
 ].map((f) => Object.freeze(f)));
 
 const ZERO_BYTES32 = `0x${'0'.repeat(64)}`;
+const ZERO_ADDRESS = `0x${'0'.repeat(40)}`;
 
 /** #3328 — the collection fields of an ORDINARY order, at their zero wire
  *  values: an order that is not a collection offer carries exactly these.
@@ -136,7 +153,22 @@ export const NO_STAMP_BOUND = Object.freeze({
   maxLiqDiscountBps: '10000',
 });
 
-/** The 51 field names in struct order. */
+/** #4734 — the due-by field of an order that names a term instead of a
+ *  date (every lender order, and a borrower order with a term). */
+export const NO_DUE_BY = Object.freeze({
+  dueBy: '0',
+});
+
+/** #4810 — the taker fields of an order with no list and no staged
+ *  opening: the named taker (or anyone, when none is named) may take it
+ *  for its whole life. */
+export const NO_TAKER_LIST = Object.freeze({
+  takerRoot: ZERO_BYTES32,
+  listOpenAt: '0',
+  openToAllAt: '0',
+});
+
+/** The 55 field names in struct order. */
 export const SIGNED_OFFER_FIELD_NAMES = Object.freeze(SIGNED_OFFER_FIELDS.map((f) => f.name));
 
 /** The stored wire form of each EIP-712 type: an address lowercased, a bool
@@ -167,7 +199,7 @@ function wireValueProblem(type, value) {
   return `a known type (${type})`;
 }
 
-/** The canonical `order_json`: the 51 fields in struct order. Stable key
+/** The canonical `order_json`: the 55 fields in struct order. Stable key
  *  order makes the same order serialize to the same bytes, so two copies are
  *  comparable as strings. The order must already be in wire form. */
 export function canonicalOrderJson(order) {
@@ -178,7 +210,7 @@ export function canonicalOrderJson(order) {
 
 /**
  * Read a stored `order_json`. Returns `{ order }` only when the text is the
- * canonical serialization of an object carrying exactly the 51 fields, each
+ * canonical serialization of an object carrying exactly the 55 fields, each
  * in its wire form; otherwise `{ error }`, naming the first problem.
  */
 export function parseStoredOrderJson(json) {
@@ -230,7 +262,22 @@ export function signedOfferColumns(order) {
     expires_at: Number(order.expiresAt),
     deadline: Number(order.deadline),
     nonce: order.nonce,
+    public_from: signedOfferPublicFrom(order),
   };
+}
+
+/**
+ * #4810 — when an order joins the public book (unix seconds): 0 when it
+ * names no taker rule (no named wallet, no list), its `openToAllAt` when it
+ * names one, and null when the rule holds for the order's whole life. Before
+ * that time only the named wallet and the listed wallets may take it, so
+ * the book keeps it out of every public read; the maker's own read lists it.
+ */
+export function signedOfferPublicFrom(order) {
+  const named = order.allowedTaker !== ZERO_ADDRESS;
+  const listed = order.takerRoot !== ZERO_BYTES32;
+  if (!named && !listed) return 0;
+  return order.openToAllAt === '0' ? null : Number(order.openToAllAt);
 }
 
 /**
@@ -293,4 +340,59 @@ export function placementProblem(value) {
 /** The `offer_set` column's text for a well-formed placement. */
 export function canonicalPlacementJson(placement) {
   return JSON.stringify({ others: placement.others, index: placement.index });
+}
+
+/**
+ * #4810 (Codex #4884 r3) — the one off-chain copy of the contract's taker
+ * rule (`LibSignedOffer.takerRule`), stage by stage, so the apps and the
+ * indexer's intake answer exactly as a fill would. Returns null when the
+ * rule lets `taker` fill the order at `now` (unix seconds, a bigint; chain
+ * time wherever a fill is about to be sent), else the contract's refusal by
+ * its `VetFailure` name.
+ *
+ * Form first, the same for every taker: both taker fields need a list time
+ * and a list time needs both; an open time needs a taker rule and comes
+ * after the list time. Then at `now`: at and after `openToAllAt`, anyone;
+ * the named wallet, always; a wallet on the list (`onList`, which only a
+ * Merkle proof can show; the apps send none, so they pass false), at and
+ * after `listOpenAt` when one is set; no rule, anyone. A time is reached at
+ * and after it, as the contract's expiry reads one.
+ */
+export function signedTakerStage(order, taker, clock, onList = false) {
+  // The clock floored once, as every term rule reads one (clock.mjs).
+  const now = wholeSeconds(clock);
+  const form = signedTakerFormProblem(order);
+  if (form !== null) return form;
+  const named = order.allowedTaker !== ZERO_ADDRESS;
+  const listed = order.takerRoot !== ZERO_BYTES32;
+  const listOpenAt = BigInt(order.listOpenAt);
+  const openToAllAt = BigInt(order.openToAllAt);
+  if (openToAllAt !== 0n && now >= openToAllAt) return null;
+  if (named && typeof taker === 'string' && taker.toLowerCase() === order.allowedTaker) return null;
+  if (!listed) return named ? 'TakerNotAllowed' : null;
+  if (listOpenAt !== 0n && now < listOpenAt) return onList ? 'ListNotYetOpen' : 'TakerNotAllowed';
+  return onList ? null : 'TakerNotListed';
+}
+
+/**
+ * #4810 — the taker rule's form refusals alone (the first stage of
+ * {@link signedTakerStage}), by the contract's `VetFailure` name; null when
+ * the fields form a rule the contract accepts. A malformed rule is refused
+ * for every taker at every time, so the intake refuses it at posting.
+ */
+export function signedTakerFormProblem(order) {
+  const named = order.allowedTaker !== ZERO_ADDRESS;
+  const listed = order.takerRoot !== ZERO_BYTES32;
+  const listOpenAt = BigInt(order.listOpenAt);
+  const openToAllAt = BigInt(order.openToAllAt);
+  if (listOpenAt !== 0n) {
+    if (!(named && listed)) return 'ListTimeWithoutBoth';
+  } else if (named && listed) {
+    return 'TakerListAndTaker';
+  }
+  if (openToAllAt !== 0n) {
+    if (!named && !listed) return 'OpenTimeWithoutTaker';
+    if (listOpenAt !== 0n && openToAllAt <= listOpenAt) return 'OpenTimeNotAfterListTime';
+  }
+  return null;
 }

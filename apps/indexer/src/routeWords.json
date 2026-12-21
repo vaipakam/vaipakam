@@ -57,10 +57,12 @@
   "state",
   "statements",
   "stats",
+  "status",
   "terms",
   "thresholds",
   "timeseries",
   "v1",
   "wait",
+  "withdrawal",
   "ws"
 ]

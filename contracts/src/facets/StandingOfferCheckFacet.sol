@@ -7,6 +7,7 @@ import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "./MatchPreviewFacet.sol";
 
 /**
  * @title  StandingOfferCheckFacet
@@ -96,7 +97,7 @@ contract StandingOfferCheckFacet {
         if (!_pointedLenderOffer(c)) return c;
         LibVaipakam.Offer storage request = LibVaipakam.storageSlot().offers[borrowerOfferId];
         address borrower = request.creator;
-        LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(this)).previewMatch(
+        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(this)).previewMatch(
             standingOfferId, borrowerOfferId, borrower, borrower
         );
         if (r.errorCode != LibOfferMatch.MatchError.Ok) {

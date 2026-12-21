@@ -2335,8 +2335,11 @@
         "accepting": "Wird ausgeführt…",
         "accepted": "Signierte Order ausgeführt — der Kredit ist live.",
         "close": "Schließen",
-        "restrictedBadgeTooltip": "Ein signiertes Angebot, das sein Ersteller eingeschränkt hat: Es ist für eine Wallet reserviert, oder jede Ausführung braucht die Freigabe seines Mitunterzeichners, die diese App noch nicht anfordern kann. Es zählt zur Tiefe, hat hier aber keinen Ausführen-Button.",
+        "restrictedBadgeTooltip": "Ein signiertes Angebot, das sein Ersteller eingeschränkt hat: Es ist für Wallets reserviert, die der Ersteller ausgewählt hat, oder jede Ausführung braucht die Zustimmung des Mitunterzeichners des Erstellers, die diese App noch nicht anfordern kann. Es zählt als Markttiefe, hat hier aber keine Schaltfläche zum Ausführen.",
         "reservedForOtherTaker": "Dieses Angebot ist für eine andere Wallet reserviert und kann von dieser nicht angenommen werden.",
+        "reservedForChosenTakers": "Dieses Angebot steht nur Wallets offen, die sein Ersteller ausgewählt hat, und diese App kann noch nicht zeigen, dass eine Wallet dazugehört, daher kann es hier nicht angenommen werden.",
+        "opensToAllAt": "Dieses Angebot steht bis {{when}} nur Wallets offen, die sein Ersteller ausgewählt hat. Ab dann kann jede Wallet es annehmen.",
+        "takerRuleMalformed": "Die Regel dieses Angebots dazu, wer es annehmen darf, wird vom Protokoll nicht akzeptiert, daher kann keine Wallet es annehmen.",
         "needsCoSigner": "Dieses Angebot braucht für jede Ausführung die Freigabe des Mitunterzeichners seines Erstellers, und diese App kann diese Freigabe noch nicht anfordern, daher kann es hier nicht angenommen werden.",
         "feeAboveCap": "Die Protokollgebühren sind jetzt höher, als der Ersteller dieses Angebots zugestimmt hat, daher kann es nicht angenommen werden, solange sie so hoch bleiben. Sinken die Gebühren wieder, kann es erneut angenommen werden."
       },
@@ -5108,7 +5111,8 @@
       "autoLendWithheld": "Zu wenig Aktivität für eine Angabe: weniger als {{min}} Tage mit Auto-lend-Geld in den letzten {{window}} Tagen.",
       "autoLendStale": "Die letzte Ablesung des Marktbuchs ist älter als ein Tag, daher wird keine Zahl gezeigt.",
       "autoLendNotComputed": "Noch keine Ablesung von Auto-lend-Geld in diesem Asset.",
-      "autoLendUnsettled": "Einige Ablesungen stammen aus einem Block, den das Netzwerk noch nicht als abgeschlossen gemeldet hatte."
+      "autoLendUnsettled": "Einige Ablesungen stammen aus einem Block, den das Netzwerk noch nicht als abgeschlossen gemeldet hatte.",
+      "leftOutHeld": "Ebenfalls nicht gezählt: {{count}} signierte Angebote, die für bestimmte Wallets reserviert waren und gefüllt, storniert oder beendet wurden, bevor sie für alle geöffnet wurden. Ein reserviertes Angebot zählt ab dem Zeitpunkt, an dem es öffnet."
     },
     "graceSale": {
       "title": "Verkauf der Sicherheit vor dem Ausfall",
@@ -5766,6 +5770,18 @@
     "BasketMatchNeedsBaskets": "Hier können nur zwei Korb-Angebote zusammengeführt werden. Führen Sie ein Angebot mit einer einzigen Sicherheit über den normalen Abgleich zusammen.",
     "NotABasketOffer": "Dieses Angebot nimmt keinen Korb von Sicherheiten-Assets an, daher gibt es keinen Korb, der vorab geprüft werden kann. Nehmen Sie es als gewöhnliches Angebot an.",
     "BasketLoanNotOpen": "Die Sicherheit eines Korbdarlehens kann ihrer Kreditnehmerposition nur zu einem neuen Inhaber folgen, solange das Darlehen offen ist. Dieses Darlehen ist beendet, daher wurde nichts bewegt.",
-    "BasketExitTargetUnreachable": "Der Verkauf der Korb-Sicherheit kann die Gesundheit dieses Kredits nicht auf das Ziel der Anweisung heben, daher lief die Reduzierung nicht und nichts wurde verkauft. Senke das Ziel, wähle die Schließen-Form oder füge Sicherheit hinzu."
+    "SignedOfferListTimeWithoutBoth": "Dieses signierte Angebot legt einen Zeitpunkt fest, ab dem seine Liste von Wallets es annehmen darf, nennt aber nicht sowohl die eine Wallet, für die es zuerst reserviert ist, als auch die Liste. Es kann nicht angenommen werden. Bitte den Ersteller, es neu zu signieren.",
+    "DueByTooClose": "Bis zu dem Datum, an dem diese Anfrage zurückgezahlt sein muss, bleibt weniger als ein ganzer Tag, daher kann jetzt kein Darlehen daraus entstehen. Wähle ein späteres Datum und stelle eine neue Anfrage.",
+    "SignedOfferTakerListAndTaker": "Dieses signierte Angebot nennt sowohl eine einzelne Wallet als auch eine Liste von Wallets als mögliche Annehmende. Es darf nur eines von beidem enthalten und kann daher nicht angenommen werden. Bitte den Ersteller, es neu zu signieren.",
+    "DueByOnRefinanceRequest": "Eine Anfrage, die eine bestehende Kreditaufnahme auf neue Bedingungen umstellt, kann noch kein Rückzahlungsdatum nennen. Lege stattdessen eine Laufzeit in Tagen fest und versuche es erneut.",
+    "SignedOfferListNotYetOpen": "Diese Wallet steht auf der Liste des Erstellers für dieses signierte Angebot, aber die Liste darf es erst ab dem vom Ersteller festgelegten Zeitpunkt annehmen. Bis dahin kann es nur die zuerst genannte Wallet annehmen. Versuche es ab diesem Zeitpunkt erneut.",
+    "DueByWithTerm": "Eine Anfrage nennt entweder eine Laufzeit oder ein Rückzahlungsdatum, nicht beides. Entferne eines davon und versuche es erneut.",
+    "SignedOfferOpenTimeNotAfterListTime": "Dieses signierte Angebot öffnet sich für alle nicht später als für seine Liste von Wallets, daher würde die Listenphase nie stattfinden. Es kann nicht angenommen werden. Bitte den Ersteller, es mit einer Öffnungszeit nach der Listenzeit neu zu signieren.",
+    "DueByOnHandover": "Ein Angebot, das eine bestehende Kreditaufnahme übernimmt, kann noch kein Rückzahlungsdatum nennen. Lege stattdessen eine Laufzeit in Tagen fest und versuche es erneut.",
+    "DueByNotBorrowerErc20Request": "Nur eine Kreditanfrage für einen Token kann ein Rückzahlungsdatum nennen. Lege stattdessen eine Laufzeit in Tagen fest und versuche es erneut.",
+    "SignedOfferTakerNotListed": "Dieses signierte Angebot wurde für eine Liste von Wallets erstellt, und diese Wallet steht nachweislich nicht darauf. Nur eine Wallet auf der Liste des Erstellers kann es annehmen.",
+    "ShorterTermNeedsFullTermInterest": "„Diese Laufzeit oder kürzer“ gilt nur für ein Angebot, das Zinsen für die gesamte Laufzeit berechnet. Ein Angebot, das Zinsen nur für die gehaltene Zeit berechnet, akzeptiert kürzere Laufzeiten bereits. Schalte die Option aus und versuche es erneut.",
+    "DueByEndTooLate": "Eine Anfrage mit Rückzahlungsdatum muss mindestens einen ganzen Tag vor diesem Datum aufhören, Füllungen anzunehmen. Lass die Anfrage früher schließen und versuche es erneut.",
+    "SignedOfferOpenTimeWithoutTaker": "Dieses signierte Angebot legt einen Zeitpunkt fest, ab dem es für alle offen ist, nennt aber keine Wallet und keine Liste, für die es bis dahin reserviert ist. Es kann nicht angenommen werden. Bitte den Ersteller, es ohne diesen Zeitpunkt neu zu signieren."
   }
 }

@@ -53,6 +53,8 @@ import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
 import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
 import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
 import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
+import {SignedCollectionOfferFacet} from "../src/facets/SignedCollectionOfferFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -555,6 +557,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 part C4 — a basket close-out with a leg that could not be sold.
         BasketInKindFacet basketInKindFacet =
             BasketInKindFacet(ArtifactDeploy.deploy(type(BasketInKindFacet).name));
+        SignedCollectionOfferFacet signedCollectionOfferFacet =
+            SignedCollectionOfferFacet(ArtifactDeploy.deploy(type(SignedCollectionOfferFacet).name));
+        // #4734 — the offer-to-offer match preview, split off OfferMatchFacet.
+        MatchPreviewFacet matchPreviewFacet = MatchPreviewFacet(ArtifactDeploy.deploy(type(MatchPreviewFacet).name));
         // #4537 A3b-2 — matching a lender basket offer with a borrower basket offer.
         BasketMatchFacet basketMatchFacet = BasketMatchFacet(ArtifactDeploy.deploy(type(BasketMatchFacet).name));
         BasketSlotMatchFacet basketSlotMatchFacet =
@@ -883,7 +889,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](185);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](187);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1115,6 +1121,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[182] = _buildCut(address(basketExitFacet), _getBasketExitSelectors());
         cuts[183] = _buildCut(address(basketExitPlanFacet), _getBasketExitPlanSelectors());
         cuts[184] = _buildCut(address(basketInKindFacet), _getBasketInKindSelectors());
+        // #4734 — the signed collection offer's fill, split off CollectionOfferFacet.
+        cuts[185] = _buildCut(address(signedCollectionOfferFacet), _getSignedCollectionOfferSelectors());
+        // #4734 — the offer-to-offer match preview, split off OfferMatchFacet.
+        cuts[186] = _buildCut(address(matchPreviewFacet), _getMatchPreviewSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1867,6 +1877,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketExitFacet",         address(basketExitFacet));
         Deployments.writeFacet("basketExitPlanFacet",     address(basketExitPlanFacet));
         Deployments.writeFacet("basketInKindFacet",       address(basketInKindFacet));
+        Deployments.writeFacet("signedCollectionOfferFacet", address(signedCollectionOfferFacet));
+        Deployments.writeFacet("matchPreviewFacet",       address(matchPreviewFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -2721,7 +2733,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      offers: create, reduce, the borrower's fill, a matcher's
     ///      pairing, the views and the limits.
     function _getCollectionOfferSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](10);
         s[0] = CollectionOfferFacet.createCollectionOffer.selector;
         s[1] = CollectionOfferFacet.reduceCollectionLoans.selector;
         s[2] = CollectionOfferFacet.fillCollectionOffer.selector;
@@ -2732,8 +2744,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = CollectionOfferFacet.takeFailure.selector;
         s[8] = CollectionOfferFacet.setCollectionOfferLimits.selector;
         s[9] = CollectionOfferFacet.getCollectionOfferLimits.selector;
-        s[10] = CollectionOfferFacet.fillSignedCollectionOffer.selector;
-        s[11] = CollectionOfferFacet.signedFillKey.selector;
+        // #4734 — the signed fill and its key moved to SignedCollectionOfferFacet.
+    }
+
+    /// @dev Selectors for `SignedCollectionOfferFacet` (#4734) — the signed
+    ///      collection offer's fill, split off CollectionOfferFacet for EIP-170
+    ///      headroom. Selectors unchanged by the move.
+    function _getSignedCollectionOfferSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = SignedCollectionOfferFacet.fillSignedCollectionOffer.selector;
+        s[1] = SignedCollectionOfferFacet.signedFillKey.selector;
     }
 
     /// @dev T-086 Round-8 (#358) — borrow-OR-sell parallel-sale facet
@@ -2752,7 +2772,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getOfferAcceptSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](4);
         s[0] = OfferAcceptFacet.acceptOffer.selector;
         // Phase 8b.1 Permit2 addition.
         s[1] = OfferAcceptFacet.acceptOfferWithPermit.selector;
@@ -2764,12 +2784,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[2] = OfferAcceptFacet.acceptOfferInternal.selector;
         // #980 — `previewAccept` moved to `OfferPreviewFacet`
         // (`_getOfferPreviewSelectors`) to free OfferAcceptFacet EIP-170 headroom.
-        // #627 — public KYC-value view; the aggregator adapter calls it to
-        // screen its real principal at the exact accept-path valuation.
-        s[3] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
+        // #627 — the public KYC-value view moved to `OfferAcceptTermsFacet`
+        // (`_getOfferAcceptTermsSelectors`) in #4734 for EIP-170 headroom.
         // #3851 stage 2 — the Diamond-only accept of a stored slice named by
         // id (SignedOfferFacet, CollectionOfferFacet), read once by the accept.
-        s[4] = OfferAcceptFacet.acceptStoredInternal.selector;
+        s[3] = OfferAcceptFacet.acceptStoredInternal.selector;
         // #3851 — `verifyAndBindAccept` moved to `OfferAcceptTermsFacet`
         // (`_getOfferAcceptTermsSelectors`) for EIP-170 headroom.
         // #1835 — `chargeBorrowerLifAndDeliver` moved to `OfferAcceptFeeFacet`
@@ -2787,7 +2806,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](4);
+        s = new bytes4[](5);
         // #662 — anti-phishing accept-term binding surface. `verifyAndBindAccept`
         // is the diamond-internal gated cross-facet hop every accept that binds
         // signed terms uses (the direct accepts, SignedOfferFacet and
@@ -2809,6 +2828,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #4537 A3b — the basket acceptance's check (typed legs, same domain
         // and nonce space), self-called by BasketAcceptFacet.
         s[3] = OfferAcceptTermsFacet.verifyAndBindBasketAccept.selector;
+        // #627 / #4734 — the public KYC-value view (the aggregator adapter
+        // screens its real principal with it), moved off OfferAcceptFacet.
+        s[4] = OfferAcceptTermsFacet.calculateTransactionValueNumeraire.selector;
     }
 
     /// @dev #1835 — `OfferAcceptFeeFacet`, split out of OfferAcceptFacet for
@@ -2837,35 +2859,34 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      #3025 adds the origination check loan creation and the accept and
     ///      match previews call. #4475 moved that check and the self-called
     ///      cadence check to `CadenceAdmissionFacet`
-    ///      ({_getCadenceAdmissionSelectors}).
+    ///      ({_getCadenceAdmissionSelectors}), and #4734 moved the cadence
+    ///      admission preview there too.
     function _getOfferPreviewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](2);
         s[0] = OfferPreviewFacet.previewAccept.selector;
-        s[1] = OfferPreviewFacet.previewCadenceAdmission.selector;
         // #3552 — the signed-order accept preview.
-        s[2] = OfferPreviewFacet.previewSignedOfferAccept.selector;
+        s[1] = OfferPreviewFacet.previewSignedOfferAccept.selector;
     }
 
     /// @dev OfferMatchFacet — Range Orders Phase 1 bot-driven offer
     ///      matching surface. Carved out of OfferFacet to bring it
     ///      under EIP-170; same selectors, separate facet.
     function _getOfferMatchSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
-        // `matchOffers` is the write entry bots submit; `previewMatch`
-        // is the structured-error view they consult before
-        // submitting. `matchSignedOffer` (#396 v0.6) lives on
+        s = new bytes4[](3);
+        // `matchOffers` is the write entry bots submit; `previewMatch`,
+        // the structured-error view they consult before submitting, is on
+        // MatchPreviewFacet since #4734 (EIP-170). `matchSignedOffer` (#396 v0.6) lives on
         // SignedOfferMatchFacet since #3443, and `matchIntent` (#393 v1-b)
         // on OfferMatchIntentFacet since the #1219 host split (both
         // EIP-170). All gated on the `partialFillEnabled` master flag
         // inside the facet body.
         s[0] = OfferMatchFacet.matchOffers.selector;
-        s[1] = OfferMatchFacet.previewMatch.selector;
         // #3328 — the Diamond-only match core the collection offer's
         // `matchCollectionOffer` self-calls (one runtime copy of the core).
-        s[2] = OfferMatchFacet.matchCoreInternal.selector;
+        s[1] = OfferMatchFacet.matchCoreInternal.selector;
         // #3851 stage 2 — the Diamond-only match core on offer values, for a
         // fill that builds a side in the call (instant borrow, slot match).
-        s[3] = OfferMatchFacet.matchCoreValues.selector;
+        s[2] = OfferMatchFacet.matchCoreValues.selector;
     }
 
     /// @dev #3443 — the signed-offer keeper-matcher (#396 v0.6), split off
@@ -2932,11 +2953,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev #4475 — `CadenceAdmissionFacet`, the one runtime host of the
     ///      periodic-interest cadence rule, split off OfferPreviewFacet for
-    ///      EIP-170 headroom. Selectors unchanged by the move.
+    ///      EIP-170 headroom. Selectors unchanged by the move. #4734 moved
+    ///      the cadence admission preview here beside the rule it reports.
     function _getCadenceAdmissionSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
         s[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
+        s[2] = CadenceAdmissionFacet.previewCadenceAdmission.selector;
     }
 
     /// @dev Selectors for `BasketOfferFacet` (#4537 A3) — posting a basket
@@ -3673,7 +3696,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         Permit2 witness), signer-only cancel + batch nonce
     ///         invalidation, and the four read views.
     function _getSignedOfferFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](15);
+        s = new bytes4[](17);
         s[0] = SignedOfferFacet.acceptSignedOffer.selector;
         s[1] = SignedOfferFacet.acceptSignedOfferWithPermit.selector;
         s[2] = SignedOfferFacet.cancelSignedOffer.selector;
@@ -3694,6 +3717,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // adoption signature.
         s[13] = SignedOfferFacet.voidAcceptNonce.selector;
         s[14] = SignedOfferFacet.voidAdoptionNonce.selector;
+        // #4810 — the taker rule's one host (verdict and named refusal).
+        s[15] = SignedOfferFacet.signedTakerVerdict.selector;
+        s[16] = SignedOfferFacet.revertSignedTakerFailure.selector;
     }
 
     /// @dev Selectors for `MarketLedgerFacet` — the instant market's common
@@ -3914,6 +3940,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getIntentPreviewSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](1);
         s[0] = IntentPreviewFacet.previewIntent.selector; // #625 WI-2b intent-fill preview
+    }
+
+    /// @dev #4734 — the offer-to-offer match preview, split off
+    ///      `OfferMatchFacet` (EIP-170 room). `view`.
+    function _getMatchPreviewSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = MatchPreviewFacet.previewMatch.selector;
     }
 
     /// @dev #3843 — the sale reads, split off `RiskPreviewFacet`. All `view`.

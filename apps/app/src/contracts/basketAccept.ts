@@ -188,6 +188,8 @@ export interface ReviewedBasketAccept {
   lendingAsset: Address;
   amount: bigint;
   interestRateBps: bigint;
+  /** term-at-fill: the term the review showed, resolved at the fill
+   *  (`BasketOfferLive.durationDays`). */
   durationDays: bigint;
   prepayAsset: Address;
   useFullTermInterest: boolean;

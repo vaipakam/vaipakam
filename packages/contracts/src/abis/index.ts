@@ -239,6 +239,8 @@ import BasketHolderStepFacetABI from './facet/BasketHolderStepFacet';
 import BasketExitFacetABI from './facet/BasketExitFacet';
 import BasketExitPlanFacetABI from './facet/BasketExitPlanFacet';
 import BasketInKindFacetABI from './facet/BasketInKindFacet';
+import SignedCollectionOfferFacetABI from './facet/SignedCollectionOfferFacet';
+import MatchPreviewFacetABI from './facet/MatchPreviewFacet';
 import BasketMatchFacetABI from './facet/BasketMatchFacet';
 import BasketSlotMatchFacetABI from './facet/BasketSlotMatchFacet';
 import RewardClaimWalkFacetABI from './facet/RewardClaimWalkFacet';
@@ -495,6 +497,8 @@ export {
   BasketExitFacetABI,
   BasketExitPlanFacetABI,
   BasketInKindFacetABI,
+  SignedCollectionOfferFacetABI,
+  MatchPreviewFacetABI,
   BasketMatchFacetABI,
   BasketSlotMatchFacetABI,
   RewardClaimWalkFacetABI,
