@@ -1,14 +1,16 @@
-import {network, networkId} from './chains.ts'
+import {chains, networkId, type Network} from './chains.ts'
 import { indexer } from './network.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribe, confirmations, unindexed } from './confirmations.ts'
 import { ArrowUpRight, History, CircleCheck } from 'lucide-react'
 import { reinvestments, transactions, personalEvents, type WalletPage } from './activity.ts'
-import { explorer } from './protocol.ts'
+import { Badge } from './Networks.tsx'
 import { Pages } from './ui.tsx'
-import { short } from './model.ts'
 
-export function MyActivity({ account }: { account: string }) {
+
+export function MyActivity({ account, chain }: { account: string; chain: Network }) {
+  const network = chains.find(c => c.id === chain)!
+  const explorer = network.blockExplorers.default.url
   const recent = useSyncExternalStore(subscribe, () => confirmations(account))
   const [cursor, go] = useState(''),
     [retry, reload] = useState(0)
@@ -24,7 +26,7 @@ export function MyActivity({ account }: { account: string }) {
       const url = new URL(indexer + '/activity')
       url.search = new URLSearchParams({
         wallet: account,
-        chainId: String(networkId),
+        chainId: String(chain),
         limit: '200',
         ...(cursor ? { before: cursor } : {}),
       }).toString()
@@ -34,7 +36,7 @@ export function MyActivity({ account }: { account: string }) {
       })
       if (!response.ok) throw Error()
       const page: WalletPage = await response.json()
-      const rows = personalEvents(page, account)
+      const rows = personalEvents(page, account, chain)
       if (controller.signal.aborted) return
       set((old) => (cursor ? [...old, ...rows] : rows))
       coverage((old) => (!cursor || old) && page.walletComplete === true)
@@ -65,10 +67,12 @@ export function MyActivity({ account }: { account: string }) {
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [account, cursor, retry])
+  }, [account, chain, cursor, retry])
+  const [query, search] = useState('')
   const [reserves, filter] = useState(false)
-  const returns = reinvestments(entries, account)
-  const rows = transactions(entries).filter(
+  const returns = reinvestments(entries, account, chain)
+  const matching = (value:string) => value.toLowerCase().includes(query.trim().toLowerCase())
+  const rows = transactions(entries).filter(row=>matching([row.hash, ...row.events.flatMap(e=>[e.title,e.subject])].join(" "))).filter(
     (row) =>
       !reserves ||
       row.events.some((e) =>
@@ -81,16 +85,13 @@ export function MyActivity({ account }: { account: string }) {
         ].includes(e.kind),
       ),
   )
-  const receipts = unindexed(recent, entries, Date.now())
+  const receipts = chain === networkId ? unindexed(recent, entries, Date.now()).filter(row=>matching(row.hash+' '+row.title)) : []
   return (
     <>
-      <p>
-        Orders, loans and payments linked to {short(account)}. This includes actions by other parties on your loans.
-        History can take a few minutes to update.
-      </p>
+
       <section className="panel portfolioPanel inbox">
         <div className="inboxToolbar">
-          <strong>Wallet activity</strong>
+          <strong>Wallet activity <Badge id={chain}/></strong>
           <button
             disabled={state === 'loading'}
             onClick={() => {
@@ -101,19 +102,21 @@ export function MyActivity({ account }: { account: string }) {
             Refresh
           </button>
         </div>
+        <div className="listQuery">
+          <input type="search" aria-label={'Filter activity on ' + network.name} placeholder="Search loaded activity by event, number or hash" value={query} onChange={e=>search(e.target.value)}/>
+          <button aria-pressed={reserves} onClick={() => filter(!reserves)}>Reserve history</button>
+        </div>
         <details className="returns">
           <summary>Reinvestment history · {network.name}</summary>
           <p>Returns to your lending balance in loaded activity. A later match opens a separate loan. Load older activity for earlier records.</p>
-          {!returns.length && <p>No confirmed returns in the loaded records.</p>}
+          {state === 'ready' && !returns.length && <p>No confirmed returns in the loaded records.</p>}
           {returns.map(row => <div key={row.key} className="between">
             <div><strong>{row.subject} · {row.kind === 'IntentLoanRolled' ? 'After closure' : 'Held payment'}</strong>
               <p>{new Date(row.at*1000).toLocaleString()} · {row.amount ?? 'Amount unavailable'}</p></div>
             <a target="_blank" rel="noreferrer" href={explorer+'/tx/'+row.hash}>Receipt ↗</a>
           </div>)}
         </details>
-        <button aria-pressed={reserves} onClick={() => filter(!reserves)}>
-          Reserve history
-        </button>
+
         {reserves && (
           <p>
             Reserve movements in loaded receipts. Load older activity for earlier additions, releases and automatic
@@ -140,7 +143,7 @@ export function MyActivity({ account }: { account: string }) {
           ))}
         {!complete && <p className="alertNote">The indexer reports incomplete wallet coverage.</p>}
         <Pages
-          key={retry + String(reserves)}
+          key={retry + String(reserves) + query}
           rows={rows}
           size={12}
           render={(rows) =>
@@ -185,9 +188,11 @@ export function MyActivity({ account }: { account: string }) {
           </p>
         ) : (
           <>
-            {!receipts.length && !entries.length && (
+            {!reserves && !query && !receipts.length && !entries.length && (
               <p className="alertNote">No supported events found in this range.</p>
             )}
+            {(reserves || query) && !rows.length && (reserves || !receipts.length) &&
+              <p className="alertNote">No matching activity in the loaded records. <button onClick={()=>{filter(false);search('')}}>Clear filters</button></p>}
             {next && (
               <div className="alertNote">
                 <button onClick={() => go(next)}>Load older activity</button>{' '}

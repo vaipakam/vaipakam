@@ -183,7 +183,7 @@ export async function visit(
       const boxes = ticket.getByPlaceholder('0.00')
       for (const [i, value] of [amount, collateral, apr].entries()) await boxes.nth(i).fill(value)
     }
-    const loanRow = () => page.locator('.between.pad').filter({ hasText: new RegExp('Loan #' + id + '\\b') })
+    const loanRow = () => page.locator('.accountRow').filter({ hasText: new RegExp('Loan #' + id + '\\b') })
     const verifyParts = async () => {
       const rows = dialog.getByLabel('Confirmed loans').locator('.fundFlow')
       await rows.nth(1).waitFor({timeout:10000})

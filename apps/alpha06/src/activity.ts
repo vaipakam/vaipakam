@@ -1,5 +1,5 @@
-import { exact, symbol } from './model.ts'
-import {networkId} from './chains.ts'
+import { exact, names } from './model.ts'
+import {networkId, tokens} from './chains.ts'
 const titles: Record<string, string> = {
   TermsAccepted: 'Terms accepted',
   VaultWithdrawRequested: 'Vault withdrawal requested',
@@ -87,9 +87,9 @@ export type WalletPage = {
   walletComplete: boolean
   nextBefore: string | null
 }
-export function personalEvents(page: WalletPage, account: string) {
+export function personalEvents(page: WalletPage, account: string, chain = networkId) {
   if (
-    page.chainId !== networkId ||
+    page.chainId !== chain ||
     page.wallet.toLowerCase() !== account.toLowerCase() ||
     !Array.isArray(page.events) ||
     (page.nextBefore !== null && !/^\d+:\d+$/.test(page.nextBefore))
@@ -97,7 +97,7 @@ export function personalEvents(page: WalletPage, account: string) {
     throw Error('Invalid wallet history')
   return page.events.flatMap((event) => {
     if (
-      event.chainId !== networkId ||
+      event.chainId !== chain ||
       !Number.isSafeInteger(event.logIndex) ||
       !Number.isSafeInteger(event.blockAt) ||
       !/^0x[0-9a-f]{64}$/i.test(event.txHash)
@@ -188,7 +188,8 @@ function priority(kind: string) {
 
 // A held-payment event omits the lending token. Resolve it only from a
 // matching loan in this wallet's loaded history, including earlier pages.
-export function reinvestments(entries: ReturnType<typeof personalEvents>, account: string) {
+export function reinvestments(entries: ReturnType<typeof personalEvents>, account: string, chain = networkId) {
+  const contracts = tokens(chain)
   const events = transactions(entries).flatMap(t => t.events)
   const assets = new Map<number, string>()
   const owned = (value: unknown) => typeof value === 'string' && value.toLowerCase() === account.toLowerCase()
@@ -201,7 +202,7 @@ export function reinvestments(entries: ReturnType<typeof personalEvents>, accoun
     const roll = e.kind === 'IntentLoanRolled'
     if (!roll && e.kind !== 'HeldRecommittedToIntent') return []
     const token = roll ? e.args?.lendingAsset : assets.get(e.loan)
-    const unit = typeof token === 'string' && symbol(token)
+    const unit = typeof token === 'string' && names.find(name => contracts[name].toLowerCase() === token.toLowerCase())
     const value = roll ? e.args?.rolledAmount : e.args?.amount
     const amount = unit && typeof value === 'string' && /^\d{1,78}$/.test(value) ? exact(BigInt(value))+' '+unit : undefined
     return [{...e, amount}]

@@ -154,6 +154,19 @@ export async function visuals(url, chain, block) {
                 animations: 'disabled',
               })
           }
+          async function exerciseSearch(label) {
+            const input = page.getByLabel(label, { exact: true })
+            if (!await input.count()) return // wallets can have no rows
+            const row = page.locator('.accountRow').first()
+            const id = (await row.innerText()).match(/#(\d+)/)?.[1]
+            assert.ok(id)
+            await input.fill('#'+id)
+            await row.waitFor()
+            await input.fill('no-matching-asset')
+            await button('Clear filter').click()
+            assert.equal(await input.inputValue(), '')
+            await row.waitFor()
+          }
           for (const route of [
             'home', 'guide', 'insights',
             'markets',
@@ -219,7 +232,7 @@ export async function visuals(url, chain, block) {
               await button('Apply').click()
               assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '')
             }
-            if (route === 'activity/mine' || route === 'portfolio') {
+            if (route === 'portfolio') {
               await page.locator('.networkNav > button').click()
               const picker = page.locator('.networkNav dialog')
               await picker.locator('a[href="?network=84532#/' + route + '"]').waitFor()
@@ -237,6 +250,19 @@ export async function visuals(url, chain, block) {
                 .locator('.comparison[open] a[href^="?network=' + other + '"]')
                 .filter({ hasText: i ? 'offered' : 'No matching orders' })
                 .waitFor()
+            }
+            if (route === 'activity/mine' || route === 'activity') {
+              const previous = await page.evaluate(()=>localStorage.getItem('alpha06.networks'))
+              await page.locator('.scopeBar .networkTrigger').click()
+              const picker = page.locator('dialog[open]')
+              await picker.getByRole('button',{name:'Only Base Sepolia'}).click()
+              await page.locator('.networkTrigger .scopeName').filter({hasText:'Base Sepolia'}).waitFor({state:'attached'})
+              if(route === 'activity/mine') await page.locator('.inboxToolbar .chainTag').filter({hasText:'Base Sepolia'}).waitFor()
+              await capture(route+'-base')
+              await page.locator('.scopeBar .networkTrigger').click()
+              await picker.getByRole('button',{name:'Reset'}).click()
+              await picker.getByRole('button',{name:/Apply/}).click()
+              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')),previous)
             }
             if (route === 'portfolio/private') await page.getByText(/Open private offers on Base Sepolia/).waitFor()
             if (route === 'portfolio') {
@@ -290,7 +316,7 @@ export async function visuals(url, chain, block) {
               await button('Apply').click()
               assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '')
             }
-            if (route === 'activity/mine' || route === 'portfolio') {
+            if (route === 'portfolio') {
               await page.locator('.networkNav > button').click()
               const picker = page.locator('.networkNav dialog')
               await picker.locator('a[href="?network=84532#/' + route + '"]').waitFor()
@@ -333,12 +359,23 @@ export async function visuals(url, chain, block) {
               }
             }
             if (route === 'portfolio') {
+              await exerciseSearch('Filter positions')
               for (const section of ['orders','funds','history','networks','auto']) {
                 const tab = page.locator('.portfolioTabs a[href="#/portfolio/' + section + '"]')
                 await tab.click()
                 await page.locator('.portfolioTabs [aria-current][href="#/portfolio/' + section + '"]').waitFor()
                 if(section==='orders') await page.locator('.privateEntry[href^="?network=84532"]').waitFor()
-                if(section==='funds') await page.locator('#vault-funds').waitFor()
+                if(section==='orders') await exerciseSearch('Filter open orders')
+                if(section==='funds') {
+                  const hide = page.getByLabel('Hide zero balances')
+                  await hide.waitFor({timeout:120000})
+                  const cards = page.locator('.funds article')
+                  const total = await cards.count()
+                  await hide.check()
+                  assert.ok(await cards.count() <= total)
+                  await hide.uncheck()
+                  assert.equal(await cards.count(), total)
+                }
                 if(section==='networks') await page.locator('.overview').waitFor()
                 if(section!=='auto') await capture('tab-'+section)
               }

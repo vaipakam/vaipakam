@@ -105,14 +105,9 @@ export function Auto({ account, refresh, changed }: { account: Address; refresh:
             Set your limits once. Matching services can open eligible loans without another signature. Matches and
             reinvestment depend on available requests and a runner submitting transactions.
           </p>
-          <label>
-            Asset to lend{' '}
-            <select value={coin} onChange={(e) => pick(e.target.value as SymbolName)}>
-              {names.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
+          <div role="group" aria-label="Asset to lend" className="assetOptions">
+            {names.map(n => <button key={n} aria-pressed={coin===n} onClick={()=>pick(n)}><Token coin={n}/>{n}</button>)}
+          </div>
           <Asset key={coin} account={account} coin={coin} refresh={refresh} changed={changed} />
         </>
       )}

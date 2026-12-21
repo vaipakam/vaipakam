@@ -10,9 +10,9 @@ import { useEffect, useState } from 'react'
 import { chains, network, networkId, destination, type Network } from './chains.ts'
 import { snapshot, marketPath, type Feed } from './model.ts'
 export type Books = { id: Network; feed: Feed }[]
-export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', current: Feed | undefined, failed: boolean) {
+export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', current: Feed | undefined, failed: boolean, filterOverride?: ReturnType<typeof useAccountNetworks>) {
   const [others, set] = useState<Partial<Record<Network, { compact: boolean; feed: Feed | null }>>>({})
-  const [ids, filter] = useState<Network[]>(() => {
+  const [savedIds, filter] = useState<Network[]>(() => {
     try {
       const saved = localStorage.getItem('alpha06.networks')?.split(',')
       const known = chains.filter((n) => saved?.includes(String(n.id))).map((n) => n.id)
@@ -20,6 +20,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
     } catch {}
     return chains.map((n) => n.id)
   })
+  const ids = filterOverride?.ids ?? savedIds
   const [revision, reload] = useState(0)
   const compact = scope !== 'full'
   const target = scope === 'home' ? chains.map((c) => c.id) : ids
@@ -83,6 +84,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
   })
   function change(ids: Network[]) {
     const next = ids.length ? ids : chains.map((n) => n.id)
+    if (filterOverride) return filterOverride.change(next)
     filter(next)
     try {
       localStorage.setItem('alpha06.networks', next.length === chains.length ? '' : next.join(','))
@@ -90,7 +92,13 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
   }
   return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change, reload: () => reload(n => n + 1) }
 }
-export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetworks>; all: string }) {
+// Account filters never write the public Markets and Orders preference.
+export function useAccountNetworks(currentOnly = false) {
+  const [ids, change] = useState<Network[]>(() => currentOnly ? [networkId] : chains.map(c => c.id))
+  const states = chains.map(c => ({ ...c, state: ids.includes(c.id) ? 'Selected' : '' }))
+  return { ids, change: (next: Network[]) => change(next), states }
+}
+export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof useAccountNetworks>; all: string; hint?: string }) {
   const { states, ids, change } = data
   const [open, show] = useState(false)
   const [draft, set] = useState(ids)
@@ -138,7 +146,7 @@ export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetwo
       {open && (
         <Dialog title="Choose networks" close={() => show(false)}>
           <div className="automation networkPicker">
-            <small>Filters markets and orders on this device. Your wallet stays on its current network.</small>
+            <small>{hint ?? 'Filters markets and orders on this device. Your wallet stays on its current network.'}</small>
             <input
               className="input"
               type="search"
@@ -210,8 +218,17 @@ function visibleNetworks<T extends {id:Network}>(states:T[], visits:Record<numbe
 
 export function NetworkNav({path}:{path:string}) {
   const [open, set] = useState(false)
-  return <div className="networkNav">
-    <button aria-haspopup="dialog" onClick={()=>set(true)}><Mark id={networkId}/>{network.name}<ChevronDown size={16}/></button>
+  return <div className="networkNav scopeBar">
+    <div role="group" className="networkShortcuts" aria-label="View one network">
+      {visibleNetworks([...chains], {}, [networkId]).map(c =>
+        <a key={c.id} aria-current={c.id===networkId?'page':undefined} href={marketLink(c.id,path)}>
+          <Mark id={c.id}/>{c.name}
+        </a>
+      )}
+    </div>
+    <button className="networkTrigger" aria-haspopup="dialog" onClick={()=>set(true)}>
+      <span className="scopeName"><Mark id={networkId}/>{network.name}</span><span className="scopeCount">View network</span><ChevronDown size={16}/>
+    </button>
     {open && <Dialog title="View another network" close={()=>set(false)}>
       <div className="networkPicker">
         <p>This changes the page you view. Your wallet may ask to switch before a transaction.</p>
@@ -265,11 +282,13 @@ export function NetworkPositions({
   owner,
   verified,
   alerts = false,
+  ids,
 }: {
   data: ReturnType<typeof useNetworks>
   owner: string
   verified: boolean
   alerts?: boolean
+  ids: Network[]
 }) {
   const address = owner.toLowerCase()
   const [records, save] = useState<
@@ -287,7 +306,12 @@ export function NetworkPositions({
   const revision = data.all.find((b) => b.id === networkId)?.feed.time
   useEffect(() => {
     const cancel = new AbortController()
-    void limited(chains, cancel.signal, async ({ id }) => {
+    // Keep matching rows mounted during a background refresh. Their NFT
+    // dialogs own the pending transaction state. Discard deselected networks.
+    save(old => Object.fromEntries(Object.entries(old).filter(([id, record]) =>
+      record?.address === address && ids.some(selected => selected === Number(id))
+    )))
+    void limited(chains.filter(c => ids.includes(c.id)), cancel.signal, async ({ id }) => {
       const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(15000)])
       await Promise.all([
         heldLoans(address, id, signal).catch(() => undefined),
@@ -297,16 +321,16 @@ export function NetworkPositions({
       })
     })
     return () => cancel.abort()
-  }, [address, revision])
+  }, [address, revision, ids])
 
   return (
     <section className="panel pad overview">
-      <h2>{alerts ? 'Upcoming deadlines across networks' : 'Across test networks'}</h2>
+
       <p>
-        The indexer checks this public wallet address on each network. Open a network to verify your current positions
+        The indexer checks your public wallet address on the selected networks. Open a network to verify your current positions
         and claims. Deadlines below are estimates. Extensions and transfers may still be indexing.
       </p>
-      {data.states.map((n) => {
+      {data.states.filter(n => ids.includes(n.id)).map((n) => {
         const record = records[n.id]?.address === address ? records[n.id] : undefined
         const owned =
           record?.rows?.filter(
@@ -327,7 +351,7 @@ export function NetworkPositions({
                     : record
                       ? 'Positions unavailable'
                       : 'Checking positions…'}{' '}
-                  · {record?.orders ? orders.length + ' orders' : 'Orders unavailable'}
+                  · {record?.orders ? orders.length + ' orders' : record ? 'Orders unavailable' : 'Checking orders…'}
                 </b>{' '}
                 <small>{n.state}</small>
               </div>
