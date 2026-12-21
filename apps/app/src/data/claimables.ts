@@ -302,14 +302,14 @@ export interface BasketSplitRead {
 
 /**
  * #4537 part B / C4 — what a basket loan's in-kind close-out left under its
- * split lien, told apart by side from C4's own record, never from the lien
- * alone (`getBasketLien` gives only per-leg totals):
+ * split lien, told apart by side from C4's own records, never from the lien
+ * alone (`getBasketLien` gives only per-leg totals, equal to the leg record):
+ * - `getBasketRestHeld` is a flagged borrower's rest, per leg in leg order,
+ *   held for the borrower's side until its claim (`claimBasketRest`);
  * - while `basketSlicesRecorded` is true, the leg record
- *   (`getLoanCollateral`) is the lender side's slices, waiting for the
- *   lender's claim;
- * - whatever the split lien holds of a leg beyond that is a flagged
- *   borrower's rest, held for the borrower's side until its claim
- *   (design C4 rulings 3a).
+ *   (`getLoanCollateral`) less that held rest is the lender side's slice,
+ *   waiting for the lender's claim. Once it is false no lender slice is
+ *   left, though a held rest may remain.
  * Null when the loan is not a basket, or the lien is not split or has ended.
  * A deployment without one of the views reverts and reads as null. A
  * transport error is `'unconfirmed'`.
@@ -320,33 +320,24 @@ export async function readBasketSplit(
   loanId: number | string,
 ): Promise<BasketSplitRead | null | 'unconfirmed'> {
   const id = BigInt(loanId);
+  const read = (functionName: string) =>
+    publicClient.readContract({ address: diamond, abi: DIAMOND_ABI_VIEM, functionName, args: [id] } as never);
   try {
-    const [kind, legs] = (await publicClient.readContract({
-      address: diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getLoanCollateral',
-      args: [id],
-    } as never)) as readonly [number, readonly { asset: string; amount: bigint }[]];
+    const [kind, legs] = (await read('getLoanCollateral')) as readonly [
+      number,
+      readonly { asset: string; amount: bigint }[],
+    ];
     if (Number(kind) !== COLLATERAL_KIND_BASKET) return null;
-    const [, released, split, held] = (await publicClient.readContract({
-      address: diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getBasketLien',
-      args: [id],
-    } as never)) as readonly [string, boolean, boolean, readonly bigint[]];
+    const [, released, split] = (await read('getBasketLien')) as readonly [string, boolean, boolean, readonly bigint[]];
     if (released || !split) return null;
-    const recorded = (await publicClient.readContract({
-      address: diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'basketSlicesRecorded',
-      args: [id],
-    } as never)) as boolean;
+    const recorded = (await read('basketSlicesRecorded')) as boolean;
+    const [, heldAmounts] = (await read('getBasketRestHeld')) as readonly [readonly string[], readonly bigint[]];
     const out: BasketSplitRead = { lender: [], borrower: [] };
     legs.forEach((leg, i) => {
-      const total = held[i] ?? 0n;
-      const lender = recorded ? (leg.amount < total ? leg.amount : total) : 0n;
+      const held = heldAmounts[i] ?? 0n;
+      const lender = recorded && leg.amount > held ? leg.amount - held : 0n;
       if (lender > 0n) out.lender.push({ asset: leg.asset, amount: lender });
-      if (total > lender) out.borrower.push({ asset: leg.asset, amount: total - lender });
+      if (held > 0n) out.borrower.push({ asset: leg.asset, amount: held });
     });
     return out;
   } catch (e) {

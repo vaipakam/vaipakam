@@ -477,6 +477,10 @@ describe('probeClaim — a basket closed out in kind (#4537 part B)', () => {
     { asset: WETH, amount: 4n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
     { asset: WBTC, amount: 0n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
   ];
+  const legsWithRest = [
+    { asset: WETH, amount: 10n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
+    { asset: WBTC, amount: 6n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
+  ];
   const lenderReads = {
     ownerOf: ME,
     getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false],
@@ -485,13 +489,14 @@ describe('probeClaim — a basket closed out in kind (#4537 part B)', () => {
     },
   };
 
-  it('tells the lender side’s slices from a flagged borrower’s held rest by C4’s record, not the lien total', async () => {
-    // The lien holds 4 WETH + 6 WBTC; the leg record says 4 WETH is the
-    // lender's, so the 6 WBTC is the borrower's held rest.
+  it('tells the lender side’s slices from a flagged borrower’s held rest by C4’s records, not the lien total', async () => {
+    // The leg record (and the lien) holds 10 WETH + 6 WBTC; C4 records 6 WETH
+    // and 6 WBTC as the borrower's held rest, so the lender's slice is 4 WETH.
     const split = {
-      getLoanCollateral: [1, legs],
-      getBasketLien: [ME, false, true, [4n, 6n, 0n]],
+      getLoanCollateral: [1, legsWithRest],
+      getBasketLien: [ME, false, true, [10n, 6n, 0n]],
       basketSlicesRecorded: true,
+      getBasketRestHeld: [[WETH, WBTC], [6n, 6n]],
     };
     const asLender = await probeClaim(client({ ...lenderReads, ...split }), DIAMOND, ME, lender);
     expect(asLender.kind === 'claimable' && asLender.loan.claim.basketSlices).toEqual([{ asset: WETH, amount: 4n }]);
@@ -507,16 +512,20 @@ describe('probeClaim — a basket closed out in kind (#4537 part B)', () => {
       ME,
       borrowerLoan,
     );
-    expect(asBorrower.kind === 'claimable' && asBorrower.loan.claim.basketSlices).toEqual([{ asset: WBTC, amount: 6n }]);
+    expect(asBorrower.kind === 'claimable' && asBorrower.loan.claim.basketSlices).toEqual([
+      { asset: WETH, amount: 6n },
+      { asset: WBTC, amount: 6n },
+    ]);
   });
 
-  it('reads everything as the borrower’s held rest once no lender slice is recorded', async () => {
+  it('shows the lender no slice once none is recorded, though a rest is still held', async () => {
     const r = await probeClaim(
       client({
         ...lenderReads,
         getLoanCollateral: [1, legs],
-        getBasketLien: [ME, false, true, [2n, 0n, 0n]],
+        getBasketLien: [ME, false, true, [4n, 0n, 0n]],
         basketSlicesRecorded: false,
+        getBasketRestHeld: [[WETH, WBTC], [4n, 0n]],
       }),
       DIAMOND,
       ME,
@@ -531,7 +540,13 @@ describe('probeClaim — a basket closed out in kind (#4537 part B)', () => {
       [ME, true, true, [4n, 0n, 0n]],
     ]) {
       const r = await probeClaim(
-        client({ ...lenderReads, getLoanCollateral: [1, legs], getBasketLien: lien, basketSlicesRecorded: true }),
+        client({
+          ...lenderReads,
+          getLoanCollateral: [1, legs],
+          getBasketLien: lien,
+          basketSlicesRecorded: true,
+          getBasketRestHeld: [[WETH, WBTC], [0n, 0n]],
+        }),
         DIAMOND,
         ME,
         lender,
