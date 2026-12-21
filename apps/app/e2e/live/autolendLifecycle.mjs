@@ -121,7 +121,28 @@ export function sizingProblems(s, fmt = String) {
     );
   }
   if (s.request2 > available) out.push('the second request must fit the slot after the roll');
+  // The asset's least partial repayment (`minPartialBps` of the principal):
+  // below it the partial repayment is refused after loan 1 is already open.
+  const minPartialBps = s.minPartialBps ?? 0n;
+  if (s.partial * 10_000n < s.request1 * minPartialBps) {
+    out.push(
+      `the partial repayment (${fmt(s.partial)}) is below this asset's least partial repayment, ` +
+        `${Number(minPartialBps) / 100}% of the first loan (${fmt((s.request1 * minPartialBps + 9_999n) / 10_000n)})`,
+    );
+  }
   return out;
+}
+
+/**
+ * The slot's own limits, from the two requests and nothing else, so they fit
+ * whatever balance the lender already holds: the cap on live principal covers
+ * both loans, and the least fill is the smaller request.
+ *
+ * @param {{ request1: bigint, request2: bigint }} s
+ * @returns {{ maxExposure: bigint, minFill: bigint }}
+ */
+export function slotLimits(s) {
+  return { maxExposure: s.request1 + s.request2, minFill: s.request1 < s.request2 ? s.request1 : s.request2 };
 }
 
 function ordered(events) {

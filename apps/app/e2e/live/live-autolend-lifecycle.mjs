@@ -67,7 +67,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeErrorResult, erc20Abi, formatUnits, parseEventLogs, parseUnits, zeroAddress } from 'viem';
 import { addressOf, CHAINS, clientsFor, indexerOrigin, requireSigningRole } from './driver.mjs';
 import { redactUrl } from './redact.mjs';
-import { keeperPreflight, lifecycleVerdict, RUN_EVENTS, sizingProblems } from './autolendLifecycle.mjs';
+import { keeperPreflight, lifecycleVerdict, RUN_EVENTS, sizingProblems, slotLimits } from './autolendLifecycle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../../..');
@@ -329,7 +329,8 @@ async function main() {
   const intent = await read('getLenderIntent', [LENDER, lending.address, collateral.address, SLOT]);
   if (intent.active) BLOCK(`slot ${SLOT} on ${lending.symbol}/${collateral.symbol} is already active for the lender; pick a free SLOT so the evidence is this run's alone`);
   const startBalance = await read('getLendingBalance', [LENDER, lending.address]);
-  const problems = sizingProblems({ startBalance, funding, request1, partial, request2, interestMargin: request1 / 100n }, (v) => `${formatUnits(v, lending.decimals)} ${lending.symbol}`);
+  const { minPartialBps } = await read('getAssetRiskParams', [lending.address]);
+  const problems = sizingProblems({ startBalance, funding, request1, partial, request2, interestMargin: request1 / 100n, minPartialBps: BigInt(minPartialBps) }, (v) => `${formatUnits(v, lending.decimals)} ${lending.symbol}`);
   if (problems.length) BLOCK(`these sizes cannot prove reuse:\n  - ${problems.join('\n  - ')}`);
 
   // The slot asks each request for the collateral its loan-to-value limit
@@ -396,6 +397,7 @@ async function main() {
   console.log('\nLender:');
   await approveExact(LENDER_ROLE, lending, fromWallet, 'lender');
   await send(LENDER_ROLE, `add ${fmt(funding)} to the lending balance`, diamondCall('addLendingBalance', [lending.address, funding]));
+  const limits = slotLimits({ request1, request2 });
   const now = (await pub.getBlock()).timestamp;
   await send(
     LENDER_ROLE,
@@ -404,11 +406,11 @@ async function main() {
       lending.address,
       collateral.address,
       SLOT,
-      funding * 2n,
+      limits.maxExposure,
       BigInt(env('MIN_RATE_BPS', '500')),
       maxLtvBps,
       Math.max(30, Number(env('DURATION_DAYS', '7'))),
-      request1 < request2 ? request1 : request2,
+      limits.minFill,
       false,
       // Lend-until must leave room for a whole loan term after the second
       // match: the term plus a week covers the keeper waits.

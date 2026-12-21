@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keeperPreflight, lifecycleVerdict, sizingProblems, STAGES } from './autolendLifecycle.mjs';
+import { keeperPreflight, lifecycleVerdict, sizingProblems, slotLimits, STAGES } from './autolendLifecycle.mjs';
 
 const DIAMOND = '0x8dfc4e2cb6e68a7427a165e16496cd9e7e4cd66b';
 const LENDER = '0x00000000000000000000000000000000000000a1';
@@ -141,5 +141,17 @@ describe('reuse with other loans returning money (Codex #4862 r1)', () => {
     const otherAsset = ev('IntentLoanRolled', { owner: LENDER, roller: KEEPER, loanId: 8n, lendingAsset: WETH, collateralAsset: USDC, slot: 0, rolledAmount: 100n * E, newBalance: 100n * E });
     const v = lifecycleVerdict(run, [...beforeMatch2(logs), stranger, otherAsset, { ...logs[5], blockNumber: block + 1n }]);
     expect(v.reuse.ok).toBe(true);
+  });
+});
+
+describe('slot limits and the least partial repayment (Codex #4862 r3)', () => {
+  it('sizes the slot from the two requests, whatever the balance', () => {
+    expect(slotLimits({ request1: 120n, request2: 280n })).toEqual({ maxExposure: 400n, minFill: 120n });
+  });
+
+  it('refuses a partial repayment below the asset minimum', () => {
+    const base = { startBalance: 0n, funding: 200n, request1: 120n, partial: 30n, request2: 120n, interestMargin: 1n };
+    expect(sizingProblems({ ...base, minPartialBps: 2500n })).toEqual([]);
+    expect(sizingProblems({ ...base, minPartialBps: 3000n }).join()).toMatch(/least partial repayment/);
   });
 });
