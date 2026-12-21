@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
@@ -357,8 +358,8 @@ contract BasketAcceptTest is SetupTest {
     }
 
     /// @notice The legs returned to the stored borrower, who still holds
-    ///         the position, stay in their vault and become withdrawable:
-    ///         one event per leg names the same vault on both sides.
+    ///         the position, stay in their vault and become withdrawable; no
+    ///         leg is reported moved between owners.
     function test_returnInKindToTheStoredBorrowerCreditsTheLegs() public {
         uint256 loanId = _openBasketLoan();
         _cutMarkerHost();
@@ -366,11 +367,12 @@ contract BasketAcceptTest is SetupTest {
         uint256 balBefore = IERC20(legC).balanceOf(vault);
         uint256 wBefore = VaultDepositoryFacet(address(diamond)).withdrawableNow(borrower, 0, legC, 0);
 
-        vm.expectEmit(true, true, true, true, address(diamond));
-        emit BasketLegMoved(loanId, 0, mockCollateralERC20, borrower, borrower, 1_500 ether, 1_500 ether, OutflowReason.COLLATERAL_RELEASE);
-        vm.expectEmit(true, true, true, true, address(diamond));
-        emit BasketLegMoved(loanId, 1, legC, borrower, borrower, 1_300 ether, 1_300 ether, OutflowReason.COLLATERAL_RELEASE);
+        vm.recordLogs();
         BasketSplitMarkerHost(address(diamond)).returnInKindForTest(loanId, borrower);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != BasketLegMoved.selector, "no leg reported moved between owners");
+        }
 
         assertEq(IERC20(legC).balanceOf(vault), balBefore, "no token moved");
         assertEq(

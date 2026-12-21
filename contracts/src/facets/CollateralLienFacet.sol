@@ -227,6 +227,9 @@ contract CollateralLienFacet is IBasketLienHost {
     ///      balance, as every same-vault holder payout does: a basket leg
     ///      arrived purpose-bound, so releasing its lien alone would leave it
     ///      in the vault with no claim and nothing the owner may withdraw.
+    ///      That release is stated by the policy's own `VaultOutflow` per
+    ///      leg; `BasketLegMoved` is emitted only for a move between two
+    ///      owners.
     ///      The leg record is the caller's to empty. The stored borrower's
     ///      vault is resolved under the narrow move-out window, as a claim
     ///      does: the stored borrower may have been flagged since the loan
@@ -254,7 +257,11 @@ contract CollateralLienFacet is IBasketLienHost {
                 OutflowReason.COLLATERAL_RELEASE
             );
             LibSanctionedLock.endMoveOut(s);
-            emit BasketLegMoved(loanId, i, legs[i].asset, from, to, amount, arrived, OutflowReason.COLLATERAL_RELEASE);
+            // A same-vault release moves nothing between owners: the policy's
+            // own outflow event states it, and no leg is reported moved.
+            if (to != from) {
+                emit BasketLegMoved(loanId, i, legs[i].asset, from, to, amount, arrived, OutflowReason.COLLATERAL_RELEASE);
+            }
         }
     }
 
