@@ -11,6 +11,7 @@ reads under the same per-caller rate limit as every other caller. An Origin
 check stops only other sites' pages, as before, and the rate limit is still
 what bounds a script.
 
-When mainnet chains are added to the proxy, external apps come off the list
-in the same change. The configuration comment and the proxy's README now say
-so.
+On mainnet the proxy allows only apps we deploy and control. alpha06 joins
+it there if and when we take the app over; until then it is a test-network
+entry, and the change that adds mainnet chains leaves it off. The
+configuration comment and the proxy's README say so.
