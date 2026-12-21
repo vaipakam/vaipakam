@@ -114,9 +114,6 @@ contract BasketSaleTestHost is IBasketLienHost {
         emit InKindReturnAsked(loanId, to);
     }
 
-    /// @dev The put-back seam; no sale here leaves a leg unsold.
-    function incrementBasketLegLien(uint256, uint256, uint256) external pure {}
-
     /// @dev Moves every leg to the holder's vault through the consolidation
     ///      class, as part B's host does; no lien to move here.
     function consolidateBasketLegs(uint256 loanId, address to) external {
