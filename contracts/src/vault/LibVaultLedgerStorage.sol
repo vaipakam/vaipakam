@@ -48,6 +48,13 @@ library LibVaultLedgerStorage {
         ///         names with their amounts and limits (`LibVaultLienTypes.Leg`);
         ///         empty for every other lien.
         mapping(bytes32 key => LibVaultLienTypes.Leg[]) legs;
+        /// @notice #3379 B3 part 2c-3b — per loan this vault's lending balance
+        ///         funded, the row and what it gave (`LibVaultLienTypes.Funded`).
+        mapping(uint256 loanId => LibVaultLienTypes.Funded) funded;
+        /// @notice #3379 B3 part 2c-3b — per lending balance row key, what the
+        ///         loans it funded still owe it: the sum of each open funding
+        ///         record's `drew - renewed`.
+        mapping(bytes32 key => uint256) owedOut;
     }
 
     function layout() internal pure returns (Layout storage l) {

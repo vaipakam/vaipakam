@@ -96,7 +96,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, amount);
     }
 
     function _capital() internal view returns (uint256) {
@@ -195,7 +195,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, PRINCIPAL);
         assertEq(_capital(), PRINCIPAL, "capital == funded");
         assertEq(
             ERC20(mockERC20).balanceOf(lender),
@@ -230,7 +230,7 @@ contract LenderIntentCapitalTest is SetupTest {
         _setIntent();
         vm.prank(lender);
         vm.expectRevert(LendingBalanceFacet.LendingBalanceInvalidAmount.selector);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 0);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, 0);
     }
 
     // ─── 3. Withdraw — the owner's own money, through the owner door ──────
@@ -513,7 +513,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20)
         );
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, PRINCIPAL);
     }
 
     /// @dev #3811 — the balance serves every pair, so a collateral asset's

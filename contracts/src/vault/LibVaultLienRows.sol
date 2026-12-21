@@ -3,6 +3,8 @@ pragma solidity ^0.8.29;
 
 import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
 import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
+import {LibVaultProtectionStorage as P} from "./LibVaultProtectionStorage.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /**
  * @title  LibVaultLienRows
@@ -43,6 +45,21 @@ library LibVaultLienRows {
     event LienStanding(
         bytes32 indexed key, bytes32 indexed commitment, uint256 renewCeiling, bool renewInterest, uint64 renewUntil
     );
+
+    /// @notice #3379 B3 part 2c-3b — the row `key` widened by `amount`
+    ///         without a fresh owner proof, within the standing terms its
+    ///         owner signed: a lending balance renewing what the loan `ref`
+    ///         it funded returned. `rowAfter` is the row's amount now,
+    ///         `roomLeft` what the ceiling still allows on top of the row and
+    ///         what its loans owe.
+    event LienRenewed(bytes32 indexed key, uint256 indexed ref, uint256 amount, uint256 rowAfter, uint256 roomLeft);
+    /// @notice A widening within standing terms refused. `reason`: 1 no
+    ///         standing terms, 2 past their end date, 3 the vault is locked,
+    ///         4 the account was recovered, 5 locked or replaced since the
+    ///         owner signed, 6 past the ceiling, 7 a class with no standing
+    ///         widening, 8 interest the owner's terms do not renew, 9 not
+    ///         free in the vault, 10 no loan this row funded.
+    error StandingWidenRefused(bytes32 key, uint8 reason);
 
     /// @notice The collateral lien `key` records the loan terms its owner
     ///         signed: lent at most `principal`, at `rateBps` at most, over
@@ -97,6 +114,11 @@ library LibVaultLienRows {
     ///      and each leg's asset and amount from word 8.
     ///      keccak256("vaipakam.vault.commitments.held").
     bytes32 private constant HELD_SLOT = keccak256("vaipakam.vault.commitments.held");
+    /// @dev #3379 B3 part 2c-3b — the transient base of what each lending
+    ///      balance row gave up in this transaction (word = keccak256(key,
+    ///      base)), which a funding record may take.
+    ///      keccak256("vaipakam.vault.lending.drawn").
+    bytes32 private constant DRAWN_SLOT = keccak256("vaipakam.vault.lending.drawn");
 
     /**
      * @notice Hold, for the rest of this transaction, what the owner's
@@ -300,6 +322,7 @@ library LibVaultLienRows {
             uint256 agg = l.liened[asset][tokenId];
             if (amount > agg) revert LedgerUnderflow(LIENED, asset, tokenId, amount, agg);
             l.liened[asset][tokenId] = agg - amount;
+            if (class_ == LT.LENDING_MANDATE) _noteDrawn(k, amount);
         }
         if (next == 0) delete l.liens[k];
         else r.amount = next;
@@ -347,8 +370,83 @@ library LibVaultLienRows {
             emit LienCommitted(k, commitment);
         }
         st.commitment = commitment;
+        P.Layout storage p = P.layout();
+        st.lockCount = p.lockCount;
+        st.epoch = p.epoch;
         l.standing[k] = st;
         emit LienStanding(k, commitment, st.renewCeiling, st.renewInterest, st.renewUntil);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — the one rule for widening a row WITHOUT
+     *         a fresh owner proof: only within the standing terms its owner
+     *         signed. The row's standing must be in force (before its end,
+     *         the vault neither locked nor recovered, and neither locked nor
+     *         replaced since the owner signed), the amount free in this
+     *         vault, and the class's own bound met: a lending balance's row
+     *         plus what its loans still owe (`owedOut`, already moved by the
+     *         caller) within its `renewCeiling`. No other class widens this
+     *         way. Never opens a row the owner did not sign for.
+     * @param ref      The loan whose return renews the row (for the event).
+     * @param interest Whether the amount carries interest beyond the
+     *                 principal the loan drew, which the terms must allow.
+     */
+    function widenStanding(
+        L.Layout storage l,
+        uint8 class_,
+        uint256 rowRef,
+        uint256 ref,
+        address asset,
+        uint256 amount,
+        bool interest
+    ) internal {
+        bytes32 k = LT.key(class_, rowRef);
+        LT.Standing storage st = l.standing[k];
+        if (st.commitment == bytes32(0)) revert StandingWidenRefused(k, 1);
+        if (block.timestamp > st.renewUntil) revert StandingWidenRefused(k, 2);
+        P.Layout storage p = P.layout();
+        if (p.locked) revert StandingWidenRefused(k, 3);
+        if (p.recovered) revert StandingWidenRefused(k, 4);
+        if (p.lockCount != st.lockCount || p.epoch != st.epoch) revert StandingWidenRefused(k, 5);
+        if (class_ != LT.LENDING_MANDATE) revert StandingWidenRefused(k, 7);
+        if (interest && !st.renewInterest) revert StandingWidenRefused(k, 8);
+        uint256 rowAfter = l.liens[k].amount + amount;
+        uint256 exposure = rowAfter + l.owedOut[k];
+        if (exposure > st.renewCeiling) revert StandingWidenRefused(k, 6);
+        // What it sets aside must be free: by this record and, for the
+        // ERC-20 a lending balance holds, by the vault's own token balance.
+        uint256 free = L.freeOf(l, asset, 0);
+        uint256 taken = l.liened[asset][0] + l.held[asset][0];
+        uint256 bal = IERC20(asset).balanceOf(address(this));
+        uint256 room = bal > taken ? bal - taken : 0;
+        if (room < free) free = room;
+        if (amount > free) revert StandingWidenRefused(k, 9);
+        adjust(l, class_, rowRef, asset, 0, amount, true);
+        emit LienRenewed(k, ref, amount, rowAfter, st.renewCeiling - exposure);
+    }
+
+    /// @dev Note `amount` given up by the lending balance row `k` in this
+    ///      transaction, for a funding record to take ({takeDrawn}).
+    function _noteDrawn(bytes32 k, uint256 amount) private {
+        bytes32 w = keccak256(abi.encode(k, DRAWN_SLOT));
+        assembly {
+            tstore(w, add(tload(w), amount))
+        }
+    }
+
+    /// @notice Take up to `amount` of what the lending balance row `k` gave
+    ///         up in this transaction: what a funding record may claim. Never
+    ///         more than the row gave up, and each part taken once.
+    function takeDrawn(bytes32 k, uint256 amount) internal returns (uint256 taken) {
+        bytes32 w = keccak256(abi.encode(k, DRAWN_SLOT));
+        uint256 drawn;
+        assembly {
+            drawn := tload(w)
+        }
+        taken = amount < drawn ? amount : drawn;
+        assembly {
+            tstore(w, sub(drawn, taken))
+        }
     }
 
     /**

@@ -105,12 +105,28 @@ library LibVaultLienTypes {
     ///         funded returned) is bounded by them: `renewCeiling` caps the
     ///         set-aside amount plus what its loans still owe (0 = no
     ///         renewal), `renewInterest` lets returned interest be renewed as
-    ///         well as principal, and none runs after `renewUntil`.
+    ///         well as principal, and none runs after `renewUntil`. The
+    ///         vault stamps its own lock count and replacement epoch when the
+    ///         owner signs: a lock, a later lock or a replacement of the
+    ///         account since then ends every renewal (`lockCount`, `epoch`).
     struct Standing {
         bytes32 commitment;
         uint256 renewCeiling;
         bool renewInterest;
         uint64 renewUntil;
+        uint64 lockCount;
+        uint64 epoch;
+    }
+
+    /// @notice #3379 B3 part 2c-3b — a loan the lending balance row `key`
+    ///         funded, as this vault recorded it: `drew` is what left the row
+    ///         for the loan in the transaction that opened or took it (never
+    ///         more than the row actually gave up then), `renewed` how much of
+    ///         that principal a renewal has already set aside again.
+    struct Funded {
+        bytes32 key;
+        uint256 drew;
+        uint256 renewed;
     }
 
     /// @notice The loan terms an owner's commitment signs for the collateral

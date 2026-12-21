@@ -577,8 +577,10 @@ contract AggregatorAdapterImplementation is
     ///      lending balance under the adapter's own `LendingBalance`
     ///      commitment: the adapter owns its vault, so it authorizes the
     ///      commitment there and sends the add with the call proof, in this
-    ///      transaction. No renewal: the adapter re-adds what its loans return
-    ///      itself. `tolerant`: a refused add (or no vault yet) leaves the
+    ///      transaction. Renewals open without bound or end date: the adapter's
+    ///      own keeper or principal runs its rolls and re-commits
+    ///      (`rollLoan`, `recommitHeld`), and the vault renews only what a
+    ///      loan its balance funded returned. `tolerant`: a refused add (or no vault yet) leaves the
     ///      tokens here, sweepable, instead of reverting; an authorization
     ///      left unused names only this one-off commitment and ends with the
     ///      transaction.
@@ -589,16 +591,16 @@ contract AggregatorAdapterImplementation is
         IAdapterVaultCommit(v).authorize(
             T.structHash(
                 T.KIND_LENDING_BALANCE,
-                abi.encode(nonce, block.timestamp, lend, uint256(0), amount, uint256(0), false, uint64(0))
+                abi.encode(nonce, block.timestamp, lend, uint256(0), amount, type(uint256).max, true, type(uint64).max)
             )
         );
         T.VaultProof memory proof =
             T.VaultProof({proof: T.PROOF_CALL, nonce: nonce, deadline: block.timestamp, sig: ""});
         if (!tolerant) {
-            d.addLendingBalance(lend, amount, 0, false, 0, proof);
+            d.addLendingBalance(lend, amount, type(uint256).max, true, type(uint64).max, proof);
             return;
         }
-        try d.addLendingBalance(lend, amount, 0, false, 0, proof) {} catch {}
+        try d.addLendingBalance(lend, amount, type(uint256).max, true, type(uint64).max, proof) {} catch {}
     }
 
     /// @dev Pull the un-lent capital back from the intent (Diamond -> this),

@@ -25,6 +25,9 @@ interface IVaultLedgerCode {
     function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
     function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
+    function lienFunded(address asset, uint256 loanId, uint256 amount) external;
+    function lienRenew(address asset, uint256 loanId, uint256 amount, bool closes) external;
+    function lienFundingClosed(uint256 loanId) external;
 }
 
 /**
@@ -91,6 +94,28 @@ library LibVaultLedger {
     ///         the owner signed (`VaultLedger.setCollateralTerms`).
     function setCollateralTerms(address user, uint256 loanId, LibVaultLienTypes.Lien memory terms) internal {
         IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.setCollateralTerms, (loanId, terms)));
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `user`'s lending balance in `asset`
+    ///         funded the loan `loanId`: the vault records what the row gave
+    ///         up for it in this transaction, at most `amount`.
+    function lienFunded(address user, address asset, uint256 loanId, uint256 amount) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienFunded, (asset, loanId, amount)));
+    }
+
+    /// @notice #3379 B3 part 2c-3b — renew `amount` the loan `loanId`
+    ///         returned into `user`'s lending balance in `asset`, within the
+    ///         standing terms its owner signed; `closes` ends the loan's record.
+    function lienRenew(address user, address asset, uint256 loanId, uint256 amount, bool closes) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, closes))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — the loan `loanId` left its slot: end
+    ///         `user`'s vault's record of funding it (only ever shrinks).
+    function lienFundingClosed(address user, uint256 loanId) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienFundingClosed, (loanId)));
     }
 
     /// @notice `user`'s vault; refuses an account that has none.

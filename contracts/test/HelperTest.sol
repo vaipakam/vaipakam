@@ -1375,7 +1375,7 @@ contract HelperTest {
 
     /// @dev #3811 — mirrors `DeployDiamond._getLendingBalanceSelectors`.
     function getLendingBalanceFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](9);
+        selectors = new bytes4[](10);
         selectors[0] = LendingBalanceFacet.addLendingBalance.selector;
         selectors[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         selectors[2] = LendingBalanceFacet.getLendingBalance.selector;
@@ -1385,6 +1385,7 @@ contract HelperTest {
         selectors[6] = LendingBalanceFacet.setRelendReturns.selector; // #3934 (K3)
         selectors[7] = LendingBalanceFacet.setLendingSlotLimits.selector; // #3811 (EIP-170 move)
         selectors[8] = LendingBalanceFacet.getLendingSlotLimits.selector; // #3811
+        selectors[9] = LendingBalanceFacet.renewFromLoan.selector; // #3379 B3 part 2c-3b
     }
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantMarketSelectors`.

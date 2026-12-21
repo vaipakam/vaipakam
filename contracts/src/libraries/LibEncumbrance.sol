@@ -905,13 +905,19 @@ library LibEncumbrance {
     ///         balance; nothing else writes it. The caller MUST already
     ///         hold `amount` free in `owner`'s vault, and then reconciles the
     ///         ledger (`MarketLedgerFacet.syncBalance`).
-    ///         `renewal` = a keeper's roll or recommit of a repaid loan's
-    ///         proceeds, which still widens the vault row here (#3379 B3 part
-    ///         2c-3b binds it to the row's own record of what its loans
-    ///         returned and the renewal terms its owner signed). Otherwise the
-    ///         owner's own `LendingBalance` commitment already widened the row
-    ///         in the vault, in the same call (2c-3a).
-    function lienLendingBalance(address owner, address lendingAsset, uint256 amount, bool renewal) internal {
+    ///         `renewLoan` non-zero = a roll or recommit of what that loan
+    ///         returned: the vault widens the row itself, only as a renewal of
+    ///         a loan the row funded and within the renewal terms its owner
+    ///         signed (`VaultLedger.lienRenew`); `closes` = the loan's last
+    ///         return. Zero = the owner's own `LendingBalance` commitment,
+    ///         which already widened the row in the vault in the same call.
+    function lienLendingBalance(
+        address owner,
+        address lendingAsset,
+        uint256 amount,
+        uint256 renewLoan,
+        bool closes
+    ) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 before = s.lendingBalance[owner][lendingAsset];
@@ -919,9 +925,7 @@ library LibEncumbrance {
         // #4163 — the balance's waiting-since time moves with the arrival.
         LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
-        if (renewal) {
-            _row(owner, LibVaultLienTypes.LENDING_MANDATE, uint256(uint160(lendingAsset)), lendingAsset, 0, amount, true);
-        }
+        if (renewLoan != 0) LibVaultLedger.lienRenew(owner, lendingAsset, renewLoan, amount, closes);
         LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 

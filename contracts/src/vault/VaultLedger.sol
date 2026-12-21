@@ -252,6 +252,93 @@ contract VaultLedger {
         emit LienPrincipalOwed(k, principalOwed, m.interestBound);
     }
 
+    /// @notice #3379 B3 part 2c-3b — the lending balance row for `asset`
+    ///         funded the loan `loanId` with `drew` (what the row gave up for
+    ///         it in this transaction).
+    event LienFunded(bytes32 indexed key, uint256 indexed loanId, uint256 drew);
+    /// @notice The funding record of `loanId` ended with `owedLeft` of what
+    ///         it drew not renewed: no longer owed to the row.
+    event LienFundingClosed(bytes32 indexed key, uint256 indexed loanId, uint256 owedLeft);
+
+    /**
+     * @notice #3379 B3 part 2c-3b — record that this vault's lending balance
+     *         in `asset` funded the loan `loanId`: what the row gave up for
+     *         it in THIS transaction, at most `amount`. The vault takes the
+     *         figure from its own note of the row's draws, so a record never
+     *         claims more than left the row, and each draw backs one record.
+     *         A loan already recorded, or no draw, records nothing more. Only
+     *         the vault's Diamond, at the step that puts a loan in a slot.
+     */
+    function lienFunded(address asset, uint256 loanId, uint256 amount) external {
+        _write();
+        L.Layout storage l = L.layout();
+        if (l.funded[loanId].key != bytes32(0)) return;
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        uint256 drew = R.takeDrawn(k, amount);
+        if (drew == 0) return;
+        l.funded[loanId] = LT.Funded({key: k, drew: drew, renewed: 0});
+        l.owedOut[k] += drew;
+        emit LienFunded(k, loanId, drew);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — renew: set aside again, in the lending
+     *         balance row for `asset`, `amount` that the loan `loanId` this
+     *         row funded returned, without a fresh owner proof. The part up
+     *         to what the loan drew and was not renewed before is principal;
+     *         the rest is interest, which the owner's terms must allow. The
+     *         row widens only within its standing terms
+     *         (`LibVaultLienRows.widenStanding`). `closes`: the loan's last
+     *         return, which ends its record. Only the vault's Diamond.
+     */
+    function lienRenew(address asset, uint256 loanId, uint256 amount, bool closes) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = l.funded[loanId];
+        if (f.key != k) revert R.StandingWidenRefused(k, 10);
+        uint256 left = f.drew - f.renewed;
+        uint256 principal = amount < left ? amount : left;
+        f.renewed += principal;
+        uint256 owed = l.owedOut[k] - principal;
+        if (closes) {
+            owed -= left - principal;
+            delete l.funded[loanId];
+            emit LienFundingClosed(k, loanId, left - principal);
+        }
+        l.owedOut[k] = owed;
+        R.widenStanding(l, LT.LENDING_MANDATE, uint256(uint160(asset)), loanId, asset, amount, amount > principal);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — the loan `loanId` left the slot its
+     *         funding came from without a renewal (its lender claim, a sale,
+     *         a takeover away): its record ends and what it still owed leaves
+     *         the row's `owedOut`. Only ever shrinks. Only the vault's Diamond.
+     */
+    function lienFundingClosed(uint256 loanId) external {
+        _write();
+        L.Layout storage l = L.layout();
+        LT.Funded memory f = l.funded[loanId];
+        if (f.key == bytes32(0)) return;
+        uint256 left = f.drew - f.renewed;
+        l.owedOut[f.key] -= left;
+        delete l.funded[loanId];
+        emit LienFundingClosed(f.key, loanId, left);
+    }
+
+    /// @notice The funding record of `loanId` in this vault (empty if none).
+    function fundedOf(uint256 loanId) external view returns (LT.Funded memory) {
+        return L.layout().funded[loanId];
+    }
+
+    /// @notice What the loans this vault's lending balance in `asset` funded
+    ///         still owe it, and its standing terms: the row's renewal room
+    ///         is `renewCeiling` less the row and this.
+    function owedOutOf(address asset) external view returns (uint256) {
+        return L.layout().owedOut[LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)))];
+    }
+
     /// @notice The lien of `class_` for `ref` in this vault (an empty row if none).
     function lienOf(uint8 class_, uint256 ref) external view returns (LT.Lien memory) {
         return L.layout().liens[LT.key(class_, ref)];

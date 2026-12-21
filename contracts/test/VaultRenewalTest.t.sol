@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
+import {SetupTest} from "./SetupTest.t.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
+import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
+import {LibVaultLienRows} from "../src/vault/LibVaultLienRows.sol";
+
+/**
+ * @title  VaultRenewalTest
+ * @notice #3379 B3 part 2c-3b — a lending balance renews what its loans
+ *         return only as the vault allows: the vault records each loan the
+ *         balance funded, from what the row gave up for it, and widens the
+ *         row again only within the renewal terms its owner signed (the
+ *         ceiling on the row plus what its loans owe, interest only where
+ *         allowed, before the end date, never after a lock).
+ */
+contract VaultRenewalTest is SetupTest {
+    address internal solver;
+
+    uint256 internal constant PRINCIPAL = 1000 ether;
+    uint256 internal constant MAX_EXPOSURE = 10_000 ether;
+    uint256 internal constant MIN_RATE_BPS = 500;
+    uint16 internal constant MAX_INIT_LTV_BPS = 5000;
+    uint32 internal constant MAX_DURATION = 30;
+    uint256 internal constant MIN_FILL = 100 ether;
+
+    function setUp() public {
+        setupHelper();
+        solver = makeAddr("intentSolver");
+        vm.startPrank(owner);
+        ConfigFacet(address(diamond)).setPartialFillEnabled(true);
+        vm.stopPrank();
+        vm.prank(owner);
+        LenderIntentFacet(address(diamond)).setLenderIntentEnabled(true);
+        LibTestCalmPair.checkpoint(address(diamond), mockCollateralERC20, mockERC20);
+    }
+
+    function _setIntent() internal {
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, mockCollateralERC20, 0, MAX_EXPOSURE, MIN_RATE_BPS,
+            MAX_INIT_LTV_BPS, MAX_DURATION, MIN_FILL, false, 0, false, true,
+            LibVaipakam.IntentRateTerms(0, 0, false),
+            type(uint64).max
+        );
+        LibTestTiming.waitOutIntentAge(address(diamond), lender, mockERC20, mockCollateralERC20);
+    }
+
+    function _fund(uint256 amount, uint256 ceiling, bool interest, uint64 until) internal {
+        ERC20Mock(mockERC20).mint(lender, amount);
+        vm.prank(lender);
+        ERC20(mockERC20).approve(address(diamond), amount);
+        vm.prank(lender);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount, ceiling, interest, until);
+    }
+
+    function _fill() internal returns (uint256 loanId, address b) {
+        _setIntent();
+        b = _newBorrower("renewB");
+        uint256 cp = _postBorrower(b);
+        vm.prank(solver);
+        loanId = OfferMatchIntentFacet(address(diamond)).matchIntent(
+            lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
+        );
+    }
+
+    function _fillAndRepay(uint256 ceiling, bool interest, uint64 until) internal returns (uint256 loanId) {
+        _fund(PRINCIPAL, ceiling, interest, until);
+        address b;
+        (loanId, b) = _fill();
+        vm.prank(b);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+    }
+
+    function _vault(address who) internal returns (VaipakamVaultImplementation) {
+        return VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(who));
+    }
+
+    function _funded(uint256 loanId) internal returns (LT.Funded memory) {
+        return abi.decode(_vault(lender).ledger(abi.encodeCall(VaultLedger.fundedOf, (loanId))), (LT.Funded));
+    }
+
+    function _owedOut() internal returns (uint256) {
+        return abi.decode(_vault(lender).ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256));
+    }
+
+    function _row() internal returns (uint256) {
+        return abi.decode(
+            _vault(lender).ledger(abi.encodeCall(VaultLedger.lienOf, (LT.LENDING_MANDATE, uint256(uint160(mockERC20))))),
+            (LT.Lien)
+        ).amount;
+    }
+
+    function _key() internal view returns (bytes32) {
+        return LT.key(LT.LENDING_MANDATE, uint256(uint160(mockERC20)));
+    }
+
+    function _newBorrower(string memory name) internal returns (address b) {
+        b = makeAddr(name);
+        ERC20Mock(mockERC20).mint(b, 1_000_000 ether);
+        ERC20Mock(mockCollateralERC20).mint(b, 1_000_000 ether);
+        vm.prank(b);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.prank(b);
+        ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        vm.prank(b);
+        ProfileFacet(address(diamond)).setUserCountry("US");
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
+    }
+
+    function _postBorrower(address creator) internal returns (uint256 offerId) {
+        vm.prank(creator);
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Borrower,
+                lendingAsset: mockERC20,
+                amount: PRINCIPAL,
+                interestRateBps: MIN_RATE_BPS,
+                collateralAsset: mockCollateralERC20,
+                collateralAmount: 2 * PRINCIPAL,
+                durationDays: MAX_DURATION,
+                assetType: LibVaipakam.AssetType.ERC20,
+                tokenId: 0,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: false,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: PRINCIPAL,
+                interestRateBpsMax: MIN_RATE_BPS + 100,
+                collateralAmountMax: 2 * PRINCIPAL,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: true,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
+            }),
+            type(uint64).max
+        );
+        LibTestTiming.waitOutTermsAge(address(diamond), offerId); // #3443
+    }
+
+    // ─── The funding record ─────────────────────────────────────────────
+
+    function test_fill_recordsWhatTheRowGaveUp() public {
+        _fund(PRINCIPAL, type(uint256).max, true, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        LT.Funded memory f = _funded(loanId);
+        assertEq(f.key, _key(), "the lending balance row funded it");
+        assertEq(f.drew, PRINCIPAL, "what left the row for the loan");
+        assertEq(f.renewed, 0);
+        assertEq(_owedOut(), PRINCIPAL, "the row's loans owe it the principal");
+    }
+
+    function test_claimWithoutRenewal_endsTheRecord() public {
+        uint256 loanId = _fillAndRepay(type(uint256).max, true, type(uint64).max);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        assertEq(_funded(loanId).key, bytes32(0), "record ended");
+        assertEq(_owedOut(), 0, "nothing owed to the row any more");
+    }
+
+    // ─── Renewals within the owner's terms ──────────────────────────────
+
+    function test_roll_renewsWithinTheTerms_andEndsTheRecord() public {
+        uint256 loanId = _fillAndRepay(type(uint256).max, true, type(uint64).max);
+        assertEq(_row(), 0, "the fill drew the row");
+        vm.recordLogs();
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+        uint256 row = _row();
+        assertGt(row, PRINCIPAL, "principal and interest set aside again");
+        assertEq(_funded(loanId).key, bytes32(0), "the roll ended the record");
+        assertEq(_owedOut(), 0);
+    }
+
+    function test_roll_refusedWithoutRenewalTerms() public {
+        uint256 loanId = _fillAndRepay(0, false, 0);
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(2)));
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+    }
+
+    function test_roll_refusedPastTheCeiling() public {
+        uint256 loanId = _fillAndRepay(PRINCIPAL, true, type(uint64).max);
+        // Principal plus interest would pass the ceiling the owner signed.
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(6)));
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+    }
+
+    function test_roll_refusesInterestTheTermsDoNotRenew() public {
+        uint256 loanId = _fillAndRepay(type(uint256).max, false, type(uint64).max);
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(8)));
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+    }
+
+    function test_roll_refusedPastTheEndDate() public {
+        uint64 until = uint64(block.timestamp + 10 days);
+        uint256 loanId = _fillAndRepay(type(uint256).max, true, until);
+        vm.warp(uint256(until) + 1);
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(2)));
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+    }
+
+    function test_roll_refusedAfterALock() public {
+        uint256 loanId = _fillAndRepay(type(uint256).max, true, type(uint64).max);
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        LibTestProtection.lock(address(diamond), lender, lender);
+        vm.expectRevert();
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+    }
+
+    // ─── Only the Diamond, only a recorded loan ─────────────────────────
+
+    function test_renew_refusedForALoanTheRowDidNotFund() public {
+        _fund(PRINCIPAL, type(uint256).max, true, type(uint64).max);
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(10)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 1 ether, false)));
+    }
+
+    function test_funded_recordsNothingWithoutADraw() public {
+        _fund(PRINCIPAL, type(uint256).max, true, type(uint64).max);
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, PRINCIPAL)));
+        assertEq(_funded(777).key, bytes32(0), "no draw in this transaction, no record");
+        assertEq(_owedOut(), 0);
+    }
+
+    function test_renewEntries_onlyTheDiamond() public {
+        _fund(PRINCIPAL, type(uint256).max, true, type(uint64).max);
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, lender));
+        vm.prank(lender);
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 1, 1 ether, false)));
+    }
+}
