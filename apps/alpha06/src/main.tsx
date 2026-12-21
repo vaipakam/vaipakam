@@ -530,6 +530,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         ) : page === 'markets' && content ? (
           pair ? (
             <Market
+              viewer={viewing}
               dock={setDock}
               initialLend={payload === 'lend' || payload === 'post-lend'}
               initialPost={payload === 'post-lend' || payload === 'post-borrow'}
