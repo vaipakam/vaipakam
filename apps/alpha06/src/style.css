@@ -2426,3 +2426,10 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
   .guidePanel.brief{inset:auto 0 0;width:100%;max-width:100%;border-radius:20px 20px 0 0;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
   .guidePanel.article{width:100%;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
 }
+.fundFlow{display:grid;gap:6px;padding:14px 16px;margin-block:14px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.fundFlow small{line-height:1.5;color:var(--muted)}
+.fundFlow strong{font-size:16px}
+.returns{margin-block:14px;border-block:1px solid var(--line);padding-block:12px;overflow-wrap:anywhere}
+.returns summary{cursor:pointer;font-weight:600}
+.returns .between{padding-block:10px;border-top:1px solid var(--line)}
+.returns p{margin:6px 0;color:var(--muted)}

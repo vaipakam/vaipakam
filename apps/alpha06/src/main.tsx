@@ -299,7 +299,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('account')
                     }}
                   >
-                    Account protection
+                    Account controls
                   </button>
                   <button
                     onClick={() => {

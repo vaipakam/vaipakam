@@ -1,3 +1,4 @@
+import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useState, useEffect } from 'react'
 import type { Address, Hex } from 'viem'
@@ -303,6 +304,8 @@ function InstantReview({
           </small>
           {directFirst && alternative}
           <h3>Instant · {estimate(q.cost) + coin} estimated cost</h3>
+          <FundFlow amount={exact(collateral)+token} from="Vault and wallet amounts below" to="Pledged collateral"
+            effect="Each fill opens a loan. Net proceeds go to your vault. Token approval alone opens no loan."/>
           <p>
             Up to 256 balances, 48 rules, 48 pro-rata offers and 16 pairs. {q.limited && 'Search truncated.'} Funds
             are not reserved.
@@ -403,7 +406,7 @@ function InstantReview({
                 {q.direct && q.fills.length === 2 && (
                   <label className="check">
                     <input type="checkbox" checked={guide} onChange={e => guideGrouping(e.target.checked)} />
-                    Guide me through grouping after borrowing. I’ll confirm that transaction separately.
+                    Guide me through grouping after borrowing (pre-selected). I’ll confirm that transaction separately.
                   </label>
                 )}
                 <label className="check">

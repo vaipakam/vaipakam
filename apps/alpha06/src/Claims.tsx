@@ -1,3 +1,4 @@
+import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useState } from 'react'
 import type { Hex } from 'viem'
@@ -118,7 +119,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
               )}
               {candidates.some((l) => l.hf !== undefined && l.hf < 12n * 10n ** 17n) && (
                 <p className="risk">
-                  A borrowing below 1.2 health uses one of these tokens. Review Add collateral to pledge part of this
+                  A borrowing below 1.2 health uses one of these tokens. The collateral option pledges part of this
                   claim.
                 </p>
               )}
@@ -251,15 +252,17 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           )}
           <p>
             {mode === 'wallet'
-              ? 'Only newly released funds can be withdrawn. Any remainder stays in your vault. Limits or protection may queue a payout. Return to Pending payouts to release it when eligible. Emergency recovery can redirect it.'
+              ? 'Only newly released funds can be withdrawn. Any remainder stays in your vault. Limits or withdrawal settings may queue a payout. Return to Pending payouts to release it when eligible. Emergency recovery can redirect it.'
               : mode === 'add'
                 ? 'This locks a fixed amount from your available vault funds as collateral. It can use existing funds if your claim delivers less. Collateral can be liquidated.'
                 : 'Funds stay in your vault. Withdraw later from Your funds.'}
           </p>
           {review && (
-            <p>
-              {network.name} · One transaction retires the selected position NFTs. If a step reverts, all steps revert.
-            </p>
+              <FundFlow from="Selected positions" amount={selected.length+' selected'} to={mode==='add'?'Your vault and pledged collateral':mode==='wallet'?'Your vault, then withdrawal':'Your vault'}
+                effect="The claim settles the selected positions. Withdrawal limits apply separately."/>
+          )}
+          {review && (
+            <p>{network.name} · One transaction retires the selected position NFTs. If a step reverts, all steps revert.</p>
           )}
           {review && (
             <button

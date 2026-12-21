@@ -1,3 +1,4 @@
+import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
 import { knownItem, supportedCollections } from './discovery.ts'
@@ -324,6 +325,9 @@ function Editor({
       {review && (
         <>
           {review.tokenWarning && <p role="alert">Token risks · {review.tokenWarning}</p>}
+          <FundFlow amount={review.paysCash ? exact(review.total)+' mUSDC' : 'Selected NFT'}
+            from="Your wallet" to={!offer ? 'Reserved in your vault' : rent ? (review.paysCash?'Rental prepayment':'Rental listing') : review.paysCash?'Loan funding':'Pledged collateral'}
+            effect={review.approved ? 'The transaction uses an existing permission.' : 'Approval grants permission. Completing the order requires a separate confirmation.'}/>
           <p>
             Verified at block {String(review.block)} ·{' '}
             {offer

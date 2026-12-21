@@ -314,7 +314,7 @@ export async function visit(
         assert.equal(tx.length,1)
       },
       async backup() {
-        await click('Account protection')
+        await click('Account controls')
         await click('I’m a backup')
         await dialog.getByLabel('Original account address').fill(account)
         assert.ok(await btn('Check original account').isDisabled())
@@ -326,7 +326,7 @@ export async function visit(
         assert.equal(tx.length, 0)
       },
       async recovery() {
-        await click('Account protection')
+        await click('Account controls')
         await dialog.getByText('Set up a recovery address').click()
         await dialog.getByLabel('Backup wallet address').fill(other)
         await dialog.getByLabel('Signed proof').fill('invalid')
@@ -528,7 +528,7 @@ export async function visit(
       },
       async marketAccess() {
         await mobile()
-        await click('Account protection')
+        await click('Account controls')
         await click('Market access', dialog)
         await see('Strict mode · Off', dialog)
         await width()
@@ -548,7 +548,7 @@ export async function visit(
         await page.getByText('Check token approvals').click()
         await click('Check wallet')
         await see(/No remaining approvals/)
-        await click('Account protection')
+        await click('Account controls')
         await see('Set up a recovery address')
         await close()
         await page.getByText('Find unused loan reserves').click()
@@ -568,7 +568,7 @@ export async function visit(
         await click('Reserves', dialog)
         await click('Collateral', dialog)
         await click('Renewal', dialog)
-        await click('Protection', dialog)
+        await click('Payments and top-ups', dialog)
         await dialog.getByLabel('Add collateral when health falls').check()
         await click('Review automation')
         await click('Confirm in wallet')

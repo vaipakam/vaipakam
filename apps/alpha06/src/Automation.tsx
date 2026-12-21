@@ -49,7 +49,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
     [change, review] = useState<Change>(),
     [status, say] = useState(''),
     [hash, link] = useState<Hex>()
-  const [tab, choose] = useState('borrower' in source ? (source.borrower ? 'Protection' : 'Renewal') : 'Reserves')
+  const [tab, choose] = useState('borrower' in source ? (source.borrower ? 'Payments and top-ups' : 'Renewal') : 'Reserves')
   useEffect(() => {
     let live = true
     snapshot(source)
@@ -161,7 +161,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 {s.loan && <p>Due {stamp(s.loan.due)}. Monitor the loan and act manually if needed.</p>}
                 {s.loan && s.borrower && (
                   <div className="switch">
-                    {['Protection', 'Reserves', 'Renewal'].map((t) => (
+                    {['Payments and top-ups', 'Reserves', 'Renewal'].map((t) => (
                       <button
                         key={t}
                         aria-pressed={(tab === 'Fund' ? 'Reserves' : tab) === t}
@@ -174,7 +174,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 )}
                 {tab === 'Reserves' || tab === 'Fund' ? (
                   <Reserves prepare={tab === 'Fund'} s={s} review={review} />
-                ) : tab === 'Protection' ? (
+                ) : tab === 'Payments and top-ups' ? (
                   <Protection fund={() => choose('Fund')} s={s} review={review} />
                 ) : (
                   <Renewal s={s} review={review} />
@@ -563,7 +563,7 @@ function Renewal({ s, review }: Props) {
         <button onClick={() => save(false)}>Review turning off renewal</button>
       )}
       {blocked ? (
-        <p>Turn off full repayment under Protection first.</p>
+        <p>Turn off full repayment under Payments and top-ups first.</p>
       ) : l.periodicInterestCadence ? (
         <p>Periodic loans cannot renew.</p>
       ) : (
@@ -666,7 +666,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
               <span>
                 {info
                   ? info.scanned ? 'Last scan of this network · ' + Math.max(0, now - info.at) + 's ago' : 'Unavailable'
-                  : 'Unverified'}
+                  : 'Unverified'} {info?.reason}
               </span>
             </div>
           )

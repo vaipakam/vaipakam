@@ -131,7 +131,7 @@ export function Alerts({
                 ? count + (count === 1 ? ' action' : ' actions')
                 : unknown.length
                   ? 'Some checks unavailable'
-                  : 'No actions needed'}
+                  : 'No current alerts'}
             </strong>
             <span>Updated {date(items.time)}</span><Help topic="settings/alerts"/>
           </div>

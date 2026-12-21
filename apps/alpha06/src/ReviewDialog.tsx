@@ -1,3 +1,4 @@
+import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -145,6 +146,9 @@ export function ReviewDialog({
       <Identity pair={pair} /><Help topic="borrowing/loan-to-value"/>
       {data && !done && (
         <>
+          {!data.setup && <FundFlow from="Your wallet" amount={exact(data.stake)+' '+(lend ? pair.coin : pair.pledge)}
+            to={take ? lend ? 'Loan funding' : 'Pledged collateral' : 'Reserved in your vault'}
+            effect={take ? 'Approval alone opens no loan. Acceptance uses the order terms below.' : 'Posting reserves funds. Each match opens a separate loan. Approval alone does not post the order.'}/>}
           {data.setup === 'Risk level' && <strong>Applies to your entire vault · no funds move yet</strong>}
           {data.floor !== undefined && data.amountCap !== undefined && (
             <p className={amount > data.amountCap || collateral < data.floor ? 'risk' : undefined}>

@@ -49,7 +49,7 @@ test('a network scan never implies an executed top-up', () => {
   const scan = {scanned:true, at:900}
   assert.match(protectionAdvice(scan, 1, 0), /Refresh/)
   assert.match(protectionAdvice(scan, 0, 1), /skipped/)
-  assert.match(protectionAdvice(undefined, 0, 0), /manually/)
+  assert.match(protectionAdvice(undefined, 0, 0), /liquidated/)
   assert.match(protectionAdvice(scan, 0, 0), /No top-up is planned/)
 })
 

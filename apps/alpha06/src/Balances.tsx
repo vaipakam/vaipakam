@@ -1,3 +1,4 @@
+import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -248,6 +249,8 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
           </p>
           {expected !== undefined && (
             <>
+              <FundFlow amount={exact(amount)+' '+coin} from={release?'Queued payout':'Your vault'} to="Requested wallet"
+                effect="Limits can delay a payout. Recovery settings can redirect it."/>
               <p>
                 {expected
                   ? 'Expected now · ' + exact(expected) + ' ' + coin
@@ -255,7 +258,7 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
               </p>
               {release && <p>The amount may increase up to the queued balance as withdrawal limits reset.</p>}
               <p>
-                Limits and protection can delay payment. A release may be partial. If an emergency exit opens, the
+                Limits and withdrawal settings can delay payment. A release may be partial. If an emergency exit opens, the
                 protocol may direct funds to a recovery address.
               </p>
               <button disabled={busy} onClick={() => review(undefined)}>

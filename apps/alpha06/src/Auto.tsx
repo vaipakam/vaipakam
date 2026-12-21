@@ -50,9 +50,9 @@ function ReturnsScan() {
   const scan = observation(status, diamond, 'roll', now)
   return (
     <p role="status">
-      {network.name} · {!scan ? 'Automatic reinvestment status unavailable. Check returns manually.'
-        : scan.scanned ? 'Last scan of this network for reinvestment · ' + new Date(scan.at * 1000).toLocaleTimeString() + '. A scan does not confirm reinvestment.'
-        : 'The keeper reports automatic reinvestment is off. Check repaid loans in Portfolio and claim available funds manually.'}
+      {network.name} · {!scan ? 'Automatic reinvestment status unavailable.'
+        : scan.scanned ? 'Last scan of this network for reinvestment · ' + new Date(scan.at * 1000).toLocaleString() + '. A scan does not confirm reinvestment.'
+        : 'Automatic reinvestment off at last report · ' + new Date(scan.at * 1000).toLocaleString()} {scan?.reason}
     </p>
   )
 }
@@ -184,19 +184,24 @@ function Asset({
       <div className="section between">
         <h2>
           <Token coin={coin} /> {exact(data.available)} {coin} available to lend
-<Help topic="lending/auto-lend"/>        </h2>
+          <Help topic="lending/auto-lend"/>
+        </h2>
         <small>As of {new Date(Number(data.timestamp) * 1000).toLocaleString()}</small>
         <button disabled={!!action} onClick={() => retry(n => n + 1)}>
           Recheck rules
         </button>
       </div>
       <p>
-        All {data.rules.length} active rules for {coin} share this money. Add funds separately. Stopping one rule leaves
-        the balance available to others.
+        {data.rules.length} rules can use your {coin} lending balance. Stopping one rule leaves funds available to your other rules.
       </p>
       <Stops data={data} />
-      <ReturnsScan /><Help topic="lending/reinvestment"/>
-      {!data.enabled && <p role="alert">Automatic matching is disabled on this network.</p>}
+      <section className="fundFlow">
+        <strong>Reinvestment <Help topic="lending/reinvestment"/></strong>
+        <span>Outstanding across listed rules · {exact(data.rules.reduce((n,r)=>n+r.livePrincipal,0n))} {coin}</span>
+        <ReturnsScan />
+        <a href="#/activity/mine">My activity · Reinvestment history →</a>
+      </section>
+      {!data.enabled && <p role="alert">Automatic matching unavailable. {data.master ? '' : 'Auto-lend is off.'} {data.matching ? '' : 'Partial fills are off.'}</p>}
       <div className="between">
         <label>
           Amount ({coin})
@@ -244,7 +249,7 @@ function Asset({
                 : rule.calm === 4
                   ? data.waits[rule.collateralAsset]
                   : rule.calm === 0
-                    ? 'Price protection off.'
+                    ? 'Price check off.'
                     : 'Price check unavailable or blocking new loans.'}
             </p>
             {(data.limits[rule.collateralAsset.toLowerCase()] ?? 0) < rule.maxInitLtvBps && (

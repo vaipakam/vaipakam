@@ -147,7 +147,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, minimum, available, enabled, rules, timestamp, limits, stops, slotLimits },
+    data: { ...key, minimum, available, master, matching, enabled, rules, timestamp, limits, stops, slotLimits },
     read,
     client,
     wallet,

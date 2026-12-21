@@ -503,7 +503,7 @@ export function Ticket({initialPost,
                       disabled={!access.data?.split}
                       onChange={(e) => toggle(e.target.checked)}
                     />{' '}
-                    Allow partial fills
+                    Allow partial fills · pre-selected when available
                   </label>
                   <Help topic="markets/terms"/>
                   {split && a > 0n && (

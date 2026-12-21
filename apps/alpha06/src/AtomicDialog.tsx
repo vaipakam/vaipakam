@@ -1,3 +1,4 @@
+import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
@@ -108,6 +109,8 @@ export function AtomicDialog({
       <Identity pair={pair} />
       {plan && !done && (
         <>
+          <FundFlow amount={exact(plan.stake)+token} from="Your wallet" to="Collateral across the loans"
+            effect="Net proceeds go to your vault. A separate token approval can remain if opening fails."/>
           <p>Open all {plan.legs.length} loans together. If one fails, no loan opens. Gas may still be charged.</p>
           <dl>
             {[

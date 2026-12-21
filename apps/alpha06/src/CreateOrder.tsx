@@ -164,7 +164,7 @@ export function CreateOrder({
               )
             )}
             <small>
-              Only supported test assets are shown. Verify the contracts before signing. A listing does not guarantee
+              Only supported test assets are shown. Verify the contracts before signing. A listing does not establish
               liquidity or a fair price. Thin markets are easier to manipulate.
             </small>
           </div>

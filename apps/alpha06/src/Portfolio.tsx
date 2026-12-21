@@ -1,3 +1,4 @@
+import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { positionSignal } from './provisional.ts'
@@ -670,7 +671,7 @@ function Manage({
                   </>
                 )}
                 Loan repaid. Funds are reserved for the holder of this position NFT. Claiming releases the funds to your
-                vault and retires the NFT. You can keep them there or withdraw to your wallet. Account protection can
+                vault and retires the NFT. You can keep them there or withdraw to your wallet. Account controls can
                 delay withdrawal.
               </p>
               <button disabled={busy} onClick={() => run('confirm')}>
@@ -718,8 +719,11 @@ function Manage({
               {position.borrower && (
                 <>
                   <p>
-                    {source} balance · {exact(r.available ?? 0n)} {token}
+                    {source} balance · {r.available === undefined ? "Unavailable" : exact(r.available)} {token}
                   </p>
+                  <FundFlow from={source} to={purpose === 'Add collateral' ? 'Pledged collateral' : 'Loan settlement'}
+                    amount={exact(r.due)+' '+token+' at review'}
+                    effect={purpose === 'Add collateral' ? 'Added collateral is reserved for this loan.' : 'Interest and fees can change before confirmation. Any claim is separate.'}/>
                   {purpose === 'Add collateral' && (
                     <div className="access">
                       <b>
@@ -746,7 +750,7 @@ function Manage({
                     </p>
                   ) : (
                     <p>
-                      Approve up to {exact(r.cap)} {token}. Reset any unused approval afterward.
+                      Approve up to {exact(r.cap)} {token}. An unused approval remains until spent or reset.
                     </p>
                   )}
                   {source === 'Wallet' && r.allowance > 0n ? (
