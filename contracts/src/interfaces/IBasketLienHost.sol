@@ -18,6 +18,13 @@ interface IBasketLienHost {
     ///         borrower's vault for a sale. Reverts when the lien holds less.
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
+    /// @notice #4537 C4 — raise the lien on leg `legIndex` of basket loan
+    ///         `loanId` by `amount`, which is back in the stored borrower's
+    ///         vault after a liquidation or a default could not sell it (every
+    ///         route failed): the leg it was taken from for the sale, never a
+    ///         new asset. The add-to-leg row of the basket lien (VLT-164).
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
+
     /// @notice Release what is left of the basket loan's lien and put every
     ///         leg's remaining amount (as the loan's leg record states it now)
     ///         in `to`'s vault: the borrower position holder's, after a step

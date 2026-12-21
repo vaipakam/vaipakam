@@ -51,6 +51,7 @@ import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
 import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
 import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
+import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -544,6 +545,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         BasketExitFacet basketExitFacet = BasketExitFacet(ArtifactDeploy.deploy(type(BasketExitFacet).name));
         BasketExitPlanFacet basketExitPlanFacet =
             BasketExitPlanFacet(ArtifactDeploy.deploy(type(BasketExitPlanFacet).name));
+        // #4537 part C4 — a basket close-out with a leg that could not be sold.
+        BasketInKindFacet basketInKindFacet =
+            BasketInKindFacet(ArtifactDeploy.deploy(type(BasketInKindFacet).name));
         // #4537 A3b-2 — matching a lender basket offer with a borrower basket offer.
         BasketMatchFacet basketMatchFacet = BasketMatchFacet(ArtifactDeploy.deploy(type(BasketMatchFacet).name));
         BasketSlotMatchFacet basketSlotMatchFacet =
@@ -864,7 +868,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](179);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](180);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1081,6 +1085,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[176] = _buildCut(address(basketHolderStepFacet), _getBasketHolderStepSelectors());
         cuts[177] = _buildCut(address(basketExitFacet), _getBasketExitSelectors());
         cuts[178] = _buildCut(address(basketExitPlanFacet), _getBasketExitPlanSelectors());
+        cuts[179] = _buildCut(address(basketInKindFacet), _getBasketInKindSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1828,6 +1833,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("basketHolderStepFacet",   address(basketHolderStepFacet));
         Deployments.writeFacet("basketExitFacet",         address(basketExitFacet));
         Deployments.writeFacet("basketExitPlanFacet",     address(basketExitPlanFacet));
+        Deployments.writeFacet("basketInKindFacet",       address(basketInKindFacet));
         Deployments.writeFacet("repayFacet",              address(repayFacet));
         Deployments.writeFacet("repayPeriodicFacet",      address(repayPeriodicFacet));
         Deployments.writeFacet("swapToRepayFacet",        address(swapToRepayFacet));
@@ -3022,6 +3028,23 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s = new bytes4[](2);
         s[0] = BasketExitPlanFacet.planBasketExit.selector;
         s[1] = BasketExitPlanFacet.previewBasketExit.selector;
+    }
+
+    /// @dev Selectors for `BasketInKindFacet` (#4537 part C4) — the in-kind
+    ///      split of a basket close-out whose leg could not be sold, and the
+    ///      lender's claim of the slices kept for it, and the release of a rest held for a flagged holder (the borrower claim's self-call).
+    function _getBasketInKindSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](10);
+        s[0] = BasketInKindFacet.returnUnsoldLeg.selector;
+        s[1] = BasketInKindFacet.settleBasketRest.selector;
+        s[2] = BasketInKindFacet.handOverLenderSlices.selector;
+        s[3] = BasketInKindFacet.moveLenderSlice.selector;
+        s[4] = BasketInKindFacet.claimBasketSlices.selector;
+        s[5] = BasketInKindFacet.basketSlicesRecorded.selector;
+        s[6] = BasketInKindFacet.previewBasketInKind.selector;
+        s[7] = BasketInKindFacet.getBasketRestHeld.selector;
+        s[8] = BasketInKindFacet.releaseHeldRest.selector;
+        s[9] = BasketInKindFacet.returnRestInKind.selector;
     }
 
     /// @dev Selectors for `BasketReduceFacet` (#4537 part C2b) — the basket

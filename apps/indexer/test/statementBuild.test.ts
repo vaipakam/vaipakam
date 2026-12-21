@@ -1971,6 +1971,56 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.lenderPaid')!.amount).toBe('1080');
   });
 
+  // #4537 C4 — a basket closed out in kind.
+  it('states a lender slice’s hand-over as the borrower side’s out and the receiving holder’s in, with a short arrival said', () => {
+    const e = ev('BasketSliceHandedOver', { asset: WETH, amount: '50', arrived: '48', to: LENDER });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketSliceHandedOver.amount')!;
+    expect(out.amount).toBe('50');
+    const got = buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSliceHandedOver.amount')!;
+    expect(got.kind).toBe('Collateral received instead');
+    expect(got.note).toContain('received 48 of the 50');
+  });
+
+  it('charges a lender slice and a treasury share to the record borrower’s vault after the borrower token moved (Codex #4824 r6)', () => {
+    // The borrower position changed hands before the close-out: the moves
+    // still leave the loan record's borrower's vault, so the new holder has
+    // no row and the record borrower keeps the out.
+    const acq: Acquisition[] = [...holders(), { loanId: 1, wallet: BUYER, role: 'borrower', fromAt: T0 + 5 * DAY, block: 150, logIndex: 3 }];
+    const slice = ev('BasketSliceHandedOver', { asset: WETH, amount: '50', arrived: '50', to: LENDER }, { block: 200, at: T0 + 9 * DAY });
+    const share = ev('BasketTreasuryShareTaken', { asset: WETH, amount: '7', accrued: '7' }, { block: 200, at: T0 + 9 * DAY });
+    const record = buildStatement(input(BORROWER, [share, slice], { acquisitions: acq })).rows;
+    expect(record.map((r) => [r.rule, r.direction, r.amount]).sort()).toEqual([
+      ['BasketSliceHandedOver.amount', 'out', '50'],
+      ['BasketTreasuryShareTaken.amount', 'out', '7'],
+    ]);
+    expect(buildStatement(input(BUYER, [share, slice], { acquisitions: acq })).rows).toHaveLength(0);
+  });
+
+  // #4537 C4 round 2 — a borrower rest held for a flagged holder.
+  it('states a held borrower rest released in the record borrower’s own vault as no row, and its hold as no row', () => {
+    const held = ev('BasketRestHeld', { asset: WETH, amount: '30', holder: BORROWER });
+    const released = ev('BasketRestReleased', { asset: WETH, amount: '30', arrived: '30', to: BORROWER }, { block: 20 });
+    expect(buildStatement(input(BORROWER, [held, released])).rows).toHaveLength(0);
+  });
+
+  it('states a held borrower rest claimed by a new holder as the record borrower’s out and the holder’s in, with a short arrival said', () => {
+    const e = ev('BasketRestReleased', { asset: WETH, amount: '30', arrived: '29', to: BUYER });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketRestReleased.amount')!;
+    expect(out.amount).toBe('30');
+    expect(out.kind).toBe('Collateral moved to the position’s new holder');
+    const got = buildStatement(input(BUYER, [e])).rows.find((r) => r.rule === 'BasketRestReleased.amount')!;
+    expect(got.kind).toBe('Collateral released to the position’s holder');
+    expect(got.note).toContain('received 29 of the 30');
+  });
+
+  it('states a leg’s treasury share as handed over by the borrower side, and the split itself as no row', () => {
+    const taken = ev('BasketTreasuryShareTaken', { asset: WETH, amount: '7', accrued: '7' });
+    const split = ev('BasketInKindSplit', { failedAsset: WETH, lenderDue: '100', treasuryDue: '7', covered: true });
+    const rows = buildStatement(input(BORROWER, [split, taken])).rows;
+    expect(rows.map((r) => r.rule)).toEqual(['BasketTreasuryShareTaken.amount']);
+    expect(rows[0]!.amount).toBe('7');
+  });
+
   it('states a periodic basket sale’s lender receipt once, through the interest booking', () => {
     const e = ev('BasketSaleSettled', { kind: 0, debt: '100', need: '110', proceeds: '110', lenderPaid: '90', handlingFee: '2', treasuryInterest: '10', keeperBonus: '3', borrowerExtra: '5', keeper: BUYER, holder: BORROWER, asset: USDC });
     const rows = buildStatement(input(LENDER, [e])).rows;

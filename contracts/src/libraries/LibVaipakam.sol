@@ -9720,6 +9720,19 @@ library LibVaipakam {
         ///      lender's own cap (`lenderCapBps`, 1 to 10,000), amount and
         ///      opening cap zero. Written only by `BasketSlotFacet`.
         mapping(address => mapping(address => mapping(uint8 => BasketLeg[]))) basketIntentLegs;
+        /// @dev #4537 C4 — set when a basket loan was closed out in kind
+        ///      (`BasketInKindFacet.settleBasketRest`): from then on the
+        ///      loan's leg record holds only the lender's side's slices, still
+        ///      under the lien, until its claim hands them over. Written only
+        ///      by `BasketInKindFacet`.
+        mapping(uint256 => bool) basketSplitInKind;
+        /// @dev #4537 C4 (Codex #4824 r2) — a borrower rest the in-kind
+        ///      close-out could not release because the borrower position's
+        ///      holder was flagged: loan, then leg index, to the amount held
+        ///      for it. It stays in the leg record and under the lien until the
+        ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
+        ///      Written only by `BasketInKindFacet`.
+        mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
         /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
         ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
         ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
