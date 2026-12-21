@@ -36,8 +36,7 @@ import { type Env } from './env';
 import { chainConfig, jsonResponse } from './signedOfferRoutes';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { ceilingOf } from './signedOfferEip712';
-import { refreshOneMarketSummary } from './marketSummary';
-import { termAtFill } from '@vaipakam/lib/dueBy';
+import { refreshMarketPairSummaries } from './marketSummary';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 
 const HEX64 = /^0x[0-9a-fA-F]{64}$/;
@@ -134,18 +133,14 @@ export async function handleSignedOfferWithdrawal(
     console.error('[signedOfferPublication] withdrawal write failed', redactedError(err));
     return jsonResponse({ error: 'write-failed' }, 500);
   }
-  // The market's discovery row, as the POST keeps it; the sweep repairs a
-  // miss.
+  // The pair's discovery rows, every tenor (Codex #4884 r2): a dated
+  // order was counted under the term it had when its market was last
+  // refreshed, which need not be its term now. The sweep repairs a miss.
   try {
-    await refreshOneMarketSummary(
+    await refreshMarketPairSummaries(
       env.DB,
       chainId,
-      {
-        lendingAsset: row.lending_asset,
-        collateralAsset: row.collateral_asset,
-        // #4734 — the market of the order's term now.
-        durationDays: Number(termAtFill(BigInt(row.duration_days), BigInt(row.due_by ?? '0'), BigInt(now))),
-      },
+      { lendingAsset: row.lending_asset, collateralAsset: row.collateral_asset },
       now,
     );
   } catch (err) {

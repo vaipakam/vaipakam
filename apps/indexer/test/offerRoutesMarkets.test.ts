@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { handleOffersMarkets } from '../src/offerRoutes';
 import {
   refreshMarketSummaries,
+  refreshMarketPairSummaries,
   refreshOneMarketSummary,
   seedMarketSweepCursorIfAbsent,
   MARKET_SWEEP_CURSOR_KIND,
@@ -489,6 +490,40 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
     // The one-market refresh groups the signed order at its term now.
     await refreshOneMarketSummary(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1, durationDays: 8 }, T0 + 2 * DAY + 50);
     expect(tenors().filter((r) => r.lending_asset === L1).map((r) => r.duration_days).sort()).toEqual([8, 9]);
+  });
+
+  it('the pair refresh drops a withdrawn dated order from the tenor it was counted in, not only its term now (Codex #4884 r2)', async () => {
+    const h = freshDb();
+    const DAY = 86_400;
+    const T0 = 1_000_000;
+    insertSigned(h, { orderHash: 'dated', offerType: 1, lendingAsset: L1, durationDays: 0, rateBps: 450 });
+    h.db.prepare(`UPDATE signed_offers SET order_json = ?, updated_at = ? WHERE order_hash = 'dated'`).run(
+      JSON.stringify({ dueBy: String(T0 + 10 * DAY + 100) }),
+      T0,
+    );
+    // Another tenor of the same pair, and another pair, both untouched.
+    insertSigned(h, { orderHash: 'plain', offerType: 0, lendingAsset: L1, durationDays: 30, rateBps: 400 });
+    insertOffer(h, { offerType: 0, lendingAsset: L2, durationDays: 30, rateBps: 500 });
+    h.db.prepare(`UPDATE signed_offers SET updated_at = ?`).run(T0);
+    h.db.prepare(`UPDATE offers SET updated_at = ?`).run(T0);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, T0 - 10, T0, 0, 0);
+    const tenors = () =>
+      h.db
+        .prepare(`SELECT lending_asset, duration_days, total FROM market_summary WHERE chain_id = ${CHAIN_ID} ORDER BY lending_asset, duration_days`)
+        .all() as Array<{ lending_asset: string; duration_days: number; total: number }>;
+    expect(tenors()).toEqual([
+      { lending_asset: L1, duration_days: 10, total: 1 },
+      { lending_asset: L1, duration_days: 30, total: 1 },
+      { lending_asset: L2, duration_days: 30, total: 1 },
+    ]);
+    // Two days later, before any sweep, the order is withdrawn: its term now
+    // is 8, but it is counted under 10.
+    h.db.prepare(`DELETE FROM signed_offers WHERE order_hash = 'dated'`).run();
+    await refreshMarketPairSummaries(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1 }, T0 + 2 * DAY + 50);
+    expect(tenors()).toEqual([
+      { lending_asset: L1, duration_days: 30, total: 1 },
+      { lending_asset: L2, duration_days: 30, total: 1 },
+    ]);
   });
 
   it('migration 0037 seeds the sweep watermark for chains with existing rows (Codex #1288 r3)', () => {

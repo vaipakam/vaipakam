@@ -174,6 +174,12 @@ const ZERO_COLLATERAL = '0x0000000000000000000000000000000000000000';
  *  under its term NOW (#4734: a due-by request's whole days left at ?3),
  *  and one whose term has reached 0 is in no market. */
 function recomputeSql(scope: string): string {
+  return recomputeWhere(`(lending_asset, collateral_asset, term) IN (${scope})`);
+}
+
+/** The recompute over any market set a trusted predicate on
+ *  `(lending_asset, collateral_asset, term)` names. */
+function recomputeWhere(inScope: string): string {
   return `
   INSERT INTO market_summary (chain_id, lending_asset, collateral_asset,
     duration_days, lender_offers, borrower_offers, best_ask_bps,
@@ -195,7 +201,7 @@ function recomputeSql(scope: string): string {
                  AND o.collateral_asset <> '${ZERO_COLLATERAL}'
                  AND (o.expires_at = 0 OR o.expires_at > ?3))
        WHERE term >= 1
-         AND (lending_asset, collateral_asset, term) IN (${scope})
+         AND ${inScope}
        GROUP BY lending_asset, collateral_asset, term
       UNION ALL
       SELECT lending_asset, collateral_asset, term,
@@ -213,7 +219,7 @@ function recomputeSql(scope: string): string {
                  AND ${signedOfferPublicSql('s')}
                  AND s.collateral_asset <> '${ZERO_COLLATERAL}')
        WHERE term >= 1
-         AND (lending_asset, collateral_asset, term) IN (${scope})
+         AND ${inScope}
        GROUP BY lending_asset, collateral_asset, term
     )
    GROUP BY lending_asset, collateral_asset, duration_days
@@ -221,10 +227,14 @@ function recomputeSql(scope: string): string {
 }
 
 function deleteSql(scope: string): string {
+  return deleteWhere(`(lending_asset, collateral_asset, duration_days) IN (${scope})`);
+}
+
+function deleteWhere(inScope: string): string {
   return `
   DELETE FROM market_summary
    WHERE chain_id = ?1
-     AND (lending_asset, collateral_asset, duration_days) IN (${scope})`;
+     AND ${inScope}`;
 }
 
 /** #4810 — the chain-time half of the sweep's window: the chain's indexed
@@ -277,5 +287,29 @@ export async function refreshOneMarketSummary(
   await db.batch([
     db.prepare(deleteSql(ONE_MARKET)).bind(...binds),
     db.prepare(recomputeSql(ONE_MARKET)).bind(...binds),
+  ]);
+}
+
+/** Every tenor of one pair. Binds: ?2 lending, ?4 collateral (?1/?3 stay
+ *  chainId/now, as the shared SQL expects). */
+const PAIR_SCOPE = `lending_asset = ?2 AND collateral_asset = ?4`;
+
+/** #4734 (Codex #4884 r2) — recompute EVERY tenor of one pair, for a step
+ *  that takes one order out of the book. The row an order was counted in is
+ *  the tenor its term had at the refresh that counted it, which for a due-by
+ *  request is not its term now: refreshing only the term now left the old
+ *  tenor's row counting a withdrawn order. Deleting the pair's rows and
+ *  recomputing the pair from the source tables needs no record of where the
+ *  order was counted. Atomic and set-based like the others. */
+export async function refreshMarketPairSummaries(
+  db: D1Database,
+  chainId: number,
+  pair: { lendingAsset: string; collateralAsset: string },
+  nowSec: number,
+): Promise<void> {
+  const binds = [chainId, pair.lendingAsset.toLowerCase(), nowSec, pair.collateralAsset.toLowerCase()] as const;
+  await db.batch([
+    db.prepare(deleteWhere(PAIR_SCOPE)).bind(...binds),
+    db.prepare(recomputeWhere(PAIR_SCOPE)).bind(...binds),
   ]);
 }

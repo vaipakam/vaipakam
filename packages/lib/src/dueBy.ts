@@ -41,3 +41,35 @@ export function offerTermNow(o: { durationDays: number; dueBy?: number | null },
   const dueBy = o.dueBy ?? 0;
   return dueBy === 0 ? o.durationDays : Number(dueByDaysLeft(BigInt(dueBy), now));
 }
+
+/** The first second at which a dated request's term (whole days left to
+ *  `dueBy`) is one day shorter than it is at `now`; null when the term is
+ *  already 0 (it never changes again) or the request carries no date. */
+export function termChangesAt(dueBy: bigint, now: bigint): bigint | null {
+  if (dueBy === 0n) return null;
+  const left = dueByDaysLeft(dueBy, now);
+  return left === 0n ? null : dueBy - left * DAY_SECONDS + 1n;
+}
+
+/** #4734 (Codex #4884 r2) — an offer's term as a review shows it: the term,
+ *  the clock it was resolved at, and when it next changes. A surface that
+ *  shows a term and later signs it carries THIS value from the render to
+ *  the signature, so what was shown is what is compared with the chain's
+ *  term before the wallet prompt; it never resolves the term again at
+ *  submit. */
+export interface OfferTermView {
+  /** Whole days the offer's term is at `asOf`. */
+  termDays: number;
+  /** The clock (unix seconds) the term was resolved at. */
+  asOf: bigint;
+  /** When the term next shrinks by a day; null when it never changes. */
+  changesAt: bigint | null;
+}
+
+export function offerTermView(
+  o: { durationDays: number; dueBy?: number | null },
+  now: bigint = nowSeconds(),
+): OfferTermView {
+  const dueBy = BigInt(o.dueBy ?? 0);
+  return { termDays: offerTermNow(o, now), asOf: now, changesAt: termChangesAt(dueBy, now) };
+}

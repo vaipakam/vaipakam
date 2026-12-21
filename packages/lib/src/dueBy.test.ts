@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_SECONDS, dueByDaysLeft, offerTermNow, termAtFill } from './dueBy';
+import { DAY_SECONDS, dueByDaysLeft, offerTermNow, offerTermView, termAtFill, termChangesAt } from './dueBy';
 
 describe('dueBy (#4734)', () => {
   const now = 1_800_000_000n;
@@ -15,5 +15,19 @@ describe('dueBy (#4734)', () => {
   it('reads a dated offer from its date, not the stored term', () => {
     expect(termAtFill(0n, now + 7n * DAY_SECONDS, now)).toBe(7n);
     expect(offerTermNow({ durationDays: 12, dueBy: Number(now + 7n * DAY_SECONDS) }, now)).toBe(7);
+  });
+  it('names the second a dated term next shrinks, and nothing for an undated or spent one', () => {
+    const dueBy = now + 7n * DAY_SECONDS + 100n;
+    const at = termChangesAt(dueBy, now);
+    expect(at).toBe(now + 101n);
+    expect(dueByDaysLeft(dueBy, at! - 1n)).toBe(7n);
+    expect(dueByDaysLeft(dueBy, at!)).toBe(6n);
+    expect(termChangesAt(0n, now)).toBeNull();
+    expect(termChangesAt(now + 10n, now)).toBeNull();
+  });
+  it('carries the term with the clock it was resolved at (Codex #4884 r2)', () => {
+    const dueBy = Number(now + 3n * DAY_SECONDS);
+    expect(offerTermView({ durationDays: 9, dueBy }, now)).toEqual({ termDays: 3, asOf: now, changesAt: now + 1n });
+    expect(offerTermView({ durationDays: 9, dueBy: 0 }, now)).toEqual({ termDays: 9, asOf: now, changesAt: null });
   });
 });

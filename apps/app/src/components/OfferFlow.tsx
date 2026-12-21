@@ -192,6 +192,7 @@ import { readPositionOwnerOn } from '../contracts/positionNft';
 import { FailedReadNote } from './ServiceReference';
 import { LenderWaitFacts } from './LenderWaitFacts';
 import { offerTermNow } from '../lib/dueBy';
+import { useOfferTermView } from '../lib/useOfferTermView';
 
 /** #4475 — the stamp bound every PREVIEW of a posting carries (the receipt,
  *  the locked amount, the cadence terms, the dry runs). `createOffer` only
@@ -407,6 +408,11 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   // scoped to the selected offer and must reset with it.
   const [fullTariff, setFullTariff] = useState<FullTariffChoice>(FULL_TARIFF_OFF);
   const selectedOfferId = selected?.offerId;
+  // #4734 (Codex #4884 r2) — the selected offer's term as this review shows
+  // it, re-resolved when a dated request's next whole day passes. The
+  // receipt, the tariff card and the signature's reviewed terms all read
+  // this one value; nothing on the accept path resolves the term again.
+  const reviewTerm = useOfferTermView(selected);
   // Reset as a render-phase ADJUSTMENT rather than in an effect (#1520).
   // The effect version committed one frame in which the PREVIOUS offer's
   // tariff choice was live against the newly selected offer — and this choice
@@ -1191,7 +1197,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     mode === 'accept'
       ? saleData?.kind === 'sale'
         ? Number(saleData.live.durationDays)
-        : (selected ? offerTermNow(selected) : 0)
+        : (reviewTerm?.termDays ?? 0)
       : Number(form.durationDays) || 0;
   // If the label MOVES after the user already ticked consent (the live
   // bucket read resolving to a non-default window), that consent predates
@@ -1343,7 +1349,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // The conversions below throw on inputs the completeness gates
     // can't fully exclude — never let that take down the page.
     try {
-      if (mode === 'accept' && selected) {
+      if (mode === 'accept' && selected && reviewTerm) {
         const lending = lendingMeta.data;
         const collateral = selectedCollateralMeta.data;
         if (!lending || !collateral) return null;
@@ -1384,12 +1390,12 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         const interest = fullTermInterest(
           principal,
           offerRateBps(selected),
-          offerTermNow(selected),
+          reviewTerm.termDays,
         );
         const principalStr = `${formatTokenAmountExact(principal, lending.decimals)} ${lending.symbol}`;
         const interestStr = `${formatTokenAmountExact(interest, lending.decimals)} ${lending.symbol}`;
         const collateralStr = `${formatTokenAmountExact(selected.collateralAmount, collateral.decimals)} ${collateral.symbol}`;
-        const durationStr = formatDurationDays(offerTermNow(selected));
+        const durationStr = formatDurationDays(reviewTerm.termDays);
         const graceStr = grace.label;
         const illiquidSuffix = reviewIsIlliquid
           ? ` ${copy.match.illiquidWarning}`
@@ -1507,6 +1513,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     refinanceBlocked,
     refinanceInfo,
     lifecycle,
+    reviewTerm,
   ]);
 
   const isOwnSelectedOffer =
@@ -1697,6 +1704,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     fullTariff.maxCStar,
     fullTariff.allowDowngrade,
     grace.label,
+    // #4734 — a dated request's term shortening by a day withdraws a
+    // consent given against the longer term.
+    reviewTerm?.termDays,
     reviewAssertions,
     // #4475 — new figures withdraw a consent given against the old ones.
     openingStamp.stamp?.liquidationLtvBps,
@@ -2200,7 +2210,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       }
       // #2725 — the lifecycle terms the review listed; without them there is
       // nothing reviewed to compare the signature against.
-      if (!lifecycle) {
+      if (!lifecycle || !reviewTerm) {
         throw new Error(copy.match.termsChanged);
       }
       const reviewedAcceptTerms: ReviewedAcceptTerms = {
@@ -2213,9 +2223,13 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           ? saleReviewed.collateralAmount
           : BigInt(selected.collateralAmount),
         interestRateBps: BigInt(offerRateBps(selected)),
+        // #4734 (Codex #4884 r2) — the term the receipt SHOWED, captured with
+        // it, never resolved again here: the signer compares it with the
+        // term at the chain's clock and refuses before the wallet prompt
+        // when a whole day passed during the review.
         durationDays: saleReviewed
           ? BigInt(saleReviewed.durationDays)
-          : BigInt(offerTermNow(selected)),
+          : BigInt(reviewTerm.termDays),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity),
@@ -2423,7 +2437,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           await recheckCeiling({
             lendingAsset: selected.lendingAsset as `0x${string}`,
             amount: offerPrincipal(selected),
-            durationDays: BigInt(offerTermNow(selected)),
+            durationDays: terms.durationDays,
             fullTariff,
           });
           let permitSigned: Awaited<ReturnType<typeof permit2.sign>> | null =
@@ -2450,7 +2464,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             await recheckCeiling({
               lendingAsset: selected.lendingAsset as `0x${string}`,
               amount: offerPrincipal(selected),
-              durationDays: BigInt(offerTermNow(selected)),
+              durationDays: terms.durationDays,
               fullTariff,
             });
             try {
@@ -2493,7 +2507,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           recheckCeiling({
             lendingAsset: selected.lendingAsset as `0x${string}`,
             amount: offerPrincipal(selected),
-            durationDays: BigInt(offerTermNow(selected)),
+            durationDays: terms.durationDays,
             fullTariff,
           }),
       });
@@ -2503,7 +2517,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     await recheckCeiling({
       lendingAsset: selected.lendingAsset as `0x${string}`,
       amount: offerPrincipal(selected),
-      durationDays: BigInt(offerTermNow(selected)),
+      durationDays: terms.durationDays,
       fullTariff,
     });
     const { hash } = await write('acceptOffer', [BigInt(selected.offerId), terms, signature], {
@@ -3263,6 +3277,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             ) : null}
             {mode === 'accept' &&
             selected &&
+            reviewTerm &&
             selected.assetType === AssetType.ERC20 &&
             !acceptIsLoanSale ? (
               // #1355 — the acceptor's Full VPFI tariff opt-in. Only on
@@ -3272,7 +3287,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
               <FullTariffOptIn
                 lendingAsset={selected.lendingAsset as `0x${string}`}
                 principal={offerPrincipal(selected)}
-                durationDays={offerTermNow(selected)}
+                durationDays={reviewTerm.termDays}
                 value={fullTariff}
                 onChange={(v) => {
                   setFullTariff(v);

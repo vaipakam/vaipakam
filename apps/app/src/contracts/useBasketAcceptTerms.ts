@@ -424,9 +424,10 @@ export function useBasketAcceptSigning() {
         await assertCreatorFullCanComplete({
           publicClient,
           diamondAddress: diamond,
-          offer: o,
+          offer: { creator: o.creator, creatorMaxCStar: o.creatorMaxCStar },
           lendingAsset,
           amount: roleAmount,
+          termAtFill: term,
         });
       }
 
