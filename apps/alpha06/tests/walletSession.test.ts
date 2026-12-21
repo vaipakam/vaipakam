@@ -356,3 +356,38 @@ for (const status of ['0x0', '0x1'])
     dismissReceipt(address, hash)
     assert.deepEqual(submissions(address), [])
   })
+
+test('a throttled public endpoint can use a verified read backup without repeating wallet actions', async () => {
+  const { verifiedReads } = await import('../src/scopedWallet.ts')
+  const seen: string[] = []
+  const read = await verifiedReads(
+    84532,
+    async ({ method }) => {
+      if (method === 'eth_chainId') return '0x14a34'
+      if (method === 'eth_call') throw Error('execution reverted')
+      if (method === 'eth_getTransactionReceipt') return null
+      throw Object.assign(Error('RPC error'), { code: -32007, details: '25/second request limit reached' })
+    },
+    async ({ method }) => {
+      seen.push(method)
+      return method === 'eth_chainId' ? '0x14a34' : '0x1'
+    },
+  )
+  assert.deepEqual(await Promise.all([read({ method: 'eth_blockNumber' }), read({ method: 'eth_gasPrice' })]), [
+    '0x1',
+    '0x1',
+  ])
+  await assert.rejects(read({ method: 'eth_call' }), /reverted/)
+  await assert.rejects(read({ method: 'eth_sendTransaction' }), /Unsupported/)
+  assert.equal(await read({ method: 'eth_getTransactionReceipt' }), null)
+  assert.deepEqual(seen, ['eth_chainId', 'eth_blockNumber', 'eth_gasPrice'])
+  const wrong = await verifiedReads(
+    84532,
+    async ({ method }) => {
+      if (method === 'eth_chainId') return '0x14a34'
+      throw new TypeError('unreachable')
+    },
+    async () => '0x61',
+  )
+  await assert.rejects(wrong({ method: 'eth_call' }), /Unexpected network/)
+})

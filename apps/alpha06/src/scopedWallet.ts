@@ -27,32 +27,71 @@ const reads = new Set([
   'eth_feeHistory',
   'eth_getLogs',
 ])
+function transportFailed(error: unknown) {
+  return (
+    error instanceof TypeError ||
+    (error instanceof Error && ['HttpRequestError', 'TimeoutError', 'AbortError', 'NetworkError'].includes(error.name))
+  )
+}
+
+// A public endpoint may accept discovery, then throttle a burst of market reads.
+// Never repeat a contract refusal, a pending receipt or a signing request.
+export async function verifiedReads(id: Network, primary: Read, backup?: Read): Promise<Read> {
+  const check = async (read: Read) => {
+    if (Number(await read({ method: 'eth_chainId' })) !== id) throw Error('Unexpected network')
+    return read
+  }
+  let checking: Promise<Read> | undefined
+  function fallback() {
+    if (!backup) throw Error('Network reads unavailable')
+    return (checking ??= check(backup).catch((error) => {
+      checking = undefined
+      throw error
+    }))
+  }
+  const first = await check(primary).catch(fallback)
+  return async (args) => {
+    if (!reads.has(args.method)) throw Error('Unsupported read method')
+    try {
+      return await first(args)
+    } catch (error) {
+      const { code, details } = (error ?? {}) as { code?: number; details?: string }
+      const limited = code === 429 || (code === -32007 && /request limit reached/i.test(details ?? ''))
+      if (!backup || first === backup || !(transportFailed(error) || limited)) throw error
+      return (await fallback())(args)
+    }
+  }
+}
+
 export async function targetReader(id: Network): Promise<Read> {
   const chain = chains.find((c) => c.id === id)!
-  const urls: string[] = [chain.rpcUrls.default.http[0]]
   const proxy = import.meta.env?.VITE_RPC_PROXY_ORIGIN?.replace(/\/$/, '')
-  if (proxy === 'https://rpc.vaipakam.com') urls.push(proxy + '/rpc/' + id)
-  for (const url of urls) {
+  function endpoint(url: string): Read {
     // Coalesce parallel inventory reads and pace bursts on shared public endpoints.
     // These requests are read-only. Signatures never enter this transport.
     let next = 0
     const client = createPublicClient({
       chain,
       transport: http(url, {
-        retryCount: 0, timeout: 3000,
-        batch: { wait: 40, batchSize: 32 },
+        retryCount: 0,
+        timeout: 3000,
+        batch: { wait: 40, batchSize: 8 },
         async onFetchRequest() {
           const now = performance.now()
           const delay = Math.max(0, next - now)
-          next = now + delay + 180
-          if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+          // Leave headroom below the public endpoint’s 25 calls per second.
+          next = now + delay + 410
+          if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
         },
       }),
     })
-    if ((await client.getChainId().catch(() => undefined)) === id)
-      return (args) => client.request(args as Parameters<typeof client.request>[0])
+    return (args) => client.request(args as Parameters<typeof client.request>[0])
   }
-  throw Error('Network reads unavailable')
+  return verifiedReads(
+    id,
+    endpoint(chain.rpcUrls.default.http[0]),
+    proxy === 'https://rpc.vaipakam.com' ? endpoint(proxy + '/rpc/' + id) : undefined,
+  )
 }
 
 // A multichain connection alone does not mean that a default EIP-1193 request
@@ -132,13 +171,7 @@ export async function scopedWallet(
         result = await read(args)
       } catch (error) {
         // A simulation revert or a missing receipt does not indicate loss of transport.
-        if (
-          (error instanceof Error &&
-            ['HttpRequestError', 'TimeoutError', 'AbortError', 'NetworkError'].includes(error.name)) ||
-          error instanceof TypeError ||
-          args.method === 'eth_chainId'
-        )
-          unavailable()
+        if (transportFailed(error) || args.method === 'eth_chainId') unavailable()
         throw error
       }
       check()
