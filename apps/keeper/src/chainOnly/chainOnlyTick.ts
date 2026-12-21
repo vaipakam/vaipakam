@@ -92,35 +92,65 @@ export function recordAdoptions(record: ChainOnlyRecord): IndexerAdoptionRow[] {
 /** Reads an account's MINED transaction count on a network's ordinary RPC. */
 export type MinedCount = (chainId: number, account: string) => Promise<number>;
 
+/** The case B hold on networks with a recorded private send, read without blocking the tick. */
+export interface PrivateSendHolds {
+  /** Why nothing may be sent on a network now, or null when it is free. */
+  reason(chainId: number): string | null;
+  /** Settles once every network's read has answered (tests and logs only; the tick never waits on it). */
+  settled: Promise<void>;
+}
+
 /**
  * Networks with a recorded private send whose nonce the chain has not mined
  * past yet (Security, #4853: no age limit). A count that cannot be read holds
- * the network too: whether the send is still pending is then unknown. One read
- * per account and network.
+ * the network too: whether the send is still pending is then unknown.
+ *
+ * Each network is read on its own and at once, and nothing waits on the reads
+ * (Codex #4853 r5): until a network's read answers, that network alone is held
+ * as not read yet, and every other network, and the passes' discovery window,
+ * goes on untouched. A slow or dead RPC therefore holds only its own network.
+ * One read per account and network.
  */
-export async function privateSendHolds(record: ChainOnlyRecord, minedCount: MinedCount): Promise<Map<number, string>> {
-  const out = new Map<number, string>();
-  const counts = new Map<string, Promise<number>>();
+export function privateSendHolds(record: ChainOnlyRecord, minedCount: MinedCount): PrivateSendHolds {
+  const byChain = new Map<number, ChainOnlyRecord['privateSends']>();
   for (const p of record.privateSends) {
-    if (out.has(p.chainId)) continue;
-    const key = `${p.chainId}:${p.account}`;
-    let read = counts.get(key);
-    if (read === undefined) {
-      read = minedCount(p.chainId, p.account);
-      counts.set(key, read);
-    }
-    let mined: number;
-    try {
-      mined = await read;
-    } catch {
-      out.set(p.chainId, `whether a private send (nonce ${p.nonce}) made before the outage is mined cannot be read on network ${p.chainId}, so nothing is sent there`);
-      continue;
-    }
-    if (mined <= p.nonce) {
-      out.set(p.chainId, `a private send (nonce ${p.nonce}) made before the outage is not mined yet on network ${p.chainId} (mined count ${mined}), so nothing is sent there until it is`);
-    }
+    const list = byChain.get(p.chainId) ?? [];
+    list.push(p);
+    byChain.set(p.chainId, list);
   }
-  return out;
+  const verdicts = new Map<number, string | null>();
+  const settles: Promise<void>[] = [];
+  for (const [chainId, sends] of byChain) {
+    const counts = new Map<string, Promise<number>>();
+    for (const p of sends) if (!counts.has(p.account)) counts.set(p.account, minedCount(chainId, p.account));
+    settles.push(
+      (async () => {
+        let verdict: string | null = null;
+        for (const p of sends) {
+          let mined: number;
+          try {
+            mined = await counts.get(p.account)!;
+          } catch {
+            verdict = `whether a private send (nonce ${p.nonce}) made before the outage is mined cannot be read on network ${chainId}, so nothing is sent there`;
+            break;
+          }
+          if (mined <= p.nonce) {
+            verdict = `a private send (nonce ${p.nonce}) made before the outage is not mined yet on network ${chainId} (mined count ${mined}), so nothing is sent there until it is`;
+            break;
+          }
+        }
+        verdicts.set(chainId, verdict);
+      })(),
+    );
+  }
+  return {
+    reason: (chainId) => {
+      if (!byChain.has(chainId)) return null;
+      if (!verdicts.has(chainId)) return `whether a private send made before the outage is mined on network ${chainId} is not read yet, so nothing is sent there until it is`;
+      return verdicts.get(chainId)!;
+    },
+    settled: Promise.all(settles).then(() => undefined),
+  };
 }
 
 /** The mined count read through each network's configured RPC. */
@@ -241,7 +271,8 @@ export async function runChainOnlyTick(
     armSubmissionRoutes({ routes: new Map() }, null, null);
     armDecisionRecord(resolved.KEEPER_DB, chains);
     setRunSink({ run: deps.journalRun, send: deps.journalSend });
-    const holds = await privateSendHolds(deps.record, deps.minedCount ?? chainMinedCount(chains));
+    // Read without waiting: a network whose read has not answered is held alone.
+    const holds = privateSendHolds(deps.record, deps.minedCount ?? chainMinedCount(chains));
     const active = async (): Promise<LeaseVerdict> => {
       const ended = stayVerdict();
       return ended === null ? { held: true } : { held: false, reason: ended };
@@ -252,7 +283,7 @@ export async function runChainOnlyTick(
         renew: active,
         beforeBroadcast: active,
         refusal: (chainId) =>
-          holds.get(chainId) ??
+          holds.reason(chainId) ??
           (deps.record.takeoverPending.includes(chainId)
             ? `the lease takeover was not done on network ${chainId} at the last good tick, so nothing is sent there`
             : null) ??

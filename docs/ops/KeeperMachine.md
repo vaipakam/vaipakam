@@ -809,7 +809,9 @@ times out still leaves the minute's passes their time.
   running by then. A network the record shows held for a takeover sends
   nothing, and so does a network with a recorded private send until the
   chain's mined nonce for that account passes it (or while that cannot be
-  read). A pass that sells
+  read). Each such network is read on its own and the passes never wait for
+  it: until its read answers, that network alone is held, so a dead RPC on
+  one network costs the others nothing. A pass that sells
   collateral is paused on a network that sends sales privately with no public
   fallback (`PRIVATE_TX_FALLBACK_CHAIN_IDS`), and the alerts name it.
 

@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { CHAIN_ONLY_PASSES, pausedSales, salePausedReason } from '../src/chainOnly/allowedPasses';
-import { chainOnlyRun, chainOnlyWorkerEnv, privateSendHolds } from '../src/chainOnly/chainOnlyTick';
+import { chainOnlyRun, chainOnlyWorkerEnv, privateSendHolds, type MinedCount } from '../src/chainOnly/chainOnlyTick';
 import { buildRecord } from '../src/chainOnly/record';
 import { KEEPER_PASSES } from '../src/passSchedule';
 import { fakeRpcFetch } from './helpers/fakeRpc';
@@ -142,8 +142,43 @@ describe('case B: sales and the private nonce window', () => {
       privateSends: [{ chainId: CHAIN, account, nonce: 7, sentAtMs: 1 }],
       takeoverPending: [],
     });
-    expect((await privateSendHolds(record, async () => 7)).get(CHAIN)).toMatch(/nonce 7\) made before the outage is not mined yet/);
-    expect((await privateSendHolds(record, async () => 8)).size).toBe(0);
-    expect((await privateSendHolds(record, async () => Promise.reject(new Error('rpc')))).get(CHAIN)).toMatch(/cannot be read/);
+    const settled = async (count: MinedCount) => {
+      const h = privateSendHolds(record, count);
+      await h.settled;
+      return h;
+    };
+    expect((await settled(async () => 7)).reason(CHAIN)).toMatch(/nonce 7\) made before the outage is not mined yet/);
+    expect((await settled(async () => 8)).reason(CHAIN)).toBeNull();
+    expect((await settled(async () => Promise.reject(new Error('rpc')))).reason(CHAIN)).toMatch(/cannot be read/);
+  });
+
+  it('holds only the network whose read has not answered, and never makes the tick wait for it', async () => {
+    const account = `0x${'2'.repeat(40)}`;
+    const OTHER = CHAIN + 1;
+    const FREE = CHAIN + 2;
+    const record = buildRecord({
+      runnerId: 'host:test',
+      build: 'b',
+      nowMs: 10_000_000,
+      leaseRenewedAt: 9_000_000,
+      leaseAcquiredAt: 1,
+      schemaOkAt: 9_000_000,
+      diamonds: new Map([[CHAIN, `0x${'1'.repeat(40)}`]]),
+      privateSends: [
+        { chainId: CHAIN, account, nonce: 7, sentAtMs: 1 },
+        { chainId: OTHER, account, nonce: 3, sentAtMs: 1 },
+      ],
+      takeoverPending: [],
+    });
+    // CHAIN's read never answers; OTHER's answers mined past.
+    const h = privateSendHolds(record, (chainId) => (chainId === CHAIN ? new Promise<number>(() => undefined) : Promise.resolve(4)));
+    // Returned at once: before any read answers, only the recorded networks are held.
+    expect(h.reason(CHAIN)).toMatch(/not read yet/);
+    expect(h.reason(OTHER)).toMatch(/not read yet/);
+    expect(h.reason(FREE)).toBeNull();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.reason(OTHER)).toBeNull();
+    expect(h.reason(CHAIN)).toMatch(/not read yet/);
   });
 });
