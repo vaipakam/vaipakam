@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { suggestedFill, orderBounds, ladder } from '../src/orderBook.ts'
+import { suggestedFill, orderBounds, ladder, directGap, displayLevels } from '../src/orderBook.ts'
 import type { Trade } from '../src/protocol.ts'
 import type { Quote } from '../src/model.ts'
 const base = { amount: 120n, collateral: 11n, rate: 525, lend: false } as Trade
@@ -65,4 +65,36 @@ test('APR groups keep estimates out of cumulative direct amounts and sort by sid
       [510, 0n, 15n],
     ],
   )
+})
+
+test('totals grow away from the gap without reversing the routing inputs', () => {
+  const quotes = (rates: number[], amounts: number[]) =>
+    rates.map((rate,i)=>({rate,direct:BigInt(amounts[i])}) as Quote)
+  const asks = quotes([550,590,630,670,710],[20,30,40,50,60])
+  const bids = quotes([250,290,330,370,410],[10,10,10,10,10])
+  const offers = ladder(asks, [], false, 1)
+  const requests = ladder(bids, [], true, 1)
+  assert.deepEqual(displayLevels(offers,false,12).map(l=>l.cumulative),[200n,140n,90n,50n,20n])
+  assert.deepEqual(displayLevels(requests,true,12).map(l=>l.cumulative),[10n,20n,30n,40n,50n])
+  assert.equal(offers[0].low,550)
+  assert.deepEqual(directGap(asks,bids),{ask:550,bid:410,difference:140})
+  assert.equal(directGap(asks,[]) ,undefined)
+  assert.equal(directGap([],bids),undefined)
+  assert.equal(directGap(asks,asks.slice(0,1))?.difference,0)
+  assert.equal(directGap(asks,quotes([650],[10]))?.difference,-100)
+})
+
+test('large books keep the inside levels visible when expanding either side',()=>{
+  const rows=Array.from({length:150},(_,rate)=>({rate,direct:10n}) as Quote)
+  const offers=ladder(rows,[],false,1)
+  const requests=ladder(rows,[],true,1)
+  for(const count of [12,24,156]){
+    const top=displayLevels(offers,false,count)
+    const bottom=displayLevels(requests,true,count)
+    assert.equal(top.length,Math.min(count,150))
+    assert.equal(top.at(-1)?.low,0)
+    assert.equal(bottom[0].low,149)
+    assert.equal(top[0].cumulative,BigInt(top.length)*10n)
+    assert.equal(bottom.at(-1)?.cumulative,BigInt(bottom.length)*10n)
+  }
 })

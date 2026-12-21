@@ -283,6 +283,33 @@ export async function visuals(url, chain, block) {
               await page.keyboard.press('Escape')
             }
             if (route === 'markets/mUSDC-mWETH') {
+              const views = page.locator('.bookViews')
+              await views.getByText('Lend offers', { exact: true }).click()
+              assert.equal(await page.locator('.levels.supply').count(), 0)
+              await views.getByText('Borrow requests', { exact: true }).click()
+              assert.equal(await page.locator('.levels:not(.supply)').count(), 0)
+              await views.getByText('Both', { exact: true }).click()
+              await button('About Rate gap').click()
+              await capture('market-gap')
+              await page.keyboard.press('Escape')
+              if (!process.env.ALPHA06_MARKET_FILE) {
+                // The fixture wallet owns all five orders on one side.
+                await page.locator('.myDepth summary').waitFor()
+                assert.match(await page.locator('.rateGap').innerText(), /unavailable/)
+                const rates = page.locator('.level .copyRate')
+                assert.deepEqual(await rates.allTextContents(), i
+                  ? ['7.10%', '6.70%', '6.30%', '5.90%', '5.50%']
+                  : ['4.10%', '3.70%', '3.30%', '2.90%', '2.50%'])
+                await page.locator('.expandLevel').first().click()
+                await page.locator('.level .leg').first().waitFor()
+                await rates.first().click()
+                await page.waitForFunction(value =>
+                  [...document.querySelectorAll('.ticket input')].some(el => el.value === value), i ? '7.1' : '4.1')
+                await page.locator('.aprTrigger').click()
+                await page.locator('.aprChoices button').last().click()
+                await page.locator('.bookLine > b').first().waitFor()
+                await capture('market-grouped')
+              }
               for (const name of ['Rates', 'Orders', 'Loan history', 'Risk']) {
                 const tab = page.locator('.marketTabs').getByRole('button', { name, exact: true })
                 await tab.click()

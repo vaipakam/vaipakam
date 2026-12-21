@@ -10,7 +10,7 @@ import { assets, compactBalance, exact, pct, type Pair, type Quote } from './mod
 import { depth, utcDate } from './planning.ts'
 import { Dialog, Pages } from './ui.tsx'
 import { direct } from './Trade.tsx'
-import { ladder, type PickRate, type Floor as Level } from './orderBook.ts'
+import { directGap, displayLevels, ladder, type PickRate, type Floor as Level } from './orderBook.ts'
 import type { Trade } from './protocol.ts'
 
 type Budget = { apr: number; amount: bigint }
@@ -105,7 +105,7 @@ export function Depth({
   days,
   account,
   review,
-  lend,
+  viewer,
   pick,
 }: {
   budget: Budget
@@ -114,10 +114,11 @@ export function Depth({
   days: number
   account?: Address
   review: (t: Trade) => void
-  lend: boolean
+  viewer?: Address
   pick: (x: PickRate) => void
 }) {
   const [choosing, choose] = useState(false)
+  const [view, setView] = useState('Both')
   const [step, group] = useState(1)
   const { enabled, result } = useCapacity(pair, days, account)
   if (Number.isNaN(days)) return <p className="empty">Choose a date in the next 365 days.</p>
@@ -127,6 +128,16 @@ export function Depth({
       ? result
       : undefined
   const within = auto?.levels.filter((l) => l.rateBps <= budget.apr).reduce((sum, l) => sum + BigInt(l.amount), 0n)
+  const owner = viewer ?? account
+  const own = owner ? rows.filter(o => o.pair === pair.id && o.owner.toLowerCase() === owner.toLowerCase() &&
+    (!o.expiry || o.expiry > now / 1000) && o.open > 0n) : []
+  const side = (requests: boolean) =>
+    depth(rows, pair.id, requests, days, now / 1000, owner).flatMap(l => l.orders)
+  const offers = side(false)
+  const requests = side(true)
+  const gap = directGap(offers, requests)
+  const autoTotal = auto ? BigInt(auto.total) : 0n
+  const common = { pair, step, pick, review, days, now }
   return (
     <>
       <div className="between bookTop">
@@ -157,148 +168,178 @@ export function Depth({
           </Dialog>
         )}
       </div>
-      {[lend, !lend].map((giving) => {
-        const orders = depth(rows, pair.id, giving, days, now / 1000, account).flatMap((l) => l.orders)
-        const levels = ladder(orders, auto?.levels ?? [], giving, step)
-        const highest = levels.at(-1)?.cumulative || 1n
-        const side = giving ? 'Lend' : 'Borrow'
-        const autoTotal = auto ? BigInt(auto.total) : 0n
-        return (
-          <section className={'levels' + (giving ? ' supply' : '')} key={String(giving)}>
-            <div className="between">
-              <b>{giving ? 'Borrow requests' : 'Lend offers'}</b>
-              <small>
-                {days ? (giving ? 'Up to ' : 'At least ') + days + 'd · ' : ''}
-                {orders.length} direct · {pair.coin}
-              </small>
-            </div>
-            {levels.length === 0 ? (
-              <p className="note">No compatible {giving ? 'requests' : 'offers'} to show.</p>
+      <div className="bookViews" role="group" aria-label="Order book sides">
+        {['Both', 'Lend offers', 'Borrow requests'].map(label =>
+          <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>{label}</button>
+        )}
+      </div>
+      <div className="bookLine bookHeader">
+        <span>APR</span><span>Direct</span><span>Auto est.</span><span>Direct total</span>
+      </div>
+      {view !== 'Borrow requests' &&
+        <BookSide {...common} key={'offers'+step} orders={offers} giving={false} floors={auto?.levels ?? []}/>}
+      {view === 'Both' && (
+        <div className="rateGap">
+          {gap && <b className="askRate">{pct(gap.ask)}</b>}
+          <span>{!gap ? 'Rate gap unavailable' : gap.difference < 0 ? 'Rates overlap' :
+            'Rate gap · ' + (gap.difference / 100).toFixed(2) + ' pp'}<Help topic="markets/rate-gap"/></span>
+          {gap && <b className="bidRate">{pct(gap.bid)}</b>}
+        </div>
+      )}
+      {view !== 'Lend offers' &&
+        <BookSide {...common} key={'requests'+step} orders={requests} giving floors={[]}/>}
+      {view !== 'Borrow requests' && (
+        <div className="capacityNote" role="status">
+          {!days ? (
+            'Choose a date to include Auto-lend estimates.'
+          ) : enabled === false ? (
+            'Auto-lend matching paused or disabled.'
+          ) : enabled !== true ? (
+            account ? (
+              'Checking matching status. Estimates hidden until verified.'
             ) : (
-              <>
-                <div className={'bookLine bookHeader' + (giving ? ' requests' : '')}>
-                  <span>APR</span>
-                  <span>Direct</span>
-                  {!giving && <span>Auto est.</span>}
-                  <span>Direct total</span>
-                </div>
-                <Pages
-                  key={[giving, days, step].join('/')}
-                  rows={levels}
-                  size={8}
-                  render={(slice) =>
-                    slice.map((l) => (
-                      <details key={Math.floor(l.low / step)} className="level">
-                        <summary className={'bookLine' + (giving ? ' requests' : '')}>
-                          <i style={{ width: Number((l.cumulative * 1000n) / highest) / 10 + '%' }} />
-                          <b>
-                            {pct(l.low)}
-                            {l.high !== l.low ? ' – ' + pct(l.high) : ''}
-                          </b>
-                          <span title={exact(l.direct)}>{l.direct ? compactBalance(l.direct) : '—'}</span>
-                          {!giving && (
-                            <span className="autoAmount" title={exact(l.auto)}>
-                              {l.auto ? compactBalance(l.auto) : '—'}
-                            </span>
-                          )}
-                          <strong>{l.cumulative ? compactBalance(l.cumulative) : '—'}</strong>
-                          <ChevronDown size={15} />
-                        </summary>
-                        <Pages
-                          rows={l.orders}
-                          size={5}
-                          render={(orders) =>
-                            orders.map((o) => (
-                              <div className="between leg" key={o.id}>
-                                <span>
-                                  #{o.id} · {exact(o.direct)} {pair.coin} · {o.days}d
-                                  <small>
-                                    Due {utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
-                                  </small>
-                                  {o.direct < o.open && (
-                                    <small>
-                                      Direct take closes this request. Matching can fund up to {exact(o.open)}{' '}
-                                      {pair.coin}.
-                                    </small>
-                                  )}
-                                </span>
-                                <div className="row">
-                                  <button
-                                    disabled={!o.rate || o.rate > 10000}
-                                    title="Use this APR in a new order"
-                                    onClick={() => pick({ lend: giving, rate: o.rate })}
-                                  >
-                                    {pct(o.rate)} ↗
-                                  </button>
-                                  <button onClick={() => review(direct(pair, o))}>{side}</button>
-                                </div>
-                              </div>
-                            ))
-                          }
-                        />
-                        {l.floors.map((f) => (
-                          <div className="between leg" key={f.rateBps + String(f.atLeast)}>
-                            <span>
-                              Auto-lend · {exact(BigInt(f.amount))} {pair.coin}
-                              <small>
-                                {pct(f.rateBps)} minimum{f.atLeast ? ' · Linked rate can rise' : ''} · Estimated
-                              </small>
-                            </span>
-                            <button disabled={!f.rateBps} onClick={() => pick({ lend: false, rate: f.rateBps })}>
-                              Use {pct(f.rateBps)}
-                            </button>
-                          </div>
-                        ))}
-                      </details>
-                    ))
-                  }
-                />
-              </>
-            )}
-            {!giving && (
-              <div className="capacityNote" role="status">
-                {!days ? (
-                  'Choose a date to include Auto-lend estimates.'
-                ) : enabled === false ? (
-                  'Auto-lend matching paused or disabled.'
-                ) : enabled !== true ? (
-                  account ? (
-                    'Checking matching status. Estimates hidden until verified.'
-                  ) : (
-                    'Connect to verify Auto-lend availability.'
-                  )
-                ) : !auto ? (
-                  result === undefined ? (
-                    'Checking lending balances…'
-                  ) : (
-                    'Fresh Auto-lend data unavailable.'
-                  )
-                ) : (
-                  <>
-                    <b>
-                      Auto-lend · {compactBalance(autoTotal)} {pair.coin} estimated for {days}d
-                    </b>
-                    {budget.apr > 0 && within !== undefined && (
-                      <p>
-                        {compactBalance(within)} {pair.coin} at floors up to {pct(budget.apr)}.{' '}
-                        {budget.amount > within ? 'Below your requested amount.' : ''}
-                      </p>
-                    )}
-                    <small>
-                      Shared funds counted once here, including your rules. Rates can rise. Posting locks collateral. A
-                      posted request needs matching. Check Find matches separately for instant access.
-                    </small>
-                  </>
-                )}
+              'Connect to verify Auto-lend availability.'
+            )
+          ) : !auto ? (
+            result === undefined ? (
+              'Checking lending balances…'
+            ) : (
+              'Fresh Auto-lend data unavailable.'
+            )
+          ) : (
+            <>
+              <b>
+                Auto-lend · {compactBalance(autoTotal)} {pair.coin} estimated for {days}d
+              </b>
+              {budget.apr > 0 && within !== undefined && (
+                <p>
+                  {compactBalance(within)} {pair.coin} at floors up to {pct(budget.apr)}.{' '}
+                  {budget.amount > within ? 'Below your requested amount.' : ''}
+                </p>
+              )}
+              <small>
+                Each lending balance is counted once. Estimates include your own rules. Rates can rise. Posting locks collateral. A
+                posted request needs matching. Check Find matches separately for instant access.
+              </small>
+            </>
+          )}
+        </div>
+      )}
+      {own.length > 0 && (
+        <details className="myDepth">
+          <summary>Your open orders · {own.length} · all terms</summary>
+          <Pages rows={own} render={slice => slice.map(o =>
+            <div className="leg" key={o.id}>#{o.id} · {o.lender ? 'Lend' : 'Borrow'} · {exact(o.open)} {pair.coin} · {pct(o.rate)} APR · {o.days}d</div>
+          )}/>
+        </details>
+      )}
+      <p className="note">Each direct take opens a separate loan. Totals exclude Auto-lend, your orders and partially filled orders.</p>
+    </>
+  )
+}
+
+function BookSide({ pair, giving, orders, floors, step, pick, review, days, now }: {
+  pair: Pair
+  giving: boolean
+  orders: Quote[]
+  floors: Level[]
+  step: number
+  pick: (x: PickRate) => void
+  review: (t: Trade) => void
+  days: number
+  now: number
+}) {
+  const [count, setCount] = useState(12)
+  const [expanded, expand] = useState<number>()
+  const levels = ladder(orders, floors, giving, step)
+  const highest = levels.at(-1)?.cumulative || 1n
+  const side = giving ? 'Lend' : 'Borrow'
+  const title = giving ? 'Borrow requests' : 'Lend offers'
+  const more = levels.length > 12 && (
+    <button className="moreLevels" onClick={() => setCount(count >= levels.length ? 12 : count + 12)}>
+      {count >= levels.length ? 'Show nearest 12' : 'Show more · ' + (levels.length - count) + ' remaining'}
+    </button>
+  )
+  return (
+    <section aria-label={title} className={'levels' + (giving ? ' supply' : '')}>
+      <div className="between">
+        <b>{title}</b>
+        <small>{days ? (giving ? 'Up to ' : 'At least ') + days + 'd · ' : ''}{orders.length} direct · {pair.coin}</small>
+      </div>
+      {!giving && more}
+      {!levels.length && <p className="note">No compatible {giving ? 'requests' : 'offers'} to show.</p>}
+      {displayLevels(levels, giving, count).map(l => {
+        const key = Math.floor(l.low / step)
+        const open = expanded === key
+        const toggle = () => expand(open ? undefined : key)
+        const label = pct(l.low) + (l.high === l.low ? '' : ' – ' + pct(l.high))
+        const canCopy = l.low === l.high && l.low > 0 && l.low <= 10000
+        return (
+          <div key={key} className="level">
+            <div className="bookLine">
+              <i style={{ width: Number((l.cumulative * 1000n) / highest) / 10 + '%' }}/>
+              {canCopy ? (
+                <button className="copyRate" aria-label={'Use ' + label + ' to ' + side.toLowerCase()}
+                  onClick={() => pick({lend:giving,rate:l.low})}>{label}</button>
+              ) : <b>{label}</b>}
+              <span title={exact(l.direct)}>{l.direct ? compactBalance(l.direct) : '—'}</span>
+              <span className="autoAmount" title={l.auto ? exact(l.auto) : undefined}>{l.auto ? compactBalance(l.auto) : '—'}</span>
+              <strong title={exact(l.cumulative)}>{l.cumulative ? compactBalance(l.cumulative) : '—'}</strong>
+              <button className="expandLevel" aria-expanded={open} aria-label={title + ' at ' + label} onClick={toggle}>
+                <ChevronDown size={15}/>
+              </button>
+            </div>
+            {open && <>
+            <Pages
+              rows={l.orders}
+              size={5}
+              render={(orders) =>
+                orders.map((o) => (
+                  <div className="between leg" key={o.id}>
+                    <span>
+                      #{o.id} · {exact(o.direct)} {pair.coin} · {o.days}d
+                      <small>
+                        Due {utcDate(now, o.days)} · {exact(o.collateral)} {pair.pledge} collateral
+                      </small>
+                      {o.direct < o.open && (
+                        <small>
+                          Direct take closes this request. Matching can fund up to {exact(o.open)}{' '}
+                          {pair.coin}.
+                        </small>
+                      )}
+                    </span>
+                    <div className="row">
+                      <button
+                        disabled={!o.rate || o.rate > 10000}
+                        title="Use this APR in a new order"
+                        onClick={() => pick({ lend: giving, rate: o.rate })}
+                      >
+                        {pct(o.rate)} ↗
+                      </button>
+                      <button onClick={() => review(direct(pair, o))}>{side}</button>
+                    </div>
+                  </div>
+                ))
+              }
+            />
+            {l.floors.map((f) => (
+              <div className="between leg" key={f.rateBps + String(f.atLeast)}>
+                <span>
+                  Auto-lend · {exact(BigInt(f.amount))} {pair.coin}
+                  <small>
+                    {pct(f.rateBps)} minimum{f.atLeast ? ' · Linked rate can rise' : ''} · Estimated
+                  </small>
+                </span>
+                <button disabled={!f.rateBps} onClick={() => pick({ lend: false, rate: f.rateBps })}>
+                  Use {pct(f.rateBps)}
+                </button>
               </div>
-            )}
-          </section>
+            ))}
+            </>}
+          </div>
         )
       })}
-      <p className="note">
-        Direct totals add individual takes in the displayed rate order. Each opens a separate loan on its own terms. Your orders
-        and partially filled orders are excluded. Expand a row to review or copy an APR.
-      </p>
-    </>
+      {giving && more}
+    </section>
   )
 }

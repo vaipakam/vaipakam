@@ -407,7 +407,7 @@ function CompareNetworks({ pair, lend, account }: { pair: Pair; lend: boolean; a
 }
 
 export function Market({
-  initialLend,initialPost,
+  initialLend,initialPost,viewer,
   draft,
   pair,
   feed,
@@ -415,7 +415,7 @@ export function Market({
   review,
   connect,
   dock,
-}: Props & { initialLend: boolean;initialPost:boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
+}: Props & { viewer?: Address; initialLend: boolean;initialPost:boolean; draft?: Renewal; pair: Pair; dock: (node: HTMLDivElement | null) => void }) {
   const selectedProvider = useWalletProvider()
   const recent = useSyncExternalStore(subscribe, () => (account ? confirmations(account) : undefined))
   const [extra, setExtra] = useState<{
@@ -515,7 +515,7 @@ export function Market({
               <Chart loans={loans} />
             ) : tab === 'Order book' ? (
               <Depth
-                key={[pair.id, days, account].join('/')}
+                key={[pair.id, days, account, viewer].join('/')}
                 pick={(selection) => {
                   setLend(selection.lend)
                   copy({ ...selection, reset: selection.lend !== lend })
@@ -526,7 +526,7 @@ export function Market({
                 rows={orders}
                 account={account}
                 days={days}
-                lend={lend}
+                viewer={viewer}
                 review={review}
               />
             ) : tab === 'Orders' ? (

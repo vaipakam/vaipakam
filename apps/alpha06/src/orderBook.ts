@@ -59,3 +59,17 @@ export function ladder(rows: Quote[], floors: Floor[], giving: boolean, step: nu
       return { ...g, cumulative }
     })
 }
+
+// Input levels start at the inside rate. Slice before reversing so the
+// nearest offers stay next to the requests at every display limit.
+export function displayLevels<T>(levels: T[], requests: boolean, count: number) {
+  const visible = levels.slice(0, count)
+  return requests ? visible : visible.reverse()
+}
+
+export function directGap(offers: Quote[], requests: Quote[]) {
+  if (!offers.length || !requests.length) return undefined
+  const ask = offers.reduce((rate, o) => Math.min(rate, o.rate), Infinity)
+  const bid = requests.reduce((rate, o) => Math.max(rate, o.rate), -Infinity)
+  return { ask, bid, difference: ask - bid }
+}

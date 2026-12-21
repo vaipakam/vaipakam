@@ -1136,43 +1136,87 @@ summary svg {
   padding: 14px 20px;
 }
 .levels > .between b,
-.level summary b {
+.level .bookLine b,
+.level .copyRate {
   color: var(--side);
 }
-.level > summary {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1.5fr 18px;
-  gap: 8px;
-  padding: 12px 20px;
-  align-items: center;
-  isolation: isolate;
-  position: relative;
-  border-top: 1px solid var(--line);
+.bookViews {
+  display:flex;
+  gap:4px;
+  margin:0 18px 14px;
+  padding:4px;
+  border-radius:12px;
+  background:var(--input);
 }
-.level summary::-webkit-details-marker {
-  display: none;
+.bookViews button {
+  flex:1;
+  background:transparent;
+  color:var(--muted);
+  border:0;
+  padding:9px 4px;
+  font-size:13px;
 }
-.level summary strong {
-  text-align: right;
-  overflow-wrap: anywhere;
+.bookViews button[aria-pressed=true] {
+  background:var(--wash);
+  color:var(--ink);
 }
-.level summary span {
-  color: var(--muted);
+.level .bookLine {
+  position:relative;
+  isolation:isolate;
+  border-top:1px solid var(--line);
+  min-height:44px;
 }
-.level[open] summary svg {
-  transform: rotate(180deg);
+.level .bookLine i {
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:var(--side);
+  opacity:.14;
 }
-.level summary i {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--side);
-  opacity: 0.09;
+.level .bookLine:hover i,
+.level .bookLine:focus-within i {opacity:.24}
+.level .bookLine .autoAmount {color:var(--blue)}
+.level .expandLevel, .level .copyRate {
+  background:transparent;
+  border:none;
+  border-radius:0;
+  font-size:inherit;
+  padding:0;
 }
-.level summary:hover i,
-.level[open] summary i {
-  opacity: 0.17;
+.level .expandLevel {
+  position:absolute;
+  inset:0;
+  width:100%;
+  justify-content:flex-end;
+  padding-right:18px;
 }
+.level .expandLevel[aria-expanded=true] svg { transform:rotate(180deg) }
+.level .copyRate {
+  position:relative;
+  z-index:1;
+  justify-content:flex-start;
+  align-self:stretch;
+  margin-block:-10px;
+  font-weight:700;
+}
+.level .copyRate:hover {text-decoration:underline}
+.level .leg {flex-wrap:wrap; gap:8px; overflow-wrap:anywhere}
+.moreLevels {width:100%; border:0; background:var(--input); color:var(--muted)}
+.rateGap {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  padding:8px;
+  gap:12px;
+  border-top:1px solid var(--line);
+  background:var(--input);
+  font-size:13px;
+}
+.rateGap span {display:inline-flex; align-items:center; gap:4px}
+.askRate {color:var(--blue)}
+.bidRate {color:var(--green)}
+.myDepth summary {padding:12px 18px; cursor:pointer}
 .leg {
   padding: 12px 20px;
   background: var(--input);
@@ -1191,12 +1235,6 @@ summary svg {
   flex-basis: 100%;
 }
 @media (max-width: 600px) {
-  .level > summary {
-    font-size: 12px;
-    padding: 12px 10px;
-    gap: 4px;
-    grid-template-columns: 1.2fr 1fr 1.6fr 16px;
-  }
   .desk .tabs {
     flex-wrap: wrap;
     gap: 3px;
@@ -1792,8 +1830,7 @@ dialog .switch {
 .marketWallet > .between {
   margin-bottom: 10px;
 }
-.bookLine,
-.level > summary.bookLine {
+.bookLine {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1fr 1fr 16px;
   gap: 8px;
@@ -1804,28 +1841,13 @@ dialog .switch {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.bookLine > :first-child {
+.bookLine > :first-child, .bookLine > b {
   text-align: left;
-}
-.bookLine.requests {
-  grid-template-columns: 1.2fr 1fr 1fr 16px;
 }
 .bookHeader {
   color: var(--muted);
   font-size: 12px;
   background: var(--input);
-}
-.level summary.bookLine span {
-  color: var(--ink);
-}
-.level summary.bookLine .autoAmount {
-  color: var(--blue);
-}
-.level summary.bookLine i {
-  opacity: 0.14;
-}
-.level summary.bookLine:hover i {
-  opacity: 0.23;
 }
 .capacityNote {
   background: var(--input);
@@ -1871,8 +1893,11 @@ dialog .switch {
   .marketWallet {
     padding: 12px;
   }
-  .bookLine,
-  .level > summary.bookLine {
+  .bookViews {margin:0 8px 10px}
+  .bookViews button {font-size:12px;min-height:40px}
+  .rateGap {font-size:12px;gap:7px}
+  .level .expandLevel {padding-right:8px}
+  .bookLine {
     padding: 10px 8px;
     gap: 4px;
     font-size: 11px;

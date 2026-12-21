@@ -307,3 +307,9 @@ Combined borrowing reviews identify every lender, amount, fixed APR and term. Th
 Verify network labels at desktop and phone widths in both themes. Check Only, multi-selection, zero selections, persistence across Markets and Orders and network-specific destinations in Portfolio and Activity. Changing discovery scope must never request a wallet switch or reuse another deployment's order number.
 
 The request journey injects an unavailable funding-window read. Each Recheck must advance the review, display a result or refusal, and fetch the actual fork value before confirmation. A bounded read retry must never repeat a signature or transaction.
+
+### Two-sided order book
+
+Run the order book tests with `npm run test:markets`. Direct totals start at the lowest lend APR and highest borrow APR. The first twelve levels from the centre stay visible when more levels are added. Check missing, equal and overlapping direct rates. Grouping, linked estimates and the user's orders must not change the exact direct gap.
+
+The recent visual suite tests both side filters, gap help, excluded wallet orders, row expansion, APR selection and grouped ranges. With live data, verify each side separately. Selecting a single APR populates a new order. A range expands for exact selection. Neither action should request a wallet signature.
