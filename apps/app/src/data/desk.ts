@@ -684,7 +684,7 @@ export function deskRowTerm(
   o: Pick<IndexedOffer, 'durationDays' | 'dueBy'>,
   nowSec: number,
 ): number {
-  return offerTermNow(o, BigInt(nowSec));
+  return offerTermNow(o, nowSec);
 }
 
 /** A row belongs in the (pair, tenor) ladder only when it is live:

@@ -243,7 +243,7 @@ export function deskLadder(
       r.lendingAsset.toLowerCase() !== m.lending.toLowerCase() ||
       r.collateralAsset.toLowerCase() !== m.collateral.toLowerCase() ||
       // #4734 — the term a fill at `nowSec` binds, through the one rule.
-      offerTermNow(r, BigInt(nowSec)) !== m.durationDays
+      offerTermNow(r, nowSec) !== m.durationDays
     ) {
       leftOut.notThisMarket += 1;
     } else if (r.kind === 'loan-sale' || r.kind === 'offset' || links?.get(r.id.toString()) === 'linked') leftOut.vehicle += 1;

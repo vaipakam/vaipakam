@@ -14,9 +14,14 @@
  *     plus rows whose `expires_at`/`deadline` LAPSED inside
  *     (sinceSec, nowSec] — time-expiry mutates a market's active set
  *     with no write at all).
- *   - `refreshOneMarketSummary(db, chainId, market, nowSec)` — the
- *     signed-offer POST path (gasless posts never cross the chain
- *     scan, so the POST must maintain its own market synchronously).
+ *   - `refreshMarketPairSummaries(db, chainId, pair, nowSec)` — the
+ *     signed-offer POST path and every off-chain step on one order
+ *     (gasless posts never cross the chain scan, so the POST must
+ *     maintain its own pair synchronously).
+ *
+ *  The unit of invalidation is the pair, every tenor of it (#4734, Codex
+ *  #4884 r4): a due-by request moves between tenors as days pass, so no
+ *  refresh can name the one tenor an earlier refresh counted it in.
  *
  * Both are SET-BASED and ATOMIC (Codex #1288 r1): each refresh is one
  * `db.batch([DELETE touched, INSERT..SELECT recompute])` — D1 runs a
@@ -50,10 +55,9 @@
 import { signedTermAtSql, storedTermAtSql } from './offerTermSql';
 import { signedOfferPublicSql } from './signedOfferPublic';
 
-export interface MarketTriple {
+export interface MarketPair {
   lendingAsset: string;
   collateralAsset: string;
-  durationDays: number;
 }
 
 /** #1270 — the sweep watermark's `indexer_cursor.kind`. Unix seconds
@@ -85,54 +89,51 @@ export async function seedMarketSweepCursorIfAbsent(
     .run();
 }
 
-/** #4734 — the two times a touched market is named at: the previous
- *  sweep's (?2, sinceSec, whose recompute grouped a due-by request under
- *  its term then) and now (?3). A due-by request's term shrinks by a day as
- *  each whole day passes, so a touch must clear the row it was counted in
- *  and recompute the row it counts in now. For every other offer the two
- *  terms are the same and the DISTINCT below folds them. */
-const BOTH_TIMES = `(SELECT ?2 AS t UNION ALL SELECT ?3 AS t)`;
-
-const OFFER_TERM = storedTermAtSql('o.', 'w.t');
-const SIGNED_TERM = signedTermAtSql('s.', 'w.t');
-
 /** The quotable-shape predicates of an `offers` row (a stub or vehicle
  *  never contributed a summary row). Alias `o.`. */
 const OFFER_QUOTABLE = `o.asset_type = 0 AND o.collateral_asset_type = 0
        AND o.is_stub = 0 AND o.is_sale_vehicle = 0 AND o.is_offset_vehicle = 0 AND o.takeover_loan_id = 0`;
 
-/** Every market a window's writes OR time-expiries touched — the
- *  shared subquery both batch statements scope on. Binds: ?1 chainId,
- *  ?2 sinceSec, ?3 nowSec, ?4 chainSince, ?5 chainNow. The `updated_at`
- *  legs ride idx_*_chain_updated (handlers stamp wall-clock scan time, so
- *  catch-up scans over old blocks are still caught); the expiry legs
- *  catch rows whose expires_at/deadline LAPSED in the window. The
- *  offers expiry leg keeps quotable-shape predicates (an expiring
- *  stub/vehicle never contributed a summary row). Every leg names its
- *  market at both times (`BOTH_TIMES`, #4734), and the last two legs touch
- *  the markets of every due-by request whose term moved by a whole day in
+/** Every PAIR a window's writes OR time-expiries touched — the shared
+ *  subquery both batch statements scope on. Binds: ?1 chainId, ?2 sinceSec,
+ *  ?3 nowSec, ?4 chainSince, ?5 chainNow. The `updated_at` legs ride
+ *  idx_*_chain_updated (handlers stamp wall-clock scan time, so catch-up
+ *  scans over old blocks are still caught); the expiry legs catch rows whose
+ *  expires_at/deadline LAPSED in the window. The offers expiry leg keeps
+ *  quotable-shape predicates (an expiring stub/vehicle never contributed a
+ *  summary row).
+ *
+ *  #4734 (Codex #4884 r4) — the unit of invalidation is the PAIR, never a
+ *  (pair, tenor). A due-by request's tenor is the whole days left to its due
+ *  time, so the row it was counted in depends on WHEN the last refresh of
+ *  that pair ran: a sweep, a signed POST or a withdrawal, each at its own
+ *  time. Naming the tenors at two chosen times missed the tenor a POST
+ *  between two late sweeps filled, and that row was never cleared. Deleting
+ *  every row of a touched pair and recomputing the pair from the source
+ *  tables needs no record of where an order was counted. The last two legs
+ *  touch the pair of every due-by request whose term moved by a whole day in
  *  the window, with no write at all, as an expiry does. */
-const TOUCHED_MARKETS = `
-  SELECT DISTINCT lending_asset, collateral_asset, duration_days FROM (
-    SELECT o.lending_asset AS lending_asset, o.collateral_asset AS collateral_asset, ${OFFER_TERM} AS duration_days
-      FROM offers o, ${BOTH_TIMES} w WHERE o.chain_id = ?1 AND o.updated_at >= ?2
+const TOUCHED_PAIRS = `
+  SELECT DISTINCT lending_asset, collateral_asset FROM (
+    SELECT o.lending_asset AS lending_asset, o.collateral_asset AS collateral_asset
+      FROM offers o WHERE o.chain_id = ?1 AND o.updated_at >= ?2
     UNION ALL
-    SELECT s.lending_asset, s.collateral_asset, ${SIGNED_TERM}
-      FROM signed_offers s, ${BOTH_TIMES} w WHERE s.chain_id = ?1 AND s.updated_at >= ?2
+    SELECT s.lending_asset, s.collateral_asset
+      FROM signed_offers s WHERE s.chain_id = ?1 AND s.updated_at >= ?2
     UNION ALL
-    SELECT o.lending_asset, o.collateral_asset, ${OFFER_TERM}
-      FROM offers o, ${BOTH_TIMES} w
+    SELECT o.lending_asset, o.collateral_asset
+      FROM offers o
      WHERE o.chain_id = ?1 AND o.status = 'active'
        AND ${OFFER_QUOTABLE}
        AND o.expires_at > ?2 AND o.expires_at <= ?3
     UNION ALL
-    SELECT s.lending_asset, s.collateral_asset, ${SIGNED_TERM}
-      FROM signed_offers s, ${BOTH_TIMES} w
+    SELECT s.lending_asset, s.collateral_asset
+      FROM signed_offers s
      WHERE s.chain_id = ?1 AND s.status = 'active'
        AND s.expires_at > ?2 AND s.expires_at <= ?3
     UNION ALL
-    SELECT s.lending_asset, s.collateral_asset, ${SIGNED_TERM}
-      FROM signed_offers s, ${BOTH_TIMES} w
+    SELECT s.lending_asset, s.collateral_asset
+      FROM signed_offers s
      WHERE s.chain_id = ?1 AND s.status = 'active'
        AND s.deadline > ?2 AND s.deadline <= ?3
     UNION ALL
@@ -140,22 +141,22 @@ const TOUCHED_MARKETS = `
     -- anyone in the window joins its market's figures. The hold ends on the
     -- chain's indexed time, so this leg's window is in chain time:
     -- (?4, ?5], the indexed time the last sweep read and the one now.
-    SELECT s.lending_asset, s.collateral_asset, ${SIGNED_TERM}
-      FROM signed_offers s, ${BOTH_TIMES} w
+    SELECT s.lending_asset, s.collateral_asset
+      FROM signed_offers s
      WHERE s.chain_id = ?1 AND s.status = 'active'
        AND s.public_from > ?4 AND s.public_from <= ?5
     UNION ALL
     -- #4734 — a due-by request whose term moved by a whole day between the
     -- last sweep and now leaves its old tenor's row and joins the new one.
-    SELECT o.lending_asset, o.collateral_asset, ${OFFER_TERM}
-      FROM offers o, ${BOTH_TIMES} w
+    SELECT o.lending_asset, o.collateral_asset
+      FROM offers o
      WHERE o.chain_id = ?1 AND o.status = 'active'
        AND ${OFFER_QUOTABLE}
        AND COALESCE(o.due_by, 0) <> 0
        AND ${storedTermAtSql('o.', '?2')} <> ${storedTermAtSql('o.', '?3')}
     UNION ALL
-    SELECT s.lending_asset, s.collateral_asset, ${SIGNED_TERM}
-      FROM signed_offers s, ${BOTH_TIMES} w
+    SELECT s.lending_asset, s.collateral_asset
+      FROM signed_offers s
      WHERE s.chain_id = ?1 AND s.status = 'active' AND s.duration_days = 0
        AND ${signedTermAtSql('s.', '?2')} <> ${signedTermAtSql('s.', '?3')}
   )`;
@@ -166,19 +167,11 @@ const TOUCHED_MARKETS = `
  *  toward a pair's depth or best rates here. A fixed literal, not input. */
 const ZERO_COLLATERAL = '0x0000000000000000000000000000000000000000';
 
-/** The exact discovery aggregate over a scoped market set. `SCOPE` is
- *  interpolated as a row-value IN predicate body (a trusted SQL
- *  literal from this module, never caller input). Binds: ?1 chainId,
- *  ?3 nowSec (?2 stays sinceSec for the sweep's scope; the one-market
- *  variant re-purposes ?2/?4/?5 for the triple). Each offer is grouped
- *  under its term NOW (#4734: a due-by request's whole days left at ?3),
- *  and one whose term has reached 0 is in no market. */
-function recomputeSql(scope: string): string {
-  return recomputeWhere(`(lending_asset, collateral_asset, term) IN (${scope})`);
-}
-
-/** The recompute over any market set a trusted predicate on
- *  `(lending_asset, collateral_asset, term)` names. */
+/** The exact discovery aggregate over every market a trusted predicate on
+ *  `(lending_asset, collateral_asset)` names (a SQL literal from this
+ *  module, never caller input). Binds: ?1 chainId, ?3 nowSec. Each offer is
+ *  grouped under its term NOW (#4734: a due-by request's whole days left at
+ *  ?3), and one whose term has reached 0 is in no market. */
 function recomputeWhere(inScope: string): string {
   return `
   INSERT INTO market_summary (chain_id, lending_asset, collateral_asset,
@@ -226,10 +219,6 @@ function recomputeWhere(inScope: string): string {
   HAVING SUM(lender_offers) + SUM(borrower_offers) > 0`;
 }
 
-function deleteSql(scope: string): string {
-  return deleteWhere(`(lending_asset, collateral_asset, duration_days) IN (${scope})`);
-}
-
 function deleteWhere(inScope: string): string {
   return `
   DELETE FROM market_summary
@@ -243,8 +232,8 @@ function deleteWhere(inScope: string): string {
  *  chain's indexed time sit apart. */
 export const MARKET_SWEEP_CHAIN_TIME_KIND = 'market_summary_sweep_chain_time';
 
-/** Sweep every market touched in (sinceSec, nowSec] (server time), and every
- *  market a held signed order joined in (chainSince, chainNow] (the chain's
+/** Sweep every pair touched in (sinceSec, nowSec] (server time), and every
+ *  pair a held signed order joined in (chainSince, chainNow] (the chain's
  *  indexed time), and recompute the whole set atomically. Constant D1 cost
  *  regardless of touched-set size; safe to advance the caller's window
  *  cursors on success. */
@@ -257,36 +246,10 @@ export async function refreshMarketSummaries(
   chainNow: number,
 ): Promise<void> {
   const binds = [chainId, sinceSec, nowSec, chainSince, chainNow] as const;
+  const scope = `(lending_asset, collateral_asset) IN (${TOUCHED_PAIRS})`;
   await db.batch([
-    db.prepare(deleteSql(TOUCHED_MARKETS)).bind(...binds),
-    db.prepare(recomputeSql(TOUCHED_MARKETS)).bind(...binds),
-  ]);
-}
-
-/** Single-market scope for the signed-POST path. Binds: ?2 lending,
- *  ?4 collateral, ?5 durationDays — the market's term NOW (#4734: for a
- *  due-by request, `termAtFill` at the refresh's `nowSec`) (?1/?3 stay chainId/now to match
- *  the shared recompute SQL's placeholders). */
-const ONE_MARKET = `SELECT ?2, ?4, ?5`;
-
-/** Recompute ONE market's summary row exactly (atomic, set-based —
- *  same properties as the sweep). */
-export async function refreshOneMarketSummary(
-  db: D1Database,
-  chainId: number,
-  market: MarketTriple,
-  nowSec: number,
-): Promise<void> {
-  const binds = [
-    chainId,
-    market.lendingAsset.toLowerCase(),
-    nowSec,
-    market.collateralAsset.toLowerCase(),
-    market.durationDays,
-  ] as const;
-  await db.batch([
-    db.prepare(deleteSql(ONE_MARKET)).bind(...binds),
-    db.prepare(recomputeSql(ONE_MARKET)).bind(...binds),
+    db.prepare(deleteWhere(scope)).bind(...binds),
+    db.prepare(recomputeWhere(scope)).bind(...binds),
   ]);
 }
 
@@ -294,8 +257,9 @@ export async function refreshOneMarketSummary(
  *  chainId/now, as the shared SQL expects). */
 const PAIR_SCOPE = `lending_asset = ?2 AND collateral_asset = ?4`;
 
-/** #4734 (Codex #4884 r2) — recompute EVERY tenor of one pair, for a step
- *  that takes one order out of the book. The row an order was counted in is
+/** #4734 (Codex #4884 r2, r4) — recompute EVERY tenor of one pair: the
+ *  signed POST, a withdrawal, a publication change, every step that puts one
+ *  order in or takes it out of the book. The row an order was counted in is
  *  the tenor its term had at the refresh that counted it, which for a due-by
  *  request is not its term now: refreshing only the term now left the old
  *  tenor's row counting a withdrawn order. Deleting the pair's rows and
@@ -304,7 +268,7 @@ const PAIR_SCOPE = `lending_asset = ?2 AND collateral_asset = ?4`;
 export async function refreshMarketPairSummaries(
   db: D1Database,
   chainId: number,
-  pair: { lendingAsset: string; collateralAsset: string },
+  pair: MarketPair,
   nowSec: number,
 ): Promise<void> {
   const binds = [chainId, pair.lendingAsset.toLowerCase(), nowSec, pair.collateralAsset.toLowerCase()] as const;

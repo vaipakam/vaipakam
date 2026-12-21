@@ -18,12 +18,15 @@
  * the taker cannot replay, or as one market while filling another — so it
  * is refused rather than restored.
  *
- * Plain JavaScript with no imports, because the converter runs under plain
- * Node outside the pnpm workspace; `signedOfferWire.d.mts` carries the types.
+ * Plain JavaScript importing only sibling plain modules (`clock.mjs`), never a
+ * package, because the converter runs under plain Node outside the pnpm
+ * workspace; `signedOfferWire.d.mts` carries the types.
  * What this module does NOT decide is whether the signature is the signer's
  * over this order on this deployment: that needs the EIP-712 domain and is
  * the indexer's `signedOfferEip712.ts`.
  */
+
+import { wholeSeconds } from './clock.mjs';
 
 /** The 55 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
@@ -355,7 +358,9 @@ export function canonicalPlacementJson(placement) {
  * after `listOpenAt` when one is set; no rule, anyone. A time is reached at
  * and after it, as the contract's expiry reads one.
  */
-export function signedTakerStage(order, taker, now, onList = false) {
+export function signedTakerStage(order, taker, clock, onList = false) {
+  // The clock floored once, as every term rule reads one (clock.mjs).
+  const now = wholeSeconds(clock);
   const form = signedTakerFormProblem(order);
   if (form !== null) return form;
   const named = order.allowedTaker !== ZERO_ADDRESS;
