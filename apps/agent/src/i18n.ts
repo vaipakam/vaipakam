@@ -44,7 +44,7 @@ const CAT: Record<Locale, Catalogue> = {
     handshakeExpired:
       'That code is expired or unrecognised. Head back to Vaipakam → Alerts and request a new one.',
     handshakeLinked: (walletShort, chainId) =>
-      `Linked — HF alerts will arrive for wallet ${walletShort} on chain ${chainId}.`,
+      `Linked — HF alerts for wallet ${walletShort} on chain ${chainId} will be sent to this chat.`,
     testAlert:
       '✅ Vaipakam test alert. This is the one message you asked for; the alert service accepted it. Real alerts are sent only when a loan needs your attention.',
   },
@@ -52,7 +52,7 @@ const CAT: Record<Locale, Catalogue> = {
     handshakeExpired:
       'Ese código ha caducado o no se reconoce. Vuelve a Vaipakam → Alertas y solicita uno nuevo.',
     handshakeLinked: (walletShort, chainId) =>
-      `Vinculado — recibirás alertas HF para la billetera ${walletShort} en la cadena ${chainId}.`,
+      `Vinculado — las alertas HF de la billetera ${walletShort} en la cadena ${chainId} se enviarán a este chat.`,
     testAlert:
       '✅ Alerta de prueba de Vaipakam. Este es el único mensaje que solicitaste; el servicio de alertas lo aceptó. Las alertas reales se envían solo cuando un préstamo necesita tu atención.',
   },
@@ -60,7 +60,7 @@ const CAT: Record<Locale, Catalogue> = {
     handshakeExpired:
       "Ce code est expiré ou non reconnu. Retournez sur Vaipakam → Alertes et demandez-en un nouveau.",
     handshakeLinked: (walletShort, chainId) =>
-      `Lié — les alertes HF arriveront pour le portefeuille ${walletShort} sur la chaîne ${chainId}.`,
+      `Lié — les alertes HF du portefeuille ${walletShort} sur la chaîne ${chainId} seront envoyées à ce chat.`,
     testAlert:
       '✅ Alerte de test Vaipakam. Ceci est le seul message demandé ; le service d’alertes l’a accepté. Les vraies alertes ne sont envoyées que lorsqu’un prêt requiert votre attention.',
   },
@@ -84,7 +84,7 @@ const CAT: Record<Locale, Catalogue> = {
     handshakeExpired:
       '该验证码已过期或无法识别。请返回 Vaipakam → 警报页面重新申请。',
     handshakeLinked: (walletShort, chainId) =>
-      `已关联 — 钱包 ${walletShort}(链 ${chainId})将收到 HF 警报。`,
+      `已关联 — 钱包 ${walletShort}(链 ${chainId})的 HF 警报将发送到此聊天。`,
     testAlert:
       '✅ Vaipakam 测试警报。这是你请求的唯一一条消息,警报服务已接受。只有当贷款需要你关注时才会发送真实警报。',
   },
@@ -100,7 +100,7 @@ const CAT: Record<Locale, Catalogue> = {
     handshakeExpired:
       'वह कोड समाप्त हो गया है या पहचाना नहीं गया। Vaipakam → अलर्ट पर वापस जाकर नया कोड अनुरोध करें।',
     handshakeLinked: (walletShort, chainId) =>
-      `लिंक हो गया — वॉलेट ${walletShort} (चेन ${chainId}) पर HF अलर्ट प्राप्त होंगे।`,
+      `लिंक हो गया — वॉलेट ${walletShort} (चेन ${chainId}) के HF अलर्ट इस चैट पर भेजे जाएंगे।`,
     testAlert:
       '✅ Vaipakam परीक्षण अलर्ट। यह आपके द्वारा मांगा गया एकमात्र संदेश है; अलर्ट सेवा ने इसे स्वीकार किया। असली अलर्ट तभी भेजे जाते हैं जब किसी लोन को आपके ध्यान की ज़रूरत हो।',
   },
@@ -108,7 +108,7 @@ const CAT: Record<Locale, Catalogue> = {
     handshakeExpired:
       'அந்த குறியீடு காலாவதியானது அல்லது அறியப்படாதது. Vaipakam → Alerts க்குத் திரும்பி புதிய ஒன்றை கோருங்கள்.',
     handshakeLinked: (walletShort, chainId) =>
-      `இணைக்கப்பட்டது — வாலெட் ${walletShort} (சங்கிலி ${chainId}) க்கு HF எச்சரிக்கைகள் வரும்.`,
+      `இணைக்கப்பட்டது — வாலெட் ${walletShort} (சங்கிலி ${chainId}) க்கான HF எச்சரிக்கைகள் இந்த அரட்டைக்கு அனுப்பப்படும்.`,
     testAlert:
       '✅ Vaipakam சோதனை எச்சரிக்கை. நீங்கள் கேட்ட ஒரே செய்தி இதுதான்; எச்சரிக்கை சேவை இதை ஏற்றுக்கொண்டது. ஒரு கடனுக்கு உங்கள் கவனம் தேவைப்படும்போது மட்டுமே உண்மையான எச்சரிக்கைகள் அனுப்பப்படும்.',
   },
@@ -116,7 +116,7 @@ const CAT: Record<Locale, Catalogue> = {
     handshakeExpired:
       'انتهت صلاحية هذا الرمز أو لم يتم التعرف عليه. عُد إلى Vaipakam ← التنبيهات واطلب رمزًا جديدًا.',
     handshakeLinked: (walletShort, chainId) =>
-      `تم الربط — ستصل تنبيهات HF إلى المحفظة ${walletShort} على السلسلة ${chainId}.`,
+      `تم الربط — سترسل تنبيهات HF الخاصة بالمحفظة ${walletShort} على السلسلة ${chainId} إلى هذه المحادثة.`,
     testAlert:
       '✅ تنبيه اختباري من Vaipakam. هذه هي الرسالة الوحيدة التي طلبتها، وقد قبلتها خدمة التنبيهات. تُرسل التنبيهات الحقيقية فقط عندما يحتاج قرض إلى انتباهك.',
   },
