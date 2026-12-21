@@ -21,6 +21,10 @@ const flags = {
   transfer_pausable: 'Transfers can be paused',
   is_mintable: 'More tokens can be issued',
   is_proxy: 'Code may change',
+  is_anti_whale: 'Transfer size is limited',
+  anti_whale_modifiable: 'Transfer limits can change',
+  trading_cooldown: 'A waiting period can delay resale',
+  external_call: 'Transfers depend on another contract',
 }
 const yes = (v) => v === 1 || v === '1' || v === true
 const known = (v) => yes(v) || v === 0 || v === '0' || v === false
@@ -34,6 +38,10 @@ export function assess(row) {
       ([
         'is_mintable',
         'is_proxy',
+        'is_anti_whale',
+        'anti_whale_modifiable',
+        'trading_cooldown',
+        'external_call',
         'transfer_pausable',
         'is_whitelisted',
         'is_blacklisted',

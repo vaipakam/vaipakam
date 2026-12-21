@@ -100,13 +100,15 @@ export async function checkTokens(names: SymbolName[], provider?: EIP1193Provide
 }
 // Bind displayed findings, not request times or unrelated market listings, to consent.
 export function tokenNotice(rows: { name: SymbolName; row?: Row }[]) {
-  return rows
-    .flatMap(({ name, row }) =>
-      row?.warnings.length
-        ? [name + ' · ' + row.warnings.join(' · ') + (row.status === 'unknown' ? ' · Incomplete report' : '')]
-        : [],
+  const messages = rows.flatMap(({ name, row }) =>
+    row?.warnings.length ? [name + ' · ' + row.warnings.join(' · ')] : [],
+  )
+  const incomplete = rows.filter(({ row }) => row?.status !== 'checked').map(({ name }) => name)
+  if (incomplete.length)
+    messages.push(
+      'Incomplete testnet report for ' + incomplete.join(', ') + '. Transfer and resale risks may be missing.',
     )
-    .join(' / ')
+  return messages.join(' / ')
 }
 
 export async function requireTokens(names: SymbolName[], provider: EIP1193Provider) {

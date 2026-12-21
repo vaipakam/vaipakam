@@ -73,7 +73,7 @@ test('no wallet, wrong chain, missing code, altered code and wrong units cannot 
   assert.deepEqual(legs({ coin: 'mUSDC', pledge: 'mWETH', collectible: {} }), ['mUSDC'])
 })
 
-import { applyReport } from '../src/tokenChecks.ts'
+import { applyReport, tokenNotice } from '../src/tokenChecks.ts'
 test('an outage does not clear a previous refusal and unrelated assets stay separate', () => {
   const bad = { status: 'blocked' as const, reasons: ['Selling restricted'], warnings: [] }
   applyReport('bad', bad)
@@ -101,6 +101,10 @@ test('a completed report with no counterfeit match clears a resolved restriction
     transfer_pausable: '0',
     is_mintable: '0',
     is_proxy: '0',
+    is_anti_whale: '0',
+    anti_whale_modifiable: '0',
+    trading_cooldown: '0',
+    external_call: '0',
     sell_tax: '0',
     buy_tax: '0',
     transfer_tax: '0',
@@ -110,4 +114,16 @@ test('a completed report with no counterfeit match clears a resolved restriction
     assert.equal(applyReport('resolved', assess({ ...clear, fake_token }))?.status, 'checked')
   }
   assert.equal(assess({ ...clear, fake_token: null, cannot_sell_all: null }).status, 'unknown')
+})
+
+test('changes in coverage, limits or cooldowns change what the user accepts', () => {
+  const notice = (row?: ReturnType<typeof assess>) => tokenNotice([{ name: 'mUSDC', row }])
+  assert.match(notice(), /Incomplete testnet report for mUSDC/)
+  assert.equal(notice(), notice(assess({})))
+  assert.equal(notice({ status: 'checked', warnings: [], reasons: [] }), '')
+  for (const field of ['is_anti_whale', 'anti_whale_modifiable', 'trading_cooldown', 'external_call']) {
+    const flagged = assess({ [field]: '1' })
+    assert.equal(flagged.warnings.length, 1)
+    assert.notEqual(notice(flagged), notice())
+  }
 })

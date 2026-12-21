@@ -246,6 +246,7 @@ export async function visit(
         await page.getByLabel('Loan term in days').fill('3')
         await page.getByLabel('Annual rate (%)').fill('5')
         await click('Review private offer')
+        await see('Incomplete testnet report for mUSDC')
         await page.getByText(/I accept these terms/).click()
         // Simulate a write whose storage event has not arrived in this tab.
         await page.evaluate(key => {
