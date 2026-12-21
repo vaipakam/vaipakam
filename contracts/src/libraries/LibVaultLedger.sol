@@ -26,7 +26,8 @@ interface IVaultLedgerCode {
     function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
     function lienFunded(address asset, uint256 loanId, uint256 amount) external;
-    function lienRenew(address asset, uint256 loanId, uint256 amount, bool closes) external;
+    function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
+        external;
     function lienFundingClosed(uint256 loanId) external;
 }
 
@@ -105,10 +106,15 @@ library LibVaultLedger {
 
     /// @notice #3379 B3 part 2c-3b — renew `amount` the loan `loanId`
     ///         returned into `user`'s lending balance in `asset`, within the
-    ///         standing terms its owner signed; `closes` ends the loan's record.
-    function lienRenew(address user, address asset, uint256 loanId, uint256 amount, bool closes) internal {
+    ///         standing terms its owner signed. `principalLeft` is what of
+    ///         the loan's principal is still out (the rest of a return beyond
+    ///         the principal it gave back is interest); `closes` ends the
+    ///         loan's record.
+    function lienRenew(address user, address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
+        internal
+    {
         IVaultLedgerWrite(vaultOf(user)).ledger(
-            abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, closes))
+            abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, principalLeft, closes))
         );
     }
 

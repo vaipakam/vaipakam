@@ -242,6 +242,34 @@ contract VaultRenewalTest is SetupTest {
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
     }
 
+    // ─── Principal is what the loan no longer owes ──────────────────────
+
+    /// @dev A return while the whole principal is still out is interest,
+    ///      and terms that do not renew interest refuse it.
+    function test_renew_returnBeforeAnyPrincipalIsBackIsInterest() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, 1 ether, PRINCIPAL, false)));
+    }
+
+    /// @dev After half the principal is repaid, only that half counts as
+    ///      principal; one unit more is interest.
+    function test_renew_principalBoundedByWhatWasRepaid() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
+        vm.prank(address(diamond));
+        v.ledger(
+            abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, PRINCIPAL / 2 + 1, PRINCIPAL / 2, false))
+        );
+    }
+
     // ─── Only the Diamond, only a recorded loan ─────────────────────────
 
     function test_renew_refusedForALoanTheRowDidNotFund() public {
@@ -250,7 +278,7 @@ contract VaultRenewalTest is SetupTest {
         bytes32 k = _key();
         vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(10)));
         vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 1 ether, false)));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 1 ether, 0, false)));
     }
 
     function test_funded_recordsNothingWithoutADraw() public {
@@ -267,6 +295,6 @@ contract VaultRenewalTest is SetupTest {
         VaipakamVaultImplementation v = _vault(lender);
         vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, lender));
         vm.prank(lender);
-        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 1, 1 ether, false)));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 1, 1 ether, 0, false)));
     }
 }
