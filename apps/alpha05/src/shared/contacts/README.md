@@ -3,7 +3,10 @@
 This folder holds the reader's own contacts (`contacts.ts`) and shared
 wallet lists (`sharedList.ts`, #4811 step 6). This file states the shared
 list format so another app can write and read the same lists. The code is
-the reference, and `sharedList.fixtures.json` holds worked examples that
+the reference: the format itself (signing, file, link, codec and the
+look-alike rule) lives in `packages/wallet-lists`, which alpha05 and alpha06
+both import, and `sharedList.ts` adds only what this app keeps on the
+device. `sharedList.fixtures.json` holds worked examples that
 `sharedList.fixtures.test.ts` checks against it.
 
 A shared list only fills a reader's wallet picker. It gives its owner no

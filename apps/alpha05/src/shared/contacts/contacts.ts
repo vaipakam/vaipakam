@@ -24,6 +24,7 @@ import { getAddress, isAddress } from 'viem';
 import { useSyncExternalStore } from 'react';
 import { looksAlike } from '../address/lookalike';
 import { deviceStore } from '../device/deviceStore';
+import { NICKNAME_MAX } from '@vaipakam/wallet-lists';
 
 type Hex = `0x${string}`;
 
@@ -39,8 +40,9 @@ export interface Contact {
 /** Under the app's own prefix, so Settings lists it with the app's records
  *  and "Download the app's records" carries it (`dataRights.ts`). */
 export const CONTACTS_KEY = 'alpha05.contacts.v1';
-/** Longest nickname kept. */
-export const NICKNAME_MAX = 40;
+/** Longest nickname kept: the shared wallet-list rule's own limit, so a
+ *  nickname a list may carry is always one a contact may keep. */
+export { NICKNAME_MAX };
 /** Most contacts kept: well above a working list, so a crafted import
  *  cannot fill the browser's storage. */
 export const CONTACTS_MAX = 1000;
