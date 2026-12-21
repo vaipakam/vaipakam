@@ -2285,6 +2285,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['loanLiveStatus'] });
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
+      // #4537 C4 — the borrower's claim on a basket loan also releases any
+      // rest held for the borrower's side, so the held-rest card re-reads.
+      void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
     } catch (err) {
       // A no-op unless the repay's approval mined (claims approve nothing).
       setError(await withCleanup(approval.unwind(unwindClients), captureTxError(err)));
@@ -3513,11 +3516,16 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       ) : null}
       {/* #4537 C4 round 2 — basket collateral held for the borrower's side
           after an in-kind close-out, claimed by the borrower position's
-          holder. The card reads the chain's own record and renders nothing
-          when none is held. */}
+          holder. The borrower's ordinary claim pays it too, so the card hides
+          once that claim has run this session. The card reads the chain's own
+          record and renders nothing when none is held. */}
       <BasketRestHeldCard
         loanId={loanId}
-        enabled={isBorrowerHolder && (row.status === 'defaulted' || row.status === 'liquidated')}
+        enabled={
+          isBorrowerHolder &&
+          !claimed.borrower &&
+          (row.status === 'defaulted' || row.status === 'liquidated')
+        }
         confirmOpen={confirmingSurface === 'basket-rest'}
         onOpenConfirm={() => setConfirmingSurface('basket-rest')}
         onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-rest' ? null : s))}
