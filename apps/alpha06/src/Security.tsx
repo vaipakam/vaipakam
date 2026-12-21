@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { MarketAccess } from './MarketAccess.tsx'
 import { network } from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -16,11 +17,11 @@ export function ProtectionCenter({ account, refresh,start }: { start?:'access'|'
   return (
     <>
       {!start&&<button onClick={() => show(true)}>
-        <ShieldCheck size={16} /> Account protection
+        <ShieldCheck size={16} /> Account controls
       </button>}
       {open && (
         <Workflow
-          title="Account protection"
+          title="Account controls"
           close={() => {
             manage(false)
             show(false)
@@ -30,7 +31,7 @@ export function ProtectionCenter({ account, refresh,start }: { start?:'access'|'
           {(review) =>
             access ? (
               <>
-                <button onClick={() => manage(false)}>← Account protection</button>
+                <button onClick={() => manage(false)}>← Account controls</button>
                 <MarketAccess account={account} review={review} />
               </>
             ) : (
@@ -145,7 +146,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
     <>
       <h3>
         {owner ? 'My vault' : 'Original account'} ·{' '}
-        {recovered ? 'Recovered' : locked ? 'Locked' : enabled ? 'Protected' : 'Standard'}
+        {recovered ? 'Recovered' : locked ? 'Locked' : enabled ? 'Withdrawal delay on' : 'Standard'}
       </h3>
       {!owner && <p>{s.owner}</p>}
       {enabled && <p>Withdrawal delay · {s.core[2] / 86400} days</p>}
@@ -202,7 +203,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
               <details>
                 <summary>{has ? 'Change recovery address' : 'Set up a recovery address'}</summary>
                 <p>
-                  Connect a separate wallet you control. Under Account protection choose “I’m a backup”, enter your
+                  Connect a separate wallet you control. Under Account controls choose “I’m a backup”, enter your
                   original address and sign the proof. Then reconnect this wallet. Never paste a private key.
                 </p>
                 <label>
@@ -229,7 +230,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
           {(has || changing) && !locked && (
             <>
               <p>
-                Protected mode delays withdrawals and can limit vault payments. A backup alone does not enable
+                A withdrawal delay can also limit vault payments. A backup alone does not enable
                 lost-wallet claims.
               </p>
               <label className="input">
@@ -240,13 +241,13 @@ function Settings({ s, review }: { s: Security; review: Review }) {
                 disabled={duration < s.bounds[0] || duration > s.bounds[1] || duration === BigInt(s.core[2])}
                 onClick={() =>
                   edit(
-                    'Set protection to ' + days + ' days. Increases apply now. Reductions wait the old delay.',
+                    'Set the withdrawal delay to ' + days + ' days. Increases apply now. Reductions wait the old delay.',
                     enabled ? 'setDelay' : 'enable',
                     [Number(duration)],
                   )
                 }
               >
-                Review {enabled ? 'delay' : 'enabling protection'} (2–5 days)
+                Review {enabled ? 'delay' : 'enabling a withdrawal delay'} (2–5 days)
               </button>
             </>
           )}
@@ -273,17 +274,17 @@ function Settings({ s, review }: { s: Security; review: Review }) {
                 </button>
               )}
               <details>
-                <summary>Manage protection</summary>
+                <summary>Manage automation</summary>
                 {!locked && !s.pending[3] && (
                   <button
                     onClick={() =>
                       edit(
-                        'Request disabling protection after the current delay. Recovery settings may remain.',
+                        'Request disabling the withdrawal delay after the current delay. Recovery settings may remain.',
                         'requestDisable',
                       )
                     }
                   >
-                    Review disabling protection
+                    Review disabling the withdrawal delay
                   </button>
                 )}
                 {(
@@ -310,7 +311,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
                   </button>
                 )}
               </details>
-              <h3>Lost-wallet recovery</h3>
+              <h3>Lost-wallet recovery<Help topic="settings/withdrawals"/></h3>
               <p>{s.alerts}</p>
               <p>
                 {allowed ? 'Your backup can claim after ' + seconds / 86400 + ' days.' : 'Claims are off.'}{' '}

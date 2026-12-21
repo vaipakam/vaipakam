@@ -147,7 +147,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, minimum, available, enabled, rules, timestamp, limits, stops, slotLimits },
+    data: { ...key, minimum, available, master, matching, enabled, rules, timestamp, limits, stops, slotLimits },
     read,
     client,
     wallet,
@@ -382,7 +382,7 @@ async function check(data: Data, action: Action) {
           args: [account],
         })) < debit
       )
-        throw Error('Insufficient wallet balance for this deposit.')
+        throw Error('Insufficient wallet balance to add these funds.')
       token = !!debit && !allowance
       functionName = token ? 'approve' : 'addLendingBalance'
       args = token ? [diamond, debit] : [asset, amount]
@@ -420,7 +420,7 @@ export async function sendAuto(
   if (a.kind === 'Take back' && review.vault)
     return takeOutcome(receipt.logs, diamond, d.account, review.vault, assets[d.coin], a.amount)
   return review.token
-    ? 'Approval confirmed. Review Add funds again for the deposit, or reset unused approval in Portfolio.'
+    ? 'Approval confirmed. Review Add funds to move funds. Unused approval remains until spent or reset.'
     : 'Confirmed. Close to refresh balances and rules.'
 }
 

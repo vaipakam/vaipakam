@@ -950,6 +950,8 @@ function supported(a: Address, b: Address) {
 // Enumerate current holdings at one block. This deliberately ignores the
 // public index's expiry, maker Terms and opening-history filters.
 export type Holding = Position & {
+  lender?: Address
+  days?: number
   allowsPartialRepay?: boolean
   status: number
   offerId: number
@@ -1010,7 +1012,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
     ])
     const [items, views] = await Promise.all([
       ids.length ? read<Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver'>[]>('getOffersWithState', ids) : [],
-      loanIds.length ? read<{ loan: LiveLoan }[]>('getLoansBatch', loanIds) : [],
+      loanIds.length ? read<{ loan: LiveLoan & {lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
     ])
     for (const [i, o] of items.entries()) {
       const pair = supported(o.lendingAsset, o.collateralAsset)
@@ -1043,6 +1045,8 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
           account,
           pair,
           id: Number(l.id),
+          lender: l.lender,
+          days: Number(l.durationDays),
           borrower: l.borrowerTokenId === loanTokens[i],
           status: l.status,
           offerId: Number(l.offerId),

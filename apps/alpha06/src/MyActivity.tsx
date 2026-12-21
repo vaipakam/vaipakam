@@ -1,9 +1,9 @@
-import {networkId} from './chains.ts'
+import {network, networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { subscribe, confirmations, unindexed } from './confirmations.ts'
 import { ArrowUpRight, History, CircleCheck } from 'lucide-react'
-import { transactions, personalEvents, type WalletPage } from './activity.ts'
+import { reinvestments, transactions, personalEvents, type WalletPage } from './activity.ts'
 import { explorer } from './protocol.ts'
 import { Pages } from './ui.tsx'
 import { short } from './model.ts'
@@ -67,6 +67,7 @@ export function MyActivity({ account }: { account: string }) {
     }
   }, [account, cursor, retry])
   const [reserves, filter] = useState(false)
+  const returns = reinvestments(entries, account)
   const rows = transactions(entries).filter(
     (row) =>
       !reserves ||
@@ -100,12 +101,22 @@ export function MyActivity({ account }: { account: string }) {
             Refresh
           </button>
         </div>
+        <details className="returns">
+          <summary>Reinvestment history · {network.name}</summary>
+          <p>Returns to your lending balance in loaded activity. A later match opens a separate loan. Load older activity for earlier records.</p>
+          {!returns.length && <p>No confirmed returns in the loaded records.</p>}
+          {returns.map(row => <div key={row.key} className="between">
+            <div><strong>{row.subject} · {row.kind === 'IntentLoanRolled' ? 'After closure' : 'Held payment'}</strong>
+              <p>{new Date(row.at*1000).toLocaleString()} · {row.amount ?? 'Amount unavailable'}</p></div>
+            <a target="_blank" rel="noreferrer" href={explorer+'/tx/'+row.hash}>Receipt ↗</a>
+          </div>)}
+        </details>
         <button aria-pressed={reserves} onClick={() => filter(!reserves)}>
           Reserve history
         </button>
         {reserves && (
           <p>
-            Reserve movements in loaded receipts. Load older activity for earlier deposits, releases and automatic
+            Reserve movements in loaded receipts. Load older activity for earlier additions, releases and automatic
             actions.
           </p>
         )}

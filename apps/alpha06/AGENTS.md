@@ -6,3 +6,8 @@ For each new or changed user journey, update [TESTING.md](TESTING.md) and the re
 - For changes to transactions, permissions or balances, extend the fork scenarios under scripts using the app's transaction functions. Assert the final state and preserve the isolation checks. Use disposable fork accounts for signatures.
 - Record browser and live service checks separately. A local fork cannot confirm an external keeper run, production indexing or notification delivery.
 - Run the affected tests while developing. Before release, run `npm run test:release` from this directory and report any coverage that could not run.
+
+## Product language and consent
+
+Follow [Platform principles](docs/PlatformPrinciples.md) and [Terminology](docs/Terminology.md) for every user-facing change, including translated text, refusals, receipts and notifications. Keep advice, comparisons and promotional claims out of the interface. Keep required notices intact. Review the actual transaction and the active network before describing any permission, fee, limit or movement.
+Update the matching help topic, contextual link and regression cases in the same change. Read-only help must preserve drafts and must never request a signature. Verify keyboard access, small screens, both themes and missing-data states. See [transaction reviews](docs/TransactionTransparency.md) and [automation](docs/AutomationPresentation.md).

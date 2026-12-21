@@ -31,13 +31,20 @@ export function observation(data: unknown, diamond: string, step: Step | 'owner 
     now - row.observedAt > 900
   )
     return
-  if (row.armed === true && row.running === true) return { scanned: true, at: Number(row.observedAt) }
-  if (row.armed === false && row.running === false) return { scanned: false, at: Number(row.observedAt) }
+  const reasons = new Map([
+    ['GAS_TOKEN_UNCONFIGURED','Network fee token is not configured.'],
+    ['GAS_PRICE_UNAVAILABLE','Network fee price unavailable.'],
+    ['FEE_MODEL_UNSUPPORTED','Network fee calculation unsupported.'],
+  ])
+  const reason = reasons.get(row.reason)
+  const detail = reason ? { reason } : {}
+  if (row.armed === true && row.running === true) return { scanned: true, at: Number(row.observedAt), ...detail }
+  if (row.armed === false && row.running === false) return { scanned: false, at: Number(row.observedAt), ...detail }
 }
 
 export function protectionAdvice(scan: ReturnType<typeof observation>, planned: number, skipped: number) {
-  if (skipped) return 'A top-up was skipped in the current preview. Check reserves and loan health before relying on automation.'
+  if (skipped) return 'A top-up was skipped in the current preview. Collateral remains subject to liquidation.'
   if (planned) return 'The current preview includes a top-up. Refresh to verify that collateral actually increased.'
-  if (!scan?.scanned) return 'No recent top-up scan verified. Monitor health and use Manage borrowing to add collateral manually if needed.'
-  return 'No top-up is planned in this snapshot. Continue monitoring loan health.'
+  if (!scan?.scanned) return 'No recent top-up scan verified. Collateral can still be liquidated.'
+  return 'No top-up is planned in this snapshot. The loan remains subject to liquidation.'
 }

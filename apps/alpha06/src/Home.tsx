@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { limited } from './discovery.ts'
 import { network } from './chains.ts'
 import { ArrowUpRight, ArrowDownLeft, KeyRound, ArrowRight, Bell } from 'lucide-react'
@@ -18,7 +19,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
       <section className="choices">
         {(
           [
-            ['Lend', 'Earn interest on your tokens.', 'markets/lend', ArrowUpRight],
+            ['Lend', 'Offer tokens at a fixed annual rate.', 'markets/lend', ArrowUpRight],
             ['Borrow', 'Use collateral to borrow tokens.', 'markets/borrow', ArrowDownLeft],
             ['Rent', 'Explore NFT usage rights.', 'markets/rent', KeyRound],
           ] as const
@@ -34,7 +35,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
         ))}
       </section>
       <div className="between section">
-        <h2>{t('Explore markets')}</h2>
+        <h2>{t('Explore markets')}<Help topic="markets/explore"/></h2>
         <a href="#/markets">{t('All markets')} →</a>
       </div>
       <section className="panel pad">
@@ -53,7 +54,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
                   </strong>
                   <span>
                     {supply.length
-                      ? 'Borrow from ' + pct(Math.min(...supply.map((o) => o.rate))) + ' APR'
+                      ? 'Lowest offer · ' + pct(Math.min(...supply.map((o) => o.rate))) + ' APR'
                       : 'Borrow requests only'}
                   </span>
                   <ArrowRight />
@@ -63,7 +64,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
         ) : (
           <p>{feed ? 'No open orders' : 'Waiting for market data'}</p>
         )}
-        <p className="note">{network.name} · Indicative posted rates. Check availability and terms before signing.</p>
+        <p className="note">{network.name} · Indicative posted rates. Availability can change before signing.</p>
       </section>
     </>
   )

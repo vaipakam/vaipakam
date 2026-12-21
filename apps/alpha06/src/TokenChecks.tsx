@@ -80,7 +80,7 @@ export function TokenChecks({ pair }: { pair: Pair }) {
         </div>
       ))}
       <p>
-        Prices and volume can be manipulated. A listing cannot guarantee resale value.{' '}
+        Prices and volume can be manipulated. Resale value is unknown.{' '}
         {pair.collectible && 'The NFT itself is not screened.'}
       </p>
       <button type="button" onClick={() => refresh((x) => x + 1)}>

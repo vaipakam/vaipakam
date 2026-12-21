@@ -725,5 +725,5 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     loans.map((l) => l.loanId),
     q.sources.flatMap((x) => (x.offerId ? [x.offerId] : [])),
   )
-  return { ...loans[0], loans, fromWallet, collateral: t.collateral }
+  return { ...loans[0], openingHash: hash, loans, fromWallet, collateral: t.collateral }
 }

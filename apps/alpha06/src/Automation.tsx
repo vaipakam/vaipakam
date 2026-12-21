@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -48,7 +49,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
     [change, review] = useState<Change>(),
     [status, say] = useState(''),
     [hash, link] = useState<Hex>()
-  const [tab, choose] = useState('borrower' in source ? (source.borrower ? 'Protection' : 'Renewal') : 'Reserves')
+  const [tab, choose] = useState('borrower' in source ? (source.borrower ? 'Rules' : 'Renewal') : 'Reserves')
   useEffect(() => {
     let live = true
     snapshot(source)
@@ -160,7 +161,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 {s.loan && <p>Due {stamp(s.loan.due)}. Monitor the loan and act manually if needed.</p>}
                 {s.loan && s.borrower && (
                   <div className="switch">
-                    {['Protection', 'Reserves', 'Renewal'].map((t) => (
+                    {['Rules', 'Reserves', 'Renewal'].map((t) => (
                       <button
                         key={t}
                         aria-pressed={(tab === 'Fund' ? 'Reserves' : tab) === t}
@@ -173,7 +174,7 @@ export function Automation({ source, close }: { source: Source; close: () => voi
                 )}
                 {tab === 'Reserves' || tab === 'Fund' ? (
                   <Reserves prepare={tab === 'Fund'} s={s} review={review} />
-                ) : tab === 'Protection' ? (
+                ) : tab === 'Rules' ? (
                   <Protection fund={() => choose('Fund')} s={s} review={review} />
                 ) : (
                   <Renewal s={s} review={review} />
@@ -338,7 +339,7 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
             )
           }
         >
-          Review {release ? 'release' : 'deposit'}
+          Review {release ? 'release' : 'funding'}
         </button>
       )}
     </>
@@ -368,7 +369,7 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
   const v = s.reserve
   return (
     <>
-      <h3>Automatic payments</h3>
+      <h3>Automatic payments<Help topic="automation/reserves"/></h3>
       <p>
         Reserved · {exact(v?.paymentReserve ?? 0n)} {s.pair.coin}. Payments go to the earliest deadlines first.
         Full repayment needs enough for principal and interest.
@@ -393,21 +394,21 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
         </label>
       )}
       {due && <p>Up to one day early (86,400 seconds). Zero starts at maturity.</p>}
-      <h3>Collateral protection</h3>
+      <h3>Automatic collateral top-up<Help topic="automation/top-ups"/></h3>
       {!!old?.topUpTriggerHf &&
         (s.cushion ? (
           <section className="panel pad">
             <strong>
               Shared target ≈ {exact(s.cushion.target)} {s.pair.pledge}
             </strong>
-            <p>One top-up per active loan under saved settings. This cannot guarantee protection.</p>
+            <p>One top-up per active loan under saved settings. Liquidation remains possible.</p>
             {s.cushion.gap > 0n ? (
               <>
                 <p>
                   Short by {exact(s.cushion.gap)} {s.pair.pledge} · Wallet {exact(s.funds[1].balance)}{' '}
                   {s.pair.pledge}
                 </p>
-                <button onClick={fund}>Prepare collateral deposit</button>
+                <button onClick={fund}>Prepare collateral funding</button>
               </>
             ) : (
               <p>Reserve covers the estimate.</p>
@@ -466,7 +467,7 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
           })
         }
       >
-        Review protection
+        Review automation
       </button>
     </>
   )
@@ -503,7 +504,7 @@ function Renewal({ s, review }: Props) {
   }
   return (
     <>
-      <h3>Renew with the same lender</h3>
+      <h3>Renew with the same lender<Help topic="automation/renewal"/></h3>
       <p>
         Both sides must agree. The protocol picks an APR within both ranges. The new term runs up to {s.term[0]}{' '}
         days from renewal, limited by the earlier end date.
@@ -562,7 +563,7 @@ function Renewal({ s, review }: Props) {
         <button onClick={() => save(false)}>Review turning off renewal</button>
       )}
       {blocked ? (
-        <p>Turn off full repayment under Protection first.</p>
+        <p>Turn off full repayment under Rules first.</p>
       ) : l.periodicInterestCadence ? (
         <p>Periodic loans cannot renew.</p>
       ) : (
@@ -654,7 +655,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
   }, [])
   return (
     <section className="panel keeperChecks">
-      <strong>Keeper checks</strong>
+      <strong>Keeper checks<Help topic="automation/status"/></strong>
       {steps
         .filter((step) => borrower || step === 'extend')
         .map((step) => {
@@ -665,7 +666,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
               <span>
                 {info
                   ? info.scanned ? 'Last scan of this network · ' + Math.max(0, now - info.at) + 's ago' : 'Unavailable'
-                  : 'Unverified'}
+                  : 'Unverified'} {info?.reason}
               </span>
             </div>
           )
@@ -677,7 +678,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
           state.reserve.topUpSkipsNow.length,
         )}</p>
       )}
-      <p>Checks cover the network. They don’t guarantee action on your loan. Monitor health and deadlines.</p>
+      <p>A network scan does not confirm action on this loan. Deadlines still apply.</p>
     </section>
   )
 }

@@ -149,7 +149,7 @@ export async function visuals(url, chain, block) {
               })
           }
           for (const route of [
-            'home',
+            'home', 'guide', 'insights',
             'markets',
             'orders',
             'markets/mUSDC-mWETH',
@@ -170,6 +170,7 @@ export async function visuals(url, chain, block) {
               await page.getByLabel('Order network').waitFor()
             else if (!route.includes('/') || section === 'activity') {
               const title = {
+                guide: 'User guide', insights: 'Insights',
                 home: 'What would you like to do?',
                 markets: 'Fixed-rate markets',
                 orders: 'Orders',
@@ -196,11 +197,32 @@ export async function visuals(url, chain, block) {
             if (route === 'portfolio/private') await page.getByText(/Open private offers on Base Sepolia/).waitFor()
             if (route === 'portfolio') {
               await button('Refresh portfolio').waitFor()
-              await page.getByText('Reading position tokens…').waitFor({ state: 'hidden', timeout: 120000 })
+              // A cold archive fork hydrates hundreds of storage slots for active portfolios.
+              await page.getByText('Reading position tokens…').waitFor({ state: 'hidden', timeout: 600000 })
               assert.equal(await page.getByText(/Could not verify your positions/).count(), 0)
               await page.locator('.privateEntry[href^="?network=84532"]').waitFor()
             }
             await page.waitForTimeout(200)
+            if (route === 'home') {
+              assert.equal(await page.locator('.overview').count(),0)
+              await button('About Explore markets').click()
+              await capture('brief')
+              await button('Read about Explore markets →').click()
+              await capture('article')
+              await page.keyboard.press('Escape')
+              assert.ok(await button('About Explore markets').evaluate(b=>document.activeElement===b))
+            }
+            if (route === 'guide') {
+              const query=page.getByLabel('Search guide')
+              await query.fill('unknown-topic-123')
+              await page.getByText(/No topics found/).waitFor()
+              await query.fill('reinvestment')
+              await page.locator('a[href="#/guide/lending/reinvestment"]').click()
+              await page.locator('.guideArticle').waitFor()
+              await capture('deep-link')
+              await page.getByText('← All topics').click()
+              await query.waitFor()
+            }
             await capture(route)
             if (route === 'markets/mUSDC-mWETH') {
               for (const name of ['Rates', 'Orders', 'Loan history', 'Risk']) {
@@ -215,7 +237,7 @@ export async function visuals(url, chain, block) {
               await page
                 .locator('#auto')
                 .getByText(/Automatic reinvestment status unavailable/)
-                .waitFor({ timeout: 90000 })
+                .waitFor({ timeout: 300000 })
               await capture('auto')
             }
           }

@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -86,7 +87,7 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
   const entries = [...(report?.rows ?? []), ...(report?.rolls ?? [])].sort((a, b) => b.at - a.at)
   return (
     <section className="section">
-      <h2>Lending earnings</h2>
+      <h2>Lending earnings<Help topic="portfolio/interest"/></h2>
       <p>
         30-day gross interest includes held payments, gross former-holder interest and any bundled late fees, before
         fees and transfer losses. Net former-holder settlements are separate. Current accrual excludes past payments. A

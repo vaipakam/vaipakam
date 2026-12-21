@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { InstantRule } from './Instant.tsx'
@@ -49,9 +50,9 @@ function ReturnsScan() {
   const scan = observation(status, diamond, 'roll', now)
   return (
     <p role="status">
-      {network.name} · {!scan ? 'Automatic reinvestment status unavailable. Check returns manually.'
-        : scan.scanned ? 'Last network scan for reinvestment at ' + new Date(scan.at * 1000).toLocaleTimeString() + '. Reinvestment is not guaranteed.'
-        : 'The keeper reports automatic reinvestment is off. Check repaid loans in Portfolio and claim available funds manually.'}
+      {network.name} · {!scan ? 'Automatic reinvestment status unavailable.'
+        : scan.scanned ? 'Last scan of this network for reinvestment · ' + new Date(scan.at * 1000).toLocaleString() + '. A scan does not confirm reinvestment.'
+        : 'Automatic reinvestment off at last report · ' + new Date(scan.at * 1000).toLocaleString()} {scan?.reason}
     </p>
   )
 }
@@ -183,6 +184,7 @@ function Asset({
       <div className="section between">
         <h2>
           <Token coin={coin} /> {exact(data.available)} {coin} available to lend
+          <Help topic="lending/auto-lend"/>
         </h2>
         <small>As of {new Date(Number(data.timestamp) * 1000).toLocaleString()}</small>
         <button disabled={!!action} onClick={() => retry(n => n + 1)}>
@@ -190,12 +192,16 @@ function Asset({
         </button>
       </div>
       <p>
-        All {data.rules.length} active rules for {coin} share this money. Add funds separately. Stopping one rule leaves
-        the balance available to others.
+        {data.rules.length} listed rules use your {coin} lending balance. Stopping one rule leaves funds available to your other rules.
       </p>
       <Stops data={data} />
-      <ReturnsScan />
-      {!data.enabled && <p role="alert">Automatic matching is disabled on this network.</p>}
+      <section className="fundFlow">
+        <strong>Reinvestment <Help topic="lending/reinvestment"/></strong>
+        <span>Outstanding across listed rules · {exact(data.rules.reduce((n,r)=>n+r.livePrincipal,0n))} {coin}</span>
+        <ReturnsScan />
+        <a href="#/activity/mine">My activity · Reinvestment history →</a>
+      </section>
+      {!data.enabled && <p role="alert">Automatic matching unavailable. {data.master ? '' : 'Auto-lend is off.'} {data.matching ? '' : 'Partial fills are off.'}</p>}
       <div className="between">
         <label>
           Amount ({coin})
@@ -243,7 +249,7 @@ function Asset({
                 : rule.calm === 4
                   ? data.waits[rule.collateralAsset]
                   : rule.calm === 0
-                    ? 'Price protection off.'
+                    ? 'Price check off.'
                     : 'Price check unavailable or blocking new loans.'}
             </p>
             {(data.limits[rule.collateralAsset.toLowerCase()] ?? 0) < rule.maxInitLtvBps && (
@@ -513,7 +519,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
                 {action.kind === 'Stop rule'
                   ? 'Ends matching for this rule and removes its settings. Existing loans continue.'
                   : action.kind === 'Reinvest'
-                    ? 'Anyone can return eligible repayments to your shared balance for new loans.'
+                    ? 'Anyone can return eligible repayments to your lending balance for new loans.'
                     : 'Only you may recommit returns. The rule can still lend available funds.'}
               </p>
             </>
@@ -528,7 +534,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
                 {p.continuous ? 'No end date' : 'Agreed maturity by ' + new Date(Number(p.until) * 1000).toUTCString()}
               </p>
               <p>
-                Anyone can match this rule against your shared balance after the waiting period. Allows full-term and
+                Anyone can match this rule against your lending balance after the waiting period. Allows full-term and
                 pro-rata interest and partial repayment.{' '}
                 {p.continuous
                   ? 'Reinvestment starts on. You can turn it off separately. Stopping the rule leaves existing loans in place.'
@@ -558,7 +564,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
               {p?.continuous && (
                 <label className="check">
                   <input type="checkbox" checked={recycle} onChange={(e) => consent(e.target.checked)} />I allow ongoing
-                  matching and reinvestment of eligible returns into my shared balance.
+                  matching and reinvestment of eligible returns into my lending balance.
                 </label>
               )}
               {preview.warning && (

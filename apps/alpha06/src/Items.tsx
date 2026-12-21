@@ -1,3 +1,5 @@
+import { FundFlow } from './FundFlow.tsx'
+import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
 import { knownItem, supportedCollections } from './discovery.ts'
 import { Pages } from './ui.tsx'
@@ -38,7 +40,7 @@ export function Items({
   return (
     <>
       <a href="#/markets">← Token markets</a>
-      <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}</h1>
+      <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/></h1>
       <p>
         {rent
           ? 'The NFT stays in its vault. The renter receives temporary usage rights. Check that your game or app recognises these rights.'
@@ -323,6 +325,9 @@ function Editor({
       {review && (
         <>
           {review.tokenWarning && <p role="alert">Token risks · {review.tokenWarning}</p>}
+          <FundFlow amount={review.paysCash ? exact(review.total)+' mUSDC' : 'Selected NFT'}
+            from="Your wallet" to={!offer ? 'Reserved in your vault' : rent ? (review.paysCash?'Rental prepayment':'Rental listing') : review.paysCash?'Loan funding':'Pledged collateral'}
+            effect={review.approved ? 'The transaction uses an existing permission.' : 'Approval grants permission. Completing the order requires a separate confirmation.'}/>
           <p>
             Verified at block {String(review.block)} ·{' '}
             {offer
@@ -343,7 +348,7 @@ function Editor({
             </p>
           )}
           <p>
-            Protocol share of earnings · {pct(Number(review.share))}. Fees may change. No guaranteed return. You may
+            Protocol share of earnings · {pct(Number(review.share))}. Fees may change. Returns depend on settlement. You may
             lose all funds.
           </p>
           <p>
@@ -358,7 +363,7 @@ function Editor({
                     : 'Lock this NFT as collateral. You can lose it if you default.'
                 : 'Posting reserves ' +
                   (review.paysCash ? exact(review.total) + ' mUSDC' : 'your NFT') +
-                  ' in your vault. Matching is not guaranteed. Cancel an unfilled order to release the reserve, even after expiry.'
+                  ' in your vault. The order may remain open. Cancel an unfilled order to release the reserve, even after expiry.'
               : review.paysCash
                 ? 'Approve ' + exact(review.total) + ' mUSDC. Approval remains if the next step fails.'
                 : contract === collections[2]
@@ -555,7 +560,7 @@ export function CancelItem({ account, id }: { account: Address; id: number }) {
     <details>
       <summary>Cancel order #{id}</summary>
       <p>
-        Cancelling returns remaining escrow to the position holder’s vault. It does not remove wallet approvals. Network
+        Cancelling returns remaining reserved assets to the position holder’s vault. It does not remove wallet approvals. Network
         fees apply.
       </p>
       <button

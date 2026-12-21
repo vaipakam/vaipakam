@@ -1,3 +1,6 @@
+import { PartTerms } from './LoanParts.tsx'
+import { Help } from './help/Guide.tsx'
+import { FundFlow } from './FundFlow.tsx'
 import { useState } from 'react'
 import { borrowings, type Borrowing } from './borrowings.ts'
 import { groupQuote, repayGroup, type GroupQuote } from './repayGroup.ts'
@@ -51,18 +54,18 @@ export function BorrowingCards({
                 ) : (
                   <p>{g.topUpsEnabled === false
                     ? 'Automatic collateral top-ups are off.'
-                    : 'Reserve estimate unavailable. Check protection settings.'}</p>
+                    : 'Reserve estimate unavailable. See automation settings.'}</p>
                 )}
                 <p>{g.next ? 'Next payment · ' + displayTime(g.next) : 'Next payment unavailable'}</p>
                 {g.parts.some((p) => !p.due || p.checkpoint === undefined) && (
                   <p>Some deadlines could not be checked. Review each loan.</p>
                 )}
-                <details>
+                <details open>
                   <summary>Individual loans</summary>
                   {g.parts.map((l) => (
                     <div className="between" key={l.id}>
                       <span>
-                        #{l.id} · {l.payoff ? exact(l.payoff) + ' ' + coin : 'Payoff unavailable'} ·{' '}
+                        #{l.id} · <PartTerms loan={l}/> {l.payoff ? exact(l.payoff) + ' ' + coin : 'Payoff unavailable'} ·{' '}
                         {l.due ? displayTime(l.due) : 'Maturity unavailable'}
                       </span>
                       <button onClick={() => select(l)}>Manage loan #{l.id}</button>
@@ -79,7 +82,7 @@ export function BorrowingCards({
                     </a>
                   )}
                   <button onClick={() => automate(g.parts[0])}>
-                    {g.reserve?.gap ? 'Review shortfall' : 'Manage protection'}
+                    {g.reserve?.gap ? 'Review shortfall' : 'Manage automation'}
                   </button>
                   {g.parts.length > 1 && (
                     <button className="primary" onClick={() => choose(g)}>
@@ -131,7 +134,7 @@ function GroupReview({ group, close }: { group: Borrowing; close: () => void }) 
   }
   return (
     <Dialog title={'Borrowing #' + group.id + ' · Repay all parts'} close={busy ? undefined : close}>
-      <p>
+      <strong>Repay all parts<Help topic="borrowing/repay-all"/></strong><p>
         Pay from your wallet. The {group.parts.length} listed loans close together or none do. Any later additions need
         a separate payment.
       </p>
@@ -139,15 +142,13 @@ function GroupReview({ group, close }: { group: Borrowing; close: () => void }) 
         <>
           {quote.quotes.map((q) => (
             <p className="between" key={q.p.id}>
-              Loan #{q.p.id}
+              Loan #{q.p.id}<PartTerms loan={group.parts.find(p=>p.id===q.p.id)!}/>
               <strong>
                 {exact(q.due)} {coin}
               </strong>
             </p>
           ))}
-          <p>
-            Total now · {exact(quote.due)} {coin}
-          </p>
+          <FundFlow amount={'Total now · '+exact(quote.due)+' '+coin} from="Your wallet" to="Listed loan repayments" effect="The debit can change as interest accrues. The approval limit is separate."/>
           <p>
             In wallet · {exact(quote.balance)} {coin}
           </p>

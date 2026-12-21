@@ -144,7 +144,7 @@ export function CreateOrder({
                         eligibility in the market.
                       </p>
                       <a className="primary" href={marketLink(id, path + action)} onClick={() => set(false)}>
-                        Review best match
+                        Review match
                       </a>
                     </>
                   ) : (
@@ -164,7 +164,7 @@ export function CreateOrder({
               )
             )}
             <small>
-              Only supported test assets are shown. Verify the contracts before signing. A listing does not guarantee
+              Only supported test assets are shown. Verify the contracts before signing. A listing does not establish
               liquidity or a fair price. Thin markets are easier to manipulate.
             </small>
           </div>

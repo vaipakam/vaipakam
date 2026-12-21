@@ -1,3 +1,6 @@
+import { PartTerms } from './LoanParts.tsx'
+import { FundFlow } from './FundFlow.tsx'
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { positionSignal } from './provisional.ts'
 import { claimStatus } from './claimStatus.ts'
@@ -197,7 +200,7 @@ export function Portfolio({
           {payout && items && (payout.count > 0 || payout.missing > 0) && (
             <section className="panel pad payouts">
               <div className="between">
-                <h2>Available to claim</h2>
+                <h2>Available to claim<Help topic="portfolio/claims"/></h2>
                 {payout.count > 0 && (
                   <button className="primary" onClick={() => collect({ loans: items.loans })}>
                     {payout.count > maxBatch
@@ -247,7 +250,7 @@ export function Portfolio({
           <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
           <Approvals account={account} />
           <div className="between section">
-            <h2>Current positions</h2>
+            <h2>Current positions<Help topic="borrowing/repayment"/></h2>
             {!error && items && items.loans.filter(eligible).length > 1 && (
               <button className="primary" onClick={() => collect({ loans: items.loans })}>
                 Claim multiple positions
@@ -277,6 +280,7 @@ export function Portfolio({
                               : l.status === 4
                                 ? 'Fallback pending'
                                 : 'Other settlement'}
+                          {l.borrower && <PartTerms loan={l}/>}
                           <Health l={l} />
                           {l.estimate && (
                             <small>
@@ -669,7 +673,7 @@ function Manage({
                   </>
                 )}
                 Loan repaid. Funds are reserved for the holder of this position NFT. Claiming releases the funds to your
-                vault and retires the NFT. You can keep them there or withdraw to your wallet. Account protection can
+                vault and retires the NFT. You can keep them there or withdraw to your wallet. Account controls can
                 delay withdrawal.
               </p>
               <button disabled={busy} onClick={() => run('confirm')}>
@@ -717,12 +721,15 @@ function Manage({
               {position.borrower && (
                 <>
                   <p>
-                    {source} balance · {exact(r.available ?? 0n)} {token}
+                    {source} balance · {r.available === undefined ? "Unavailable" : exact(r.available)} {token}
                   </p>
+                  <FundFlow from={source} to={purpose === 'Add collateral' ? 'Pledged collateral' : 'Loan settlement'}
+                    amount={exact(r.due)+' '+token+' at review'}
+                    effect={purpose === 'Add collateral' ? 'Added collateral is reserved for this loan.' : 'Interest and fees can change before confirmation. Any claim is separate.'}/>
                   {purpose === 'Add collateral' && (
                     <div className="access">
                       <b>
-                        Collateral after deposit · {exact(r.l.collateralAmount + r.part)} {token}
+                        Collateral after adding funds · {exact(r.l.collateralAmount + r.part)} {token}
                       </b>
                       <p>
                         Health factor · {healthText(r.hf)} →{' '}
@@ -745,7 +752,7 @@ function Manage({
                     </p>
                   ) : (
                     <p>
-                      Approve up to {exact(r.cap)} {token}. Reset any unused approval afterward.
+                      Approve up to {exact(r.cap)} {token}. An unused approval remains until spent or reset.
                     </p>
                   )}
                   {source === 'Wallet' && r.allowance > 0n ? (
@@ -940,6 +947,7 @@ function MarketWallet({
               <div key={l.id + ('borrower' in l ? String(l.borrower) : 'order')} className="between leg">
                 {'borrower' in l ? (
                   <span>
+                    {l.borrower && <PartTerms loan={l}/>}
                     Loan #{l.id} · {l.borrower ? 'Borrow' : 'Lend'} ·{' '}
                     {l.status === 0
                       ? exact(l.principal) + ' ' + pair.coin + ' at ' + pct(l.rate)

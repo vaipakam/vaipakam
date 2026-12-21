@@ -1,3 +1,5 @@
+import { FundFlow } from './FundFlow.tsx'
+import { Help } from './help/Guide.tsx'
 import { PublicationChoice, PublicationStatus } from './PublicationControls.tsx'
 import { obsolete, prune } from './privateDeployment.ts'
 import { unavailable } from './privateSignature.ts'
@@ -109,7 +111,7 @@ function Sent({
               {result.gap !== undefined && result.gap > 0n && (
                 <p>
                   Funding short by {exact(result.gap)} {coin}. Check{' '}
-                  <a href="#/portfolio">vault funds and protection</a>.
+                  <a href="#/portfolio">vault funds and controls</a>.
                 </p>
               )}
               {status === 'Partly filled' && <p>The remaining amount cannot be taken directly with this link.</p>}
@@ -192,6 +194,9 @@ function Review({
     <>
       <h2>{lend ? 'Review private offer' : 'Review borrowing'}</h2>
       <Summary o={o} />
+      <FundFlow amount={lend ? exact(amount)+' '+pair.coin : exact(r.stake)+' '+pair.pledge}
+        from={lend?'Your vault':'Your wallet'} to={lend?'Loan funding on acceptance':'Pledged collateral'}
+        effect={lend?'Signing does not move funds. A valid offer can be filled until cancelled or expired.':'Acceptance opens a loan. Net borrowed funds go to your vault.'}/>
       <p>
         {lend ? 'Free in your vault' : 'Collateral in your wallet'} · {exact(r.balance)}{' '}
         {lend ? pair.coin : pair.pledge}
@@ -250,7 +255,7 @@ function Review({
       ) : gap > 0n && lend ? (
         <>
           <p>
-            Depositing covers the free balance gap. Protected funds may still need a Ready increase. This requires an
+            Adding funds covers the free balance gap. Protected funds may still need a Ready increase. This requires an
             exact approval and a transaction. If interrupted, check remaining approvals in Portfolio. Funds remain
             subject to vault withdrawal limits. Review the offer again afterwards.
           </p>
@@ -263,7 +268,7 @@ function Review({
               })
             }
           >
-            Deposit {exact(gap)} {pair.coin} to vault
+            Add {exact(gap)} {pair.coin} to your vault
           </button>
         </>
       ) : !lend && r.allowance !== 0n && r.allowance !== r.stake ? (
@@ -439,7 +444,7 @@ export default function Private({
     <section className="panel priv">
       <a href="#/portfolio">← Portfolio</a>
       <h1>
-        <LockKeyhole /> Private offers
+        <LockKeyhole /> Private offers<Help topic="private/offers"/>
       </h1>
       <PublicationChoice />
       <p>Your wallet provider can see checks and transactions. Accepted loans are public.</p>

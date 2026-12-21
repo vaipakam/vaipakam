@@ -116,7 +116,7 @@ export function Welcome({ account, request, updated }: { account: Address; reque
             come with every blockchain system.
           </li>
           <li>
-            You can lose some or all of your funds. Nothing here is insured or guaranteed, and no one can reverse a
+            You can lose some or all of your funds. There is no insurance against loss, and no one can reverse a
             transaction.
           </li>
         </ul>

@@ -1,3 +1,5 @@
+import { Lender, OpenedLoans } from './LoanParts.tsx'
+import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useState, useEffect } from 'react'
 import type { Address, Hex } from 'viem'
@@ -115,7 +117,7 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
           {!done && (
             <>
               <p>
-                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your shared balance
+                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your lending balance
                 directly at the rule’s effective minimum APR, without waiting for a keeper or another signature.
               </p>
               <p>
@@ -250,6 +252,7 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const [openingHash, rememberOpening] = useState<Hex>()
   const [guide, guideGrouping] = useState(true)
   const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
   const [q, set] = useState<InstantQuote>(),
@@ -299,10 +302,12 @@ function InstantReview({
       {q && !done && (
         <>
           <small>
-            Estimated cost through maturity, before discounts and gas. Ranked by {terms.preference === 'fewest' ? 'fewest loans' : terms.preference === 'balanced' ? 'best overall' : 'lowest cost'}. Auto-lend wins equal-cost, equal-size ties.
+            Estimated cost through maturity, before discounts and gas. Ranked by {terms.preference === 'fewest' ? 'fewest loans' : terms.preference === 'balanced' ? 'cost and loan count' : 'lowest cost'}. Auto-lend wins equal-cost, equal-size ties.
           </small>
           {directFirst && alternative}
           <h3>Instant · {estimate(q.cost) + coin} estimated cost</h3>
+          <FundFlow amount={exact(collateral)+token} from="Vault and wallet amounts below" to="Pledged collateral"
+            effect="Each fill opens a loan. Net proceeds go to your vault. Token approval alone opens no loan."/>
           <p>
             Up to 256 balances, 48 rules, 48 pro-rata offers and 16 pairs. {q.limited && 'Search truncated.'} Funds
             are not reserved.
@@ -313,7 +318,7 @@ function InstantReview({
                 {q.sources[i].offerId
                   ? 'Pro-rata order #' + q.sources[i].offerId
                   : 'Auto-lend · Rule ' + (q.sources[i].slot + 1)}{' '}
-                · {short(q.sources[i].owner)}
+                · <Lender address={q.sources[i].owner}/>
               </strong>
               <p>
                 {exact(f.amount) + coin} · {pct(Number(f.rateBps))} APR · {days} days ·{' '}
@@ -403,7 +408,7 @@ function InstantReview({
                 {q.direct && q.fills.length === 2 && (
                   <label className="check">
                     <input type="checkbox" checked={guide} onChange={e => guideGrouping(e.target.checked)} />
-                    Guide me through grouping after borrowing. I’ll confirm that transaction separately.
+                    Guide me through grouping after borrowing (pre-selected). I’ll confirm that transaction separately.
                   </label>
                 )}
                 <label className="check">
@@ -417,6 +422,7 @@ function InstantReview({
                   onClick={() =>
                     run(async () => {
                       const loan = await executeInstant(q, ack, report)
+                      rememberOpening(loan.openingHash)
                       if (guide) offerGroup(mixedParts(loan.loans))
                       finish(true)
                       report(
@@ -443,6 +449,7 @@ function InstantReview({
         </>
       )}
       {info}
+      {done && openingHash && <OpenedLoans account={account} hash={openingHash}/>}
       {error && !q && alternative}
       {error && !done && <button type="button" onClick={close}>Back to routing options</button>}
       {done && parts && (

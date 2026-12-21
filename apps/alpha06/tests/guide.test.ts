@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync, readdirSync } from 'node:fs'
+import { topics, topicIds, searchTopics } from '../src/help/topics.ts'
+import { personalEvents, reinvestments } from '../src/activity.ts'
+import { assets } from '../src/model.ts'
+import { observation } from '../src/keeperScans.ts'
+
+const files = readdirSync('src').filter(x => x.endsWith('.tsx')).map(x => readFileSync('src/'+x,'utf8')).join('\n')
+test('all help paths resolve, support search and have contextual entry points', () => {
+  assert.equal(new Set(topicIds.map(id=>topics[id][0])).size, topicIds.length)
+  for (const id of topicIds) {
+    assert.match(id,/^[a-z]+\/[a-z-]+$/)
+    assert.ok(files.includes(id),id)
+    assert.ok(searchTopics(topics[id][0]).includes(id))
+    assert.ok(topics[id].every(s=>s.length>0))
+  }
+  assert.deepEqual(searchTopics('  ReInvestment NETWORK '),['lending/reinvestment'])
+  assert.deepEqual(searchTopics('zzz-missing-topic'),[])
+  for(const [,id] of files.matchAll(/<Help topic="([^"]+)"/g)) assert.ok(Object.hasOwn(topics,id))
+})
+test('objective comparison labels and plain-language vault actions',()=>{
+  assert.doesNotMatch(files+JSON.stringify(topics),/\b(best match|best overall|best rate|best lend APR|best borrow APR|recommended action|risk-free|passive income|escrow|deposit to vault|guaranteed|pooled|lending pool|P2P|trustless|auto-staking)\b/i)
+})
+test('reinvestment identifies the owner, token, loan and unique event across loaded pages',()=>{
+  const wallet='0xabc'
+  const event = {loanId:10,offerId:null,txHash:'0x'+'a'.repeat(64),blockAt:123,chainId:84532,logIndex:1,
+    kind:'HeldRecommittedToIntent',args:{owner:wallet,amount:String(30n*10n**18n)}}
+  const held = personalEvents({chainId:84532,wallet,events:[event],nextBefore:null,walletComplete:true},wallet)
+  assert.equal(reinvestments(held,wallet)[0].amount,undefined)
+  const other = personalEvents({chainId:84532,wallet,events:[
+    {...event,kind:'IntentMatched',logIndex:2,args:{lender:wallet,lendingAsset:assets.mUSDC}},
+    {...event,kind:'IntentLoanRolled',logIndex:3,args:{owner:wallet,lendingAsset:assets.mUSDC,rolledAmount:String(90n*10n**18n)}}
+  ],nextBefore:null,walletComplete:true},wallet)
+  assert.deepEqual(reinvestments([...held,...held,...other],wallet).map(e=>e.amount),['30 mUSDC','90 mUSDC'])
+  assert.deepEqual(reinvestments([...held,...other],'0xdef'),[])
+})
+test('only named, fresh, network-specific reasons are displayed',()=>{
+  const read=(reason:string,now=101)=>observation({chainId:84532,steps:[{diamond:'0xabc',observedAt:100,pass:'matcher',step:'roll',running:false,armed:false,reason}]},'0xabc','roll',now)
+  assert.equal(read('internal details')?.reason,undefined)
+  assert.equal(read('GAS_TOKEN_UNCONFIGURED',1001),undefined)
+  assert.match(read('GAS_TOKEN_UNCONFIGURED')!.reason!,/not configured/)
+})
+
+import { openingEvents } from '../src/openings.ts'
+import { createRequire } from 'node:module'
+import { toEventSelector } from 'viem'
+test('receipt loan terms match both exported opening events',()=>{
+  const abi = createRequire(import.meta.url)('@vaipakam/contracts/abis/_shared.json')
+  for(const e of openingEvents) {
+    const ref = abi.find((a: {name:string})=>a.name===e.name)
+    assert.equal(toEventSelector(e),toEventSelector(ref))
+    assert.deepEqual(e.inputs.map(i=>!!i.indexed), ref.inputs.map((i:{indexed:boolean})=>!!i.indexed))
+  }
+})

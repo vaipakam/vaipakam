@@ -1,3 +1,5 @@
+import { Lender, OpenedLoans } from './LoanParts.tsx'
+import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { useEffect, useState } from 'react'
@@ -108,6 +110,8 @@ export function AtomicDialog({
       <Identity pair={pair} />
       {plan && !done && (
         <>
+          <FundFlow amount={exact(plan.stake)+token} from="Your wallet" to="Collateral across the loans"
+            effect="Net proceeds go to your vault. A separate token approval can remain if opening fails."/>
           <p>Open all {plan.legs.length} loans together. If one fails, no loan opens. Gas may still be charged.</p>
           <dl>
             {[
@@ -144,7 +148,7 @@ export function AtomicDialog({
           {plan.legs.map(({ o, r, fee, interest }) => (
             <section key={o.id}>
               <h3>
-                Order #{o.id} · {short(o.owner)}
+                Order #{o.id} · <Lender address={o.owner}/>
               </h3>
               <p>
                 {exact(o.direct) + coin} at {pct(o.rate)} · {o.days} days · Due {utcDate(Number(r.time) * 1000, o.days)}{' '}
@@ -199,6 +203,7 @@ export function AtomicDialog({
           )}
         </>
       )}
+      {done && <OpenedLoans account={account} hash={hash}/>}
       {message && <p role="status">{message}</p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
