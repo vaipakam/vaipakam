@@ -1,4 +1,4 @@
-## Deploy tooling — reward messages carry enough gas for their heaviest receive (PR #<n>)
+## Deploy tooling — reward messages carry enough gas for their heaviest receive (PR #4872)
 
 On testnet, reward days 1 to 5 never landed on Arbitrum Sepolia or BNB testnet. CCIP delivered Base's daily broadcast, but the mirrors' receive ran out of gas. The reward messengers carry one gas limit for every message kind, and the cross-chain deploy set it to 400,000. The broadcast receive needs about 490,000 on both test networks.
 
