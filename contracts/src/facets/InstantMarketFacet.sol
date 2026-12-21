@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -334,6 +335,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         bool riskAndTermsConsent,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (fills || renewal || takeover) {
@@ -390,6 +392,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         whenNotPaused
         returns (uint256 borrowingId, InstantFill[] memory fills)
     {
+        // #4537 — the instant market lends against one collateral asset.
+        LibBasketSlot.requirePairKey(req.collateralAsset);
         LibTiming.requireDeadline(req.validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _requireRequest(s, req, sources, msg.sender);

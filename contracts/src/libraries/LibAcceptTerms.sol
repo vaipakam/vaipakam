@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultCommitmentTypes as T} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibVaipakam} from "./LibVaipakam.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
  * @title LibAcceptTerms
@@ -181,5 +183,15 @@ library LibAcceptTerms {
             )
         );
         return keccak256(abi.encodePacked("\x19\x01", ds, commitmentHash(a)));
+    }
+
+    /// @notice Spend `acceptor`'s acceptance nonce `nonce`, refusing one
+    ///         already spent. The one nonce space every acceptance shares,
+    ///         single or basket (#4537): a nonce spent by either can never be
+    ///         spent by the other.
+    function consumeNonce(address acceptor, uint256 nonce) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (s.acceptNonceUsed[acceptor][nonce]) revert IVaipakamErrors.AcceptNonceUsed();
+        s.acceptNonceUsed[acceptor][nonce] = true;
     }
 }

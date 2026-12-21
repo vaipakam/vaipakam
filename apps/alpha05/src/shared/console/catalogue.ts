@@ -122,6 +122,8 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   // Rewards.
   rewardGraceSeconds: s('rewards', 'seconds'),
   notificationFeeVpfi: s('fees', 'vpfi'),
+  // #4537 — collateral baskets (new basket offers and loans only).
+  basketsEnabled: s('offers', 'switch'),
   // Periodic interest.
   periodicInterestEnabled: s('periodic', 'switch'),
   numeraireSymbol: s('periodic', 'symbol', 'unset'),

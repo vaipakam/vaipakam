@@ -2042,6 +2042,228 @@
     "ClaimRunDisabled": {
       "actor": "operator",
       "message": "Collecting on a holder's behalf is switched off on this network. The holder can still collect it themselves."
+    },
+    "BasketNotSupported": {
+      "actor": "user",
+      "message": "This loan, offer or Auto-lend slot holds a basket of collateral assets, and this step works only on a single collateral asset."
+    },
+    "BasketsDisabled": {
+      "actor": "user",
+      "message": "Loans with a basket of collateral assets are switched off on this network right now. Use a single collateral asset, or try again once they are switched on."
+    },
+    "BasketOpenFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The basket loan's collateral could not be opened. This is a platform fault; please retry later."
+    },
+    "BasketOfferNeedsBasketAccept": {
+      "actor": "user",
+      "message": "This offer is backed by a basket of collateral assets, so it is accepted on the basket screen, where each asset is shown and signed. Use that screen to accept it."
+    },
+    "NotABasketOffer": {
+      "actor": "user",
+      "message": "This offer does not take a basket of collateral assets, so there is no basket to preview. Accept it as an ordinary offer."
+    },
+    "BasketLegNotOffered": {
+      "actor": "user",
+      "message": "One asset in your side of the basket does not match the offer: it is not one the offer names, or its amount differs from the offer's. Use the offer's assets and amounts and try again."
+    },
+    "BasketLegCapInvalid(address,uint16)": {
+      "actor": "user",
+      "message": "A lending limit for one basket asset is not allowed: it is above 100%, or it is missing where the offer must state one. Change the limit and try again."
+    },
+    "BasketLegBoundMisplaced": {
+      "actor": "user",
+      "message": "The lender's side of a basket carries a lowest-liquidation-line setting. That setting is the borrower's alone: leave it at 0 for every asset and try again."
+    },
+    "BasketStageMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The basket accept did not hand its assets to the loan as expected. This is a platform fault; please retry later."
+    },
+    "BasketMatchNeedsBaskets": {
+      "actor": "user",
+      "message": "Only two basket offers can be matched here. Match an offer with one collateral through the ordinary match."
+    },
+    "BasketLegsInvalid": {
+      "actor": "user",
+      "message": "A basket names two or three different collateral assets, none of them the asset being lent, each a plain token. Change the assets and try again."
+    },
+    "BasketLienLegsInvalid": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket's lien because the legs it was given were not a valid basket (the reason number says which rule). Nothing was changed.",
+      "internal": true
+    },
+    "BasketWhileHeld": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket's lien while a single-asset commitment of the same kind was waiting to be used. Nothing was changed.",
+      "internal": true
+    },
+    "BasketHeldMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket loan's lien because its assets were not exactly the ones the acceptance set aside. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienUnderflow": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to lower one asset of a basket loan's lien by more than the lien holds on it. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotLiened": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to put part of a basket loan's collateral back under a lien that has ended or does not name that asset. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotFree": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to put part of a basket loan's collateral back under its lien before that amount was back and free in the borrower's vault. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienEnded": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a basket loan's close-out tried to mark its collateral lien divided, but that lien had already ended or was never opened. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienSplit": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to change a basket loan's collateral after the close-out had divided it, when only the lender's and the borrower's own claims may move what is left. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLoanNotOpen": {
+      "actor": "user",
+      "message": "A basket loan's collateral can follow its borrower position to a new holder only while the loan is open. This loan has ended, so nothing moved."
+    },
+    "BasketHolderMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a basket loan's collateral was sent toward an account that does not hold the borrower position. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotPriced": {
+      "actor": "user",
+      "message": "One asset in the basket has no trusted price right now, so it cannot back a loan. Remove it from the basket or try again later."
+    },
+    "BasketLegNotLiquid": {
+      "actor": "user",
+      "message": "One asset in the basket cannot be sold readily enough to back a loan. Remove it from the basket."
+    },
+    "BasketLegTermsInvalid": {
+      "actor": "user",
+      "message": "A basket asset's terms do not fit the offer: a lender names each asset with a limit above zero and at most 100% and no amount, a borrower names each asset with an amount and no limit."
+    },
+    "BasketOfferShapeInvalid": {
+      "actor": "user",
+      "message": "A basket offer lends a plain token, names its collateral only in the basket, and a borrower's basket offer is filled whole and states its most it will borrow."
+    },
+    "BasketSaleKindNotCarried": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A basket loan's close-out sale was asked for a step it does not carry. This should not happen; it is a fault of the platform."
+    },
+    "BasketQuoteCount": {
+      "actor": "user",
+      "message": "A basket close-out needs one quote and one list of sale routes for each collateral asset in the basket, in the order the plan gives. Read the plan again and send one per asset."
+    },
+    "BasketLegQuoteOutOfRange": {
+      "actor": "user",
+      "message": "The amount quoted for one collateral asset of the basket is outside what the close-out sells of it now. Nothing moved. Read the plan again and quote within its range."
+    },
+    "BasketLegSaleFailed": {
+      "actor": "user",
+      "message": "Every sale route for one collateral asset of the basket failed, so the close-out stopped there and nothing moved. Another asset is never sold in its place. Try again with other routes."
+    },
+    "NotABasketLoan": {
+      "actor": "user",
+      "message": "This loan holds a single collateral asset, not a basket. Use the single-asset step instead."
+    },
+    "BasketSaleLowersHealth": {
+      "actor": "user",
+      "message": "After the sale was booked, the basket loan was less healthy than before it, because the payment reduced the debt by less than the sale paid (the lending token delivered short). The sale on an open loan stops and nothing moves."
+    },
+    "BasketLegLowersHealth": {
+      "actor": "user",
+      "message": "Selling this collateral asset of the basket would leave the loan less healthy than before, so the sale on an open loan stops and nothing moves. The loan is close to its liquidation line: a smaller sale will not help; add collateral or repay from your vault, or the liquidation step settles it."
+    },
+    "BasketSaleNotDue": {
+      "actor": "user",
+      "message": "Nothing is owed on this basket loan, so there is nothing to sell."
+    },
+    "BasketLegOutOfRange": {
+      "actor": "nobody",
+      "message": "A step named a collateral leg this basket does not have.",
+      "internal": true
+    },
+    "BasketCloseQuotesMissing": {
+      "actor": "user",
+      "message": "This basket liquidation could not restore the loan by reducing it, so it has to close the loan in the same step, and no quotes for the close were sent. Nothing moved. Read the preview again and send both sets of quotes."
+    },
+    "BasketReduceHealthMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A basket loan's health after a reduce did not match what the valuation said it would be. This should not happen; it is a fault of the platform."
+    },
+    "BasketClosingLineOutOfRange": {
+      "actor": "operator",
+      "message": "The basket closing line must be between 0.80 and 0.95 of a health factor of 1."
+    },
+    "BasketLoanRequired": {
+      "actor": "operator",
+      "message": "This read is for basket loans, and the loan named holds a single collateral asset. Ask the single-asset read for it instead.",
+      "internal": false
+    },
+    "BasketLegsNotStamped": {
+      "actor": "nobody",
+      "message": "This basket loan carries no record of its assets' tiers and liquidation lines, which its opening writes, so it cannot be valued. This is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "BasketLegsAlreadyStamped": {
+      "actor": "nobody",
+      "message": "This basket loan's assets were already recorded at its opening, and they are recorded only once. This is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "BasketLegCountMismatch": {
+      "actor": "operator",
+      "message": "The amounts given do not match the number of assets in this basket loan. Give one amount for each asset, in the loan's order.",
+      "internal": false
+    },
+    "BasketLegCapInvalid(address,uint256,uint256)": {
+      "actor": "user",
+      "message": "One asset in the basket would open above the limit allowed for it now (the lower of its market's limit and the lender's own). Lower the amount you borrow or try again.",
+      "internal": false
+    },
+    "BasketBorrowingPowerExceeded": {
+      "actor": "user",
+      "message": "The basket does not back this much borrowing: each asset counts at its own limit, and thinner assets count only up to a share of the deeper ones. Borrow less or add to the deeper assets.",
+      "internal": false
+    },
+    "BasketLegLineBelowBound": {
+      "actor": "user",
+      "message": "One asset in the basket would open with a liquidation line below the lowest you accepted for it. Nothing was changed. Review the new figures and sign again if they suit you.",
+      "internal": false
+    },
+    "BasketWeakestLegShareOutOfRange": {
+      "actor": "operator",
+      "message": "The share thinner basket assets may count beside deeper ones must be between 25% and 75%. Choose a value in that range.",
+      "internal": false
+    },
+    "BasketHolderSaleShort": {
+      "actor": "user",
+      "message": "The basket's collateral cannot raise the amount needed within the price limit for this sale, so nothing was sold. Repay a smaller part, repay from your vault, or add collateral."
+    },
+    "BasketExitTargetUnreachable": {
+      "actor": "user",
+      "message": "Selling the basket's collateral cannot bring this loan's health up to the instruction's target, so the reduce did not run and nothing was sold. Lower the target, choose the close form, or add collateral."
+    },
+    "BasketLegPriceDistrusted": {
+      "actor": "nobody",
+      "message": "The price of one of the basket's collateral assets, or of the lending asset, is not trusted right now, so the basket could not be split in kind and nothing moved. Try again once the price is trusted."
+    },
+    "BasketSlicesNone": {
+      "actor": "user",
+      "message": "This loan has no collateral share kept for its lender, so there is nothing to claim here."
+    },
+    "BasketSlicesRefused": {
+      "actor": "nobody",
+      "message": "Every collateral share kept for the lender was refused by its token, so nothing moved. The shares stay recorded for a later claim."
     }
   }
 }

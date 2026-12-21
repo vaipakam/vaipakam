@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[168] memory facets = cutFacetNames();
+        string[185] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[168] memory facets = cutFacetNames();
+        string[185] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -198,6 +198,23 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getLoanSelectors());
         _addAll(_getLoanOpenRecordSelectors()); // #3851
         _addAll(_getCadenceAdmissionSelectors()); // #4475
+        _addAll(_getBasketSelectors()); // #4537
+        _addAll(_getBasketOfferSelectors()); // #4537 A3
+        _addAll(_getBasketLoanSelectors()); // #4537 A3b
+        _addAll(_getBasketAcceptSelectors()); // #4537 A3b
+        _addAll(_getBasketSignedOfferSelectors()); // #4537 A3c
+        _addAll(_getBasketSlotSelectors()); // #4537 A3d
+        _addAll(_getBasketSaleSelectors()); // #4537 part C
+        _addAll(_getBasketLiquidationSelectors()); // #4537 part C2
+        _addAll(_getBasketReduceSelectors()); // #4537 part C2b
+        _addAll(_getBasketMatchSelectors()); // #4537 A3b-2
+        _addAll(_getBasketSlotMatchSelectors()); // #4537 A3d-2
+        _addAll(_getBasketOpenSaleSelectors()); // #4537 part C3
+        _addAll(_getBasketOpenStepSelectors()); // #4537 part C3
+        _addAll(_getBasketHolderStepSelectors()); // #4537 part C3b
+        _addAll(_getBasketExitSelectors()); // #4537 part C3c
+        _addAll(_getBasketExitPlanSelectors()); // #4537 part C3c
+        _addAll(_getBasketInKindSelectors()); // #4537 part C4
         _addAll(_getRepaySelectors());
         // Issue #66 — periodic-interest + NFT-rental daily-deduction
         // cluster split out of RepayFacet.

@@ -10,6 +10,7 @@ import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibVaultLedger} from "./LibVaultLedger.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 // Numeraire generalization (b1) (T-047 prep): `OracleFacet.getAssetPrice`
 // returns numeraire-quoted prices directly, so every comparison site
 // compares numeraire-vs-numeraire with no boundary conversion. Since #3272
@@ -193,6 +194,15 @@ library LibVaipakam {
     // of the lower of its measured and proven tiers. Always above the
     // platform High threshold, which is itself kept below it.
     uint16 constant EXPOSURE_LIMIT_X100_DEFAULT = 2000;
+
+    /// @notice #4537 — a basket loan's closing line, in basis points of a
+    ///         health factor of 1: below it the one basket liquidation entry
+    ///         closes the loan; at or above it (and below 1) it reduces it.
+    ///         Default 0.90 (owner decision 2026-12-15), bounded 0.80-0.95,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_CLOSING_LINE_BPS_DEFAULT = 9000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MIN = 8000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MAX = 9500;
     uint16 constant EXPOSURE_LIMIT_X100_MAX = 10000;
     /// @dev Concentration levels, as `Storage.loanConcentrationAtInit` and
     ///      the views report them.
@@ -991,6 +1001,68 @@ library LibVaipakam {
         ERC721,
         ERC1155
     }
+
+    /**
+     * @notice #4537 — how a loan's or an offer's collateral is held.
+     * @dev    `Single`: the single collateral fields name it. `Basket`: two
+     *         or three ERC-20 legs in {Storage.loanBasketLegs} /
+     *         {Storage.offerBasketLegs}, and the single fields stay empty.
+     *         Not stored: a record holds a basket exactly when its leg record
+     *         is not empty (`LibLoanCollateral.isBasket`). The collateral
+     *         views report it (`BasketFacet.getLoanCollateral`).
+     */
+    enum CollateralKind {
+        Single,
+        Basket
+    }
+
+    /// @notice #4537 — the fewest and the most legs a basket holds.
+    uint8 constant BASKET_MIN_LEGS = 2;
+    uint8 constant BASKET_MAX_LEGS = 3;
+
+    /**
+     * @notice #4537 — one leg of a basket: an ERC-20 asset.
+     * @dev    On a loan: `amount` pledged, `openingCapBps` the leg's opening
+     *         cap stamped at opening, `lenderCapBps` the lender's own cap for
+     *         the asset. On a borrower's offer: `amount` offered, caps zero.
+     *         On a lender's offer: an accepted asset with the lender's own cap
+     *         (`lenderCapBps`, zero = the tier's cap alone), amount zero.
+     *         `minLineBps` (#4475, per leg) is the borrower's bound: the
+     *         lowest liquidation line it accepts for the leg's asset (0 =
+     *         any). On a borrower's offer and a loan it is the borrower's; on
+     *         a lender's offer it is zero, as a field that does not apply.
+     *         Written only through `LibLoanCollateral`.
+     */
+    struct BasketLeg {
+        address asset;
+        uint256 amount;
+        uint16 openingCapBps;
+        uint16 lenderCapBps;
+        uint16 minLineBps;
+    }
+
+    /**
+     * @notice #4537 A2 — what a basket loan's leg was stamped with at
+     *         opening, beside its opening cap: the leg's liquidity tier and
+     *         that tier's liquidation line. The health factor reads the line
+     *         and the borrowing power groups legs by the tier, so a later
+     *         change of either never moves an open loan's figures, as a
+     *         single-asset loan's stamps do not move.
+     * @dev    One per leg, in the leg record's order. Written once, only by
+     *         `BasketFacet.stampBasketLegs` in the opening transaction.
+     */
+    struct BasketLegStamp {
+        uint8 tier;
+        uint16 liquidationLineBps;
+    }
+
+    /// @notice #4537 A2 — the weakest-leg share W: each tier's legs count at
+    ///         most W / (1 - W) times what the tiers above it count. 50% by
+    ///         default (owner decision 2026-12-14), bounded 25% to 75%,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT = 5000;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MIN = 2500;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MAX = 7500;
 
     /**
      * @notice Enum for asset liquidity status.
@@ -2134,6 +2206,26 @@ library LibVaipakam {
         uint8 slot
     ) internal pure returns (bytes32) {
         return keccak256(abi.encode(owner, lendingAsset, collateralAsset, slot));
+    }
+
+    /**
+     * @notice #4537 — the terms behind one Auto-lend slot key: a pair slot's
+     *         from `lenderIntent`, a basket slot's (collateral key
+     *         `address(0)`) from `basketIntent`.
+     * @dev    The one read of a slot's terms for every walk over the slot
+     *         lists (`ownerIntentKeys`, `assetSlotKeys`, `intentKeyTuple`),
+     *         which hold both kinds of key. A pair entry that takes the
+     *         collateral from its caller refuses `address(0)` by name
+     *         (`LibBasketSlot.requirePairKey`) and may then read
+     *         `lenderIntent` directly; `check-intent-reads.mjs` holds the rule.
+     */
+    function intentAt(Storage storage s, address owner, address lendingAsset, address collateralAsset, uint8 slot)
+        internal
+        view
+        returns (LenderIntent storage intent)
+    {
+        if (collateralAsset == address(0)) intent = s.basketIntent[owner][lendingAsset][slot];
+        else intent = s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
     }
 
     /// @notice #625 WI-2c — register/deregister an intent-originated loan in the
@@ -9740,6 +9832,51 @@ library LibVaipakam {
         /// @dev #4736 — the switch for collections run by others. Off by
         ///      default; gates granting and running, never a withdrawal.
         bool cfgClaimRunEnabled;
+        /// @dev #4537 — each basket loan's legs, in the order they were
+        ///      opened. Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) loanBasketLegs;
+        /// @dev #4537 — each basket offer's legs (a borrower's) or accepted
+        ///      assets (a lender's). Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) offerBasketLegs;
+        /// @dev #4537 — the basket switch. Off stops only new basket offers,
+        ///      slots and loans. Written only by `AdminFacet.setBasketsEnabled`.
+        bool basketsEnabled;
+        /// @dev #4537 — the basket closing line, basis points of a health
+        ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
+        ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
+        uint16 basketClosingLineBps;
+        /// @dev #4537 A2 — the weakest-leg share, basis points; zero reads
+        ///      as {BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketWeakestLegShare`.
+        uint16 basketWeakestLegShareBps;
+        /// @dev #4537 A2 — each basket loan's leg stamps, in leg order.
+        ///      Written only by `BasketFacet.stampBasketLegs`.
+        mapping(uint256 => BasketLegStamp[]) loanBasketLegStamps;
+        /// @dev #4537 — each basket Auto-lend slot's terms, keyed
+        ///      (owner, lendingAsset, slot). A basket slot's key is
+        ///      (owner, lendingAsset, address(0), slot): every walk over the
+        ///      slot lists resolves a key through {intentAt}, which reads here
+        ///      for that key. `maxInitLtvBps` is always zero: the legs' own
+        ///      caps replace it. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => LenderIntent))) basketIntent;
+        /// @dev #4537 — each basket slot's accepted assets, each with the
+        ///      lender's own cap (`lenderCapBps`, 1 to 10,000), amount and
+        ///      opening cap zero. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => BasketLeg[]))) basketIntentLegs;
+        /// @dev #4537 part B — each borrower basket offer's lien on its legs
+        ///      in the creator's vault, leg by leg in the offer's leg order.
+        ///      Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) offerBasketLien;
+        /// @dev #4537 part B — each basket loan's collateral lien, leg by leg
+        ///      in the loan's leg order. Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) loanBasketLien;
+        /// @dev #4537 C4 (Codex #4824 r2) — a borrower rest the in-kind
+        ///      close-out could not release because the borrower position's
+        ///      holder was flagged: loan, then leg index, to the amount held
+        ///      for it. It stays in the leg record and under the lien until the
+        ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
+        ///      Written only by `BasketInKindFacet`.
+        mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in
@@ -11665,6 +11802,25 @@ library LibVaipakam {
         bool released;      // tombstone marker — already released, ignore
     }
 
+    /// @notice #4537 part B — a basket's lien as the Diamond records it: the
+    ///         vault owner whose legs it locks, whether it has ended, and what
+    ///         it holds of each leg, in the basket's leg order (the assets are
+    ///         the basket's leg record's, fixed at opening). The vault keeps
+    ///         the same lien as one row naming every leg
+    ///         (`LibVaultLienTypes.Leg`).
+    struct BasketLien {
+        address user;
+        bool released;
+        /// @dev Set once by the close-out's split: the legs now hold only
+        ///      what the split recorded, the lender holder's slices and a
+        ///      flagged borrower's held rest, each waiting for its own
+        ///      side's claim. Only a claim's hand-over of a recorded item, to
+        ///      its own side's holder and never past the record, may lower
+        ///      them; nothing else touches the lien.
+        bool split;
+        uint256[3] amounts;
+    }
+
     /// @notice T-087 Sub 3.B — per-buyback-order state.
     /// @param token       Source asset being swapped into VPFI.
     /// @param amountIn    Amount of `token` reserved out of
@@ -11918,7 +12074,9 @@ library LibVaipakam {
         return loan.principalLiquidity == LiquidityStatus.Liquid
             && loan.collateralLiquidity == LiquidityStatus.Liquid
             && loan.assetType == AssetType.ERC20
-            && loan.collateralAssetType == AssetType.ERC20;
+            // #4537 part B — a basket pledges only liquid, priced ERC-20
+            // legs (its shape rule), each counted in its own asset's total.
+            && (LibLoanCollateral.isBasket(loan) || LibLoanCollateral.assetType(loan) == AssetType.ERC20);
     }
 
     function storageSlot() internal pure returns (Storage storage s) {
@@ -12136,6 +12294,12 @@ library LibVaipakam {
         return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
     }
 
+    /// @dev #4537 A2 — the weakest-leg share in force, basis points.
+    function cfgBasketWeakestLegShareBps() internal view returns (uint256) {
+        uint16 v = storageSlot().basketWeakestLegShareBps;
+        return v == 0 ? uint256(BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT) : uint256(v);
+    }
+
     /// @dev Phase 2 liquidator hardening (item 2) — close-factor ceiling
     ///      for `RiskFacet.triggerPartialLiquidation`. Governance-tunable
     ///      via `ConfigFacet.setMaxPartialLiquidationCloseFactorBps`;
@@ -12145,6 +12309,13 @@ library LibVaipakam {
     ///      semantic meaning (would swap more than the loan's remaining
     ///      collateral). Read once at the partial-liquidation entry point
     ///      to enforce `fractionBps ≤ cap`.
+    /// @dev #4537 — the basket closing line as a 1e18 health factor
+    ///      (0.90 by default); zero in storage reads as the default.
+    function cfgBasketClosingLineHf() internal view returns (uint256) {
+        uint16 v = storageSlot().basketClosingLineBps;
+        return (v == 0 ? uint256(BASKET_CLOSING_LINE_BPS_DEFAULT) : uint256(v)) * HF_SCALE / BASIS_POINTS;
+    }
+
     function cfgMaxPartialLiquidationCloseFactorBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.maxPartialLiquidationCloseFactorBps;
         return v == 0 ? MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT : uint256(v);
@@ -12710,7 +12881,7 @@ library LibVaipakam {
         if (loan.status == LoanStatus.FallbackPending) {
             return s.fallbackVaultCustody[loanId];
         }
-        return loan.collateralAmount;
+        return LibLoanCollateral.amount(loan);
     }
 
     /// @dev Internal-liquidation match path (B.2) — global LTV

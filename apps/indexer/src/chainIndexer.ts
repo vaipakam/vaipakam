@@ -178,6 +178,7 @@ import {
 } from './reorgGuard';
 import { activityRefs } from '@vaipakam/lib/activityRefs';
 import { activityActor } from '@vaipakam/lib/activityActor';
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
 import {
   ensureActivityParticipantsBackfill,
   eventParticipants,
@@ -202,6 +203,7 @@ import {
 } from './userVaults';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
 import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
+import { recordBasketLegStamps, recordLegRead, refreshCollateralLegs, type CollateralLeg } from './collateralLegs';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type PositionedLog, type RowPosition } from './lastEvent';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
@@ -3583,7 +3585,7 @@ export interface DecodedLog {
   logIndex: number;
 }
 
-async function processOfferLogs(
+export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
@@ -3680,9 +3682,33 @@ async function processOfferLogs(
   // companion (same transaction as OfferCreated). Written with the row; a
   // later OfferModified in the batch replays over it in log order.
   const createdLink = new Map<bigint, number>();
+  // #4537 — a basket offer's legs, from BasketLegsOffered (same step as
+  // OfferCreated, whose companions name no collateral). An offer leg's
+  // opening cap is always zero (it is stamped only when a loan opens), so the
+  // event states the whole record `getOfferCollateral` would answer,
+  // including each leg's line bound (0 on a lender's leg).
+  const basketLegsOffered: { offerId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
   for (const log of logs) {
     const a = log.args;
-    if (log.eventName === 'OfferCreatedDetails') {
+    if (log.eventName === 'BasketLegsOffered') {
+      const assets = a.assets as readonly Address[];
+      const amounts = a.amounts as readonly bigint[];
+      const caps = a.lenderCapsBps as readonly (number | bigint)[];
+      const lines = a.minLinesBps as readonly (number | bigint)[] | undefined;
+      basketLegsOffered.push({
+        offerId: a.offerId as bigint,
+        blockNumber: log.blockNumber,
+        legs: assets.map((asset, i) => ({
+          asset: asset.toLowerCase(),
+          amount: BigInt(amounts[i] ?? 0n),
+          openingCapBps: 0,
+          lenderCapBps: Number(caps[i] ?? 0),
+          // An event without the fifth argument states no bound: unknown,
+          // so the legs lane reads the offer's view again.
+          minLineBps: lines?.[i] === undefined ? null : Number(lines[i]),
+        })),
+      });
+    } else if (log.eventName === 'OfferCreatedDetails') {
       createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
     } else if (log.eventName === 'OfferCreated') {
       created.push({
@@ -3987,6 +4013,14 @@ async function processOfferLogs(
       )
       .run();
     if ((result.meta?.changes ?? 0) > 0) newOffers++;
+  }
+
+  // #4537 — record each basket offer's legs at the event's block. The
+  // collateral-legs lane then finds the read as current (its block is the
+  // offer's last event) and makes no chain read for it. A replay of an older
+  // range never overwrites legs a later read recorded.
+  for (const b of basketLegsOffered) {
+    await recordLegRead(env.DB, chainId, 'offer', Number(b.offerId), b.blockNumber, { kind: 'basket', legs: b.legs }, now);
   }
 
   let statusUpdates = 0;
@@ -4694,6 +4728,17 @@ export async function runHealLanes(
       // the values are immutable for the loan's lifetime; the next tick
       // skips them via the `lender_token_id = '0'` predicate.
       loanDetailRefreshes = await refreshStubLoans(client, diamond, chainId, env, budget, atBlock);
+      // #4537 part E — the legs of basket loans and offers an event has
+      // touched since their last read, at the same settled block. After the
+      // stub heals, because a stub's empty collateral is a placeholder, not a
+      // basket. See collateralLegs.ts.
+      // A leg read changes what the loan and offer routes serve, so it counts
+      // as a detail refresh: the push frame then carries the coarse
+      // `offer.changed` / `loan.changed` keys, truncated like a stub heal
+      // (the holders are not enumerated), and clients refetch.
+      const legReads = await refreshCollateralLegs(client, diamond, chainId, env, budget, atBlock);
+      detailRefreshes += legReads.offers;
+      loanDetailRefreshes += legReads.loans;
     } else {
       console.warn(`[chainIndexer] stub heals NOT RUNNING on chain ${chainId}: the head is a guess, not a settled block`);
     }
@@ -6019,8 +6064,44 @@ export async function processLoanLogs(
   // it first, so a fresh token's holder comes from the mint, never from
   // token-id reuse.
   const mintedTo = new Map<string, string>();
+  // #4537 — a basket loan's legs, from BasketLegsOpened (emitted with its
+  // LoanInitiated, which names collateral 0 for a basket, while
+  // LoanInitiatedDetails leaves the single collateral fields empty). The
+  // event is the basket loan's collateral statement: every leg with the
+  // opening cap it opened under and the lender's stated cap. It does not
+  // carry the borrower's line bound, so each leg's bound is written unknown
+  // and the legs lane reads it from `getLoanCollateral` (collateralLegs.ts).
+  const basketLegsOpened: { loanId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
+  // #4537 part E — each basket loan leg's tier and line at opening, from
+  // BasketLegsStamped (the same step). Written once; never changes after.
+  const basketLegsStamped: { loanId: number; pos: RowPosition; tiers: number[]; lines: number[] }[] = [];
   for (const log of logs) {
-    if (log.eventName === 'LoanInitiatedDetails') {
+    if (log.eventName === 'BasketLegsStamped') {
+      const sa = log.args as Record<string, unknown>;
+      basketLegsStamped.push({
+        loanId: Number(sa.loanId as bigint),
+        pos: eventPosition(log),
+        tiers: (sa.tiers as readonly (number | bigint)[]).map(Number),
+        lines: (sa.linesBps as readonly (number | bigint)[]).map(Number),
+      });
+    } else if (log.eventName === 'BasketLegsOpened') {
+      const ba = log.args as Record<string, unknown>;
+      const assets = ba.assets as readonly Address[];
+      const amounts = ba.amounts as readonly bigint[];
+      const opening = ba.openingCapsBps as readonly (number | bigint)[];
+      const lender = ba.lenderCapsBps as readonly (number | bigint)[];
+      basketLegsOpened.push({
+        loanId: ba.loanId as bigint,
+        blockNumber: log.blockNumber,
+        legs: assets.map((asset, i) => ({
+          asset: asset.toLowerCase(),
+          amount: BigInt(amounts[i] ?? 0n),
+          openingCapBps: Number(opening[i] ?? 0),
+          lenderCapBps: Number(lender[i] ?? 0),
+          minLineBps: null,
+        })),
+      });
+    } else if (log.eventName === 'LoanInitiatedDetails') {
       const la = log.args as Record<string, unknown>;
       const det = la.details as Record<string, unknown> | undefined;
       if (det) loanDetailsByLoanId.set(Number(la.loanId as bigint), det);
@@ -7157,6 +7238,140 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'BasketLiquidated' || log.eventName === 'BasketDefaulted') {
+      // #4537 part E — a basket loan closed by the basket liquidation entry
+      // (either form, `escalated` included) or by the basket default after
+      // grace. Both terminalize Active → Defaulted through
+      // `EncumbranceMutateFacet.terminalize` and emit only their own event
+      // (no LoanDefaulted, no HFLiquidationTriggered), so without this branch
+      // the loan would sit `active`. The sale's figures are BasketLegSold and
+      // BasketSaleSettled in the same transaction, recorded by the activity
+      // ledger; the legs left over went back in kind (BasketLegReturned).
+      // `flipLoanStatus` is guarded on `status = 'active'`, so a re-scan is a
+      // no-op.
+      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
+      if (r) statusUpdates++;
+      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'BasketLegMoved') {
+      // #4537 part B — one leg of a basket loan's collateral moved between
+      // vaults, measured (`asked`, `arrived`). Reason 15 (consolidation): the
+      // loan is open and its legs followed the borrower position to its new
+      // holder's vault, still under the loan's lien. Reason 7 (collateral
+      // release): the loan has closed and the rest of the leg went free to
+      // the borrower position holder. Neither changes the loan's status or
+      // principal; the amounts are the event's own, recorded by the activity
+      // ledger. Moving the row's last event makes the legs lane read the leg
+      // record again at this block.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketInKindSplit') {
+      // #4537 C4 — a basket loan closed out in kind: one leg found no sale
+      // route on a liquidation or a default, nothing more was sold, and the
+      // rest of the debt was split over what is left of every leg. The loan
+      // ends Defaulted, and the same transaction's BasketLiquidated or
+      // BasketDefaulted flips it too; this branch flips it on its own as well
+      // (guarded on `status = 'active'`, so whichever comes first wins and a
+      // re-scan is a no-op), so the close never rests on the companion alone.
+      //
+      // THE SPLIT IS NOT RECORDED HERE. Each leg's three parts are
+      // BasketLegSplit's arguments, recorded by the activity ledger; the
+      // treasury share and the borrower's rest left the leg record in the same
+      // call (BasketTreasuryShareTaken, BasketLegReturned). What stays in the
+      // leg record is the lender's side's slices, under the lien until the
+      // lender's claim. The row's last event moves to this block in any case,
+      // so the legs lane reads the leg record again: on a Defaulted basket loan
+      // a leg with an amount left is a slice owed to the lender's side, waiting
+      // for their claim, never the borrower's collateral.
+      const loanId = Number(a.loanId as bigint);
+      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
+      if (r) statusUpdates++;
+      else await touchLoanLastEvent(env, chainId, loanId, log);
+      await _clearClosedLoanSideTables(env, chainId, loanId);
+    } else if (log.eventName === 'BasketSliceHandedOver') {
+      // #4537 C4 — one lender slice of a basket closed in kind left the stored
+      // borrower's vault for the lender position holder's vault, at the
+      // lender's claim or a later `claimBasketSlices`. The loan is already
+      // Defaulted; only its leg record changed (that leg is now empty). The
+      // amounts are the event's own, recorded by the activity ledger. Moving
+      // the row's last event makes the legs lane read the leg record again, so
+      // the slice no longer shows as waiting for the claim.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRestHeld' || log.eventName === 'BasketRestReleased') {
+      // #4537 C4 round 2 — a borrower rest of a basket closed in kind, held
+      // under the lien because the borrower position's holder was flagged at
+      // the close-out (BasketRestHeld, in the split's transaction), then
+      // released at the holder's borrower claim, `claimAsBorrower` (BasketRestReleased). The
+      // loan is already Defaulted; only its leg record changed (a held rest
+      // stays in the leg record until it is claimed). The amounts are the
+      // events' own, recorded by the activity ledger. Moving the row's last
+      // event makes the legs lane read the leg record again.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'close') {
+      // #4537 C3b — the holder's full swap-to-repay on a basket loan
+      // (`BasketHolderStepFacet.swapToRepayBasketFull`, kind 4), and (C3c) the
+      // exit instruction's close run for the holder (`runBasketExit`, kind 6;
+      // its run record is BasketExitRun). The settlement moves
+      // the loan Active → Repaid through `EncumbranceMutateFacet.terminalize`
+      // and emits neither LoanRepaid nor SwapToRepayExecuted, so without this
+      // branch the loan would sit `active`. The division (lender, treasury,
+      // borrower) is this event's own arguments, recorded by the activity
+      // ledger; the sale figures are the BasketLegSold rows and the unsold
+      // legs went back in kind (BasketLegReturned). The flip is guarded on
+      // `status = 'active'`, so a re-scan is a no-op.
+      const r = await flipLoanStatus(env, chainId, a, log, 'repaid');
+      if (r) statusUpdates++;
+      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (
+      log.eventName === 'BasketReduced' ||
+      (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'partial')
+    ) {
+      // #4537 part E — the reducing form left the basket loan open with a
+      // lower principal and lower legs, and restarted its accrual. Like the
+      // partial swap-to-repay, the post-state is read from the chain at the
+      // event's block and written as absolute values, so a retried range
+      // writes the same figures. The row's last event moves to this block,
+      // which makes the legs lane read the lowered legs again.
+      //
+      // #4537 C3b — the holder's partial swap-to-repay on a basket loan
+      // (`swapToRepayBasketPartial`, BasketRepaySettled kind 5) has the same
+      // shape: the loan stays open with a lower principal, lower legs and a
+      // restarted accrual, and no SwapToRepayPartialExecuted is emitted. So
+      // it takes this same read, and so does the exit instruction's reduce
+      // (C3c, kind 7). Which kinds close and which reduce is read in one place,
+      // `basketSettlementForm`; any other kind falls through to no loan change.
+      //
+      // Block-order guard (Codex #4563): a replay of this event after the row
+      // has recorded a LATER block must not write this older read over the
+      // newer principal. The write applies only while the row's last event is
+      // at or before this block (or unknown); a re-scan of the same block
+      // writes the same read again.
+      const loanId = Number(a.loanId as bigint);
+      const detail = (await client.readContract({
+        address: diamond,
+        abi: DIAMOND_LOAN_DETAILS_ABI,
+        functionName: 'getLoanDetails',
+        args: [BigInt(loanId)],
+        blockNumber: log.blockNumber,
+      })) as { principal: bigint; startTime: bigint };
+      const reduced = await env.DB.prepare(
+        `UPDATE loans
+           SET principal = ?,
+               start_time = ?,
+               updated_at = ?,
+               ${LAST_EVENT_SET}
+         WHERE chain_id = ? AND loan_id = ?
+           AND (last_event_block IS NULL OR last_event_block <= ?)`,
+      )
+        .bind(
+          detail.principal.toString(),
+          Number(detail.startTime),
+          now,
+          ...lastEventBinds(readPosition(log.blockNumber)),
+          chainId,
+          loanId,
+          Number(log.blockNumber),
+        )
+        .run();
+      if ((reduced.meta?.changes ?? 0) > 0) entitlementUpdates++;
     } else if (log.eventName === 'FallbackFinishedInKind') {
       // #3865 — a loan left in the fallback state past its dated end was
       // finished in kind by anyone (`FallbackCustodyFacet.finishFallbackInKind`).
@@ -7215,7 +7430,11 @@ export async function processLoanLogs(
     } else if (
       log.eventName === 'PeriodicInterestSettled' ||
       log.eventName === 'PeriodicInterestAutoLiquidated' ||
-      log.eventName === 'RepayPartialPeriodAdvanced'
+      log.eventName === 'RepayPartialPeriodAdvanced' ||
+      // #4537 C3a — a basket loan's periodic-interest sale closes one period
+      // the same way (the loan stays open); its sale figures are stated by
+      // BasketLegSold and BasketSaleSettled (kind PeriodicSettlement).
+      log.eventName === 'BasketPeriodicInterestSettled'
     ) {
       // T-034 PR2 — advance the mirrored `last_period_settled_at` to
       // match the on-chain advance. The on-chain advance is exactly
@@ -8023,8 +8242,20 @@ export async function processLoanLogs(
       .run();
   }
 
+  // #4537 — record each basket loan's legs at the event's block, after the
+  // loan rows are written. The collateral-legs lane then finds the read as
+  // current (its block is the loan's opening event) and makes no chain read
+  // for it; a later leg change moves the loan's last event past this block
+  // and the lane reads the legs again. A replay of an older range never
+  // overwrites legs a later read recorded.
+  for (const b of basketLegsOpened) {
+    await recordLegRead(env.DB, chainId, 'loan', Number(b.loanId), b.blockNumber, { kind: 'basket', legs: b.legs }, now);
+  }
+  for (const st of basketLegsStamped) await recordBasketLegStamps(env.DB, chainId, st.loanId, st.tiers, st.lines, st.pos);
+
   return { newLoans, statusUpdates, entitlementUpdates, ownershipTransfers };
 }
+
 
 async function flipLoanStatus(
   env: Env,
@@ -8618,6 +8849,23 @@ export function _loanSideTableStatements(
  */
 export function _resetQuarantineWriteProbe(): void {
   _resetQuarantineAvailability();
+}
+
+/**
+ * #4537 C4 — move a loan row's last event to `log` and change nothing else.
+ * For an event that changes only what a lane reads from the chain (a basket
+ * loan's leg record after its in-kind close-out or a slice hand-over): the
+ * legs lane reads a row again once its last event is past its last read.
+ * {@link LAST_EVENT_SET} keeps the later position, so a replay of an older
+ * event never moves the row backwards.
+ */
+async function touchLoanLastEvent(env: Env, chainId: number, loanId: number, log: DecodedLog): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+      WHERE chain_id = ? AND loan_id = ?`,
+  )
+    .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, loanId)
+    .run();
 }
 
 async function _clearClosedLoanSideTables(

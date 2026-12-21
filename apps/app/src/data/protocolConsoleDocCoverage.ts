@@ -180,6 +180,8 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
     shown: ['prepayListingEnabled', 'prepayListingBufferBps'],
   },
   'Collection run by another (`claimRunEnabled`)': { shown: ['claimRunEnabled'] },
+  // #4537 — the basket-collateral switch.
+  'Basket loans (`basketsEnabled`)': { shown: ['basketsEnabled'] },
   'VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)': {
     shown: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'],
   },

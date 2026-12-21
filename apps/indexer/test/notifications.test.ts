@@ -62,6 +62,27 @@ const parties = (
 });
 
 describe('planNotifications', () => {
+  // #4537 C3b — one event, two forms, told apart by `kind`.
+  it('maps BasketRepaySettled by kind: full to both as loan_repaid, partial to the lender as partial_repay', () => {
+    const withKind = (kind: number): NotifSourceLog => ({ ...log('BasketRepaySettled', 7), args: { loanId: 7n, kind } });
+    const full = planNotifications(84532, [withKind(4)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1);
+    expect(full.map((r) => [r.recipient, r.kind])).toEqual([
+      [LENDER, 'loan_repaid'],
+      [BORROWER, 'loan_repaid'],
+    ]);
+    const partial = planNotifications(84532, [withKind(5)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1);
+    expect(partial.map((r) => [r.recipient, r.kind])).toEqual([[LENDER, 'partial_repay']]);
+    // The full form's terminal row waits for the projected close.
+    expect(planNotifications(84532, [withKind(4)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1)).toEqual([]);
+    // #4537 C3c — the exit run's close (6) and reduce (7) read the same way.
+    expect(planNotifications(84532, [withKind(6)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1).map((r) => [r.recipient, r.kind])).toEqual([
+      [LENDER, 'loan_repaid'],
+      [BORROWER, 'loan_repaid'],
+    ]);
+    expect(planNotifications(84532, [withKind(7)], new Map([[7, parties(LENDER, BORROWER, LENDER, BORROWER, 'active')]]), new Map(), 1).map((r) => [r.recipient, r.kind])).toEqual([[LENDER, 'partial_repay']]);
+    expect(planNotifications(84532, [withKind(9)], new Map([[7, parties(LENDER, BORROWER)]]), new Map(), 1)).toEqual([]);
+  });
+
   it('materializes both parties for a both-sided event', () => {
     const rows = planNotifications(
       84532,

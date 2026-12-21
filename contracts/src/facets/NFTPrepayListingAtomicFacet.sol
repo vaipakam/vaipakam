@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibPrepayOrder} from "../libraries/LibPrepayOrder.sol";
@@ -330,7 +331,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         // (`ownerOf`), so the floor/buffer validation above is unaffected.
         // #3205 part 2 — the order's offerer (the escrow for an ERC-1155).
         pctx.borrowerVault = LibListingEscrow.offerer(
-            s.userVaipakamVaults[loan.borrower], loan.collateralAssetType, LibListingEscrow.key(false, loanId)
+            s.userVaipakamVaults[loan.borrower], LibLoanCollateral.assetType(loan), LibListingEscrow.key(false, loanId)
         );
 
         // ── §17.11 STEP 1-5: lock + build counter-order + record +
@@ -415,10 +416,10 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
             revert PrepayListingNotAllowed(loanId);
         }
         if (
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC721 &&
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC1155
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721 &&
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC1155
         ) {
-            revert UnsupportedCollateralForV1(loan.collateralAssetType);
+            revert UnsupportedCollateralForV1(LibLoanCollateral.assetType(loan));
         }
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
             revert UnsupportedPrincipalForV1(loan.assetType);
@@ -562,17 +563,17 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         ItemType t = components.consideration[0].itemType;
         bool ok;
         uint256 expectedAmount;
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC721) {
+        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC721) {
             ok = (t == ItemType.ERC721 || t == ItemType.ERC721_WITH_CRITERIA);
             expectedAmount = 1;
         } else {
             // ERC1155 (asset-type check at entry-gate already
             // rejected ERC20 collateral).
             ok = (t == ItemType.ERC1155 || t == ItemType.ERC1155_WITH_CRITERIA);
-            expectedAmount = loan.collateralQuantity;
+            expectedAmount = LibLoanCollateral.quantity(loan);
         }
         if (!ok) revert BidderOrderShapeMismatch(SHAPE_CONS0_WRONG_TYPE);
-        if (components.consideration[0].token != loan.collateralAsset) {
+        if (components.consideration[0].token != LibLoanCollateral.asset(loan)) {
             revert BidderOrderShapeMismatch(SHAPE_CONS0_WRONG_TOKEN);
         }
         if (components.consideration[0].recipient != components.offerer) {
@@ -590,7 +591,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         if (t == ItemType.ERC721 || t == ItemType.ERC1155) {
             if (
                 components.consideration[0].identifierOrCriteria !=
-                loan.collateralTokenId
+                LibLoanCollateral.tokenId(loan)
             ) {
                 revert BidderOrderShapeMismatch(SHAPE_CONS0_WRONG_TOKEN);
             }

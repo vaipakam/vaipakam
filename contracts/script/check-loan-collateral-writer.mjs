@@ -17,6 +17,12 @@
  * for what a write is), on this one field and without counting whole-record
  * writes, which that check already holds to origination.
  *
+ * A basket's legs (#4537) are held to the same writer, more strictly: the two
+ * leg records (`loanBasketLegs`, `offerBasketLegs` on the Diamond's storage)
+ * may not be named at all outside the library or the storage declaration, so
+ * a leg's amount can be neither read nor written around it. No site may be
+ * listed for them.
+ *
  * CLI: node contracts/script/check-loan-collateral-writer.mjs [--out <dir>]
  */
 import { readFileSync } from 'node:fs';
@@ -24,7 +30,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONTRACTS_DIR, loadBuild } from './storage-layout-guard.mjs';
 import { BUILD_OUT_DIR } from './check-measured-delivery.mjs';
-import { termWriteSites, verdict as termsVerdict } from './check-loan-terms-writer.mjs';
+import { termWriteSites, verdict as termsVerdict, walk, enclosingName, lineOf } from './check-loan-terms-writer.mjs';
 
 /** The library every collateral-amount write goes through. */
 export const HOME = 'src/libraries/LibLoanCollateral.sol';
@@ -52,6 +58,35 @@ export const ALLOWED = [
 /** Every write to a stored loan's collateral amount in src/ outside {HOME}. Pure. */
 export function collateralWriteSites(units, { sourceText = () => undefined } = {}) {
   return termWriteSites(units, { home: HOME, sourceText, fields: FIELDS, wholeRecord: false });
+}
+
+/** The basket leg records on the Diamond's storage (#4537). */
+export const LEG_RECORDS = new Set(['loanBasketLegs', 'offerBasketLegs']);
+
+/** The files that may name a leg record: the library and the declaration. */
+export const LEG_HOMES = new Set([HOME, 'src/libraries/LibVaipakam.sol']);
+
+/**
+ * Every place in src/ outside {LEG_HOMES} that names a basket leg record
+ * (read or write). Pure; `sourceText(path)` is used only for line numbers.
+ * @returns {string[]} one problem per site
+ */
+export function legRecordProblems(units, { sourceText = () => undefined } = {}) {
+  const problems = [];
+  for (const unit of units) {
+    const path = unit.absolutePath;
+    if (typeof path !== 'string' || !path.startsWith('src/') || LEG_HOMES.has(path)) continue;
+    const text = sourceText(path);
+    walk(unit, (node, ancestors) => {
+      if (node.nodeType !== 'MemberAccess' || !LEG_RECORDS.has(node.memberName)) return;
+      if (!/^struct LibVaipakam\.Storage storage\b/.test(node.expression?.typeDescriptions?.typeString ?? '')) return;
+      const line = lineOf(node.src, text);
+      problems.push(
+        `${path}:${enclosingName(ancestors)}: names the basket leg record ${node.memberName}${line ? ` @${line}` : ''} — read and change legs only through LibLoanCollateral`,
+      );
+    });
+  }
+  return problems;
 }
 
 /** Problems with `sites` against `allowed`. Pure. */
@@ -98,13 +133,24 @@ export function main(argv = process.argv.slice(2)) {
       }
     },
   });
-  const problems = verdict(sites);
+  const problems = [
+    ...verdict(sites),
+    ...legRecordProblems(units, {
+      sourceText: (p) => {
+        try {
+          return readFileSync(join(CONTRACTS_DIR, p));
+        } catch {
+          return undefined;
+        }
+      },
+    }),
+  ];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
   }
   const total = [...sites.values()].reduce((n, s) => n + s.writes, 0);
-  console.log(`  ✓ a loan's collateral amount is written only through LibLoanCollateral, or at a listed site (${sites.size} listed, ${total} writes)`);
+  console.log(`  ✓ a loan's collateral amount is written only through LibLoanCollateral, or at a listed site (${sites.size} listed, ${total} writes); the basket leg records are named only there`);
   return 0;
 }
 

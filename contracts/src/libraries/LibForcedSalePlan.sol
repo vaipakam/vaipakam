@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibFallback} from "./LibFallback.sol";
 import {LibSaleSizing} from "./LibSaleSizing.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
@@ -69,7 +70,7 @@ library LibForcedSalePlan {
         view
         returns (ForcedSaleFacet.ForcedSalePlan memory plan, LibFallback.Rate memory rate)
     {
-        uint256 pledged = loan.collateralAmount;
+        uint256 pledged = LibLoanCollateral.amount(loan);
         // #3359 — the one floor rule, read by self-call so it exists once.
         // Its cushion is measured against the whole loan's debt, never only
         // what this sale covers: a periodic sale covers one period's
@@ -83,7 +84,7 @@ library LibForcedSalePlan {
         plan.need = debt
             + Math.mulDiv(debt, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
             + Math.mulDiv(debt, maxBonusBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
-        rate = LibFallback.oracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+        rate = LibFallback.oracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
         (plan.covered, plan.sell, plan.floor) =
             LibSaleSizing.sizeSaleAtRate(rate, plan.need, pledged, cap);
         if (plan.covered) {
@@ -102,7 +103,7 @@ library LibForcedSalePlan {
     ///      #3534 — the protocol cap is the loan's own, stamped at origination.
     function maxBonusBps(LibVaipakam.Loan storage loan) internal view returns (uint256 bps) {
         bps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
-        uint256 assetCap = LibVaipakam.storageSlot().assetRiskParams[loan.collateralAsset].liqBonusBps;
+        uint256 assetCap = LibVaipakam.storageSlot().assetRiskParams[LibLoanCollateral.asset(loan)].liqBonusBps;
         if (assetCap != 0 && bps > assetCap) bps = assetCap;
     }
 }

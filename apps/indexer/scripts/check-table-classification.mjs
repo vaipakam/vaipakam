@@ -159,6 +159,9 @@ export const CLASSIFICATION = {
   activity_participants: { class: 'replay-derived', reason: 'per-event participants, derived from activity_events (#3677)' },
   activity_participants_state: { class: 'replay-derived', reason: 'backfill watermark over activity_events (#3677)' },
   rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
+  collateral_legs: { class: 'replay-derived', reason: 'basket loan and offer legs, read from the Diamond at a settled block (#4537)' },
+  collateral_leg_reads: { class: 'replay-derived', reason: 'the block each basket holder was last read at (#4537)' },
+  basket_leg_stamps: { class: 'replay-derived', reason: 'each basket loan leg\'s tier and line at opening, from BasketLegsStamped (#4537)' },
   lender_pair_wait_daily: { class: 'replay-derived', reason: 'daily time-to-fill figures per pair, a pure function of offers, signed offers, loans and events (#4145)' },
   loan_principal_at_match: { class: 'replay-derived', reason: 'a loan\'s principal read pinned to each internal-match event\'s block (#4145 part 2b); written by the match handler from the same read #760 makes, so a replay rewrites it' },
   offer_position_token: { class: 'replay-derived', reason: 'each offer\'s position token id, fixed at creation, written by the offer insert and the stub heal and never pruned (#4145 part 2b); a replay rewrites it' },
@@ -166,6 +169,7 @@ export const CLASSIFICATION = {
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
+  basket_slot_assets: { class: 'replay-derived', reason: 'the assets each basket Auto-lend slot accepts with the owner\'s cap, folded from BasketSlotSet / BasketSlotCancelled alone (#4537)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
   user_vaults: {
     class: 'replay-derived',

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -152,7 +153,7 @@ contract OfferPreviewFacet {
         preview.interestRateBps = _isErc20
             ? (_isLender ? offer.interestRateBps : offer.interestRateBpsMax)
             : offer.interestRateBps;
-        preview.collateralAmount = offer.collateralAmount;
+        preview.collateralAmount = LibLoanCollateral.amountMem(offer);
 
         // #3635 A — a rate-linked offer opens at its EFFECTIVE endpoint for
         // its term (`RateLinkFacet.originationRate`), so the preview quotes
@@ -183,7 +184,7 @@ contract OfferPreviewFacet {
         if (_saleLoanId != 0) {
             LibVaipakam.Loan storage _saleLoan = s.loans[_saleLoanId];
             preview.effectivePrincipal = _saleLoan.principal;
-            preview.collateralAmount = _saleLoan.collateralAmount;
+            preview.collateralAmount = LibLoanCollateral.amount(_saleLoan);
         }
 
         // Collateral residual refund — only fires for borrower offers
@@ -199,11 +200,11 @@ contract OfferPreviewFacet {
         if (
             !_isLender
                 && _isErc20
-                && offer.collateralAssetType == LibVaipakam.AssetType.ERC20
-                && offer.collateralAmountMax > offer.collateralAmount
+                && LibLoanCollateral.assetTypeMem(offer) == LibVaipakam.AssetType.ERC20
+                && offer.collateralAmountMax > LibLoanCollateral.amountMem(offer)
         ) {
             preview.collateralResidualRefund =
-                offer.collateralAmountMax - offer.collateralAmount;
+                offer.collateralAmountMax - LibLoanCollateral.amountMem(offer);
         }
 
         // LIF estimate. ERC-20 path only — NFT rental offers don't
@@ -374,7 +375,7 @@ contract OfferPreviewFacet {
         // re-enter the reverting helper (`LibFacet.requireAssetNotPaused`).
         if (
             s.assetPaused[offer.lendingAsset]
-                || s.assetPaused[offer.collateralAsset]
+                || s.assetPaused[LibLoanCollateral.assetMem(offer)]
         ) {
             preview.errorCode = OfferAcceptFacet.AcceptError.AssetPaused;
             return preview;
@@ -537,7 +538,7 @@ contract OfferPreviewFacet {
                     holder: offerHolder,
                     acceptor: acceptor,
                     cadence: LibCadenceAdmission.originationTermsFromMemory(offer, preview.effectivePrincipal),
-                    collateralAsset: offer.collateralAsset,
+                    collateralAsset: LibLoanCollateral.assetMem(offer),
                     collateralAmount: preview.collateralAmount,
                     borrowerOffer: offer.offerType == LibVaipakam.OfferType.Borrower,
                     minLiquidationLtvBps: offer.minLiquidationLtvBps,
@@ -799,8 +800,8 @@ contract OfferPreviewFacet {
             offer.prepayAsset,
             principal,
             offer.durationDays,
-            offer.collateralAsset,
-            offer.collateralAmount
+            LibLoanCollateral.assetMem(offer),
+            LibLoanCollateral.amountMem(offer)
         );
     }
 

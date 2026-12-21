@@ -5,6 +5,7 @@ import {OfferPriceGuardFacet} from "../facets/OfferPriceGuardFacet.sol";
 import {LibOfferPriceGuard} from "./LibOfferPriceGuard.sol";
 import {LibOfferAdmission} from "./LibOfferAdmission.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {LibRiskMath} from "./LibRiskMath.sol";
 import {LibOfferBounds} from "./LibOfferBounds.sol";
@@ -302,8 +303,8 @@ library LibOfferMatch {
         LibVaipakam.Offer storage offer
     ) internal view returns (bool) {
         if (offer.lendingAsset != loan.principalAsset) return false;
-        if (offer.collateralAsset != loan.collateralAsset) return false;
-        if (offer.collateralAssetType != loan.collateralAssetType) return false;
+        if (LibLoanCollateral.asset(offer) != LibLoanCollateral.asset(loan)) return false;
+        if (LibLoanCollateral.assetType(offer) != LibLoanCollateral.assetType(loan)) return false;
         if (offer.prepayAsset != loan.prepayAsset) return false;
         return true;
     }
@@ -322,12 +323,13 @@ library LibOfferMatch {
     ///         match: what is left under its ceiling for a ranged offer, its
     ///         posted amount for a single-value one. The same figure the
     ///         collateral check in {_previewMatchCore} compares against.
-    function _borrowerCollateralAvailable(LibVaipakam.Offer memory B) private pure returns (uint256) {
-        uint256 collMax = B.collateralAmountMax == 0 ? B.collateralAmount : B.collateralAmountMax;
-        if (collMax > B.collateralAmount) {
+    function _borrowerCollateralAvailable(LibVaipakam.Offer memory B) private view returns (uint256) {
+        uint256 posted = LibLoanCollateral.amountMem(B);
+        uint256 collMax = B.collateralAmountMax == 0 ? posted : B.collateralAmountMax;
+        if (collMax > posted) {
             return collMax > B.collateralAmountFilled ? collMax - B.collateralAmountFilled : 0;
         }
-        return B.collateralAmount;
+        return posted;
     }
 
     /// @notice #3326 — the largest amount whose pro-rated lender collateral
@@ -338,12 +340,13 @@ library LibOfferMatch {
     ///         `L.amountMax` (every candidate amount is at most `L.amountMax`).
     ///         That last case also keeps the arithmetic below in range: with
     ///         `available < c`, the result is at most `L.amountMax`.
-    function _largestAmountCovered(LibVaipakam.Offer memory L, uint256 available) private pure returns (uint256) {
-        if (L.amountMax == 0 || L.collateralAmount == 0 || available >= L.collateralAmount) {
+    function _largestAmountCovered(LibVaipakam.Offer memory L, uint256 available) private view returns (uint256) {
+        uint256 required = LibLoanCollateral.amountMem(L);
+        if (L.amountMax == 0 || required == 0 || available >= required) {
             return type(uint256).max;
         }
         // floor(c * a / m) <= available  <=>  c * a < (available + 1) * m.
-        return Math.mulDiv(available + 1, L.amountMax, L.collateralAmount, Math.Rounding.Ceil) - 1;
+        return Math.mulDiv(available + 1, L.amountMax, required, Math.Rounding.Ceil) - 1;
     }
 
     // Note: `_effBorrowerAmountMax` was deleted in #183 (Canonical
@@ -466,7 +469,7 @@ library LibOfferMatch {
 
     /// @dev #3744 — the owner of the loan side an offer creates: the holder
     ///      of its position token, or its creator when it carries none.
-    function _sideOwner(uint256 token, address creator) private view returns (address h) {
+    function _sideOwner(uint256 token, address creator) internal view returns (address h) {
         if (token != 0) h = LibPositionNFT.core().holderOf(token);
         if (h == address(0)) h = creator;
     }
@@ -577,17 +580,15 @@ library LibOfferMatch {
         // Asset continuity: both legs must reference the same contracts
         // and asset types so the resulting loan struct's fields are
         // unambiguous.
-        if (
-            L.lendingAsset != B.lendingAsset
-            || L.collateralAsset != B.collateralAsset
-        ) {
+        // #4537 — the lender side's collateral asset, read once and handed
+        // to the risk-bound reads below.
+        address lColl = LibLoanCollateral.assetMem(L);
+        if (L.lendingAsset != B.lendingAsset || lColl != LibLoanCollateral.assetMem(B)) {
             r.errorCode = MatchError.AssetMismatch;
             return r;
         }
-        if (
-            L.assetType != B.assetType
-            || L.collateralAssetType != B.collateralAssetType
-        ) {
+        LibVaipakam.AssetType lcType = LibLoanCollateral.assetTypeMem(L);
+        if (L.assetType != B.assetType || lcType != LibLoanCollateral.assetTypeMem(B)) {
             r.errorCode = MatchError.AssetTypeMismatch;
             return r;
         }
@@ -600,9 +601,9 @@ library LibOfferMatch {
         if (
             (L.assetType != LibVaipakam.AssetType.ERC20
                 && (L.tokenId != B.tokenId || L.quantity != B.quantity))
-                || (L.collateralAssetType != LibVaipakam.AssetType.ERC20
-                    && (L.collateralTokenId != B.collateralTokenId
-                        || L.collateralQuantity != B.collateralQuantity))
+                || (lcType != LibVaipakam.AssetType.ERC20
+                    && (LibLoanCollateral.tokenIdMem(L) != LibLoanCollateral.tokenIdMem(B)
+                        || LibLoanCollateral.quantityMem(L) != LibLoanCollateral.quantityMem(B)))
         ) {
             r.errorCode = MatchError.AssetMismatch;
             return r;
@@ -690,7 +691,7 @@ library LibOfferMatch {
             uint256 top = hi;
             uint256 coverable = _largestAmountCovered(L, available);
             if (coverable < top) top = coverable;
-            (,, coverable) = _initRiskBounds(L, 0, available);
+            (,, coverable) = _initRiskBounds(L, lColl, 0, available);
             if (coverable < top) top = coverable;
             r.matchAmount = top > lo ? top : lo;
         }
@@ -755,12 +756,11 @@ library LibOfferMatch {
         // Pro-rated collateral required for THIS match (§10.4).
         // Lender's `collateralAmount` is the requirement at amountMax;
         // pro-rate against the matched amount.
-        uint256 reqFromLender = L.amountMax == 0
-            ? L.collateralAmount
-            : (L.collateralAmount * r.matchAmount) / L.amountMax;
+        uint256 reqFromLender = LibLoanCollateral.amountMem(L);
+        if (L.amountMax != 0) reqFromLender = (reqFromLender * r.matchAmount) / L.amountMax;
         // #3326 — the initiation risk gate's collateral floor at the matched
         // amount (0 when the gate does not apply), and which regime set it.
-        (uint256 riskFloor, bool tieredRisk,) = _initRiskBounds(L, r.matchAmount, 0);
+        (uint256 riskFloor, bool tieredRisk,) = _initRiskBounds(L, lColl, r.matchAmount, 0);
         // Issue #164 — borrower-side collateral range. Two regimes,
         // chosen by whether `collateralAmountMax` actually widens the
         // borrower's committed range:
@@ -789,6 +789,8 @@ library LibOfferMatch {
         //       `lo = max(L.amount, B.amount)`. Match fails only when
         //       the clamped value exceeds the borrower's remaining
         //       ceiling.
+        // #4537 — the borrower's posted collateral, read once.
+        uint256 bPosted = LibLoanCollateral.amountMem(B);
         if (borrowerCarryOver) {
             // §3.3 — collateral is PINNED to the carried amount (== the old
             // loan's, by the carry-over predicate). The lender's pro-rated
@@ -798,24 +800,24 @@ library LibOfferMatch {
             // lender is at-least-fully-secured). The synthetic HF/LTV gate below
             // then runs on this pinned value — so a lender asking for LESS
             // collateral than carried can't spuriously trip it (design §3.3).
-            if (reqFromLender > B.collateralAmount) {
+            if (reqFromLender > bPosted) {
                 r.errorCode = MatchError.RefinanceCarryOverCollateralShortfall;
                 return r;
             }
-            r.reqCollateral = B.collateralAmount;
+            r.reqCollateral = bPosted;
         } else {
         uint256 borrowerCollMax = B.collateralAmountMax == 0
-            ? B.collateralAmount
+            ? bPosted
             : B.collateralAmountMax;
-        bool borrowerRanged = borrowerCollMax > B.collateralAmount;
+        bool borrowerRanged = borrowerCollMax > bPosted;
         uint256 picked;
         if (borrowerRanged) {
             // Range mode — clamp-up.
             uint256 borrowerCeiling =
                 borrowerCollMax - B.collateralAmountFilled;
-            picked = reqFromLender > B.collateralAmount
+            picked = reqFromLender > bPosted
                 ? reqFromLender
-                : B.collateralAmount;
+                : bPosted;
             if (picked > borrowerCeiling) {
                 r.errorCode = MatchError.CollateralBelowRequired;
                 return r;
@@ -844,14 +846,14 @@ library LibOfferMatch {
             uint256 req = reqFromLender < borrowerCollFloor
                 ? borrowerCollFloor
                 : reqFromLender;
-            if (B.collateralAmount < req) {
+            if (bPosted < req) {
                 r.errorCode = MatchError.CollateralBelowRequired;
                 return r;
             }
             // #3326 — up to the initiation risk floor when the posted amount
             // holds it; the excess-refund hook returns less of the posting.
             // A signed slice posts exactly its floor, so `picked` stays at it.
-            if (riskFloor > req && riskFloor <= B.collateralAmount) req = riskFloor;
+            if (riskFloor > req && riskFloor <= bPosted) req = riskFloor;
             picked = req;
         }
         r.reqCollateral = picked;
@@ -898,13 +900,13 @@ library LibOfferMatch {
     ///      floor for `amount`, whether the depth-tiered regime set it, and
     ///      the largest amount `collateral` supports. Only an ERC-20 loan
     ///      carries the gate (an NFT rental does not, #2949).
-    function _initRiskBounds(LibVaipakam.Offer memory L, uint256 amount, uint256 collateral)
+    function _initRiskBounds(LibVaipakam.Offer memory L, address collateralAsset, uint256 amount, uint256 collateral)
         private
         view
         returns (uint256 floor, bool tiered, uint256 amountCap)
     {
         if (L.assetType != LibVaipakam.AssetType.ERC20) return (0, false, type(uint256).max);
-        return RiskPreviewFacet(address(this)).initRiskBounds(L.lendingAsset, L.collateralAsset, amount, collateral);
+        return RiskPreviewFacet(address(this)).initRiskBounds(L.lendingAsset, collateralAsset, amount, collateral);
     }
 
     /// @dev #2727 — whether the two offers agree on every term the loan
@@ -936,7 +938,7 @@ library LibOfferMatch {
     function _durationsAgree(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B
-    ) private pure returns (bool) {
+    ) internal pure returns (bool) {
         uint256 bTerm = B.durationDays;
         if (L.durationDays == bTerm) return true;
         if (bTerm > L.durationDays || L.useFullTermInterest != B.useFullTermInterest) return false;
@@ -952,7 +954,7 @@ library LibOfferMatch {
     function _lifecycleTermsAgree(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B
-    ) private pure returns (bool) {
+    ) internal pure returns (bool) {
         uint8 flex = L.lifecycleFlex;
         return L.useFullTermInterest == B.useFullTermInterest
             && (L.allowsPartialRepay == B.allowsPartialRepay

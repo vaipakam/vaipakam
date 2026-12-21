@@ -33,6 +33,8 @@ export const SWITCHES: readonly SwitchSpec[] = [
   { id: 'partialFill', cls: '1a', setting: 'partialFillEnabled' },
   { id: 'lenderIntent', cls: '1a', setting: 'lenderIntentEnabled' },
   { id: 'periodicInterest', cls: '1a', setting: 'periodicInterestEnabled' },
+  // #4537 — off stops new basket offers and loans; open ones run on.
+  { id: 'baskets', cls: '1a', setting: 'basketsEnabled' },
   // #3606 — as it acts: on only on the canonical VPFI chain.
   { id: 'fullTariff', cls: '1a', setting: 'feeEntitlementActive' },
   { id: 'serviceCapacity', cls: '1a', setting: 'serviceCapacityEnabled' },

@@ -88,6 +88,9 @@ const Claims = lazy(() =>
 const Offers = lazy(() =>
   import('./pages/Offers').then((m) => ({ default: m.Offers })),
 );
+const BasketAccept = lazy(() =>
+  import('./pages/BasketAccept').then((m) => ({ default: m.BasketAccept })),
+);
 const Desk = lazy(() => import('./pages/Desk').then((m) => ({ default: m.Desk })));
 const Vault = lazy(() => import('./pages/Vault').then((m) => ({ default: m.Vault })));
 const Protection = lazy(() =>
@@ -244,6 +247,7 @@ export function App() {
         <Route path="/positions/:loanId" element={<PositionDetails />} />
         <Route path="/claims" element={<Claims />} />
         <Route path="/offers" element={<Offers />} />
+        <Route path="/basket-accept" element={<BasketAccept />} />
         <Route path="/marketplace" element={<Marketplace />} />
         <Route path="/desk" element={<Desk />} />
         <Route path="/vault" element={<Vault />} />

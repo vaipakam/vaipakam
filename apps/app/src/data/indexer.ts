@@ -16,6 +16,7 @@ import { probeIndexerRead, type IndexerReadOutcome } from '../lib/readProbe';
 import { referenceOf, serviceFetch } from '../lib/serviceRequest';
 import { readRequestReference } from '@vaipakam/lib/requestReference';
 import type { IndexerFailureSink } from '../lib/failedRead';
+import type { CollateralLegsJson } from './basketLegs';
 
 const TIMEOUT_MS = 4_000;
 
@@ -156,6 +157,10 @@ export interface IndexedOffer {
    *  as the floor". */
   collateralAmountMax?: string | null;
   collateralAmountFilled?: string | null;
+  /** #4537 — a basket offer's collateral legs. `null` = single collateral
+   *  (the columns above state it); absent = an older indexer build or a
+   *  chain-read row. See `data/basketLegs.ts`. */
+  collateralLegs?: CollateralLegsJson;
   durationDays: number;
   positionTokenId: string;
   prepayAsset: string;
@@ -1271,6 +1276,8 @@ export interface ProtocolKnobValues {
   serviceCapacityEnabled?: boolean;
   keeperRewardEnabled?: boolean;
   prepayListingEnabled?: boolean;
+  /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
+  basketsEnabled?: boolean;
   prepayListingBufferBps?: string;
   /** #4736 — whether a side's collection may be run by another. */
   claimRunEnabled?: boolean;

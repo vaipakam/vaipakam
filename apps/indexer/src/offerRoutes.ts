@@ -31,6 +31,7 @@
  * gracefully handle the case where rows are inserted between requests.
  */
 
+import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
@@ -71,6 +72,9 @@ export function jsonResponse(body: unknown, status = 200): Response {
  * frontend's offer-card rendering.
  */
 export interface OfferRow {
+  /** #3921 B2 — the block of the event that last changed the row (#4537
+   *  reads it to tell a current legs read from an older one). */
+  last_event_block?: number | null;
   chain_id: number;
   offer_id: number;
   status: string;
@@ -185,17 +189,32 @@ async function toJsonRows(
   chainId: number,
   rows: readonly OfferRow[],
 ): Promise<Record<string, unknown>[]> {
-  const [flows, terms] = await Promise.all([
+  const [flows, terms, legs] = await Promise.all([
     offerPositionFlows(env, chainId, rows),
     offerMakerTerms(env, chainId, rows),
+    collateralLegsJson(
+      env.DB,
+      chainId,
+      'offer',
+      rows.map((r) => ({
+        id: r.offer_id,
+        collateralAsset: r.collateral_asset,
+        assetType: r.asset_type,
+        collateralAssetType: r.collateral_asset_type,
+        lastEventBlock: r.last_event_block ?? null,
+      })),
+    ),
   ]);
-  return rows.map((r) => toJson(r, flows.get(r.offer_id) ?? null, terms.get(r.offer_id) ?? null));
+  return rows.map((r) =>
+    toJson(r, flows.get(r.offer_id) ?? null, terms.get(r.offer_id) ?? null, legs.get(r.offer_id) ?? null),
+  );
 }
 
 function toJson(
   row: OfferRow,
   positionFlow: PositionFlowJson | null,
   makerTerms: MakerTermsJson | null,
+  collateralLegs: CollateralLegsJson,
 ): Record<string, unknown> {
   return {
     chainId: row.chain_id,
@@ -219,6 +238,12 @@ function toJson(
     interestRateBps: row.interest_rate_bps,
     interestRateBpsMax: row.interest_rate_bps_max,
     collateralAmount: row.collateral_amount,
+    // #4537 — a basket offer's collateral legs (2-3 ERC-20s). `null` = single
+    // collateral, stated by the columns above. For a basket those columns are
+    // empty (zero address, zero amount) and this is the whole collateral:
+    // `state: 'not-read'` = the legs are UNKNOWN until the indexer reads them,
+    // never "no collateral". See collateralLegs.ts.
+    collateralLegs,
     // #2382 — null means UNKNOWN (not read yet), never "same as the floor".
     collateralAmountMax: row.collateral_amount_max ?? null,
     collateralAmountFilled: row.collateral_amount_filled ?? null,
@@ -704,6 +729,8 @@ const NEAREST_MAX = 10;
  * to a loan (a sale or offset vehicle) is served; any other offer answers
  * `eligible: false` with the reason, never an empty list that would read as
  * "nothing on the other side".
+ * A basket offer (#4537, collateral legs in place of one collateral asset)
+ * has no pair, so it answers `reason: 'basket'`.
  *
  * Candidates are the open, unexpired, token-for-token offers of the other
  * side on the same two assets, not bound to a loan and not from the same
@@ -740,6 +767,8 @@ export async function handleOfferNearest(req: Request, env: Env, offerIdRaw: str
           ? 'expired'
           : me.asset_type !== 0 || me.collateral_asset_type !== 0
             ? 'not-erc20'
+            : me.collateral_asset === '0x0000000000000000000000000000000000000000'
+              ? 'basket'
             : me.is_sale_vehicle === 1 || me.is_offset_vehicle === 1
               ? 'loan-bound'
               : null;

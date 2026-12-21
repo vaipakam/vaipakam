@@ -160,6 +160,41 @@ export const LENIENT_SITES = [
     reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
   },
   {
+    site: "src/facets/BasketLiquidationFacet.sol:BasketLiquidationFacet.triggerBasketLiquidation",
+    uses: 1,
+    reason: "A basket liquidation: a close-out.",
+  },
+  {
+    site: "src/facets/BasketMatchFacet.sol:BasketMatchFacet.previewBasketMatch",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
+  },
+  {
+    site: "src/facets/BasketOpenStepFacet.sol:BasketOpenStepFacet.settleBasketPeriodicInterest",
+    uses: 1,
+    reason: "A settlement of an open basket loan, as the single-asset periodic settlement.",
+  },
+  {
+    site: "src/facets/BasketOpenSaleFacet.sol:BasketOpenSaleFacet._settlePeriodic",
+    uses: 1,
+    reason: "Routing of a basket periodic sale's keeper bonus (none to a flagged keeper), not a refusal; the settler is screened at the entry.",
+  },
+  {
+    site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle",
+    uses: 1,
+    reason: "Routing of a basket sale's keeper bonus (none to a flagged keeper), not a refusal; the sale is a close-out.",
+  },
+  {
+    site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._sellReduce",
+    uses: 1,
+    reason: "Routing of the basket reduce's keeper reward (none to a flagged keeper), not a refusal; the reduce is a close-out step.",
+  },
+  {
+    site: "src/facets/BasketSlotMatchFacet.sol:BasketSlotMatchFacet.previewBasketSlot",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
+  },
+  {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
     uses: 1,
     reason: "Groups an existing loan under standing instructions; every run that opens (extension, refinance) asks the strict screen itself.",
@@ -193,6 +228,11 @@ export const LENIENT_SITES = [
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimHeldForLender",
     uses: 1,
     reason: "A collection of what a loan owes.",
+  },
+  {
+    site: "src/facets/BasketInKindFacet.sol:BasketInKindFacet.claimBasketSlices",
+    uses: 1,
+    reason: "A collection of what a loan owes (a basket's lender slices kept for a later claim).",
   },
   {
     site: "src/facets/ClaimViewFacet.sol:ClaimViewFacet.getHeldForLender",

@@ -4,15 +4,13 @@ pragma solidity ^0.8.29;
 
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
-import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
-import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
@@ -123,49 +121,6 @@ contract OfferBookFacet is IVaipakamErrors {
     }
 
     /**
-     * @notice Check and build an offer that will never rest on the book
-     *         (#3851): the side a same-call fill builds for an Auto-lend slot
-     *         or for the instant borrower's own request. Runs, on the value
-     *         and in creation's order, every check an offer creation runs
-     *         ({LibOfferCreate.build}), then the checks of the book's entry
-     *         that apply to an offer filled the moment it exists: the
-     *         protected-account screen, the opening rule (network open,
-     *         Terms current), the rate-priced principal refusal, the value
-     *         floor and the rate terms (the link, and the warning band with
-     *         the step's acknowledgement). The open-offer cap does not apply:
-     *         it counts only offers a wallet posts to the book.
-     * @dev Diamond-internal and writes nothing: the value's id is zero, it
-     *      carries no position token, no lien, no book entry and no terms
-     *      age (its source's own age is checked by its builder). A value
-     *      never carries a lender's "either" marks, a refinance target or a
-     *      sale link, which only a posted offer may carry.
-     * @param creator The side's party: the slot's owner, or the borrower.
-     * @param params  The side's terms, from storage or the caller's own
-     *                request, as its builder checked them.
-     * @return offer  The value, with id zero.
-     */
-    function buildOfferValue(address creator, LibVaipakam.CreateOfferParams calldata params)
-        external
-        returns (LibVaipakam.Offer memory offer)
-    {
-        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
-        if (params.refinanceTargetLoanId != 0 || params.lifecycleFlex != 0) revert OfferCreateFacet.InvalidOfferType();
-        offer = LibOfferCreate.build(creator, params);
-        LibProtectedAccount.requireCanOpen(creator);
-        LibTerms.requireMayOpen(creator);
-        if (offer.assetType != LibVaipakam.AssetType.ERC20) revert OfferCreateFacet.InvalidOfferType();
-        LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
-        LibOfferAdmission.enforceValue(offer.lendingAsset, offer.assetType, offer.amount);
-        RateLinkFacet(address(this)).requireLinkAdmissible(offer.lendingAsset, offer.linkKind, offer.linkMarginBps);
-        uint256 checkedRate = offer.offerType == LibVaipakam.OfferType.Lender || offer.interestRateBpsMax == 0
-            ? offer.interestRateBps
-            : offer.interestRateBpsMax;
-        RateLinkFacet(address(this)).checkRateWrite(
-            offer.lendingAsset, offer.durationDays, checkedRate, params.rateFarFromAverageAcknowledged
-        );
-    }
-
-    /**
      * @notice #3242 — reverts `OfferBelowMinimumValue` when an ERC-20
      *         principal of `amount` can be priced and is worth less than the
      *         offer floor; returns otherwise. `OfferMutateFacet` calls it when
@@ -242,11 +197,21 @@ contract OfferBookFacet is IVaipakamErrors {
         OfferCreateFacet.OfferCreatedFields memory f;
         f.offerType = offer.offerType;
         f.assetType = offer.assetType;
-        f.collateralAssetType = offer.collateralAssetType;
+        // #4537 — a basket offer names no single collateral here (its legs
+        // are in `BasketLegsOffered`, emitted in the same step), and always
+        // states its own `amountMax`.
+        bool basket = LibLoanCollateral.isBasket(offer);
         f.amount = offer.amount;
         f.tokenId = offer.tokenId;
-        f.collateralAsset = offer.collateralAsset;
-        f.collateralAmount = offer.collateralAmount;
+        address cAsset;
+        uint256 cAmount;
+        if (!basket) {
+            f.collateralAssetType = LibLoanCollateral.assetType(offer);
+            cAsset = LibLoanCollateral.asset(offer);
+            cAmount = LibLoanCollateral.amount(offer);
+        }
+        f.collateralAsset = cAsset;
+        f.collateralAmount = cAmount;
         f.interestRateBps = offer.interestRateBps;
         f.durationDays = offer.durationDays;
         // Issue #102 / ADR-0010 §3 — indexers see the LOGICAL borrower
@@ -256,21 +221,21 @@ contract OfferBookFacet is IVaipakamErrors {
         // init-LTV cap`. Apply the same collapse here so the event payload
         // mirrors what `previewMatch` sees. Lender offers always have
         // `amountMax > 0`, so the conditional is a no-op for them.
-        if (offer.amountMax == 0 && offer.offerType == LibVaipakam.OfferType.Borrower) {
-            uint8 effTier = OracleFacet(address(this)).getEffectiveLiquidityTier(offer.collateralAsset);
+        if (!basket && offer.amountMax == 0 && offer.offerType == LibVaipakam.OfferType.Borrower) {
+            uint8 effTier = OracleFacet(address(this)).getEffectiveLiquidityTier(cAsset);
             // #3685 — the new-loan cap from its one host (asset ceiling,
             // tier cap in the tiered regime, concentration step), then the
             // tier cap as this payload has always applied it.
-            (uint256 maxLtv,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(offer.collateralAsset);
+            (uint256 maxLtv,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(cAsset);
             uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(effTier));
             uint256 cap = maxLtv < tierCap ? maxLtv : tierCap;
             uint256 borrowerCollMax = offer.collateralAmountMax == 0
-                ? offer.collateralAmount
+                ? cAmount
                 : offer.collateralAmountMax;
             f.amountMax = LibRiskMath.maxLendingForLtvCap(
                 borrowerCollMax,
                 offer.lendingAsset,
-                offer.collateralAsset,
+                cAsset,
                 cap
             );
         } else {
@@ -281,7 +246,7 @@ contract OfferBookFacet is IVaipakamErrors {
         // storage default: a single-value offer leaves `collateralAmountMax`
         // at 0, which every read site collapses to `collateralAmount`.
         f.collateralAmountMax = offer.collateralAmountMax == 0
-            ? offer.collateralAmount
+            ? cAmount
             : offer.collateralAmountMax;
         f.creatorRiskAndTermsConsent = offer.creatorRiskAndTermsConsent;
         f.allowsPartialRepay = offer.allowsPartialRepay;

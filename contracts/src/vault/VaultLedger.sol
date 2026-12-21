@@ -122,8 +122,42 @@ contract VaultLedger {
         if (l.liens[to].class_ != LT.NONE) revert R.LienExists(to);
         l.liens[to] = r;
         delete l.liens[from];
-        emit R.LienChanged(from, class_, fromRef, r.asset, r.tokenId, 0);
-        emit R.LienChanged(to, class_, toRef, r.asset, r.tokenId, r.amount);
+        LT.Leg[] storage legs = l.legs[from];
+        uint256 n = legs.length;
+        if (n == 0) {
+            emit R.LienChanged(from, class_, fromRef, r.asset, r.tokenId, 0);
+            emit R.LienChanged(to, class_, toRef, r.asset, r.tokenId, r.amount);
+            return;
+        }
+        // #4537 part B — a basket's lien moves with all its legs.
+        for (uint256 i; i < n; ++i) {
+            LT.Leg memory g = legs[i];
+            l.legs[to].push(g);
+            emit R.LienChanged(from, class_, fromRef, g.asset, 0, 0);
+            emit R.LienChanged(to, class_, toRef, g.asset, 0, g.amount);
+        }
+        delete l.legs[from];
+    }
+
+    /**
+     * @notice #4537 part B — open the basket lien of `class_` for `ref` in
+     *         this vault: one lien naming two or three ERC-20 assets, each
+     *         with its amount and loan-to-value limit
+     *         (`LibVaultLienRows.openBasket`, the one rule). Later changes to
+     *         a leg are `lienAdjust` naming that leg's asset; an asset the
+     *         lien does not name is refused. Only the vault's Diamond; the
+     *         binding of a basket's lien to the owner's signed commitment is
+     *         a later #3379 B3 step.
+     */
+    function lienOpenBasket(uint8 class_, uint256 ref, LT.Leg[] calldata legs) external {
+        _write();
+        R.openBasket(L.layout(), class_, ref, legs);
+    }
+
+    /// @notice The assets, amounts and limits of this vault's basket lien of
+    ///         `class_` for `ref` (empty for a lien that is not a basket's).
+    function basketLegsOf(uint8 class_, uint256 ref) external view returns (LT.Leg[] memory) {
+        return L.layout().legs[LT.key(class_, ref)];
     }
 
     /**

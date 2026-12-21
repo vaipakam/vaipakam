@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -523,7 +524,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             LibVaipakam.Loan storage paying = s.loans[o.ref];
             LibVaipakam.Loan storage receiving = s.loans[o.counterRef];
             if (
-                o.counterRef == 0 || o.counterRef == o.ref || paying.borrower != user || paying.collateralAsset != o.asset
+                o.counterRef == 0 || o.counterRef == o.ref || paying.borrower != user || LibLoanCollateral.asset(paying) != o.asset
                     || receiving.principalAsset != o.asset
             ) revert OutflowPositionMismatch(o.ref, o.counterRef);
             o.positionToken = receiving.lenderTokenId;
