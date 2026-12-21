@@ -7,7 +7,7 @@ const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Ca
 const ManageItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ManageItem })))
 import type { Address } from 'viem'
 import { useEffect, useState } from 'react'
-import { chains, networkId, destination, type Network } from './chains.ts'
+import { chains, network, networkId, destination, type Network } from './chains.ts'
 import { snapshot, marketPath, type Feed } from './model.ts'
 export type Books = { id: Network; feed: Feed }[]
 export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', current: Feed | undefined, failed: boolean) {
@@ -20,6 +20,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
     } catch {}
     return chains.map((n) => n.id)
   })
+  const [revision, reload] = useState(0)
   const compact = scope !== 'full'
   const target = scope === 'home' ? chains.map((c) => c.id) : ids
   const requested = target.filter((id) => id !== networkId).join(',')
@@ -55,7 +56,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
       controller.abort()
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [scope, requested, compact])
+  }, [scope, requested, compact, revision])
   const books: Books = []
   const states = chains.map((n) => {
     const other = others[n.id]
@@ -87,7 +88,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
       localStorage.setItem('alpha06.networks', next.length === chains.length ? '' : next.join(','))
     } catch {}
   }
-  return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change }
+  return { books: books.filter((b) => ids.includes(b.id)), all: books, states, ids, change, reload: () => reload(n => n + 1) }
 }
 export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetworks>; all: string }) {
   const { states, ids, change } = data
@@ -106,8 +107,16 @@ export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetwo
     .filter((n) => (n.name + ' ' + n.id).toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => (visits[b.id] || 0) - (visits[a.id] || 0))
   return (
-    <>
-      <button
+    <div className="scopeBar">
+      <div className="networkShortcuts" role="group" aria-label="Filter results by network">
+        <button aria-pressed={ids.length === states.length} onClick={() => change(states.map(n=>n.id))}>{all}</button>
+        {visibleNetworks(states, visits, ids).map(n =>
+          <button key={n.id} aria-pressed={ids.length !== states.length && ids.includes(n.id)}
+            onClick={() => change([n.id])}><Mark id={n.id}/>{n.name}</button>
+        )}
+      </div>
+      <button className="networkTrigger"
+        aria-label={'Choose networks · ' + (ids.length === chains.length ? all : selected.map(n=>n.name).join(', '))}
         aria-haspopup="dialog"
         onClick={() => {
           search('')
@@ -115,19 +124,21 @@ export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetwo
           show(true)
         }}
       >
-        {selected.slice(0, 3).map((n) => (
+        <span className="networkMarks">{selected.slice(0, 3).map((n) => (
           <Mark key={n.id} id={n.id} />
-        ))}
-        {ids.length === chains.length ? all : ids.length === 1 ? selected[0].name : ids.length + ' networks'}
+        ))}</span>
+        <span className="scopeName">{ids.length === chains.length ? all : ids.length === 1 ? selected[0].name : ids.length + ' networks'}</span>
+        <span className="scopeCount">Filter · {ids.length}/{chains.length}</span>
         <ChevronDown size={16} />
       </button>
       {selected.some((n) => n.state.includes('failed') || n.state === 'Unavailable') && (
-        <small role="alert">Some network data is unavailable or stale. Check the network filter.</small>
+        <small role="alert">{selected.filter(n=>n.state.includes('failed') || n.state==='Unavailable').map(n=>n.name+' · '+n.state).join(' / ')}</small>
       )}
       {selected.some((n) => n.state === 'Loading…') && <small role="status">Loading network data…</small>}
       {open && (
         <Dialog title="Choose networks" close={() => show(false)}>
           <div className="automation networkPicker">
+            <small>Filters markets and orders on this device. Your wallet stays on its current network.</small>
             <input
               className="input"
               type="search"
@@ -146,7 +157,8 @@ export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetwo
             </label>
             <div className="networkList">
               {visible.map(({ id, name, state }) => (
-                <label key={id} className="row">
+                <div className="scopeOption" key={id}>
+                <label className="row">
                   <input
                     type="checkbox"
                     checked={draft.includes(id)}
@@ -155,9 +167,11 @@ export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetwo
                   <Mark id={id} />
                   <span>
                     {name}
-                    <small>{state}</small>
+                    <small>{state || 'Outside current filter'} · ID {id}</small>
                   </span>
                 </label>
+                <button aria-label={'Only '+name} onClick={()=>{change([id]);show(false)}}>Only</button>
+                </div>
               ))}
               {!visible.length && <p>No matching networks.</p>}
             </div>
@@ -184,10 +198,31 @@ export function NetworkFilters({ data, all }: { data: ReturnType<typeof useNetwo
           </div>
         </Dialog>
       )}
-    </>
+    </div>
   )
 }
-function Mark({ id }: { id: Network }) {
+
+function visibleNetworks<T extends {id:Network}>(states:T[], visits:Record<number, number>, ids:Network[]) {
+  if (states.length <= 3) return states
+  return [...states].sort((a,b)=> Number(ids.includes(b.id))-Number(ids.includes(a.id)) ||
+    (visits[b.id]||0)-(visits[a.id]||0)).slice(0,3)
+}
+
+export function NetworkNav({path}:{path:string}) {
+  const [open, set] = useState(false)
+  return <div className="networkNav">
+    <button aria-haspopup="dialog" onClick={()=>set(true)}><Mark id={networkId}/>{network.name}<ChevronDown size={16}/></button>
+    {open && <Dialog title="View another network" close={()=>set(false)}>
+      <div className="networkPicker">
+        <p>This changes the page you view. Your wallet may ask to switch before a transaction.</p>
+        {chains.map(c=><a key={c.id} className="scopeOption" aria-current={c.id===networkId?'page':undefined} onClick={()=>set(false)}
+          href={marketLink(c.id,path)}><Badge id={c.id}/>{c.id===networkId?'Current':'Open →'}</a>)}
+      </div>
+    </Dialog>}
+  </div>
+}
+
+export function Mark({ id }: { id: Network }) {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
       {id === 84532 ? (

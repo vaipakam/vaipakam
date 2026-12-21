@@ -1,6 +1,6 @@
 import { Guide, Help } from './help/Guide.tsx'
 import { CreateOrder } from './CreateOrder.tsx'
-import { NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
+import { Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
 import { network } from './chains.ts'
 import { initial, remember, languages, detect, translate, label } from './language.ts'
@@ -202,6 +202,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     } catch {}
   }, [pair, itemPage, payload])
   const books = networks.books
+  const directory = browse && !(itemPage && payload)
+  const showCurrent = !directory || networks.ids.includes(networkId)
   const layout = (
     <div className={'app' + (light ? ' light' : '')}>
       <header>
@@ -223,10 +225,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </nav>
           </div>
           <div className="row">
-            <span className="network">
-              <i />
-              {network.name}
-            </span>
+            {((page === 'markets' && (pair || (itemPage && payload))) || privatePage) &&
+              <span className="network"><Mark id={networkId}/>{network.name}</span>}
             <a
               className="icon alertBell"
               href="#/activity/alerts"
@@ -355,7 +355,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {openError && !account && (
           <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
         )}
-        {((status === 'switch' && (!browse || itemPage) && page !== 'home') || status === 'failed') && (
+        {((status === 'switch' && !directory && page !== 'home') || status === 'failed') && (
           <div role="alert" className="alertNote">
             {status === 'failed'
               ? 'Could not verify this wallet.'
@@ -368,15 +368,15 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <button onClick={() => disconnect()}>Disconnect</button>
           </div>
         )}
-        {feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
+        {showCurrent && feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
           <p className="muted" role="status">
-            {feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag.
+            {network.name} · {feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag.
             Verify terms before signing.
           </p>
         )}
-        {feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
+        {showCurrent && feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
           <details className="alertNote">
-            <summary>Awaiting finality · {feed.preview.items.length} recent market updates</summary>
+            <summary>{network.name} · Awaiting finality · {feed.preview.items.length} recent market updates</summary>
             <p>Across all pairs. These updates may change. Affected orders are hidden until verified.</p>
             {feed.preview.items.map((row) => (
               <div key={row.key}>
@@ -387,26 +387,30 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             ))}
           </details>
         ) : null}
-        {note && (page === 'markets' || page === 'orders') && (
+        {showCurrent && note && (page === 'markets' || page === 'orders') && (
           <p role="status" className="alertNote">
             {note}
           </p>
         )}
         {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
-        {error && (
+        {showCurrent && error && (
           <p role="alert">
-            Market data could not refresh. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
+            {network.name} · Market data could not refresh. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
             <button onClick={refresh}>Retry</button>
           </p>
         )}
-        {browse && !itemPage && (
-          <div className="networks">
-            <CreateOrder owner={viewing} books={networks.all} ids={networks.ids} initial={id} />
-            <a href="#/markets/nft">{t('NFT collateral')} →</a>
-            <a href="#/markets/rent">{t('Rental market')} →</a>
+        {directory && (
+          <div className="directoryTools">
+            <NetworkFilters data={networks} all={t('All networks')} />
+            {!itemPage && <div className="networks">
+              <a href="#/markets/nft">{t('NFT collateral')}</a>
+              <a href="#/markets/rent">{t('Rental market')}</a>
+              <CreateOrder owner={viewing} books={networks.all} ids={networks.ids} initial={id} />
+            </div>}
           </div>
         )}
-        {browse && (!itemPage || !payload) && <NetworkFilters data={networks} all={t('All networks')} />}
+        {((page === 'portfolio' && !privatePage) || page === 'activity') &&
+          <NetworkNav path={inbox?'activity/alerts':personal?'activity/mine':page}/>}
         {page === 'activity' && (
           <>
             <h1>{t('Activity')}</h1>
@@ -573,7 +577,17 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </section>
           </>
         )}
-        {feed && (
+        {directory ? (
+          <footer className="between">
+            <button onClick={() => {
+              if (showCurrent) void refresh()
+              networks.reload()
+            }}>
+              <RefreshCw size={16}/> Refresh selected networks
+            </button>
+            <span>{books.length} of {networks.ids.length} snapshots loaded · Indexing can lag</span>
+          </footer>
+        ) : feed && (
           <footer className="between">
             <button className="icon" onClick={refresh} disabled={loading}>
               <RefreshCw className={loading ? 'spin' : ''} /> Index snapshot fetched{' '}

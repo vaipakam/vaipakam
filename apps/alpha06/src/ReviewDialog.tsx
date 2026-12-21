@@ -143,7 +143,7 @@ export function ReviewDialog({
       }
       close={busy ? undefined : close}
     >
-      <p>{network.name} · {short(account)}</p>
+      <p data-review-attempt={attempt}>{network.name} · {short(account)}</p>
       <Identity pair={pair} /><Help topic="borrowing/loan-to-value"/>
       {opened && !lend && <OpenedLoans account={account} hash={hash}/>}
       {data && !done && (

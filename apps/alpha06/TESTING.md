@@ -301,3 +301,9 @@ Run `npm run test:portfolio` for link coverage, terminology, owner-specific retu
 For the live lifecycle use a dedicated testnet rule, record initial available funds and confirm an independent match. Verify partial repayment, held return, full repayment and roll from receipts. Without adding lender funds, request more than the available balance before the roll. Verify a second match. Compare My activity with the receipts and check the missing-token fallback when the opening event is outside the loaded pages. A fork cannot verify the live service.
 
 Combined borrowing reviews identify every lender, amount, fixed APR and term. The atomic and mixed browser cases check those fields separately on both confirmed loans. Compare opening event signatures with the exported ABI. A missing companion event must leave the affected terms unavailable. Check the individual positions again after reload.
+
+### Network navigation and funding window
+
+Verify network labels at desktop and phone widths in both themes. Check Only, multi-selection, zero selections, persistence across Markets and Orders and network-specific destinations in Portfolio and Activity. Changing discovery scope must never request a wallet switch or reuse another deployment's order number.
+
+The request journey injects an unavailable funding-window read. Each Recheck must advance the review, display a result or refusal, and fetch the actual fork value before confirmation. A bounded read retry must never repeat a signature or transaction.
