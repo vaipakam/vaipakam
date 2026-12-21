@@ -1,9 +1,10 @@
+import { localTime } from './waitTime.ts'
 import type { Network } from './chains.ts'
 
 const roles = ['Owner', 'Signer', 'Recovery nominee', 'Recovery address']
 const changes = new Map([
   ['illiquid_pair_consent', 'Asset pair consent recorded'],
-  ['asset_access_raised', 'Asset access increased'],
+  ['asset_access_raised', 'Asset access increase requested'],
   ['nft_protection_off', 'NFT restrictions switched off'],
   ['protected_mode_off', 'Protected mode switched off'],
   ['keeper_access_on', 'Keeper access enabled'],
@@ -33,6 +34,17 @@ function roleChange(data: Bag) {
   if (before) return roles[role] + ' removed · ' + before
 }
 
+function accessChange(data: Bag) {
+  if (typeof data.step !== 'string') return
+  const text = changes.get(data.step)
+  if (data.step !== 'asset_access_raised' && data.step !== 'illiquid_pair_consent') return text
+  // A later event may supersede the recorded deadline. Never infer current eligibility.
+  if (data.usableFrom === 0) return text + ' · No delay recorded'
+  return text + (integer(data.usableFrom) && data.usableFrom <= 8640000000000
+    ? ' · Recorded start time ' + localTime(BigInt(data.usableFrom))
+    : ' · Start time unavailable')
+}
+
 export function accountNotices(input: unknown, wallet: string, chain: Network) {
   if (!bag(input) || input.chainId !== chain || typeof input.address !== 'string' ||
       input.address.toLowerCase() !== wallet.toLowerCase() || !Array.isArray(input.notifications))
@@ -46,7 +58,7 @@ export function accountNotices(input: unknown, wallet: string, chain: Network) {
     if (seen.has(row.id)) return []
     seen.add(row.id)
     const data = bag(row.data) ? row.data : {}
-    const detail = control ? roleChange(data) : typeof data.step === 'string' ? changes.get(data.step) : undefined
+    const detail = control ? roleChange(data) : accessChange(data)
     const at = integer(row.createdAt) && row.createdAt <= 8640000000000 ? row.createdAt * 1000 : undefined
     return [{ id: row.id, control, recovery: control && data.role === 3, detail: detail ?? 'Change details unavailable', at,
       block: integer(row.blockNumber) ? row.blockNumber : undefined }]

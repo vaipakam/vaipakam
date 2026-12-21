@@ -32,3 +32,15 @@ test('separate access records from loan notifications and keep sample limits vis
   assert.equal(result.rows[1].detail, 'Protected mode switched off')
   assert.equal(result.rows[1].at, undefined)
 })
+
+test('pair and tier records show the original start time without inferring activation', () => {
+  for (const step of ['asset_access_raised', 'illiquid_pair_consent']) {
+    const notice = (usableFrom: unknown) => read({ ...page, notifications: [
+      { id: 2, kind: 'protection_lowered', data: { step, usableFrom } },
+    ] }).rows[0].detail
+    assert.match(notice(1797406678), /Recorded start time .*2026/)
+    assert.doesNotMatch(notice(1797406678), /increased|active now/i)
+    assert.match(notice(0), /No delay recorded/)
+    for (const v of [undefined, -1, '1', Number.MAX_SAFE_INTEGER]) assert.match(notice(v), /Start time unavailable/)
+  }
+})
