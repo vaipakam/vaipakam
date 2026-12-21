@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { protectionStepOf, stepAddressOf, stepValueOf } from './protectionStepNotification';
+
+const A = '0x00000000000000000000000000000000000000Aa';
+const B = '0x00000000000000000000000000000000000000bb';
+const row = (data: Record<string, unknown>, kind = 'protection_step') => ({ kind, data }) as never;
+
+describe('#4890 — a protection_step row', () => {
+  it('keeps only well-formed values, lowercased, and refuses a row with no kind or no known phase', () => {
+    expect(
+      protectionStepOf(row({ step: 'signerAdd', phase: 'requested', subject: A, by: 'nope', effectiveAt: 2_000, value: '-1' })),
+    ).toEqual({ step: 'signerAdd', phase: 'requested', subject: A.toLowerCase(), effectiveAt: 2_000 });
+    expect(protectionStepOf(row({ step: 'signerAdd', phase: 'inForce' }))).toBeNull();
+    expect(protectionStepOf(row({ phase: 'completed' }))).toBeNull();
+    expect(protectionStepOf(row({ step: 'signerAdd', phase: 'completed' }, 'protection_changed'))).toBeNull();
+  });
+
+  it('reads the figure by kind: a span, a Ready top-up amount of its token, a borrowing, a payout', () => {
+    const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
+    expect(stepValueOf(s({ step: 'delaySet', value: '86400' }))).toEqual({ kind: 'span', seconds: 86_400 });
+    const topUp = s({ step: 'readyTopUp', value: '5', subject: B });
+    expect(stepValueOf(topUp)).toEqual({ kind: 'amount', raw: '5', asset: B });
+    // The top-up's subject is its token: never shown as "the address".
+    expect(stepAddressOf(topUp)).toBeNull();
+    expect(stepValueOf(s({ step: 'readyTopUp', value: '5' })), 'no token, no amount').toBeNull();
+    expect(stepValueOf(s({ step: 'exitLoosen', value: '3' }))).toEqual({ kind: 'borrowing', id: '3' });
+    expect(stepValueOf(s({ step: 'payout', value: '9', subject: A }))).toEqual({ kind: 'payout', id: '9' });
+    expect(stepAddressOf(s({ step: 'payout', value: '9', subject: A }))).toBe(A.toLowerCase());
+    expect(stepValueOf(s({ step: 'lock' }))).toBeNull();
+  });
+});

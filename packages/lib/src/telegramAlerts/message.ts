@@ -22,6 +22,8 @@
 import { formatAlert, pushTitle } from './hfCopy';
 import { protectedCopy, shortAddress } from './protectedCopy';
 import { DOMAIN_DOT, PLAIN } from './plainText';
+import { protectionStepCopy, stepSentence } from './protectionStepCopy';
+import { PROTECTION_PHASES, PROTECTION_STEP_KINDS, type ProtectionPhase, type ProtectionStepKind } from '../protectionSteps.mjs';
 
 /** The LOCK outcomes the keeper reports (`protectedTelegram.ts`). */
 export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'not-protected', 'not-allowed', 'expired', 'refused'] as const;
@@ -212,6 +214,21 @@ export type TelegramAlert =
       effectiveAt: number;
       lockHint: boolean;
     }
+  /** #4890 — one step of a change to a protected account, as the one
+   *  classifier (`protectionSteps.mjs`) names it, in any phase: asked,
+   *  asked again, cancelled, dropped by another step, or in force. A
+   *  requested step carries the time it applies no earlier than (null when it
+   *  waits on something other than time); every other phase carries none.
+   *  `subject` is the address the step names, `by` the key that took it. */
+  | {
+      kind: 'protectionStep';
+      step: ProtectionStepKind;
+      phase: ProtectionPhase;
+      subject: string | null;
+      by: string | null;
+      effectiveAt: number | null;
+      lockHint: boolean;
+    }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
    *  into force. Sent once per wallet per announcement. */
@@ -373,6 +390,8 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       return { kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint };
     case 'change':
       return parseChange(a);
+    case 'protectionStep':
+      return parseProtectionStep(a);
     case 'termsAnnounced':
       if (!isInt(a.version, 1, 2 ** 32 - 1) || !isInt(a.effectiveAt, 1, 2 ** 40)) return null;
       if (typeof a.offers !== 'boolean' || typeof a.autoLend !== 'boolean' || typeof a.instructions !== 'boolean' || typeof a.plans !== 'boolean') return null;
@@ -442,6 +461,30 @@ function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
     });
   }
   return { kind: 'outflow', txHash: a.txHash.toLowerCase(), items, more: a.more };
+}
+
+/** A protection step: a known kind and phase, addresses that are addresses,
+ *  and a time only on a requested step. */
+function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
+  if (!(PROTECTION_STEP_KINDS as readonly unknown[]).includes(a.step)) return null;
+  if (!(PROTECTION_PHASES as readonly unknown[]).includes(a.phase)) return null;
+  if (typeof a.lockHint !== 'boolean') return null;
+  const addr = (v: unknown): string | null | undefined =>
+    v === null ? null : typeof v === 'string' && ADDRESS.test(v) ? v.toLowerCase() : undefined;
+  const subject = addr(a.subject);
+  const by = addr(a.by);
+  if (subject === undefined || by === undefined) return null;
+  const phase = a.phase as ProtectionPhase;
+  if (a.effectiveAt !== null && !(phase === 'requested' && isInt(a.effectiveAt, 1, 2 ** 40))) return null;
+  return {
+    kind: 'protectionStep',
+    step: a.step as ProtectionStepKind,
+    phase,
+    subject,
+    by,
+    effectiveAt: a.effectiveAt as number | null,
+    lockHint: a.lockHint,
+  };
 }
 
 /** A delayed change: each field present exactly where its change carries it. */
@@ -548,6 +591,15 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
       const what = copy.change(a.change, { subject: a.subject, value: a.value, what: a.what });
       return { text: copy.alertChange(w, c, what, a.by, when, a.lockHint), title: copy.pushTitle };
+    }
+    case 'protectionStep': {
+      const sc = protectionStepCopy(ctx.locale);
+      const text =
+        stepSentence(sc, w, c, a.step, a.phase, a.effectiveAt) +
+        (a.subject === null ? '' : sc.address(a.subject)) +
+        (a.by === null ? '' : sc.by(a.by)) +
+        (a.lockHint ? sc.notYouLock : sc.notYou);
+      return { text, title: copy.pushTitle };
     }
     case 'termsAnnounced':
       return { text: formatTermsAnnounced(ctx.chainName, a, ctx.appOrigin), title: 'New Terms of use announced' };

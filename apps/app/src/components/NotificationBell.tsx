@@ -85,6 +85,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
   slot_terms: FileText,
   protection_lowered: ShieldOff,
   protection_changed: ShieldAlert,
+  protection_step: ShieldAlert,
   // #3808 — a loan queued to join a borrowing on a protected account.
   borrowing_gather: Layers,
 };

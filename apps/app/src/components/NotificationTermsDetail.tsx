@@ -11,7 +11,7 @@
  */
 import { copy } from '../content/copy';
 import { useTokenMeta } from '../contracts/erc20';
-import { formatDate, formatDateTime, formatTokenAmountExact } from '../lib/format';
+import { formatDate, formatDateTime, formatExactSpan, formatTokenAmountExact } from '../lib/format';
 import {
   ASSET_ERC20,
   collateralLegOf,
@@ -29,6 +29,12 @@ import {
   type TermsBag,
 } from '../lib/termsNotification';
 import type { IndexedNotification } from '../data/indexer';
+import {
+  protectionStepOf,
+  stepAddressOf,
+  stepValueOf,
+  type ProtectionStepRow,
+} from '../lib/protectionStepNotification';
 
 /** An asset's display name: the token symbol, an NFT label, or its short address. */
 function useAssetName(asset: string | undefined, assetType: number | undefined): string | null {
@@ -160,7 +166,59 @@ function roleLine(bag: TermsBag): string {
   return p.unknown;
 }
 
+/** The headline line of a protection step: what changes, and where it is. */
+function stepLine(s: ProtectionStepRow): string {
+  const p = copy.notifications.protectionStep;
+  const what = p.what[s.step] ?? p.what.unknown;
+  switch (s.phase) {
+    case 'requested':
+      return s.effectiveAt !== undefined ? p.requested(what, formatDateTime(s.effectiveAt)) : p.requestedWaiting(what);
+    case 'replaced':
+      return p.replaced(what);
+    case 'cancelled':
+      return p.cancelled(what);
+    case 'removed':
+      return p.removed(what);
+    default:
+      return p.completed(what);
+  }
+}
+
+/** #4890 — one step of a change on a protected account. */
+function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
+  const p = copy.notifications.protectionStep;
+  const value = stepValueOf(step);
+  const amount = useTokenAmountText(value?.kind === 'amount' ? value.raw : undefined, value?.kind === 'amount' ? value.asset : undefined);
+  const lines = [stepLine(step)];
+  const address = stepAddressOf(step);
+  if (address !== null) lines.push(p.address(shortAddr(address)));
+  if (value?.kind === 'span') lines.push(p.delay(formatExactSpan(value.seconds)));
+  else if (value?.kind === 'borrowing') lines.push(p.borrowing(value.id));
+  else if (value?.kind === 'payout') lines.push(p.payoutRef(value.id));
+  else if (value?.kind === 'amount') {
+    if (amount?.kind === 'shown') lines.push(p.amount(amount.text));
+    else if (amount?.kind === 'unread') lines.push(p.amountUnread(amount.asset));
+  }
+  if (step.by !== undefined) lines.push(p.by(shortAddr(step.by)));
+  lines.push(copy.notifications.terms.notYou);
+  return (
+    <ul className="notif-row-terms" data-testid="notif-terms">
+      {lines.map((l, i) => (
+        <li key={i} className="notif-row-sub">
+          {l}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function NotificationTermsDetail({ row }: { row: IndexedNotification }) {
+  const step = protectionStepOf(row);
+  if (step !== null) return <ProtectionStepDetail step={step} />;
+  return <TermsDetail row={row} />;
+}
+
+function TermsDetail({ row }: { row: IndexedNotification }) {
   const bag = termsBagOf(row);
   const t = copy.notifications.terms;
   const lendAsset = bag?.principalAsset ?? bag?.lendingAsset;

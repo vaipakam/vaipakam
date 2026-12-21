@@ -19,6 +19,7 @@ import {
 } from './message';
 import { SUPPORTED_LOCALES } from './hfCopy';
 import { durationParts } from './protectedCopy';
+import { PROTECTION_PHASES, PROTECTION_STEP_KINDS } from '../protectionSteps.mjs';
 
 const WALLET = '0xAbC0000000000000000000000000000000000001';
 const OTHER = '0x00000000000000000000000000000000000000Ff';
@@ -505,5 +506,59 @@ describe('vault code alerts (#3422)', () => {
     expect(code({ version: 0, next: 0 })).toBeNull();
     expect(code({ effectiveAt: 0 })).toBeNull();
     expect(code({ notice: 'later' })).toBeNull();
+  });
+});
+
+describe('#4890 protection step alert', () => {
+  const step = (over: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'protectionStep', step: 'recoveryAddress', phase: 'requested', subject: OTHER, by: OTHER, effectiveAt: 1_800_000_000, lockHint: true, ...over },
+  });
+
+  it('parses every kind and phase the classifier names', () => {
+    for (const k of PROTECTION_STEP_KINDS) {
+      for (const p of PROTECTION_PHASES) {
+        const m = parseAddressedAlert(step({ step: k, phase: p, effectiveAt: p === 'requested' ? 1_800_000_000 : null }));
+        expect(m, `${k}/${p}`).not.toBeNull();
+      }
+    }
+  });
+
+  it('refuses an unknown kind or phase, a bad address, and a time on a phase other than requested', () => {
+    expect(parseAddressedAlert(step({ step: 'nope' }))).toBeNull();
+    expect(parseAddressedAlert(step({ phase: 'done' }))).toBeNull();
+    expect(parseAddressedAlert(step({ subject: 'evil.example' }))).toBeNull();
+    expect(parseAddressedAlert(step({ by: 42 }))).toBeNull();
+    expect(parseAddressedAlert(step({ phase: 'cancelled' }))).toBeNull();
+    expect(parseAddressedAlert(step({ effectiveAt: 0 }))).toBeNull();
+    expect(parseAddressedAlert(step({ lockHint: 'yes' }))).toBeNull();
+  });
+
+  it('a requested step states a time no earlier than, never that it is in force', () => {
+    const m = parseAddressedAlert(step()) as AddressedAlert;
+    const { text } = renderTelegramAlert(m, ctx);
+    expect(text).toContain('2027-01-15 08:00');
+    expect(text).toContain(OTHER.toLowerCase());
+    expect(text).toContain('LOCK');
+    expect(text).not.toMatch(/in force/);
+  });
+
+  it('a requested step that waits on something other than time says so', () => {
+    const m = parseAddressedAlert(step({ effectiveAt: null, subject: null, lockHint: false })) as AddressedAlert;
+    const { text } = renderTelegramAlert(m, ctx);
+    expect(text).not.toContain('UTC');
+    expect(text).not.toContain('LOCK');
+  });
+
+  it('renders every phase in every locale', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      for (const p of PROTECTION_PHASES) {
+        const m = parseAddressedAlert(step({ phase: p, effectiveAt: p === 'requested' ? 1_800_000_000 : null })) as AddressedAlert;
+        const { text, title } = renderTelegramAlert(m, { ...ctx, locale });
+        expect(text.length, `${locale}/${p}`).toBeGreaterThan(20);
+        expect(title.length).toBeGreaterThan(0);
+      }
+    }
   });
 });
