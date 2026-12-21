@@ -89,6 +89,12 @@ describe('spend cap', () => {
     expect(s.charge(1, 10n, 10n, 2 * 60 * 60_000 + 5)).toMatch(/this stay/);
     expect(s.spent(1)).toBe(30n);
   });
+  it('keeps a charge stamped after now when the clock is set back, so the hour is not refilled', () => {
+    const s = new ChainOnlySpend(1, 10);
+    expect(s.charge(1, 10n, 10n, 1000)).toBeNull();
+    expect(s.charge(1, 10n, 10n, 999)).toMatch(/hourly/);
+    expect(ChainOnlySpend.restore(s.snapshot(), 1, 10)!.charge(1, 10n, 10n, 999)).toMatch(/hourly/);
+  });
   it('bounds a request only when it carries a gas limit and a fee', () => {
     expect(worstCaseFee({ gas: 2n, maxFeePerGas: 3n })).toBe(6n);
     expect(worstCaseFee({ gas: 2n, gasPrice: 4n })).toBe(8n);

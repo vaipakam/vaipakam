@@ -24,7 +24,7 @@
  * (`runKeeperTick`'s good-tick hook), only while the mode is armed.
  */
 import { classifyDbFailure, type DbObservation } from '../src/chainOnly/faultRun';
-import { decideTick, INITIAL_STATE, readMaxHours, type ControllerState, type Stay } from '../src/chainOnly/controller';
+import { decideTick, INITIAL_STATE, readMaxHours, type ChainOnlyCase, type ControllerState, type Stay } from '../src/chainOnly/controller';
 import { buildRecord, validateRecord, type RecordVerdict } from '../src/chainOnly/record';
 import { ChainOnlySpend, DEFAULT_SENDS_PER_HOUR, DEFAULT_SENDS_PER_MODE, readSendCount } from '../src/chainOnly/spendCap';
 import { modeEntry, parseJournalEntry, runEntry, uploadJournal, type JournalEntry } from '../src/chainOnly/journal';
@@ -104,6 +104,21 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
   const posted = new Map<string, number>();
 
   let state: ControllerState | null = null;
+  // Chain-only passes still running, and the case they were launched in. A
+  // tick that would leave that case (a normal tick, its journal upload, or the
+  // other case) waits until they finish: their journal and sink belong to the
+  // stay they started in.
+  const chainOnlyRunning = new Set<Promise<void>>();
+  let runningCase: ChainOnlyCase | null = null;
+  const trackLaunch =
+    (launch: Launch): Launch =>
+    (passName, run) =>
+      launch(passName, () => {
+        const p = run();
+        chainOnlyRunning.add(p);
+        void p.finally(() => chainOnlyRunning.delete(p)).catch(() => undefined);
+        return p;
+      });
   let spend: ChainOnlySpend | null = null;
   // When the normal path last confirmed the schema, for the record.
   let schemaOkStamp = 0;
@@ -286,6 +301,10 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
     }
 
     const action = decided.action;
+    if (chainOnlyRunning.size > 0 && !(action.kind === 'chain-only' && action.case === runningCase)) {
+      deps.log(`[keeper-host] tick held: ${chainOnlyRunning.size} chain-only pass(es) from case ${runningCase} are still running; the keeper leaves that case only once they finish`);
+      return;
+    }
     if (action.kind === 'hold') {
       deps.log(`[keeper-host] tick held: ${action.reason}`);
       return;
@@ -341,7 +360,8 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
     }
 
     const live = spend;
-    const outcome: ChainOnlyTickOutcome = await runChainOnly(env, scheduledTimeMs, launch, {
+    runningCase = c;
+    const outcome: ChainOnlyTickOutcome = await runChainOnly(env, scheduledTimeMs, trackLaunch(launch), {
       case: c,
       record: record.record,
       spend: live,

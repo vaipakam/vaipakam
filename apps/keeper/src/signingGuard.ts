@@ -291,7 +291,7 @@ export function guardBeforeSigning<R extends object>(chainId: number, request: R
  * context, never in process state: on the machine a new tick can start while
  * an older tick's passes still run, and each must answer for its own claim.
  */
-type LeaseVerdict = { held: true } | { held: false; reason: string };
+export type LeaseVerdict = { held: true } | { held: false; reason: string };
 
 /** The two questions a pass's lease answers: renew before a signature, and
  *  a read-only check that enough lease remains before a broadcast. */

@@ -43,7 +43,7 @@ import { unminedPrivateSends, type GoodTick } from './chainOnly/goodTick';
 import { senderPoolHealth, signingKeyHealth } from './signingKeyAlert';
 import { resolveSenderPool, signingAccounts } from './senderPool';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import { armDecisionRecord, recordedRun, recordSwitches } from './decisionRecord';
+import { armDecisionRecord, recordedRun, recordSwitches, setRunSink } from './decisionRecord';
 import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, passIsArmed, resolveKeeperAccount } from './keeper';
 import { opsStatusOn, recordDecline, runMachineStatus } from './machineStatusPass';
 /**
@@ -235,6 +235,10 @@ export async function runKeeperTick(
   // and the switch history: names and on/off only, never a value. A failure
   // to record the switches is said and costs the tick nothing.
   armDecisionRecord(resolved.KEEPER_DB, chains);
+  // #4850 — the normal tick records its runs in the database, never through a
+  // chain-only journal sink a stay left behind (the host starts a normal tick
+  // only once no chain-only pass is still running).
+  setRunSink(null);
   try {
     await recordSwitches(switchStates(resolved));
   } catch (err) {

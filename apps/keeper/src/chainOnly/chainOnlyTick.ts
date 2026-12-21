@@ -24,7 +24,7 @@ import { maintenanceD1Stub } from '@vaipakam/lib/d1Maintenance';
 import { getChainConfigs, resolveEnv, type WorkerEnv } from '../env';
 import { armEpochFenceWith, configuredDiamonds, type IndexerAdoptionRow } from '../epochFence';
 import { armDecisionRecord, setRunSink, type JournaledRun } from '../decisionRecord';
-import { armSigningGuard, armedGasCeiling, runUnderLeaseFence, type LeaseFence, type PreparedFees } from '../signingGuard';
+import { armSigningGuard, armedGasCeiling, runUnderLeaseFence, type LeaseFence, type LeaseVerdict, type PreparedFees } from '../signingGuard';
 import { armSubmissionRoutes, readSubmissionRoutes } from '../submissionRoute';
 import { d1NonceReservations } from '../privateNonce';
 import { d1PrivateSendRecords } from '../privateRebroadcast';
@@ -136,14 +136,21 @@ function chainMinedCount(chains: readonly { id: number; rpc?: string }[]): Mined
   };
 }
 
-/** The spend cap's charge for one request. */
-function chargeFor(spend: ChainOnlySpend, now: () => number) {
+/** The spend cap's charge for one request. A refusal by the cap itself is
+ *  also an ops alert, one stable line per network (the poster keeps a repeat
+ *  of the same line to one in ten minutes), so a budget that stops protective
+ *  sends is never a silence. */
+function chargeFor(spend: ChainOnlySpend, now: () => number, alert: (line: string) => Promise<void>) {
   return (chainId: number, request: PreparedFees): string | null => {
     const cost = worstCaseFee(request);
     if (cost === null) return 'the send has no bounded fee';
     const ceiling = armedGasCeiling(chainId);
     if ('unread' in ceiling) return `the network's gas ceiling cannot be read (${ceiling.unread})`;
-    return spend.charge(chainId, cost, ceiling.ceiling.maxTxFeeWei, now());
+    const refused = spend.charge(chainId, cost, ceiling.ceiling.maxTxFeeWei, now());
+    if (refused !== null) {
+      void alert(`Keeper chain-only mode: the spend cap stopped a send on network ${chainId}; nothing more is sent there until the cap allows it (CHAIN_ONLY_SENDS_PER_HOUR, CHAIN_ONLY_SENDS_PER_MODE).`).catch(() => undefined);
+    }
+    return refused;
   };
 }
 
@@ -173,7 +180,11 @@ export async function runChainOnlyTick(
     { held: (chainId, line) => deps.alert(`Keeper send held on chain ${chainId} (chain-only mode): ${line}`) },
   );
 
-  const charge = chargeFor(deps.spend, now);
+  const charge = chargeFor(deps.spend, now, deps.alert);
+  // Every send checks the stay is still active, in both cases: a pass still
+  // running when a later tick ends or caps the stay sends nothing more.
+  const stayVerdict = () =>
+    deps.stayActive() ? null : 'the chain-only stay ended or reached its cap';
   let baseFence: (pass: string) => LeaseFence;
 
   if (c === 'A') {
@@ -201,7 +212,14 @@ export async function runChainOnlyTick(
     setRunSink(null);
     const takeoverRefusal = (chainId: number) =>
       takeover.has(chainId) ? `the lease takeover is not done on network ${chainId}, so nothing is sent there` : null;
-    baseFence = () => ({ ...createPassLeaseFence(keeperDb, fence), refusal: takeoverRefusal, charge });
+    baseFence = () => {
+      const lease = createPassLeaseFence(keeperDb, fence);
+      const gated = (check: () => Promise<LeaseVerdict>) => async (): Promise<LeaseVerdict> => {
+        const ended = stayVerdict();
+        return ended === null ? check() : { held: false, reason: ended };
+      };
+      return { ...lease, renew: gated(() => lease.renew()), beforeBroadcast: gated(() => lease.beforeBroadcast()), refusal: takeoverRefusal, charge };
+    };
   } else {
     // The keeper database is down: public route everywhere, nonces from the
     // chain, no reservation record, and the journal in place of the record.
@@ -215,7 +233,10 @@ export async function runChainOnlyTick(
     armDecisionRecord(resolved.KEEPER_DB, chains);
     setRunSink(deps.journalRun);
     const holds = await privateSendHolds(deps.record, deps.minedCount ?? chainMinedCount(chains));
-    const active = async () => (deps.stayActive() ? { held: true as const } : { held: false as const, reason: 'the chain-only stay ended or reached its cap' });
+    const active = async (): Promise<LeaseVerdict> => {
+      const ended = stayVerdict();
+      return ended === null ? { held: true } : { held: false, reason: ended };
+    };
     baseFence = (pass) => {
       const row = chainOnlyPass(pass)!;
       return {

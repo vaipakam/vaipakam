@@ -283,6 +283,38 @@ describe('the host step', () => {
     expect(keeper.db.prepare('SELECT COUNT(*) AS n FROM keeper_send').get()).toEqual({ n: 1 });
   });
 
+  it('leaves a stay only once its chain-only passes finish: no upload, no normal tick before', async () => {
+    const env = baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', DB: down });
+    writeGoodRecord(env);
+    let finish!: () => void;
+    const pending = new Promise<void>((r) => (finish = r));
+    const chainOnly = vi.fn(async (_e: unknown, _t: unknown, launch: (n: string, r: () => Promise<void>) => void) => {
+      launch('periodicSettle', () => pending);
+      return { ran: ['periodicSettle'], skipped: [] };
+    });
+    const tick = host(chainOnly as never);
+    const launch = (_n: string, r: () => Promise<void>) => void r();
+    await tick(env, 0, launch, vi.fn()); // case A, one pass left running
+    store.appendJournal(runEntry('A', 'host:a', run(), wall));
+
+    const keeper = createKeeperD1();
+    const ok = Object.assign(Object.create(null), { prepare: (sql: string) => (sql === 'SELECT 1' ? { first: async () => ({}) } : keeper.d1.prepare(sql)) });
+    const normal = vi.fn(async () => undefined);
+    wall += 60_000;
+    await tick(baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', KEEPER_DB: ok }), 0, launch, normal);
+    expect(normal).not.toHaveBeenCalled();
+    expect(store.readJournal()).not.toEqual([]);
+    expect(lines.join('\n')).toMatch(/still running/);
+
+    finish();
+    await pending;
+    await new Promise((r) => setTimeout(r, 0));
+    wall += 60_000;
+    await tick(baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', KEEPER_DB: ok }), 0, launch, normal);
+    expect(normal).toHaveBeenCalledTimes(1);
+    expect(store.readJournal()).toEqual([]);
+  });
+
   it('holds when the stay spend on disk is malformed, never taking it as zero', async () => {
     const env = baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', DB: down });
     writeGoodRecord(env);

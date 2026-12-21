@@ -100,7 +100,10 @@ export class ChainOnlySpend {
     if (costWei <= 0n || maxTxFeeWei <= 0n) return 'the send has no bounded fee';
     const hourBudget = maxTxFeeWei * BigInt(this.sendsPerHour);
     const modeBudget = maxTxFeeWei * BigInt(this.sendsPerMode);
-    const recent = (this.charges.get(chainId) ?? []).filter((c) => nowMs - c.atMs < HOUR_MS && c.atMs <= nowMs);
+    // A charge stamped after `nowMs` (the wall clock was set back) is kept:
+    // it was just spent, and dropping it would refill the hour. It ages out
+    // once the clock passes its stamp by an hour.
+    const recent = (this.charges.get(chainId) ?? []).filter((c) => nowMs - c.atMs < HOUR_MS);
     const hour = recent.reduce((s, c) => s + c.wei, 0n);
     const stay = this.total.get(chainId) ?? 0n;
     if (stay + costWei > modeBudget) {
