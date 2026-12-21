@@ -5645,6 +5645,10 @@ const copySource = {
       // #4537 C4 — basket collateral an in-kind close-out held for the
       // borrower's side, released by the same claim.
       basketRestHeld: tmpl('{{amount}} of basket collateral held for you', ['amount']),
+      // #4537 C4 (Codex #4824 r6) — a lender's basket slice an in-kind
+      // close-out recorded, moved to the lender's vault by the same claim.
+      basketSlice: tmpl('{{amount}} of basket collateral', ['amount']),
+      basketSlicesUnread: 'basket collateral (the amounts could not be read)',
       // #2373 r3 — a payout the claim itself can still change.
       provisionalAmount: tmpl('{{payout}} (may change when you claim)', ['payout']),
       fallbackMayChange:

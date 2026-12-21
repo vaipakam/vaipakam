@@ -2724,6 +2724,8 @@
         "swapSurplus": "{{amount}} left over from the swap that repaid the loan",
         "extraCollateral": "{{amount}} of added collateral",
         "basketRestHeld": "{{amount}} of basket collateral held for you",
+        "basketSlice": "{{amount}} of basket collateral",
+        "basketSlicesUnread": "basket collateral (the amounts could not be read)",
         "provisionalAmount": "{{payout}} (may change when you claim)",
         "fallbackMayChange": "This is what is recorded for you right now. When you claim, the platform first tries to match this loan with another open loan. If it finds a match, you receive the loan’s asset instead, for all or part of this, so the final payout can differ.",
         "recoveredFromDefault": "{{amount}}{{held}} recovered from the default",

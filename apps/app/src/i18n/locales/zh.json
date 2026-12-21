@@ -2054,6 +2054,8 @@
         "swapSurplus": "偿还贷款的兑换剩余的 {{amount}}",
         "extraCollateral": "追加的抵押品 {{amount}}",
         "basketRestHeld": "为你保留的篮子抵押品 {{amount}}",
+        "basketSlice": "{{amount}} 篮子抵押品",
+        "basketSlicesUnread": "篮子抵押品（无法读取金额）",
         "provisionalAmount": "{{payout}}（领取时可能变化）",
         "fallbackMayChange": "这是目前为你记录的内容。领取时，平台会先尝试把这笔贷款与另一笔未结贷款撮合。如果找到匹配，你将改为收到贷款资产（全部或部分），因此最终到账可能不同。",
         "recoveredFromDefault": "从违约中回收 {{amount}}{{held}}",

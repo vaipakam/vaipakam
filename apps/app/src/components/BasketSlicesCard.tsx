@@ -13,8 +13,10 @@
  * lock. The outcome is read from the receipt (`BasketSliceHandedOver` with
  * the measured amount, `BasketSliceKept`), never assumed. When every slice is
  * still refused the chain reverts `BasketSlicesRefused`, which the shared
- * error decoder words. It renders nothing when no slice is recorded, and says
- * so when the record or the amounts could not be read.
+ * error decoder words. A partial outcome stays beside the retry, which keeps
+ * offering the slices the refreshed record still holds (Codex #4824 r6). It
+ * renders nothing when no slice is recorded, and says so when the record or
+ * the amounts could not be read.
  */
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -76,7 +78,11 @@ export function BasketSlicesCard({
 
   if (!enabled) return null;
   const data = slices.data;
-  if (!outcome && (data === undefined || (data !== 'unconfirmed' && !data.recorded))) return null;
+  const stillRecorded = data === 'unconfirmed' || (data !== undefined && data.recorded);
+  if (!outcome && !stillRecorded) return null;
+  // After a retry the record is read again; until it arrives the old one is
+  // not shown as still waiting.
+  const showControls = stillRecorded && !(outcome && slices.isFetching);
 
   async function retry() {
     if (!publicClient || !address) return;
@@ -132,7 +138,10 @@ export function BasketSlicesCard({
             <p className="muted">{t.allCollected}</p>
           )}
         </div>
-      ) : data === 'unconfirmed' ? (
+      ) : null}
+      {/* Codex #4824 r6 — a partial outcome sits beside the controls: the
+          retry stays on the refreshed record while any slice remains. */}
+      {!showControls ? null : data === 'unconfirmed' ? (
         <p className="muted">{t.unconfirmed}</p>
       ) : (
         <>

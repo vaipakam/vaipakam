@@ -1468,12 +1468,17 @@ export const ROW_RULES: readonly RowRule[] = [
   // borrower's rest is released in place (BasketLegReturned, no row). The
   // lender's side's slices wait under the lien in the borrower's vault and
   // move at the lender position holder's claim, measured.
+  //
+  // Both moves leave the LOAN RECORD's borrower's vault (`loan.borrower`),
+  // which a transfer of the borrower position token does not change: the
+  // paying party is that record borrower, never the token's holder at the
+  // event (Codex #4824 r6, the BasketRestReleased rule below).
   {
     id: 'BasketTreasuryShareTaken.amount',
     event: 'BasketTreasuryShareTaken',
     amount: { arg: 'amount' },
     asset: { arg: 'asset' },
-    legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' }],
+    legs: [{ party: { recordBorrower: true }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' }],
   },
   {
     id: 'BasketSliceHandedOver.amount',
@@ -1482,7 +1487,7 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: { arg: 'asset' },
     counter: { asset: { loan: 'principal' } },
     legs: [
-      { party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
       // The receiving party is the vault the slice went to, named by the
       // event: the lender position holder at the claim.
       { party: { arg: 'to' }, direction: 'in', kind: 'Collateral received instead', side: 'lender' },

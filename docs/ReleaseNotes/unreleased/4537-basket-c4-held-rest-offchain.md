@@ -29,3 +29,12 @@ same vault is no money row, and a short arrival is said. Plain-language
 messages for the in-kind close-out's refusals (nothing held to claim, a
 lender share its token refused, a price not trusted) are added in every
 language.
+
+The lender's claim on a basket loan closed in kind now names the basket
+collateral it moves to the lender's vault, leg by leg, on the Claims page, in
+Claim everything and in the confirmation, even when the claim row itself is
+zero; amounts the app cannot read are said to be unread. After a partial
+retry of the basket collateral still to collect, the result stays on the card
+beside the retry for what remains. The account statement charges a lender's
+basket share and the treasury's share to the vault they actually leave, the
+loan record's borrower, even after the borrower position changed hands.

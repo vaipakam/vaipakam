@@ -2054,6 +2054,8 @@
         "swapSurplus": "{{amount}} übrig aus dem Tausch, der den Kredit getilgt hat",
         "extraCollateral": "{{amount}} hinzugefügte Sicherheit",
         "basketRestHeld": "{{amount}} Korb-Sicherheit für dich gehalten",
+        "basketSlice": "{{amount}} Korb-Sicherheit",
+        "basketSlicesUnread": "Korb-Sicherheit (die Beträge konnten nicht gelesen werden)",
         "provisionalAmount": "{{payout}} (kann sich beim Abholen ändern)",
         "fallbackMayChange": "Das ist der Stand, der gerade für Sie erfasst ist. Beim Abholen versucht die Plattform zuerst, diesen Kredit mit einem anderen offenen Kredit abzugleichen. Findet sie einen Treffer, erhalten Sie stattdessen den Vermögenswert des Kredits – für alles oder einen Teil davon –, daher kann die endgültige Auszahlung abweichen.",
         "recoveredFromDefault": "{{amount}}{{held}} aus dem Ausfall zurückgewonnen",

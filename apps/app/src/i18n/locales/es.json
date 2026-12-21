@@ -2054,6 +2054,8 @@
         "swapSurplus": "{{amount}} sobrantes del swap que pagó el préstamo",
         "extraCollateral": "{{amount}} de garantía añadida",
         "basketRestHeld": "{{amount}} de garantía de cesta retenida para ti",
+        "basketSlice": "{{amount}} de garantía de cesta",
+        "basketSlicesUnread": "garantía de cesta (no se pudieron leer los importes)",
         "provisionalAmount": "{{payout}} (puede cambiar al reclamar)",
         "fallbackMayChange": "Esto es lo que está registrado para ti ahora mismo. Al reclamar, la plataforma intenta primero emparejar este préstamo con otro préstamo abierto. Si encuentra una coincidencia, recibes el activo del préstamo en su lugar, por todo o parte de esto, así que el pago final puede ser distinto.",
         "recoveredFromDefault": "{{amount}}{{held}} recuperado del default",

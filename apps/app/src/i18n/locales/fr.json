@@ -2054,6 +2054,8 @@
         "swapSurplus": "{{amount}} restants de l’échange qui a remboursé le prêt",
         "extraCollateral": "{{amount}} de garantie ajoutée",
         "basketRestHeld": "{{amount}} de garantie de panier conservée pour vous",
+        "basketSlice": "{{amount}} de garantie de panier",
+        "basketSlicesUnread": "garantie de panier (les montants n’ont pas pu être lus)",
         "provisionalAmount": "{{payout}} (peut changer au moment de la réclamation)",
         "fallbackMayChange": "Voici ce qui est enregistré pour vous en ce moment. Lorsque vous réclamez, la plateforme essaie d’abord d’associer ce prêt à un autre prêt ouvert. Si elle trouve une correspondance, vous recevez l’actif du prêt à la place, pour tout ou partie de ce montant ; le paiement final peut donc différer.",
         "recoveredFromDefault": "{{amount}}{{held}} récupéré après le défaut",

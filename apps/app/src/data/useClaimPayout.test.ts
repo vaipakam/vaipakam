@@ -356,6 +356,39 @@ describe('lenderPayoutWhat', () => {
   });
 });
 
+describe('lenderPayoutWhat — basket slices (#4537 C4, Codex #4824 r6)', () => {
+  const base = {
+    base: null,
+    nftClaim: null,
+    held: null,
+    principalPlusInterest: null,
+    collateral: '1 WETH',
+    labels,
+  };
+
+  it('states each slice as the payout of a zero claim row, never nothing recovered', () => {
+    const what = lenderPayoutWhat({
+      ...base,
+      kind: 'default',
+      recordedZero: true,
+      slices: [known('6 WETH'), known('2 WBTC')],
+    });
+    expect(what).not.toBe(labels.nothingRecovered);
+    expect(what).toContain(labels.basketSlice('6 WETH'));
+    expect(what).toContain(labels.basketSlice('2 WBTC'));
+  });
+
+  it('adds slices beside a recovered amount', () => {
+    const what = lenderPayoutWhat({ ...base, kind: 'default', base: known('5 USDC'), slices: [known('6 WETH')] });
+    expect(what).toBe(labels.recoveredFromDefault('5 USDC', ` + ${labels.basketSlice('6 WETH')}`));
+  });
+
+  it('says the amounts could not be read when the record holds slices it cannot size', () => {
+    const what = lenderPayoutWhat({ ...base, kind: 'default', recordedZero: true, slicesUnread: true });
+    expect(what.toLowerCase()).toContain(labels.basketSlicesUnread.toLowerCase());
+  });
+});
+
 describe('rentalPayoutWhat', () => {
   const nft = 'NFT 0xab…cd #7';
   // #2373 r5 — the fee amount is stated as loading, not dropped to the

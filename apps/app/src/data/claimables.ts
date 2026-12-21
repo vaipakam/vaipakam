@@ -62,6 +62,7 @@ import {
 } from './claimVerdictCache';
 import { readPositionHolderOn } from '../contracts/positionNft';
 import { readBasketRestHeld } from './basketRestHeld';
+import { readBasketSlices } from './basketSlices';
 
 const REFRESH_MS = 30_000;
 
@@ -237,6 +238,16 @@ export interface ClaimDetail {
    *  borrower side open for it, so it makes a claim actionable by itself.
    *  Empty on the lender side and on a loan that is not a basket. */
   heldRest: { asset: string; amount: bigint }[];
+  /** #4537 C4 (Codex #4824 r6) — the lender's basket slices an in-kind
+   *  close-out recorded for this claim (`basketSlicesRecorded`): each leg's
+   *  record less the rest held for the borrower's side, one entry per leg
+   *  with an amount. `claimAsLender` moves them to the lender holder's vault
+   *  beside the claim row, so a zero-amount row still pays these. `'unread'`
+   *  when the record says slices remain but their amounts could not be read
+   *  (the payout states that instead of a figure). Empty on the borrower
+   *  side, once the lender claim has run, and on a loan that is not a
+   *  basket. */
+  lenderSlices: { asset: string; amount: bigint }[] | 'unread';
   /** #2374 — what the loan owed when it defaulted. `none` unless this is a
    *  defaulted or fallback-pending lender claim on an ERC-20 loan with a
    *  record. */
@@ -402,6 +413,22 @@ export async function probeClaim(
       heldRest = read;
     }
 
+    // #4537 C4 (Codex #4824 r6) — the lender's basket slices the same
+    // close-out recorded. The lender claim moves them, so they belong to the
+    // claim's payout while that claim is still open; a basket closed in kind
+    // before any leg sold has a zero claim row and these as its whole payout.
+    let lenderSlices: { asset: string; amount: bigint }[] | 'unread' = [];
+    if (
+      isLender &&
+      !claimed &&
+      loan.assetType === AssetType.ERC20 &&
+      (loan.status === 'defaulted' || loan.status === 'liquidated')
+    ) {
+      const read = await readBasketSlices(publicClient, diamond, loan.loanId);
+      if (read === 'unconfirmed') return UNCONFIRMED;
+      if (read.recorded) lenderSlices = read.legs ?? 'unread';
+    }
+
     // #2373 r5 — the asset held proceeds are paid in. An ERC-20 loan's is
     // the lending asset already on the row; a rental's is its prepay asset,
     // which the row does not carry, so read it — only in the rare case that
@@ -487,6 +514,7 @@ export async function probeClaim(
             surplus,
             extraCollateral,
             heldRest,
+            lenderSlices,
             owedAtDefault,
             owedAtInternalMatch,
           },

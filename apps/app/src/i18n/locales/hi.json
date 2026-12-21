@@ -2054,6 +2054,8 @@
         "swapSurplus": "loan चुकाने वाले swap से बचे {{amount}}",
         "extraCollateral": "{{amount}} जोड़ा गया कोलैटरल",
         "basketRestHeld": "आपके लिए रखा गया बास्केट कोलैटरल {{amount}}",
+        "basketSlice": "{{amount}} बास्केट संपार्श्विक",
+        "basketSlicesUnread": "बास्केट संपार्श्विक (राशियाँ पढ़ी नहीं जा सकीं)",
         "provisionalAmount": "{{payout}} (क्लेम करते समय बदल सकता है)",
         "fallbackMayChange": "यह वह है जो अभी आपके लिए दर्ज है। क्लेम करते समय प्लेटफ़ॉर्म पहले इस लोन को किसी दूसरे खुले लोन से मिलाने की कोशिश करता है। मेल मिलने पर आपको इसके पूरे या कुछ हिस्से के बदले लोन वाला एसेट मिलता है, इसलिए अंतिम भुगतान अलग हो सकता है।",
         "recoveredFromDefault": "Default से {{amount}}{{held}} recovered",
