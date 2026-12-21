@@ -1,4 +1,4 @@
-## Keeper — machine cross-watch drill recorded (PR #TBD)
+## Keeper — machine cross-watch drill recorded (PR #4852)
 
 The machine cross-watch now runs on the testnet third machine, armed on the owner's word, and watches the keeper primary, the services machine and the keeper standby every five minutes.
 
