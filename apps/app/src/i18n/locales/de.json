@@ -1712,18 +1712,27 @@
     },
     "basketRest": {
       "title": "Für die Kreditnehmerseite gehaltene Korb-Sicherheit",
-      "body": "Dieser Kredit wurde abgeschlossen, indem seine Korb-Sicherheit in Sachwerten aufgeteilt wurde. Der unten genannte Teil wird für die Kreditnehmerseite bis zu ihrem Anspruch gehalten. Mit dem Anspruch wird er zu freiem Guthaben in deinem Vault.",
-      "unconfirmed": "Die gehaltene Korb-Sicherheit konnte gerade nicht gelesen werden. Es wurde nichts gesendet; sie wird in Kürze erneut gelesen.",
-      "action": "Gehaltene Korb-Sicherheit beanspruchen",
-      "confirmAction": "Bestätigen — gehaltene Korb-Sicherheit beanspruchen",
-      "done": "Beansprucht. Die gehaltene Korb-Sicherheit ist jetzt freies Guthaben in deinem Vault.",
+      "body": "Dieser Kredit wurde abgeschlossen, indem seine Korb-Sicherheit in Sachwerten aufgeteilt wurde. Die Beträge unten werden für die Kreditnehmerseite gehalten. Dein Kreditnehmer-Anspruch auf dieser Seite gibt sie als freies Guthaben in deinen Vault frei.",
+      "unconfirmed": "Die gehaltene Korb-Sicherheit konnte gerade nicht gelesen werden. Es wurde nichts gesendet; sie wird in Kürze erneut gelesen."
+    },
+    "basketSlices": {
+      "title": "Korb-Sicherheit noch abzuholen",
+      "body": "Dein Kreditgeber-Anspruch auf diesen Kredit konnte nicht jeden Anteil seiner Korb-Sicherheit bewegen: Der Token jedes Anteils unten hat die Übertragung abgelehnt. Jeder Anteil bleibt für die Kreditgeberseite verbucht, und dein Kreditgeber-Positionstoken bleibt bestehen, bis er abgeholt ist. Versuche es erneut, um zu bewegen, was die Tokens jetzt annehmen.",
+      "unconfirmed": "Ob noch Korb-Sicherheit für die Kreditgeberseite verbucht ist, konnte gerade nicht gelesen werden. Nichts wurde gesendet; es wird in Kürze erneut gelesen.",
+      "legsUnread": "Für die Kreditgeberseite ist noch Korb-Sicherheit verbucht, aber der Betrag jedes Anteils konnte gerade nicht gelesen werden.",
+      "action": "Erneut abholen",
+      "confirmAction": "Bestätigen — Korb-Sicherheit abholen",
+      "handedOverIntro": "In deinen Vault bewegt, wie bei Ankunft gemessen:",
+      "keptIntro": "Erneut von seinem Token abgelehnt und weiter für dich verbucht:",
+      "allCollected": "Alle Anteile sind abgeholt. Für die Kreditgeberseite dieses Kredits ist nichts mehr verbucht.",
+      "keptAtClaim": "Ein Teil der Korb-Sicherheit konnte nicht bewegt werden, weil sein Token ihn abgelehnt hat. Er bleibt für dich verbucht; hole ihn über die Karte auf dieser Seite ab.",
       "receipt": {
-        "youReceive": "Jeden oben genannten Betrag als freies Guthaben in deinem Vault, bereit zur Auszahlung.",
+        "youReceive": "Jeder Anteil, dessen Token die Übertragung jetzt annimmt, als freies Guthaben in deinen Vault. Ein weiter abgelehnter Anteil bleibt für einen späteren Versuch verbucht.",
         "youLock": "Nichts.",
-        "youMayOwe": "Nur Netzwerkgebühren für diese eine Transaktion.",
-        "youCanLose": "Nichts. Der Anspruch gibt nur für deine Seite gehaltene Sicherheit frei.",
+        "youMayOwe": "Nur Netzwerk-Gas für diese eine Transaktion.",
+        "youCanLose": "Nichts. Werden alle Anteile weiter abgelehnt, wird die Transaktion abgelehnt und nichts bewegt sich.",
         "fees": "Keine.",
-        "whenThisEnds": "Sobald die Transaktion bestätigt ist."
+        "whenThisEnds": "Wenn die Transaktion bestätigt ist."
       }
     },
     "loanSale": {
@@ -2044,6 +2053,7 @@
         "heldFor": "{{amount}} für Sie verwahrt",
         "swapSurplus": "{{amount}} übrig aus dem Tausch, der den Kredit getilgt hat",
         "extraCollateral": "{{amount}} hinzugefügte Sicherheit",
+        "basketRestHeld": "{{amount}} Korb-Sicherheit für dich gehalten",
         "provisionalAmount": "{{payout}} (kann sich beim Abholen ändern)",
         "fallbackMayChange": "Das ist der Stand, der gerade für Sie erfasst ist. Beim Abholen versucht die Plattform zuerst, diesen Kredit mit einem anderen offenen Kredit abzugleichen. Findet sie einen Treffer, erhalten Sie stattdessen den Vermögenswert des Kredits – für alles oder einen Teil davon –, daher kann die endgültige Auszahlung abweichen.",
         "recoveredFromDefault": "{{amount}}{{held}} aus dem Ausfall zurückgewonnen",

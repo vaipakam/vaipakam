@@ -83,6 +83,13 @@ export function useClaimPayoutText(
   const claimAssetMeta = useTokenMeta(loan?.claim.asset ?? undefined);
   const surplusMeta = useTokenMeta(loan?.claim.surplus?.asset);
   const extraMeta = useTokenMeta(loan?.claim.extraCollateral?.asset);
+  // #4537 C4 — a basket has at most three legs, so the held rest's token
+  // details are read through three fixed calls (the hooks order never moves).
+  const restMeta = [
+    useTokenMeta(loan?.claim.heldRest?.[0]?.asset),
+    useTokenMeta(loan?.claim.heldRest?.[1]?.asset),
+    useTokenMeta(loan?.claim.heldRest?.[2]?.asset),
+  ];
   const hasHeld = loan !== undefined && loan.role === 'lender' && loan.claim.heldForLender > 0n;
   const heldMeta = useTokenMeta(hasHeld ? (loan?.claim.heldAsset ?? undefined) : undefined);
   if (!loan) return null;
@@ -202,6 +209,10 @@ export function useClaimPayoutText(
       extraCollateral: loan.claim.extraCollateral
         ? laneAmount(loan.claim.extraCollateral.amount, extraMeta, fmt)
         : null,
+      // Basket collateral held for the borrower's side, one lane per leg.
+      heldRest: (loan.claim.heldRest ?? [])
+        .map((r, i) => laneAmount(r.amount, restMeta[i] ?? { isError: true }, fmt))
+        .filter((l): l is LaneAmount => l !== null),
       collateral: collateralStr,
       labels,
     });
@@ -358,6 +369,8 @@ export function borrowerPayoutWhat(args: {
   returnedNft: string | null;
   surplus: LaneAmount | null;
   extraCollateral: LaneAmount | null;
+  /** #4537 C4 — basket collateral held for the borrower's side, per leg. */
+  heldRest?: LaneAmount[];
   /** Describes the collateral when no lane names an amount. */
   collateral: string;
   labels: RowLabels;
@@ -375,6 +388,7 @@ export function borrowerPayoutWhat(args: {
   }
   if (args.surplus) lanes.push(labels.swapSurplus(amountPhrase(args.surplus, labels)));
   if (args.extraCollateral) lanes.push(labels.extraCollateral(amountPhrase(args.extraCollateral, labels)));
+  for (const rest of args.heldRest ?? []) lanes.push(labels.basketRestHeld(amountPhrase(rest, labels)));
   if (lanes.length > 0) return joinLanes(lanes);
   if (args.status === 'defaulted' || args.status === 'liquidated') return labels.surplusAfterLiquidation;
   if (args.status === 'internal_matched') return labels.residualAfterMatch;

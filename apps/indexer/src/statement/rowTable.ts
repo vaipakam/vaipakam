@@ -1494,7 +1494,7 @@ export const ROW_RULES: readonly RowRule[] = [
   // #4537 C4 round 2 — a borrower rest held at the close-out because the
   // borrower position's holder was flagged then (BasketRestHeld, no row: it
   // stays in the record borrower's own vault, under the lien) is released at
-  // the holder's `claimBasketRest`. It moves only when the claimer is not the
+  // the holder's borrower claim, `claimAsBorrower`. It moves only when the claimer is not the
   // record borrower (the borrower token changed hands after the close-out);
   // otherwise it becomes free in the same vault, which is no money row.
   {

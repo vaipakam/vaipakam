@@ -7231,7 +7231,7 @@ export async function processLoanLogs(
       // #4537 C4 round 2 — a borrower rest of a basket closed in kind, held
       // under the lien because the borrower position's holder was flagged at
       // the close-out (BasketRestHeld, in the split's transaction), then
-      // released at the holder's `claimBasketRest` (BasketRestReleased). The
+      // released at the holder's borrower claim, `claimAsBorrower` (BasketRestReleased). The
       // loan is already Defaulted; only its leg record changed (a held rest
       // stays in the leg record until it is claimed). The amounts are the
       // events' own, recorded by the activity ledger. Moving the row's last

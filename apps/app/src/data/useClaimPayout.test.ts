@@ -250,6 +250,21 @@ describe('borrowerPayoutWhat', () => {
     expect(what.charAt(0)).toBe(what.charAt(0).toUpperCase());
   });
 
+  it('states each basket leg held for the borrower as its own lane (#4537 C4)', () => {
+    const what = borrowerPayoutWhat({
+      ...base,
+      base: known('5 USDC'),
+      heldRest: [known('0.5 WETH'), unreadable],
+    });
+    expect(what).toBe(
+      [
+        '5 USDC',
+        labels.basketRestHeld('0.5 WETH'),
+        labels.basketRestHeld(labels.amountUnreadableInline),
+      ].join(' + '),
+    );
+  });
+
   it('falls back to a plain description only when no lane names anything', () => {
     expect(borrowerPayoutWhat(base)).toBe(labels.surplusAfterLiquidation);
     expect(borrowerPayoutWhat({ ...base, status: 'internal_matched' })).toBe(labels.residualAfterMatch);

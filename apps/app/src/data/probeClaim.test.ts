@@ -30,6 +30,9 @@ function client(reads: Reads): PublicClient {
     readContract: async ({ functionName }: { functionName: string }) => {
       // The holder read pairs `ownerOf` with the Diamond's retirement flag.
       if (functionName === 'isPositionRetired' && !('isPositionRetired' in reads)) return false;
+      // #4537 C4 — a closed borrower claim also reads the basket rest held
+      // for the borrower's side; a loan that is not a basket holds none.
+      if (functionName === 'getBasketRestHeld' && !('getBasketRestHeld' in reads)) return [[], []];
       if (!(functionName in reads)) throw new Error(`unexpected read ${functionName}`);
       const r = reads[functionName];
       return typeof r === 'function' ? (r as () => unknown)() : r;
@@ -464,5 +467,82 @@ describe('probeClaim — what internal matching cleared (#2427)', () => {
       const r = await probeClaim(client(lenderReads), DIAMOND, ME, loan as PositionLoan);
       if (r.kind === 'claimable') expect(r.loan.claim.owedAtInternalMatch).toEqual({ kind: 'none' });
     }
+  });
+});
+
+describe('probeClaim — basket collateral held for the borrower (#4537 C4)', () => {
+  const WBTC = '0x00000000000000000000000000000000000000e2';
+
+  it('lists a claim whose only open lane is a held basket rest', async () => {
+    const r = await probeClaim(
+      client({
+        ownerOf: ME,
+        getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
+        getBorrowerSurplusClaim: [USDC, 0n, false],
+        getLoanCollateralLien: noLien,
+        getBasketRestHeld: [[WETH, WBTC], [4n, 0n]],
+      }),
+      DIAMOND,
+      ME,
+      borrowerLoan,
+    );
+    expect(r.kind).toBe('claimable');
+    expect(r.kind === 'claimable' && r.loan.claim.heldRest).toEqual([{ asset: WETH, amount: 4n }]);
+  });
+
+  it('reports a transport failure on the held-rest read as unconfirmed, never as none', async () => {
+    const r = await probeClaim(
+      client({
+        ownerOf: ME,
+        getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
+        getBorrowerSurplusClaim: [USDC, 0n, false],
+        getLoanCollateralLien: noLien,
+        getBasketRestHeld: () => {
+          throw new Error('fetch failed');
+        },
+      }),
+      DIAMOND,
+      ME,
+      borrowerLoan,
+    );
+    expect(r.kind).toBe('unconfirmed');
+  });
+
+  it('reads a Diamond without the view (a revert) as nothing held', async () => {
+    const r = await probeClaim(
+      client({
+        ownerOf: ME,
+        getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
+        getBorrowerSurplusClaim: [USDC, 0n, false],
+        getLoanCollateralLien: noLien,
+        getBasketRestHeld: () => {
+          throw revert();
+        },
+      }),
+      DIAMOND,
+      ME,
+      borrowerLoan,
+    );
+    expect(r.kind).toBe('none');
+  });
+
+  it('never reads it for the lender side', async () => {
+    const r = await probeClaim(
+      client({
+        ownerOf: ME,
+        getClaimable: [USDC, 9n, false, 0n, 0n, 0n, 0n, false],
+        getBasketRestHeld: () => {
+          throw new Error('should not be read');
+        },
+        getOwedAtDefault: () => {
+          throw revert();
+        },
+      }),
+      DIAMOND,
+      ME,
+      { ...borrowerLoan, role: 'lender' } as PositionLoan,
+    );
+    expect(r.kind).toBe('claimable');
+    expect(r.kind === 'claimable' && r.loan.claim.heldRest).toEqual([]);
   });
 });

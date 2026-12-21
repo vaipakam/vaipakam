@@ -61,6 +61,7 @@ import {
   claimVerdictPut,
 } from './claimVerdictCache';
 import { readPositionHolderOn } from '../contracts/positionNft';
+import { readBasketRestHeld } from './basketRestHeld';
 
 const REFRESH_MS = 30_000;
 
@@ -229,6 +230,13 @@ export interface ClaimDetail {
    *  side. It never makes a claim actionable by itself — the contract's
    *  NothingToClaim guard does not count it. */
   extraCollateral: { asset: string; amount: bigint } | null;
+  /** #4537 C4 — the basket collateral an in-kind close-out held for the
+   *  borrower's side because its holder was flagged then
+   *  (`getBasketRestHeld`), one entry per leg with an amount. A lane in its
+   *  own right: `claimAsBorrower` releases it, and the contract keeps the
+   *  borrower side open for it, so it makes a claim actionable by itself.
+   *  Empty on the lender side and on a loan that is not a basket. */
+  heldRest: { asset: string; amount: bigint }[];
   /** #2374 — what the loan owed when it defaulted. `none` unless this is a
    *  defaulted or fallback-pending lender claim on an ERC-20 loan with a
    *  record. */
@@ -379,6 +387,21 @@ export async function probeClaim(
       }
     }
 
+    // #4537 C4 — basket collateral held for the borrower's side at an
+    // in-kind close-out. Only a defaulted or liquidated ERC-20 loan can carry
+    // it, so no other loan spends the read. A refused read is no lane; a
+    // transport error is a real "couldn't confirm".
+    let heldRest: { asset: string; amount: bigint }[] = [];
+    if (
+      !isLender &&
+      loan.assetType === AssetType.ERC20 &&
+      (loan.status === 'defaulted' || loan.status === 'liquidated')
+    ) {
+      const read = await readBasketRestHeld(publicClient, diamond, loan.loanId);
+      if (read === 'unconfirmed') return UNCONFIRMED;
+      heldRest = read;
+    }
+
     // #2373 r5 — the asset held proceeds are paid in. An ERC-20 loan's is
     // the lending asset already on the row; a rental's is its prepay asset,
     // which the row does not carry, so read it — only in the rare case that
@@ -441,7 +464,9 @@ export async function probeClaim(
     // row already claimed (a close-out that left the borrower nothing of the
     // collateral writes it so) never hides a pending surplus row, and the
     // claim then pays only that lane.
-    const borrowerOtherLaneOpen = !isLender && surplus !== null;
+    // #4537 C4 — a held basket rest is the same kind of lane: the contract
+    // keeps the borrower side open for it (`LibCloseoutFreeze`).
+    const borrowerOtherLaneOpen = !isLender && (surplus !== null || heldRest.length > 0);
     const collateralLaneOpen = !claimed;
     return (collateralLaneOpen && actionable) || borrowerOtherLaneOpen
       ? claimable({
@@ -461,6 +486,7 @@ export async function probeClaim(
             hasRentalNftReturn,
             surplus,
             extraCollateral,
+            heldRest,
             owedAtDefault,
             owedAtInternalMatch,
           },

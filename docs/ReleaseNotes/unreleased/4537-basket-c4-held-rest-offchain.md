@@ -7,10 +7,19 @@ borrower's side instead, in the borrower's own vault under the loan's lien,
 until the holder claims it once the flag clears.
 
 The loan page now shows that held collateral to the borrower position's
-holder, asset by asset, as the chain records it, with a button to claim it.
-The claim makes each amount free balance in the holder's vault. The page
-names only what is held; the reason for a flag appears only in the flagged
-wallet's own banner.
+holder, asset by asset, as the chain records it. The borrower's ordinary
+claim releases it (there is no separate claim), so the claim list and the
+loan page's claim count the held collateral as something to claim and name
+each amount; the claim makes each one free balance in the holder's vault.
+The page names only what is held; the reason for a flag appears only in the
+flagged wallet's own banner.
+
+A lender share whose token refuses the move at the lender's claim stays
+recorded for the lender's side, and the lender position token is kept. The
+claim's done message now says so, and the loan page shows the lender
+position's holder each share still waiting, whatever the loan's status, with
+a button to try again. What a try moved (as measured on arrival) and what was
+refused again are read from the transaction itself.
 
 The activity feed labels the hold and the claim, and the indexer reads the
 loan's collateral again after either. The account statement shows a claim

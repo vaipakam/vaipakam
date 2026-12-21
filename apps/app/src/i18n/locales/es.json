@@ -1712,18 +1712,27 @@
     },
     "basketRest": {
       "title": "Garantía de cesta retenida para el lado prestatario",
-      "body": "Este préstamo se cerró dividiendo su garantía de cesta en especie. La parte de abajo se retiene para el lado prestatario hasta su reclamo. Al reclamarla pasa a ser saldo libre en tu Vault.",
-      "unconfirmed": "No se pudo leer ahora la garantía de cesta retenida. No se envió nada; se vuelve a leer en breve.",
-      "action": "Reclamar la garantía de cesta retenida",
-      "confirmAction": "Confirmar — reclamar la garantía de cesta retenida",
-      "done": "Reclamada. La garantía de cesta retenida es ahora saldo libre en tu Vault.",
+      "body": "Este préstamo se cerró dividiendo su garantía de cesta en especie. Los importes de abajo se retienen para el lado prestatario. Tu reclamo como prestatario en esta página los libera en tu Vault como saldo libre.",
+      "unconfirmed": "No se pudo leer ahora la garantía de cesta retenida. No se envió nada; se vuelve a leer en breve."
+    },
+    "basketSlices": {
+      "title": "Garantía de cesta aún por cobrar",
+      "body": "Tu reclamo como prestamista en este préstamo no pudo mover todas las partes de su garantía de cesta: el token de cada parte de abajo rechazó el movimiento. Cada parte sigue registrada para el lado prestamista, y tu token de posición de prestamista se conserva hasta que se cobre. Vuelve a intentarlo para mover lo que los tokens acepten ahora.",
+      "unconfirmed": "No se pudo leer ahora si queda garantía de cesta registrada para el lado prestamista. No se envió nada; se vuelve a leer en breve.",
+      "legsUnread": "Aún queda garantía de cesta registrada para el lado prestamista, pero el importe de cada parte no se pudo leer ahora.",
+      "action": "Volver a intentar el cobro",
+      "confirmAction": "Confirmar — cobrar la garantía de cesta",
+      "handedOverIntro": "Movido a tu Vault, según lo medido al llegar:",
+      "keptIntro": "Rechazado de nuevo por su token, y aún registrado para ti:",
+      "allCollected": "Todas las partes están cobradas. No queda nada registrado para el lado prestamista de este préstamo.",
+      "keptAtClaim": "Parte de la garantía de cesta no se pudo mover porque su token la rechazó. Sigue registrada para ti; cóbrala desde la tarjeta de esta página.",
       "receipt": {
-        "youReceive": "Cada importe indicado arriba, como saldo libre en tu Vault, listo para retirar.",
+        "youReceive": "Cada parte cuyo token acepte ahora el movimiento, en tu Vault como saldo libre. Una parte aún rechazada sigue registrada para otro intento.",
         "youLock": "Nada.",
-        "youMayOwe": "Solo el gas de red de esta única transacción.",
-        "youCanLose": "Nada. El reclamo solo libera garantía retenida para tu lado.",
+        "youMayOwe": "Solo el gas de red de esta transacción.",
+        "youCanLose": "Nada. Si todas las partes siguen rechazadas, la transacción se rechaza y nada se mueve.",
         "fees": "Ninguna.",
-        "whenThisEnds": "Cuando se confirma la transacción."
+        "whenThisEnds": "Cuando se confirme la transacción."
       }
     },
     "loanSale": {
@@ -2044,6 +2053,7 @@
         "heldFor": "{{amount}} retenido para ti",
         "swapSurplus": "{{amount}} sobrantes del swap que pagó el préstamo",
         "extraCollateral": "{{amount}} de garantía añadida",
+        "basketRestHeld": "{{amount}} de garantía de cesta retenida para ti",
         "provisionalAmount": "{{payout}} (puede cambiar al reclamar)",
         "fallbackMayChange": "Esto es lo que está registrado para ti ahora mismo. Al reclamar, la plataforma intenta primero emparejar este préstamo con otro préstamo abierto. Si encuentra una coincidencia, recibes el activo del préstamo en su lugar, por todo o parte de esto, así que el pago final puede ser distinto.",
         "recoveredFromDefault": "{{amount}}{{held}} recuperado del default",

@@ -266,7 +266,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   BasketRestHeld:
     "#4537 C4 r2 — a flagged borrower holder's rest, held at the in-kind split; the same transaction's BasketLiquidated or BasketDefaulted carries the loan_defaulted row to both parties, which says to see what they can claim",
   BasketRestReleased:
-    "#4537 C4 r2 — a held borrower rest released by the borrower position holder's own claimBasketRest; a party's own step gets no inbox row, and both parties see it on their Activity page",
+    "#4537 C4 r2 — a held borrower rest released by the borrower position holder's own claimAsBorrower; a party's own step gets no inbox row, and both parties see it on their Activity page",
   // ── General safety nets — the SPECIFIC event carries the notification ─
   // #1782 — emitted by `LibLifecycle.transition` for EVERY status edge, so it
   // fires alongside whichever specific terminal event applies. Mapping it would

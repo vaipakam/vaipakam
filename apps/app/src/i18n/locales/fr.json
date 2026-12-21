@@ -1712,17 +1712,26 @@
     },
     "basketRest": {
       "title": "Garantie panier retenue pour le côté emprunteur",
-      "body": "Ce prêt a été clôturé en partageant sa garantie panier en nature. La part ci-dessous est retenue pour le côté emprunteur jusqu’à sa réclamation. La réclamer en fait un solde libre dans votre Vault.",
-      "unconfirmed": "La garantie panier retenue n’a pas pu être lue pour le moment. Rien n’a été envoyé ; elle est relue sous peu.",
-      "action": "Réclamer la garantie panier retenue",
-      "confirmAction": "Confirmer — réclamer la garantie panier retenue",
-      "done": "Réclamée. La garantie panier retenue est maintenant un solde libre dans votre Vault.",
+      "body": "Ce prêt a été clôturé en partageant sa garantie de panier en nature. Les montants ci-dessous sont conservés pour le côté emprunteur. Votre réclamation d’emprunteur sur cette page les libère dans votre Vault comme solde libre.",
+      "unconfirmed": "La garantie panier retenue n’a pas pu être lue pour le moment. Rien n’a été envoyé ; elle est relue sous peu."
+    },
+    "basketSlices": {
+      "title": "Garantie de panier encore à récupérer",
+      "body": "Votre réclamation de prêteur sur ce prêt n’a pas pu déplacer chaque part de sa garantie de panier : le token de chaque part ci-dessous a refusé le transfert. Chaque part reste enregistrée pour le côté prêteur, et votre token de position de prêteur est conservé jusqu’à sa récupération. Réessayez pour déplacer ce que les tokens acceptent désormais.",
+      "unconfirmed": "Impossible de lire pour l’instant si une garantie de panier reste enregistrée pour le côté prêteur. Rien n’a été envoyé ; la lecture est refaite sous peu.",
+      "legsUnread": "Une garantie de panier reste enregistrée pour le côté prêteur, mais le montant de chaque part n’a pas pu être lu pour l’instant.",
+      "action": "Réessayer la récupération",
+      "confirmAction": "Confirmer — récupérer la garantie de panier",
+      "handedOverIntro": "Déplacé dans votre Vault, tel que mesuré à l’arrivée :",
+      "keptIntro": "Refusé à nouveau par son token, et toujours enregistré pour vous :",
+      "allCollected": "Toutes les parts sont récupérées. Plus rien n’est enregistré pour le côté prêteur de ce prêt.",
+      "keptAtClaim": "Une partie de la garantie de panier n’a pas pu être déplacée car son token l’a refusée. Elle reste enregistrée pour vous ; récupérez-la depuis la carte de cette page.",
       "receipt": {
-        "youReceive": "Chaque montant indiqué ci-dessus, en solde libre dans votre Vault, prêt à être retiré.",
+        "youReceive": "Chaque part dont le token accepte désormais le transfert, dans votre Vault comme solde libre. Une part encore refusée reste enregistrée pour un nouvel essai.",
         "youLock": "Rien.",
-        "youMayOwe": "Uniquement les frais de réseau de cette seule transaction.",
-        "youCanLose": "Rien. La réclamation libère seulement la garantie retenue pour votre côté.",
-        "fees": "Aucun.",
+        "youMayOwe": "Seulement le gas réseau de cette transaction.",
+        "youCanLose": "Rien. Si toutes les parts sont encore refusées, la transaction est refusée et rien ne bouge.",
+        "fees": "Aucuns.",
         "whenThisEnds": "Quand la transaction est confirmée."
       }
     },
@@ -2044,6 +2053,7 @@
         "heldFor": "{{amount}} conservé pour vous",
         "swapSurplus": "{{amount}} restants de l’échange qui a remboursé le prêt",
         "extraCollateral": "{{amount}} de garantie ajoutée",
+        "basketRestHeld": "{{amount}} de garantie de panier conservée pour vous",
         "provisionalAmount": "{{payout}} (peut changer au moment de la réclamation)",
         "fallbackMayChange": "Voici ce qui est enregistré pour vous en ce moment. Lorsque vous réclamez, la plateforme essaie d’abord d’associer ce prêt à un autre prêt ouvert. Si elle trouve une correspondance, vous recevez l’actif du prêt à la place, pour tout ou partie de ce montant ; le paiement final peut donc différer.",
         "recoveredFromDefault": "{{amount}}{{held}} récupéré après le défaut",

@@ -108,6 +108,8 @@ import { OffsetFlow } from '../components/OffsetFlow';
 import { OffsetPendingCard } from '../components/OffsetPendingCard';
 import { SaleListingHoldCard } from '../components/SaleListingHoldCard';
 import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
+import { BasketSlicesCard } from '../components/BasketSlicesCard';
+import { sliceOutcome } from '../data/basketSlices';
 import {
   probeSaleHoldLive,
   useSaleListingHold,
@@ -170,7 +172,7 @@ type ConfirmSurface =
   | 'early-exit'
   | 'loan-sale'
   | 'sale-teardown'
-  | 'basket-rest'
+  | 'basket-slices'
   | 'forced-close';
 
 
@@ -2275,7 +2277,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         setPhase('submitting');
         const { receipt: claimReceipt } = await write('claimAsLender', [BigInt(row.loanId)]);
         setClaimed((c) => ({ ...c, lender: true }));
-        setDoneMessage(withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.lender));
+        // #4537 C4 — a basket leg whose token refused the move stays
+        // recorded for the lender's side; the claim is not complete while
+        // one remains, so the receipt's own record says so.
+        const slices = sliceOutcome(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId));
+        const lenderDone = withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.lender);
+        setDoneMessage(
+          slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
+        );
       }
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -2288,6 +2297,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // #4537 C4 — the borrower's claim on a basket loan also releases any
       // rest held for the borrower's side, so the held-rest card re-reads.
       void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
+      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
     } catch (err) {
       // A no-op unless the repay's approval mined (claims approve nothing).
       setError(await withCleanup(approval.unwind(unwindClients), captureTxError(err)));
@@ -3515,10 +3525,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         />
       ) : null}
       {/* #4537 C4 round 2 — basket collateral held for the borrower's side
-          after an in-kind close-out, claimed by the borrower position's
-          holder. The borrower's ordinary claim pays it too, so the card hides
-          once that claim has run this session. The card reads the chain's own
-          record and renders nothing when none is held. */}
+          after an in-kind close-out. Read-only: the borrower's ordinary claim
+          on this page is what releases it (there is no separate entry, Codex
+          #4824 r4), so the card hides once that claim has run this session.
+          It reads the chain's own record and renders nothing when none is
+          held. */}
       <BasketRestHeldCard
         loanId={loanId}
         enabled={
@@ -3526,9 +3537,19 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           !claimed.borrower &&
           (row.status === 'defaulted' || row.status === 'liquidated')
         }
-        confirmOpen={confirmingSurface === 'basket-rest'}
-        onOpenConfirm={() => setConfirmingSurface('basket-rest')}
-        onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-rest' ? null : s))}
+      />
+
+      {/* #4537 C4 (Codex #4824 r5) — basket collateral still recorded for
+          the lender's side because a leg's token refused the move at the
+          lender's claim. Read from the chain's own record whatever the
+          loan's status (it may already read Settled); renders nothing when
+          no slice is recorded. The retry is `claimBasketSlices`. */}
+      <BasketSlicesCard
+        loanId={loanId}
+        enabled={isLenderHolder && row.status !== 'active'}
+        confirmOpen={confirmingSurface === 'basket-slices'}
+        onOpenConfirm={() => setConfirmingSurface('basket-slices')}
+        onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-slices' ? null : s))}
         busy={busy}
         setBusy={setBusy}
       />

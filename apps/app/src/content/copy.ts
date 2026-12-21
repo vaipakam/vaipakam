@@ -4710,16 +4710,29 @@ const copySource = {
   // stays in the flagged wallet's own banner.
   basketRest: {
     title: 'Basket collateral held for the borrower’s side',
-    body: 'This loan was closed out with its basket collateral split in kind. The part below is held for the borrower’s side until their claim. Claiming it makes it free balance in your vault.',
+    body: 'This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. Your borrower claim on this page releases them into your vault as free balance.',
     unconfirmed: 'The held basket collateral could not be read just now. Nothing was sent; it is read again shortly.',
-    action: 'Claim held basket collateral',
-    confirmAction: 'Confirm — claim held basket collateral',
-    done: 'Claimed. The held basket collateral is now free balance in your vault.',
+  },
+
+  // #4537 C4 (Codex #4824 r5) — basket collateral still recorded for the
+  // lender's side because a leg's token refused the move at the lender's
+  // claim; collected later with `claimBasketSlices`.
+  basketSlices: {
+    title: 'Basket collateral still to collect',
+    body: 'Your lender claim on this loan could not move every share of its basket collateral: the token of each share below refused the move. Each share stays recorded for the lender’s side, and your lender position token is kept until it is collected. Try again to move what the tokens now accept.',
+    unconfirmed: 'Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.',
+    legsUnread: 'Basket collateral is still recorded for the lender’s side, but the amount of each share could not be read just now.',
+    action: 'Try again to collect',
+    confirmAction: 'Confirm — collect basket collateral',
+    handedOverIntro: 'Moved into your vault, as measured on arrival:',
+    keptIntro: 'Refused again by its token, and still recorded for you:',
+    allCollected: 'Every share is collected. Nothing more is recorded for the lender’s side of this loan.',
+    keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for you; collect it from the card on this page.',
     receipt: {
-      youReceive: 'Each amount listed above, as free balance in your vault, ready to withdraw.',
+      youReceive: 'Each share whose token now accepts the move, into your vault as free balance. A share still refused stays recorded for a later try.',
       youLock: 'Nothing.',
       youMayOwe: 'Only network gas for this one transaction.',
-      youCanLose: 'Nothing. The claim only releases collateral held for your side.',
+      youCanLose: 'Nothing. If every share is still refused, the transaction is refused and nothing moves.',
       fees: 'None.',
       whenThisEnds: 'When the transaction confirms.',
     },
@@ -5629,6 +5642,9 @@ const copySource = {
       // asset from the rest of the claim (a top-up made while the loan was
       // in a failed-liquidation state).
       extraCollateral: tmpl('{{amount}} of added collateral', ['amount']),
+      // #4537 C4 — basket collateral an in-kind close-out held for the
+      // borrower's side, released by the same claim.
+      basketRestHeld: tmpl('{{amount}} of basket collateral held for you', ['amount']),
       // #2373 r3 — a payout the claim itself can still change.
       provisionalAmount: tmpl('{{payout}} (may change when you claim)', ['payout']),
       fallbackMayChange:
