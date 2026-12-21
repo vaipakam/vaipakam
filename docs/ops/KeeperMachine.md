@@ -969,12 +969,11 @@ empty.
 
 ## 7. Not yet true
 
-- **The standby host is drilled, but too small to stay on** (#4796). The
-  testnet drill of 2026-12-21 is recorded under "Failover drill record" below.
-  The fence, the takeover and the readiness check (§4d) worked as designed in
-  both directions. The current standby (1 GB) took the lease but missed its run
-  deadlines in most ticks while it held it, so it is a hand-over host only until
-  the standby role moves to a machine with at least 2 GB of memory.
+- **The standby is drilled on testnets only** (#4796). The first drill, on a
+  1 GB standby, proved the hand-over but the standby could not keep up while it
+  held the lease. The standby role then moved to a 5.9 GB machine, and the
+  second drill (both recorded under "Failover drill record" below) ran clean.
+  Repeat the drill on the mainnet machines before mainnet arming.
 - **Batch atomicity over the D1 HTTP API is unverified, and nothing relies on
   it.** Both `batch` call sites ([`apps/keeper/src/hfBandNotifications.ts`](../../apps/keeper/src/hfBandNotifications.ts)) are idempotent
   and already run as two separate batches, so a partial write leaves the same
@@ -1009,6 +1008,25 @@ the standby (954 MB). Times are UTC.
 - **What follows:** the hand-over itself is proven. A standby that may have to
   run for hours needs at least 2 GB of memory. Repeat the drill before mainnet
   arming (#4787 changes how releases reach the machines).
+
+### Second drill: the 5.9 GB standby (2026-12-21)
+
+The standby role moved to a new 5.9 GB machine (aarch64, Ubuntu 24.04), set up
+as in §4d with its own runner id, `OPS_STATUS_ENABLED` and
+`STANDBY_READINESS_ENABLED` on, its keeper stopped and disabled, and its update
+and readiness timers on. Its arming switches matched the primary's. The old 1 GB
+standby's env file was shredded and its keeper units disabled. Times are UTC.
+
+| Step | What happened |
+| --- | --- |
+| Readiness | `--readiness` reported READY, naming the primary as the lease holder. |
+| Negative test | Started at 04:25:26 while the primary held the lease. Its ticks at 04:26 and 04:27 declined, naming the primary, with no sends. Stopped at 04:27:06. |
+| Standby takes over | Primary's last tick 04:27:00, disabled 04:27:24. Standby enabled 04:27:26, declined 9 ticks, took the lease at 04:37:00. Nonce takeover clean with no fills (Base Sepolia 1588/1588, Arbitrum Sepolia 769/769, BNB testnet 769/769). Five clean ticks with no missed run deadlines and no failed reads, at 600 to 650 MB, no swap, load under 0.25. Its sends: two `recordReading` transactions on Base Sepolia. |
+| Switch back | Standby disabled 04:41:29, primary enabled 04:41:31, took the lease at 04:51:00, nonce takeover clean (Base Sepolia 1590/1590, counting the standby's two sends). Clean ticks after. |
+
+- **No-keeper gaps:** 10 minutes each way, the lease TTL by design.
+- **What follows:** the standby can carry the full set of passes. Repeat the
+  drill on the mainnet machines before mainnet arming (#4787).
 
 ## Verify automatic re-lending on Base Sepolia
 
