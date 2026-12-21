@@ -1,0 +1,68 @@
+[
+  {
+    "type": "function",
+    "name": "previewMatch",
+    "inputs": [
+      {
+        "name": "lenderOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "borrowerOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "matcher",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "initiator",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "result",
+        "type": "tuple",
+        "internalType": "struct LibOfferMatch.MatchResult",
+        "components": [
+          {
+            "name": "errorCode",
+            "type": "uint8",
+            "internalType": "enum LibOfferMatch.MatchError"
+          },
+          {
+            "name": "matchAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "matchRateBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reqCollateral",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lenderRemainingPostMatch",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "rateFromLink",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  }
+]
