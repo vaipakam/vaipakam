@@ -455,7 +455,7 @@
       "linkStatusNotLinkedHere": "No se vinculó desde este navegador. Esta wallet puede seguir vinculada desde otro dispositivo: comprueba el estado del vínculo para ver qué tiene el servicio de alertas.",
       "linkStatusUnconfirmed": "Este navegador vinculó Telegram en esta red anteriormente. Puede haber cambiado desde entonces (desvinculado en otro dispositivo, eliminado tras la espera del modo protegido), así que comprueba con el servicio de alertas si sigue vinculado.",
       "linkStatusLinked": "Telegram está vinculado: el servicio de alertas envía a tu chat las alertas de esta wallet en esta red. Comprobado el {{date}}.",
-      "linkStatusLinkedByTest": "La alerta de prueba llegó a tu chat, así que Telegram está vinculado en esta red. Comprueba el estado del vínculo para ver si hay una eliminación o un cambio de chat pendiente.",
+      "linkStatusLinkedByTest": "El servicio de alertas aceptó la alerta de prueba para tu chat, así que Telegram está vinculado en esta red. Comprueba el estado del vínculo para ver si hay una eliminación o un cambio de chat pendiente.",
       "linkStatusNotLinked": "Telegram no está vinculado: el servicio de alertas no tiene ningún chat para esta wallet en esta red. Comprobado el {{date}}.",
       "linkStatusRemovalPending": "Hay una eliminación pendiente. El modo protegido está activado, así que este chat sigue recibiendo todas las alertas hasta {{date}} y después deja de recibirlas.",
       "linkStatusRemovalPendingUntold": "Hay una eliminación pendiente. El modo protegido está activado, así que este chat sigue recibiendo todas las alertas. La espera hasta que se detengan empieza solo cuando el chat recibe nuestro mensaje al respecto.",
@@ -736,7 +736,7 @@
         },
         "alerts": {
           "q": "¿Cómo recibo alertas antes de un vencimiento o liquidación?",
-          "a": "En la tarjeta de alertas puedes vincular Telegram (y activar push del navegador) para recibir aviso cuando un préstamo se acerca a su vencimiento o baja la salud de una posición. Vincular requiere una firma única; enviarte una alerta de prueba confirma que el canal funciona antes de depender de él."
+          "a": "En la tarjeta de alertas puedes vincular Telegram (y activar las alertas del canal de Push Protocol de Vaipakam) para recibir aviso cuando un préstamo se acerca a su vencimiento o baja la salud de una posición. Vincular requiere una firma única; enviarte una alerta de prueba muestra si el servicio de alertas acepta un mensaje para tu chat antes de depender de él."
         },
         "claimCenter": {
           "q": "¿Para qué sirve el centro de reclamos?",

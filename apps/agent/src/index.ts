@@ -183,7 +183,8 @@ import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from '
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
-import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { renderPushAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { linkOrigin } from '@vaipakam/lib/telegramAlerts/contentRules';
 import { createPublicClient, http as viemHttp, type Abi, type Address, type PublicClient } from 'viem';
 import { verifyRpcChainIdentity } from '@vaipakam/lib/rpcIdentity';
 import { DEPLOYMENTS, getDeployment } from '@vaipakam/contracts/deployments';
@@ -1145,7 +1146,7 @@ async function pushChatChanged(env: Env, wallet: string, chainId: number): Promi
     const { title, body } = chatChangedPush(row.locale, network);
     await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: env.FRONTEND_ORIGIN.split(',')[0]!.trim() },
+      { subscriber: wallet, title, body, deepLinkUrl: linkOrigin(env.FRONTEND_ORIGIN.split(',')[0]!.trim()) ?? undefined },
     );
   } catch (err) {
     console.error('[agent] chat-change Push not sent:', redactedError(err));
@@ -1331,18 +1332,13 @@ function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promi
     // Not opted in: nothing is sent, and the caller must not count it.
     if (!row?.push_channel) return false;
     const network = names.get(m.chainId) ?? String(m.chainId);
-    const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
-    const body =
-      m.alert.kind === 'outflow'
-        ? `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`
-        : m.alert.kind === 'vaultCode'
-          ? `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`
-          : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
-    const where = m.alert.kind === 'delegation' ? '/protection' : m.alert.kind === 'vaultCode' ? '#vault-code' : '';
+    // #4889: title, body and link from the one Push renderer, which holds
+    // the content rules for every rail.
+    const push = renderPushAlert(m, { locale: null, chainName: network, appOrigin: origin });
     // Only an accepted send counts: the helper reports a failure, it does not throw.
     const sent = await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
+      { subscriber: wallet, title: push.title, body: push.body, deepLinkUrl: push.link ?? undefined },
     );
     return sent === 'accepted';
   };

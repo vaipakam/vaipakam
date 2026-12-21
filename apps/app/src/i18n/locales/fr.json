@@ -455,7 +455,7 @@
       "linkStatusNotLinkedHere": "Pas lié depuis ce navigateur. Ce wallet peut encore être lié depuis un autre appareil : vérifiez l'état du lien pour voir ce que détient le service d'alertes.",
       "linkStatusUnconfirmed": "Ce navigateur a lié Telegram sur ce réseau auparavant. Cela a pu changer depuis (dissocié sur un autre appareil, retiré après l'attente du mode protégé) : vérifiez auprès du service d'alertes s'il est toujours lié.",
       "linkStatusLinked": "Telegram est lié : le service d'alertes envoie à votre chat les alertes de ce wallet sur ce réseau. Vérifié le {{date}}.",
-      "linkStatusLinkedByTest": "L'alerte de test a atteint votre chat : Telegram est donc lié sur ce réseau. Vérifiez l'état du lien pour voir si un retrait ou un changement de chat est en attente.",
+      "linkStatusLinkedByTest": "Le service d’alertes a accepté l’alerte de test pour votre chat : Telegram est donc lié sur ce réseau. Vérifiez l’état du lien pour voir si un retrait ou un changement de chat est en attente.",
       "linkStatusNotLinked": "Telegram n'est pas lié : le service d'alertes ne détient aucun chat pour ce wallet sur ce réseau. Vérifié le {{date}}.",
       "linkStatusRemovalPending": "Un retrait est en attente. Le mode protégé est activé : ce chat reçoit toutes les alertes jusqu'au {{date}}, puis il ne les reçoit plus.",
       "linkStatusRemovalPendingUntold": "Un retrait est en attente. Le mode protégé est activé : ce chat continue de recevoir toutes les alertes. L'attente avant l'arrêt ne commence qu'une fois que le chat a reçu notre message à ce sujet.",
@@ -736,7 +736,7 @@
         },
         "alerts": {
           "q": "Comment recevoir des alertes avant une échéance ou une liquidation ?",
-          "a": "Dans la carte d’alertes, vous pouvez lier Telegram (et activer les notifications push du navigateur) pour être prévenu quand un prêt approche de son échéance ou que la santé d’une position baisse. La liaison est une signature unique ; vous envoyer une alerte de test confirme que le canal fonctionne vraiment avant de vous y fier."
+          "a": "Dans la carte d’alertes, vous pouvez lier Telegram (et activer les alertes du canal Push Protocol de Vaipakam) pour être prévenu quand un prêt approche de son échéance ou que la santé d’une position baisse. La liaison est une signature unique ; vous envoyer une alerte de test montre si le service d’alertes accepte un message pour votre chat avant de vous y fier."
         },
         "claimCenter": {
           "q": "À quoi sert le centre de retraits ?",

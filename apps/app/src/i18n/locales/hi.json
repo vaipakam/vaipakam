@@ -455,7 +455,7 @@
       "linkStatusNotLinkedHere": "इस browser से link नहीं किया गया। यह wallet किसी दूसरे device से अब भी link हो सकता है: अलर्ट सेवा के पास क्या है, यह देखने के लिए link की स्थिति जाँचें।",
       "linkStatusUnconfirmed": "इस browser ने पहले इस नेटवर्क पर Telegram link किया था। तब से यह बदल चुका हो सकता है (किसी दूसरे device पर unlink किया गया, सुरक्षित मोड के इंतज़ार के बाद हटाया गया), इसलिए अलर्ट सेवा से जाँचें कि यह अब भी link है या नहीं।",
       "linkStatusLinked": "Telegram link है: अलर्ट सेवा इस नेटवर्क पर इस wallet के अलर्ट आपकी चैट पर भेजती है। {{date}} को जाँचा गया।",
-      "linkStatusLinkedByTest": "test alert आपकी चैट तक पहुँच गया, इसलिए इस नेटवर्क पर Telegram link है। कोई हटाना या चैट बदलना बाकी है या नहीं, यह देखने के लिए link की स्थिति जाँचें।",
+      "linkStatusLinkedByTest": "Alert service ने आपकी चैट के लिए test alert स्वीकार किया, इसलिए इस नेटवर्क पर Telegram link है। कोई हटाना या चैट बदलना बाकी है या नहीं, यह देखने के लिए link की स्थिति जाँचें।",
       "linkStatusNotLinked": "Telegram link नहीं है: अलर्ट सेवा के पास इस नेटवर्क पर इस wallet के लिए कोई चैट नहीं है। {{date}} को जाँचा गया।",
       "linkStatusRemovalPending": "एक हटाना बाकी है। सुरक्षित मोड चालू है, इसलिए इस चैट को {{date}} तक हर अलर्ट मिलता रहेगा, उसके बाद बंद हो जाएगा।",
       "linkStatusRemovalPendingUntold": "एक हटाना बाकी है। सुरक्षित मोड चालू है, इसलिए इस चैट को हर अलर्ट मिलता रहेगा। बंद होने से पहले का इंतज़ार तभी शुरू होता है जब चैट को इस बारे में हमारा संदेश मिल जाता है।",
@@ -736,7 +736,7 @@
         },
         "alerts": {
           "q": "Deadline या liquidation से पहले alerts कैसे मिलें?",
-          "a": "Alerts card पर आप Telegram link कर सकते हैं (और browser push enable कर सकते हैं) ताकि loan due date के पास आए या position की health गिरे तो चेतावनी मिले। Linking एक one-time signature है; test alert भेजकर आप भरोसा करने से पहले channel सच में काम करता है यह confirm कर सकते हैं।"
+          "a": "Alerts card पर आप Telegram link कर सकते हैं (और Vaipakam के Push Protocol channel से alerts चालू कर सकते हैं) ताकि loan due date के पास आए या position की health गिरे तो चेतावनी मिले। Linking एक one-time signature है; test alert भेजकर आप भरोसा करने से पहले देख सकते हैं कि alert service आपकी चैट के लिए संदेश स्वीकार करती है या नहीं।"
         },
         "claimCenter": {
           "q": "Claim Center किस लिए है?",
