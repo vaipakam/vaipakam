@@ -20,6 +20,7 @@ import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
 import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
+import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 
@@ -211,7 +212,9 @@ contract BasketInKindFacet is
         if (!s.basketSplitInKind[loanId]) revert BasketSlicesNone(loanId);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         LibVaipakam._assertNotSanctioned(msg.sender);
-        // The lender's claim's fail-closed release of a frozen side.
+        // The lender's claim's fail-closed release of a frozen side, after the
+        // claim gate's registry-aware stamp (Codex #4824 r3).
+        _stampFrozenClaimants(loanId);
         address frozen = LibSanctionedLock.frozenClaimant(s, loanId, true);
         if (frozen != address(0)) {
             LibVaipakam.assertNotSanctionedFailClosed(frozen);
@@ -244,7 +247,9 @@ contract BasketInKindFacet is
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert BasketRestNone(loanId);
         LibVaipakam._assertNotSanctioned(msg.sender);
-        // The borrower claim's fail-closed release of a frozen side.
+        // The borrower claim's fail-closed release of a frozen side, after
+        // the claim gate's registry-aware stamp (Codex #4824 r3).
+        _stampFrozenClaimants(loanId);
         address frozen = LibSanctionedLock.frozenClaimant(s, loanId, false);
         if (frozen != address(0)) {
             LibVaipakam.assertNotSanctionedFailClosed(frozen);
@@ -252,6 +257,21 @@ contract BasketInKindFacet is
             LibSanctionedLock.clearFrozenClaimant(s, loanId, false);
         }
         LibAuth.requireBorrowerNftOwner(loan);
+        released = _releaseHeld(loanId, msg.sender);
+        if (released == 0) revert BasketRestNone(loanId);
+    }
+
+    /// @inheritdoc IBasketInKindHost
+    function releaseHeldRest(uint256 loanId, address to) external onlySelf returns (uint256 released) {
+        return _releaseHeld(loanId, to);
+    }
+
+    /// @dev Every held borrower rest of `loanId` to the borrower position
+    ///      holder `to` (the caller has screened and checked it), measured.
+    function _releaseHeld(uint256 loanId, address to) private returns (uint256 released) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (!LibLoanCollateral.isBasket(loan)) return 0;
         LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
         for (uint256 i; i < legs.length; ++i) {
             uint256 a = s.basketRestHeld[loanId][i];
@@ -259,9 +279,18 @@ contract BasketInKindFacet is
             delete s.basketRestHeld[loanId][i];
             uint256 arrived = _payRest(loan, i, a);
             ++released;
-            emit BasketRestReleased(loanId, legs[i].asset, a, arrived, msg.sender);
+            emit BasketRestReleased(loanId, legs[i].asset, a, arrived, to);
         }
-        if (released == 0) revert BasketRestNone(loanId);
+    }
+
+    /// @dev The claim gate's registry-aware stamp of both sides' holders as
+    ///      fail-closed claimants (the rule `ClaimFacet` asks before every
+    ///      claim, hosted on `EncumbranceMutateFacet`).
+    function _stampFrozenClaimants(uint256 loanId) private {
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector, loanId),
+            bytes4(0)
+        );
     }
 
     // ─── Views ───────────────────────────────────────────────────────────

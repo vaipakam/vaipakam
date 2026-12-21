@@ -3013,7 +3013,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      split of a basket close-out whose leg could not be sold, and the
     ///      lender's claim of the slices kept for it, and the borrower's claim of a rest held for a flagged holder.
     function _getBasketInKindSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = BasketInKindFacet.returnUnsoldLeg.selector;
         s[1] = BasketInKindFacet.settleBasketRest.selector;
         s[2] = BasketInKindFacet.handOverLenderSlices.selector;
@@ -3023,6 +3023,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[6] = BasketInKindFacet.previewBasketInKind.selector;
         s[7] = BasketInKindFacet.claimBasketRest.selector;
         s[8] = BasketInKindFacet.getBasketRestHeld.selector;
+        s[9] = BasketInKindFacet.releaseHeldRest.selector;
     }
 
     /// @dev Selectors for `BasketReduceFacet` (#4537 part C2b) — the basket

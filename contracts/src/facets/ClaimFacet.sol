@@ -934,6 +934,14 @@ contract ClaimFacet is
 
         LibSanctionedLock.endMoveOut(s);
 
+        // #4537 C4 (Codex #4824 r3) - a basket's borrower rest held at an
+        // in-kind close-out goes with this claim, before the token retires.
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibFacet.crossFacetCall(
+                abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId, msg.sender)), InvalidLoanStatus.selector
+            );
+        }
+
         // Update borrower's NFT to "Loan Closed" before burning (per README)
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(

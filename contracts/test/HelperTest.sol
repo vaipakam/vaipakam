@@ -923,7 +923,7 @@ contract HelperTest {
     /// @dev #4537 part C4 — `BasketInKindFacet`. Mirrors
     ///      `DeployDiamond._getBasketInKindSelectors`.
     function getBasketInKindFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = BasketInKindFacet.returnUnsoldLeg.selector;
         s[1] = BasketInKindFacet.settleBasketRest.selector;
         s[2] = BasketInKindFacet.handOverLenderSlices.selector;
@@ -933,6 +933,7 @@ contract HelperTest {
         s[6] = BasketInKindFacet.previewBasketInKind.selector;
         s[7] = BasketInKindFacet.claimBasketRest.selector;
         s[8] = BasketInKindFacet.getBasketRestHeld.selector;
+        s[9] = BasketInKindFacet.releaseHeldRest.selector;
     }
 
     /// @dev #4537 part C2b — `BasketReduceFacet`. Mirrors

@@ -91,11 +91,13 @@ contract BasketInKindTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](4);
+        bytes4[] memory sel = new bytes4[](6);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
         sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
         sel[3] = IBasketLienHost.incrementBasketLegLien.selector;
+        sel[4] = BasketSaleTestHost.confirmFlag.selector;
+        sel[5] = BasketSaleTestHost.setBorrowerSurplus.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -370,6 +372,62 @@ contract BasketInKindTest is SetupTest {
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(IBasketSaleEvents.BasketRestNone.selector, LOAN));
         BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
+    }
+
+    /// @dev Codex #4824 r3: a borrower claim that pays a surplus retires the
+    ///      borrower token, so it releases the held rest first; nothing is
+    ///      stranded behind a retired token.
+    function test_borrowerClaim_releasesHeldRest_beforeRetiring() public {
+        uint256[] memory q = _pastGrace(400 * 1e8);
+        _noRouteFor(tokA);
+        BasketInKindFacet.InKindPreview memory pv = _preview();
+        // A free extra in the borrower's vault for the surplus row to pay.
+        ERC20Mock(tokB).mint(borrower, 1 ether);
+        vm.startPrank(borrower);
+        IERC20(tokB).approve(address(diamond), 1 ether);
+        VaultDepositoryFacet(address(diamond)).depositToVault(uint8(LibVaipakam.AssetType.ERC20), tokB, 0, 1 ether);
+        vm.stopPrank();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        _default(q);
+        BasketSaleTestHost(address(diamond)).setBorrowerSurplus(LOAN, tokB, 1 ether);
+
+        m.setFlagged(borrower, false);
+        uint256 ha0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0);
+        vm.prank(borrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
+        (, uint256[] memory held) = BasketInKindFacet(address(diamond)).getBasketRestHeld(LOAN);
+        assertEq(held[0] + held[1], 0, "the claim released every held rest");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0) - ha0,
+            pv.borrowerRest[0],
+            "leg A rest withdrawable"
+        );
+    }
+
+    /// @dev Codex #4824 r3: a lender confirmed flagged after the close-out
+    ///      cannot collect a kept slice during a sanctions-read outage: the
+    ///      slice claim stamps the claimant first, so the fail-closed screen
+    ///      holds it.
+    function test_sliceClaim_confirmedFlaggedLender_heldDuringOutage() public {
+        uint256[] memory q = _pastGrace(400 * 1e8);
+        _noRouteFor(tokA);
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        _default(q);
+        vm.mockCallRevert(tokA, abi.encodeWithSelector(IERC20.transfer.selector), "paused token");
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(LOAN);
+        vm.clearMockedCalls();
+        _prices(400 * 1e8);
+        assertTrue(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN), "a slice kept");
+
+        BasketSaleTestHost(address(diamond)).confirmFlag(lender);
+        m.setRevertOnRead(true);
+        vm.prank(lender);
+        vm.expectRevert();
+        BasketInKindFacet(address(diamond)).claimBasketSlices(LOAN);
     }
 
     /// @dev Only the borrower position holder claims a held rest.

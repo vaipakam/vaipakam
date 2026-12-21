@@ -55,6 +55,19 @@ contract BasketSaleTestHost is IBasketLienHost {
         BasketFacet(address(this)).stampBasketLegs(loanId, new uint16[](legs.length));
     }
 
+    /// @dev A wallet the sanctions registry has confirmed flagged (as a
+    ///      fail-closed screen elsewhere would have recorded it).
+    function confirmFlag(address who) external {
+        LibVaipakam.storageSlot().sanctionsConfirmedFlagged[who] = true;
+    }
+
+    /// @dev An open borrower surplus row of `amount` of `asset` (as a periodic
+    ///      sale's held extra leaves one), paid from the borrower's vault.
+    function setBorrowerSurplus(uint256 loanId, address asset, uint256 amount) external {
+        LibVaipakam.storageSlot().borrowerSurplusClaims[loanId] =
+            LibVaipakam.ClaimInfo(asset, amount, LibVaipakam.AssetType.ERC20, 0, 0, false);
+    }
+
     /// @dev Stamp the legs again, as if the loan had opened under the tier
     ///      lines in force now (a test that changes the lines first).
     function restampLegs(uint256 loanId) external {

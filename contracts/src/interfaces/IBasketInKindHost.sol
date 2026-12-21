@@ -37,4 +37,11 @@ interface IBasketInKindHost {
     /// @return moved How many slices moved now.
     /// @return left  How many slices are still recorded.
     function handOverLenderSlices(uint256 loanId) external returns (uint256 moved, uint256 left);
+
+    /// @notice Release every borrower rest of basket loan `loanId` held at its
+    ///         in-kind close-out (a flagged holder then) to `to`, the borrower
+    ///         position holder the borrower claim has just screened and
+    ///         checked, before that claim retires the position token.
+    /// @return released How many legs' rests were released.
+    function releaseHeldRest(uint256 loanId, address to) external returns (uint256 released);
 }
