@@ -254,3 +254,5 @@ A null counterfeit match must allow a completed report to clear a previous refus
 Run `npm run test:markets` for the file marker, raw deflate links, 1, 3 and 256 entries, signed names, invalid input, stale and concurrent versions, local nicknames and independent reissue. Run the Alpha05 shared list tests for the two-way compatibility checks.
 
 The private offer journey in `npm run test:release` imports a file, opens a newer link and checks the review on desktop and mobile in light and dark themes. It saves the revision, rejects replay, checks that a local nickname survives and signs two versions on the fork. These tests use disposable accounts and locally generated examples.
+
+The Alpha06 market tests also read the official Alpha05 fixtures from `apps/alpha05/src/shared/contacts/sharedList.fixtures.json`. They verify each signed file and link against its digest and wallet hash, exercise each refusal through both readers and check the three revision decisions. Keep the fixture file maintained by the app team as the common reference.
