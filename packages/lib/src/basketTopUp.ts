@@ -9,8 +9,9 @@
  *         (`StandingInstructionFacet._topUpBasketLeg`). It takes four steps,
  *         each a separate signature the owner decides on its own:
  *
- *         1. name the leg the reserve holds (`setReserveLeg`), only while the
- *            reserve is empty and the borrowing holds this one loan;
+ *         1. name the leg the reserve holds (`setReserveLeg`, which opens
+ *            the loan's borrowing in the same call when it has none), only
+ *            while the reserve is empty and the borrowing holds this one loan;
  *         2. add to the reserve from the wallet (`fundBorrowingReserve`,
  *            kind 1), only once a priced leg is named;
  *         3. arm the top-up: the health factor that starts it and the one it
