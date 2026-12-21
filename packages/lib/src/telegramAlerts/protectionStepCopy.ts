@@ -50,6 +50,16 @@ export type StepCopy = {
   amountNotStated: (a: string) => string;
   borrowing: (id: string) => string;
   payoutRef: (id: string) => string;
+  /** #4890 — the addresses a step names, by what each is (`protectionStepAddresses`). */
+  lendAsset: (a: string) => string;
+  collateralAsset: (a: string) => string;
+  newHolder: (a: string) => string;
+  previousHolder: (a: string) => string;
+  /** A gather's joining loan; a raise of the asset access level; a role. */
+  loan: (id: string) => string;
+  riskLevel: (n: string) => string;
+  roleName: Record<'owner' | 'signer' | 'recoveryNominee' | 'recoveryAddress', string>;
+  roleUnknown: (code: string) => string;
 };
 
 const COPY: Record<Locale, StepCopy> = {
@@ -112,6 +122,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` Amount: not stated here (token ${a}).`,
     borrowing: (id) => ` Borrowing #${id}.`,
     payoutRef: (id) => ` Payout #${id}.`,
+    lendAsset: (a) => ` Lending asset: ${a}.`,
+    collateralAsset: (a) => ` Collateral asset: ${a}.`,
+    newHolder: (a) => ` New holder: ${a}.`,
+    previousHolder: (a) => ` Previous holder: ${a}.`,
+    loan: (id) => ` Loan #${id}.`,
+    riskLevel: (n) => ` New asset access level: ${n}.`,
+    roleName: { owner: " Role: owner.", signer: " Role: signer.", recoveryNominee: " Role: proposed recovery address.", recoveryAddress: " Role: recovery address." },
+    roleUnknown: (c) => ` Role: code ${c}, not one this alert knows.`,
   },
   es: {
     what: {
@@ -172,6 +190,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` Importe: no se indica aquí (token ${a}).`,
     borrowing: (id) => ` Préstamo n.º ${id}.`,
     payoutRef: (id) => ` Pago n.º ${id}.`,
+    lendAsset: (a) => ` Activo prestado: ${a}.`,
+    collateralAsset: (a) => ` Activo de garantía: ${a}.`,
+    newHolder: (a) => ` Nuevo titular: ${a}.`,
+    previousHolder: (a) => ` Titular anterior: ${a}.`,
+    loan: (id) => ` Préstamo n.º ${id}.`,
+    riskLevel: (n) => ` Nuevo nivel de acceso a activos: ${n}.`,
+    roleName: { owner: " Rol: propietario.", signer: " Rol: firmante.", recoveryNominee: " Rol: dirección de recuperación propuesta.", recoveryAddress: " Rol: dirección de recuperación." },
+    roleUnknown: (c) => ` Rol: código ${c}, que esta alerta no conoce.`,
   },
   fr: {
     what: {
@@ -232,6 +258,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` Montant : non indiqué ici (jeton ${a}).`,
     borrowing: (id) => ` Emprunt n° ${id}.`,
     payoutRef: (id) => ` Versement n° ${id}.`,
+    lendAsset: (a) => ` Actif prêté : ${a}.`,
+    collateralAsset: (a) => ` Actif en garantie : ${a}.`,
+    newHolder: (a) => ` Nouveau titulaire : ${a}.`,
+    previousHolder: (a) => ` Titulaire précédent : ${a}.`,
+    loan: (id) => ` Prêt n° ${id}.`,
+    riskLevel: (n) => ` Nouveau niveau d'accès aux actifs : ${n}.`,
+    roleName: { owner: " Rôle : propriétaire.", signer: " Rôle : signataire.", recoveryNominee: " Rôle : adresse de récupération proposée.", recoveryAddress: " Rôle : adresse de récupération." },
+    roleUnknown: (c) => ` Rôle : code ${c}, inconnu de cette alerte.`,
   },
   de: {
     what: {
@@ -292,6 +326,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` Betrag: hier nicht genannt (Token ${a}).`,
     borrowing: (id) => ` Kredit Nr. ${id}.`,
     payoutRef: (id) => ` Auszahlung Nr. ${id}.`,
+    lendAsset: (a) => ` Verliehener Vermögenswert: ${a}.`,
+    collateralAsset: (a) => ` Sicherheit: ${a}.`,
+    newHolder: (a) => ` Neuer Inhaber: ${a}.`,
+    previousHolder: (a) => ` Bisheriger Inhaber: ${a}.`,
+    loan: (id) => ` Kredit Nr. ${id}.`,
+    riskLevel: (n) => ` Neue Zugriffsstufe für Vermögenswerte: ${n}.`,
+    roleName: { owner: " Rolle: Eigentümer.", signer: " Rolle: Unterzeichner.", recoveryNominee: " Rolle: vorgeschlagene Wiederherstellungsadresse.", recoveryAddress: " Rolle: Wiederherstellungsadresse." },
+    roleUnknown: (c) => ` Rolle: Code ${c}, dieser Meldung nicht bekannt.`,
   },
   ja: {
     what: {
@@ -352,6 +394,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` 金額：ここには記載なし（トークン ${a}）。`,
     borrowing: (id) => ` 借入 #${id}。`,
     payoutRef: (id) => ` 支払い #${id}。`,
+    lendAsset: (a) => ` 貸付資産：${a}。`,
+    collateralAsset: (a) => ` 担保資産：${a}。`,
+    newHolder: (a) => ` 新しい保有者：${a}。`,
+    previousHolder: (a) => ` 以前の保有者：${a}。`,
+    loan: (id) => ` ローン #${id}。`,
+    riskLevel: (n) => ` 新しい資産アクセスレベル：${n}。`,
+    roleName: { owner: " 役割：所有者。", signer: " 役割：署名者。", recoveryNominee: " 役割：提案された復旧アドレス。", recoveryAddress: " 役割：復旧アドレス。" },
+    roleUnknown: (c) => ` 役割：コード ${c}（この通知では不明）。`,
   },
   zh: {
     what: {
@@ -412,6 +462,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` 金额：此处未写明（代币 ${a}）。`,
     borrowing: (id) => ` 借款 #${id}。`,
     payoutRef: (id) => ` 付款 #${id}。`,
+    lendAsset: (a) => ` 出借资产：${a}。`,
+    collateralAsset: (a) => ` 抵押资产：${a}。`,
+    newHolder: (a) => ` 新持有人：${a}。`,
+    previousHolder: (a) => ` 原持有人：${a}。`,
+    loan: (id) => ` 贷款 #${id}。`,
+    riskLevel: (n) => ` 新的资产访问级别：${n}。`,
+    roleName: { owner: " 角色：所有者。", signer: " 角色：签名人。", recoveryNominee: " 角色：拟定的恢复地址。", recoveryAddress: " 角色：恢复地址。" },
+    roleUnknown: (c) => ` 角色：代码 ${c}，本提醒不认识。`,
   },
   ko: {
     what: {
@@ -472,6 +530,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` 금액: 여기에는 나와 있지 않음(토큰 ${a}).`,
     borrowing: (id) => ` 대출 #${id}.`,
     payoutRef: (id) => ` 지급 #${id}.`,
+    lendAsset: (a) => ` 대출 자산: ${a}.`,
+    collateralAsset: (a) => ` 담보 자산: ${a}.`,
+    newHolder: (a) => ` 새 보유자: ${a}.`,
+    previousHolder: (a) => ` 이전 보유자: ${a}.`,
+    loan: (id) => ` 대출 #${id}.`,
+    riskLevel: (n) => ` 새 자산 접근 수준: ${n}.`,
+    roleName: { owner: " 역할: 소유자.", signer: " 역할: 서명자.", recoveryNominee: " 역할: 제안된 복구 주소.", recoveryAddress: " 역할: 복구 주소." },
+    roleUnknown: (c) => ` 역할: 코드 ${c}, 이 알림이 모르는 역할.`,
   },
   hi: {
     what: {
@@ -532,6 +598,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` राशि: यहाँ नहीं बताई गई (टोकन ${a})।`,
     borrowing: (id) => ` उधार #${id}।`,
     payoutRef: (id) => ` भुगतान #${id}।`,
+    lendAsset: (a) => ` उधार दी गई संपत्ति: ${a}।`,
+    collateralAsset: (a) => ` संपार्श्विक संपत्ति: ${a}।`,
+    newHolder: (a) => ` नया धारक: ${a}।`,
+    previousHolder: (a) => ` पिछला धारक: ${a}।`,
+    loan: (id) => ` ऋण #${id}।`,
+    riskLevel: (n) => ` संपत्ति पहुँच का नया स्तर: ${n}।`,
+    roleName: { owner: " भूमिका: मालिक।", signer: " भूमिका: हस्ताक्षरकर्ता।", recoveryNominee: " भूमिका: प्रस्तावित रिकवरी पता।", recoveryAddress: " भूमिका: रिकवरी पता।" },
+    roleUnknown: (c) => ` भूमिका: कोड ${c}, जिसे यह अलर्ट नहीं जानता।`,
   },
   ta: {
     what: {
@@ -592,6 +666,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` தொகை: இங்கே குறிப்பிடப்படவில்லை (டோக்கன் ${a}).`,
     borrowing: (id) => ` கடன் #${id}.`,
     payoutRef: (id) => ` பணம் செலுத்துதல் #${id}.`,
+    lendAsset: (a) => ` கடன் சொத்து: ${a}.`,
+    collateralAsset: (a) => ` பிணைச் சொத்து: ${a}.`,
+    newHolder: (a) => ` புதிய வைத்திருப்பவர்: ${a}.`,
+    previousHolder: (a) => ` முந்தைய வைத்திருப்பவர்: ${a}.`,
+    loan: (id) => ` கடன் #${id}.`,
+    riskLevel: (n) => ` புதிய சொத்து அணுகல் நிலை: ${n}.`,
+    roleName: { owner: " பங்கு: உரிமையாளர்.", signer: " பங்கு: கையொப்பமிடுபவர்.", recoveryNominee: " பங்கு: முன்மொழியப்பட்ட மீட்பு முகவரி.", recoveryAddress: " பங்கு: மீட்பு முகவரி." },
+    roleUnknown: (c) => ` பங்கு: குறியீடு ${c}, இந்த அறிவிப்புக்குத் தெரியாதது.`,
   },
   ar: {
     what: {
@@ -652,6 +734,14 @@ const COPY: Record<Locale, StepCopy> = {
     amountNotStated: (a) => ` المبلغ: غير مذكور هنا (الرمز ${a}).`,
     borrowing: (id) => ` الاقتراض رقم ${id}.`,
     payoutRef: (id) => ` الدفعة رقم ${id}.`,
+    lendAsset: (a) => ` أصل الإقراض: ${a}.`,
+    collateralAsset: (a) => ` أصل الضمان: ${a}.`,
+    newHolder: (a) => ` الحائز الجديد: ${a}.`,
+    previousHolder: (a) => ` الحائز السابق: ${a}.`,
+    loan: (id) => ` القرض رقم ${id}.`,
+    riskLevel: (n) => ` مستوى الوصول الجديد للأصول: ${n}.`,
+    roleName: { owner: " الدور: المالك.", signer: " الدور: موقّع.", recoveryNominee: " الدور: عنوان استرداد مقترح.", recoveryAddress: " الدور: عنوان الاسترداد." },
+    roleUnknown: (c) => ` الدور: الرمز ${c}، لا يعرفه هذا التنبيه.`,
   },
 };
 

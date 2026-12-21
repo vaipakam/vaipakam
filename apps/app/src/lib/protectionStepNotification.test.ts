@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTECTION_PHASES, PROTECTION_STEP_KINDS } from '@vaipakam/lib/protectionSteps';
-import { protectionStepOf, stepAddressOf, stepValueOf } from './protectionStepNotification';
+import { protectionStepOf, stepAddressesOf, stepValueOf } from './protectionStepNotification';
 
 const A = '0x00000000000000000000000000000000000000Aa';
 const B = '0x00000000000000000000000000000000000000bb';
@@ -26,11 +26,11 @@ describe('#4890 — a protection_step row', () => {
     const topUp = s({ step: 'readyTopUp', value: '5', subject: B });
     expect(stepValueOf(topUp)).toEqual({ kind: 'amount', raw: '5', asset: B });
     // The top-up's subject is its token: never shown as "the address".
-    expect(stepAddressOf(topUp)).toBeNull();
+    expect(stepAddressesOf(topUp)).toEqual([]);
     expect(stepValueOf(s({ step: 'readyTopUp', value: '5' })), 'no token, no amount').toBeNull();
     expect(stepValueOf(s({ step: 'exitLoosen', value: '3' }))).toEqual({ kind: 'borrowing', id: '3' });
     expect(stepValueOf(s({ step: 'payout', value: '9', subject: A }))).toEqual({ kind: 'payout', id: '9' });
-    expect(stepAddressOf(s({ step: 'payout', value: '9', subject: A }))).toBe(A.toLowerCase());
+    expect(stepAddressesOf(s({ step: 'payout', value: '9', subject: A }))).toEqual([{ role: 'address', address: A.toLowerCase() }]);
     expect(stepValueOf(s({ step: 'lock' }))).toBeNull();
   });
 
@@ -52,6 +52,17 @@ describe('#4890 — a protection_step row', () => {
     expect(stepValueOf(s({ step: 'readyIdle', value: '3600' }))).toEqual({ kind: 'span', label: 'idle', seconds: 3_600 });
     // A zero delay stays a span: only the idle period reads 0 as "none".
     expect(stepValueOf(s({ step: 'delaySet', value: '0' }))).toEqual({ kind: 'span', label: 'delay', seconds: 0 });
+  });
+
+  it('reads a pair consent withdrawal with both assets, a gather with its loan, a level and a role (#4890)', () => {
+    const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
+    expect(stepAddressesOf(s({ step: 'pairConsentOff', subject: A, other: B }))).toEqual([
+      { role: 'lendAsset', address: A.toLowerCase() },
+      { role: 'collateralAsset', address: B.toLowerCase() },
+    ]);
+    expect(stepValueOf(s({ step: 'gather', value: '2', ref: '7' }))).toEqual({ kind: 'gather', borrowing: '2', loan: '7' });
+    expect(stepValueOf(s({ step: 'riskTier', value: '3' }))).toEqual({ kind: 'riskLevel', level: 3 });
+    expect(stepValueOf(s({ step: 'role', value: '2' }))).toEqual({ kind: 'role', role: 'recoveryNominee', code: 2 });
   });
 
   it('reads a replacement delay of 0 as unset, so the payout delay applies, never as a duration (#4890)', () => {

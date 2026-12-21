@@ -57,13 +57,28 @@ export type ProtectionStepFigure =
   | { kind: 'payoutDelayApplies' }
   | { kind: 'amount'; raw: string; asset: string }
   | { kind: 'borrowing'; id: string }
-  | { kind: 'payout'; id: string };
+  | { kind: 'payout'; id: string }
+  /** A gather: the borrowing, and the loan joining it where the step names it. */
+  | { kind: 'gather'; borrowing: string; loan: string | null }
+  /** A raise of the asset access level: the new level. */
+  | { kind: 'riskLevel'; level: number }
+  /** A role change: the role by name, null for a code this reader does not know. */
+  | { kind: 'role'; role: 'owner' | 'signer' | 'recoveryNominee' | 'recoveryAddress' | null; code: number };
 /** The one reading of a step's figure; null where it carries none. */
 export declare function protectionStepFigure(step: {
   kind: string;
   value?: string | null;
   subject?: string | null;
+  ref?: string | null;
 }): ProtectionStepFigure | null;
+/** What an address a step names is. */
+export type ProtectionAddressRole = 'address' | 'lendAsset' | 'collateralAsset' | 'newHolder' | 'previousHolder';
+/** The one reading of a step's `subject` and `other`. */
+export declare function protectionStepAddresses(step: {
+  kind: string;
+  subject?: string | null;
+  other?: string | null;
+}): { role: ProtectionAddressRole; address: string }[];
 export declare const PROTECTION_STEP_EVENTS: readonly string[];
 export declare const PROTECTION_EVENTS_NOT_STEPS: Readonly<Record<string, string>>;
 

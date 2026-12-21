@@ -26,6 +26,7 @@ import { protectionStepCopy, stepSentence, type StepCopy } from './protectionSte
 import {
   PROTECTION_PHASES,
   PROTECTION_STEP_KINDS,
+  protectionStepAddresses,
   protectionStepFigure,
   type ProtectionPhase,
   type ProtectionStepKind,
@@ -231,6 +232,13 @@ export type TelegramAlert =
       step: ProtectionStepKind;
       phase: ProtectionPhase;
       subject: string | null;
+      /** #4890 — the step's second address, as the classifier records it (a
+       *  pair consent's collateral asset, a role's previous holder); null
+       *  where it names none. Read with `subject` by `protectionStepAddresses`. */
+      other: string | null;
+      /** #4890 — the step's reference, as the classifier records it (the loan
+       *  a gather adds); null where it carries none. */
+      ref: string | null;
       by: string | null;
       effectiveAt: number | null;
       lockHint: boolean;
@@ -519,18 +527,22 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
     v === null ? null : typeof v === 'string' && ADDRESS.test(v) ? v.toLowerCase() : undefined;
   const subject = addr(a.subject);
   const by = addr(a.by);
-  if (subject === undefined || by === undefined) return null;
+  // Absent reads as none, as `payout` does.
+  const other = addr(a.other ?? null);
+  if (subject === undefined || by === undefined || other === undefined) return null;
+  const rawRef = a.ref ?? null;
+  if (rawRef !== null && (typeof rawRef !== 'string' || !/^(0|[1-9][0-9]{0,77})$/.test(rawRef))) return null;
+  const ref = rawRef as string | null;
   const phase = a.phase as ProtectionPhase;
   if (a.effectiveAt !== null && !(phase === 'requested' && isInt(a.effectiveAt, 1, 2 ** 40))) return null;
   const payout = parseStepPayout(a.step as ProtectionStepKind, a.payout);
   if (payout === undefined) return null;
   // The figure: a decimal the one rule can read for this kind, or none.
-  // Absent reads as none, as `payout` does.
   const rawValue = a.value ?? null;
   const rawAmount = a.amount ?? null;
   if (rawValue !== null && (typeof rawValue !== 'string' || rawValue.length > 78)) return null;
   const value = rawValue as string | null;
-  const figure = value === null ? null : protectionStepFigure({ kind: a.step as string, value, subject });
+  const figure = value === null ? null : protectionStepFigure({ kind: a.step as string, value, subject, ref });
   if (value !== null && figure === null) return null;
   // A formatted amount only beside a Ready top-up's amount figure.
   if (rawAmount !== null && (figure?.kind !== 'amount' || typeof rawAmount !== 'string' || !PLAIN.test(rawAmount))) return null;
@@ -540,6 +552,8 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
     payout,
     value,
     amount,
+    other,
+    ref,
     step: a.step as ProtectionStepKind,
     phase,
     subject,
@@ -658,8 +672,10 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       const sc = protectionStepCopy(ctx.locale);
       const text =
         stepSentence(sc, w, c, a.step, a.phase, a.effectiveAt) +
-        // A Ready top-up's subject is its token, stated with the amount.
-        (a.subject === null || a.step === 'readyTopUp' ? '' : sc.address(a.subject)) +
+        // The addresses the step names, each by what it is (one rule).
+        protectionStepAddresses({ kind: a.step, subject: a.subject, other: a.other })
+          .map(({ role, address }) => sc[role](address))
+          .join('') +
         figureText(sc, ctx.locale, a) +
         payoutText(sc, a.step, a.phase, a.payout) +
         (a.by === null ? '' : sc.by(a.by)) +
@@ -688,7 +704,7 @@ function figureText(
   locale: string | null | undefined,
   a: Extract<TelegramAlert, { kind: 'protectionStep' }>,
 ): string {
-  const f = a.value === null ? null : protectionStepFigure({ kind: a.step, value: a.value, subject: a.subject });
+  const f = a.value === null ? null : protectionStepFigure({ kind: a.step, value: a.value, subject: a.subject, ref: a.ref });
   if (f === null) return '';
   switch (f.kind) {
     case 'span': {
@@ -705,6 +721,12 @@ function figureText(
       return sc.borrowing(f.id);
     case 'payout':
       return sc.payoutRef(f.id);
+    case 'gather':
+      return sc.borrowing(f.borrowing) + (f.loan === null ? '' : sc.loan(f.loan));
+    case 'riskLevel':
+      return sc.riskLevel(String(f.level));
+    case 'role':
+      return f.role === null ? sc.roleUnknown(String(f.code)) : sc.roleName[f.role];
   }
 }
 

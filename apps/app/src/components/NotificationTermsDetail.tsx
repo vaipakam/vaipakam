@@ -31,7 +31,7 @@ import {
 import type { IndexedNotification } from '../data/indexer';
 import {
   protectionStepOf,
-  stepAddressOf,
+  stepAddressesOf,
   stepValueOf,
   type ProtectionStepRow,
 } from '../lib/protectionStepNotification';
@@ -228,8 +228,7 @@ function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
   const amount = useTokenAmountText(value?.kind === 'amount' ? value.raw : undefined, value?.kind === 'amount' ? value.asset : undefined);
   const payoutLines = usePayoutLines(step);
   const lines = [stepLine(step)];
-  const address = stepAddressOf(step);
-  if (address !== null) lines.push(p.address(shortAddr(address)));
+  for (const { role, address } of stepAddressesOf(step)) lines.push(p[role](shortAddr(address)));
   if (value?.kind === 'span') {
     const span = formatExactSpan(value.seconds);
     lines.push(value.label === 'idle' ? p.idlePeriod(span) : value.label === 'claimWait' ? p.claimWait(span) : p.delay(span));
@@ -237,6 +236,11 @@ function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
   else if (value?.kind === 'payoutDelayApplies') lines.push(p.payoutDelayApplies);
   else if (value?.kind === 'borrowing') lines.push(p.borrowing(value.id));
   else if (value?.kind === 'payout') lines.push(p.payoutRef(value.id));
+  else if (value?.kind === 'gather') {
+    lines.push(p.borrowing(value.borrowing));
+    if (value.loan !== null) lines.push(p.loan(value.loan));
+  } else if (value?.kind === 'riskLevel') lines.push(p.riskLevel(String(value.level)));
+  else if (value?.kind === 'role') lines.push(value.role === null ? p.roleUnknown(String(value.code)) : p.roleName[value.role]);
   else if (value?.kind === 'amount') {
     if (amount?.kind === 'shown') lines.push(p.amount(amount.text));
     else if (amount?.kind === 'unread') lines.push(p.amountUnread(amount.asset));

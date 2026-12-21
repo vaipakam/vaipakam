@@ -108,10 +108,14 @@ const SPAN_KIND_SET = new Set(PROTECTION_SPAN_KINDS);
 const READY_IDLE_KINDS = new Set(['readyIdle', 'readyIdleSet']);
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
+/** `ProtectionRoleChanged.role` (VaultProtectionBase `ROLE_*`), by code. */
+const ROLE_NAMES = Object.freeze(['owner', 'signer', 'recoveryNominee', 'recoveryAddress']);
+
 /**
- * What a step's `value` states, by its kind: the ONE reading every channel
- * (the in-app bell, the chat and Push) uses, so no reader keeps its own rule
- * for what a figure means.
+ * What a step's `value` (and `ref`) states, by its kind: the ONE reading every
+ * channel (the in-app bell, the chat and Push) uses, so no reader keeps its
+ * own rule for what a figure means and no figure the classifier carries is
+ * left unread.
  *
  * - A span kind reads its value as seconds, labelled as what it is: an idle
  *   period (Ready), the recovery claim's wait, or a delay.
@@ -121,14 +125,17 @@ const DECIMAL = /^(0|[1-9][0-9]*)$/;
  *   applies (`setReplacementDelay(0)`). The figure states that meaning and
  *   names no duration the event does not carry.
  * - A Ready top-up's value is an amount of the token its `subject` names.
- * - An exit instruction loosening names the borrowing; a payout its queue id.
+ * - An exit instruction loosening names the borrowing; a payout its queue id;
+ *   a gather the borrowing and the loan joining it (`ref`).
+ * - A raise of the asset access level states the new level; a role change
+ *   the role, by name where the code is known.
  *
  * Null where the step carries no figure, or its value is not a decimal.
  *
- * @param {{ kind: string, value?: string | null, subject?: string | null }} step
+ * @param {{ kind: string, value?: string | null, subject?: string | null, ref?: string | null }} step
  */
 export function protectionStepFigure(step) {
-  const { kind, value, subject } = step;
+  const { kind, value, subject, ref } = step;
   if (typeof value !== 'string' || !DECIMAL.test(value)) return null;
   if (SPAN_KIND_SET.has(kind)) {
     const seconds = Number(value);
@@ -141,7 +148,46 @@ export function protectionStepFigure(step) {
   if (kind === 'readyTopUp') return typeof subject === 'string' && subject !== '' ? { kind: 'amount', raw: value, asset: subject } : null;
   if (kind === 'exitLoosen') return { kind: 'borrowing', id: value };
   if (kind === 'payout' || kind === 'payoutPart') return { kind: 'payout', id: value };
+  if (kind === 'gather') return { kind: 'gather', borrowing: value, loan: typeof ref === 'string' && DECIMAL.test(ref) ? ref : null };
+  if (kind === 'riskTier' || kind === 'role') {
+    const n = Number(value);
+    if (!Number.isSafeInteger(n)) return null;
+    if (kind === 'riskTier') return { kind: 'riskLevel', level: n };
+    return { kind: 'role', role: ROLE_NAMES[n] ?? null, code: n };
+  }
   return null;
+}
+
+/**
+ * The addresses a step names, each with what it is: the ONE reading of
+ * `subject` and `other`. A pair consent names its lending and collateral
+ * assets; a role change the new and previous holder; a Ready top-up's subject
+ * is its token, stated with the amount (see `protectionStepFigure`), so it is
+ * not listed here. Every other step's `subject` is the address it is about.
+ *
+ * @param {{ kind: string, subject?: string | null, other?: string | null }} step
+ * @returns {{ role: 'address' | 'lendAsset' | 'collateralAsset' | 'newHolder' | 'previousHolder', address: string }[]}
+ */
+export function protectionStepAddresses(step) {
+  const { kind } = step;
+  const subject = typeof step.subject === 'string' && step.subject !== '' ? step.subject : null;
+  const other = typeof step.other === 'string' && step.other !== '' ? step.other : null;
+  /** @type {{ role: 'address' | 'lendAsset' | 'collateralAsset' | 'newHolder' | 'previousHolder', address: string }[]} */
+  const out = [];
+  const push = (role, address) => {
+    if (address !== null) out.push({ role, address });
+  };
+  if (kind === 'readyTopUp') return out;
+  if (kind === 'pairConsent' || kind === 'pairConsentOff') {
+    push('lendAsset', subject);
+    push('collateralAsset', other);
+  } else if (kind === 'role') {
+    push('newHolder', subject);
+    push('previousHolder', other);
+  } else {
+    push('address', subject);
+  }
+  return out;
 }
 
 /** `ProtectionSettingRequested.action` and its companions (VaultProtectionBase `SETTINGS_*`). */
@@ -431,7 +477,7 @@ function stepOf(eventName, a) {
       return { kind: 'replacementDelay', phase: 'completed', account, value: dec(a.delay) };
     // ── A role, where no specific event says which step it was ─────────
     case 'ProtectionRoleChanged':
-      return { kind: 'role', phase: 'completed', account, value: dec(a.role) };
+      return { kind: 'role', phase: 'completed', account, subject: addr(a.newAddr), other: addr(a.oldAddr), value: dec(a.role) };
     // ── The Diamond's protected-account steps ─────────────────────────
     case 'SettingChangeRequested':
       return small(a.kind) === CHANGE_COSIGN_OFF ? waiting('cosignOff', a.effectiveAt, { account }) : null;

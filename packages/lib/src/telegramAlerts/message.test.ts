@@ -590,6 +590,28 @@ describe('#4890 protection step alert', () => {
     expect(text({ step: 'delaySet', value: '86400' }, 'ja')).toContain('1 日');
   });
 
+  it('names both assets of a pair consent, a role change and a gather with its loan (#4890)', () => {
+    const LEND = '0x00000000000000000000000000000000000000c3';
+    const text = (over: Record<string, unknown>) =>
+      renderTelegramAlert(parseAddressedAlert(step({ effectiveAt: null, phase: 'completed', ...over })) as AddressedAlert, ctx).text;
+    const pair = text({ step: 'pairConsentOff', subject: LEND, other: OTHER });
+    expect(pair).toContain(`Lending asset: ${LEND}`);
+    expect(pair).toContain(`Collateral asset: ${OTHER.toLowerCase()}`);
+    expect(pair).not.toContain('Address:');
+    const role = text({ step: 'role', subject: LEND, other: OTHER, value: '1' });
+    expect(role).toContain(`New holder: ${LEND}`);
+    expect(role).toContain(`Previous holder: ${OTHER.toLowerCase()}`);
+    expect(role).toContain('Role: signer.');
+    expect(text({ step: 'role', subject: null, value: '9' })).toContain('Role: code 9');
+    const gather = text({ step: 'gather', phase: 'cancelled', subject: null, value: '2', ref: '7' });
+    expect(gather).toContain('Borrowing #2.');
+    expect(gather).toContain('Loan #7.');
+    expect(text({ step: 'riskTier', subject: null, value: '3' })).toContain('New asset access level: 3.');
+    // A bad second address or reference is refused.
+    expect(parseAddressedAlert(step({ other: 'evil.example' }))).toBeNull();
+    expect(parseAddressedAlert(step({ ref: '1e3' }))).toBeNull();
+  });
+
   it("refuses a figure the step's kind cannot carry, or one that is not a decimal (#4890)", () => {
     expect(parseAddressedAlert(step({ step: 'signerAdd', value: '5' }))).toBeNull();
     expect(parseAddressedAlert(step({ step: 'delayLower', value: '-1' }))).toBeNull();

@@ -12,6 +12,7 @@ import {
   PROTECTION_STEP_KINDS,
   classifyProtectionStep,
   classifyProtectionSteps,
+  protectionStepAddresses,
   protectionStepFigure,
   withoutDuplicateRoleChanges,
   type ProtectionSourceLog,
@@ -68,7 +69,7 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['ReplacementDelayRequested', { account: ACC, delay: 3_600, at: T }, { kind: 'replacementDelay', phase: 'requested', value: '3600', effectiveAt: Number(T) }],
   ['ReplacementDelayLoweringDropped', { account: ACC, delay: 3_600 }, { kind: 'replacementDelay', phase: 'removed', value: '3600' }],
   ['ReplacementDelaySet', { account: ACC, previous: 7_200, delay: 3_600 }, { kind: 'replacementDelay', phase: 'completed', value: '3600' }],
-  ['ProtectionRoleChanged', { account: ACC, role: 3, oldAddr: OTHER, newAddr: SUB }, { kind: 'role', phase: 'completed', value: '3' }],
+  ['ProtectionRoleChanged', { account: ACC, role: 3, oldAddr: OTHER, newAddr: SUB }, { kind: 'role', phase: 'completed', subject: SUB, other: OTHER, value: '3' }],
   ['SettingChangeRequested', { account: ACC, kind: 4, value: 0n, effectiveAt: T }, { kind: 'cosignOff', phase: 'requested', effectiveAt: Number(T), by: null }],
   ['SettingChangeCancelled', { account: ACC, kind: 4, by: BY }, { kind: 'cosignOff', phase: 'cancelled', by: BY }],
   ['SettingChangeApplied', { account: ACC, kind: 4 }, { kind: 'cosignOff', phase: 'completed' }],
@@ -218,6 +219,46 @@ describe('protectionStepFigure (#4890)', () => {
     expect(protectionStepFigure({ kind: 'delaySet', value: '01' })).toBeNull();
     expect(protectionStepFigure({ kind: 'delaySet', value: '1e3' })).toBeNull();
     expect(protectionStepFigure({ kind: 'delaySet', value: null })).toBeNull();
+  });
+});
+
+describe('protectionStepFigure: every figure the classifier carries (#4890)', () => {
+  it('reads a gather, a risk level and a role', () => {
+    expect(protectionStepFigure({ kind: 'gather', value: '2', ref: '7' })).toEqual({ kind: 'gather', borrowing: '2', loan: '7' });
+    expect(protectionStepFigure({ kind: 'gather', value: '2' })).toEqual({ kind: 'gather', borrowing: '2', loan: null });
+    expect(protectionStepFigure({ kind: 'riskTier', value: '3' })).toEqual({ kind: 'riskLevel', level: 3 });
+    expect(protectionStepFigure({ kind: 'role', value: '1' })).toEqual({ kind: 'role', role: 'signer', code: 1 });
+    expect(protectionStepFigure({ kind: 'role', value: '9' })).toEqual({ kind: 'role', role: null, code: 9 });
+  });
+
+  it('every value the classifier writes is read by the figure rule', () => {
+    for (const [eventName, args, expected] of CASES) {
+      const step = classifyProtectionStep(log(eventName, args));
+      if (step === null || step.value === null) continue;
+      expect(protectionStepFigure(step), `${eventName} -> ${(expected as { kind: string }).kind}`).not.toBeNull();
+    }
+  });
+});
+
+describe('protectionStepAddresses (#4890)', () => {
+  it('names each address a step carries with what it is', () => {
+    expect(protectionStepAddresses({ kind: 'pairConsentOff', subject: SUB, other: OTHER })).toEqual([
+      { role: 'lendAsset', address: SUB },
+      { role: 'collateralAsset', address: OTHER },
+    ]);
+    expect(protectionStepAddresses({ kind: 'role', subject: SUB, other: null })).toEqual([{ role: 'newHolder', address: SUB }]);
+    expect(protectionStepAddresses({ kind: 'signerAdd', subject: SUB })).toEqual([{ role: 'address', address: SUB }]);
+    expect(protectionStepAddresses({ kind: 'readyTopUp', subject: SUB })).toEqual([]);
+  });
+
+  it('every address the classifier writes is read by the address rule', () => {
+    for (const [eventName, args] of CASES) {
+      const step = classifyProtectionStep(log(eventName, args));
+      if (step === null) continue;
+      const named = protectionStepAddresses(step).map((a) => a.address);
+      if (step.other !== null) expect(named, eventName).toContain(step.other);
+      if (step.subject !== null && step.kind !== 'readyTopUp') expect(named, eventName).toContain(step.subject);
+    }
   });
 });
 

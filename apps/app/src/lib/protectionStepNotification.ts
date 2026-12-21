@@ -11,7 +11,9 @@
 import {
   PROTECTION_PHASES,
   PROTECTION_STEP_KINDS,
+  protectionStepAddresses,
   protectionStepFigure,
+  type ProtectionAddressRole,
   type ProtectionPhase,
   type ProtectionStepFigure,
   type ProtectionStepKind,
@@ -108,7 +110,7 @@ export function protectionStepOf(row: Pick<IndexedNotification, 'kind' | 'data'>
  *  amount is of the token its `subject` names; without that token the amount
  *  is not stated. */
 export function stepValueOf(s: ProtectionStepRow): StepValue {
-  return protectionStepFigure({ kind: s.step, value: s.value ?? null, subject: s.subject ?? null });
+  return protectionStepFigure({ kind: s.step, value: s.value ?? null, subject: s.subject ?? null, ref: s.ref ?? null });
 }
 
 /** A whole or part payout: both name a queued payout by its id. */
@@ -116,9 +118,8 @@ function isPayoutStep(step: ProtectionStepKind): boolean {
   return step === 'payout' || step === 'payoutPart';
 }
 
-/** The address the step is about, stated as its own line; a Ready top-up's
- *  `subject` is its token, read into the amount instead. */
-export function stepAddressOf(s: ProtectionStepRow): string | null {
-  if (s.step === 'readyTopUp') return null;
-  return s.subject ?? null;
+/** The addresses the step names, each with what it is: the classifier's one
+ *  rule. A Ready top-up's `subject` is its token, read into the amount. */
+export function stepAddressesOf(s: ProtectionStepRow): { role: ProtectionAddressRole; address: string }[] {
+  return protectionStepAddresses({ kind: s.step, subject: s.subject ?? null, other: s.other ?? null });
 }

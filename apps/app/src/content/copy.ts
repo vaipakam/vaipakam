@@ -1356,6 +1356,11 @@ const copySource = {
       removed: tmpl('{{what}}: dropped by another step on your account.', ['what']),
       completed: tmpl('{{what}}: took effect.', ['what']),
       address: tmpl('Address: {{addr}}', ['addr']),
+      // #4890 — the addresses a step names, each with what it is.
+      lendAsset: tmpl('Lending asset: {{addr}}', ['addr']),
+      collateralAsset: tmpl('Collateral asset: {{addr}}', ['addr']),
+      newHolder: tmpl('New holder: {{addr}}', ['addr']),
+      previousHolder: tmpl('Previous holder: {{addr}}', ['addr']),
       delay: tmpl('Delay: {{span}}', ['span']),
       idlePeriod: tmpl('Idle period: {{span}}', ['span']),
       // A Ready idle period of 0 (#4890): the Ready balance never expires.
@@ -1368,6 +1373,15 @@ const copySource = {
       amountUnread: tmpl('Amount: not read yet (token {{asset}})', ['asset']),
       borrowing: tmpl('Borrowing #{{id}}', ['id']),
       payoutRef: tmpl('Payout #{{id}}', ['id']),
+      loan: tmpl('Loan #{{id}}', ['id']),
+      riskLevel: tmpl('New asset access level: {{level}}', ['level']),
+      roleName: {
+        owner: 'Role: owner',
+        signer: 'Role: signer',
+        recoveryNominee: 'Role: proposed recovery address',
+        recoveryAddress: 'Role: recovery address',
+      },
+      roleUnknown: tmpl('Role: code {{code}}, not one this app knows', ['code']),
       // #4890 — what a payout moves, as its event states it. The amount the
       // event records, what the recipient measurably received and what
       // stays queued are three figures, never folded into one.
