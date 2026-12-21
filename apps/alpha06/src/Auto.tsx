@@ -12,7 +12,50 @@ import { EndDate, type DateChoice } from './EndDate.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
 import { lendingWindow, termDays } from './planning.ts'
 import { assets, type Pair } from './model.ts'
-import { explorer } from './protocol.ts'
+import { observation } from './keeperScans.ts'
+import { indexer } from './network.ts'
+import { diamond, explorer } from './protocol.ts'
+function ReturnsScan() {
+  const [status, update] = useState<unknown>()
+  const [now, tick] = useState(() => Math.floor(Date.now() / 1000))
+  useEffect(() => {
+    const controller = new AbortController()
+    async function read() {
+      tick(Math.floor(Date.now() / 1000))
+      if (document.hidden) return
+      try {
+        const reply = await fetch(indexer + '/keeper/steps?chainId=' + network.id, {
+          credentials: 'omit', cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        })
+        const data = reply.ok ? await reply.json() : undefined
+        if (!controller.signal.aborted) {
+          tick(Math.floor(Date.now() / 1000))
+          update(data)
+        }
+      } catch {
+        if (!controller.signal.aborted) update(undefined)
+      }
+    }
+    void read()
+    const timer = setInterval(read, 60000)
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', read)
+    }
+  }, [])
+  const scan = observation(status, diamond, 'roll', now)
+  return (
+    <p role="status">
+      {network.name} · {!scan ? 'Automatic reinvestment status unavailable. Check returns manually.'
+        : scan.scanned ? 'Last network scan for reinvestment at ' + new Date(scan.at * 1000).toLocaleTimeString() + '. Reinvestment is not guaranteed.'
+        : 'The keeper reports automatic reinvestment is off. Check repaid loans in Portfolio and claim available funds manually.'}
+    </p>
+  )
+}
+
 function Stops({ data }: { data: Data }) {
   const notices = [...new Set(data.rules.map((r) => data.stops[r.collateralAsset.toLowerCase()]).filter(Boolean))]
   return (
@@ -147,6 +190,7 @@ function Asset({
         the balance available to others.
       </p>
       <Stops data={data} />
+      <ReturnsScan />
       {!data.enabled && <p role="alert">Automatic matching is disabled on this network.</p>}
       <div className="between">
         <label>

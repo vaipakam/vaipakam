@@ -72,3 +72,12 @@ test('a failed pass replaces the prior exception without disclosing its message'
   assert.equal(data.lastException.category, 'failed')
   assert.equal(data.lastScan, null)
 })
+
+test('reinvestment requires its own matching deployment scan and separates disabled from unavailable', () => {
+  const row = { pass: 'matcher', step: 'roll', observedAt: 200, diamond: '0xabc', armed: false, running: false }
+  const read = (change = {}) => observation({ chainId: 84532, steps: [{ ...row, ...change }] }, '0xabc', 'roll', 1000)
+  assert.deepEqual(read(), { scanned: false, at: 200 })
+  assert.deepEqual(read({ armed: true, running: true }), { scanned: true, at: 200 })
+  for (const change of [{ pass: 'standingInstructions' }, { step: 'topUp' }, { observedAt: 1 }, { diamond: '0xother' }])
+    assert.equal(read(change), undefined)
+})

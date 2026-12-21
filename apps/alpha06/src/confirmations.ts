@@ -42,7 +42,7 @@ export function confirmations(account: string) {
   return recent.get(account.toLowerCase())
 }
 
-// Base Sepolia only. Keep receipts in this tab, without persisting account history.
+// Keep network-scoped receipts in this tab, without persisting account history.
 export function confirmed(
   account: string,
   contract: string,
