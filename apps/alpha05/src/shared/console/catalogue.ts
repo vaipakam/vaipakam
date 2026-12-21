@@ -149,6 +149,8 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   prepayListingEnabled: s('offers', 'switch'),
   // Zero refuses every new listing until it is set.
   prepayListingBufferBps: s('offers', 'bps', 'unset'),
+  // #4736 — a side's collection run by another after repayment.
+  claimRunEnabled: s('offers', 'switch'),
   // #3606 — rewards and recycling.
   recycleMarginBps: s('rewards', 'bps'),
   rewardClaimHorizonDays: s('rewards', 'days', 'off'),

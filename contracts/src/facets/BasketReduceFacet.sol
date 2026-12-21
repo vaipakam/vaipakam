@@ -187,9 +187,9 @@ contract BasketReduceFacet is IVaipakamErrors {
             lenderPaid,
             abi.decode(
                 LibFacet.crossFacetCallReturn(
-                    abi.encodeWithSelector(
-                        SettlementLegFacet.holdLenderResidentOrPark.selector,
-                        LibVaipakam.LegTerms(
+                    abi.encodeCall(
+                        SettlementLegFacet.holdLenderResidentOrPark,
+                        (LibVaipakam.LegTerms(
                             loanId,
                             loan.lenderTokenId,
                             LibVaipakam.LegPurpose.Repayment,
@@ -199,7 +199,7 @@ contract BasketReduceFacet is IVaipakamErrors {
                         ),
                         loan.borrower,
                         interestPortion,
-                        interestPortion - treasuryInterestFee
+                        interestPortion - treasuryInterestFee)
                     ),
                     bytes4(0)
                 ),

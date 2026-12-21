@@ -114,7 +114,9 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             kind: uint8(ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement),
             keeper: keeper,
             expected: 0,
-            reason: OutflowReason.LIQUIDATION
+            reason: OutflowReason.LIQUIDATION,
+            inKind: false,
+            failed: address(0)
         });
         (uint256 hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
         uint256 hfStart = hfPrev;
@@ -136,6 +138,78 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
         // arrived. Read the loan as it now stands, once.
         (uint256 hfEnd,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
         if (hfEnd < hfStart) revert BasketSaleLowersHealth(loanId, hfStart, hfEnd);
+    }
+
+    /**
+     * @notice #4537 C3b — sell basket loan `loanId`'s legs on a step the
+     *         borrower-position holder chose, for `need` of the lending asset:
+     *         in the chain's leg order, each leg only for what is still
+     *         unraised and each under the holder's one price bound `capBps`
+     *         (`LibBasketSale.planHolder`), leaving the vault as the holder's
+     *         own sale (`OutflowReason.HOLDER_SALE`). The proceeds stay on the
+     *         Diamond for the caller's settlement.
+     *         - On a step that closes the loan (`closes`), selling stops once
+     *           the need is raised and what is left of every leg goes in kind,
+     *           released from the lien, to the borrower position holder's
+     *           vault (`LibBasketLegSale.returnInKind`).
+     *         - On a step that leaves it open, after every leg the basket's
+     *           health is read (part A2's one valuation, at the legs as they
+     *           stand and the debt the proceeds so far would leave) and must
+     *           not have fallen ({BasketLegLowersHealth}); unsold legs stay
+     *           under the lien.
+     *         A plan whose floors cannot raise the need, or a sale that did
+     *         not, reverts {IBasketSaleEvents.BasketHolderSaleShort}: nothing
+     *         moves.
+     * @dev Self-call only, from the holder's entries on `BasketHolderStepFacet`,
+     *      which hold the Diamond guard and have checked who may run the step
+     *      and when. Pays nobody a reward or a handling fee.
+     * @param loanId The basket loan.
+     * @param need   What the sale must raise, in the lending asset.
+     * @param capBps The largest slippage each leg's sale accepts.
+     * @param kind   The step, as the leg events state it.
+     * @param closes Whether the step closes the loan.
+     * @param q      One quote and one failover try-list per leg, in the plan's
+     *               order. A quote for a leg the sale never reaches is ignored.
+     * @return proceeds What the leg sales raised, measured on the Diamond.
+     */
+    function sellBasketForHolder(
+        uint256 loanId,
+        uint256 need,
+        uint256 capBps,
+        uint8 kind,
+        bool closes,
+        BasketSaleFacet.LegQuotes calldata q
+    ) external onlySelf returns (uint256 proceeds) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
+        LibBasketSale.Plan memory p = LibBasketSale.planHolder(loan, need, capBps);
+        if (!p.covered) revert BasketHolderSaleShort(loanId, need, _floors(p));
+        if (q.quotes.length != p.legs.length || q.calls.length != p.legs.length) {
+            revert BasketQuoteCount(loanId, q.quotes.length, p.legs.length);
+        }
+        LibBasketLegSale.Job memory j = LibBasketLegSale.Job({
+            loanId: loanId,
+            kind: kind,
+            keeper: address(0),
+            expected: 0,
+            reason: OutflowReason.HOLDER_SALE,
+            inKind: false,
+            failed: address(0)
+        });
+        uint256 hfPrev;
+        if (!closes) (hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
+        for (uint256 k; k < p.legs.length && proceeds < need; ++k) {
+            LibBasketSale.LegPlan memory lp = p.legs[k];
+            if (lp.pledged == 0) continue;
+            proceeds += LibBasketLegSale.sellPlanned(j, loan, lp, need - proceeds, q.quotes[k], q.calls[k]);
+            if (closes) continue;
+            uint256 hf = LibBasketSale.holderHealthAfter(loan, LibBasketSale.storedAmounts(loan), proceeds);
+            if (hf < hfPrev) revert BasketLegLowersHealth(loanId, lp.asset, hfPrev, hf);
+            hfPrev = hf;
+        }
+        if (proceeds < need) revert BasketHolderSaleShort(loanId, need, proceeds);
+        if (closes) LibBasketLegSale.returnInKind(loanId);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
@@ -174,5 +248,10 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             j.keeper,
             LibPositionNFT.ownerOf(loan.borrowerTokenId)
         );
+    }
+
+    /// @dev What the plan's legs raise at their floors, in all.
+    function _floors(LibBasketSale.Plan memory p) private pure returns (uint256 sum) {
+        for (uint256 k; k < p.legs.length; ++k) sum += p.legs[k].floor;
     }
 }

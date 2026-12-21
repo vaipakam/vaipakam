@@ -20,6 +20,7 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ClosedLoanVehicleCancelTest
 /// @notice #3753 — an offset offer or a refinance request left open when its
@@ -54,7 +55,7 @@ contract ClosedLoanVehicleCancelTest is SetupTest {
         vm.prank(borrower);
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, 500, LibVaipakam.FillMode.Partial, 0), type(uint64).max
         );
         loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
@@ -134,7 +135,7 @@ contract ClosedLoanVehicleCancelTest is SetupTest {
         p.collateralAmount = collateral;
         p.collateralAmountMax = collateral;
         vm.prank(borrower);
-        id = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        id = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), id);
     }
 

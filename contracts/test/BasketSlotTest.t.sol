@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
@@ -101,7 +102,7 @@ contract BasketSlotTest is SetupTest {
         vm.prank(lender);
         IERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _refused(bytes4 route) internal {

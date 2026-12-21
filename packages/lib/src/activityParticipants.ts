@@ -117,6 +117,14 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // lender's vault holds it (custody); the holder later claims it.
   ['LenderPaymentHeld', ['custody']],
   ['HeldForLenderClaimed', ['claimant']],
+  // #4736 — a side's collection run by another (VLT-036): the holder paid,
+  // whoever made the allowance change, and whoever ran it.
+  ['ClaimRunConsentSet', ['holder', 'by']],
+  ['ClaimRunFor', ['holder', 'runner']],
+  // #3334 — a grace-period sale order: who posted it and the taker it names
+  // (the Diamond for an order by anyone), and who ended it.
+  ['GraceSaleOrderPosted', ['poster', 'namedTaker']],
+  ['GraceSaleOrderEnded', ['by']],
   ['LoanPreclosedDirect', ['borrower']],
   ['LoanObligationTransferred', ['originalBorrower', 'newBorrower']],
   ['LoanRefinanced', ['borrower', 'oldLender', 'newLender']],
@@ -129,9 +137,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LoanCuredFromFallback', ['borrower']],
   ['HFLiquidationTriggered', ['liquidator']],
   ['LoanPartiallyLiquidated', ['liquidator']],
-  // #4537 — a basket loan's close-out sale: the keeper paid the one reward,
-  // and the borrower position holder whose vault a leg's remainder returns to.
-  ['BasketSaleSettled', ['keeper']],
+  // #4537 — a basket loan's sale (a close-out, or a periodic-interest sale
+  // that keeps the loan open): the keeper paid the one reward, and the
+  // borrower position holder the borrower's extra is held for.
+  ['BasketSaleSettled', ['keeper', 'holder']],
   ['BasketLegReturned', ['to']],
   // #4537 part C2 — who ran the basket liquidation or default (paid the reward).
   ['BasketLiquidated', ['liquidator']],
@@ -139,6 +148,20 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 C2b — who ran the basket reduce (paid the reward).
   ['BasketReduced', ['liquidator']],
   ['BasketReduceSettled', ['keeper']],
+  // #4537 C3b — the borrower position holder who ran their own swap-to-repay
+  // on a basket loan (full or partial).
+  ['BasketRepaySettled', ['holder']],
+  // #4537 part B — a basket leg moved from the stored borrower's vault to
+  // the borrower position holder's (following the position, or released to
+  // it after the close).
+  ['BasketLegMoved', ['from', 'to']],
+  // #4537 C4 — the lender position holder whose vault received a lender
+  // slice of a basket closed out in kind.
+  ['BasketSliceHandedOver', ['to']],
+  // #4537 C4 r2 — the flagged borrower position holder a rest is held for,
+  // and the holder whose own claim released it.
+  ['BasketRestHeld', ['holder']],
+  ['BasketRestReleased', ['to']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
@@ -169,6 +192,15 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['BorrowingGatherCancelled', ['by']],
   ['BorrowingLoanSeparated', ['by']],
   ['StandingInstructionsCleared', ['owner', 'by']],
+  // #4132 — a rate auction: the borrower who opens it, each lender who bids,
+  // the lender of each loan its settle opens, and the owner whose own vault
+  // money is held for it or released (a borrower's collateral, a bid's
+  // amount). The loans it opens reach their parties through the loan filter.
+  ['RateAuctionOpened', ['borrower']],
+  ['AuctionBidPlaced', ['bidder']],
+  ['RateAuctionLoanOpened', ['bidder']],
+  ['AuctionFundsHeld', ['owner']],
+  ['AuctionFundsReleased', ['owner']],
   // #3752 — the exit instruction ("sell and repay before liquidation"):
   // whoever set, queued or cleared it for the holder it names, and a run's
   // holder and the wallet that submitted it.
@@ -189,6 +221,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AutoExtendBorrowerCapsChangeCancelled', ['owner']],
   ['ExitInstructionRun', ['holder', 'caller']],
   ['ExitReductionRun', ['holder', 'caller']],
+  // #4537 C3c — the exit instruction's run on a basket loan: the holder it
+  // ran for and whoever ran it (who receives nothing).
+  ['BasketExitRun', ['holder', 'caller']],
   // The wallet that paid an extension's fee for the added term.
   ['ExtensionFeeCharged', ['payer']],
   // Settled with the reserve's repayment legs, in the holder's name.
@@ -489,7 +524,11 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['BasketLegsOpened', { assets: "the basket's collateral assets" }],
   // #4537 — the assets a basket Auto-lend slot accepts as collateral.
   ['BasketSlotSet', { assets: 'the collateral assets the basket slot accepts' }],
+  // #4537 C4 — the leg no sale route would buy, which sent the basket to its
+  // in-kind close-out.
+  ['BasketInKindSplit', { failedAsset: 'the collateral asset no sale route would buy' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
+  ['RateAuctionTerms', { integrator: 'the integrator the borrower named for the auction' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
   // #3808 — a waiting exit change cancelled at a lock is always cancelled by
   // the Diamond itself, never a wallet acting in the row.
@@ -519,6 +558,10 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
     spender: 'a registry swap adapter or marketplace conduit contract',
   }],
   ['SwapToRepayIntentLotPulled', { vault: "the borrower's vault contract; the borrower is the row's actor" }],
+  // #4537 — the vault contract a basket leg was sold from; the loan's own
+  // parties see the row through the loan filter, and BasketSaleSettled names
+  // the holder.
+  ['BasketLegSold', { vault: 'the borrower-side vault contract the leg was sold from' }],
   [
     'VaultVpfiDebited',
     { recipient: "where the VPFI went (a wallet, the treasury or a fill's taker); the row is the vault owner's" },
@@ -693,6 +736,7 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       // #4083 — a liquidity reading of an asset's pools and the step it earns,
       // recorded by anyone; protocol risk state, not a wallet's position.
       'ConfidenceReadingRecorded',
+      'ConfidenceReadingRefused',
       'ConfidenceStepHeld',
       'DayObligationsClosed',
       'KeeperRewardPaid',

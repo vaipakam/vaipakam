@@ -1170,11 +1170,12 @@ contract PrecloseFacet is
         // stamp (the handover stamps nothing), so the bound their offer
         // carries is checked against what the loan records, with the same
         // error loan creation raises.
+        uint256 offerColl = LibLoanCollateral.amount(offer);
         CollateralConcentrationFacet(address(this)).requireHandoverAdmitted(
-            loanId, LibLoanCollateral.amount(offer), offer.minLiquidationLtvBps, offer.maxLiqDiscountBps
+            loanId, offerColl, offer.minLiquidationLtvBps, offer.maxLiqDiscountBps
         );
         loan.borrower = newBorrower;
-        LibLoanCollateral.set(loan, LibLoanCollateral.amount(offer));
+        LibLoanCollateral.set(loan, offerColl);
         // #569 Codex #572 P1 #2 (2026-06-13) — copy the incoming offer's
         // collateral IDENTITY too, not just the amount. `assertAssetContinuity`
         // pins only `collateralAsset` + `collateralAssetType`, so an
@@ -1271,16 +1272,17 @@ contract PrecloseFacet is
             // unsolicited dust would pass here, and the later guarded
             // exit (which uses `min(balanceOf, tracked)`) couldn't return
             // or liquidate it.
-            uint256 rawBal = IERC20(LibLoanCollateral.asset(loan)).balanceOf(newBorrowerVault);
+            address cAsset = LibLoanCollateral.asset(loan);
+            uint256 rawBal = IERC20(cAsset).balanceOf(newBorrowerVault);
             uint256 trackedBal =
-                LibVaipakam.trackedHolding(newBorrower, LibLoanCollateral.asset(loan), 0);
+                LibVaipakam.trackedHolding(newBorrower, cAsset, 0);
             if (trackedBal < rawBal) {
                 rawBal = trackedBal;
             }
             if (
                 LibEncumbrance.freeBalance(
-                    newBorrower, LibLoanCollateral.asset(loan), 0, rawBal
-                ) < LibLoanCollateral.amount(loan)
+                    newBorrower, cAsset, 0, rawBal
+                ) < offerColl
             ) {
                 revert InsufficientCollateral();
             }
@@ -1358,6 +1360,11 @@ contract PrecloseFacet is
             bytes4(0)
         );
         LibLoan.migrateBorrowerPosition(loanId, newBorrower, previousBorrower);
+        // #3379 B3 part 2c-3c — state the continuing loan to the new
+        // borrower's vault now that its row's borrower token is final.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.stateCollateralTerms.selector, loanId), bytes4(0)
+        );
 
         // Burn ben's offer position NFT (offer is consumed)
         LibFacet.crossFacetCall(
@@ -1405,7 +1412,7 @@ contract PrecloseFacet is
             newBorrower,
             accruedInterest + shortfall,
             loan.borrowerTokenId,
-            LibLoanCollateral.amount(loan),
+            offerColl,
             loan.interestRateBps,
             loan.durationDays,
             uint64(LibLoanClock.maturity(loan)),

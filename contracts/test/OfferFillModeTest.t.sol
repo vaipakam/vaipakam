@@ -14,6 +14,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title OfferFillModeTest
 /// @notice #125 — coverage for the new `FillMode` flavour of an offer
@@ -87,7 +88,7 @@ contract OfferFillModeTest is SetupTest {
 
     function _create(LibVaipakam.CreateOfferParams memory p) internal returns (uint256) {
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_); // #3443
         return oid_;
     }
@@ -132,7 +133,7 @@ contract OfferFillModeTest is SetupTest {
             dueBy: 0
         });
         vm.prank(borrower);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_); // #3443
         return oid_;
     }
@@ -151,7 +152,7 @@ contract OfferFillModeTest is SetupTest {
         // amount != amountMax under AON must revert.
         vm.prank(lender);
         vm.expectRevert(LibOfferShape.AonRequiresSingleValueAmount.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderParams(LibVaipakam.FillMode.Aon, 1000 ether, 1500 ether, 0),
             type(uint64).max
         );
@@ -180,7 +181,7 @@ contract OfferFillModeTest is SetupTest {
         // expiresAt == 0 under IOC must revert.
         vm.prank(lender);
         vm.expectRevert(OfferCreateFacet.IocRequiresExpiry.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _lenderParams(LibVaipakam.FillMode.Ioc, 1000 ether, 1000 ether, 0),
             type(uint64).max
         );

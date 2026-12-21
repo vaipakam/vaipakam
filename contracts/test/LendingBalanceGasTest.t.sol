@@ -13,6 +13,7 @@ import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  LendingBalanceGasTest
 /// @notice #3811 §16 — the gas of the lending-balance ledger at the TOP of
@@ -53,7 +54,7 @@ contract LendingBalanceGasTest is InstantMarketBase {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     /// @dev A lender with eight active slots on the pair closing on `days_`

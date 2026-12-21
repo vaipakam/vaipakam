@@ -8,6 +8,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title AssetLtvCeilingTest
 /// @notice #2696: the per-asset init-LTV value is an OPTIONAL ceiling. Any
@@ -108,7 +109,7 @@ contract AssetLtvCeilingTest is SetupTest {
     function test_unsetCeiling_liquidLoanOpens() public {
         _clearCeiling(mockCollateralERC20);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(_params(2000 ether), type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), _params(2000 ether), type(uint64).max);
         uint256 loanId = _signAndAcceptOffer(borrower, borrowerPk, offerId);
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
@@ -129,7 +130,7 @@ contract AssetLtvCeilingTest is SetupTest {
         _clearCeiling(mockCollateralERC20);
         vm.prank(lender);
         vm.expectPartialRevert(LibOfferBounds.MinCollateralBelowFloor.selector);
-        OfferCreateFacet(address(diamond)).createOffer(_params(1500 ether), type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), _params(1500 ether), type(uint64).max);
     }
 
     // ─── A set ceiling ───────────────────────────────────────────────────────
@@ -141,7 +142,7 @@ contract AssetLtvCeilingTest is SetupTest {
         RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 4000, 300);
         vm.prank(lender);
         vm.expectPartialRevert(LibOfferBounds.MinCollateralBelowFloor.selector);
-        OfferCreateFacet(address(diamond)).createOffer(_params(2000 ether), type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), _params(2000 ether), type(uint64).max);
     }
 
     /// @dev The setter takes no reserve factor any more (retired, #2696), and

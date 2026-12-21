@@ -93,6 +93,10 @@ export interface DeploymentFacets {
   basketReduceFacet?: HexAddress;
   basketOpenSaleFacet?: HexAddress;
   basketOpenStepFacet?: HexAddress;
+  basketHolderStepFacet?: HexAddress;
+  basketExitFacet?: HexAddress;
+  basketExitPlanFacet?: HexAddress;
+  basketInKindFacet?: HexAddress;
   basketMatchFacet?: HexAddress;
   basketSlotMatchFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
@@ -204,6 +208,14 @@ export interface DeploymentFacets {
   /** #3410 — split out of `autoLifecycleFacet`. */
   autoLifecycleSettingsFacet?: HexAddress;
   autoExtendChargeFacet?: HexAddress;
+  /** #4132 — the rate auction: borrower and bidder entries. */
+  rateAuctionFacet?: HexAddress;
+  /** #4132 — the rate auction: close, settle and release. */
+  rateAuctionSettleFacet?: HexAddress;
+  /** #3334 — the grace-period sale on the limit-order route. */
+  graceSaleFacet?: HexAddress;
+  /** #3334 — the grace-period sale's reads (order amounts, price, route). */
+  graceSaleQuoteFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;
@@ -312,6 +324,8 @@ export interface DeploymentFacets {
   collateralSwapCheckFacet?: HexAddress;
   treasuryParkFacet?: HexAddress;
   confidenceTierFacet?: HexAddress;
+  // #4083 — one pool's part in a reading, split off ConfidenceTierFacet.
+  confidenceReadingFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
@@ -353,6 +367,7 @@ export const LAUNCH_LIST_ROW_IDS = [
   'rate-reference',
   'flash-lending',
   'internal-match',
+  'vault-signed-collateral',
 ] as const;
 
 /** One launch list row id. */
@@ -414,6 +429,10 @@ export interface Deployment {
    *  sequencer outage time (split from the reader for room). Fixed in the
    *  reader's code: a new clock means a new reader and guard. */
   sequencerOutageClock?: HexAddress;
+  /** #4455 — the platform's own SequencerOutageRecord the clock reads
+   *  outage history from. Anyone may call its `record()`; the keeper's
+   *  sequencer record pass does. Fixed in the clock's code. */
+  sequencerOutageRecord?: HexAddress;
   /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
   aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read

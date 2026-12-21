@@ -25,6 +25,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
+import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {ISignatureTransfer} from "../src/libraries/LibPermit2.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockPermit2} from "./mocks/MockPermit2.sol";
@@ -201,17 +202,14 @@ contract SignedOfferBookTest is SetupTest {
             RiskAccessFacet(address(diamond)).getCurrentRiskTermsHash(); // #730
     }
 
-    /// @dev ECDSA-sign an `AcceptTerms` digest with `pk` → packed `(r,s,v)`.
-    /// @dev Off-chain digest recovery via {LibAcceptTerms.digestFor} (the on-chain
-    ///      `hashAcceptTerms` view was removed for EIP-170 headroom — #730).
+    /// @dev Sign the acceptor's `Accept` commitment to `t` with `pk`, in its
+    ///      vault's domain (#3379 B3 part 2c-2).
     function _signAcceptTerms(LibAcceptTerms.AcceptTerms memory t, uint256 pk)
         internal
         view
         returns (bytes memory)
     {
-        bytes32 d = LibAcceptTerms.digestFor(t, address(diamond));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, d);
-        return abi.encodePacked(r, s, v);
+        return LibAcceptTestSigner.sign(address(diamond), t, pk);
     }
 
     /// @dev Build + sign the acceptor's `AcceptTerms` for a borrower fill of

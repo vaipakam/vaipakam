@@ -23,7 +23,7 @@ import {
   encodeAbiParameters,
   keccak256,
 } from 'viem';
-import type { Address, Hex } from 'viem';
+import type { Address, Hex, WalletClient } from 'viem';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -56,11 +56,16 @@ import { readPositionOwnerOn } from '../contracts/positionNft';
 // One deadline window for every price-exposed transaction (#3412): the
 // signed accept terms, the Permit2 pulls and every `validUntil` share it.
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
+import { creatorVaultAddress } from './offerPostProof';
 
 
-// EIP-712 type for `AcceptTerms`. Field ORDER + types MUST match
-// `LibAcceptTerms.ACCEPT_TERMS_TYPEHASH` exactly (enums encoded as
-// `uint8`), or the recovered signature won't match on-chain.
+// The `AcceptTerms` struct `acceptOffer` takes, field for field. Field ORDER +
+// types MUST match `LibAcceptTerms.AcceptTerms` (enums encoded as `uint8`).
+// Since #3379 B3 part 2c-2 the signature is NOT over this struct: the
+// acceptor signs an `Accept` commitment in its vault's domain
+// (`@vaipakam/lib/acceptCommitment`), which carries every field here but
+// `acceptor`, `nonce` and `deadline` after the vault header.
 export const ACCEPT_TERMS_TYPES = {
   AcceptTerms: [
     { name: 'acceptor', type: 'address' },
@@ -546,18 +551,16 @@ export function useAcceptTermsSigning() {
         chainId: walletChain.chainId,
       });
 
-      const signature = (await walletClient.signTypedData({
-        account: address,
-        domain: {
-          name: 'Vaipakam AcceptOffer',
-          version: '1',
-          chainId: walletChain.chainId,
-          verifyingContract: diamondAddr,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message: terms as never,
-      })) as Hex;
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's OWN
+      // vault: an `Accept` commitment in the vault's domain, signed against
+      // the vault the Diamond records or the address the accept creates it at.
+      const signature = await signAcceptCommitment(
+        walletClient,
+        address,
+        terms,
+        walletChain.chainId,
+        await creatorVaultAddress(publicClient, diamondAddr, address),
+      );
 
       return { terms, signature };
     },
@@ -1002,18 +1005,16 @@ export function useSignedOfferAcceptTermsSigning() {
         queryClient,
       });
 
-      const signature = (await walletClient.signTypedData({
-        account: address,
-        domain: {
-          name: 'Vaipakam AcceptOffer',
-          version: '1',
-          chainId: walletChain.chainId,
-          verifyingContract: diamondAddr,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message: terms as never,
-      })) as Hex;
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's OWN
+      // vault: an `Accept` commitment in the vault's domain, signed against
+      // the vault the Diamond records or the address the accept creates it at.
+      const signature = await signAcceptCommitment(
+        walletClient,
+        address,
+        terms,
+        walletChain.chainId,
+        await creatorVaultAddress(publicClient, diamondAddr, address),
+      );
 
       return { payload: { terms, signature }, orderHash };
     },
@@ -1247,6 +1248,21 @@ function resolveFullTariffInput(
     acceptorMaxCStar: fullTariff.maxCStar,
     acceptorAllowFullDowngrade: fullTariff.allowDowngrade,
   };
+}
+
+/** #3379 B3 part 2c-2 — the acceptor's signature of its `Accept`
+ *  commitment to `terms`, in the domain of its vault `vault`. */
+async function signAcceptCommitment(
+  walletClient: WalletClient,
+  account: Address,
+  terms: AcceptTerms,
+  chainId: number,
+  vault: Address,
+): Promise<Hex> {
+  return (await walletClient.signTypedData({
+    account,
+    ...acceptTypedData(terms as unknown as AcceptTermsLike, chainId, vault),
+  } as never)) as Hex;
 }
 
 export function randomNonce(): bigint {

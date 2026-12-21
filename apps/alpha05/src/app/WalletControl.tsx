@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { useModal } from 'connectkit';
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useAccount, useDisconnect, useSwitchChain } from 'wagmi';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS, getSupportedChain, supportedChainNames } from '../chain/chains';
 import { useCopy } from '../shared/copy/useCopy';
@@ -10,6 +9,23 @@ import { Notice } from '../shared/ui/Notice';
 import { ConnectTerms } from '../shared/terms/ConnectTerms';
 import { PasskeyDialog } from '../shared/passkey/PasskeyDialog';
 import { DelegationNotice } from '../shared/tx/DelegationNotice';
+
+/** The wallet list's module (#4443 part 3): fetched when the Terms open, so
+ *  it is usually there by the time the visitor ticks them. */
+const loadPicker = () => import('./WalletPicker');
+/** A list that could not be fetched (a network drop, or a deploy that
+ *  replaced its file) says so, instead of a button that silently does
+ *  nothing. */
+const WalletPicker = lazy(() => loadPicker().catch(() => ({ default: PickerUnavailable })));
+
+function PickerUnavailable() {
+  const { text } = useCopy();
+  return (
+    <Notice tone="danger" tier="A">
+      {text('wallet.pickerFailed')}
+    </Notice>
+  );
+}
 
 /**
  * The wallet control in the shell (matrix ACC-01, ACC-03): connect, the
@@ -32,7 +48,8 @@ export function WalletControl() {
   const { text, format } = useCopy();
   const { address, chainId, status } = useAccount();
   const { switchChainAsync, isPending } = useSwitchChain();
-  const { setOpen: openConnect } = useModal();
+  // Each choice of "a wallet" after the Terms opens the list once more.
+  const [pickerRequest, setPickerRequest] = useState(0);
   const [switchError, setSwitchError] = useState<string | null>(null);
   // #3734: Connect opens the Terms first; the wallet list follows the tick.
   const [terms, setTerms] = useState(false);
@@ -40,8 +57,8 @@ export function WalletControl() {
   const [passkey, setPasskey] = useState(false);
   const chooseWallet = useCallback(() => {
     setTerms(false);
-    openConnect(true);
-  }, [openConnect]);
+    setPickerRequest((n) => n + 1);
+  }, []);
   const chain = getSupportedChain(chainId);
 
   const unsupported = status === 'connected' && chain === null;
@@ -67,7 +84,14 @@ export function WalletControl() {
       {status === 'connected' && address ? (
         <AccountPanel address={address} chainId={chainId} onSwitch={switchTo} switching={isPending} />
       ) : (
-        <button type="button" className="btn btn-primary" onClick={() => setTerms(true)}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            void loadPicker().catch(() => undefined);
+            setTerms(true);
+          }}
+        >
           {connecting ? text('wallet.connecting') : text('wallet.connect')}
         </button>
       )}
@@ -82,6 +106,11 @@ export function WalletControl() {
         />
       )}
       {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
+      {pickerRequest > 0 && (
+        <Suspense fallback={null}>
+          <WalletPicker request={pickerRequest} />
+        </Suspense>
+      )}
       {status === 'connected' && address && chain !== null && <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain} />}
       {unsupported && (
         <Notice tone="danger" tier="A">

@@ -14,6 +14,7 @@ import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferCollateralLockTest
 /// @notice #573 — borrower-offer collateral lock. The security mirror of
@@ -106,7 +107,7 @@ contract OfferCollateralLockTest is SetupTest {
         returns (uint256)
     {
         vm.prank(borrower);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             _borrowerParams(collateralAmount, collateralAmountMax),
             type(uint64).max
         );

@@ -7,6 +7,7 @@ import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferBounds} from "../src/libraries/LibOfferBounds.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title OfferBoundsTest
@@ -35,7 +36,7 @@ contract OfferBoundsTest is SetupTest {
         returns (uint256 offerId)
     {
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -81,7 +82,7 @@ contract OfferBoundsTest is SetupTest {
         returns (uint256 offerId)
     {
         vm.prank(borrower);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

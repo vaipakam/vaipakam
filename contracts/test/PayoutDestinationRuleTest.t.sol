@@ -21,6 +21,7 @@ import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibBatchCredit} from "../src/libraries/LibBatchCredit.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title PayoutDestinationRuleTest
 /// @notice The payout rule (owner decision 2026-11-19,
@@ -90,7 +91,7 @@ contract PayoutDestinationRuleTest is SetupTest {
 
     function _createLenderOffer(uint64 expiresAt) internal returns (uint256 offerId) {
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(_params(expiresAt), type(uint64).max);
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), _params(expiresAt), type(uint64).max);
     }
 
     function _token(uint256 offerId) internal view returns (uint256) {

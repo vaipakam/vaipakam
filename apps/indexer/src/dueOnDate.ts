@@ -17,7 +17,7 @@
  * date moves with the clock; the answer is then dated `asOf` and says
  * `pauseInForce`, as the loan reads do. It is not part of the public feed.
  */
-import { loanDeadlines, pausedSecondsAt, pauseInForceAt } from '@vaipakam/lib/loanClock';
+import { loanMaturity, pausedSecondsAt, pauseInForceAt, type PauseLog } from '@vaipakam/lib/loanClock';
 import { readLoanClockSnapshot } from '@vaipakam/lib/loanClockSnapshot';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { type Env } from './env';
@@ -60,7 +60,7 @@ export function utcDayStart(date: string): number | null {
 export function countDueOnDay(
   candidates: readonly DueCandidate[],
   dayStart: number,
-  pauseLog: Parameters<typeof loanDeadlines>[2],
+  pauseLog: PauseLog,
   nowSec: bigint,
 ): { count: number; totalPrincipal: string } {
   const from = BigInt(dayStart);
@@ -69,9 +69,8 @@ export function countDueOnDay(
   let total = 0n;
   for (const c of candidates) {
     if (c.start_time <= 0) continue;
-    const { maturity } = loanDeadlines(
+    const maturity = loanMaturity(
       { startTime: BigInt(c.start_time), durationDays: BigInt(c.duration_days) },
-      0n,
       pauseLog,
       nowSec,
     );

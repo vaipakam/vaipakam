@@ -23,6 +23,7 @@ import {LibCarried} from "../src/libraries/LibCarried.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {SlotValueAsBookProbeFacet} from "./mocks/SlotValueAsBookProbeFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentSlotsTest
@@ -91,7 +92,7 @@ contract LenderIntentSlotsTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _waitOut(uint8 slot) internal {
@@ -116,7 +117,7 @@ contract LenderIntentSlotsTest is SetupTest {
     function _post(string memory name, uint256 rateMin, uint256 rateMax) internal returns (address b, uint256 id) {
         b = _newBorrower(name);
         vm.prank(b);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -369,6 +370,6 @@ contract LenderIntentSlotsTest is SetupTest {
         vm.expectEmit(true, true, true, true, address(diamond));
         emit LendingBalanceFacet.LendingBalanceAdded(lender, mockERC20, 1 ether, 1 ether, 3 * PRINCIPAL + 1 ether);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1 ether);
     }
 }

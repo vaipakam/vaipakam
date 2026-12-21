@@ -29,6 +29,7 @@ import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettings
 import {RefinancePayoffPermitHelper} from "../helpers/RefinancePayoffPermitHelper.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibTestTiming} from "../helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title Handler
@@ -174,7 +175,7 @@ contract Handler is Test {
         });
 
         vm.prank(lender);
-        try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 id) {
+        try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 id) {
             lenderOfferIds.push(id);
             ghostDeposits[usdc] += amount;
         } catch {}
@@ -236,7 +237,7 @@ contract Handler is Test {
         });
 
         vm.prank(borrower);
-        try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 id) {
+        try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 id) {
             borrowerOfferIds.push(id);
             ghostDeposits[weth] += collateralAmount;
         } catch {}
@@ -441,7 +442,7 @@ contract Handler is Test {
         try AutoLifecycleSettingsFacet(diamond).setAutoRefinanceCaps(
             loanId, true, uint16(rateBps), uint64(block.timestamp + 400 days)
         ) {
-            try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 offerId) {
+            try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 offerId) {
                 vm.stopPrank();
                 RefinancePayoffPermitHelper.attach(diamond, L.borrower, L.principalAsset, offerId);
                 borrowerOfferIds.push(offerId);
@@ -503,7 +504,7 @@ contract Handler is Test {
             dueBy: 0
         });
         vm.prank(lender);
-        try OfferCreateFacet(diamond).createOffer(p, type(uint64).max) returns (uint256 id) {
+        try LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max) returns (uint256 id) {
             rentalOfferIds.push(id);
         } catch {}
     }

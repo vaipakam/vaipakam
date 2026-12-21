@@ -175,9 +175,7 @@ contract BasketLoanFacet is IVaipakamErrors {
         if (offer.offerType == LibVaipakam.OfferType.Lender) {
             for (uint256 i; i < legs.length; ++i) {
                 LibFacet.crossFacetCall(
-                    abi.encodeWithSelector(
-                        VaultFactoryFacet.vaultDepositERC20.selector, borrower, legs[i].asset, legs[i].amount
-                    ),
+                    abi.encodeCall(VaultFactoryFacet.vaultDepositERC20, (borrower, legs[i].asset, legs[i].amount)),
                     VaultDepositFailed.selector
                 );
             }

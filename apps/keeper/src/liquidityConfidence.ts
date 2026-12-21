@@ -7,9 +7,13 @@
  * call. This pass, every minute, for each asset it covers (the collateral of
  * active loans and of open offers, and any asset named in
  * `CONFIDENCE_EXTRA_ASSETS`), does what `tierEvidence.ts` sets out:
- *   - records one reading an hour, at a minute drawn at random for that
- *     hour, and calls any step the chain says is due
- *     (`CONFIDENCE_READING_ENABLED`, shipped off);
+ *   - records two readings an hour, at minutes drawn at random for that
+ *     hour, the second at least the confirmation gap after the first landed
+ *     (PRC-528, PRM-116), and calls any step the chain says is due
+ *     (`CONFIDENCE_READING_ENABLED`, shipped off). On a network whose pending
+ *     transactions are public a reading goes only by the chain's private
+ *     route, with no public fallback; with none, the reading is skipped, the
+ *     skip is stated and the ops chat is told (PLT-123);
  *   - asks the platform's own sale routes (0x / 1inch, through the same
  *     machinery the liquidator uses) what a sale of each tier's test size
  *     would net, and outside market data (DeFiLlama, CoinGecko, each behind
@@ -24,7 +28,11 @@
  * Alert (#4075, `tierAlert.ts`): behind its own `LIQUIDITY_TIER_ALERT_ENABLED`
  * (shipped off), the pass tells the ops chat when an asset's confidence cap on
  * chain changes, and when a hold or its release stays unlanded for longer than
- * the pass needs to close the gap. Read-only.
+ * the pass needs to close the gap. Read-only. Behind
+ * `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (shipped off, #4450,
+ * `confidenceNoVerdict.ts`), it tells the ops chat when the keeper's readings
+ * gave no verdict on an asset's held step for as many hours in a row as a
+ * loss needs (PRC-554).
  */
 
 import {
@@ -54,18 +62,27 @@ import {
   readKeeperRouteStanding,
   type RosterStanding,
 } from './serverQuotes';
-import { batchedRead } from './batchRead';
+import { batchedRead, settleBy } from './batchRead';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { describePostures, MARKET_DATA_SETTINGS, sourcePostures } from './marketDataSources';
 import {
+  drawReadingMinutes,
   holdDecision,
   MAX_TIER,
   measuredStep,
-  readingDue,
+  NO_READING_SENDS,
+  READING_GAP_SEC,
+  readingStep,
   stepDue,
   toConfidenceView,
   type ConfidenceView,
+  type ReadingDraw,
+  type ReadingSends,
 } from './tierEvidence';
+import { mustSendUnseen, unseenSendRoute, withPrivateOnly } from './submissionRoute';
+import { resolveOpsAlert, resolveOpsAlertConfirmed, sendOpsAlert } from './opsAlert';
+import { getOpsAlert } from './db';
+import { runNoVerdictAlert, toConfidenceHour, type NoVerdictDeps } from './confidenceNoVerdict';
 import { d1TierAlertDeps, runTierAlert, tierAlertArmed, type AlertContext, type TierObservation } from './tierAlert';
 import { OPS_POST_TIMEOUT_MS } from './opsAlert';
 import {
@@ -556,27 +573,52 @@ function flagOn(v: string | undefined): boolean {
 }
 
 /**
- * The minute of each hour at which each asset's reading is due, drawn at
- * random the first time the pass sees that (chain, asset, hour), so the time
- * cannot be foretold inside the hour (PRC-528). Kept in the process: a
- * restart draws again, which only makes the time less predictable.
+ * Each (chain, asset, hour)'s reading minutes, drawn at random the first time
+ * the pass sees it, so the times cannot be foretold inside the hour (PRC-528),
+ * and what this process sent for it. Kept in the process: a restart draws
+ * again, which only makes the times less predictable, and forgets its sends,
+ * which at most costs one more reading.
  */
-const drawnMinutes = new Map<string, number>();
-
-/** The drawn minute for `key` in `hour`, drawing it on first sight; the
- *  previous hours' draws are dropped. */
-export function drawnMinute(key: string, hour: number, random: () => number): number {
-  const k = `${key}:${hour}`;
-  let m = drawnMinutes.get(k);
-  if (m === undefined) {
-    for (const old of drawnMinutes.keys()) {
-      if (Number(old.slice(old.lastIndexOf(':') + 1)) < hour) drawnMinutes.delete(old);
-    }
-    m = Math.floor(random() * 50);
-    drawnMinutes.set(k, m);
-  }
-  return m;
+interface HourReadings {
+  readonly draw: ReadingDraw;
+  sends: ReadingSends;
 }
+const hourReadings = new Map<string, HourReadings>();
+
+/** `key`'s reading record for `hour`, drawing it on first sight; the
+ *  previous hours' records are dropped. */
+export function hourReadingsFor(key: string, hour: number, random: () => number): HourReadings {
+  const k = `${key}:${hour}`;
+  let r = hourReadings.get(k);
+  if (r === undefined) {
+    for (const old of hourReadings.keys()) {
+      if (Number(old.slice(old.lastIndexOf(':') + 1)) < hour) hourReadings.delete(old);
+    }
+    r = { draw: drawReadingMinutes(random), sends: NO_READING_SENDS };
+    hourReadings.set(k, r);
+  }
+  return r;
+}
+
+/** Test seam: forget every hour's draw and sends. */
+export function resetHourReadings(): void {
+  hourReadings.clear();
+  noVerdictSettled.clear();
+  privateRouteAlertCleared.clear();
+}
+
+/** Each (chain, asset)'s last hour whose no-verdict alert is settled: the
+ *  alert is assessed once an hour, when the hour before has ended. */
+const noVerdictSettled = new Map<string, number>();
+
+/** The ops alert's repeat for a network where readings cannot go privately:
+ *  every six hours while it lasts. */
+const PRIVATE_ROUTE_ALERT_REPEAT_SEC = 6 * 3600;
+
+/** The chains whose no-private-route alert this process has resolved since it
+ *  last posted one, so a chain whose readings go privately clears the record
+ *  once, not every run. */
+const privateRouteAlertCleared = new Set<number>();
 
 /** The collateral assets of the chain's open ERC-20 offers (the indexer's
  *  record), and the assets named in `CONFIDENCE_EXTRA_ASSETS` (comma list):
@@ -701,10 +743,11 @@ async function runRelayForChain(
   const cache = newTickCache();
   let submits = 0;
 
-  const send = async (fn: 'recordReading' | 'callStep' | 'holdTier', args: readonly unknown[], said: string) => {
+  /** Send `fn`; true once a hash came back. */
+  const send = async (fn: 'recordReading' | 'callStep' | 'holdTier', args: readonly unknown[], said: string): Promise<boolean> => {
     if (submits >= MAX_SUBMITS_PER_TICK) {
       console.log(`${said}; not sent: submit cap reached`);
-      return;
+      return false;
     }
     try {
       const account = ctx!.wallet.account!;
@@ -718,10 +761,67 @@ async function runRelayForChain(
       });
       submits += 1;
       console.log(`${said}; ${fn} tx=${hash}`);
+      return true;
     } catch (err) {
       // Not sent, or not known to be: the next run reads the chain again.
       reportSendError(`${said}; ${fn}`, err, `failed: ${redactedError(err, { stack: false }).slice(0, 250)}`);
+      return false;
     }
+  };
+
+  // PRC-528: on a network whose pending transactions are public, a reading
+  // goes only by the chain's private route, never by a public one. `unseen`
+  // is null where pending transactions are not public (the chain's own route).
+  const unseen = mustSendUnseen(chain.id) ? unseenSendRoute(chain.id) : null;
+  let unseenRefused = 0;
+
+  // #4450: the no-verdict alert, beside the asset loop in the alert queue.
+  const noVerdictArmed = flagOn(env.CONFIDENCE_NO_VERDICT_ALERT_ENABLED);
+  let lossHours: Promise<number | null> | undefined;
+  const lossHoursOnce = () =>
+    (lossHours ??= client
+      .readContract({ address: diamond, abi: RELAY_ABI, functionName: 'getConfidenceTierConfig' })
+      .then((c) => Number((c as { lossHours: number | bigint }).lossHours), () => null));
+  const noVerdict = (asset: Address, held: number, heldClearedUntil: number, nowSec: number): void => {
+    const settledKey = `${chain.id}:${asset.toLowerCase()}`;
+    const lastEnded = Math.floor(nowSec / 3600) - 1;
+    if (noVerdictSettled.get(settledKey) === lastEnded) return;
+    alertQueue = alertQueue.then(async () => {
+      if (Date.now() > alertStartCutoffMs(deadlineMs)) {
+        alertsLeft += 1;
+        return;
+      }
+      const loss = await settleBy(lossHoursOnce(), alertStopMs(deadlineMs), () => null);
+      if (loss === null) {
+        console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} no-verdict alert: the loss hours could not be read; next run`);
+        return;
+      }
+      const deps: NoVerdictDeps = {
+        readHour: async (hour) =>
+          toConfidenceHour(
+            (await client.readContract({
+              address: diamond,
+              abi: RELAY_ABI,
+              functionName: 'getConfidenceHour',
+              args: [asset, BigInt(hour)],
+            })) as readonly unknown[],
+          ),
+        isOpen: async (key) => (await getOpsAlert(env.KEEPER_DB, key)) !== null,
+        send: (key, text, interval) => sendOpsAlert(env, key, text, interval, Math.floor(Date.now() / 1000), chain.id),
+        resolve: (key) => resolveOpsAlert(env, key),
+      };
+      const r = await runNoVerdictAlert(deps, {
+        chainName: chain.name,
+        chainId: chain.id,
+        asset,
+        held,
+        lossHours: loss,
+        heldClearedUntil,
+        nowSec,
+      }, alertStopMs(deadlineMs));
+      if (r.settled) noVerdictSettled.set(settledKey, lastEnded);
+      console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} ${r.note}`);
+    });
   };
 
   // From a start that moves each run (#2572 r5, rule 2): the deadline below
@@ -750,12 +850,36 @@ async function runRelayForChain(
       `[keeper] liq-confidence chain=${chain.name} asset=${key} held=${view.held} reads=${view.readsAs} ` +
       `proven=${view.proven} counted=${view.counted}/${view.needed}`;
 
-    // 1. The hour's reading (PRC-528), at the drawn minute.
-    const minute = drawnMinute(`${chain.id}:${key}`, Math.floor(nowSec / 3600), random);
-    if (readingDue(view, nowSec, minute)) {
-      if (readingBlocker !== null) console.log(`${head}: reading due (not sent: ${readingBlocker})`);
-      else await send('recordReading', [asset], `${head}: reading`);
+    // 1. The hour's two readings (PRC-528, PRM-116), at the drawn minutes.
+    const hourRec = hourReadingsFor(`${chain.id}:${key}`, Math.floor(nowSec / 3600), random);
+    const which = readingStep(view.lastReadingAt, nowSec, hourRec.draw, hourRec.sends);
+    if (which !== null) {
+      const said = `${head}: ${which} reading of the hour`;
+      if (readingBlocker !== null) console.log(`${said} due (not sent: ${readingBlocker})`);
+      else if (unseen !== null && 'refused' in unseen) {
+        console.log(`${said} due (not sent: ${unseen.refused}; a reading never goes by a public route here, PRC-528)`);
+        unseenRefused += 1;
+      } else {
+        const sentAt = Math.floor(Date.now() / 1000);
+        // PRC-528: a listed test network with no private route sends in the
+        // open, and says so in the line it logs; everywhere else an unseen
+        // send goes only by the private route.
+        const sent =
+          unseen === null
+            ? await send('recordReading', [asset], said)
+            : 'how' in unseen && unseen.how === 'open-testnet'
+              ? await send('recordReading', [asset], `${said} (in the open on a test network, PRC-528)`)
+              : await withPrivateOnly('a confidence reading', () => send('recordReading', [asset], `${said} (private route)`));
+        if (sent) {
+          hourRec.sends = {
+            lastSentSec: sentAt,
+            secondSentSec: which === 'second' ? sentAt : hourRec.sends.secondSentSec,
+          };
+        }
+      }
     }
+    // The hours with no verdict on the held step (PRC-554), once an hour.
+    if (noVerdictArmed) noVerdict(asset, view.held, view.heldClearedUntil, nowSec);
     // 2. A step the chain says is due (PRC-521, PRC-542).
     if (stepDue(view)) {
       if (readingBlocker !== null) console.log(`${head}: step due (not sent: ${readingBlocker})`);
@@ -830,6 +954,43 @@ async function runRelayForChain(
     }
     await send('holdTier', [asset, target.tier, target.reason], `${said}; hold at ${target.tier} (${target.why})`);
   }
+  // PLT-123: readings this network could not send privately, said once a
+  // run and posted to the ops chat (every six hours while it lasts).
+  if (unseenRefused > 0 && unseen !== null && 'refused' in unseen) {
+    const line =
+      `Confidence readings on ${chain.name}(${chain.id}) are not sent: ${unseen.refused}. ` +
+      `A reading on a network whose pending transactions are public goes only by a private route (PRC-528); ` +
+      `${unseenRefused} reading(s) were due this run. Steps are not earned while readings stop, and held ` +
+      `steps lapse after the confidence age.`;
+    console.warn(`[keeper] liq-confidence ${line}`);
+    privateRouteAlertCleared.delete(chain.id);
+    // Bounded like every other alert here: a send still running at the
+    // pass's alert stop is cut, and the next run (still refused) sends again.
+    alertQueue = alertQueue.then(async () => {
+      if (Date.now() > alertStartCutoffMs(deadlineMs)) return;
+      await settleBy(
+        sendOpsAlert(env, `confidence-reading-no-private-route:${chain.id}`, line, PRIVATE_ROUTE_ALERT_REPEAT_SEC, Math.floor(Date.now() / 1000), chain.id),
+        alertStopMs(deadlineMs),
+        () => undefined,
+      );
+    });
+  } else if (unseen !== null && !('refused' in unseen) && !privateRouteAlertCleared.has(chain.id)) {
+    // The route is back: clear the alert once. The chain is marked cleared
+    // only when the clear finished inside the pass's alert stop and the record
+    // was actually removed, so a clear the deadline cut, one never started and
+    // one the database refused are all tried again next run.
+    const chainId = chain.id;
+    const key = `confidence-reading-no-private-route:${chainId}`;
+    alertQueue = alertQueue.then(async () => {
+      if (Date.now() > alertStartCutoffMs(deadlineMs)) return;
+      const done = await settleBy(
+        resolveOpsAlertConfirmed(env, key),
+        alertStopMs(deadlineMs),
+        () => false,
+      );
+      if (done) privateRouteAlertCleared.add(chainId);
+    });
+  }
   // The alerts already queued finish here, each bounded (see `alert`).
   await alertQueue;
   if (alertsLeft > 0) {
@@ -844,7 +1005,9 @@ async function runRelayForChain(
 export function stateTierRule(env: Env): string {
   const line =
     `[keeper] liq-confidence rule: the confidence tier is earned on the chain (ConfidenceTierFacet); ` +
-    `this pass records one reading an hour per covered asset at a minute drawn at random, calls steps ` +
+    `this pass records two readings an hour per covered asset at minutes drawn at random, the second ` +
+    `at least ${READING_GAP_SEC / 60} minutes after the first landed, only by a private route where pending ` +
+    `transactions are public (skipped and alerted without one), calls steps ` +
     `the chain says are due, and holds an asset below its tier where the sale routes clear less (or ` +
     `an outside source answers clearly against it at the top), renewing the hold while that stands; ` +
     `runs start at a random point in the first ${jitterSec(env)}s of each minute: ` +

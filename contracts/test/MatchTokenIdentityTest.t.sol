@@ -11,6 +11,8 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
+import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  MatchTokenIdentityTest
@@ -56,7 +58,7 @@ contract MatchTokenIdentityTest is SetupTest {
 
     function _create(address who, LibVaipakam.OfferType kind, uint256 tokenId) internal returns (uint256) {
         vm.prank(who);
-        return OfferCreateFacet(address(diamond)).createOffer(_params(kind, tokenId), type(uint64).max);
+        return LibTestOfferPost.poster().createOffer(address(diamond), _params(kind, tokenId), type(uint64).max);
     }
 
     function _code(uint256 lenderOfferId, uint256 borrowerOfferId) internal view returns (LibOfferMatch.MatchError) {
@@ -92,14 +94,14 @@ contract MatchTokenIdentityTest is SetupTest {
         b.collateralAssetType = LibVaipakam.AssetType.ERC1155;
         b.collateralQuantity = 5;
         vm.prank(borrower);
-        uint256 borrowerOffer = OfferCreateFacet(address(diamond)).createOffer(b, type(uint64).max);
+        uint256 borrowerOffer = LibTestOfferPost.poster().createOffer(address(diamond), b, type(uint64).max);
 
         LibVaipakam.CreateOfferParams memory l = _params(LibVaipakam.OfferType.Lender, 7);
         l.collateralAsset = address(coll);
         l.collateralAssetType = LibVaipakam.AssetType.ERC1155;
         l.collateralQuantity = 3;
         vm.prank(lender);
-        uint256 lenderOffer = OfferCreateFacet(address(diamond)).createOffer(l, type(uint64).max);
+        uint256 lenderOffer = LibTestOfferPost.poster().createOffer(address(diamond), l, type(uint64).max);
 
         assertEq(uint8(_code(lenderOffer, borrowerOffer)), uint8(LibOfferMatch.MatchError.AssetMismatch));
     }
@@ -132,11 +134,11 @@ contract MatchTokenIdentityTest is SetupTest {
         nft.setApprovalForAll(address(diamond), true);
 
         vm.prank(lender);
-        uint256 lenderOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lenderOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             _rentalParams(LibVaipakam.OfferType.Lender, 7), type(uint64).max
         );
         vm.prank(borrower);
-        uint256 borrowerOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 borrowerOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             _rentalParams(LibVaipakam.OfferType.Borrower, 8), type(uint64).max
         );
 

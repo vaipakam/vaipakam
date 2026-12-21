@@ -44,13 +44,16 @@ export async function readPriceRisk(
   collateral: Hex,
   collateralAmount: bigint,
   classes: readonly [AssetClass, AssetClass],
+  /** Reads every figure at this block when given (#4436). */
+  at?: { blockNumber: bigint },
 ): Promise<PriceRisk> {
   if (classes.includes('illiquid')) return { kind: 'illiquid' };
+  const b = at ?? {};
   try {
     const [ltvBps, tier, tiers] = await Promise.all([
-      c.readContract({ address: diamond, abi: ORACLE, functionName: 'calculateLTV', args: [lending, principal, collateral, collateralAmount] }) as Promise<bigint>,
-      c.readContract({ address: diamond, abi: ORACLE, functionName: 'getEffectiveLiquidityTier', args: [collateral] }) as Promise<number | bigint>,
-      c.readContract({ address: diamond, abi: CONFIG, functionName: 'getTierLiquidationLtvBps' }) as Promise<readonly [bigint, bigint, bigint]>,
+      c.readContract({ address: diamond, abi: ORACLE, functionName: 'calculateLTV', args: [lending, principal, collateral, collateralAmount], ...b }) as Promise<bigint>,
+      c.readContract({ address: diamond, abi: ORACLE, functionName: 'getEffectiveLiquidityTier', args: [collateral], ...b }) as Promise<number | bigint>,
+      c.readContract({ address: diamond, abi: CONFIG, functionName: 'getTierLiquidationLtvBps', ...b }) as Promise<readonly [bigint, bigint, bigint]>,
     ]);
     return { kind: 'ratio', ltvBps, liqLtvBps: liquidationRatio(Number(tier), tiers) };
   } catch {

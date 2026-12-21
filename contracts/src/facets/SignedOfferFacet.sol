@@ -77,7 +77,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     ///                  carries the acceptor's single fallback-terms consent +
     ///                  every loan-affecting field, bound against the
     ///                  materialized offer before any value moves.
-    /// @param acceptSig ECDSA / ERC-1271 signature over `terms`.
+    /// @param acceptSig The acceptor's vault-domain signature of its `Accept`
+    ///                  commitment to `terms` (`LibAcceptTerms.digestFor`).
     /// @param auth      The offer's co-signer's authorization of this fill
     ///                  (#3327); ignored when the offer names no co-signer.
     /// @return loanId   The initiated loan id.
@@ -114,7 +115,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @param terms     The acceptor's EIP-712-signed `AcceptTerms` (#662) —
     ///                  acceptor consent + every loan-affecting field, bound
     ///                  against the materialized offer before any value moves.
-    /// @param acceptSig ECDSA / ERC-1271 signature over `terms`.
+    /// @param acceptSig The acceptor's vault-domain signature of its `Accept`
+    ///                  commitment to `terms` (`LibAcceptTerms.digestFor`).
     /// @param auth      The offer's co-signer's authorization of this fill
     ///                  (#3327); ignored when the offer names no co-signer.
     /// @return loanId   The initiated loan id.

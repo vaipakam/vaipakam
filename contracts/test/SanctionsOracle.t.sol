@@ -29,6 +29,7 @@ contract NonBoolScreen {
         return 2;
     }
 }
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title SanctionsOracleTest
@@ -146,7 +147,7 @@ contract SanctionsOracleTest is RiskFacetTest {
                 lender
             )
         );
-        OfferCreateFacet(address(diamond)).createOffer(_buildLenderOfferParams(), type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
     }
 
     // ─── acceptOffer enforcement ───────────────────────────────────────────
@@ -154,7 +155,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     function test_acceptOffer_RevertsWhenAcceptorSanctioned() public {
         // Step 1: clean creator posts an offer.
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderOfferParams(),
             type(uint64).max
         );
@@ -185,7 +186,7 @@ contract SanctionsOracleTest is RiskFacetTest {
         // before anyone accepts. The accept call must still revert so the
         // acceptor doesn't unwittingly pair with a now-tainted counterparty.
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderOfferParams(),
             type(uint64).max
         );
@@ -551,12 +552,12 @@ contract SanctionsOracleTest is RiskFacetTest {
         m.setRevertOnRead(true);
         vm.prank(lender);
         vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
-        OfferCreateFacet(address(diamond)).createOffer(_buildLenderOfferParams(), type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
     }
 
     function test_outage_RefusesAccept() public {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(_buildLenderOfferParams(), type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
         MockSanctionsList m = _installSanctions();
         LibAcceptTerms.AcceptTerms memory _t = LibAcceptTestSigner.buildTerms(
             address(diamond), borrower, offerId, true, 0
@@ -587,6 +588,6 @@ contract SanctionsOracleTest is RiskFacetTest {
     /// @dev An unset screen checks nothing: an opening step passes.
     function test_unsetScreen_OpeningPasses() public {
         vm.prank(lender);
-        OfferCreateFacet(address(diamond)).createOffer(_buildLenderOfferParams(), type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
     }
 }

@@ -57,6 +57,7 @@ import { flowDisabled } from '../lib/killSwitch';
 import { idleAware } from '../lib/idle';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
+import { creatorVaultAddress, signOfferPostProof } from '../contracts/offerPostProof';
 import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
 import { TxNotSettledError } from '../contracts/ownReceipt';
 import { assertErc20BalanceLive, isAssetIlliquidLive } from '../contracts/preflights';
@@ -64,7 +65,7 @@ import { makerBindsStamp } from '../contracts/openingStamp';
 import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
 import { OpeningStampList } from './OpeningStampList';
 import { readTxValidUntil } from '../contracts/txDeadline';
-import { loanEndTimeOf, type LoanLive } from '../contracts/loanLive';
+import { graceEndOf, loanEndTimeOf, type LoanLive } from '../contracts/loanLive';
 import type { PermitAttachProgress } from '../data/refinancePending';
 import {
   attachRefinancePayoffPermit,
@@ -78,6 +79,7 @@ import {
   REQUEST_WINDOW_DAYS,
   checkRefinanceRequest,
   reviewedBoundMoved,
+  refinanceRequestStake,
   refinanceStatements,
 } from '../data/refinancePlan';
 import { useAutoRefinancePosture } from '../data/protocol';
@@ -281,7 +283,7 @@ export function RefinanceFlow({
   // the grace boundary (graceEnd + 1) — when that clamp binds, the
   // honest reviewed lifetime is the grace end, not "30 days after this
   // review" (Codex #1256 r3; the window counts from the review, #3311).
-  const graceEndTs = loanEndTimeOf(live, chainNow) + graceSec;
+  const graceEndTs = graceEndOf(live, graceSec, chainNow);
   // The expiry of the request the figures on screen describe (#3311).
   const reviewedExpiry = quote?.requestExpiry ?? chainNow + REQUEST_WINDOW_DAYS * 86_400n;
   const expiryGraceClamped = graceReady && graceEndTs + 1n < reviewedExpiry;
@@ -339,7 +341,7 @@ export function RefinanceFlow({
   // degrade to the pre-grace boundary (conservative — the form
   // appears once the bucket lands; submit re-reads it live).
   const pastDue = chainNow > loanEndTimeOf(live, chainNow);
-  const pastGrace = chainNow > loanEndTimeOf(live, chainNow) + graceSec;
+  const pastGrace = chainNow > graceEndOf(live, graceSec, chainNow);
   // The loan-dependent statements, from the one source the batch review
   // reads too.
   const statements = refinanceStatements({
@@ -574,7 +576,22 @@ export function RefinanceFlow({
       // Distinct from the request's own expiry above: this bounds when the
       // POSTING may land, that bounds how long the request stays fillable.
       const validUntil = await readTxValidUntil(publicClient);
-      const { receipt } = await write('createOffer', [payload, validUntil], {
+      // The holder's commitment to exactly this request, signed in its
+      // own vault's domain with the transaction's deadline (#3379 B3 part
+      // 2c). A refinance request sets nothing new aside: it carries the
+      // loan's collateral over (`refinanceRequestStake`). A holder without
+      // a vault signs against the address the post creates it at.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
+      const proof = await signOfferPostProof({
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake: refinanceRequestStake(plan),
+        deadline: validUntil,
+      });
+      const { receipt } = await write('createOffer', [payload, validUntil, proof], {
         onSubmitted: (hash) => {
           createOfferTx = hash;
         },

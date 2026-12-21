@@ -185,21 +185,28 @@ async function loanClockView(env: Env, chainId: number): Promise<LoanClockView> 
  * pause log is not known to this indexer: a date that might be early is not
  * served as current. `pauseInForce` says the protocol is paused at `asOf`;
  * while it is, the credit grows with the clock, so the dates keep moving and
- * the time LEFT to them is what stays fixed. Omitted for a loan that is not
- * Active: its deadlines no longer govern anything.
+ * the time LEFT to them is what stays fixed. `graceEndMayMove` (#3525) says
+ * the grace end was computed without the chain's sequencer outage window
+ * (this indexer has not read it), so a recent outage may still move it later.
+ * Omitted for a loan that is not Active: its deadlines no longer govern
+ * anything.
  */
 function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unknown> | undefined {
   if (row.status !== 'active') return undefined;
   if (!clock.read.known) return { available: false, reason: clock.read.reason };
   // An unhealed stub has no real clock yet (start_time 0).
   if (row.start_time <= 0) return { available: false, reason: 'loan-not-indexed' };
-  const { graceBuckets, pauseLog } = clock.read.snapshot;
+  const { graceBuckets, pauseLog, outage } = clock.read.snapshot;
   const durationDays = BigInt(row.duration_days);
   const d = loanDeadlines(
     { startTime: BigInt(row.start_time), durationDays },
     graceSecondsFromBuckets(graceBuckets, durationDays),
     pauseLog,
     clock.nowSec,
+    // #3525 — the chain's latest sequencer outage window, read once per
+    // pass; null when this indexer does not know it, and then the grace end
+    // is the unmoved one and is served as able to move.
+    outage,
   );
   return {
     available: true,
@@ -207,6 +214,7 @@ function deadlinesJson(row: LoanRow, clock: LoanClockView): Record<string, unkno
     pauseCredit: Number(d.pauseCredit),
     maturity: Number(d.maturity),
     graceEnd: Number(d.graceEnd),
+    graceEndMayMove: d.graceEndMayMove,
     pauseInForce: pauseInForceAt(pauseLog, clock.nowSec),
     asOf: Number(clock.nowSec),
   };
@@ -536,6 +544,73 @@ export async function handleLoanById(
         ),
       };
     }
+    // #3334 — the grace-period sale order open on this loan, if any, with
+    // what the agent recorded about handing it to the order relay. The
+    // order's live price is the chain's (`getGraceSale`), never this row's:
+    // the row holds the posting's figures. `relay` is null when nothing is
+    // recorded, which the app shows as unknown, never as shown to buyers.
+    const graceNow = Math.floor(Date.now() / 1000);
+    const grace = await env.DB.prepare(
+      `SELECT g.order_hash, g.poster, g.lot, g.start_price, g.min_price,
+              g.start_time, g.end_time, g.named_taker, g.by_anyone, g.route,
+              g.sizing, g.posted_tx_hash,
+              r.status AS relay_status, r.attempts AS relay_attempts,
+              r.last_attempt_at AS relay_last_attempt_at,
+              r.acknowledged_at AS relay_acknowledged_at,
+              r.last_error AS relay_last_error
+         FROM grace_sale_orders g
+         LEFT JOIN grace_sale_relay r
+           ON r.chain_id = g.chain_id AND r.order_hash = g.order_hash
+        WHERE g.chain_id = ? AND g.loan_id = ? AND g.ended_at IS NULL
+          AND g.end_time >= ?
+        ORDER BY g.posted_block DESC, g.posted_log_index DESC
+        LIMIT 1`,
+    )
+      .bind(chainId, loanId, graceNow)
+      .first<{
+        order_hash: string;
+        poster: string;
+        lot: string;
+        start_price: string;
+        min_price: string;
+        start_time: number;
+        end_time: number;
+        named_taker: string | null;
+        by_anyone: number;
+        route: number;
+        sizing: number;
+        posted_tx_hash: string;
+        relay_status: string | null;
+        relay_attempts: number | null;
+        relay_last_attempt_at: number | null;
+        relay_acknowledged_at: number | null;
+        relay_last_error: string | null;
+      }>();
+    payload.graceSale = grace
+      ? {
+          orderHash: grace.order_hash,
+          poster: grace.poster,
+          lot: grace.lot,
+          startPrice: grace.start_price,
+          minPrice: grace.min_price,
+          startTime: grace.start_time,
+          endTime: grace.end_time,
+          namedTaker: grace.named_taker,
+          byAnyone: grace.by_anyone === 1,
+          route: grace.route,
+          sizing: grace.sizing,
+          postedTxHash: grace.posted_tx_hash,
+          relay: grace.relay_status
+            ? {
+                status: grace.relay_status,
+                attempts: grace.relay_attempts ?? 0,
+                lastAttemptAt: grace.relay_last_attempt_at,
+                acknowledgedAt: grace.relay_acknowledged_at,
+                lastError: grace.relay_last_error,
+              }
+            : null,
+        }
+      : null;
     // #3205 — the open offers bound to this loan's positions (its lender-sale
     // listing, offset offer and refinance requests), each with whether its
     // side's position NFT moved since it opened. Served so a page that does

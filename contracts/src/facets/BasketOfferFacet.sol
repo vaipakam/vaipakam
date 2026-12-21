@@ -131,7 +131,7 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
 
     function _deposit(address creator, address asset, uint256 amount) private {
         LibFacet.crossFacetCall(
-            abi.encodeWithSelector(VaultFactoryFacet.vaultDepositERC20.selector, creator, asset, amount),
+            abi.encodeCall(VaultFactoryFacet.vaultDepositERC20, (creator, asset, amount)),
             VaultDepositFailed.selector
         );
     }

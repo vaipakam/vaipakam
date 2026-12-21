@@ -35,6 +35,7 @@ import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentCapitalTest
@@ -95,7 +96,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _capital() internal view returns (uint256) {
@@ -144,7 +145,7 @@ contract LenderIntentCapitalTest is SetupTest {
 
     function _postBorrower(address creator) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -195,7 +196,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
         assertEq(_capital(), PRINCIPAL, "capital == funded");
         assertEq(
             ERC20(mockERC20).balanceOf(lender),
@@ -230,7 +231,7 @@ contract LenderIntentCapitalTest is SetupTest {
         _setIntent();
         vm.prank(lender);
         vm.expectRevert(LendingBalanceFacet.LendingBalanceInvalidAmount.selector);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 0);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 0);
     }
 
     // ─── 3. Withdraw — the owner's own money, through the owner door ──────
@@ -513,7 +514,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20)
         );
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
     }
 
     /// @dev #3811 — the balance serves every pair, so a collateral asset's

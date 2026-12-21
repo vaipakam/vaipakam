@@ -476,8 +476,12 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // Reads the PERSISTED create-time decision on the offer — never
         // re-derives from the (mutable) target loan + lien state.
         // #4537 — a basket's one lien over every leg was taken by the basket
-        // host ({BasketLoanFacet.openBasketCollateral}), before its gate.
-        if (!offer.refinanceCarryOver && !basket) {
+        // host ({BasketLoanFacet.openBasketCollateral}), before its gate and
+        // before the position tokens; part B states its loan to the vault
+        // now, once both tokens exist, as a single lien's opening does.
+        if (basket) {
+            LibEncumbrance.stateBasketTerms(loanId);
+        } else if (!offer.refinanceCarryOver) {
             LibEncumbrance.createCollateralLien(loanId, s.loans[loanId]);
         }
 

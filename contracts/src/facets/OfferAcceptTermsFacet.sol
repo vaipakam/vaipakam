@@ -9,6 +9,10 @@ import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibBasketAcceptTerms} from "../libraries/LibBasketAcceptTerms.sol";
 import {LibBasketStage} from "../libraries/LibBasketStage.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
+import {LibUserVault} from "../libraries/LibUserVault.sol";
+import {IVaultCommitmentsOpen} from "../libraries/LibOfferCommitment.sol";
+import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -85,11 +89,11 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     // `AcceptTerms.riskTermsVersion`, so it was removed in favour of the off-chain
     // helper. The signed-offer fill path likewise binds its order hash off-chain.
 
-    /// @dev #662 — the single anti-phishing chokepoint. Verifies the acceptor's
-    ///      EIP-712 `AcceptTerms` signature, consumes its replay nonce, then
-    ///      binds every loan-affecting field by EQUALITY against the stored
-    ///      offer (role-correct endpoints for ERC-20 lender/borrower; `amount`
-    ///      for NFT) and validates the acknowledged-illiquid asset identities
+    /// @dev #662 — the single anti-phishing chokepoint. Consumes the
+    ///      acceptor's replay nonce, binds every loan-affecting field by
+    ///      EQUALITY against the stored offer, then has the acceptor's vault
+    ///      check the acceptor's commitment to those terms (#3379 B3 part 2c-2) (role-correct endpoints for ERC-20 lender/borrower; `amount`
+    ///      for NFT), and validates the acknowledged-illiquid asset identities
     ///      against the on-chain liquidity classification. Reverts before any
     ///      value moves. Pure function of (stored offer, signed terms) — see
     ///      `docs/DesignsAndPlans/OfferAcceptTermBindingDesign.md` §8b.
@@ -107,20 +111,36 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         }
         // 1-3 — the signing window, the funds-mover and the nonce.
         _openAccept(terms, acceptor);
-        // 4 — EIP-712 signature (ECDSA or ERC-1271 via OZ SignatureChecker).
-        if (!LibAcceptTerms.verify(terms, signature)) {
-            revert AcceptSignatureInvalid();
-        }
-        _bindAndInject(offerId, offerKey, terms, false);
+        // 4 — field-by-field equality against the stored offer (pure; no
+        //     liquidity read, so no TOCTOU).
+        _bindTermsToOffer(offerId, offerKey, terms, LibVaipakam.storageSlot(), false);
+        // 5 — #3379 B3 part 2c-2: the acceptor's VAULT checks the acceptor's
+        //     `Accept` commitment to exactly these terms, uses it once, and
+        //     holds the collateral it pledges for the loan's collateral lien,
+        //     which opens under it later in this transaction. A signature is
+        //     checked in the vault's own domain (ECDSA or ERC-1271); with no
+        //     signature, the owner must have authorized the commitment in its
+        //     vault earlier in this transaction (a smart account's batch), or
+        //     be a contract wallet whose ERC-1271 answer approves the digest
+        //     with an empty signature.
+        IVaultCommitmentsOpen(LibUserVault.getOrCreate(acceptor)).openCommitted(
+            LibVaultCommitmentTypes.KIND_ACCEPT,
+            LibAcceptTerms.commitmentTerms(terms),
+            LibVaultLienTypes.NONE,
+            0,
+            signature.length == 0 ? LibVaultCommitmentTypes.PROOF_CALL : LibVaultCommitmentTypes.PROOF_SIG,
+            signature
+        );
+        _inject(terms);
     }
 
     /// @notice Diamond-internal: {verifyAndBindAccept} for a basket offer
-    ///         (#4537). Verifies the acceptor's EIP-712 `BasketAcceptTerms`
-    ///         signature (the single acceptance's terms plus the typed legs,
-    ///         {LibBasketAcceptTerms}), spends its nonce from the same nonce
+    ///         (#4537). Spends the acceptance's nonce from the same nonce
     ///         space, binds every term the single acceptance binds against
-    ///         the stored offer, with every single-collateral field zero, and
-    ///         injects the same acknowledgements. The legs themselves are
+    ///         the stored offer, with every single-collateral field zero, has
+    ///         the acceptor's vault check its `BasketAccept` commitment (the
+    ///         single acceptance's terms plus the legs,
+    ///         {LibBasketAcceptTerms}) and injects the same acknowledgements. The legs themselves are
     ///         checked against the offer's leg record when the loan opens
     ///         ({BasketLoanFacet}); the basket entry stages exactly the legs
     ///         signed here.
@@ -128,7 +148,10 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     /// @param offerKey  keccak256(abi.encode(offerId)) for a posted offer; the
     ///                  basket order hash for a signed basket order.
     /// @param basket    The acceptor's signed basket acceptance.
-    /// @param signature ECDSA / ERC-1271 signature over `basket`.
+    /// @param signature The acceptor's signature of the commitment in its
+    ///                  vault's domain (ECDSA or ERC-1271); empty when it
+    ///                  authorized the commitment in its vault this
+    ///                  transaction.
     /// @param acceptor  The caller of the basket entry (the funds-mover).
     function verifyAndBindBasketAccept(
         uint256 offerId,
@@ -153,8 +176,21 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
                 || (uint256(t.minLiquidationLtvBps) | t.maxLiqDiscountBps) != 0
         ) revert OfferTermsMismatch(5);
         _openAccept(t, acceptor);
-        if (!LibBasketAcceptTerms.verify(basket, signature)) revert AcceptSignatureInvalid();
-        _bindAndInject(offerId, offerKey, t, true);
+        _bindTermsToOffer(offerId, offerKey, t, LibVaipakam.storageSlot(), true);
+        // The acceptor's VAULT checks the acceptor's `BasketAccept`
+        // commitment to exactly these terms and legs, uses it once, and (a
+        // borrower acceptor's) holds the legs for the loan's basket
+        // collateral lien, which opens under it later in this transaction,
+        // as for a single acceptance (#4537 part B).
+        IVaultCommitmentsOpen(LibUserVault.getOrCreate(acceptor)).openCommitted(
+            LibVaultCommitmentTypes.KIND_BASKET_ACCEPT,
+            LibBasketAcceptTerms.commitmentTerms(basket),
+            LibVaultLienTypes.NONE,
+            0,
+            signature.length == 0 ? LibVaultCommitmentTypes.PROOF_CALL : LibVaultCommitmentTypes.PROOF_SIG,
+            signature
+        );
+        _inject(t);
     }
 
     /// @dev Steps 1-3 of every acceptance, single or basket: the signing
@@ -172,19 +208,10 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         LibAcceptTerms.consumeNonce(terms.acceptor, terms.nonce);
     }
 
-    /// @dev Steps 5-6 of every acceptance: bind the terms against the stored
-    ///      offer (a basket's collateral fields are bound by its own entry),
-    ///      then inject the acknowledgements the accept reads.
-    function _bindAndInject(
-        uint256 offerId,
-        bytes32 offerKey,
-        LibAcceptTerms.AcceptTerms calldata terms,
-        bool basket
-    ) private {
+    /// @dev The last step of every acceptance, single or basket: inject the
+    ///      acknowledgements the accept reads.
+    function _inject(LibAcceptTerms.AcceptTerms calldata terms) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // 5 — field-by-field equality against the stored offer (pure; no
-        //     liquidity read, so no TOCTOU).
-        _bindTermsToOffer(offerId, offerKey, terms, s, basket);
         // 6 — forward the signed acknowledged-illiquid identities to the LTV/HF
         //     bypass site, which ENFORCES them against the same liquidity reads
         //     that authorise the bypass (Codex #724 P1 — a hostile ERC-20 could

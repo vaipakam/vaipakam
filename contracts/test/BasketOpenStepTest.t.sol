@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -90,20 +91,28 @@ contract BasketOpenStepTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](3);
+        bytes4[] memory sel = new bytes4[](1);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
-        sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
-        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        // #4537 part B — the lien host routes the seam entries on
+        // CollateralLienFacet; this test's stubs replace them to observe the
+        // calls on a seeded basket that has no basket lien.
+        bytes4[] memory seam = new bytes4[](3);
+        seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
+        seam[1] = IBasketLienHost.returnBasketLegsInKind.selector;
+        seam[2] = IBasketLienHost.incrementBasketLegLien.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        cuts[1] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Replace, functionSelectors: seam
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
     }
 
     function _createLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond),
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -366,6 +375,13 @@ contract BasketOpenStepTest is SetupTest {
     function _assertSettledStatesEveryUnit(Vm.Log[] memory logs) internal view {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(diamond) || logs[i].topics.length == 0) continue;
+            if (logs[i].topics[0] == BasketOpenStepFacet.BasketPeriodicInterestSettled.selector) {
+                (,, uint256 pp, uint256 lp, uint256 bonus, uint256 fee, uint256 ti, uint256 extra) = abi.decode(
+                    logs[i].data, (uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256)
+                );
+                assertEq(pp, lp + bonus + fee + ti + extra, "period settled: every unit stated");
+                continue;
+            }
             if (logs[i].topics[0] != IBasketSaleEvents.BasketSaleSettled.selector) continue;
             assertEq(uint256(logs[i].topics[1]), LOAN, "settled: loan");
             assertEq(address(uint160(uint256(logs[i].topics[2]))), keeper, "settled: keeper");

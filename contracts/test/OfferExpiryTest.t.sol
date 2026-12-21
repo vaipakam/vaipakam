@@ -17,6 +17,7 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibPositionTokenId} from "../src/libraries/LibPositionTokenId.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title OfferExpiryTest
 /// @notice #195 — GTT (Good-Till-Time) offer-expiry coverage. The
@@ -142,7 +143,7 @@ contract OfferExpiryTest is SetupTest {
 
     function _createLender(uint64 expiresAt) internal returns (uint256) {
         vm.prank(lender);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderParams(expiresAt),
             type(uint64).max
         );
@@ -150,7 +151,7 @@ contract OfferExpiryTest is SetupTest {
 
     function _createBorrower(uint64 expiresAt) internal returns (uint256) {
         vm.prank(borrower);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildBorrowerParams(expiresAt),
             type(uint64).max
         );
@@ -184,7 +185,7 @@ contract OfferExpiryTest is SetupTest {
         // `<=` so an offer that's expired-on-arrival cannot exist.
         vm.prank(lender);
         vm.expectRevert(OfferCreateFacet.OfferExpiryInPast.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderParams(uint64(block.timestamp)),
             type(uint64).max
         );
@@ -195,7 +196,7 @@ contract OfferExpiryTest is SetupTest {
         vm.warp(1000 days);
         vm.prank(lender);
         vm.expectRevert(OfferCreateFacet.OfferExpiryInPast.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderParams(uint64(block.timestamp - 1)),
             type(uint64).max
         );
@@ -212,7 +213,7 @@ contract OfferExpiryTest is SetupTest {
                 block.timestamp + LibVaipakam.MAX_OFFER_EXPIRY_HORIZON
             )
         );
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderParams(tooFar),
             type(uint64).max
         );
