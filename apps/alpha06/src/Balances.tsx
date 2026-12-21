@@ -63,9 +63,8 @@ export function Balances({
         </button>
       </div>
       <p>
-        Loan proceeds, claims and refunds go to your vault. Available funds exclude collateral, reserved funds and
-        pending payouts. Reserved shows the rest of the tracked vault balance. Unclaimed amounts are estimates for
-        repaid positions and may overlap reserves. Do not add them together.
+        Your vault and wallet are separate. A withdrawal request can be delayed. Claim estimates can overlap
+        funds already in your vault.
       </p>
       {error ? (
         <p role="alert">Could not read balances. Check {network.name} and refresh.</p>
@@ -95,29 +94,34 @@ export function Balances({
                 </div>
                 <dl>
                   <div>
-                    <dt>Available in vault</dt>
+                    <dt>Vault total<Help topic="portfolio/balances"/></dt>
+                    <dd>{reserved === undefined ? 'Unavailable' : format(free + reserved)}</dd>
+                  </div>
+                  <div>
+                    <dt>Available for withdrawal</dt>
                     <dd>{format(free)}</dd>
                   </div>
                   <div>
-                    <dt>Reserved in vault</dt>
+                    <dt>Unavailable for withdrawal</dt>
                     <dd>{reserved === undefined ? 'Unavailable' : format(reserved)}</dd>
-                  </div>
-                  <div>
-                    <dt>Unclaimed · repaid loans</dt>
-                    <dd>{unclaimed ? format(unclaimed.find((t) => t.coin === coin)?.amount ?? 0n) : 'Unavailable'}</dd>
                   </div>
                   <div>
                     <dt>In wallet</dt>
                     <dd>{format(wallet)}</dd>
                   </div>
                 </dl>
+                <div className="claimEstimate">
+                  <span>Unclaimed · repaid loans<Help topic="portfolio/claims"/></span>
+                  <b>{unclaimed ? format(unclaimed.find(t => t.coin === coin)?.amount ?? 0n) : 'Unavailable'}</b>
+                  <small>Estimate only. May include vault funds shown above. Do not add to the vault total.</small>
+                </div>
               </article>
             ))}
             {hideEmpty && <p className="empty noAssets">No nonzero balances.</p>}
           </section>
           {!!(data.queue.length + data.other) && (
             <>
-              <h2 className="section">Pending payouts</h2>
+              <h2 className="section">Pending payouts<Help topic="settings/withdrawals"/></h2>
               <section className="panel">
                 {data.queue.map((row) => (
                   <div key={String(row.id)} className="between pad">
@@ -195,7 +199,7 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
     }
   }
   return (
-    <Dialog title={(release ? 'Release ' : 'Withdraw ') + coin} close={busy ? undefined : close}>
+    <Dialog topic="settings/withdrawals" title={(release ? 'Release ' : 'Withdraw ') + coin} close={busy ? undefined : close}>
       {!hash && (
         <>
           {expected === undefined && !release ? (

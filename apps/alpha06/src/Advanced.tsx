@@ -114,7 +114,7 @@ export function RefinanceLookup({ account, refresh }: { account: Address; refres
     }
   }
   return (
-    <NumberLookup
+    <NumberLookup topic="borrowing/refinance"
       icon={ArrowLeftRight}
       title="Fund a refinance request"
       help="Enter the request number shared by the borrower to review the rate and collateral before lending."
@@ -251,7 +251,7 @@ function Sale({ d, review }: Props) {
       ) : (
         <p>No full payoff quote for this collateral.</p>
       )}
-      <h3>Use available vault funds</h3>
+      <h3>Use available vault funds<Help topic="portfolio/vault"/></h3>
       <label>
         Sell from vault{' '}
         <select

@@ -146,7 +146,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
     <>
       <h3>
         {owner ? 'My vault' : 'Original account'} ·{' '}
-        {recovered ? 'Recovered' : locked ? 'Locked' : enabled ? 'Withdrawal delay on' : 'Standard'}
+        {recovered ? 'Recovered' : locked ? 'Locked' : enabled ? 'Withdrawal delay on' : 'Standard'}<Help topic="settings/changes"/>
       </h3>
       {!owner && <p>{s.owner}</p>}
       {enabled && <p>Withdrawal delay · {s.core[2] / 86400} days</p>}

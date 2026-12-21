@@ -100,7 +100,7 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
       {!view && info}
       {view && (
         <Dialog
-          title="Instant lending"
+          topic="lending/instant" title="Instant lending"
           close={
             busy
               ? undefined
@@ -296,7 +296,7 @@ function InstantReview({
   }
   useEffect(check, [])
   return (
-    <Dialog title={done ? 'Transaction status' : 'Instant borrowing'} close={busy ? undefined : close}>
+    <Dialog topic="lending/instant" title={done ? 'Transaction status' : 'Instant borrowing'} close={busy ? undefined : close}>
       <Identity pair={pair} />
       <p>{network.name} · {short(account)}</p>
       {q && !done && (

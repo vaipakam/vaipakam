@@ -103,7 +103,7 @@ export function Welcome({ account, request, updated }: { account: Address; reque
     }
   }
   return (
-    <Dialog title="Risks and terms" close={busy ? undefined : () => show(false)}>
+    <Dialog topic="start/wallet" title="Risks and terms" close={busy ? undefined : () => show(false)}>
       <div className="welcome">
         <div className="row">
           <ShieldCheck /> {network.name} · {short(account)}

@@ -16,7 +16,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
           </a>
         )}
       </div>
-      <h1>{t('What would you like to do?')}</h1>
+      <h1>{t('What would you like to do?')}<Help topic="start/overview"/></h1>
       <section className="choices">
         {(
           [

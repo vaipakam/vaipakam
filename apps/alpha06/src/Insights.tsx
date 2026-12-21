@@ -8,6 +8,7 @@ import { diamond } from './protocol.ts'
 
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { ChannelSettings } from './AccountNotices.tsx'
 import { CircleCheck, CalendarClock, CircleAlert, ArrowRight } from 'lucide-react'
 import { exact, compactBalance, names, pct } from './model.ts'
 import { health, outstanding } from './planning.ts'
@@ -131,7 +132,7 @@ export function Alerts({
                 ? count + (count === 1 ? ' action' : ' actions')
                 : unknown.length
                   ? 'Some checks unavailable'
-                  : 'No current alerts'}
+                  : 'No open wallet actions'}
             </strong>
             <span>Updated {date(items.time)}<Help topic="settings/alerts"/></span>
           </div>
@@ -204,6 +205,7 @@ export function Alerts({
               })
             }
           />
+          <ChannelSettings />
           <div className="alertSettings">
             <div>
               <strong>Browser alerts</strong>

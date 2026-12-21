@@ -314,7 +314,7 @@ export function Portfolio({
                 )}
               </section>
               : <>
-              <div className="section between"><h2>Orders you hold</h2>
+              <div className="section between"><h2>Orders you hold<Help topic="markets/orders"/></h2>
                 {!!items.orders.length && <label className="listQuery">
                   <span>{offers.length} of {items.orders.length}</span>
                   <input type="search" aria-label="Filter open orders" placeholder="Asset, order # or role" value={orderQuery} onChange={e=>searchOrders(e.target.value)}/>
@@ -358,7 +358,7 @@ export function Portfolio({
             <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
           </div>}
           {section === 'history' && <>
-          <h2 className="section">Loan history</h2>
+          <h2 className="section">Loan history<Help topic="portfolio/history"/></h2>
           <p>Loans linked to this wallet in the latest 200 network loans. Earlier loans may be missing.</p>
           <section className="panel historyPanel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
           </>}
@@ -553,7 +553,7 @@ function Manage({
   }
   if (withdraw) return <Transfer funds={withdraw.funds} preview={withdraw.preview} close={close} />
   return (
-    <Dialog title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
+    <Dialog topic={position ? 'borrowing/repayment' : 'markets/orders'} title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
       {!position && 'open' in target && !done && (
         <>
           <p>

@@ -73,6 +73,13 @@ export async function visuals(url, chain, block) {
       await page.routeWebSocket('**/*', (ws) => ws.close())
       await page.route('**/*', (route) => {
         const u = new URL(route.request().url())
+        if (u.origin === 'https://indexer.vaipakam.com' && u.pathname === '/notifications/'+account.toLowerCase()) {
+          return route.fulfill({headers:{'access-control-allow-origin':origin}, json:{
+            address:account, chainId:chain, nextBefore:null,
+            notifications:[{id:42,kind:'protection_changed',createdAt:Math.floor(now/1000)-20,blockNumber:123,
+              data:{step:'protection_role',role:3,newAddr:'0x9011'+'1'.repeat(32)+'1ddd'}}],
+          }})
+        }
         if (u.origin !== origin) return route.abort()
         if (u.pathname === '/api/market') {
           const id = Number(u.searchParams.get('network') ?? 84532)
@@ -273,6 +280,14 @@ export async function visuals(url, chain, block) {
               await page.locator('.portfolioTabs [aria-current][href="#/portfolio"]').waitFor()
             }
             await page.waitForTimeout(200)
+            if (route === 'activity/alerts') {
+              await page.getByText('Recovery address added · 0x9011…1ddd').waitFor()
+              await page.locator('.changeDot').waitFor()
+              await button('About Account changes').click()
+              await button('How it works →').click()
+              await page.locator('.guideArticle a[href="#/guide/settings/changes"]').waitFor()
+              await page.keyboard.press('Escape')
+            }
             if (route === 'home') {
               assert.equal(await page.locator('.overview').count(),0)
               await button('About Explore markets').click()
@@ -371,6 +386,8 @@ export async function visuals(url, chain, block) {
                   const hide = page.getByLabel('Hide zero balances')
                   await hide.waitFor({timeout:120000})
                   const cards = page.locator('.funds article')
+                  await cards.first().getByText('Vault total', {exact:true}).waitFor()
+                  await cards.first().locator('.claimEstimate').getByText(/Do not add/).waitFor()
                   const total = await cards.count()
                   await hide.check()
                   assert.ok(await cards.count() <= total)

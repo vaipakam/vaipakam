@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { ChevronDown, Hash, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { parse } from './model.ts'
@@ -18,6 +19,7 @@ export function PanelHeading({ icon: Icon, title, count }: { icon: LucideIcon; t
 export function NumberLookup({
   icon,
   title,
+  topic,
   help,
   label,
   value,
@@ -28,6 +30,7 @@ export function NumberLookup({
 }: {
   icon: LucideIcon
   title: string
+  topic: import('./help/topics.ts').Topic
   help: string
   label: string
   value: string
@@ -41,7 +44,7 @@ export function NumberLookup({
     <details className="panel portfolioPanel">
       <PanelHeading icon={icon} title={title} />
       <div className="lookupBody">
-        <p>{help}</p>
+        <p>{help}<Help topic={topic}/></p>
         <form
           onSubmit={(event) => {
             event.preventDefault()

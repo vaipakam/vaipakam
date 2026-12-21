@@ -74,7 +74,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
     }
   }
   return (
-    <Dialog title={first ? 'Claim · Loan #' + first.id : 'Claim positions'} close={busy ? undefined : close}>
+    <Dialog topic="portfolio/claims" title={first ? 'Claim · Loan #' + first.id : 'Claim positions'} close={busy ? undefined : close}>
       {!hash && (
         <>
           {!review && (

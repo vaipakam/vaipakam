@@ -2658,7 +2658,7 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
   padding: 4px;
   gap: 4px;
 }
-.preferences button, .preferences a, .preferences summary {
+.preferences button:not(.topicInfo), .preferences a, .preferences summary {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -2748,3 +2748,49 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
   .preferences .appearance button { flex-direction: column }
   .termsNotice > button { width:100% }
 }
+
+.headingHelp, .accountNotices > .between, .claimEstimate > span {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.headingHelp { min-width: 0 }
+.accountNotices { margin: 16px 0; overflow-wrap: anywhere }
+.accountNotices > .between { flex-wrap: wrap }
+.accountNotices article {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  gap: 12px;
+  padding: 14px 0;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.accountNotices article > svg { color: var(--green); margin-top: 3px }
+.accountNotices article p { margin: 4px 0; color: var(--ink) }
+.changeDot {
+  position: absolute;
+  bottom: 6px;
+  inset-inline-start: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+  outline: 2px solid var(--panel);
+}
+.channelSettings, .claimEstimate {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  background: var(--input);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.channelSettings a { display: inline-flex; align-items: center; gap: 8px; color: var(--green); padding: 6px 0 }
+.channelSettings a svg { flex: none }
+.funds article { display: flex; flex-direction: column; min-width: 0 }
+.funds article dl { flex: 1 }
+.funds article dl > div:first-child { padding-bottom: 8px; font-weight: 600 }
+.funds article dl > div:nth-child(4) { border-top: 1px solid var(--line); padding-top: 10px }
+.claimEstimate b { font-variant-numeric: tabular-nums }

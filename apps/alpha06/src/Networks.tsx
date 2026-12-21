@@ -144,7 +144,7 @@ export function NetworkFilters({ data, all, hint }: { data: ReturnType<typeof us
       )}
       {selected.some((n) => n.state === 'Loading…') && <small role="status">Loading network data…</small>}
       {open && (
-        <Dialog title="Choose networks" close={() => show(false)}>
+        <Dialog topic="settings/networks" title="Choose networks" close={() => show(false)}>
           <div className="automation networkPicker">
             <small>{hint ?? 'Filters markets and orders on this device. Your wallet stays on its current network.'}</small>
             <input
@@ -229,7 +229,7 @@ export function NetworkNav({path}:{path:string}) {
     <button className="networkTrigger" aria-haspopup="dialog" onClick={()=>set(true)}>
       <span className="scopeName"><Mark id={networkId}/>{network.name}</span><span className="scopeCount">View network</span><ChevronDown size={16}/>
     </button>
-    {open && <Dialog title="View another network" close={()=>set(false)}>
+    {open && <Dialog topic="settings/networks" title="View another network" close={()=>set(false)}>
       <div className="networkPicker">
         <p>This changes the page you view. Your wallet may ask to switch before a transaction.</p>
         {chains.map(c=><a key={c.id} className="scopeOption" aria-current={c.id===networkId?'page':undefined} onClick={()=>set(false)}

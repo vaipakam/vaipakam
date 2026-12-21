@@ -19,7 +19,7 @@ export function ReserveLookup({ account, refresh }: { account: Address; refresh:
   const [id, set] = useState(''),
     [source, open] = useState<Source>()
   return (
-    <NumberLookup
+    <NumberLookup topic="automation/reserves"
       icon={Vault}
       title="Find unused loan reserves"
       help="Use the borrowing number from Automate to find funds you can return to your vault after a loan closes."

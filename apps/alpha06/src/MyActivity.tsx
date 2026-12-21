@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {chains, networkId, type Network} from './chains.ts'
 import { indexer } from './network.ts'
 import { useEffect, useState, useSyncExternalStore } from 'react'
@@ -91,7 +92,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
 
       <section className="panel portfolioPanel inbox">
         <div className="inboxToolbar">
-          <strong>Wallet activity <Badge id={chain}/></strong>
+          <strong>Wallet activity <Badge id={chain}/><Help topic="settings/activity"/></strong>
           <button
             disabled={state === 'loading'}
             onClick={() => {

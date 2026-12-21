@@ -133,7 +133,7 @@ function GroupReview({ group, close }: { group: Borrowing; close: () => void }) 
     }
   }
   return (
-    <Dialog title={'Borrowing #' + group.id + ' · Repay all parts'} close={busy ? undefined : close}>
+    <Dialog topic="borrowing/repay-all" title={'Borrowing #' + group.id + ' · Repay all parts'} close={busy ? undefined : close}>
       <strong>Repay all parts<Help topic="borrowing/repay-all"/></strong><p>
         Pay from your wallet. The {group.parts.length} listed loans close together or none do. Any later additions need
         a separate payment.

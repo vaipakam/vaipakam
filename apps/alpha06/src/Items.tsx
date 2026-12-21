@@ -260,7 +260,7 @@ function Editor({
   return (
     <section className="panel pad overview">
       <h2>
-        {role} · {offer ? 'Review order #' + offer.offerId : 'New order'} · {network.name}
+        {role} · {offer ? 'Review order #' + offer.offerId : 'New order'} · {network.name}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/>
       </h2>
       <div className="assetForm">
         <label>
@@ -624,7 +624,7 @@ export function ItemVault({ account }: { account: Address }) {
       <summary>Withdraw an NFT from your vault</summary>
       <p>
         After claiming or cancelling, enter the token number from your order. Check here again to release a delayed
-        withdrawal.
+        withdrawal.<Help topic="settings/withdrawals"/>
       </p>
       <label>
         Collection
