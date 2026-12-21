@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { confirmed, confirmations, subscribe, unindexed } from '../src/confirmations.ts'
+import { personalEvents, transactions } from '../src/activity.ts'
 
 test('only matching successful protocol receipts update the signing wallet and reconcile by hash', () => {
   const from = '0xabc',
@@ -52,4 +53,24 @@ test('mixed execution refreshes both loans and the consumed direct order', () =>
     { kind: 'loan', id: 24n },
     { kind: 'order', id: 8n },
   ])
+})
+
+test('vault funding stays visible once the indexer takes over from the local receipt', () => {
+  const wallet = '0xabc123'
+  const hash = ('0x' + '31'.repeat(32)) as `0x${string}`
+  confirmed(wallet, '0x123', hash, {
+    from: wallet, to: '0x123', status: 'success', transactionHash: hash, blockNumber: 7n,
+  }, 'depositToVault')
+  const local = confirmations(wallet)
+  assert.equal(unindexed(local, [], Date.now())[0].title, 'Vault funded')
+  for (const chainId of [84532, 421614, 97] as const) {
+    const event = {
+      kind: 'VaultDeposited', chainId, logIndex: 1, blockAt: 50, txHash: hash, offerId: null, loanId: null,
+    }
+    const indexed = personalEvents({
+      wallet, chainId, events: [event, event], walletComplete: true, nextBefore: null,
+    }, wallet, chainId)
+    assert.deepEqual(transactions(indexed).map(row => row.title), ['Vault funded'])
+    if (chainId === 84532) assert.deepEqual(unindexed(local, indexed, Date.now()), [])
+  }
 })

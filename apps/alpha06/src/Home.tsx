@@ -1,3 +1,4 @@
+import { Identity } from './ui.tsx'
 import { Help } from './help/Guide.tsx'
 import { limited } from './discovery.ts'
 import { network } from './chains.ts'
@@ -38,7 +39,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
         <h2>{t('Explore markets')}<Help topic="markets/explore"/></h2>
         <a href="#/markets">{t('All markets')} →</a>
       </div>
-      <section className="panel pad">
+      <section className="panel featuredMarkets">
         {feed?.orders.length ? (
           pairs
             .map((pair) => ({ pair, rows: feed.orders.filter((o) => o.pair === pair.id) }))
@@ -49,10 +50,9 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
               const supply = rows.filter((o) => o.lender)
               return (
                 <a className="between feature" key={pair.id} href={'#/markets/' + pair.id}>
-                  <strong>
-                    {pair.coin} / {pair.pledge}
-                  </strong>
-                  <span>
+                  <Identity pair={pair} />
+                  <small>{rows.length} open {rows.length === 1 ? 'order' : 'orders'}</small>
+                  <span className="postedRate">
                     {supply.length
                       ? 'Lowest offer · ' + pct(Math.min(...supply.map((o) => o.rate))) + ' APR'
                       : 'Borrow requests only'}
@@ -64,7 +64,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
         ) : (
           <p>{feed ? 'No open orders' : 'Waiting for market data'}</p>
         )}
-        <p className="note">{network.name} · Indicative posted rates. Availability can change before signing.</p>
+        <footer><Badge id={network.id} /><small>Indicative posted rates. Availability can change before signing.</small></footer>
       </section>
     </>
   )

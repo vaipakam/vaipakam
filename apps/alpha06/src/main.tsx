@@ -7,9 +7,9 @@ import { recentLoans } from './discovery.ts'
 import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
 import { network } from './chains.ts'
-import { initial, remember, languages, detect, translate, label } from './language.ts'
+import { initial, remember, languages, translate, label } from './language.ts'
 import { Home, Overview } from './Home.tsx'
-import { House } from 'lucide-react'
+import { House, Monitor, Sun, Moon, Check, Languages, ChevronDown, ShieldCheck, BookOpen, ChartNoAxesCombined, CircleHelp, ArrowUpRight, KeyRound } from 'lucide-react'
 import { listen } from './marketPush.ts'
 import { indexer, supportedNetwork } from './network.ts'
 import { pendingReview } from './walletSession.ts'
@@ -297,34 +297,31 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {prefs && (
           <Dialog title="Settings" close={() => settings(false)}>
             <div className="automation preferences">
-              <label>
-                Appearance
-                <select value={appearance} onChange={(e) => theme(e.target.value)}>
-                  <option value="system">System default</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-              <div className="locale">
-                {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
-                <label>
-                  {t('Language')}{' '}
-                  <select
-                    value={lang}
-                    onChange={(e) => {
-                      const l = detect(e.target.value)
+              <div role="group" aria-label="Appearance" className="appearance">
+                {([['system', 'System', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const)
+                  .map(([mode, name, Icon]) => (
+                    <button key={mode} data-theme={mode} aria-pressed={appearance === mode} onClick={() => theme(mode)}>
+                      <Icon aria-hidden /> {name}
+                    </button>
+                  ))}
+              </div>
+              <details className="locale">
+                <summary><Languages aria-hidden />{t('Language')}<b>{label(lang)}</b><ChevronDown aria-hidden /></summary>
+                <div className="languageOptions">
+                  {languages.map(l => (
+                    <button key={l} lang={l} aria-pressed={lang === l} onClick={e => {
+                      const picker = e.currentTarget.closest('details')!
+                      picker.open = false
+                      picker.querySelector('summary')?.focus()
                       remember(l)
                       setLang(l)
-                    }}
-                  >
-                    {languages.map((l) => (
-                      <option key={l} value={l}>
-                        {label(l)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+                    }}>
+                      {label(l)} {lang === l && <Check aria-hidden />}
+                    </button>
+                  ))}
+                </div>
+              </details>
+              {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
               {account && (
                 <>
                   <button
@@ -333,7 +330,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('account')
                     }}
                   >
-                    Account controls
+                    <ShieldCheck aria-hidden /> Account controls
                   </button>
                   <button
                     onClick={() => {
@@ -341,7 +338,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                       protect('access')
                     }}
                   >
-                    Market access
+                    <KeyRound aria-hidden /> Market access
                   </button>
                 </>
               )}
@@ -351,10 +348,10 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   showHelp(true)
                 }}
               >
-                How it works
+                <CircleHelp aria-hidden /> How it works
               </button>
-              <a href="#/guide" onClick={() => settings(false)}>{t('User guide')}</a>
-              <a href="#/insights" onClick={() => settings(false)}>{t('Insights')}</a>
+              <a href="#/guide" onClick={() => settings(false)}><BookOpen aria-hidden />{t('User guide')}</a>
+              <a href="#/insights" onClick={() => settings(false)}><ChartNoAxesCombined aria-hidden />{t('Insights')}</a>
               <details>
                 <summary>Glossary</summary>
                 <p>
@@ -363,7 +360,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 </p>
               </details>
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
-                Terms and risks ↗
+                <ArrowUpRight aria-hidden /> Terms and risks
               </a>
             </div>
           </Dialog>
