@@ -171,9 +171,23 @@ export class D1HttpDatabase {
       // The request may or may not have reached the API; say so.
       throw new D1HttpError(`D1 HTTP: request failed with no answer: ${(err as Error)?.message ?? String(err)}`, undefined, true);
     }
+    // The body is read apart from its parse: a body that never fully arrived
+    // (a timeout or a dropped connection mid-stream) is no answer, whatever
+    // status the headers carried, while a body that arrived and is not JSON
+    // is an answer (#4850).
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (err) {
+      throw new D1HttpError(
+        `D1 HTTP: status ${res.status} but the body did not arrive: ${(err as Error)?.message ?? String(err)}`,
+        res.status,
+        true,
+      );
+    }
     let payload: { success?: boolean; errors?: { message?: string }[]; result?: D1HttpResult[] };
     try {
-      payload = (await res.json()) as typeof payload;
+      payload = JSON.parse(text) as typeof payload;
     } catch {
       throw new D1HttpError(`D1 HTTP: status ${res.status} with a body that is not JSON`, res.status);
     }

@@ -830,7 +830,12 @@ holds the keeper rather than reading as zero. A malformed setting holds too.
 
 **Files.** In the unit's state directory, `/var/lib/vaipakam-keeper` (mode
 0700, files 0600), or `CHAIN_ONLY_STATE_DIR`: `record.json`, `stay.json`,
-`spend.json` and `journal.ndjson`, one line per send made in the mode.
+`spend.json` and `journal.ndjson`: one line per send, written and flushed the
+moment the send is made, one per finished pass run and one per change of mode.
+
+**Changing mode.** The keeper moves between normal, case A and case B only
+when every pass it launched in the mode it leaves has finished; a tick that
+comes sooner is held and says which passes it waits for.
 
 **Coming back.** When both databases answer again, the next tick first uploads
 the journal into the keeper database (`keeper_chain_only_journal`, plus a

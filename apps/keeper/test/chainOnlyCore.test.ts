@@ -3,7 +3,7 @@ import { classifyDbFailure, faultRunLength, MAX_OBSERVATION_GAP_MS, nextFaultRun
 import { buildRecord, validateRecord, type RecordExpectation } from '../src/chainOnly/record';
 import { ChainOnlySpend, readSendCount, worstCaseFee } from '../src/chainOnly/spendCap';
 import { decideTick, INITIAL_STATE, readMaxHours, STAY_ALERT_INTERVAL_MS, type ControllerState, type TickInput } from '../src/chainOnly/controller';
-import { D1HttpError } from '../host/d1Http';
+import { D1HttpDatabase, D1HttpError } from '../host/d1Http';
 
 const D1 = '0x' + '1'.repeat(40);
 const D2 = '0x' + '2'.repeat(40);
@@ -20,6 +20,28 @@ describe('classifyDbFailure', () => {
     expect(classifyDbFailure(new D1HttpError('D1_TYPE_ERROR'))).toBe('refused');
     expect(classifyDbFailure(new Error('anything'))).toBe('refused');
     expect(classifyDbFailure('text')).toBe('refused');
+  });
+  it('counts a body that never arrived after a 200 as a transport fault, and a non-JSON body as an answer', async () => {
+    const body = (fail: boolean) =>
+      new ReadableStream({
+        start(c) {
+          if (fail) c.error(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+          else {
+            c.enqueue(new TextEncoder().encode('<html>'));
+            c.close();
+          }
+        },
+      });
+    const dbFor = (fail: boolean) =>
+      new D1HttpDatabase({
+        accountId: 'a'.repeat(32),
+        databaseId: 'b'.repeat(32),
+        apiToken: 't',
+        fetchFn: (async () => new Response(body(fail), { status: 200 })) as unknown as typeof fetch,
+      });
+    const err = async (fail: boolean) => dbFor(fail).send({ sql: 'SELECT 1' }).then(() => null, (e: unknown) => e);
+    expect(classifyDbFailure(await err(true))).toBe('transport');
+    expect(classifyDbFailure(await err(false))).toBe('refused');
   });
   it('reads the cause chain', () => {
     expect(classifyDbFailure(new Error('wrapped', { cause: new D1HttpError('x', 502) }))).toBe('transport');

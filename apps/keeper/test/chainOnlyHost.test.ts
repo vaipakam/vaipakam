@@ -12,7 +12,7 @@ import type { Hex } from 'viem';
 import { ChainOnlyStore, JOURNAL_FILE, RECORD_FILE, STAY_FILE } from '../host/chainOnlyStore';
 import { createChainOnlyHost, probeDb, SPEND_FILE } from '../host/chainOnlyHost';
 import { D1HttpError } from '../host/d1Http';
-import { modeEntry, runEntry, uploadJournal } from '../src/chainOnly/journal';
+import { modeEntry, runEntry, sendEntry, uploadJournal } from '../src/chainOnly/journal';
 import { buildRecord } from '../src/chainOnly/record';
 import { ChainOnlySpend } from '../src/chainOnly/spendCap';
 import { setKeeperBuild, type JournaledRun } from '../src/decisionRecord';
@@ -91,6 +91,20 @@ describe('the journal upload', () => {
     expect(journal.every((r) => (r as { uploaded_at: number }).uploaded_at === 3_000)).toBe(true);
     const sends = keeper.db.prepare('SELECT pass, tx FROM keeper_send').all() as { pass: string; tx: string }[];
     expect(sends).toEqual([{ pass: 'graceDefault (chain-only)', tx: `0x${'ab'.repeat(32)}` }]);
+  });
+});
+
+describe('a send journaled before its run', () => {
+  it('uploads a send whose pass never finished, and stores it once when its run follows', async () => {
+    const keeper = createKeeperD1();
+    const r = run();
+    const early = sendEntry('B', 'host:a', 'b1', r.pass, r.sends[0]!);
+    await uploadJournal(keeper.d1 as never, [early], 3_000);
+    expect((keeper.db.prepare('SELECT pass, tx FROM keeper_send').all() as unknown[]).length).toBe(1);
+    await uploadJournal(keeper.d1 as never, [early, runEntry('B', 'host:a', r, 2_100)], 4_000);
+    const kinds = keeper.db.prepare('SELECT kind FROM keeper_chain_only_journal').all() as { kind: string }[];
+    expect(kinds.map((k) => k.kind).sort()).toEqual(['run', 'send']);
+    expect(keeper.db.prepare('SELECT pass, tx FROM keeper_send').all()).toEqual([{ pass: 'graceDefault (chain-only)', tx: `0x${'ab'.repeat(32)}` }]);
   });
 });
 
@@ -184,7 +198,7 @@ describe('the host step', () => {
     const normal = vi.fn(async () => undefined);
     const probe = vi.fn();
     await tick(baseEnv({ DB: { prepare: probe }, KEEPER_DB: { prepare: probe } }), 0, () => undefined, normal);
-    expect(normal).toHaveBeenCalledWith(undefined, expect.any(Function));
+    expect(normal).toHaveBeenCalledWith(undefined, expect.any(Function), expect.any(Function));
     expect(probe).not.toHaveBeenCalled();
   });
 
@@ -313,6 +327,33 @@ describe('the host step', () => {
     await tick(baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', KEEPER_DB: ok }), 0, launch, normal);
     expect(normal).toHaveBeenCalledTimes(1);
     expect(store.readJournal()).toEqual([]);
+  });
+
+  it('enters chain-only mode only once the normal passes already running finish', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((r) => (finish = r));
+    const launch = (_n: string, r: () => Promise<void>) => void r();
+    const normal = vi.fn(async (_hook: unknown, _ok: unknown, l: (n: string, r: () => Promise<void>) => void) => {
+      l('positionUpkeep', () => pending);
+    });
+    const chainOnly = vi.fn(async () => ({ ran: [], skipped: [] }));
+    const tick = host(chainOnly as never);
+    const healthy = baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true' });
+    writeGoodRecord(healthy);
+    await tick(healthy, 0, launch, normal as never); // a normal tick leaves positionUpkeep running
+    expect(normal).toHaveBeenCalledTimes(1);
+
+    wall += 60_000;
+    await tick(baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', DB: down }), 0, launch, normal as never);
+    expect(chainOnly).not.toHaveBeenCalled();
+    expect(lines.join('\n')).toMatch(/1 normal pass\(es\) are still running; the keeper moves to chain-only case A/);
+
+    finish();
+    await pending;
+    await new Promise((r) => setTimeout(r, 0));
+    wall += 60_000;
+    await tick(baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', DB: down }), 0, launch, normal as never);
+    expect(chainOnly).toHaveBeenCalledTimes(1);
   });
 
   it('holds when the stay spend on disk is malformed, never taking it as zero', async () => {

@@ -169,15 +169,26 @@ export interface JournaledRun {
   decisions: Sighting[];
 }
 
-/** Where a finished run goes in place of the keeper database, or null. */
-let runSink: ((run: JournaledRun) => void) | null = null;
+/**
+ * Where chain-only mode (case B) keeps the record in place of the keeper
+ * database: each send the moment it is noted, so a send survives a crash or
+ * a reboot before its pass ends, and each finished run with its decisions.
+ * Each must make its entry durable before it returns; a throw is said and
+ * costs the pass nothing.
+ */
+export interface JournalSink {
+  send(pass: string, send: SendNote): void;
+  run(run: JournaledRun): void;
+}
+
+/** The journal in place of the keeper database, or null. */
+let runSink: JournalSink | null = null;
 
 /**
- * Send every finished run to `sink` instead of the keeper database (chain-only
- * mode, case B), or back to the database with null. The sink must make the
- * run durable before it returns; a throw is said and costs the pass nothing.
+ * Send every send and every finished run to `sink` instead of the keeper
+ * database (chain-only mode, case B), or back to the database with null.
  */
-export function setRunSink(sink: ((run: JournaledRun) => void) | null): void {
+export function setRunSink(sink: JournalSink | null): void {
   runSink = sink;
 }
 
@@ -293,7 +304,7 @@ export async function recordedRun(pass: string, fn: () => Promise<void>): Promis
     const sink = runSink;
     if (sink !== null) {
       const failureText = failed ? clean(describeError(failure), null) : null;
-      sink({
+      sink.run({
         pass,
         chains: rec.chainsLine,
         build,
@@ -409,7 +420,7 @@ export function noteSend(chainId: number, tx: string, selector: string, answered
   if (!s || rec === null) return;
   const subj = subjectStore.getStore();
   const named = subj !== undefined && subj.chainId === chainId;
-  s.sends.push({
+  const note: SendNote = {
     chainId,
     diamond: rec.diamonds.get(chainId) ?? '',
     step: named ? subj.step : '',
@@ -419,7 +430,19 @@ export function noteSend(chainId: number, tx: string, selector: string, answered
     tx,
     answered,
     at: rec.now(),
-  });
+  };
+  s.sends.push(note);
+  // #4850 — in chain-only mode the send is journaled now, not when its pass
+  // ends, so a crash mid-pass loses no send.
+  const sink = runSink;
+  if (sink !== null) {
+    try {
+      sink.send(s.pass, note);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`[keeper] ${s.pass} send not journaled: ${clean(describeError(err), null)}`);
+    }
+  }
 }
 
 function keyOf(chainId: number, diamond: string, pass: string, step: string, subject: string): string {

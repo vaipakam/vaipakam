@@ -34,6 +34,8 @@ export function classifyDbFailure(err: unknown): DbFailureKind {
   for (let e: unknown = err; e && typeof e === 'object' && !seen.has(e); e = (e as { cause?: unknown }).cause) {
     seen.add(e);
     const x = e as { noAnswer?: unknown; status?: unknown };
+    // `noAnswer` first: a body that never arrived after its headers carries
+    // the headers' status too, and is still no answer.
     if (x.noAnswer === true) return 'transport';
     if (typeof x.status === 'number') return x.status >= 500 && x.status <= 599 ? 'transport' : 'refused';
   }

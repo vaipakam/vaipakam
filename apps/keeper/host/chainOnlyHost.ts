@@ -27,7 +27,7 @@ import { classifyDbFailure, type DbObservation } from '../src/chainOnly/faultRun
 import { decideTick, INITIAL_STATE, readMaxHours, type ChainOnlyCase, type ControllerState, type Stay } from '../src/chainOnly/controller';
 import { buildRecord, validateRecord, type RecordVerdict } from '../src/chainOnly/record';
 import { ChainOnlySpend, DEFAULT_SENDS_PER_HOUR, DEFAULT_SENDS_PER_MODE, readSendCount } from '../src/chainOnly/spendCap';
-import { modeEntry, parseJournalEntry, runEntry, uploadJournal, type JournalEntry } from '../src/chainOnly/journal';
+import { modeEntry, parseJournalEntry, runEntry, sendEntry, uploadJournal, type JournalEntry } from '../src/chainOnly/journal';
 import { pausedSales } from '../src/chainOnly/allowedPasses';
 import { runChainOnlyTick, type ChainOnlyTickOutcome } from '../src/chainOnly/chainOnlyTick';
 import type { GoodTick } from '../src/chainOnly/goodTick';
@@ -48,8 +48,14 @@ type Launch = (passName: string, run: () => Promise<void>) => void;
 /**
  * Runs the normal tick (schema gates, then `runKeeperTick`), handing it the
  * good-tick hook when there is one; it calls `schemaOk` once its gates pass.
+ * It launches its passes through `launch`, which the host tracks, so a mode
+ * change waits for the passes of the mode it leaves.
  */
-export type RunNormal = (onGoodTick: ((good: GoodTick) => Promise<void>) | undefined, schemaOk: () => void) => Promise<void>;
+export type RunNormal = (
+  onGoodTick: ((good: GoodTick) => Promise<void>) | undefined,
+  schemaOk: () => void,
+  launch: Launch,
+) => Promise<void>;
 
 export interface ChainOnlyHostDeps {
   log: (line: string) => void;
@@ -104,21 +110,34 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
   const posted = new Map<string, number>();
 
   let state: ControllerState | null = null;
-  // Chain-only passes still running, and the case they were launched in. A
-  // tick that would leave that case (a normal tick, its journal upload, or the
-  // other case) waits until they finish: their journal and sink belong to the
-  // stay they started in.
-  const chainOnlyRunning = new Set<Promise<void>>();
-  let runningCase: ChainOnlyCase | null = null;
+  // Every pass this host launched that is still running, and the mode it was
+  // launched in (normal, or chain-only case A or B). A tick that would change
+  // the mode waits until they all finish: a normal pass carries the normal
+  // lease fence, epoch fence and decision record, which chain-only mode
+  // replaces process-wide, and a chain-only pass's journal and sink belong to
+  // the stay it started in. Holding is the safe side: while a pass of the old
+  // mode runs, nothing of the new mode is launched.
+  type Mode = 'normal' | ChainOnlyCase;
+  const running = new Set<Promise<void>>();
+  let runningMode: Mode | null = null;
   const trackLaunch =
-    (launch: Launch): Launch =>
+    (launch: Launch, mode: Mode): Launch =>
     (passName, run) =>
       launch(passName, () => {
+        runningMode = mode;
         const p = run();
-        chainOnlyRunning.add(p);
-        void p.finally(() => chainOnlyRunning.delete(p)).catch(() => undefined);
+        running.add(p);
+        void p.finally(() => running.delete(p)).catch(() => undefined);
         return p;
       });
+  /** True (and said) when passes of another mode still run. */
+  const heldForMode = (mode: Mode): boolean => {
+    if (running.size === 0 || runningMode === mode) return false;
+    const was = runningMode === 'normal' ? 'normal' : `chain-only case ${runningMode}`;
+    const next = mode === 'normal' ? 'normal' : `chain-only case ${mode}`;
+    deps.log(`[keeper-host] tick held: ${running.size} ${was} pass(es) are still running; the keeper moves to ${next} only once they finish`);
+    return true;
+  };
   let spend: ChainOnlySpend | null = null;
   // When the normal path last confirmed the schema, for the record.
   let schemaOkStamp = 0;
@@ -235,7 +254,8 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
         pending = true;
       }
       if (!pending) {
-        await runNormal(undefined, () => undefined);
+        if (heldForMode('normal')) return;
+        await runNormal(undefined, () => undefined, trackLaunch(launch, 'normal'));
         return;
       }
     }
@@ -301,10 +321,7 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
     }
 
     const action = decided.action;
-    if (chainOnlyRunning.size > 0 && !(action.kind === 'chain-only' && action.case === runningCase)) {
-      deps.log(`[keeper-host] tick held: ${chainOnlyRunning.size} chain-only pass(es) from case ${runningCase} are still running; the keeper leaves that case only once they finish`);
-      return;
-    }
+    if (action.kind !== 'hold' && heldForMode(action.kind === 'normal' ? 'normal' : action.case)) return;
     if (action.kind === 'hold') {
       deps.log(`[keeper-host] tick held: ${action.reason}`);
       return;
@@ -312,9 +329,13 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
 
     if (action.kind === 'normal') {
       if (!(await uploadBeforeNormal(env, s))) return;
-      await runNormal(armed ? (good) => goodTickHook(env, s, schemaOkStamp)(good) : undefined, () => {
-        schemaOkStamp = nowWall();
-      });
+      await runNormal(
+        armed ? (good) => goodTickHook(env, s, schemaOkStamp)(good) : undefined,
+        () => {
+          schemaOkStamp = nowWall();
+        },
+        trackLaunch(launch, 'normal'),
+      );
       return;
     }
 
@@ -360,13 +381,13 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
     }
 
     const live = spend;
-    runningCase = c;
-    const outcome: ChainOnlyTickOutcome = await runChainOnly(env, scheduledTimeMs, trackLaunch(launch), {
+    const outcome: ChainOnlyTickOutcome = await runChainOnly(env, scheduledTimeMs, trackLaunch(launch, c), {
       case: c,
       record: record.record,
       spend: live,
       stayActive: () => state?.stay !== null && state?.stay?.case === c && !state.stay.capped,
       journalRun: (run) => s.appendJournal(runEntry(c, runnerId, run, nowWall())),
+      journalSend: (pass, send) => s.appendJournal(sendEntry(c, runnerId, build, pass, send)),
       alert: (line) => post(env, line),
       now: nowWall,
     });

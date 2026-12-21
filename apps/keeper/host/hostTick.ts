@@ -58,7 +58,7 @@ export function createHostTick(deps: HostTickDeps) {
     const { env } = buildHostEnv(deps.vars(), deps.fetchFn);
     // #4850 — the chain-only step decides first; it calls back into the
     // ordinary path below when the tick is a normal one.
-    await chainOnly(env, scheduledTimeMs, launch, async (onGoodTick, schemaOk) => {
+    await chainOnly(env, scheduledTimeMs, launch, async (onGoodTick, schemaOk, tracked) => {
       // With no database the shared tick declines as a maintenance build.
       if (env.DB !== undefined) {
         const schema = await gate.check(env.DB);
@@ -78,7 +78,7 @@ export function createHostTick(deps: HostTickDeps) {
           schemaOk();
         }
       }
-      await runTick(env, scheduledTimeMs, launch, onGoodTick);
+      await runTick(env, scheduledTimeMs, tracked, onGoodTick);
     });
   };
 }

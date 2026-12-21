@@ -23,7 +23,7 @@
 import { maintenanceD1Stub } from '@vaipakam/lib/d1Maintenance';
 import { getChainConfigs, resolveEnv, type WorkerEnv } from '../env';
 import { armEpochFenceWith, configuredDiamonds, type IndexerAdoptionRow } from '../epochFence';
-import { armDecisionRecord, setRunSink, type JournaledRun } from '../decisionRecord';
+import { armDecisionRecord, setRunSink, type JournaledRun, type SendNote } from '../decisionRecord';
 import { armSigningGuard, armedGasCeiling, runUnderLeaseFence, type LeaseFence, type LeaseVerdict, type PreparedFees } from '../signingGuard';
 import { armSubmissionRoutes, readSubmissionRoutes } from '../submissionRoute';
 import { d1NonceReservations } from '../privateNonce';
@@ -57,6 +57,8 @@ export interface ChainOnlyTickDeps {
   stayActive: () => boolean;
   /** Make a finished pass run durable in the journal (case B). */
   journalRun: (run: JournaledRun) => void;
+  /** Make one send durable in the journal the moment it is noted (case B). */
+  journalSend: (pass: string, send: SendNote) => void;
   /** Post an operator alert without any database (the mode's own alerts). */
   alert: (line: string) => Promise<void>;
   now?: () => number;
@@ -231,7 +233,7 @@ export async function runChainOnlyTick(
     const fallbackChains: ReadonlySet<number> = fallback.chains;
     armSubmissionRoutes({ routes: new Map() }, null, null);
     armDecisionRecord(resolved.KEEPER_DB, chains);
-    setRunSink(deps.journalRun);
+    setRunSink({ run: deps.journalRun, send: deps.journalSend });
     const holds = await privateSendHolds(deps.record, deps.minedCount ?? chainMinedCount(chains));
     const active = async (): Promise<LeaseVerdict> => {
       const ended = stayVerdict();
