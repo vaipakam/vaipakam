@@ -5,7 +5,7 @@
  * Pinned: a read that did not decode the date writes NULL (unknown), never 0
  * ("names a term"); the offer route serves the stored date, 0 for a term
  * offer, and null for a row whose date was never read; and a database that
- * predates 0160 still answers the offer route.
+ * predates 0163 still answers the offer route.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -26,7 +26,7 @@ const migrations = (upTo?: string) =>
   migrationFiles()
     .filter((f) => upTo === undefined || f < upTo)
     .map((f) => readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
-const MIGRATION_0160 = migrationFiles().find((f) => f.startsWith('0160_'))!;
+const MIGRATION_0163 = migrationFiles().find((f) => f.startsWith('0163_'))!;
 
 type H = ReturnType<typeof createSqliteD1>;
 
@@ -97,8 +97,8 @@ describe('offer API — due date', () => {
     expect((await fetchOffer(h)).dueBy).toBeNull();
   });
 
-  it('still answers on a database that predates 0160', async () => {
-    const h = createSqliteD1(migrations(MIGRATION_0160));
+  it('still answers on a database that predates 0163', async () => {
+    const h = createSqliteD1(migrations(MIGRATION_0163));
     seedOffer(h, {});
     expect((await fetchOffer(h)).dueBy).toBeNull();
   });

@@ -191,7 +191,7 @@ export interface IndexedOffer {
    *  refinance; 0 = not a refinance request. `null` / absent = UNKNOWN (a row
    *  the indexer has not read, or an older worker), never "not a refinance". */
   refinanceTargetLoanId?: number | null;
-  /** #4734 (migration 0160) — the date (unix seconds) a borrower request
+  /** #4734 (migration 0163) — the date (unix seconds) a borrower request
    *  must be repaid by, or 0 when it names a term. On a dated request
    *  `durationDays` is the term as of creation or the latest fill; read the
    *  term now with `offerTermNow`. `null` / absent = UNKNOWN (not read yet,

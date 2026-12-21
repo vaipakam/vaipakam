@@ -133,9 +133,9 @@ export interface OfferRow {
   // backfill could not reach); `undefined` = this build reading a database
   // before 0068 (`SELECT *` keeps that working). Both serve as null: unknown.
   refinance_target_loan_id?: number | null;
-  // 0160 (#4734) — a borrower request's due date (unix seconds); 0 = the
+  // 0163 (#4734) — a borrower request's due date (unix seconds); 0 = the
   // offer names a term. NULL = not read yet; `undefined` = a database before
-  // 0160. Both serve as null: unknown.
+  // 0163. Both serve as null: unknown.
   due_by?: number | null;
   // 0085 (#3205) — the loan a sale or offset vehicle is bound to, and the log
   // index of the offer's OfferCreated (its block is `first_seen_block`).
