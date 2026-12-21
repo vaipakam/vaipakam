@@ -5174,6 +5174,7 @@
       "clear": "关闭自动补充",
       "clearing": "正在关闭…",
       "cleared": "自动补充已关闭。您的储备在您提取之前保持不变。",
+      "clearedUnread": "该步骤已完成，但收据未显示自动补充已关闭。卡片会重新读取。",
       "withdrawTitle": "您的储备",
       "receiptLeg": {
         "youReceive": "目前没有。这笔贷款借款组的储备将持有 {{symbol}}。",

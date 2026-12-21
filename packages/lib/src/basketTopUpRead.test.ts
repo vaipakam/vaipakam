@@ -1,12 +1,12 @@
 /**
- * #4537 A4 — the basket top-up card states only what a receipt measured:
+ * #4537 A4 — a basket top-up surface states only what a receipt measured:
  * each parser reads its event from the Diamond's own logs, for the wallet
  * that acted, and says nothing when the receipt does not carry it.
  */
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type AbiEvent, type Address, type Hex, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { collateralFunded, reserveLegSet, topUpLevelsSet } from './basketTopUp';
+import { collateralFunded, collateralWithdrawn, reserveLegSet, topUpCleared, topUpLevelsSet } from './basketTopUpRead';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Address;
 const OTHER = '0x00000000000000000000000000000000000000e2' as Address;
@@ -87,7 +87,30 @@ describe('topUpLevelsSet', () => {
       repayLeadSeconds: 0n,
       settingsVersion: 4n,
     });
-    expect(topUpLevelsSet([log], DIAMOND, ME)).toEqual({ trigger: 12n * 10n ** 17n, target: 15n * 10n ** 17n });
+    expect(topUpLevelsSet([log], DIAMOND, ME)).toEqual({ borrowingId: 7n, trigger: 12n * 10n ** 17n, target: 15n * 10n ** 17n });
     expect(topUpLevelsSet([log], DIAMOND, YOU)).toBeNull();
+  });
+});
+
+describe('collateralWithdrawn', () => {
+  it('reads what left the collateral reserve and what it kept, for the holder that acted', () => {
+    const log = logOf('BorrowingReserveWithdrawn', { borrowingId: 7n, holder: ME, kind: 1, asset: WETH, amount: 3n, reserved: 0n });
+    expect(collateralWithdrawn([log], DIAMOND, ME)).toEqual({ borrowingId: 7n, asset: WETH, amount: 3n, reserved: 0n });
+    expect(collateralWithdrawn([log], DIAMOND, YOU)).toBeNull();
+    expect(collateralWithdrawn([funded(ME, 1)], DIAMOND, ME)).toBeNull();
+  });
+  it('ignores a payment-reserve withdrawal', () => {
+    const log = logOf('BorrowingReserveWithdrawn', { borrowingId: 7n, holder: ME, kind: 0, asset: WETH, amount: 3n, reserved: 0n });
+    expect(collateralWithdrawn([log], DIAMOND, ME)).toBeNull();
+  });
+});
+
+describe('topUpCleared', () => {
+  it('is true only for this owner and borrowing', () => {
+    const log = logOf('StandingInstructionsCleared', { borrowingId: 7n, owner: ME, by: ME, settingsVersion: 5n });
+    expect(topUpCleared([log], DIAMOND, ME, 7n)).toBe(true);
+    expect(topUpCleared([log], DIAMOND, ME, 8n)).toBe(false);
+    expect(topUpCleared([log], DIAMOND, YOU, 7n)).toBe(false);
+    expect(topUpCleared([log], OTHER, ME, 7n)).toBe(false);
   });
 });

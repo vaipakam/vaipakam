@@ -5174,6 +5174,7 @@
       "clear": "Nachschießen ausschalten",
       "clearing": "Wird ausgeschaltet…",
       "cleared": "Das Nachschießen ist aus. Ihre Reserve bleibt, wo sie ist, bis Sie sie abheben.",
+      "clearedUnread": "Der Schritt ging durch, aber der Beleg zeigte das Nachschießen nicht als aus. Die Karte liest es neu.",
       "withdrawTitle": "Ihre Reserve",
       "receiptLeg": {
         "youReceive": "Jetzt nichts. Ihre Reserve für die Kreditgruppe dieses Kredits wird {{symbol}} enthalten.",

@@ -5174,6 +5174,7 @@
       "clear": "Désactiver la recharge",
       "clearing": "Désactivation…",
       "cleared": "La recharge est désactivée. Votre réserve reste où elle est jusqu’à ce que vous la retiriez.",
+      "clearedUnread": "L’étape est passée, mais le reçu n’a pas montré la recharge désactivée. La carte la relit.",
       "withdrawTitle": "Votre réserve",
       "receiptLeg": {
         "youReceive": "Rien pour l’instant. Votre réserve pour le groupe d’emprunts de ce prêt contiendra {{symbol}}.",

@@ -39,7 +39,7 @@ import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { ownFundingVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { COLLATERAL_RESERVE } from '../data/autoExtend';
-import { collateralFunded, reserveLegSet, topUpLevelsSet, useBasketTopUp, type BasketTopUpRead } from '../data/basketTopUp';
+import { collateralFunded, reserveLegSet, topUpCleared, topUpLevelsSet, useBasketTopUp, type BasketTopUpRead } from '../data/basketTopUp';
 import { captureTxError } from '../lib/errors';
 import { formatTokenAmount, parseExactUnits, shortAddress } from '../lib/format';
 
@@ -227,8 +227,8 @@ function BasketTopUpBody({
         setDone(levels ? b.levelsSaved(formatHealthFactor(levels.trigger), formatHealthFactor(levels.target)) : b.levelsSavedUnread);
       } else {
         await preflight(owner, diamond, false);
-        await write('clearStandingInstructions', [facts.borrowingId]);
-        setDone(b.cleared);
+        const { receipt } = await write('clearStandingInstructions', [facts.borrowingId]);
+        setDone(topUpCleared(receipt.logs as Log[], diamond, owner, facts.borrowingId) ? b.cleared : b.clearedUnread);
       }
       setMode(null);
     } catch (err) {

@@ -5174,6 +5174,7 @@
       "clear": "Desactivar la recarga",
       "clearing": "Desactivando…",
       "cleared": "La recarga está desactivada. Tu reserva se queda donde está hasta que la retires.",
+      "clearedUnread": "El paso se completó, pero el recibo no mostró la recarga desactivada. La tarjeta la vuelve a leer.",
       "withdrawTitle": "Tu reserva",
       "receiptLeg": {
         "youReceive": "Nada por ahora. Tu reserva para el grupo de préstamos de este préstamo contendrá {{symbol}}.",
