@@ -646,6 +646,8 @@
         "delay": "대기 시간: {{span}}",
         "idlePeriod": "유휴 기간: {{span}}",
         "idleNoExpiry": "유휴 기간: 없음, Ready 잔액은 만료되지 않습니다",
+        "claimWait": "청구 대기 기간: {{span}}",
+        "payoutDelayApplies": "지연: 설정 없음, 계정의 지급 지연이 적용됩니다",
         "amount": "금액: {{value}}",
         "amountUnread": "금액: 아직 읽지 못함(토큰 {{asset}})",
         "borrowing": "차입 #{{id}}",

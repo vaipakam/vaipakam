@@ -22,7 +22,7 @@ describe('#4890 — a protection_step row', () => {
 
   it('reads the figure by kind: a span, a Ready top-up amount of its token, a borrowing, a payout', () => {
     const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
-    expect(stepValueOf(s({ step: 'delaySet', value: '86400' }))).toEqual({ kind: 'span', seconds: 86_400 });
+    expect(stepValueOf(s({ step: 'delaySet', value: '86400' }))).toEqual({ kind: 'span', label: 'delay', seconds: 86_400 });
     const topUp = s({ step: 'readyTopUp', value: '5', subject: B });
     expect(stepValueOf(topUp)).toEqual({ kind: 'amount', raw: '5', asset: B });
     // The top-up's subject is its token: never shown as "the address".
@@ -49,9 +49,16 @@ describe('#4890 — a protection_step row', () => {
     const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
     expect(stepValueOf(s({ step: 'readyIdleSet', value: '0' }))).toEqual({ kind: 'noExpiry' });
     expect(stepValueOf(s({ step: 'readyIdle', value: '0' }))).toEqual({ kind: 'noExpiry' });
-    expect(stepValueOf(s({ step: 'readyIdle', value: '3600' }))).toEqual({ kind: 'span', seconds: 3_600 });
+    expect(stepValueOf(s({ step: 'readyIdle', value: '3600' }))).toEqual({ kind: 'span', label: 'idle', seconds: 3_600 });
     // A zero delay stays a span: only the idle period reads 0 as "none".
-    expect(stepValueOf(s({ step: 'delaySet', value: '0' }))).toEqual({ kind: 'span', seconds: 0 });
+    expect(stepValueOf(s({ step: 'delaySet', value: '0' }))).toEqual({ kind: 'span', label: 'delay', seconds: 0 });
+  });
+
+  it('reads a replacement delay of 0 as unset, so the payout delay applies, never as a duration (#4890)', () => {
+    const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'completed', ...data }))!;
+    expect(stepValueOf(s({ step: 'replacementDelay', value: '0' }))).toEqual({ kind: 'payoutDelayApplies' });
+    expect(stepValueOf(s({ step: 'replacementDelay', value: '86400' }))).toEqual({ kind: 'span', label: 'delay', seconds: 86_400 });
+    expect(stepValueOf(s({ step: 'claimSetting', value: '604800' }))).toEqual({ kind: 'span', label: 'claimWait', seconds: 604_800 });
   });
 
   it('accepts every kind and phase the one classifier names', () => {

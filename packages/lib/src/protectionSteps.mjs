@@ -104,12 +104,45 @@ export const PROTECTION_SPAN_KINDS = Object.freeze([
   'readyIdleSet',
 ]);
 
+const SPAN_KIND_SET = new Set(PROTECTION_SPAN_KINDS);
+const READY_IDLE_KINDS = new Set(['readyIdle', 'readyIdleSet']);
+const DECIMAL = /^(0|[1-9][0-9]*)$/;
+
 /**
- * The span kinds where a value of 0 means "no limit", not a span of nothing:
- * a Ready idle period of 0 never expires (`setReadyIdlePeriod(0)`). A reader
- * states it as no expiry, never as "under a minute".
+ * What a step's `value` states, by its kind: the ONE reading every channel
+ * (the in-app bell, the chat and Push) uses, so no reader keeps its own rule
+ * for what a figure means.
+ *
+ * - A span kind reads its value as seconds, labelled as what it is: an idle
+ *   period (Ready), the recovery claim's wait, or a delay.
+ * - Two span kinds give 0 a meaning of its own, and neither is a span of
+ *   nothing: a Ready idle period of 0 never expires (`setReadyIdlePeriod(0)`),
+ *   and a replacement delay of 0 is unset, so the account's payout delay
+ *   applies (`setReplacementDelay(0)`). The figure states that meaning and
+ *   names no duration the event does not carry.
+ * - A Ready top-up's value is an amount of the token its `subject` names.
+ * - An exit instruction loosening names the borrowing; a payout its queue id.
+ *
+ * Null where the step carries no figure, or its value is not a decimal.
+ *
+ * @param {{ kind: string, value?: string | null, subject?: string | null }} step
  */
-export const PROTECTION_ZERO_MEANS_NO_EXPIRY = Object.freeze(['readyIdle', 'readyIdleSet']);
+export function protectionStepFigure(step) {
+  const { kind, value, subject } = step;
+  if (typeof value !== 'string' || !DECIMAL.test(value)) return null;
+  if (SPAN_KIND_SET.has(kind)) {
+    const seconds = Number(value);
+    if (!Number.isSafeInteger(seconds)) return null;
+    if (seconds === 0 && READY_IDLE_KINDS.has(kind)) return { kind: 'noExpiry' };
+    if (seconds === 0 && kind === 'replacementDelay') return { kind: 'payoutDelayApplies' };
+    const label = READY_IDLE_KINDS.has(kind) ? 'idle' : kind === 'claimSetting' ? 'claimWait' : 'delay';
+    return { kind: 'span', label, seconds };
+  }
+  if (kind === 'readyTopUp') return typeof subject === 'string' && subject !== '' ? { kind: 'amount', raw: value, asset: subject } : null;
+  if (kind === 'exitLoosen') return { kind: 'borrowing', id: value };
+  if (kind === 'payout' || kind === 'payoutPart') return { kind: 'payout', id: value };
+  return null;
+}
 
 /** `ProtectionSettingRequested.action` and its companions (VaultProtectionBase `SETTINGS_*`). */
 const SETTINGS_DELAY = 2;

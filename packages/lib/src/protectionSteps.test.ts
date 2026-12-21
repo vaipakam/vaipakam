@@ -12,6 +12,7 @@ import {
   PROTECTION_STEP_KINDS,
   classifyProtectionStep,
   classifyProtectionSteps,
+  protectionStepFigure,
   withoutDuplicateRoleChanges,
   type ProtectionSourceLog,
 } from './protectionSteps.mjs';
@@ -191,6 +192,32 @@ describe('classifyProtectionStep', () => {
     expect(step).toMatchObject({ phase: 'requested', effectiveAt: null, tx: null });
     expect(classifyProtectionStep(log('SignerAdded', { account: 'not an address', signer: SUB }))?.account).toBeNull();
     expect(classifyProtectionStep(log('Transfer', { from: ACC }))).toBeNull();
+  });
+});
+
+describe('protectionStepFigure (#4890)', () => {
+  it('reads every span kind as seconds, labelled as what it is', () => {
+    expect(protectionStepFigure({ kind: 'delayLower', value: '60' })).toEqual({ kind: 'span', label: 'delay', seconds: 60 });
+    expect(protectionStepFigure({ kind: 'protectionOn', value: '0' })).toEqual({ kind: 'span', label: 'delay', seconds: 0 });
+    expect(protectionStepFigure({ kind: 'claimSetting', value: '86400' })).toEqual({ kind: 'span', label: 'claimWait', seconds: 86_400 });
+    expect(protectionStepFigure({ kind: 'readyIdleSet', value: '3600' })).toEqual({ kind: 'span', label: 'idle', seconds: 3_600 });
+  });
+
+  it('gives 0 its own meaning where it is not a span: no expiry, and an unset replacement delay', () => {
+    expect(protectionStepFigure({ kind: 'readyIdle', value: '0' })).toEqual({ kind: 'noExpiry' });
+    expect(protectionStepFigure({ kind: 'replacementDelay', value: '0' })).toEqual({ kind: 'payoutDelayApplies' });
+    expect(protectionStepFigure({ kind: 'replacementDelay', value: '7200' })).toEqual({ kind: 'span', label: 'delay', seconds: 7_200 });
+  });
+
+  it('reads an amount of its token, a borrowing and a payout; nothing else, and no non-decimal', () => {
+    expect(protectionStepFigure({ kind: 'readyTopUp', value: '5', subject: ACC })).toEqual({ kind: 'amount', raw: '5', asset: ACC });
+    expect(protectionStepFigure({ kind: 'readyTopUp', value: '5', subject: null })).toBeNull();
+    expect(protectionStepFigure({ kind: 'exitLoosen', value: '3' })).toEqual({ kind: 'borrowing', id: '3' });
+    expect(protectionStepFigure({ kind: 'payoutPart', value: '9' })).toEqual({ kind: 'payout', id: '9' });
+    expect(protectionStepFigure({ kind: 'signerAdd', value: '1' })).toBeNull();
+    expect(protectionStepFigure({ kind: 'delaySet', value: '01' })).toBeNull();
+    expect(protectionStepFigure({ kind: 'delaySet', value: '1e3' })).toBeNull();
+    expect(protectionStepFigure({ kind: 'delaySet', value: null })).toBeNull();
   });
 });
 

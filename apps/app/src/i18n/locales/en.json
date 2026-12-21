@@ -678,6 +678,8 @@
         "delay": "Delay: {{span}}",
         "idlePeriod": "Idle period: {{span}}",
         "idleNoExpiry": "Idle period: none, the Ready balance does not expire",
+        "claimWait": "Claim wait: {{span}}",
+        "payoutDelayApplies": "Delay: none set, the account’s payout delay applies",
         "amount": "Amount: {{value}}",
         "amountUnread": "Amount: not read yet (token {{asset}})",
         "borrowing": "Borrowing #{{id}}",

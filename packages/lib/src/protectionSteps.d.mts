@@ -48,8 +48,22 @@ export type ProtectionSpanKind =
   | 'readyIdle'
   | 'readyIdleSet';
 export declare const PROTECTION_SPAN_KINDS: readonly ProtectionSpanKind[];
-/** The span kinds where 0 means no expiry. */
-export declare const PROTECTION_ZERO_MEANS_NO_EXPIRY: readonly ProtectionSpanKind[];
+/** What a step's `value` states, by its kind (see `protectionStepFigure`). */
+export type ProtectionStepFigure =
+  | { kind: 'span'; label: 'delay' | 'idle' | 'claimWait'; seconds: number }
+  /** A Ready idle period of 0: the Ready balance never expires. */
+  | { kind: 'noExpiry' }
+  /** A replacement delay of 0: unset, so the account's payout delay applies. */
+  | { kind: 'payoutDelayApplies' }
+  | { kind: 'amount'; raw: string; asset: string }
+  | { kind: 'borrowing'; id: string }
+  | { kind: 'payout'; id: string };
+/** The one reading of a step's figure; null where it carries none. */
+export declare function protectionStepFigure(step: {
+  kind: string;
+  value?: string | null;
+  subject?: string | null;
+}): ProtectionStepFigure | null;
 export declare const PROTECTION_STEP_EVENTS: readonly string[];
 export declare const PROTECTION_EVENTS_NOT_STEPS: Readonly<Record<string, string>>;
 

@@ -646,6 +646,8 @@
         "delay": "Délai : {{span}}",
         "idlePeriod": "Période d'inactivité : {{span}}",
         "idleNoExpiry": "Période d'inactivité : aucune, le solde Ready n'expire pas",
+        "claimWait": "Attente de la réclamation : {{span}}",
+        "payoutDelayApplies": "Délai : aucun fixé, le délai de versement du compte s’applique",
         "amount": "Montant : {{value}}",
         "amountUnread": "Montant : pas encore lu (jeton {{asset}})",
         "borrowing": "Emprunt n° {{id}}",

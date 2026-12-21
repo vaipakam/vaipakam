@@ -646,6 +646,8 @@
         "delay": "المهلة: {{span}}",
         "idlePeriod": "فترة الخمول: {{span}}",
         "idleNoExpiry": "فترة الخمول: لا توجد، رصيد Ready لا تنتهي صلاحيته",
+        "claimWait": "مدة انتظار المطالبة: {{span}}",
+        "payoutDelayApplies": "المهلة: غير محددة، تنطبق مهلة الدفعات في الحساب",
         "amount": "المبلغ: {{value}}",
         "amountUnread": "المبلغ: لم يُقرأ بعد (الرمز {{asset}})",
         "borrowing": "الاقتراض رقم {{id}}",

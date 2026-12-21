@@ -646,6 +646,8 @@
         "delay": "等待期：{{span}}",
         "idlePeriod": "闲置期限：{{span}}",
         "idleNoExpiry": "闲置期限：无，Ready 余额不会过期",
+        "claimWait": "申领等待期：{{span}}",
+        "payoutDelayApplies": "延迟：未设置，适用账户的付款延迟",
         "amount": "金额：{{value}}",
         "amountUnread": "金额：尚未读取（代币 {{asset}}）",
         "borrowing": "借款 #{{id}}",

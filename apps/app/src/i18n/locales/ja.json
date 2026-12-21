@@ -646,6 +646,8 @@
         "delay": "待機時間：{{span}}",
         "idlePeriod": "アイドル期間: {{span}}",
         "idleNoExpiry": "アイドル期間: なし。Ready 残高は失効しません",
+        "claimWait": "請求の待機期間：{{span}}",
+        "payoutDelayApplies": "遅延：設定なし。アカウントの支払い遅延が適用されます",
         "amount": "金額：{{value}}",
         "amountUnread": "金額：まだ読み取れていません（トークン {{asset}}）",
         "borrowing": "借入 #{{id}}",

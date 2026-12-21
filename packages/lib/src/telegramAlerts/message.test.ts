@@ -568,6 +568,38 @@ describe('#4890 protection step alert', () => {
     expect(renderTelegramAlert(bare, ctx).text).toContain('does not state the amount');
   });
 
+  it("states the step's own figure by the one rule (#4890)", () => {
+    const text = (over: Record<string, unknown>, locale = 'en') =>
+      renderTelegramAlert(parseAddressedAlert(step({ effectiveAt: null, phase: 'completed', subject: null, ...over })) as AddressedAlert, { ...ctx, locale }).text;
+    expect(text({ step: 'delayLower', value: '172800' })).toContain('Delay: 2 days.');
+    expect(text({ step: 'claimSetting', value: '604800' })).toContain('Claim wait: 7 days.');
+    expect(text({ step: 'readyIdle', value: '3600' })).toContain('Idle period: 1 hour.');
+    expect(text({ step: 'readyIdle', value: '0' })).toContain('does not expire');
+    // A replacement delay of 0 is unset: the payout delay applies, never "0 seconds".
+    const unset = text({ step: 'replacementDelay', value: '0' });
+    expect(unset).toContain("the account's payout delay applies");
+    expect(unset).not.toMatch(/second/);
+    expect(text({ step: 'replacementDelay', value: '0' }, 'de')).toContain('Auszahlungsverzögerung');
+    expect(text({ step: 'exitLoosen', value: '42' })).toContain('Borrowing #42.');
+    expect(text({ step: 'payout', value: '7' })).toContain('Payout #7.');
+    // A Ready top-up: the sender's formatted amount, or the token when it has none.
+    expect(text({ step: 'readyTopUp', subject: OTHER, value: '5000000', amount: '5 USDC' })).toContain('Amount: 5 USDC.');
+    const unformatted = text({ step: 'readyTopUp', subject: OTHER, value: '5000000' });
+    expect(unformatted).toContain(`not stated here (token ${OTHER.toLowerCase()})`);
+    expect(unformatted).not.toContain('Address:');
+    expect(text({ step: 'delaySet', value: '86400' }, 'ja')).toContain('1 日');
+  });
+
+  it("refuses a figure the step's kind cannot carry, or one that is not a decimal (#4890)", () => {
+    expect(parseAddressedAlert(step({ step: 'signerAdd', value: '5' }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'delayLower', value: '-1' }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'delayLower', value: 3600 }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'readyTopUp', subject: null, value: '5' }))).toBeNull();
+    // A formatted amount only beside a Ready top-up's amount, and only as plain text.
+    expect(parseAddressedAlert(step({ step: 'delayLower', value: '60', amount: '5 USDC' }))).toBeNull();
+    expect(parseAddressedAlert(step({ step: 'readyTopUp', subject: OTHER, value: '5', amount: '<b>5</b>' }))).toBeNull();
+  });
+
   it('renders every phase in every locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
       for (const p of PROTECTION_PHASES) {

@@ -646,6 +646,8 @@
         "delay": "Plazo: {{span}}",
         "idlePeriod": "Periodo de inactividad: {{span}}",
         "idleNoExpiry": "Periodo de inactividad: ninguno, el saldo Ready no caduca",
+        "claimWait": "Espera de la reclamación: {{span}}",
+        "payoutDelayApplies": "Plazo: ninguno fijado, se aplica el plazo de pagos de la cuenta",
         "amount": "Importe: {{value}}",
         "amountUnread": "Importe: aún no leído (token {{asset}})",
         "borrowing": "Endeudamiento n.º {{id}}",

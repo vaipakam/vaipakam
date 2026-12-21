@@ -36,6 +36,20 @@ export type StepCopy = {
   payoutCancelled: string;
   /** A payout whose record carries no figure. */
   payoutNotStated: string;
+  /** A replacement delay of 0: unset, so the account's payout delay applies. */
+  payoutDelayApplies: string;
+  /** #4890 — the step's own figure, read by `protectionStepFigure`. `d` a duration in words. */
+  delay: (d: string) => string;
+  idlePeriod: (d: string) => string;
+  claimWait: (d: string) => string;
+  /** A Ready idle period of 0: the Ready balance does not expire. */
+  idleNoExpiry: string;
+  /** A Ready top-up's amount, formatted by the sender (amount and token). */
+  amount: (x: string) => string;
+  /** A Ready top-up whose amount the sender could not format: names the token. */
+  amountNotStated: (a: string) => string;
+  borrowing: (id: string) => string;
+  payoutRef: (id: string) => string;
 };
 
 const COPY: Record<Locale, StepCopy> = {
@@ -89,6 +103,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` Still queued: ${x}.`,
     payoutCancelled: " The payout's asset stays in the vault; the cancel record names no amount.",
     payoutNotStated: " The record does not state the amount.",
+    delay: (d) => ` Delay: ${d}.`,
+    idlePeriod: (d) => ` Idle period: ${d}.`,
+    claimWait: (d) => ` Claim wait: ${d}.`,
+    idleNoExpiry: " Idle period: none, the Ready balance does not expire.",
+    payoutDelayApplies: " Delay: none set, the account's payout delay applies.",
+    amount: (x) => ` Amount: ${x}.`,
+    amountNotStated: (a) => ` Amount: not stated here (token ${a}).`,
+    borrowing: (id) => ` Borrowing #${id}.`,
+    payoutRef: (id) => ` Payout #${id}.`,
   },
   es: {
     what: {
@@ -140,6 +163,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` Aún en cola: ${x}.`,
     payoutCancelled: " El activo del pago se queda en la bóveda; el registro de la cancelación no indica importe.",
     payoutNotStated: " El registro no indica el importe.",
+    delay: (d) => ` Plazo: ${d}.`,
+    idlePeriod: (d) => ` Periodo de inactividad: ${d}.`,
+    claimWait: (d) => ` Espera de la reclamación: ${d}.`,
+    idleNoExpiry: " Periodo de inactividad: ninguno, el saldo Ready no caduca.",
+    payoutDelayApplies: " Plazo: ninguno fijado, se aplica el plazo de pagos de la cuenta.",
+    amount: (x) => ` Importe: ${x}.`,
+    amountNotStated: (a) => ` Importe: no se indica aquí (token ${a}).`,
+    borrowing: (id) => ` Préstamo n.º ${id}.`,
+    payoutRef: (id) => ` Pago n.º ${id}.`,
   },
   fr: {
     what: {
@@ -191,6 +223,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` Encore en file : ${x}.`,
     payoutCancelled: " L'actif du versement reste dans le coffre ; l'annulation n'indique aucun montant.",
     payoutNotStated: " L'enregistrement n'indique pas le montant.",
+    delay: (d) => ` Délai : ${d}.`,
+    idlePeriod: (d) => ` Période d'inactivité : ${d}.`,
+    claimWait: (d) => ` Attente de la réclamation : ${d}.`,
+    idleNoExpiry: " Période d'inactivité : aucune, le solde Ready n'expire pas.",
+    payoutDelayApplies: " Délai : aucun fixé, le délai de versement du compte s'applique.",
+    amount: (x) => ` Montant : ${x}.`,
+    amountNotStated: (a) => ` Montant : non indiqué ici (jeton ${a}).`,
+    borrowing: (id) => ` Emprunt n° ${id}.`,
+    payoutRef: (id) => ` Versement n° ${id}.`,
   },
   de: {
     what: {
@@ -242,6 +283,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` Noch in der Warteschlange: ${x}.`,
     payoutCancelled: " Der Vermögenswert der Auszahlung bleibt im Tresor; der Abbruch nennt keinen Betrag.",
     payoutNotStated: " Der Eintrag nennt keinen Betrag.",
+    delay: (d) => ` Verzögerung: ${d}.`,
+    idlePeriod: (d) => ` Ruhezeit: ${d}.`,
+    claimWait: (d) => ` Wartezeit des Anspruchs: ${d}.`,
+    idleNoExpiry: " Ruhezeit: keine, das Ready-Guthaben verfällt nicht.",
+    payoutDelayApplies: " Verzögerung: keine gesetzt, es gilt die Auszahlungsverzögerung des Kontos.",
+    amount: (x) => ` Betrag: ${x}.`,
+    amountNotStated: (a) => ` Betrag: hier nicht genannt (Token ${a}).`,
+    borrowing: (id) => ` Kredit Nr. ${id}.`,
+    payoutRef: (id) => ` Auszahlung Nr. ${id}.`,
   },
   ja: {
     what: {
@@ -293,6 +343,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` まだ待機中：${x}。`,
     payoutCancelled: " 支払いの資産は保管庫に残ります。取り消しの記録には金額がありません。",
     payoutNotStated: " 記録には金額がありません。",
+    delay: (d) => ` 遅延：${d}。`,
+    idlePeriod: (d) => ` 未使用期間：${d}。`,
+    claimWait: (d) => ` 請求の待機期間：${d}。`,
+    idleNoExpiry: " 未使用期間：なし。Ready 残高は失効しません。",
+    payoutDelayApplies: " 遅延：設定なし。アカウントの支払い遅延が適用されます。",
+    amount: (x) => ` 金額：${x}。`,
+    amountNotStated: (a) => ` 金額：ここには記載なし（トークン ${a}）。`,
+    borrowing: (id) => ` 借入 #${id}。`,
+    payoutRef: (id) => ` 支払い #${id}。`,
   },
   zh: {
     what: {
@@ -344,6 +403,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` 仍在排队：${x}。`,
     payoutCancelled: " 该付款的资产留在金库中；取消记录未写明金额。",
     payoutNotStated: " 记录未写明金额。",
+    delay: (d) => ` 延迟：${d}。`,
+    idlePeriod: (d) => ` 闲置期：${d}。`,
+    claimWait: (d) => ` 申领等待期：${d}。`,
+    idleNoExpiry: " 闲置期：无，Ready 余额不会过期。",
+    payoutDelayApplies: " 延迟：未设置，适用账户的付款延迟。",
+    amount: (x) => ` 金额：${x}。`,
+    amountNotStated: (a) => ` 金额：此处未写明（代币 ${a}）。`,
+    borrowing: (id) => ` 借款 #${id}。`,
+    payoutRef: (id) => ` 付款 #${id}。`,
   },
   ko: {
     what: {
@@ -395,6 +463,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` 아직 대기 중: ${x}.`,
     payoutCancelled: " 지급 자산은 금고에 남습니다. 취소 기록에는 금액이 없습니다.",
     payoutNotStated: " 기록에 금액이 없습니다.",
+    delay: (d) => ` 지연: ${d}.`,
+    idlePeriod: (d) => ` 유휴 기간: ${d}.`,
+    claimWait: (d) => ` 청구 대기 기간: ${d}.`,
+    idleNoExpiry: " 유휴 기간: 없음, Ready 잔액은 만료되지 않습니다.",
+    payoutDelayApplies: " 지연: 설정 없음, 계정의 지급 지연이 적용됩니다.",
+    amount: (x) => ` 금액: ${x}.`,
+    amountNotStated: (a) => ` 금액: 여기에는 나와 있지 않음(토큰 ${a}).`,
+    borrowing: (id) => ` 대출 #${id}.`,
+    payoutRef: (id) => ` 지급 #${id}.`,
   },
   hi: {
     what: {
@@ -446,6 +523,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` अभी कतार में: ${x}.`,
     payoutCancelled: " भुगतान की संपत्ति वॉल्ट में ही रहती है; रद्द करने के रिकॉर्ड में कोई राशि नहीं है।",
     payoutNotStated: " रिकॉर्ड में राशि नहीं बताई गई है।",
+    delay: (d) => ` देरी: ${d}।`,
+    idlePeriod: (d) => ` निष्क्रिय अवधि: ${d}।`,
+    claimWait: (d) => ` दावे की प्रतीक्षा: ${d}।`,
+    idleNoExpiry: " निष्क्रिय अवधि: कोई नहीं, Ready शेष समाप्त नहीं होता।",
+    payoutDelayApplies: " देरी: कोई तय नहीं, खाते की भुगतान देरी लागू होती है।",
+    amount: (x) => ` राशि: ${x}।`,
+    amountNotStated: (a) => ` राशि: यहाँ नहीं बताई गई (टोकन ${a})।`,
+    borrowing: (id) => ` उधार #${id}।`,
+    payoutRef: (id) => ` भुगतान #${id}।`,
   },
   ta: {
     what: {
@@ -497,6 +583,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` இன்னும் வரிசையில்: ${x}.`,
     payoutCancelled: " பணம் செலுத்துதலின் சொத்து பெட்டகத்திலேயே இருக்கும்; ரத்து பதிவில் தொகை இல்லை.",
     payoutNotStated: " பதிவில் தொகை குறிப்பிடப்படவில்லை.",
+    delay: (d) => ` தாமதம்: ${d}.`,
+    idlePeriod: (d) => ` செயலற்ற காலம்: ${d}.`,
+    claimWait: (d) => ` கோரிக்கைக் காத்திருப்பு: ${d}.`,
+    idleNoExpiry: " செயலற்ற காலம்: இல்லை, Ready இருப்பு காலாவதியாகாது.",
+    payoutDelayApplies: " தாமதம்: அமைக்கப்படவில்லை, கணக்கின் பணம் செலுத்தும் தாமதம் பொருந்தும்.",
+    amount: (x) => ` தொகை: ${x}.`,
+    amountNotStated: (a) => ` தொகை: இங்கே குறிப்பிடப்படவில்லை (டோக்கன் ${a}).`,
+    borrowing: (id) => ` கடன் #${id}.`,
+    payoutRef: (id) => ` பணம் செலுத்துதல் #${id}.`,
   },
   ar: {
     what: {
@@ -548,6 +643,15 @@ const COPY: Record<Locale, StepCopy> = {
     payoutRemaining: (x) => ` ما يزال في الانتظار: ${x}.`,
     payoutCancelled: " يبقى أصل الدفعة في الخزنة؛ ولا يذكر سجل الإلغاء أي مبلغ.",
     payoutNotStated: " لا يذكر السجل المبلغ.",
+    delay: (d) => ` المهلة: ${d}.`,
+    idlePeriod: (d) => ` فترة الخمول: ${d}.`,
+    claimWait: (d) => ` مدة انتظار المطالبة: ${d}.`,
+    idleNoExpiry: " فترة الخمول: لا يوجد، رصيد Ready لا تنتهي صلاحيته.",
+    payoutDelayApplies: " المهلة: غير محددة، تنطبق مهلة الدفعات في الحساب.",
+    amount: (x) => ` المبلغ: ${x}.`,
+    amountNotStated: (a) => ` المبلغ: غير مذكور هنا (الرمز ${a}).`,
+    borrowing: (id) => ` الاقتراض رقم ${id}.`,
+    payoutRef: (id) => ` الدفعة رقم ${id}.`,
   },
 };
 

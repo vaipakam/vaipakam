@@ -646,6 +646,8 @@
         "delay": "Verzögerung: {{span}}",
         "idlePeriod": "Leerlaufzeit: {{span}}",
         "idleNoExpiry": "Leerlaufzeit: keine, das Ready-Guthaben verfällt nicht",
+        "claimWait": "Wartezeit des Anspruchs: {{span}}",
+        "payoutDelayApplies": "Verzögerung: keine gesetzt, es gilt die Auszahlungsverzögerung des Kontos",
         "amount": "Betrag: {{value}}",
         "amountUnread": "Betrag: noch nicht gelesen (Token {{asset}})",
         "borrowing": "Kreditaufnahme Nr. {{id}}",

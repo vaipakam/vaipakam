@@ -20,10 +20,16 @@
  * origin, never a value from the request.
  */
 import { formatAlert, pushTitle } from './hfCopy';
-import { protectedCopy, shortAddress } from './protectedCopy';
+import { durationWords, protectedCopy, shortAddress } from './protectedCopy';
 import { DOMAIN_DOT, PLAIN } from './plainText';
 import { protectionStepCopy, stepSentence, type StepCopy } from './protectionStepCopy';
-import { PROTECTION_PHASES, PROTECTION_STEP_KINDS, type ProtectionPhase, type ProtectionStepKind } from '../protectionSteps.mjs';
+import {
+  PROTECTION_PHASES,
+  PROTECTION_STEP_KINDS,
+  protectionStepFigure,
+  type ProtectionPhase,
+  type ProtectionStepKind,
+} from '../protectionSteps.mjs';
 
 /** The LOCK outcomes the keeper reports (`protectedTelegram.ts`). */
 export const LOCK_OUTCOMES = ['locked', 'locked-again', 'already-locked', 'not-protected', 'not-allowed', 'expired', 'refused'] as const;
@@ -232,6 +238,15 @@ export type TelegramAlert =
        *  formatted by the sender (amount and token) and null where the event
        *  does not carry it. Null on every other step, and on a cancel. */
       payout: StepPayoutFigures | null;
+      /** #4890 — the step's own figure as the classifier records it (a
+       *  decimal string), read by the one rule `protectionStepFigure`: a
+       *  span, a Ready top-up amount, a borrowing or a payout id. Null where
+       *  the step carries none. */
+      value: string | null;
+      /** On a Ready top-up only: its amount formatted by the sender (amount
+       *  and token). Null when the sender could not format it; the alert then
+       *  says so and names the token. */
+      amount: string | null;
     }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
@@ -509,9 +524,22 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
   if (a.effectiveAt !== null && !(phase === 'requested' && isInt(a.effectiveAt, 1, 2 ** 40))) return null;
   const payout = parseStepPayout(a.step as ProtectionStepKind, a.payout);
   if (payout === undefined) return null;
+  // The figure: a decimal the one rule can read for this kind, or none.
+  // Absent reads as none, as `payout` does.
+  const rawValue = a.value ?? null;
+  const rawAmount = a.amount ?? null;
+  if (rawValue !== null && (typeof rawValue !== 'string' || rawValue.length > 78)) return null;
+  const value = rawValue as string | null;
+  const figure = value === null ? null : protectionStepFigure({ kind: a.step as string, value, subject });
+  if (value !== null && figure === null) return null;
+  // A formatted amount only beside a Ready top-up's amount figure.
+  if (rawAmount !== null && (figure?.kind !== 'amount' || typeof rawAmount !== 'string' || !PLAIN.test(rawAmount))) return null;
+  const amount = rawAmount === null ? null : (rawAmount as string).replace(DOMAIN_DOT, '\u2024');
   return {
     kind: 'protectionStep',
     payout,
+    value,
+    amount,
     step: a.step as ProtectionStepKind,
     phase,
     subject,
@@ -630,7 +658,9 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       const sc = protectionStepCopy(ctx.locale);
       const text =
         stepSentence(sc, w, c, a.step, a.phase, a.effectiveAt) +
-        (a.subject === null ? '' : sc.address(a.subject)) +
+        // A Ready top-up's subject is its token, stated with the amount.
+        (a.subject === null || a.step === 'readyTopUp' ? '' : sc.address(a.subject)) +
+        figureText(sc, ctx.locale, a) +
         payoutText(sc, a.step, a.phase, a.payout) +
         (a.by === null ? '' : sc.by(a.by)) +
         (a.lockHint ? sc.notYouLock : sc.notYou);
@@ -644,6 +674,37 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       return { text: formatDelegationChange(ctx.chainName, m.wallet, a, ctx.appOrigin), title: 'Your wallet\u2019s delegation changed' };
     case 'vaultCode':
       return { text: formatVaultCode(ctx.chainName, m.wallet, a, ctx.appOrigin), title: vaultCodeTitle(a) };
+  }
+}
+
+/**
+ * The step's own figure (#4890), read by the classifier's one rule, so the
+ * chat states it as the bell does: a duration in words with what it is, the
+ * meaning of a 0 that is not a span (no expiry; the payout delay applies), a
+ * Ready top-up's amount, or the borrowing or payout the step names.
+ */
+function figureText(
+  sc: StepCopy,
+  locale: string | null | undefined,
+  a: Extract<TelegramAlert, { kind: 'protectionStep' }>,
+): string {
+  const f = a.value === null ? null : protectionStepFigure({ kind: a.step, value: a.value, subject: a.subject });
+  if (f === null) return '';
+  switch (f.kind) {
+    case 'span': {
+      const d = durationWords(locale, f.seconds);
+      return f.label === 'idle' ? sc.idlePeriod(d) : f.label === 'claimWait' ? sc.claimWait(d) : sc.delay(d);
+    }
+    case 'noExpiry':
+      return sc.idleNoExpiry;
+    case 'payoutDelayApplies':
+      return sc.payoutDelayApplies;
+    case 'amount':
+      return a.amount === null ? sc.amountNotStated(f.asset) : sc.amount(a.amount);
+    case 'borrowing':
+      return sc.borrowing(f.id);
+    case 'payout':
+      return sc.payoutRef(f.id);
   }
 }
 

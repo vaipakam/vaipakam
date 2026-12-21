@@ -184,11 +184,6 @@ function stepLine(s: ProtectionStepRow): string {
   }
 }
 
-/** A Ready idle period is a period, not a delay: its figure says so. */
-function isReadyIdleStep(s: ProtectionStepRow): boolean {
-  return s.step === 'readyIdle' || s.step === 'readyIdleSet';
-}
-
 /** An ERC-20 payout figure as a line, or none when the event lacks it. */
 function payoutFigure(line: (value: string) => string, text: AmountText): string | null {
   const p = copy.notifications.protectionStep;
@@ -237,8 +232,9 @@ function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
   if (address !== null) lines.push(p.address(shortAddr(address)));
   if (value?.kind === 'span') {
     const span = formatExactSpan(value.seconds);
-    lines.push(isReadyIdleStep(step) ? p.idlePeriod(span) : p.delay(span));
+    lines.push(value.label === 'idle' ? p.idlePeriod(span) : value.label === 'claimWait' ? p.claimWait(span) : p.delay(span));
   } else if (value?.kind === 'noExpiry') lines.push(p.idleNoExpiry);
+  else if (value?.kind === 'payoutDelayApplies') lines.push(p.payoutDelayApplies);
   else if (value?.kind === 'borrowing') lines.push(p.borrowing(value.id));
   else if (value?.kind === 'payout') lines.push(p.payoutRef(value.id));
   else if (value?.kind === 'amount') {

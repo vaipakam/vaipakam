@@ -1360,6 +1360,10 @@ const copySource = {
       idlePeriod: tmpl('Idle period: {{span}}', ['span']),
       // A Ready idle period of 0 (#4890): the Ready balance never expires.
       idleNoExpiry: 'Idle period: none, the Ready balance does not expire',
+      // The recovery claim's wait (#4890).
+      claimWait: tmpl('Claim wait: {{span}}', ['span']),
+      // A replacement delay of 0 (#4890): unset, so the payout delay applies.
+      payoutDelayApplies: 'Delay: none set, the account’s payout delay applies',
       amount: tmpl('Amount: {{value}}', ['value']),
       amountUnread: tmpl('Amount: not read yet (token {{asset}})', ['asset']),
       borrowing: tmpl('Borrowing #{{id}}', ['id']),

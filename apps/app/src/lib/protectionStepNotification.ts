@@ -10,10 +10,10 @@
  */
 import {
   PROTECTION_PHASES,
-  PROTECTION_SPAN_KINDS,
   PROTECTION_STEP_KINDS,
-  PROTECTION_ZERO_MEANS_NO_EXPIRY,
+  protectionStepFigure,
   type ProtectionPhase,
+  type ProtectionStepFigure,
   type ProtectionStepKind,
 } from '@vaipakam/lib/protectionSteps';
 import type { IndexedNotification } from '../data/indexer';
@@ -22,18 +22,9 @@ import type { IndexedNotification } from '../data/indexer';
 // own lists: the bell never keeps a second copy that could drift from it.
 export type { ProtectionPhase, ProtectionStepKind };
 
-const SPAN_KINDS: ReadonlySet<string> = new Set(PROTECTION_SPAN_KINDS);
-const NO_EXPIRY_AT_ZERO: ReadonlySet<string> = new Set(PROTECTION_ZERO_MEANS_NO_EXPIRY);
-
-/** What a step's `value` is, by its kind: how the bell states it. */
-export type StepValue =
-  | { kind: 'span'; seconds: number }
-  /** A Ready idle period of 0: the Ready balance never expires. */
-  | { kind: 'noExpiry' }
-  | { kind: 'amount'; raw: string; asset: string }
-  | { kind: 'borrowing'; id: string }
-  | { kind: 'payout'; id: string }
-  | null;
+/** What a step's `value` is, by its kind: the classifier's one reading
+ *  (`protectionStepFigure`), so the bell and the chat state it alike. */
+export type StepValue = ProtectionStepFigure | null;
 
 export interface ProtectionStepRow {
   step: ProtectionStepKind;
@@ -113,20 +104,11 @@ export function protectionStepOf(row: Pick<IndexedNotification, 'kind' | 'data'>
   return out;
 }
 
-/** How the step's figure reads. A Ready top-up's amount is of the token its
- *  `subject` names; without that token the amount is not stated. */
+/** How the step's figure reads: the classifier's one rule. A Ready top-up's
+ *  amount is of the token its `subject` names; without that token the amount
+ *  is not stated. */
 export function stepValueOf(s: ProtectionStepRow): StepValue {
-  if (s.value === undefined) return null;
-  if (SPAN_KINDS.has(s.step)) {
-    const n = Number(s.value);
-    if (!Number.isSafeInteger(n)) return null;
-    if (n === 0 && NO_EXPIRY_AT_ZERO.has(s.step)) return { kind: 'noExpiry' };
-    return { kind: 'span', seconds: n };
-  }
-  if (s.step === 'readyTopUp') return s.subject !== undefined ? { kind: 'amount', raw: s.value, asset: s.subject } : null;
-  if (s.step === 'exitLoosen') return { kind: 'borrowing', id: s.value };
-  if (isPayoutStep(s.step)) return { kind: 'payout', id: s.value };
-  return null;
+  return protectionStepFigure({ kind: s.step, value: s.value ?? null, subject: s.subject ?? null });
 }
 
 /** A whole or part payout: both name a queued payout by its id. */
