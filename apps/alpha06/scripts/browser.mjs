@@ -620,6 +620,7 @@ export async function visit(
       },
       async rules() {
         await click('Lend', ticket)
+        await click('Recheck rules', ticket)
         await ticket.getByText(/WETH · Rule 8/).click()
         await click('Instant lending settings')
         await click('Enable instant fills')

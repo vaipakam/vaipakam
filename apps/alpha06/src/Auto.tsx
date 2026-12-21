@@ -5,7 +5,7 @@ import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
-import { automatic, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
+import { displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { GateNotice, Dialog, Token } from './ui.tsx'
 import { EndDate, type DateChoice } from './EndDate.tsx'
@@ -155,7 +155,8 @@ function Asset({
   changed: () => void
 }) {
   const selectedProvider = useWalletProvider()
-  const [data, set] = useState<Data>(),
+  const [data, set] = useState<Awaited<ReturnType<typeof displayedRules>>>(),
+    [attempt, retry] = useState(0),
     [failed, fail] = useState(false),
     [input, value] = useState(''),
     [action, choose] = useState<Action>()
@@ -163,7 +164,7 @@ function Asset({
     let live = true
     set(undefined)
     fail(false)
-    automatic({ account, coin, provider: selectedProvider! })
+    displayedRules({ account, coin, provider: selectedProvider! })
       .then((d) => {
         if (live) set(d)
       })
@@ -173,8 +174,8 @@ function Asset({
     return () => {
       live = false
     }
-  }, [account, coin, refresh, selectedProvider])
-  if (failed) return <p role="alert">Rules unavailable. Check your network and refresh Portfolio.</p>
+  }, [account, coin, refresh, selectedProvider, attempt])
+  if (failed) return <p role="alert">Rules unavailable. Check your network. <button onClick={() => retry(n => n + 1)}>Recheck rules</button></p>
   if (!data) return <p>Reading your lending balance…</p>
   const amount = parse(input)
   return (
@@ -184,6 +185,9 @@ function Asset({
           <Token coin={coin} /> {exact(data.available)} {coin} available to lend
         </h2>
         <small>As of {new Date(Number(data.timestamp) * 1000).toLocaleString()}</small>
+        <button disabled={!!action} onClick={() => retry(n => n + 1)}>
+          Recheck rules
+        </button>
       </div>
       <p>
         All {data.rules.length} active rules for {coin} share this money. Add funds separately. Stopping one rule leaves
@@ -237,7 +241,7 @@ function Asset({
               {rule.calm === 2
                 ? 'Price check passed.'
                 : rule.calm === 4
-                  ? 'Waiting for price records for both assets from the previous two UTC hours.'
+                  ? data.waits[rule.collateralAsset]
                   : rule.calm === 0
                     ? 'Price protection off.'
                     : 'Price check unavailable or blocking new loans.'}

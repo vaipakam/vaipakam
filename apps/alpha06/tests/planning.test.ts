@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { matches, deadline, health, openingLimit, openSlot, ruleCapacity } from '../src/planning.ts'
+import { priceWait, matches, deadline, health, openingLimit, openSlot, ruleCapacity } from '../src/planning.ts'
 const base = {
   id: 1,
   pair: 'mWETH-tLIQ',
@@ -242,4 +242,16 @@ test('Auto-lend shares the closing day limit across collateral and counts expire
   assert.equal(check(0n).blocked, false)
   assert.equal(ruleCapacity(rules, day, [5n, 2n], 0n).blocked, true)
   assert.equal(ruleCapacity(rules, day, undefined, 4n * day).blocked, false)
+})
+
+test('Auto-lend distinguishes missing price hours from a failed read or unusable record', () => {
+  const wait = (...rows: (bigint | undefined)[]) => priceWait(24n, 'USD', 'ETH', rows)
+  const next = wait(1n, 1n, 0n, 1n, 1n, 0n)
+  assert.match(next, /USD and ETH at 1970-01-01 22:00 UTC/)
+  assert.match(next, /Both assets have records for the current hour.*1970-01-02 01:00 UTC/)
+  const later = wait(1n, 0n, 1n, 0n, 1n, 1n)
+  assert.match(later, /Missing USD at 1970-01-01 23:00 UTC.*still needs.*1970-01-02 02:00 UTC/)
+  assert.match(wait(1n, 1n, 1n, 1n, 1n, 1n), /cannot use/)
+  assert.match(wait(), /Waiting for usable/)
+  assert.match(wait(1n, 1n, undefined, 1n, 1n, 0n), /Waiting for usable/)
 })

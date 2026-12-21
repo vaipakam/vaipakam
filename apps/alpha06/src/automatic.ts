@@ -19,7 +19,7 @@ import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
 import { localTime } from './waitTime.ts'
 import { accessAt, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
-import { stopNotice, openSlot, openingLimit, ruleCapacity } from './planning.ts'
+import { stopNotice, openSlot, openingLimit, ruleCapacity, priceWait } from './planning.ts'
 
 const protection = parseAbi([
   'function protectionCore() view returns (bool,bool,uint32,address,bool)',
@@ -159,6 +159,38 @@ async function snapshot(key: Key) {
 export async function automatic(key: Key) {
   return (await snapshot(key)).data
 }
+// Display diagnostics only. One batch per snapshot, shared across slots.
+// Keep optional reads out of transaction previews and submission checks.
+export async function displayedRules(key: Key) {
+  const { data, client, blockNumber, asset, guard } = await snapshot(key)
+  const waits: Record<string, string> = {}
+  const pending = [...new Set(data.rules.filter((r) => r.calm === 4).map((r) => r.collateralAsset))]
+  if (pending.length) {
+    const hour = data.timestamp / 3600n
+    const contracts = [asset, ...pending].flatMap((token) =>
+      [0n, 1n, 2n].map((back) => ({
+        address: diamond,
+        abi: checkpointAbi,
+        functionName: 'getHourlyPriceCheckpoint' as const,
+        args: [token, hour - back] as const,
+      })),
+    )
+    const records = await client
+      .multicall({ contracts, blockNumber })
+      .then((rows) => rows.map((r) => r.result))
+      .catch(() => [])
+    await guard()
+    pending.forEach((other, i) => {
+      waits[other] = priceWait(hour, data.coin, symbol(other) ?? other, [
+        ...records.slice(0, 3),
+        ...records.slice(3 + i * 3, 6 + i * 3),
+      ])
+    })
+  }
+  return { ...data, waits }
+}
+const checkpointAbi = parseAbi(['function getHourlyPriceCheckpoint(address,uint256) view returns(uint256)'])
+
 export type Data = Awaited<ReturnType<typeof automatic>>
 export type Rule = Data['rules'][number]
 export type Action =
