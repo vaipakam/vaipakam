@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { keeperPreflight, lifecycleVerdict, sizingProblems, STAGES } from './autolendLifecycle.mjs';
+
+const DIAMOND = '0x8dfc4e2cb6e68a7427a165e16496cd9e7e4cd66b';
+const LENDER = '0x00000000000000000000000000000000000000a1';
+const BORROWER = '0x00000000000000000000000000000000000000b1';
+const KEEPER = '0x00000000000000000000000000000000000000c1';
+const USDC = '0x00000000000000000000000000000000000000d1';
+const WETH = '0x00000000000000000000000000000000000000e1';
+const E = 10n ** 18n;
+
+const run = { lender: LENDER, borrower: BORROWER, lendingAsset: USDC, collateralAsset: WETH, slot: 0, request1: 42n, request2: 43n };
+
+let block = 100n;
+const ev = (eventName, args) => ({ eventName, args, txHash: `0x${(block++).toString(16)}`, blockNumber: block, logIndex: 0 });
+const match = (req, loanId, fill, matcher = KEEPER) =>
+  ev('IntentMatched', { lender: LENDER, matcher, lendingAsset: USDC, collateralAsset: WETH, slot: 0, sliceOfferId: 1n, counterpartyOfferId: req, loanId, fillAmount: fill });
+
+/** The Arbitrum Sepolia reference run of 2026-12-21, as logs. */
+function reference() {
+  block = 100n;
+  return [
+    match(42n, 10n, 120n * E),
+    ev('PartialRepaid', { loanId: 10n, payer: BORROWER, amountRepaid: 30n * E, newPrincipal: 90n * E, accruedInterest: 0n }),
+    ev('HeldRecommittedToIntent', { owner: LENDER, roller: KEEPER, loanId: 10n, collateralAsset: WETH, slot: 0, amount: 30n * E, newBalance: 110n * E }),
+    ev('LoanRepaid', { loanId: 10n, repayer: BORROWER }),
+    ev('IntentLoanRolled', { owner: LENDER, roller: KEEPER, loanId: 10n, lendingAsset: USDC, collateralAsset: WETH, slot: 0, rolledAmount: 90n * E, newBalance: 200n * E }),
+    match(43n, 11n, 120n * E),
+  ];
+}
+
+describe('lifecycleVerdict', () => {
+  it('accepts the reference run, every stage in order', () => {
+    const v = lifecycleVerdict(run, reference());
+    expect(v.ready).toBe(true);
+    expect(v.stages.map((s) => s.stage)).toEqual([...STAGES]);
+    expect(v.stages.find((s) => s.stage === 'roll').balanceAfter).toBe(200n * E);
+    expect(v.reuse.ok).toBe(true);
+  });
+
+  it('refuses a second loan the pre-roll balance could fill alone', () => {
+    const logs = reference();
+    logs[5] = { ...logs[5], args: { ...logs[5].args, fillAmount: 100n * E } };
+    const v = lifecycleVerdict(run, logs);
+    expect(v.ready).toBe(false);
+    expect(v.reuse.detail).toMatch(/does not prove reuse/);
+  });
+
+  it('refuses a run where the lender added funds in between', () => {
+    const logs = reference();
+    const add = { ...ev('LendingBalanceAdded', { owner: LENDER, lendingAsset: USDC, amount: 50n * E, fromWallet: 50n * E, newBalance: 160n * E }), blockNumber: logs[3].blockNumber, logIndex: 1 };
+    const v = lifecycleVerdict(run, [...logs, add]);
+    expect(v.ready).toBe(false);
+    expect(v.reuse.detail).toMatch(/added funds/);
+  });
+
+  it('refuses a recommit the lender did by hand', () => {
+    const logs = reference();
+    logs[2] = { ...logs[2], args: { ...logs[2].args, roller: LENDER } };
+    const v = lifecycleVerdict(run, logs);
+    expect(v.ready).toBe(false);
+    expect(v.stages.find((s) => s.stage === 'recommit').detail).toMatch(/not the keeper/);
+  });
+
+  it('stops at the first missing stage and marks the rest not reached', () => {
+    const logs = reference().filter((e) => e.eventName !== 'IntentLoanRolled');
+    const v = lifecycleVerdict(run, logs);
+    expect(v.ready).toBe(false);
+    expect(v.stages.find((s) => s.stage === 'roll').detail).toMatch(/not rolled/);
+    expect(v.stages.find((s) => s.stage === 'match2').detail).toMatch(/not reached/);
+  });
+
+  it('ignores a match of another request or another slot', () => {
+    const logs = reference();
+    logs[0] = { ...logs[0], args: { ...logs[0].args, slot: 1 } };
+    expect(lifecycleVerdict(run, logs).stages[0].ok).toBe(false);
+  });
+
+  it('does not take a match that happened before the roll as the second loan', () => {
+    const logs = reference();
+    const early = { ...logs[5], blockNumber: logs[1].blockNumber, logIndex: 5 };
+    const v = lifecycleVerdict(run, [...logs.slice(0, 5), early]);
+    expect(v.stages.find((s) => s.stage === 'match2').ok).toBe(false);
+  });
+});
+
+describe('sizingProblems', () => {
+  const ok = { startBalance: 0n, funding: 200n, request1: 120n, partial: 30n, request2: 120n, interestMargin: 1n };
+  it('accepts the reference sizes', () => expect(sizingProblems(ok)).toEqual([]));
+  it('refuses a second request the pre-roll balance covers', () =>
+    expect(sizingProblems({ ...ok, request2: 100n }).join()).toMatch(/larger than the slot's balance/));
+  it('counts a balance the lender already had', () =>
+    expect(sizingProblems({ ...ok, startBalance: 50n }).join()).toMatch(/larger than the slot's balance/));
+  it('refuses a partial that is the whole loan', () =>
+    expect(sizingProblems({ ...ok, partial: 120n }).join()).toMatch(/less than the first loan/));
+});
+
+describe('keeperPreflight', () => {
+  const row = (step, extra = {}) => ({ pass: 'matcher', step, diamond: DIAMOND, observedAt: 1, armed: true, running: true, ...extra });
+  const want = { chainId: 97, diamond: DIAMOND.toUpperCase().replace('0X', '0x') };
+
+  it('passes when the roll step runs, noting unpublished steps', () => {
+    const v = keeperPreflight({ chainId: 97, steps: [row('roll')] }, want);
+    expect(v.blockers).toEqual([]);
+    expect(v.notes.length).toBe(2);
+  });
+  it('blocks on a named gas reason', () => {
+    const v = keeperPreflight({ chainId: 97, steps: [row('roll', { reason: 'GAS_TOKEN_UNCONFIGURED' })] }, want);
+    expect(v.blockers.join()).toMatch(/GAS_TOKEN_UNCONFIGURED.*wrapped gas token/);
+  });
+  it('blocks when the roll step is missing, stale or for another Diamond', () => {
+    expect(keeperPreflight({ chainId: 97, steps: [] }, want).blockers.join()).toMatch(/not published/);
+    expect(keeperPreflight({ chainId: 97, steps: [row('roll', { running: false })] }, want).blockers.join()).toMatch(/no recent scan/);
+    expect(keeperPreflight({ chainId: 97, steps: [row('roll', { diamond: '0x1' })] }, want).blockers.join()).toMatch(/another Diamond/);
+  });
+  it('blocks a published recommit step that is off', () => {
+    const v = keeperPreflight({ chainId: 97, steps: [row('roll'), row('recommit', { armed: false, running: false })] }, want);
+    expect(v.blockers.join()).toMatch(/matcher\/recommit: not armed/);
+  });
+  it('blocks an unreadable or wrong-chain answer', () => {
+    expect(keeperPreflight({ error: 'unavailable' }, want).blockers.length).toBe(1);
+    expect(keeperPreflight({ chainId: 84532, steps: [] }, want).blockers.join()).toMatch(/not 97/);
+  });
+});
