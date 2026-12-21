@@ -1971,6 +1971,24 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.lenderPaid')!.amount).toBe('1080');
   });
 
+  // #4537 C4 — a basket closed out in kind.
+  it('states a lender slice’s hand-over as the borrower side’s out and the receiving holder’s in, with a short arrival said', () => {
+    const e = ev('BasketSliceHandedOver', { asset: WETH, amount: '50', arrived: '48', to: LENDER });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketSliceHandedOver.amount')!;
+    expect(out.amount).toBe('50');
+    const got = buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSliceHandedOver.amount')!;
+    expect(got.kind).toBe('Collateral received instead');
+    expect(got.note).toContain('received 48 of the 50');
+  });
+
+  it('states a leg’s treasury share as handed over by the borrower side, and the split itself as no row', () => {
+    const taken = ev('BasketTreasuryShareTaken', { asset: WETH, amount: '7', accrued: '7' });
+    const split = ev('BasketInKindSplit', { failedAsset: WETH, lenderDue: '100', treasuryDue: '7', covered: true });
+    const rows = buildStatement(input(BORROWER, [split, taken])).rows;
+    expect(rows.map((r) => r.rule)).toEqual(['BasketTreasuryShareTaken.amount']);
+    expect(rows[0]!.amount).toBe('7');
+  });
+
   it('states a periodic basket sale’s lender receipt once, through the interest booking', () => {
     const e = ev('BasketSaleSettled', { kind: 0, debt: '100', need: '110', proceeds: '110', lenderPaid: '90', handlingFee: '2', treasuryInterest: '10', keeperBonus: '3', borrowerExtra: '5', keeper: BUYER, holder: BORROWER, asset: USDC });
     const rows = buildStatement(input(LENDER, [e])).rows;
