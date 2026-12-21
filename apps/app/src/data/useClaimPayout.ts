@@ -141,6 +141,14 @@ export function useClaimPayoutText(
       labels,
     });
     why = loan.role === 'lender' ? labels.whyRentalEnded : labels.whyRentalClosed;
+  } else if (loan.role === 'lender' && loan.claim.slicesOnly) {
+    // #4537 C4 (Codex #4824 r7) — the claim already ran; only basket
+    // collateral a token refused is still recorded for this side.
+    const slices = sliceList
+      .map((sl, i) => laneAmount(sl.amount, sliceMeta[i] ?? { isError: true }, fmt))
+      .filter((l): l is LaneAmount => l !== null);
+    what = basketSlicesWhat(slices, lenderSlices === 'unread', labels);
+    why = labels.whyBasketSlicesKept;
   } else if (loan.role === 'lender') {
     const kind = properClose ? 'proper' : loan.status === 'fallback_pending' ? 'fallback' : 'default';
     // #2440 — a fungible claim a close-out recorded at ZERO (the token
@@ -387,6 +395,15 @@ export function lenderPayoutWhat(args: {
   if (unnamedAmount || besides.length > 0) return joinLanes([unnamedAmount, ...besides]);
   if (args.recordedZero) return labels.nothingRecovered;
   return labels.defaultRecovery(args.collateral);
+}
+
+/** #4537 C4 (Codex #4824 r7) — basket collateral still recorded for the
+ *  lender's side after its claim ran, one lane per leg, or the stated
+ *  unknown when the amounts could not be read. Pure. */
+export function basketSlicesWhat(slices: LaneAmount[], unread: boolean, labels: RowLabels): string {
+  const lanes = slices.map((sl) => labels.basketSlice(amountPhrase(sl, labels)));
+  if (unread || lanes.length === 0) lanes.push(labels.basketSlicesUnread);
+  return joinLanes(lanes);
 }
 
 /** The borrower's payout as ONE list of lanes (#2373 r3/r5). Pure. Every

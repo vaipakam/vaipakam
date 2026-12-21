@@ -21,6 +21,7 @@ import {
   amountFormatter,
   laneAmount,
   lenderPayoutWhat,
+  basketSlicesWhat,
   nftClaimLabel,
   receiptPayout,
   rentalPayoutWhat,
@@ -386,6 +387,15 @@ describe('lenderPayoutWhat — basket slices (#4537 C4, Codex #4824 r6)', () => 
   it('says the amounts could not be read when the record holds slices it cannot size', () => {
     const what = lenderPayoutWhat({ ...base, kind: 'default', recordedZero: true, slicesUnread: true });
     expect(what.toLowerCase()).toContain(labels.basketSlicesUnread.toLowerCase());
+  });
+});
+
+describe('basketSlicesWhat (#4537 C4, Codex #4824 r7)', () => {
+  it('lists each refused slice still recorded', () => {
+    expect(basketSlicesWhat([known('6 WETH')], false, labels)).toContain(labels.basketSlice('6 WETH'));
+  });
+  it('states unread amounts instead of an empty line', () => {
+    expect(basketSlicesWhat([], true, labels).toLowerCase()).toBe(labels.basketSlicesUnread.toLowerCase());
   });
 });
 

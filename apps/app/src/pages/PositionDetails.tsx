@@ -2098,6 +2098,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     }
     if (role === 'lender' && properClose) return 'claim-lender';
     if (role === 'lender' && (row.status === 'defaulted' || row.status === 'liquidated')) {
+      // #4537 C4 (Codex #4824 r7) — the claim already ran and only basket
+      // collateral a token refused is left: the slices card's retry is the
+      // action, never a second `claimAsLender` the contract refuses.
+      if (lenderClaim.data?.claim.slicesOnly) return null;
       return 'claim-lender';
     }
     // fallback_pending is claimable for the LENDER too: claimAsLender

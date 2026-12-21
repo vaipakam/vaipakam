@@ -248,6 +248,12 @@ export interface ClaimDetail {
    *  side, once the lender claim has run, and on a loan that is not a
    *  basket. */
   lenderSlices: { asset: string; amount: bigint }[] | 'unread';
+  /** #4537 C4 (Codex #4824 r7) — the lender claim already ran, and the only
+   *  thing still owed to the lender's side is the basket collateral a token
+   *  refused (`BasketSliceKept`). The listing keeps the loan for it; the
+   *  action is `claimBasketSlices`, never `claimAsLender` (which the
+   *  contract refuses once claimed). Always false on the borrower side. */
+  slicesOnly: boolean;
   /** #2374 — what the loan owed when it defaulted. `none` unless this is a
    *  defaulted or fallback-pending lender claim on an ERC-20 loan with a
    *  record. */
@@ -417,16 +423,23 @@ export async function probeClaim(
     // close-out recorded. The lender claim moves them, so they belong to the
     // claim's payout while that claim is still open; a basket closed in kind
     // before any leg sold has a zero claim row and these as its whole payout.
+    // r7 — a slice whose token refused stays recorded AFTER the claim ran
+    // (the claim row is marked claimed, the lender token kept), so the record
+    // is read whatever the row says: the loan stays listed for it, with the
+    // retry as its action.
     let lenderSlices: { asset: string; amount: bigint }[] | 'unread' = [];
+    let slicesRecorded = false;
     if (
       isLender &&
-      !claimed &&
       loan.assetType === AssetType.ERC20 &&
       (loan.status === 'defaulted' || loan.status === 'liquidated')
     ) {
       const read = await readBasketSlices(publicClient, diamond, loan.loanId);
       if (read === 'unconfirmed') return UNCONFIRMED;
-      if (read.recorded) lenderSlices = read.legs ?? 'unread';
+      if (read.recorded) {
+        slicesRecorded = true;
+        lenderSlices = read.legs ?? 'unread';
+      }
     }
 
     // #2373 r5 — the asset held proceeds are paid in. An ERC-20 loan's is
@@ -495,7 +508,10 @@ export async function probeClaim(
     // keeps the borrower side open for it (`LibCloseoutFreeze`).
     const borrowerOtherLaneOpen = !isLender && (surplus !== null || heldRest.length > 0);
     const collateralLaneOpen = !claimed;
-    return (collateralLaneOpen && actionable) || borrowerOtherLaneOpen
+    // #4537 C4 (Codex #4824 r7) — refused basket slices after the lender
+    // claim ran: a lane of their own, collected by `claimBasketSlices`.
+    const slicesOnly = isLender && claimed && slicesRecorded;
+    return (collateralLaneOpen && actionable) || borrowerOtherLaneOpen || slicesOnly
       ? claimable({
           ...loan,
           claim: {
@@ -515,6 +531,7 @@ export async function probeClaim(
             extraCollateral,
             heldRest,
             lenderSlices,
+            slicesOnly,
             owedAtDefault,
             owedAtInternalMatch,
           },

@@ -613,34 +613,57 @@ describe('probeClaim — the lender basket slices (#4537 C4, Codex #4824 r6)', (
     expect(r.kind).toBe('unconfirmed');
   });
 
-  it('never reads them for the borrower side or after the lender claim ran', async () => {
-    const shouldNotRead = () => {
-      throw new Error('should not be read');
-    };
+  it('never reads them for the borrower side', async () => {
     const borrower = await probeClaim(
       client({
         ownerOf: ME,
         getClaimable: [WETH, 3n, false, 0n, 0n, 0n, 0n, false],
         getBorrowerSurplusClaim: [USDC, 0n, false],
         getLoanCollateralLien: noLien,
-        basketSlicesRecorded: shouldNotRead,
+        basketSlicesRecorded: () => {
+          throw new Error('should not be read');
+        },
       }),
       DIAMOND,
       ME,
       borrowerLoan,
     );
     expect(borrower.kind === 'claimable' && borrower.loan.claim.lenderSlices).toEqual([]);
-    const claimedLender = await probeClaim(
+    expect(borrower.kind === 'claimable' && borrower.loan.claim.slicesOnly).toBe(false);
+  });
+
+  it('keeps the loan listed for slices a token refused after the lender claim ran (r7)', async () => {
+    const r = await probeClaim(
       client({
         ownerOf: ME,
         getClaimable: [USDC, 0n, true, 0n, 0n, 0n, 0n, false],
         getOwedAtDefault: noOwed,
-        basketSlicesRecorded: shouldNotRead,
+        basketSlicesRecorded: true,
+        getLoanCollateral: [1, [{ asset: WETH, amount: 10n }]],
+        getBasketRestHeld: [[WETH], [4n]],
       }),
       DIAMOND,
       ME,
       lenderLoan,
     );
-    expect(claimedLender.kind).toBe('none');
+    expect(r.kind).toBe('claimable');
+    if (r.kind !== 'claimable') return;
+    expect(r.loan.claim.slicesOnly).toBe(true);
+    expect(r.loan.claim.lenderSlices).toEqual([{ asset: WETH, amount: 6n }]);
+    expect(r.loan.claim.amount).toBe(0n);
+  });
+
+  it('drops a claimed lender loan once no slice is recorded', async () => {
+    const r = await probeClaim(
+      client({
+        ownerOf: ME,
+        getClaimable: [USDC, 0n, true, 0n, 0n, 0n, 0n, false],
+        getOwedAtDefault: noOwed,
+      }),
+      DIAMOND,
+      ME,
+      lenderLoan,
+    );
+    expect(r.kind).toBe('none');
   });
 });

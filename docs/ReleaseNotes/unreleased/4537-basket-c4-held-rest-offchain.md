@@ -38,3 +38,8 @@ retry of the basket collateral still to collect, the result stays on the card
 beside the retry for what remains. The account statement charges a lender's
 basket share and the treasury's share to the vault they actually leave, the
 loan record's borrower, even after the borrower position changed hands.
+
+A lender whose claim ran while a token refused part of the basket collateral
+keeps that loan on the Claims page and in Claim everything until the rest is
+collected; the batch collects it with the retry, never a second lender claim,
+and the loan page offers only the retry for it.
