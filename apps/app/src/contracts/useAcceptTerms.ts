@@ -422,9 +422,10 @@ export function useAcceptTermsSigning() {
         await assertCreatorFullCanComplete({
           publicClient,
           diamondAddress: diamondAddr,
-          offer: o,
+          offer: { creator: o.creator, creatorMaxCStar: o.creatorMaxCStar },
           lendingAsset,
           amount: roleAmount,
+          termAtFill: storedTermAtFill,
         });
       }
 
@@ -649,11 +650,18 @@ export async function assertStoredOfferOpen(
 export async function assertCreatorFullCanComplete(args: {
   publicClient: ChainClient;
   diamondAddress: Address;
-  offer: Record<string, unknown>;
+  /** The creator's side of the stored offer. Only these two fields: the
+   *  term is passed on its own (below), never read from the stored offer. */
+  offer: { creator: unknown; creatorMaxCStar: unknown };
   lendingAsset: Address;
   amount: bigint;
+  /** #4734 (Codex #4884 r2) — the term this fill binds (`termAtFill` at the
+   *  chain's clock), which is what the charge is quoted on. A due-by
+   *  request's stored `durationDays` is its term at creation or the last
+   *  fill, so it is deliberately not readable here. */
+  termAtFill: bigint;
 }): Promise<void> {
-  const { publicClient, diamondAddress, offer, lendingAsset, amount } = args;
+  const { publicClient, diamondAddress, offer, lendingAsset, amount, termAtFill: term } = args;
   try {
     const [enabled] = (await publicClient.readContract({
       address: diamondAddress,
@@ -667,7 +675,7 @@ export async function assertCreatorFullCanComplete(args: {
         address: diamondAddress,
         abi: DIAMOND_ABI_VIEM,
         functionName: 'quoteCStar',
-        args: [lendingAsset, amount, offer.durationDays as bigint],
+        args: [lendingAsset, amount, term],
       })) as readonly [bigint, boolean];
       cStar = q;
       const lendingIlliquidNow = await isAssetIlliquidLive({
