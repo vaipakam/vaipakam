@@ -374,7 +374,7 @@ function validateOrder(
   }
 
   // #3328 — a signed COLLECTION offer (setKind != 0) is filled only through
-  // `CollectionOfferFacet.fillSignedCollectionOffer`, never through the
+  // `SignedCollectionOfferFacet.fillSignedCollectionOffer`, never through the
   // acceptSignedOffer / match routes this book serves (the contract refuses
   // it there with `SignedOfferWrongRoute`), and its collateral is an NFT,
   // which the v0.5 shape check below refuses anyway. So the book carries
