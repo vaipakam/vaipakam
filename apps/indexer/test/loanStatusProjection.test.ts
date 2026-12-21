@@ -1143,3 +1143,27 @@ describe('settleLoanRow — one writer for the handler and the heal (#2476 r3)',
     expect((h.db.prepare('SELECT terminal_by_repair AS m FROM loans WHERE chain_id = ? AND loan_id = 54').get(CHAIN) as { m: number }).m).toBe(0);
   });
 });
+
+// #4537 part B — a basket leg moved between vaults (following the borrower
+// position on an open loan, or released to its holder after the close). The
+// loan's status and principal stay; the row's last event moves so the legs
+// lane reads the leg record again (a short arrival lowers the leg).
+describe('processLoanLogs — BasketLegMoved (#4537 part B)', () => {
+  const run = (h: SqliteD1, logs: ReturnType<typeof hfLog>[]) =>
+    processLoanLogs(logs, { DB: h.d1 } as unknown as Env, CHAIN, new Map([[100n, 500]]), stubClient, DIAMOND);
+  const lastBlock = (h: SqliteD1, loanId: number) =>
+    (h.db.prepare('SELECT last_event_block AS b FROM loans WHERE chain_id = ? AND loan_id = ?').get(CHAIN, loanId) as {
+      b: number | null;
+    }).b;
+
+  it('moves the last event and never the status; an older replay never moves it back', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 31);
+    const res = await run(h, [hfLog('BasketLegMoved', 31, 200)]);
+    expect(res.statusUpdates).toBe(0);
+    expect(statusOf(h, 31)).toBe('active');
+    expect(lastBlock(h, 31)).toBe(200);
+    await run(h, [hfLog('BasketLegMoved', 31, 150)]);
+    expect(lastBlock(h, 31)).toBe(200);
+  });
+});

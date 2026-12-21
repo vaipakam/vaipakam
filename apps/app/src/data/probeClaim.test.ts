@@ -30,6 +30,8 @@ function client(reads: Reads): PublicClient {
     readContract: async ({ functionName }: { functionName: string }) => {
       // The holder read pairs `ownerOf` with the Diamond's retirement flag.
       if (functionName === 'isPositionRetired' && !('isPositionRetired' in reads)) return false;
+      // #4537 part B — a loan is single-collateral unless a case says otherwise.
+      if (functionName === 'getLoanCollateral' && !('getLoanCollateral' in reads)) return [0, []];
       if (!(functionName in reads)) throw new Error(`unexpected read ${functionName}`);
       const r = reads[functionName];
       return typeof r === 'function' ? (r as () => unknown)() : r;
@@ -464,5 +466,56 @@ describe('probeClaim — what internal matching cleared (#2427)', () => {
       const r = await probeClaim(client(lenderReads), DIAMOND, ME, loan as PositionLoan);
       if (r.kind === 'claimable') expect(r.loan.claim.owedAtInternalMatch).toEqual({ kind: 'none' });
     }
+  });
+});
+
+describe('probeClaim — a basket closed out in kind (#4537 part B)', () => {
+  const lender = { ...borrowerLoan, role: 'lender', lendingAsset: USDC } as unknown as PositionLoan;
+  const WBTC = '0x00000000000000000000000000000000000000b1';
+  const legs = [
+    { asset: WETH, amount: 5n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
+    { asset: WBTC, amount: 0n, openingCapBps: 0, lenderCapBps: 0, minLineBps: 0 },
+  ];
+  const reads = { ownerOf: ME, getClaimable: [USDC, 10n, false, 0n, 0n, 0n, 0n, false], getOwedAtDefault: () => { throw revert(); } };
+
+  it('carries the lender side’s waiting slices from a split lien, leaving out an emptied leg', async () => {
+    const r = await probeClaim(
+      client({ ...reads, getLoanCollateral: [1, legs], getBasketLien: [ME, false, true, [4n, 0n, 0n]] }),
+      DIAMOND,
+      ME,
+      lender,
+    );
+    expect(r.kind === 'claimable' && r.loan.claim.basketSlices).toEqual([{ asset: WETH, amount: 4n }]);
+  });
+
+  it('reads a lien that is not split, or has ended, as no slices', async () => {
+    for (const lien of [
+      [ME, false, false, [4n, 0n, 0n]],
+      [ME, true, true, [4n, 0n, 0n]],
+    ]) {
+      const r = await probeClaim(client({ ...reads, getLoanCollateral: [1, legs], getBasketLien: lien }), DIAMOND, ME, lender);
+      expect(r.kind === 'claimable' && r.loan.claim.basketSlices).toBeNull();
+    }
+  });
+
+  it('does not read the lien of a single-collateral loan, nor on the borrower side', async () => {
+    const r = await probeClaim(client(reads), DIAMOND, ME, lender);
+    expect(r.kind === 'claimable' && r.loan.claim.basketSlices).toBeNull();
+  });
+
+  it('is unconfirmed when the read fails for a reason other than a revert', async () => {
+    const r = await probeClaim(
+      client({
+        ...reads,
+        getLoanCollateral: [1, legs],
+        getBasketLien: () => {
+          throw new Error('network');
+        },
+      }),
+      DIAMOND,
+      ME,
+      lender,
+    );
+    expect(r.kind).toBe('unconfirmed');
   });
 });

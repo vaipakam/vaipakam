@@ -5774,6 +5774,9 @@ const copySource = {
       amountUnreadableInline: 'an amount (its token details couldn’t be read)',
       // #2373 r5 — proceeds held for the lender, in the loan's payment asset.
       heldFor: tmpl('{{amount}} held for you', ['amount']),
+      // #4537 part B — a basket closed out in kind: a leg's slice owed to the
+      // lender's side, waiting in the borrower's vault for this claim.
+      basketSliceOwed: tmpl('{{amount}} of basket collateral owed to the lender’s side', ['amount']),
       // #2373 r2 — the borrower's frozen swap-to-repay surplus lane.
       swapSurplus: tmpl('{{amount}} left over from the swap that repaid the loan', ['amount']),
       // #2373 r3 — collateral still held for the borrower in a different
@@ -7791,6 +7794,7 @@ const copySource = {
       BasketReduceSettled: 'Basket loan reduce settled',
       BasketRepaySettled: 'Basket loan repayment from a collateral sale',
       BasketExitRun: 'Basket loan exit instruction ran',
+      BasketLegMoved: 'Basket collateral moved to the borrowing’s holder',
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',

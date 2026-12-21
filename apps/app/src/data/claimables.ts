@@ -229,6 +229,13 @@ export interface ClaimDetail {
    *  side. It never makes a claim actionable by itself — the contract's
    *  NothingToClaim guard does not count it. */
   extraCollateral: { asset: string; amount: bigint } | null;
+  /** #4537 part B — a basket loan closed out in kind: the lender side's
+   *  slices of each leg, waiting under the basket's split lien in the
+   *  borrower's vault until the lender's claim hands them over
+   *  (`getBasketLien`, leg assets from `getLoanCollateral`). Owed to the
+   *  lender's side, never the borrower's collateral. Null when there are
+   *  none, on the borrower side, or for a loan that is not a basket. */
+  basketSlices: { asset: string; amount: bigint }[] | null;
   /** #2374 — what the loan owed when it defaulted. `none` unless this is a
    *  defaulted or fallback-pending lender claim on an ERC-20 loan with a
    *  record. */
@@ -280,6 +287,47 @@ export function owedReadFailed(loan: ClaimableLoan | null | undefined): boolean 
 export const OWED_RETRY_MS = 30_000;
 export function loanClaimRefetchInterval(loan: ClaimableLoan | null | undefined): number | false {
   return owedReadFailed(loan) ? OWED_RETRY_MS : false;
+}
+
+/** `LibVaipakam.CollateralKind.Basket`. */
+const COLLATERAL_KIND_BASKET = 1;
+
+/**
+ * #4537 part B — the slices a basket loan's in-kind close-out left for the
+ * lender's side, waiting under the split lien until the lender's claim:
+ * each leg's asset (`getLoanCollateral`, the basket's leg order) with the
+ * amount the lien still holds of it (`getBasketLien`). Null when the loan is
+ * not a basket, the lien is not split or has ended, or nothing is left; a
+ * deployment without either view reverts and reads as none. A transport
+ * error is `'unconfirmed'`.
+ */
+export async function readBasketSlices(
+  publicClient: PublicClient,
+  diamond: `0x${string}`,
+  loanId: number | string,
+): Promise<{ asset: string; amount: bigint }[] | null | 'unconfirmed'> {
+  try {
+    const [kind, legs] = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getLoanCollateral',
+      args: [BigInt(loanId)],
+    })) as readonly [number, readonly { asset: string }[]];
+    if (Number(kind) !== COLLATERAL_KIND_BASKET) return null;
+    const [, released, split, amounts] = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getBasketLien',
+      args: [BigInt(loanId)],
+    })) as readonly [string, boolean, boolean, readonly bigint[]];
+    if (released || !split) return null;
+    const slices = legs
+      .map((leg, i) => ({ asset: leg.asset, amount: amounts[i] ?? 0n }))
+      .filter((s) => s.amount > 0n);
+    return slices.length > 0 ? slices : null;
+  } catch (e) {
+    return isRevert(e) ? null : 'unconfirmed';
+  }
 }
 
 /** Probe ONE candidate: does `me` still hold this side's position NFT,
@@ -403,6 +451,15 @@ export async function probeClaim(
       }
     }
 
+    // #4537 part B — the lender side's slices of a basket closed out in
+    // kind. Only a defaulted or liquidated basket loan can hold them.
+    let basketSlices: { asset: string; amount: bigint }[] | null = null;
+    if (isLender && (loan.status === 'defaulted' || loan.status === 'liquidated')) {
+      const read = await readBasketSlices(publicClient, diamond, loan.loanId);
+      if (read === 'unconfirmed') return UNCONFIRMED;
+      basketSlices = read;
+    }
+
     // #2374 — what the loan owed at default, for the comparison beside a
     // defaulted lender claim.
     const owedAtDefault =
@@ -461,6 +518,7 @@ export async function probeClaim(
             hasRentalNftReturn,
             surplus,
             extraCollateral,
+            basketSlices,
             owedAtDefault,
             owedAtInternalMatch,
           },

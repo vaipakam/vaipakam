@@ -7252,6 +7252,17 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'BasketLegMoved') {
+      // #4537 part B — one leg of a basket loan's collateral moved between
+      // vaults, measured (`asked`, `arrived`). Reason 15 (consolidation): the
+      // loan is open and its legs followed the borrower position to its new
+      // holder's vault, still under the loan's lien. Reason 7 (collateral
+      // release): the loan has closed and the rest of the leg went free to
+      // the borrower position holder. Neither changes the loan's status or
+      // principal; the amounts are the event's own, recorded by the activity
+      // ledger. Moving the row's last event makes the legs lane read the leg
+      // record again at this block.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
     } else if (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'close') {
       // #4537 C3b — the holder's full swap-to-repay on a basket loan
       // (`BasketHolderStepFacet.swapToRepayBasketFull`, kind 4), and (C3c) the
@@ -8796,6 +8807,23 @@ export function _loanSideTableStatements(
  */
 export function _resetQuarantineWriteProbe(): void {
   _resetQuarantineAvailability();
+}
+
+/**
+ * #4537 C4 — move a loan row's last event to `log` and change nothing else.
+ * For an event that changes only what a lane reads from the chain (a basket
+ * loan's leg record after its in-kind close-out or a slice hand-over): the
+ * legs lane reads a row again once its last event is past its last read.
+ * {@link LAST_EVENT_SET} keeps the later position, so a replay of an older
+ * event never moves the row backwards.
+ */
+async function touchLoanLastEvent(env: Env, chainId: number, loanId: number, log: DecodedLog): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+      WHERE chain_id = ? AND loan_id = ?`,
+  )
+    .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, loanId)
+    .run();
 }
 
 async function _clearClosedLoanSideTables(
