@@ -46,6 +46,7 @@ import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
@@ -3209,7 +3210,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         uint256 saleOfferId = _listSaleOffer();
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(buyOfferId, saleOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(buyOfferId, saleOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.SaleVehicleTagged),

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
+import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
@@ -413,7 +414,7 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](1);
         // #662 anti-phishing accept binding — the public entry now takes the
         // EIP-712-signed `AcceptTerms` struct + signature. Cut the new 3-arg
         // selector so the typed accept calls route through the diamond. The
@@ -421,8 +422,8 @@ contract OfferFacetTest is Test {
         // `hashAcceptTerms` view was removed for EIP-170 headroom (#730), and the
         // direct-path offerKey is likewise client-side.
         selectors[0] = OfferAcceptFacet.acceptOffer.selector;
-        // #3044 — the KYC value view, read by the rental value test.
-        selectors[1] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
+        // #3044 — the KYC value view, read by the rental value test, is on
+        // OfferAcceptTermsFacet since #4734 (cut by `withAcceptTermsHost`).
         return selectors;
     }
 
@@ -2832,7 +2833,7 @@ contract OfferFacetTest is Test {
         );
 
         assertEq(
-            OfferAcceptFacet(address(diamond)).calculateTransactionValueNumeraire(offerId, 100 ether),
+            OfferAcceptTermsFacet(address(diamond)).calculateTransactionValueNumeraire(offerId, 100 ether),
             3_000e18,
             "a rental is valued at its whole term's rent"
         );

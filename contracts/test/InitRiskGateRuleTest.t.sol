@@ -8,6 +8,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -126,7 +127,7 @@ contract InitRiskGateRuleTest is SetupTest {
         _depthTieredWithTierZero(mockIlliquidERC20);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "preview admits the consented illiquid pair");
 
         OfferMatchFacet(address(diamond)).matchOffers(lId, bId);
@@ -139,7 +140,7 @@ contract InitRiskGateRuleTest is SetupTest {
         (uint256 lId, uint256 bId) = _offers(mockIlliquidERC20);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "preview admits the consented illiquid pair");
 
         OfferMatchFacet(address(diamond)).matchOffers(lId, bId);
@@ -154,7 +155,7 @@ contract InitRiskGateRuleTest is SetupTest {
         _depthTieredWithTierZero(mockCollateralERC20);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.LtvAboveTier), "preview refuses tier-0 liquid collateral");
 
         vm.expectRevert();

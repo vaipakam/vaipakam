@@ -6,6 +6,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -357,18 +358,18 @@ contract BorrowerPartialFillTest is SetupTest {
         uint8 role = uint8(LibVaipakam.ServiceCapacityRole.Solver);
         ServiceCapacityFacet(address(diamond)).setCapacityCurve(role, 1e18, 1e16, 100e18, 1e18);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo1, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo1, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.Ok),
             "straddle: the one free action covers the first match"
         );
         OfferMatchFacet(address(diamond)).matchOffers(lo1, bo);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.CapacityExhausted),
             "an exhausted matcher previews the refusal"
         );
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, makeAddr("fresh-matcher"), makeAddr("fresh-matcher")).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, makeAddr("fresh-matcher"), makeAddr("fresh-matcher")).errorCode),
             uint8(LibOfferMatch.MatchError.Ok),
             "#2459 r2: the preview reads the NAMED matcher's bucket, not its caller's"
         );
@@ -403,7 +404,7 @@ contract BorrowerPartialFillTest is SetupTest {
             ServiceCapacityFacet(address(diamond)).getCapacityBucket(role, adapter).seen, "the adapter is never charged"
         );
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, adapter, makeAddr("any-origin")).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, adapter, makeAddr("any-origin")).errorCode),
             uint8(LibOfferMatch.MatchError.CapacityExhausted),
             "the preview reads the bound operator's bucket too"
         );
@@ -411,7 +412,7 @@ contract BorrowerPartialFillTest is SetupTest {
         TestMutatorFacet(address(diamond)).setAggregatorAdapterRaw(adapter, address(0));
         address origin = makeAddr("match-origin");
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo2, bo, adapter, origin).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo2, bo, adapter, origin).errorCode),
             uint8(LibOfferMatch.MatchError.Ok),
             "straddle: a fresh originator's free action covers it"
         );
@@ -678,7 +679,7 @@ contract BorrowerPartialFillTest is SetupTest {
 
         // previewMatch surfaces the structured error.
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.AmountNoOverlap),
@@ -720,7 +721,7 @@ contract BorrowerPartialFillTest is SetupTest {
         });
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.RateNoOverlap),
@@ -765,7 +766,7 @@ contract BorrowerPartialFillTest is SetupTest {
 
     function _assertTermsMismatch(uint256 lenderOfferId, uint256 borrowerOfferId) internal {
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.LifecycleTermsMismatch),
@@ -811,7 +812,7 @@ contract BorrowerPartialFillTest is SetupTest {
         o.prepayAsset = address(0xBEEF);
         TestMutatorFacet(address(diamond)).setOffer(bo, o);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "ERC-20 match ignores prepayAsset");
     }
 
@@ -976,7 +977,7 @@ contract BorrowerPartialFillTest is SetupTest {
     // ─────────────────────────────────────────────────────────────────
 
     function _preview(uint256 lo, uint256 bo) internal view returns (LibOfferMatch.MatchResult memory) {
-        return OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+        return MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
     }
 
     /// @notice Two overlapping ranges with ample collateral fill the top of

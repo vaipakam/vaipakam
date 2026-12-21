@@ -7,6 +7,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
@@ -179,7 +180,7 @@ contract ExposureLimitTest is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
         _leaveRoom(COLLATERAL - 1);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.ExposureLimitReached), "the match preview says why");
         vm.expectRevert(
             abi.encodeWithSelector(

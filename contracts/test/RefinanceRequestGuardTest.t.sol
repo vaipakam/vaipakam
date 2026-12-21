@@ -27,6 +27,7 @@ import {LibAutoRefinanceCheck} from "../src/libraries/LibAutoRefinanceCheck.sol"
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
@@ -524,13 +525,13 @@ contract RefinanceRequestGuardTest is SetupTest {
             type(uint64).max
         );
         assertTrue(
-            OfferMatchFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode
                 != LibOfferMatch.MatchError.RefinanceTagged,
             "the recorded carry-over request is admissible"
         );
         vm.store(address(diamond), _indexSlotOf(loanId, r1), bytes32(0));
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lenderOffer, r1, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.RefinanceTagged)
         );
     }
@@ -843,7 +844,7 @@ contract RefinanceRequestGuardTest is SetupTest {
             type(uint64).max
         );
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lenderOffer, offerId, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lenderOffer, offerId, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.RefinanceTagged),
             "the match preview refuses"
         );

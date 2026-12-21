@@ -15,6 +15,7 @@ import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {PrecloseFacet} from "../../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../../src/facets/PrecloseOffsetFacet.sol";
 import {OfferMatchFacet} from "../../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatch} from "../../src/libraries/LibOfferMatch.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
@@ -424,7 +425,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         uint256 borrowerOffer2 = _kept(OTHER_OFFER);
         vm.startBroadcast(newBorrowerKey);
         LibOfferMatch.MatchResult memory preview2 =
-            OfferMatchFacet(diamond).previewMatch(lenderOfferId, borrowerOffer2, newBorrower, newBorrower);
+            MatchPreviewFacet(diamond).previewMatch(lenderOfferId, borrowerOffer2, newBorrower, newBorrower);
         // newBorrower also doubles as the matcher here — fine, the
         // matcher just gets paid the LIF kickback regardless of
         // identity overlap with the borrower (no self-deal guard
@@ -501,7 +502,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         uint256 borrowerOffer1 = _kept(REQUEST);
         // Preview the match before submitting — real bot's flow.
         LibOfferMatch.MatchResult memory preview =
-            OfferMatchFacet(diamond).previewMatch(lenderOfferId, borrowerOffer1, vm.addr(newBorrowerKey), vm.addr(newBorrowerKey));
+            MatchPreviewFacet(diamond).previewMatch(lenderOfferId, borrowerOffer1, vm.addr(newBorrowerKey), vm.addr(newBorrowerKey));
         console.log("previewMatch errorCode:", uint8(preview.errorCode));
         require(
             uint8(preview.errorCode) == 0, // MatchError.Ok

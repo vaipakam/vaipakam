@@ -12,6 +12,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -362,7 +363,7 @@ contract OfferFillHolderTest is SetupTest {
         m.setFlagged(buyer, true);
 
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.OfferHolderFlagged),
             "the preview names it"
         );
@@ -382,7 +383,7 @@ contract OfferFillHolderTest is SetupTest {
         uint256 bo = _borrowerOffer();
 
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.TermsNotAccepted)
         );
         vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, buyer, uint32(1)));
@@ -400,7 +401,7 @@ contract OfferFillHolderTest is SetupTest {
         vm.expectRevert();
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.SelfTrade),
             "same creator on both offers is a self-trade"
         );
@@ -414,7 +415,7 @@ contract OfferFillHolderTest is SetupTest {
         _soldTo(lo, buyer);
         uint256 bo = _borrowerOfferBy(buyer);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.SelfTrade)
         );
         vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.SelfTradeForbidden.selector, lender));

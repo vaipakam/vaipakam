@@ -11,6 +11,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -246,7 +247,7 @@ contract TakeoverOfferTest is SetupTest {
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
 
-        LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(diamond)).previewMatch(
+        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(diamond)).previewMatch(
             lenderOfferId, borrowerOfferId, address(this), address(this)
         );
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.TakeoverOffer), "preview names it");

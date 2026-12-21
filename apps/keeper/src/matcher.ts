@@ -110,6 +110,9 @@ import { previewBasketMatch, readBasketLegs, runBasketMatchWalk, submitBasketMat
 // ABI that no longer carries it left the intent-fill confirmation unable to
 // encode the call at runtime, hidden by the `as Abi` casts.
 export const PREVIEW_INTENT_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewIntent');
+// #4734 — `previewMatch` moved off OfferMatchFacet (to MatchPreviewFacet), so
+// it is taken from the combined Diamond ABI for the same reason.
+export const PREVIEW_MATCH_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewMatch');
 const MATCHER_ABI: Abi = [
   ...(MetricsFacetABI as Abi),
   ...(OfferCreateFacetABI as Abi),
@@ -119,6 +122,7 @@ const MATCHER_ABI: Abi = [
   ...(OfferMatchIntentFacetABI as Abi), // matchIntent — its own host since #1219
   ...(RiskAccessFacetABI as Abi),
   ...PREVIEW_INTENT_ABI,
+  ...PREVIEW_MATCH_ABI,
   ...(AdminFacetABI as Abi), // keepersPaused() self-gate (Codex #748 r3)
   ...(LenderIntentFacetABI as Abi), // rollIntentLoan — #625 WI-2c part 2b
   ...(LenderIntentViewFacetABI as Abi), // the intent feeds + priority snapshot

@@ -8,6 +8,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
@@ -256,7 +257,7 @@ contract PledgeRecordTest is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.PledgeRecordShort), "the match preview says why");
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.PledgeRecordShort.selector, mockCollateralERC20));
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);

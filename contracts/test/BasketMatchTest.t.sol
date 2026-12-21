@@ -10,6 +10,7 @@ import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -262,7 +263,7 @@ contract BasketMatchTest is SetupTest {
         _seedBorrower(mockCollateralERC20, 1_000 ether);
         _aged();
         vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
-        OfferMatchFacet(address(diamond)).previewMatch(lId, B_OFFER, matcher, matcher);
+        MatchPreviewFacet(address(diamond)).previewMatch(lId, B_OFFER, matcher, matcher);
     }
 
     /// @notice Ruling condition 2: refinance is not a basket route, so a

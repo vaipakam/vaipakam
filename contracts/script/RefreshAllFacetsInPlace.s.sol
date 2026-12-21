@@ -81,6 +81,8 @@ import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
 import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
 import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
 import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
+import {SignedCollectionOfferFacet} from "../src/facets/SignedCollectionOfferFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -525,7 +527,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 181 -> 184: BasketHolderStepFacet, BasketExitFacet and
     // BasketExitPlanFacet (#4537 C3b/C3c).
     // 184 -> 185: BasketInKindFacet (#4537 C4), the basket in-kind close-out.
-    uint256 public constant EXPECTED_FACETS = 185;
+    // 185 -> 186: SignedCollectionOfferFacet (#4734), the signed collection
+    // offer's fill, split off CollectionOfferFacet (selectors move by Replace).
+    // 186 -> 187: MatchPreviewFacet (#4734), the offer-to-offer match
+    // preview, split off OfferMatchFacet (the selector moves by Replace).
+    uint256 public constant EXPECTED_FACETS = 187;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1949,6 +1955,18 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "basketInKindFacet",
             ArtifactDeploy.deploy(type(BasketInKindFacet).name),
             _getBasketInKindSelectors()
+        );
+        // #4734 — the signed collection offer's fill.
+        items[185] = Item(
+            "signedCollectionOfferFacet",
+            ArtifactDeploy.deploy(type(SignedCollectionOfferFacet).name),
+            _getSignedCollectionOfferSelectors()
+        );
+        // #4734 — the offer-to-offer match preview.
+        items[186] = Item(
+            "matchPreviewFacet",
+            ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
+            _getMatchPreviewSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
