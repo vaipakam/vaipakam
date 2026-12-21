@@ -240,6 +240,27 @@ describe('the host step', () => {
     expect(store.readJson(STAY_FILE).state).toBe('read');
   });
 
+  it('starts the chain-only passes without waiting for an alert Telegram never answers', async () => {
+    const env = baseEnv({ CHAIN_ONLY_MODE_ENABLED: 'true', DB: down });
+    writeGoodRecord(env);
+    const chainOnly = vi.fn(async () => ({ ran: ['liquidator'], skipped: [] }));
+    const tick = createChainOnlyHost({
+      log: (l) => lines.push(l),
+      store,
+      // A post that never settles: the tick must not wait on it.
+      post: (_env, l) => {
+        posts.push(l);
+        return new Promise<void>(() => undefined);
+      },
+      runChainOnly: chainOnly as never,
+      nowWall: () => wall,
+      nowMono: () => mono,
+    });
+    await tick(env, 0, () => undefined, vi.fn(async () => undefined));
+    expect(chainOnly).toHaveBeenCalledTimes(1);
+    expect(posts.join('\n')).toMatch(/case A\) started/);
+  });
+
   it('holds with no record, and says why', async () => {
     const chainOnly = vi.fn();
     const tick = host(chainOnly as never);

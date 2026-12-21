@@ -121,21 +121,32 @@ export function privateSendHolds(record: ChainOnlyRecord, minedCount: MinedCount
   const verdicts = new Map<number, string | null>();
   const settles: Promise<void>[] = [];
   for (const [chainId, sends] of byChain) {
-    const counts = new Map<string, Promise<number>>();
-    for (const p of sends) if (!counts.has(p.account)) counts.set(p.account, minedCount(chainId, p.account));
+    // Each read's failure is caught the moment it starts (Codex #4853 r6): a
+    // read the verdict below never reaches (an earlier send already holds the
+    // network) can still reject, and must never be an unhandled rejection.
+    type Read = { mined: number } | { failed: true };
+    const counts = new Map<string, Promise<Read>>();
+    for (const p of sends) {
+      if (counts.has(p.account)) continue;
+      let read: Promise<number>;
+      try {
+        read = minedCount(chainId, p.account);
+      } catch {
+        read = Promise.reject(new Error('mined count read threw'));
+      }
+      counts.set(p.account, read.then((mined): Read => ({ mined }), (): Read => ({ failed: true })));
+    }
     settles.push(
       (async () => {
         let verdict: string | null = null;
         for (const p of sends) {
-          let mined: number;
-          try {
-            mined = await counts.get(p.account)!;
-          } catch {
+          const read = await counts.get(p.account)!;
+          if ('failed' in read) {
             verdict = `whether a private send (nonce ${p.nonce}) made before the outage is mined cannot be read on network ${chainId}, so nothing is sent there`;
             break;
           }
-          if (mined <= p.nonce) {
-            verdict = `a private send (nonce ${p.nonce}) made before the outage is not mined yet on network ${chainId} (mined count ${mined}), so nothing is sent there until it is`;
+          if (read.mined <= p.nonce) {
+            verdict = `a private send (nonce ${p.nonce}) made before the outage is not mined yet on network ${chainId} (mined count ${read.mined}), so nothing is sent there until it is`;
             break;
           }
         }

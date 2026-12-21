@@ -152,6 +152,37 @@ describe('case B: sales and the private nonce window', () => {
     expect((await settled(async () => Promise.reject(new Error('rpc')))).reason(CHAIN)).toMatch(/cannot be read/);
   });
 
+  it('catches every read it starts, even one the verdict never reaches', async () => {
+    const first = `0x${'2'.repeat(40)}`;
+    const second = `0x${'3'.repeat(40)}`;
+    const record = buildRecord({
+      runnerId: 'host:test',
+      build: 'b',
+      nowMs: 10_000_000,
+      leaseRenewedAt: 9_000_000,
+      leaseAcquiredAt: 1,
+      schemaOkAt: 9_000_000,
+      diamonds: new Map([[CHAIN, `0x${'1'.repeat(40)}`]]),
+      privateSends: [
+        { chainId: CHAIN, account: first, nonce: 7, sentAtMs: 1 },
+        { chainId: CHAIN, account: second, nonce: 2, sentAtMs: 1 },
+      ],
+      takeoverPending: [],
+    });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      // The first account is pending (holds the network); the second's read rejects.
+      const h = privateSendHolds(record, async (_c, account) => (account === first ? 7 : Promise.reject(new Error('rpc'))));
+      await h.settled;
+      await new Promise((r) => setTimeout(r, 0));
+      expect(h.reason(CHAIN)).toMatch(/nonce 7\) made before the outage is not mined yet/);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('holds only the network whose read has not answered, and never makes the tick wait for it', async () => {
     const account = `0x${'2'.repeat(40)}`;
     const OTHER = CHAIN + 1;

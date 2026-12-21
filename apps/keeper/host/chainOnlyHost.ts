@@ -162,7 +162,15 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
   // When the normal path last confirmed the schema, for the record.
   let schemaOkStamp = 0;
 
-  const post = async (env: WorkerEnv, line: string): Promise<void> => {
+  // The mode's alerts never hold a tick (Codex #4853 r6): the line is logged
+  // and its post started at once, and the caller goes on without waiting for
+  // Telegram, so a slow or dead Telegram never eats the protective passes'
+  // discovery window. The post logs its own outcome.
+  const post = (env: WorkerEnv, line: string): Promise<void> => {
+    void deliver(env, line);
+    return Promise.resolve();
+  };
+  const deliver = async (env: WorkerEnv, line: string): Promise<void> => {
     const at = nowWall();
     const last = posted.get(line);
     if (last !== undefined && at - last < REPEAT_ALERT_MS && at >= last) return;

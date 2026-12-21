@@ -852,7 +852,9 @@ time; a journal line that cannot be read is alerted, never dropped silently.
 is down: on entry, every 6 hours of a stay, when a cap is reached and on exit.
 In case B the entry and 6-hour alerts also name, per network, the sales that
 are paused. A post Telegram did not accept is
-logged as not accepted by Telegram.
+logged as not accepted by Telegram. No tick waits for a post: each line is
+logged and its post started, and the passes go on, so a slow Telegram never
+costs them their minute.
 
 **Never start the standby** while either database is down or the primary is
 in a stay, unless the primary machine is confirmed stopped (the machine, not
