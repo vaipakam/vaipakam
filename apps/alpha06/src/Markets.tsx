@@ -1,3 +1,5 @@
+import { WalletAction } from './walletContext.ts'
+import { recentLoans } from './discovery.ts'
 import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
 import { Badge, marketLink, useNetworks, type Books } from './Networks.tsx'
@@ -210,23 +212,15 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <ChartNoAxesCombined />
           Recent loans
         </h2>
-        <a href="#/activity">
-          View activity <ArrowRight />
-        </a>
+        <small>Newest first · Selected networks</small>
       </div>
       <section className="panel">
-        {books
-          .filter((b) => b.feed.loans.length)
-          .map((b) => (
-            <div key={b.id}>
-              <Badge id={b.id} />
-              {b.id === networkId ? (
-                <History loans={b.feed.loans.slice(0, 4)} />
-              ) : (
-                <a href={marketLink(b.id, 'activity')}>View {b.feed.loans.length} recent loans →</a>
-              )}
-            </div>
-          ))}
+        <History loans={recentLoans(books)} market={(id, pair) => (
+          <a className="loanMarket" href={marketLink(id, 'markets/' + pair.id)}>
+            <Identity pair={pair} />
+            <Badge id={id} />
+          </a>
+        )} />
       </section>
     </>
   )
@@ -563,7 +557,7 @@ export function Market({
           {!account && (
             <section className="between panel pad section">
               <span>See your positions and orders for this pair</span>
-              <button onClick={connect}>Connect wallet</button>
+              <button onClick={connect}><WalletAction /></button>
             </section>
           )}
         </div>

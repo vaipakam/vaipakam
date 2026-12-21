@@ -31,13 +31,6 @@ export function Balances({
     ? totals(positions.flatMap((l) => l.credits!))
     : undefined
   const [precise, toggle] = useState(false)
-  useEffect(() => {
-    if (location.hash === '#/portfolio/funds') {
-      const heading = document.getElementById('vault-funds')
-      heading?.focus()
-      heading?.scrollIntoView()
-    }
-  }, [location.hash])
   const format = precise ? exact : compactBalance
   const [data, set] = useState<Awaited<ReturnType<typeof balances>>>(),
     [error, fail] = useState(false),

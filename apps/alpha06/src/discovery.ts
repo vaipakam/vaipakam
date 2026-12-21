@@ -43,3 +43,14 @@ export async function limited<T>(items: readonly T[], signal: AbortSignal, task:
   }
   await Promise.all(Array.from({ length: Math.min(items.length, 3) }, worker))
 }
+
+// The same loan number can occur on each deployment. Keep the origin with the row.
+export function recentLoans<T extends { startTime: number; loanId: number }>(
+  books: { id: Network; feed: { loans: T[] } }[],
+) {
+  return books.flatMap(({ id, feed }) =>
+    feed.loans.map((loan) => ({ ...loan, origin: id })),
+  ).sort((a, b) =>
+    (b.startTime || 0) - (a.startTime || 0) || a.origin - b.origin || b.loanId - a.loanId,
+  )
+}

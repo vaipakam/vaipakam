@@ -313,3 +313,9 @@ The request journey injects an unavailable funding-window read. Each Recheck mus
 Run the order book tests with `npm run test:markets`. Direct totals start at the lowest lend APR and highest borrow APR. The first twelve levels from the centre stay visible when more levels are added. Check missing, equal and overlapping direct rates. Grouping, linked estimates and the user's orders must not change the exact direct gap.
 
 The recent visual suite tests both side filters, gap help, excluded wallet orders, row expansion, APR selection and grouped ranges. With live data, verify each side separately. Selecting a single APR populates a new order. A range expands for exact selection. Neither action should request a wallet signature.
+
+### Portfolio navigation and recent loans
+
+Run `npm run test:release` for the wallet mismatch, order renewal, refinance lookup, reserve lookup, claims and vault journeys. With a wallet on a different chain, browsing must leave its network unchanged. The header opens network options and disconnect remains available. Signing still requires verification on the selected chain.
+
+Run the recent fork visuals on 97 and 421614 in both themes. Check Positions, Orders, Vault, Auto-lend, History and Networks at 375 and 1280 pixels. Verify direct links, back navigation and preservation of the section when opening another network. Check Markets with one and several networks selected. Recent loans are ordered by opening time, each row links to its own network, and identical loan numbers on different networks stay distinct. Missing opening values show as unknown.

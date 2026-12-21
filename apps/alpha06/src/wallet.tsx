@@ -151,7 +151,7 @@ export function useWallet() {
   const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { open, setOpen } = useModal()
   const { disconnect } = useDisconnect()
-  const { address,isConnecting, isReconnecting } = useAccount()
+  const { address,chainId,isConnecting, isReconnecting } = useAccount()
   const joining = isConnecting || isReconnecting
   const { connect: choose, isPending: opening, error: openError } = useConnect()
   // ConnectKit's Safe tile starts mobile pairing. Inside Safe the user
@@ -171,5 +171,5 @@ export function useWallet() {
     rememberWallet()
     window.location.reload()
   } : undefined
-  return { open, cancelPairing, account, viewing:account??(status==='switch'?address:undefined),status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
+  return { chainId, open, cancelPairing, account, viewing:account??(status==='switch'?address:undefined),status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
 }

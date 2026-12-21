@@ -223,6 +223,7 @@ export async function visit(
       rentalListing:()=>itemReview(true),
       nftRequest:()=>itemReview(false),
       async privateOffer() {
+        await link('portfolio/orders')
         await page.setViewportSize({width:375,height:812})
         await link('portfolio/private')
         assert.equal(await page.getByRole('checkbox',{name:'Automatically list this offer publicly'}).count(),0)
@@ -394,12 +395,15 @@ export async function visit(
       },
       async reserves() {
         await mobile()
-        for (const lookup of await page.locator('.portfolioLookups summary').all()) {
+        for (const tab of ['orders','funds']) {
+          await link('portfolio/'+tab)
+          const lookup = page.locator('.portfolioLookups summary')
           await lookup.click()
           const corners = await lookup.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)
           assert.ok(parseFloat(corners) > 0)
           await lookup.click()
         }
+        await link('portfolio')
         await click('Automate', loanRow())
         const checks = dialog.locator('.keeperChecks')
         await checks.waitFor()
@@ -482,6 +486,7 @@ export async function visit(
         await see(/Order posted\./)
         await close()
         await link('portfolio')
+        await link('portfolio/orders')
         await onPosted()
         assert.equal(await btn('Renew remaining request').count(), 0)
         // Move just this isolated branch past the exclusive cutoff.
@@ -495,6 +500,7 @@ export async function visit(
         assert.equal(await draft.nth(1).inputValue(), '')
         assert.ok(await btn('Review request', ticket).isDisabled())
         await link('portfolio')
+        await link('portfolio/orders')
         await click('Cancel order')
         await see(/five-minute cancellation delay/)
         // Only the runner can advance Anvil. The page has no mining methods.
@@ -573,6 +579,7 @@ export async function visit(
         await width()
       },
       async positions() {
+        await link('portfolio/funds')
         await mobile()
         await click('Exact amounts')
         await click('Short amounts')
@@ -587,6 +594,7 @@ export async function visit(
         await click('View reserves')
         await see(/Could not verify this position/)
         await close()
+        await link('portfolio')
         const row = loanRow()
         await click('Convert or refinance', row)
         await click('Convert & repay', dialog)
@@ -619,6 +627,7 @@ export async function visit(
         await width()
       },
       async refinance() {
+        await link('portfolio/orders')
         await page.getByText('Fund a refinance request').click()
         const input = page.getByLabel('Request number')
         await input.fill('999999')
@@ -631,6 +640,7 @@ export async function visit(
         assert.equal(tx.length, 2)
       },
       async vault() {
+        await link('portfolio/funds')
         await click('Withdraw', page.locator('.funds article').filter({ hasText: 'mUSDC' }))
         await page.getByLabel('Amount to withdraw').fill('1000000')
         await see(/Enter a positive amount/)
@@ -643,6 +653,7 @@ export async function visit(
         assert.equal(tx.length, 1)
       },
       async release() {
+        await link('portfolio/funds')
         await click('Review release')
         await click('Check and review')
         await see(/Expected now/)
@@ -1062,7 +1073,8 @@ export async function visit(
         await connect()
         const beforeDisconnect = requests
         await page.evaluate(() => window.ethereum.emit('chainChanged', '0x1'))
-        await btn('Switch network', page.locator('header')).waitFor({ timeout: 3000 })
+        await btn('Wallet network options', page.locator('header')).click({ timeout: 3000 })
+        await btn('Switch to Base Sepolia', dialog).waitFor()
         await click('Disconnect')
         await btn('Connect wallet', page.locator('header')).waitFor()
         await page.reload()

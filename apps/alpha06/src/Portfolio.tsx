@@ -43,6 +43,7 @@ import {
   type Progress,
 } from './protocol.ts'
 export function Portfolio({
+  section,
   renew,
   market,
   dock,
@@ -51,6 +52,7 @@ export function Portfolio({
   badge,
   view,
 }: {
+  section: string
   renew: (value: Renewal) => void
   market?: Pair
   dock: HTMLDivElement | null
@@ -197,7 +199,7 @@ export function Portfolio({
             <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
             <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
           </div>
-          {payout && items && (payout.count > 0 || payout.missing > 0) && (
+          {section === 'positions' && payout && items && (payout.count > 0 || payout.missing > 0) && (
             <section className="panel pad payouts">
               <div className="between">
                 <h2>Available to claim<Help topic="portfolio/claims"/></h2>
@@ -225,11 +227,7 @@ export function Portfolio({
               </small>
             </section>
           )}
-          {!error && items && <Insights automate={automate} items={items} select={select} />}
-          <div className="portfolioLookups">
-            <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
-            <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
-          </div>
+          {section === 'positions' && !error && items && <Insights automate={automate} items={items} select={select} />}
           {options && (
             <Alternatives
               p={options}
@@ -240,29 +238,36 @@ export function Portfolio({
             />
           )}
 
+          {section === 'auto' && <>
+          <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
           <Earnings account={account} loans={error ? undefined : items?.loans} refresh={refreshKey} />
+          </>}
+          {section === 'funds' && <>
           <Balances
             loans={error ? undefined : items?.loans}
             account={account}
             refresh={refreshKey}
             changed={() => reload((x) => x + 1)}
           />
-          <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
           <Approvals account={account} />
-          <div className="between section">
+          <div className="portfolioLookups">
+            <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
+          </div>
+          </>}
+          {section === 'positions' && <div className="between section">
             <h2>Current positions<Help topic="borrowing/repayment"/></h2>
             {!error && items && items.loans.filter(eligible).length > 1 && (
               <button className="primary" onClick={() => collect({ loans: items.loans })}>
                 Claim multiple positions
               </button>
             )}
-          </div>
-          {error ? (
+          </div>}
+          {(section === 'positions' || section === 'orders') && (error ? (
             <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
           ) : !items ? (
             <p>Reading position tokens…</p>
           ) : (
-            <>
+            section === 'positions' ?
               <section className="panel">
                 {!items.loans.length ? (
                   <p className="empty">No supported loan positions found.</p>
@@ -301,6 +306,7 @@ export function Portfolio({
                   />
                 )}
               </section>
+              : <>
               <h2 className="section">Orders you hold</h2>
               <section className="panel">
                 {!items.orders.length ? (
@@ -334,9 +340,14 @@ export function Portfolio({
                 )}
               </section>
             </>
-          )}
+          ))}
+          {section === 'orders' && <div className="portfolioLookups">
+            <RefinanceLookup account={account} refresh={() => reload((n) => n + 1)} />
+          </div>}
+          {section === 'history' && <>
           <h2 className="section">Loan history</h2>
           <section className="panel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
+          </>}
         </>
       )}
       {automation && (

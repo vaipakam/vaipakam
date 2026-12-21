@@ -1,3 +1,4 @@
+import type { Network } from './chains.ts'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { type Pair, type SymbolName, type Loan, number, pct, units, pairs } from './model.ts'
@@ -115,7 +116,10 @@ export function Pages<T>({ rows, render, size = 10 }: { rows: T[]; render: (slic
     </>
   )
 }
-export function History({ loans }: { loans: Loan[] }) {
+export function History({ loans, market }: {
+  loans: (Loan & {origin?: Network})[]
+  market?: (origin: Network, pair: Pair) => ReactNode
+}) {
   if (!loans.length) return <p className="empty">No matching loans in recent history.</p>
   return (
     <Pages
@@ -136,18 +140,19 @@ export function History({ loans }: { loans: Loan[] }) {
             </thead>
             <tbody>
               {slice.map((l) => (
-                <tr key={l.loanId}>
+                <tr key={String(l.origin) + ":" + l.loanId}>
                   <td>
+                    {market && l.origin ? market(l.origin, pairs.find(x => x.id === l.pair)!) :
                     <a href={'#/markets/' + l.pair}>
                       <Identity pair={pairs.find((x) => x.id === l.pair)!} />
-                    </a>
+                    </a>}
                   </td>
                   <td data-label="Opening amount">
                     {l.initPrincipal ? number(units(BigInt(l.initPrincipal))) : 'Unknown'}
                   </td>
                   <td data-label="APR">{l.initRateBps == null ? 'Unknown' : pct(l.initRateBps)}</td>
                   <td data-label="Term">{l.initDurationDays ? l.initDurationDays + 'd' : 'Unknown'}</td>
-                  <td data-label="Opened">{new Date(l.startTime * 1000).toLocaleDateString()}</td>
+                  <td data-label="Opened">{l.startTime ? new Date(l.startTime * 1000).toLocaleDateString() : 'Unknown'}</td>
                   <td data-label="Status">
                     #{l.loanId} · {l.status}
                   </td>
