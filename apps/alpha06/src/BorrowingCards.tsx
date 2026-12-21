@@ -1,3 +1,5 @@
+import { Help } from './help/Guide.tsx'
+import { FundFlow } from './FundFlow.tsx'
 import { useState } from 'react'
 import { borrowings, type Borrowing } from './borrowings.ts'
 import { groupQuote, repayGroup, type GroupQuote } from './repayGroup.ts'
@@ -131,7 +133,7 @@ function GroupReview({ group, close }: { group: Borrowing; close: () => void }) 
   }
   return (
     <Dialog title={'Borrowing #' + group.id + ' · Repay all parts'} close={busy ? undefined : close}>
-      <p>
+      <strong>Repay all parts<Help topic="borrowing/repay-all"/></strong><p>
         Pay from your wallet. The {group.parts.length} listed loans close together or none do. Any later additions need
         a separate payment.
       </p>
@@ -145,9 +147,7 @@ function GroupReview({ group, close }: { group: Borrowing; close: () => void }) 
               </strong>
             </p>
           ))}
-          <p>
-            Total now · {exact(quote.due)} {coin}
-          </p>
+          <FundFlow amount={'Total now · '+exact(quote.due)+' '+coin} from="Your wallet" to="Listed loan repayments" effect="The debit can change as interest accrues. The approval limit is separate."/>
           <p>
             In wallet · {exact(quote.balance)} {coin}
           </p>

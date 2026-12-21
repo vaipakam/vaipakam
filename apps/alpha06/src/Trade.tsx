@@ -496,7 +496,7 @@ export function Ticket({initialPost,
                   <b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b>
                 </div>
                 <div className="fillChoice">
-                  <label className="check">
+                  <div className="between"><label className="check">
                     <input
                       type="checkbox"
                       checked={split}
@@ -504,8 +504,7 @@ export function Ticket({initialPost,
                       onChange={(e) => toggle(e.target.checked)}
                     />{' '}
                     Allow partial fills · pre-selected when available
-                  </label>
-                  <Help topic="markets/terms"/>
+                  </label><Help topic="markets/terms"/></div>
                   {split && a > 0n && (
                     <>
                       <label>

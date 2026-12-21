@@ -261,7 +261,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       </header>
       <main className="wrap">
         {prefs && (
-          <Dialog title="Settings" close={() => settings(false)}><Help topic="start/wallet"/>
+          <Dialog title="Settings" close={() => settings(false)}>
             <div className="automation preferences">
               <label>
                 Appearance
@@ -612,14 +612,14 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         </Dialog>
       )}
       {help && (
-        <Dialog title="How it works" close={() => showHelp(false)}><Help topic="start/overview"/>
-          <h3>1. Choose a market</h3>
-          <p>The first token is lent. The second secures the loan. Only {network.name} test tokens are supported.</p>
+        <Dialog title="How it works" close={() => showHelp(false)}>
+          <h3>1. Choose a market<Help topic="start/overview"/></h3>
+          <p>The first token is lent. The second secures the loan. You are browsing {network.name}.</p>
           <h3>2. Compare annual rates</h3>
           <p>
             Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live terms.
           </p>
-          <h3>3. Review before signing</h3>
+          <h3>3. Review before signing<Help topic="start/wallet"/></h3>
           <p>
             Take an existing order or post your own. Collateral may be liquidated and funds can be lost. Borrowed funds
             arrive in your own vault.

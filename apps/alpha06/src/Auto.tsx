@@ -192,7 +192,7 @@ function Asset({
         </button>
       </div>
       <p>
-        {data.rules.length} rules can use your {coin} lending balance. Stopping one rule leaves funds available to your other rules.
+        {data.rules.length} listed rules use your {coin} lending balance. Stopping one rule leaves funds available to your other rules.
       </p>
       <Stops data={data} />
       <section className="fundFlow">

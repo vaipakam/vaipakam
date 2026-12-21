@@ -133,7 +133,7 @@ export function Alerts({
                   ? 'Some checks unavailable'
                   : 'No current alerts'}
             </strong>
-            <span>Updated {date(items.time)}</span><Help topic="settings/alerts"/>
+            <span>Updated {date(items.time)}<Help topic="settings/alerts"/></span>
           </div>
           {unknown.length > 0 && (
             <details className="alertNote">

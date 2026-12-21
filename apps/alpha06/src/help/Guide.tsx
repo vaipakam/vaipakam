@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom'
 import { Info, X } from 'lucide-react'
 import { searchTopics, topics, topicIds, type Topic } from './topics.ts'
 
-function Article({ id }: {id: Topic}) {
+function Article({ id, panel }: {id: Topic; panel?: boolean}) {
   const [title, brief, instructions] = topics[id]
   return <article className="guideArticle" lang="en" dir="ltr">
     <h2>{title}</h2><p>{brief}</p>
     <h3>How it works</h3><p>{instructions}</p>
-    <a href={'#/guide/' + id} target="_blank" rel="noreferrer">Open topic in a new tab ↗</a>
+    {panel && <a href={'#/guide/' + id} target="_blank" rel="noreferrer">Open topic in a new tab →</a>}
   </article>
 }
 
@@ -24,7 +24,7 @@ export function Guide({ path }: {path: string}) {
       <input type="search" aria-label="Search guide" placeholder="Search the guide" value={query} onChange={e=>search(e.target.value)}/>
       {!rows.length && <p role="status">No topics found. Try a different search.</p>}
       <div className="guideGrid">{rows.map(id=><a className="panel pad" key={id} href={'#/guide/'+id}>
-        <small>{id.split('/')[0]}</small><h3>{topics[id][0]} →</h3>
+        <small>{id.split('/')[0]}</small><h3>{topics[id][0]}<span aria-hidden>→</span></h3>
       </a>)}</div>
     </>}
   </section>
@@ -59,7 +59,7 @@ export function Help({ topic }: {topic: Topic}) {
   return <>
     <button ref={trigger} type="button" className="topicInfo" aria-label={'About '+title} aria-haspopup="dialog" onClick={e=>{e.stopPropagation();set('brief')}}><Info size={17} aria-hidden/></button>
     {view && createPortal(<dialog lang="en" dir="ltr" ref={ref} className={'guidePanel '+view} aria-label={title}
-      onCancel={e=>{e.preventDefault();set(undefined)}} onClick={e=>{
+      onCancel={e=>{e.preventDefault();e.stopPropagation();set(undefined)}} onClick={e=>{
         e.stopPropagation()
         const r=e.currentTarget.getBoundingClientRect()
         if (e.target===e.currentTarget && (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)) set(undefined)
@@ -67,7 +67,7 @@ export function Help({ topic }: {topic: Topic}) {
       <div className="between"><strong>{view==='brief'?title:'User guide'}</strong>
         <button type="button" className="icon" aria-label="Close help" onClick={()=>set(undefined)}><X/></button></div>
       {view==='brief'? <><p>{brief}</p><button type="button" onClick={()=>set('article')}>Read about {title} →</button></> :
-        <><Article id={topic}/><button type="button" onClick={()=>set(undefined)}>Back to the app</button></>}
+        <><Article id={topic} panel/><button type="button" onClick={()=>set(undefined)}>Back to the app</button></>}
     </dialog>,document.querySelector('.app')!)}
   </>
 }

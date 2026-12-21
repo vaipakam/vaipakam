@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { ArrowLeftRight } from 'lucide-react'
@@ -217,7 +218,7 @@ function Sale({ d, review }: Props) {
             : 'No verified route available right now.'}
         </p>
       )}
-      <h3>Use pledged collateral</h3>
+      <h3>Use pledged collateral<Help topic="borrowing/conversion"/></h3>
       {sale ? (
         <>
           <p>

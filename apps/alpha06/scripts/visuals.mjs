@@ -197,19 +197,20 @@ export async function visuals(url, chain, block) {
             if (route === 'portfolio/private') await page.getByText(/Open private offers on Base Sepolia/).waitFor()
             if (route === 'portfolio') {
               await button('Refresh portfolio').waitFor()
-              await page.getByText('Reading position tokens…').waitFor({ state: 'hidden', timeout: 120000 })
+              // A cold archive fork hydrates hundreds of storage slots for active portfolios.
+              await page.getByText('Reading position tokens…').waitFor({ state: 'hidden', timeout: 600000 })
               assert.equal(await page.getByText(/Could not verify your positions/).count(), 0)
               await page.locator('.privateEntry[href^="?network=84532"]').waitFor()
             }
             await page.waitForTimeout(200)
             if (route === 'home') {
               assert.equal(await page.locator('.overview').count(),0)
-              await button('About Order book').click()
+              await button('About Explore markets').click()
               await capture('brief')
-              await button('Read about Order book →').click()
+              await button('Read about Explore markets →').click()
               await capture('article')
               await page.keyboard.press('Escape')
-              assert.ok(await button('About Order book').evaluate(b=>document.activeElement===b))
+              assert.ok(await button('About Explore markets').evaluate(b=>document.activeElement===b))
             }
             if (route === 'guide') {
               const query=page.getByLabel('Search guide')
@@ -236,7 +237,7 @@ export async function visuals(url, chain, block) {
               await page
                 .locator('#auto')
                 .getByText(/Automatic reinvestment status unavailable/)
-                .waitFor({ timeout: 90000 })
+                .waitFor({ timeout: 300000 })
               await capture('auto')
             }
           }

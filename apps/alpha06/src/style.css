@@ -2433,3 +2433,6 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
 .returns summary{cursor:pointer;font-weight:600}
 .returns .between{padding-block:10px;border-top:1px solid var(--line)}
 .returns p{margin:6px 0;color:var(--muted)}
+.guideGrid h3{display:flex;justify-content:space-between;gap:8px}
+.guideLinks a{padding:12px 0}
+.guideLinks{margin-bottom:12px}

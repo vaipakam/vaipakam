@@ -146,7 +146,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
     <>
       <h3>
         {owner ? 'My vault' : 'Original account'} ·{' '}
-        {recovered ? 'Recovered' : locked ? 'Locked' : enabled ? 'Protected' : 'Standard'}
+        {recovered ? 'Recovered' : locked ? 'Locked' : enabled ? 'Withdrawal delay on' : 'Standard'}
       </h3>
       {!owner && <p>{s.owner}</p>}
       {enabled && <p>Withdrawal delay · {s.core[2] / 86400} days</p>}
@@ -230,7 +230,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
           {(has || changing) && !locked && (
             <>
               <p>
-                Withdrawal delay mode delays withdrawals and can limit vault payments. A backup alone does not enable
+                A withdrawal delay can also limit vault payments. A backup alone does not enable
                 lost-wallet claims.
               </p>
               <label className="input">

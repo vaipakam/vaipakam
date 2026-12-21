@@ -130,7 +130,7 @@ export function Depth({
   return (
     <>
       <div className="between bookTop">
-        <strong>{days ? days + ' days · if funded today' : 'All terms'}</strong><Help topic="markets/order-book"/>
+        <strong>{days ? days + ' days · if funded today' : 'All terms'}<Help topic="markets/order-book"/></strong>
         <button type="button" className="aprTrigger" aria-haspopup="dialog" onClick={() => choose(true)}>
           <Layers3 aria-hidden /> Group APR <strong>{pct(step)}</strong>
           <ChevronDown aria-hidden />
