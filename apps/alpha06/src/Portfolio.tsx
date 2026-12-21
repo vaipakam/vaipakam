@@ -1,3 +1,4 @@
+import { LenderOptions } from "./LenderOptions.tsx"
 import { positionMatches, orderMatches } from './accountFilters.ts'
 import { PartTerms } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
@@ -731,6 +732,7 @@ function Manage({
                 {position.borrower ? r.purpose : "Borrower payoff quote"} · {r.purpose === 'Interest only' ? 'Up to ' : ''}
                 {exact(r.due)} {token}
               </p>
+              {!position.borrower && r.l.status === 0 && <LenderOptions key={String(r.block)} position={r.p} block={r.block} token={r.l.lenderTokenId} />}
               {r.held && (
                 <>
                   <p>

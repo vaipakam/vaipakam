@@ -58,13 +58,14 @@ export function RecentEvents(props: Parameters<typeof EventFeed>[0]) {
 function EventFeed({ wallet, rows, visible }: { wallet: string; rows: ReturnType<typeof events>; visible: boolean }) {
   const { browser, history } = usePreferences(wallet)
   useEffect(() => {
-    if (!browser || !rows.length || document.hidden) return
+    if (!browser || document.hidden) return
     const name = key(wallet) + ':last'
     try {
-      const last = Number(localStorage.getItem(name))
-      const latest = Math.max(...rows.map((r) => r.id))
+      const previous = localStorage.getItem(name)
+      const last = Number(previous)
+      const latest = Math.max(0, ...rows.map((r) => r.id))
       if (
-        last &&
+        previous !== null &&
         latest > last &&
         Notification.permission === 'granted' &&
         localStorage.getItem(key(wallet)) === 'both'
@@ -98,6 +99,29 @@ function EventFeed({ wallet, rows, visible }: { wallet: string; rows: ReturnType
   )
 }
 
+function DisableLocal({ wallet }: { wallet: string }) {
+  const { history } = usePreferences(wallet)
+  const [failed, fail] = useState(false)
+  if (!history) return null
+  return (
+    <>
+      <button
+        onClick={() => {
+          try {
+            localStorage.removeItem(key(wallet))
+            window.dispatchEvent(new Event(changed))
+          } catch {
+            fail(true)
+          }
+        }}
+      >
+        Turn off recent events and related browser alerts
+      </button>
+      {failed && <small>Browser storage unavailable.</small>}
+    </>
+  )
+}
+
 export function ChannelSettings({ account }: { account?: string }) {
   const provider = useWalletProvider()
   const [ready, set] = useState(false)
@@ -121,7 +145,10 @@ export function ChannelSettings({ account }: { account?: string }) {
       {ready && account && provider ? (
         <Controls key={account} wallet={account as Address} provider={provider} />
       ) : (
-        <small>Setup unavailable in Alpha06. Existing subscriptions are unchanged.</small>
+        <>
+          <small>Setup unavailable in Alpha06. Existing subscriptions are unchanged.</small>
+          {account && <DisableLocal wallet={account} />}
+        </>
       )}
       <details>
         <summary>Coverage and privacy</summary>
@@ -202,6 +229,9 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
       })
       const data = await res.json()
       if (!res.ok) {
+        if (data.error === 'test-alert-cooldown') return show({ text: 'Test alerts are temporarily limited.' })
+        if (data.error === 'protection-unknown')
+          return show({ text: 'Account restrictions could not be checked. Removal is unconfirmed.' })
         if (data.error === 'no-private-chat' || data.error === 'not-linked')
           return show({ text: 'No eligible linked chat.' })
         throw Error()

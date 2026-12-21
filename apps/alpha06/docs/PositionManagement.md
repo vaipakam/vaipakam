@@ -11,9 +11,9 @@ Manage reads the current position owner, effective deadlines and payoff at one b
 | After maturity through grace end | Sales and new advances have closed. A held balance can still have its own collection restriction. | Show the current payoff including applicable charges. Full ordinary repayment must confirm by grace end. Other actions need their own checks. |
 | After grace | Default eligibility and completed settlement are different states. Read the outcome before presenting a claim. | Ordinary repayment closes. A pending fallback may allow full repayment before the lender claim. Read the fallback state again before confirmation. |
 
-These are conditional capabilities. Alpha06 does not expose every contract action. This change adds the deadline display and separates the borrower payoff quote from lender balances. It does not enable new transfers.
+These are conditional capabilities. Alpha06 does not expose every contract action. This change adds read-only lender options, the deadline display and separates the borrower payoff quote from lender balances. It does not enable new transfers.
 
-## Follow-up for early access
+## Read-only checks and follow-up for execution
 
 Use the deployed lender position token ID, account and requested amount with LenderCashOutFacet.cashOptions. Check deployment support and the holder first. Display a refusal per route. A missing read means availability unknown.
 

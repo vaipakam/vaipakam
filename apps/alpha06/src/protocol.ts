@@ -808,6 +808,7 @@ export async function inspect(
     due,
     maturity,
     graceEnd,
+    block: block.number,
     held,
     at: block.timestamp,
     purpose,
