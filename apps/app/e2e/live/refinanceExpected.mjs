@@ -507,6 +507,7 @@ export function expectedRequestParams({ loan, loanId, rateBps, days, anchor }) {
     // request would carry the stamp its review showed.
     minLiquidationLtvBps: 0,
     maxLiqDiscountBps: 10_000,
+    dueBy: 0n, // #4734 — a refinance request names a term
   };
 }
 

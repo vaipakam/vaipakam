@@ -32,6 +32,7 @@
 import { type Abi, type PublicClient, type StateOverride, type TypedDataParameter } from 'viem';
 import { OfferCreateFacetABI } from '@vaipakam/contracts/abis';
 import type { CreateOfferParams } from '../abi/contractStructs';
+import type { UndatedCreateOfferParams } from './postModel';
 import { readVault } from '../offers/reads';
 import { rentalCost } from '../rent/rental';
 
@@ -97,7 +98,7 @@ const ERC721 = 1;
  * carry-over refinance request (which alpha05 does not post) sets aside
  * nothing new and is not covered here.
  */
-export function offerSetAside(p: CreateOfferParams, rentalBufferBps: bigint): SetAside {
+export function offerSetAside(p: UndatedCreateOfferParams, rentalBufferBps: bigint): SetAside {
   const erc20Loan = Number(p.assetType) === ERC20;
   if (Number(p.offerType) === LENDER) {
     if (erc20Loan) return { asset: p.lendingAsset, tokenId: 0n, amount: p.amountMax === 0n ? p.amount : p.amountMax };
@@ -211,7 +212,7 @@ export type Proved = { kind: 'proved'; proof: VaultProof } | { kind: 'no-vault';
  * vault is read before any prompt, so an unread vault stops with nothing
  * signed; a fresh nonce makes the commitment this post's alone.
  */
-export async function proveOfferPost(io: ProveIo, p: CreateOfferParams, rentalBufferBps: bigint, deadline: bigint): Promise<Proved> {
+export async function proveOfferPost(io: ProveIo, p: UndatedCreateOfferParams, rentalBufferBps: bigint, deadline: bigint): Promise<Proved> {
   let vault: Hex;
   try {
     vault = await io.readVault();

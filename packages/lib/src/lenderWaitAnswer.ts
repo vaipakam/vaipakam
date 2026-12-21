@@ -64,6 +64,10 @@ export interface LenderWaitWindow {
   open: number;
   /** Offers left out because the posting wallet took the first fill. */
   oneAddress: number;
+  /** #4810 — signed orders reserved for one wallet or a list that filled,
+   *  were cancelled or expired before they opened to everyone, left out.
+   *  Null when the index did not state it (a figure written before #4810). */
+  endedHeld: number | null;
   /** Distinct wallets among the counted offers. */
   lenders: number;
   /** Time to fill in seconds: the fastest quarter's edge, the median and the slowest quarter's edge. */
@@ -149,6 +153,7 @@ function parseWindow(v: unknown, i: number): LenderWaitWindow {
     expired: count(v.expired, `${p}.expired`),
     open: count(v.open, `${p}.open`),
     oneAddress: count(v.oneAddress, `${p}.oneAddress`),
+    endedHeld: v.endedHeld === undefined || v.endedHeld === null ? null : count(v.endedHeld, `${p}.endedHeld`),
     lenders: count(v.lenders, `${p}.lenders`),
     p25Sec: secOrNull(v.p25Sec, `${p}.p25Sec`),
     medianSec: secOrNull(v.medianSec, `${p}.medianSec`),
@@ -158,7 +163,7 @@ function parseWindow(v: unknown, i: number): LenderWaitWindow {
   // A window with no figure states no counts either: they would be counts of
   // a history the index does not hold, or has not caught up with.
   if (state === 'not-computed' || state === 'indexer-behind' || state === 'history-incomplete') {
-    if (w.posted + w.oneAddress + w.lenders !== 0) throw new LenderWaitAnswerError(`${p}.counts`);
+    if (w.posted + w.oneAddress + (w.endedHeld ?? 0) + w.lenders !== 0) throw new LenderWaitAnswerError(`${p}.counts`);
   }
   // A time is stated only on a shown window with a fill; never on any other.
   const timed = state === 'shown' && w.filled > 0;

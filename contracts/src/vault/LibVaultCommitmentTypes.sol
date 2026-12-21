@@ -130,9 +130,9 @@ library LibVaultCommitmentTypes {
     uint8 internal constant KIND_BASKET_ACCEPT = 7;
 
     /// @notice The fields of `CreateOfferParams`, in its order.
-    uint256 internal constant OFFER_FIELDS = 33;
+    uint256 internal constant OFFER_FIELDS = 34;
     /// @notice The fields of an `Accept` after the header.
-    uint256 internal constant ACCEPT_FIELDS = 35;
+    uint256 internal constant ACCEPT_FIELDS = 36;
     /// @notice The fields of a `LendingBalance` after the header.
     uint256 internal constant LENDING_BALANCE_FIELDS = 3;
     /// @notice The fields of a `Reserve` after the header.
@@ -159,7 +159,7 @@ library LibVaultCommitmentTypes {
         ",uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing"
         ",bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest"
         ",uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps"
-        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)";
+        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)";
 
     string internal constant TAKEOVER_POST_TYPE =
         "TakeoverPost(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
@@ -172,7 +172,7 @@ library LibVaultCommitmentTypes {
         ",uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing"
         ",bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest"
         ",uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps"
-        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)";
+        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)";
 
     string internal constant ACCEPT_TYPE =
         "Accept(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
@@ -187,7 +187,7 @@ library LibVaultCommitmentTypes {
         ",address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash,bool acceptorFull"
         ",uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade,address integrator"
         ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps"
-        ",uint16 maxLiqDiscountBps)";
+        ",uint16 maxLiqDiscountBps,uint64 dueBy)";
 
     string internal constant BASKET_ACCEPT_TYPE =
         "BasketAccept(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
@@ -240,7 +240,7 @@ library LibVaultCommitmentTypes {
         ",uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing"
         ",bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest"
         ",uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps"
-        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
+        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
         "TokenPermissions(address token,uint256 amount)";
 
     string internal constant TAKEOVER_POST_WITNESS =
@@ -254,7 +254,7 @@ library LibVaultCommitmentTypes {
         ",uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing"
         ",bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest"
         ",uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps"
-        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
+        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
         "TokenPermissions(address token,uint256 amount)";
 
     string internal constant ACCEPT_WITNESS =
@@ -270,7 +270,7 @@ library LibVaultCommitmentTypes {
         ",address acknowledgedIlliquidLendingAsset,address acknowledgedIlliquidCollateralAsset"
         ",bytes32 riskTermsHash,bool acceptorFull,uint256 acceptorMaxCStar"
         ",bool acceptorAllowFullDowngrade,address integrator,bool rateFarFromAverageAcknowledged"
-        ",uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)"
+        ",uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
         "TokenPermissions(address token,uint256 amount)";
 
     string internal constant LENDING_BALANCE_WITNESS =

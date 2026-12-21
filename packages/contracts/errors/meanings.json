@@ -795,6 +795,58 @@
       "actor": "user",
       "message": "Offer has already been accepted."
     },
+    "DueByWithTerm": {
+      "actor": "user",
+      "message": "A request names either a term or a date it must be repaid by, not both. Clear one of them and try again."
+    },
+    "DueByNotBorrowerErc20Request": {
+      "actor": "user",
+      "message": "Only a borrowing request for a token can name a date it must be repaid by. Set a term in days instead and try again."
+    },
+    "DueByOnRefinanceRequest": {
+      "actor": "user",
+      "message": "A request that moves an existing borrowing to new terms cannot name a date it must be repaid by yet. Set a term in days instead and try again."
+    },
+    "DueByOnHandover": {
+      "actor": "user",
+      "message": "An offer that takes over an existing borrowing cannot name a date it must be repaid by yet. Set a term in days instead and try again."
+    },
+    "SignedOfferTakerNotListed": {
+      "actor": "user",
+      "message": "This signed offer was made for a list of wallets, and this wallet is not shown to be on it. Only a wallet on the maker's list can take it."
+    },
+    "SignedOfferTakerListAndTaker": {
+      "actor": "user",
+      "message": "This signed offer names both one wallet and a list of wallets as who may take it. It can carry only one of the two, so it cannot be taken. Ask the maker to sign it again."
+    },
+    "SignedOfferListTimeWithoutBoth": {
+      "actor": "user",
+      "message": "This signed offer sets a time when its list of wallets may start taking it, but it does not name both the one wallet it is kept for first and the list. It cannot be taken. Ask the maker to sign it again."
+    },
+    "SignedOfferOpenTimeNotAfterListTime": {
+      "actor": "user",
+      "message": "This signed offer opens to everyone no later than it opens to its list of wallets, so the list stage would never happen. It cannot be taken. Ask the maker to sign it again with the open time after the list time."
+    },
+    "SignedOfferListNotYetOpen": {
+      "actor": "user",
+      "message": "This wallet is on the maker's list for this signed offer, but the list may take it only from the time the maker set. Until then only the wallet the maker named first can take it. Try again from that time."
+    },
+    "SignedOfferOpenTimeWithoutTaker": {
+      "actor": "user",
+      "message": "This signed offer sets a time when it opens to everyone, but names no wallet or list it is kept for before then, so it cannot be taken. Ask the maker to sign it again without that time."
+    },
+    "DueByTooClose": {
+      "actor": "user",
+      "message": "Less than one whole day is left before the date this request must be repaid by, so no loan can open from it now. Choose a later date and post a new request."
+    },
+    "DueByEndTooLate": {
+      "actor": "user",
+      "message": "A request with a repay-by date must stop taking fills at least one whole day before that date. Set the request to close earlier and try again."
+    },
+    "ShorterTermNeedsFullTermInterest": {
+      "actor": "user",
+      "message": "\"This term or shorter\" only applies to an offer that charges interest for the whole term. An offer that charges interest only for the time held already accepts shorter terms, so turn the option off and try again."
+    },
     "OfferBelowMinimumValue": {
       "actor": "user",
       "message": "This offer is smaller than the protocol allows: the amount, or the smallest part one match may take, is worth less than the minimum offer value. Raise the amount and try again."

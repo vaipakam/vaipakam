@@ -8,6 +8,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -447,7 +448,7 @@ contract CollectionOfferTest is SetupTest {
         _aged(id);
         _aged(borrowerOffer);
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(id, borrowerOffer, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(id, borrowerOffer, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.CollectionParent)
         );
         uint256 loanId = CollectionOfferFacet(address(diamond)).matchCollectionOffer(id, borrowerOffer, _noProof());

@@ -65,109 +65,6 @@ export default [
   },
   {
     "type": "function",
-    "name": "previewCadenceAdmission",
-    "inputs": [
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "assetType",
-        "type": "uint8",
-        "internalType": "enum LibVaipakam.AssetType"
-      },
-      {
-        "name": "collateralAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAssetType",
-        "type": "uint8",
-        "internalType": "enum LibVaipakam.AssetType"
-      },
-      {
-        "name": "durationDays",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "preview",
-        "type": "tuple",
-        "internalType": "struct OfferPreviewFacet.CadenceAdmissionPreview",
-        "components": [
-          {
-            "name": "periodicInterestEnabled",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "principalLiquidity",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.LiquidityStatus"
-          },
-          {
-            "name": "collateralLiquidity",
-            "type": "uint8",
-            "internalType": "enum LibVaipakam.LiquidityStatus"
-          },
-          {
-            "name": "bothLegsQualify",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "annualFloorApplies",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "principalNumeraire",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "threshold",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "cadences",
-            "type": "tuple[]",
-            "internalType": "struct OfferPreviewFacet.CadenceAdmission[]",
-            "components": [
-              {
-                "name": "cadence",
-                "type": "uint8",
-                "internalType": "enum LibVaipakam.PeriodicInterestCadence"
-              },
-              {
-                "name": "admitted",
-                "type": "bool",
-                "internalType": "bool"
-              },
-              {
-                "name": "refusal",
-                "type": "bytes",
-                "internalType": "bytes"
-              }
-            ]
-          }
-        ]
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "previewSignedOfferAccept",
     "inputs": [
       {
@@ -429,6 +326,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -473,6 +390,11 @@ export default [
             "name": "coSignature",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "takerProof",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
           }
         ]
       }

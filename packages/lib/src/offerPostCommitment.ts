@@ -76,6 +76,8 @@ export const CREATE_OFFER_PARAMS_FIELDS = [
   { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
   { name: 'minLiquidationLtvBps', type: 'uint16' },
   { name: 'maxLiqDiscountBps', type: 'uint16' },
+  // #4734 — a borrower request's due-by date (unix seconds, 0 = none).
+  { name: 'dueBy', type: 'uint64' },
 ] as const;
 
 /** The header every vault commitment starts with (`LibVaultCommitmentTypes`):
@@ -99,8 +101,10 @@ export const TAKEOVER_POST_TYPES = {
 /** The offer fields the builder reads: the `createOffer` payload. Numeric
  *  fields may be numbers or bigints, as viem accepts them. */
 export type CreateOfferParamsLike = {
-  [K in (typeof CREATE_OFFER_PARAMS_FIELDS)[number]['name']]: unknown;
+  [K in Exclude<(typeof CREATE_OFFER_PARAMS_FIELDS)[number]['name'], 'dueBy'>]: unknown;
 } & {
+  /** #4734 — the due-by date; absent reads as 0 (none). */
+  dueBy?: number | bigint;
   offerType: number | bigint;
   lendingAsset: string;
   amount: bigint;
@@ -226,7 +230,7 @@ export function randomCommitmentNonce(): bigint {
 
 function offerFields(params: CreateOfferParamsLike): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const f of CREATE_OFFER_PARAMS_FIELDS) out[f.name] = params[f.name];
+  for (const f of CREATE_OFFER_PARAMS_FIELDS) out[f.name] = f.name === 'dueBy' ? (params.dueBy ?? 0n) : params[f.name];
   return out;
 }
 

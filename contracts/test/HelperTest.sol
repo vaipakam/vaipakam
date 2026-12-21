@@ -24,6 +24,8 @@ import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
 import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
 import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
 import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
+import {SignedCollectionOfferFacet} from "../src/facets/SignedCollectionOfferFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
@@ -706,7 +708,7 @@ contract HelperTest {
 
     /// @dev #3328 — mirrors `DeployDiamond._getCollectionOfferSelectors`.
     function getCollectionOfferFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](10);
         s[0] = CollectionOfferFacet.createCollectionOffer.selector;
         s[1] = CollectionOfferFacet.reduceCollectionLoans.selector;
         s[2] = CollectionOfferFacet.fillCollectionOffer.selector;
@@ -717,8 +719,6 @@ contract HelperTest {
         s[7] = CollectionOfferFacet.takeFailure.selector;
         s[8] = CollectionOfferFacet.setCollectionOfferLimits.selector;
         s[9] = CollectionOfferFacet.getCollectionOfferLimits.selector;
-        s[10] = CollectionOfferFacet.fillSignedCollectionOffer.selector;
-        s[11] = CollectionOfferFacet.signedFillKey.selector;
     }
 
     /// @dev T-086 Round-8 (#358) — the two parallel-sale selectors live
@@ -745,7 +745,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](4);
         // #662 — `acceptOffer(uint256,AcceptTerms,bytes)` now binds the
         // acceptor's EIP-712-signed terms to every loan-affecting offer field
         // (anti-phishing; OfferAcceptTermBindingDesign.md).
@@ -757,10 +757,9 @@ contract HelperTest {
         selectors[2] = OfferAcceptFacet.acceptOfferInternal.selector;
         // #980 — `previewAccept` moved to OfferPreviewFacet
         // (`getOfferPreviewFacetSelectors`).
-        // #627 — public KYC-value view (aggregator adapter principal screen).
-        selectors[3] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
+        // #627 — the public KYC-value view moved to OfferAcceptTermsFacet (#4734).
         // #3851 stage 2 — Diamond-only accept of a stored slice named by id.
-        selectors[4] = OfferAcceptFacet.acceptStoredInternal.selector;
+        selectors[3] = OfferAcceptFacet.acceptStoredInternal.selector;
         // #3851 — `verifyAndBindAccept` moved to OfferAcceptTermsFacet
         // (`getOfferAcceptTermsFacetSelectors`) for EIP-170 headroom.
         // #1835 — `chargeBorrowerLifAndDeliver` moved to OfferAcceptFeeFacet
@@ -816,10 +815,9 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](2);
         selectors[0] = OfferPreviewFacet.previewAccept.selector;
-        selectors[1] = OfferPreviewFacet.previewCadenceAdmission.selector;
-        selectors[2] = OfferPreviewFacet.previewSignedOfferAccept.selector;
+        selectors[1] = OfferPreviewFacet.previewSignedOfferAccept.selector;
         return selectors;
     }
 
@@ -827,9 +825,10 @@ contract HelperTest {
     ///      off OfferPreviewFacet for EIP-170 headroom. Mirrors
     ///      `DeployDiamond._getCadenceAdmissionSelectors`.
     function getCadenceAdmissionFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](3);
         selectors[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
         selectors[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
+        selectors[2] = CadenceAdmissionFacet.previewCadenceAdmission.selector;
         return selectors;
     }
 
@@ -927,6 +926,14 @@ contract HelperTest {
 
     /// @dev #4537 part C4 — `BasketInKindFacet`. Mirrors
     ///      `DeployDiamond._getBasketInKindSelectors`.
+    /// @dev #4734 — `SignedCollectionOfferFacet`. Mirrors
+    ///      `DeployDiamond._getSignedCollectionOfferSelectors`.
+    function getSignedCollectionOfferFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = SignedCollectionOfferFacet.fillSignedCollectionOffer.selector;
+        s[1] = SignedCollectionOfferFacet.signedFillKey.selector;
+    }
+
     function getBasketInKindFacetSelectors() public pure returns (bytes4[] memory s) {
         s = new bytes4[](11);
         s[0] = BasketInKindFacet.returnUnsoldLeg.selector;
@@ -1036,11 +1043,11 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](3);
         selectors[0] = OfferMatchFacet.matchOffers.selector;
-        selectors[1] = OfferMatchFacet.previewMatch.selector;
-        selectors[2] = OfferMatchFacet.matchCoreInternal.selector;
-        selectors[3] = OfferMatchFacet.matchCoreValues.selector;
+        // #4734 — `previewMatch` is on MatchPreviewFacet.
+        selectors[1] = OfferMatchFacet.matchCoreInternal.selector;
+        selectors[2] = OfferMatchFacet.matchCoreValues.selector;
         return selectors;
     }
 
@@ -1885,7 +1892,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](15);
+        selectors = new bytes4[](17);
         selectors[0] = SignedOfferFacet.acceptSignedOffer.selector;
         selectors[1] = SignedOfferFacet.acceptSignedOfferWithPermit.selector;
         selectors[2] = SignedOfferFacet.cancelSignedOffer.selector;
@@ -1906,6 +1913,9 @@ contract HelperTest {
         // adoption signature.
         selectors[13] = SignedOfferFacet.voidAcceptNonce.selector;
         selectors[14] = SignedOfferFacet.voidAdoptionNonce.selector;
+        // #4810 — the taker rule's one host (verdict and named refusal).
+        selectors[15] = SignedOfferFacet.signedTakerVerdict.selector;
+        selectors[16] = SignedOfferFacet.revertSignedTakerFailure.selector;
     }
 
     function getLenderIntentFacetSelectors()
@@ -2013,6 +2023,13 @@ contract HelperTest {
     {
         selectors = new bytes4[](1);
         selectors[0] = IntentPreviewFacet.previewIntent.selector; // #625 WI-2b
+    }
+
+    /// @dev #4734 — the offer-to-offer match preview, split off
+    ///      `OfferMatchFacet`. `view`. Mirrors `DeployDiamond._getMatchPreviewSelectors`.
+    function getMatchPreviewFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = MatchPreviewFacet.previewMatch.selector;
     }
 
     /// @dev #3843 — the sale reads, split off `RiskPreviewFacet`. All `view`.

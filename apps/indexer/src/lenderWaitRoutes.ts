@@ -76,6 +76,8 @@ export const LENDER_WAIT_RULE: LenderWaitRule = {
   excludes: [
     'offers-made-at-fill',
     'first-fill-by-posting-wallet',
+    // #4810 — a reserved signed order that ended before it opened to everyone.
+    'signed-offers-ended-before-open',
     'sale-offset-and-refinance-offers',
     'non-erc20-legs',
   ],
@@ -107,6 +109,8 @@ interface SignedOfferRow {
   updated_at: number;
   expires_at: number;
   deadline: number;
+  /** #4810 — when it opens to everyone (0 = from posting, NULL = never). */
+  public_from: number | null;
 }
 
 interface LoanRow {
@@ -155,12 +159,14 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
     .all<BookOfferRow>();
   const signedRes = await db
     .prepare(
+      // signed-offer-read: the hold is applied in code: lenderWait counts a held
+      // order only from its public_from (heldUntil), never before.
       `SELECT order_hash, signer, lending_asset, collateral_asset, created_at, status,
-              updated_at, expires_at, deadline
+              updated_at, expires_at, deadline, public_from
          FROM signed_offers
-        WHERE chain_id = ? AND offer_type = 0 AND created_at > ?
+        WHERE chain_id = ?1 AND offer_type = 0 AND (created_at > ?2 OR public_from > ?2)
           AND asset_type = 0 AND collateral_asset_type = 0
-        LIMIT ?`,
+        LIMIT ?3`,
     )
     .bind(chainId, since, OFFER_SCAN_CAP + 1)
     .all<SignedOfferRow>();
@@ -253,6 +259,7 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
       // was created in (a signed offer, a standing-instruction, instant or
       // collection slice). It never waited on the book.
       madeAtFill: first !== null && first.start_block === o.first_seen_block,
+      heldUntil: null,
     });
   }
 
@@ -286,6 +293,8 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
       cancelledAt: ended ? o.updated_at : null,
       expiresAt: earliestExpiry(o.expires_at, o.deadline),
       madeAtFill: false,
+      // #4810 — a reserved order joins the market when it opens to everyone.
+      heldUntil: o.public_from === 0 ? null : o.public_from === null ? Number.POSITIVE_INFINITY : o.public_from,
     });
   }
   return out.filter((o) => o.lendingAsset !== ZERO);
@@ -306,6 +315,7 @@ function rowJson(chainId: number, day: number, f: WaitFigure, now: number) {
     e: f.expired,
     o: f.open,
     o1: f.oneAddress,
+    eh: f.endedHeld,
     ln: f.lenders,
     p25: f.p25Sec,
     p50: f.medianSec,
@@ -332,6 +342,7 @@ function gateStatements(db: D1Database, chainId: number): D1PreparedStatement[] 
   return [
     db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').bind(chainId, INGESTED_BEFORE_TIME_KIND),
     db
+      // signed-offer-read: whether any replay is pending; names no order.
       .prepare('SELECT 1 AS pending FROM signed_offers WHERE chain_id = ? AND replay_pending_through IS NOT NULL LIMIT 1')
       .bind(chainId),
     db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').bind(chainId, HISTORY_FROM_KIND),
@@ -399,13 +410,14 @@ export async function refreshLenderWaitForChain(
         `INSERT INTO lender_pair_wait_daily
            (chain_id, lending_asset, collateral_asset, window_days, day, state, reason,
             posted, filled, cancelled, expired, open_count, one_address, lenders,
-            p25_sec, median_sec, p75_sec, computed_at)
+            p25_sec, median_sec, p75_sec, computed_at, ended_held)
          SELECT json_extract(value, '$.c'), json_extract(value, '$.l'), json_extract(value, '$.k'),
                 json_extract(value, '$.w'), json_extract(value, '$.d'), json_extract(value, '$.s'),
                 json_extract(value, '$.r'), json_extract(value, '$.n'), json_extract(value, '$.f'),
                 json_extract(value, '$.x'), json_extract(value, '$.e'), json_extract(value, '$.o'),
                 json_extract(value, '$.o1'), json_extract(value, '$.ln'), json_extract(value, '$.p25'),
-                json_extract(value, '$.p50'), json_extract(value, '$.p75'), json_extract(value, '$.at')
+                json_extract(value, '$.p50'), json_extract(value, '$.p75'), json_extract(value, '$.at'),
+                json_extract(value, '$.eh')
            FROM json_each(?)`,
       )
       .bind(JSON.stringify(rows)),
@@ -472,6 +484,8 @@ interface StoredRow {
   expired: number;
   open_count: number;
   one_address: number;
+  /** NULL on a row written before #4810. */
+  ended_held: number | null;
   lenders: number;
   p25_sec: number | null;
   median_sec: number | null;
@@ -492,6 +506,7 @@ const emptyWindow = (
   expired: 0,
   open: 0,
   oneAddress: 0,
+  endedHeld: 0,
   lenders: 0,
   p25Sec: null,
   medianSec: null,
@@ -510,6 +525,7 @@ function windowOf(r: StoredRow): LenderWaitWindow {
     expired: r.expired,
     open: r.open_count,
     oneAddress: r.one_address,
+    endedHeld: r.ended_held,
     lenders: r.lenders,
     p25Sec: r.p25_sec,
     medianSec: r.median_sec,
@@ -572,7 +588,7 @@ export async function handleLenderWait(req: Request, env: Env): Promise<Response
     const [rowsRes, ...gateRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT window_days, day, state, reason, posted, filled, cancelled, expired, open_count,
-                one_address, lenders, p25_sec, median_sec, p75_sec, computed_at
+                one_address, ended_held, lenders, p25_sec, median_sec, p75_sec, computed_at
            FROM lender_pair_wait_daily
           WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3
             AND day = (SELECT MAX(day) FROM lender_pair_wait_daily

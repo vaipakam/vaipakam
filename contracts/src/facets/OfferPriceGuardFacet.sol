@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -362,12 +363,16 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         view
         returns (LibCarried.CadenceTerms memory)
     {
+        // #4734 — a due-by request's cadence is admitted on the term a fill
+        // takes now; where none can be taken the caller's preview reports
+        // that first, and the stored term stands in.
+        (uint256 termDays, bool ok) = LibDueBy.tryTerm(o.durationDays, o.dueBy);
         return LibCarried.CadenceTerms({
             lendingAsset: o.lendingAsset,
             assetType: o.assetType,
             collateralAsset: LibLoanCollateral.asset(o),
             collateralAssetType: LibLoanCollateral.assetType(o),
-            durationDays: o.durationDays,
+            durationDays: ok ? termDays : o.durationDays,
             cadence: o.periodicInterestCadence,
             principal: principal
         });

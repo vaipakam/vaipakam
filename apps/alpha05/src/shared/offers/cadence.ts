@@ -8,7 +8,7 @@
  * classified from the error the protocol raised, for its sentence.
  */
 import { decodeErrorResult, type PublicClient } from 'viem';
-import { CADENCE_ADMISSION, OFFER_PREVIEW } from './reads';
+import { CADENCE_ADMISSION } from './reads';
 import { interestAtDue } from './model';
 import { formatScaled } from '../ui/format';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
@@ -121,7 +121,7 @@ interface RawAdmission {
 export async function readCadenceAdmission(client: PublicClient, diamond: Hex, t: CadenceTerms): Promise<CadenceAdmission> {
   const raw = (await client.readContract({
     address: diamond,
-    abi: OFFER_PREVIEW,
+    abi: CADENCE_ADMISSION, // #4734 — moved off OfferPreviewFacet
     functionName: 'previewCadenceAdmission',
     args: [t.lendingAsset, t.amount, t.assetType, t.collateralAsset, t.collateralAssetType, BigInt(t.durationDays)],
   })) as RawAdmission;

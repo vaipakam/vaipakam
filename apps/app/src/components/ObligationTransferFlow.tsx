@@ -64,6 +64,7 @@ import { WindowedRowList } from '../lib/visibleWindow';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import type { TokenMeta } from '../contracts/erc20';
 import { FailedReadNote } from './ServiceReference';
+import { offerTermNow } from '../lib/dueBy';
 
 /** Mirror of the contract's candidate admission — exported for the
  *  submit-time re-check (same predicate, live values). */
@@ -98,7 +99,7 @@ function offerEligible(
     return false;
   }
   if (BigInt(o.collateralAmount) < live.collateralAmount) return false;
-  if (chainNow + BigInt(o.durationDays) * 86_400n > loanEndTimeOf(live, chainNow))
+  if (chainNow + BigInt(offerTermNow(o)) * 86_400n > loanEndTimeOf(live, chainNow))
     return false;
   if (o.creator.toLowerCase() === myAddress.toLowerCase()) return false;
   if (o.expiresAt && BigInt(o.expiresAt) !== 0n && BigInt(o.expiresAt) <= chainNow)
@@ -169,7 +170,7 @@ export function ObligationTransferFlow({
         cost: transferEconomicsOf(
           live,
           BigInt(o.interestRateBps),
-          BigInt(o.durationDays),
+          BigInt(offerTermNow(o)),
           chainNow,
         ),
       }))
@@ -185,7 +186,7 @@ export function ObligationTransferFlow({
     ? transferEconomicsOf(
         live,
         BigInt(picked.interestRateBps),
-        BigInt(picked.durationDays),
+        BigInt(offerTermNow(picked)),
         chainNow,
       )
     : null;
@@ -423,7 +424,7 @@ export function ObligationTransferFlow({
       // paying more than was reviewed (Codex #1500 r1 P1).
       if (
         liveOffer.interestRateBps !== BigInt(picked.interestRateBps) ||
-        liveOffer.durationDays !== BigInt(picked.durationDays) ||
+        liveOffer.durationDays !== BigInt(offerTermNow(picked)) ||
         liveOffer.collateralAmount !== BigInt(picked.collateralAmount)
       ) {
         setError(copy.match.termsChanged);
@@ -647,7 +648,7 @@ export function ObligationTransferFlow({
               const cost = transferEconomicsOf(
                 live,
                 BigInt(o.interestRateBps),
-                BigInt(o.durationDays),
+                BigInt(offerTermNow(o)),
                 chainNow,
               );
               return (
@@ -657,7 +658,7 @@ export function ObligationTransferFlow({
                       {copy.transferOb.candidateLine(
                         String(o.offerId),
                         formatBpsAsPercent(o.interestRateBps),
-                        formatDurationDays(o.durationDays),
+                        formatDurationDays(offerTermNow(o)),
                         collateralStrOf(o),
                       )}
                     </div>
@@ -691,7 +692,7 @@ export function ObligationTransferFlow({
             {copy.transferOb.candidateLine(
               String(picked.offerId),
               formatBpsAsPercent(picked.interestRateBps),
-              formatDurationDays(picked.durationDays),
+              formatDurationDays(offerTermNow(picked)),
               collateralStrOf(picked, true),
             )}
             {' — '}

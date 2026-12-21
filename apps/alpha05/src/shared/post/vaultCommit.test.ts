@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { concat, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, hashStruct, keccak256, parseAbi, toBytes, toHex, type AbiParameter } from 'viem';
 import { describe, expect, it } from 'vitest';
-import type { CreateOfferParams } from '../abi/contractStructs';
+import type { UndatedCreateOfferParams } from './postModel';
 import { assumedProof, assumeSignedOverride, OFFER_POST_TYPES, offerPostMessage, offerPostTypedData, offerSetAside, proveOfferPost, PROOF_SIG } from './vaultCommit';
 
 type Hex = `0x${string}`;
@@ -30,10 +30,10 @@ const VAULT: Hex = '0x00000000000000000000000000000000000000dd';
 const ME: Hex = '0x00000000000000000000000000000000000000ee';
 
 /** An offer with every field zero, then `over` applied. */
-function offer(over: Record<string, unknown> = {}): CreateOfferParams {
+function offer(over: Record<string, unknown> = {}): UndatedCreateOfferParams {
   const zero = (t: string): unknown => (t === 'address' ? '0x0000000000000000000000000000000000000000' : t === 'bool' ? false : /^u?int(8|16)$/.test(t) ? 0 : 0n);
   const base = Object.fromEntries(OFFER_POST_TYPES.OfferPost.slice(5).map((f) => [f.name, zero(f.type)]));
-  return { ...base, ...over } as unknown as CreateOfferParams;
+  return { ...base, ...over, dueBy: 0n } as unknown as UndatedCreateOfferParams;
 }
 
 describe('OfferPost type', () => {

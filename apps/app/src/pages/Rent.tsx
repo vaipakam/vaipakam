@@ -115,6 +115,7 @@ import { StepNav } from '../components/StepNav';
 import { useEligibility } from '../components/useEligibility';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { FailedReadNote } from '../components/ServiceReference';
+import { offerTermNow } from '../lib/dueBy';
 
 type Path = 'own' | 'want' | null;
 
@@ -716,7 +717,7 @@ function RentalListingRow({
 }) {
   const prepayMeta = useTokenMeta(offer.prepayAsset);
   const dailyFee = BigInt(offer.amount);
-  const total = totalRentalPrepay(dailyFee, offer.durationDays, bufferBps);
+  const total = totalRentalPrepay(dailyFee, offerTermNow(offer), bufferBps);
   const pay = prepayMeta.data?.symbol ?? '…';
 
   return (
@@ -732,11 +733,11 @@ function RentalListingRow({
             ? copy.rent.browseRowPriced(
                 formatTokenAmount(dailyFee, prepayMeta.data.decimals),
                 pay,
-                formatDurationDays(offer.durationDays),
+                formatDurationDays(offerTermNow(offer)),
                 formatTokenAmount(total, prepayMeta.data.decimals),
               )
             : copy.rent.browseRowUnpriced(
-                formatDurationDays(offer.durationDays),
+                formatDurationDays(offerTermNow(offer)),
                 offer.offerId,
               )}
         </span>
@@ -854,7 +855,7 @@ function RentNftFlow() {
   const prepayMeta = useTokenMeta(selected?.prepayAsset);
   const prepayBalance = useTokenBalance(selected?.prepayAsset);
   const totalPrepay = selected
-    ? totalRentalPrepay(BigInt(selected.amount), selected.durationDays, bufferBps)
+    ? totalRentalPrepay(BigInt(selected.amount), offerTermNow(selected), bufferBps)
     : undefined;
   // #1037 roadmap inputs (see OfferFlow): live prepay allowance
   // decides whether the approve leg is 0, 1, or 2 prompts.
@@ -888,7 +889,7 @@ function RentNftFlow() {
     const pay = prepayMeta.data.symbol;
     const totalStr = `${formatTokenAmountExact(totalPrepay, prepayMeta.data.decimals)} ${pay}`;
     const nftStr = `${shortAddress(selected.lendingAsset)} #${selected.tokenId}`;
-    const durationStr = formatDurationDays(selected.durationDays);
+    const durationStr = formatDurationDays(offerTermNow(selected));
     return {
       youReceive: `${copy.rent.receiptRentYouReceive(nftStr, durationStr)} ${copy.rent.custodyNote}`,
       youLock: copy.rent.receiptRentYouLock(totalStr, formatBpsAsPercent(bufferBps)),
@@ -1106,7 +1107,7 @@ function RentNftFlow() {
         amount: BigInt(selected.amount),
         collateralAmount: BigInt(selected.collateralAmount),
         interestRateBps: BigInt(selected.interestRateBps),
-        durationDays: BigInt(selected.durationDays),
+        durationDays: BigInt(offerTermNow(selected)),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity || '1'),

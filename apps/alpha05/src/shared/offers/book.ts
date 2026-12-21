@@ -12,6 +12,7 @@
  * never an empty book.
  */
 import { getAddress } from 'viem';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import type { OfferLineFields } from './offerLine';
@@ -28,6 +29,15 @@ export const BOOK_PAGE = 50;
 export type BookKind = 'plain' | 'refinance' | 'refinance-unknown' | 'loan-sale' | 'offset';
 
 export interface BookRow extends OfferLineFields {
+  /** #4734 (Codex #4884 r3) — the term a fill at the row's read time would
+   *  bind, read through the one rule (`@vaipakam/lib/dueBy`): on a request
+   *  due by a date, the whole days left to it, never the stored figure. A
+   *  market check reads the term at its own clock from `dueBy`.
+   *  term-at-fill: resolved when the row is read. */
+  durationDays: bigint;
+  /** #4734 — the date a request must be repaid by (unix seconds); 0 when it
+   *  names a term instead, or when the index does not send it. */
+  dueBy: bigint;
   creator: Hex;
   collateralAssetType: number;
   collateralAsset: Hex;
@@ -113,6 +123,11 @@ function movedOf(o: Json): boolean | null {
 }
 
 /** One indexer row as a book row; throws on any field it cannot read. */
+/** #4734 — the row's due-by date; 0 when the index sends none. */
+function dueByOf(o: Json): bigint {
+  return o.dueBy === null || o.dueBy === undefined ? 0n : big(o.dueBy);
+}
+
 export function bookRowFrom(o: Json): BookRow {
   const offerType = Number(big(o.offerType));
   return {
@@ -131,7 +146,8 @@ export function bookRowFrom(o: Json): BookRow {
     collateralAmount: big(o.collateralAmount),
     collateralAmountMax:
       offerType === OFFER_TYPE_LENDER ? big(o.collateralAmount) : o.collateralAmountMax === null || o.collateralAmountMax === undefined ? null : big(o.collateralAmountMax),
-    durationDays: big(o.durationDays),
+    durationDays: BigInt(offerTermNow({ durationDays: big(o.durationDays), dueBy: dueByOf(o) })),
+    dueBy: dueByOf(o),
     tokenId: big(o.tokenId),
     quantity: big(o.quantity),
     collateralTokenId: big(o.collateralTokenId),

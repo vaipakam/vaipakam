@@ -56,6 +56,7 @@ import { readPositionOwnerOn } from '../contracts/positionNft';
 // One deadline window for every price-exposed transaction (#3412): the
 // signed accept terms, the Permit2 pulls and every `validUntil` share it.
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { termAtFill } from '../lib/dueBy';
 import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
 import { creatorVaultAddress } from './offerPostProof';
 
@@ -114,6 +115,9 @@ export const ACCEPT_TERMS_TYPES = {
     // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
     { name: 'minLiquidationLtvBps', type: 'uint16' },
     { name: 'maxLiqDiscountBps', type: 'uint16' },
+    // #4734 — the offer's due-by date (unix seconds, 0 = none), bound by
+    // equality against the offer (`OfferTermsMismatch(25)`).
+    { name: 'dueBy', type: 'uint64' },
   ],
 } as const;
 
@@ -127,6 +131,8 @@ export interface AcceptTerms {
   amount: bigint;
   collateralAmount: bigint;
   interestRateBps: bigint;
+  /** term-at-fill: the term this acceptance binds, the offer's term at the
+   *  fill (`LibDueBy.term`), never a dated request's stored figure. */
   durationDays: bigint;
   tokenId: bigint;
   collateralTokenId: bigint;
@@ -162,6 +168,8 @@ export interface AcceptTerms {
   // bound = 0 and 10000); a lender acceptor's is not read.
   minLiquidationLtvBps: number;
   maxLiqDiscountBps: number;
+  /** #4734 — the offer's due-by date (unix seconds, 0 = none). */
+  dueBy: bigint;
 }
 
 export interface AcceptTermsPayload {
@@ -242,6 +250,13 @@ export function useAcceptTermsSigning() {
         publicClient.getBlock({ blockTag: 'latest' }),
       ]);
       const chainNow = latestBlock.timestamp;
+      // #4734 — the term this fill binds: the stored term, or on a request due
+      // by a date the whole days left to it at the chain's clock.
+      const storedTermAtFill = termAtFill(
+        o.durationDays as bigint,
+        BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
+        chainNow,
+      );
 
       await assertStoredOfferOpen(publicClient, diamondAddr, o, chainNow);
 
@@ -409,9 +424,10 @@ export function useAcceptTermsSigning() {
         await assertCreatorFullCanComplete({
           publicClient,
           diamondAddress: diamondAddr,
-          offer: o,
+          offer: { creator: o.creator, creatorMaxCStar: o.creatorMaxCStar },
           lendingAsset,
           amount: roleAmount,
+          termAtFill: storedTermAtFill,
         });
       }
 
@@ -475,7 +491,7 @@ export function useAcceptTermsSigning() {
           ? saleLoan.collateralAmount
           : (o.collateralAmount as bigint),
         interestRateBps: roleRate,
-        durationDays: saleLoan ? saleLoan.durationDays : (o.durationDays as bigint),
+        durationDays: saleLoan ? saleLoan.durationDays : storedTermAtFill,
         tokenId: o.tokenId as bigint,
         collateralTokenId: o.collateralTokenId as bigint,
         quantity: o.quantity as bigint,
@@ -508,6 +524,7 @@ export function useAcceptTermsSigning() {
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
         ...stampBound,
+        dueBy: BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
       };
 
       // #2725 — reviewed-vs-canonical comparison over EVERY reviewed field
@@ -543,7 +560,7 @@ export function useAcceptTermsSigning() {
         diamondAddress: diamondAddr,
         lendingAsset,
         amount: roleAmount,
-        durationDays: saleLoan ? saleLoan.durationDays : (o.durationDays as bigint),
+        durationDays: saleLoan ? saleLoan.durationDays : storedTermAtFill,
         full: fullTariff.acceptorFull,
         allowDowngrade: fullTariff.acceptorAllowFullDowngrade,
         maxCStar: fullTariff.acceptorMaxCStar,
@@ -635,11 +652,18 @@ export async function assertStoredOfferOpen(
 export async function assertCreatorFullCanComplete(args: {
   publicClient: ChainClient;
   diamondAddress: Address;
-  offer: Record<string, unknown>;
+  /** The creator's side of the stored offer. Only these two fields: the
+   *  term is passed on its own (below), never read from the stored offer. */
+  offer: { creator: unknown; creatorMaxCStar: unknown };
   lendingAsset: Address;
   amount: bigint;
+  /** #4734 (Codex #4884 r2) — the term this fill binds (`termAtFill` at the
+   *  chain's clock), which is what the charge is quoted on. A due-by
+   *  request's stored `durationDays` is its term at creation or the last
+   *  fill, so it is deliberately not readable here. */
+  termAtFill: bigint;
 }): Promise<void> {
-  const { publicClient, diamondAddress, offer, lendingAsset, amount } = args;
+  const { publicClient, diamondAddress, offer, lendingAsset, amount, termAtFill: term } = args;
   try {
     const [enabled] = (await publicClient.readContract({
       address: diamondAddress,
@@ -653,7 +677,7 @@ export async function assertCreatorFullCanComplete(args: {
         address: diamondAddress,
         abi: DIAMOND_ABI_VIEM,
         functionName: 'quoteCStar',
-        args: [lendingAsset, amount, offer.durationDays as bigint],
+        args: [lendingAsset, amount, term],
       })) as readonly [bigint, boolean];
       cStar = q;
       const lendingIlliquidNow = await isAssetIlliquidLive({
@@ -825,6 +849,8 @@ export function useSignedOfferAcceptTermsSigning() {
         }) as Promise<boolean>,
       ]);
       const chainNow = latestBlock.timestamp;
+      // #4734 — the term this fill binds (a dated order signs no term).
+      const signedTermAtFill = termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? '0'), chainNow);
       if (filled !== 0n || nonceUsed) {
         throw new Error(copy.desk.signed.gone);
       }
@@ -847,8 +873,13 @@ export function useSignedOfferAcceptTermsSigning() {
         readLiveProtocolFees(publicClient, diamondAddr),
         readSignedOfferCancelFloor(publicClient, diamondAddr, o.signer as Address),
       ]);
-      const refusal = signedOrderTakerRefusal(o, address, { fees: liveFees, cancelFloor });
-      if (refusal !== null) throw new Error(signedTakerRefusalMessage(refusal));
+      const refusal = signedOrderTakerRefusal(o, address, {
+        // #4810 — the taker stages judged on chain time, as the fill is.
+        now: chainNow,
+        fees: liveFees,
+        cancelFloor,
+      });
+      if (refusal !== null) throw new Error(signedTakerRefusalMessage(refusal, o));
 
       // The compact fill confirm has NO surface for the in-kind
       // (illiquid) default disclosure, so it shows no leg as illiquid —
@@ -936,7 +967,7 @@ export function useSignedOfferAcceptTermsSigning() {
         // A signed order carries durationDays as a STRING, unlike the direct
         // path's bigint — the surrounding code uses BigInt(o.amount) for the
         // same reason.
-        durationDays: BigInt(o.durationDays),
+        durationDays: signedTermAtFill,
         full: fullTariff.acceptorFull,
         allowDowngrade: fullTariff.acceptorAllowFullDowngrade,
         maxCStar: fullTariff.acceptorMaxCStar,
@@ -956,7 +987,7 @@ export function useSignedOfferAcceptTermsSigning() {
         amount: roleAmount,
         collateralAmount: BigInt(o.collateralAmount),
         interestRateBps: roleRate,
-        durationDays: BigInt(o.durationDays),
+        durationDays: signedTermAtFill,
         tokenId: BigInt(o.tokenId),
         collateralTokenId: BigInt(o.collateralTokenId),
         quantity: BigInt(o.quantity),
@@ -988,6 +1019,7 @@ export function useSignedOfferAcceptTermsSigning() {
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
         ...stampBound,
+        dueBy: BigInt(o.dueBy ?? '0'),
       };
 
       // #2725 — the confirm showed every term this signs.

@@ -65,6 +65,7 @@ import {
   type MinSizeChoice,
 } from '../data/offerSize';
 import { useNumeraire } from '../data/useNumeraire';
+import { offerTermNow } from '../lib/dueBy';
 
 type SideFilter = 'all' | 'lending' | 'borrowing' | 'rentals';
 type SortKey =
@@ -195,10 +196,10 @@ function OfferRow({
               prepayMeta.data.symbol,
             )
           : copy.offers.dailyFeeLoading
-      } · ${formatDurationDays(offer.durationDays)} · ${copy.offers.feesPrepaid}`
+      } · ${formatDurationDays(offerTermNow(offer))} · ${copy.offers.feesPrepaid}`
     : `${formatBpsAsPercent(
         isLending ? offer.interestRateBps : offer.interestRateBpsMax,
-      )} ${copy.offers.yearly} · ${formatDurationDays(offer.durationDays)} · ${copy.offers.collateralLabel} ${
+      )} ${copy.offers.yearly} · ${formatDurationDays(offerTermNow(offer))} · ${copy.offers.collateralLabel} ${
         offer.isSaleVehicle
           ? // #2378 r4 — a sale vehicle's own row carries zero collateral by
             // design: the collateral stays with the running loan being sold.
@@ -449,9 +450,9 @@ export function Offers() {
             return rb - ra;
           }
           case 'duration-short':
-            return a.durationDays - b.durationDays;
+            return offerTermNow(a) - offerTermNow(b);
           case 'duration-long':
-            return b.durationDays - a.durationDays;
+            return offerTermNow(b) - offerTermNow(a);
           default:
             return 0;
         }
