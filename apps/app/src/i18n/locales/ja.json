@@ -470,7 +470,8 @@
       "markerRepick": "フレーズを設定するとマーカーも設定されます。フレーズを変えるたびにマーカーを選んでください。選んだマーカーが表示されることはありません。",
       "markerNone": "マーカーなし",
       "phraseStatusMarkerSet": "横にマーカーが設定されています。",
-      "phraseStatusMarkerNone": "横にマーカーは設定されていません。"
+      "phraseStatusMarkerNone": "横にマーカーは設定されていません。",
+      "pendingObsolete": "このリクエストは、ウォレットが署名するメッセージの古いバージョンで作成されたため、完了できなくなりました。破棄してやり直してください。何も変更されていません。"
     },
     "notifications": {
       "bellLabel": "通知",

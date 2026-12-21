@@ -63,6 +63,7 @@ import {
   clearPendingAlertRequest,
   loadPendingAlertRequest,
   pendingExpiresAt,
+  pendingRequestObsolete,
   type PendingAlertRequest,
 } from '../data/alertRequest';
 import { AlertPhraseSection } from './AlertPhraseSection';
@@ -460,6 +461,8 @@ export function AlertsCard() {
   /** #3836 — finish this browser's pending request: the wallet is asked for
    *  the same approval again, and the request is sent as it was made. */
   function finishPending(req: PendingAlertRequest) {
+    // #4888 — an older signed text can never be finished; only discarded.
+    if (pendingRequestObsolete(req)) return;
     if (req.kind === 'link') void startLink(req);
     else if (req.kind === 'unlink') void doUnlink(req);
     else if (req.kind === 'test-alert') void sendTest(req);
@@ -526,15 +529,20 @@ export function AlertsCard() {
                     new Date(pendingExpiresAt(pending) * 1000).toLocaleString(),
                   )}
                 </span>
+                {pendingRequestObsolete(pending) ? (
+                  <span data-testid="alert-pending-obsolete">{copy.alerts.pendingObsolete}</span>
+                ) : null}
                 <div className="cluster">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => finishPending(pending)}
-                    disabled={anyBusy}
-                  >
-                    {copy.alerts.pendingFinish}
-                  </button>
+                  {pendingRequestObsolete(pending) ? null : (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => finishPending(pending)}
+                      disabled={anyBusy}
+                    >
+                      {copy.alerts.pendingFinish}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-ghost"

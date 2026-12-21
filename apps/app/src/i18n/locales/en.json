@@ -446,6 +446,7 @@
       "pendingKindSetPhrase": "Set the alert phrase",
       "pendingKindClearPhrase": "Remove the alert phrase",
       "pendingKindStatus": "Check the Telegram link",
+      "pendingObsolete": "This request was made with an older version of the message your wallet signs, so it can no longer be finished. Discard it and start again; nothing was changed.",
       "phraseTitle": "Alert phrase",
       "phraseBody": "Choose a short phrase only you know. Our Telegram messages to your private chat lead with it, so a message that lacks it, or shows a different one, is not from us.",
       "phraseTelegramOnly": "Your phrase appears on Telegram messages only. Push notifications never show it.",

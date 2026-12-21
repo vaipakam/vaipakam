@@ -944,6 +944,10 @@ const copySource = {
     pendingKindSetPhrase: 'Set the alert phrase',
     pendingKindClearPhrase: 'Remove the alert phrase',
     pendingKindStatus: 'Check the Telegram link',
+    // #4888 — a kept request made under an older signed text: the service
+    // would refuse it, so it is only discarded, never signed again.
+    pendingObsolete:
+      'This request was made with an older version of the message your wallet signs, so it can no longer be finished. Discard it and start again; nothing was changed.',
     // #3346 — the alert phrase: a phrase only the owner knows, which our
     // Telegram messages to a private chat lead with. Telegram only.
     phraseTitle: 'Alert phrase',

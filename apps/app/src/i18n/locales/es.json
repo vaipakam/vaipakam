@@ -470,7 +470,8 @@
       "markerRepick": "Al establecer la frase también se establece el marcador, así que elígelo cada vez que cambies la frase. Nunca mostramos qué marcador elegiste.",
       "markerNone": "Sin marcador",
       "phraseStatusMarkerSet": "Hay un marcador junto a ella.",
-      "phraseStatusMarkerNone": "No hay ningún marcador junto a ella."
+      "phraseStatusMarkerNone": "No hay ningún marcador junto a ella.",
+      "pendingObsolete": "Esta solicitud se creó con una versión anterior del mensaje que firma tu billetera, por lo que ya no se puede terminar. Descártala y empieza de nuevo; no se cambió nada."
     },
     "notifications": {
       "bellLabel": "Notificaciones",

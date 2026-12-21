@@ -470,7 +470,8 @@
       "markerRepick": "Beim Festlegen der Phrase wird auch der Marker festgelegt. Wähle ihn also jedes Mal, wenn du die Phrase änderst. Wir zeigen nie an, welchen Marker du gewählt hast.",
       "markerNone": "Kein Marker",
       "phraseStatusMarkerSet": "Daneben ist ein Marker festgelegt.",
-      "phraseStatusMarkerNone": "Daneben ist kein Marker festgelegt."
+      "phraseStatusMarkerNone": "Daneben ist kein Marker festgelegt.",
+      "pendingObsolete": "Diese Anfrage wurde mit einer älteren Version der Nachricht erstellt, die deine Wallet signiert, und kann daher nicht mehr abgeschlossen werden. Verwirf sie und beginne neu; es wurde nichts geändert."
     },
     "notifications": {
       "bellLabel": "Benachrichtigungen",
