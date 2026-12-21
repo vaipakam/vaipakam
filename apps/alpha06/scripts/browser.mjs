@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { toFunctionSelector } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { listFileText, listLink, sharedListTypedData, newListId } from '@vaipakam/wallet-lists'
 import { chromium } from 'playwright'
 
 const origin = 'https://alpha06.test'
@@ -230,6 +232,40 @@ export async function visit(
         await click('Save contact')
         await page.getByText(/contact changed in another tab/).waitFor()
         await click('Discard edit')
+        const signer = privateKeyToAccount(generatePrivateKey())
+        const list = {
+          owner: signer.address, listId: newListId(), version: 1, name: 'Visitors',
+          issuedAt: Math.floor(now / 1000), wallets: [{ wallet: other, nickname: 'Suggested' }],
+        }
+        const file = {list, signature: await signer.signTypedData(sharedListTypedData(list))}
+        await page.getByLabel('Import signed list').setInputFiles({
+          name:'list.json', mimeType:'application/json', buffer:Buffer.from(listFileText(file)),
+        })
+        await see('Keep Other tab')
+        await click('Save list and new contacts')
+        await see('Visitors · v1')
+        const next = {...list, version:2, wallets:[{wallet:account,nickname:'Reader'}]}
+        const url = await listLink({list:next,signature:await signer.signTypedData(sharedListTypedData(next))}, origin)
+        await page.evaluate(hash=>location.hash=hash,new URL(url).hash)
+        await click('Review link')
+        await see('Removed · Suggested')
+        await see('Your wallet · skipped')
+        for (const size of [1280,375]) {
+          await page.setViewportSize({width:size,height:812})
+          for (const light of [true,false]) {
+            if (!!(await page.locator('.app.light').count()) !== light) await switchTheme()
+            await page.locator(light ? '.app.light' : '.app:not(.light)').waitFor()
+            await btn('Save list and new contacts').scrollIntoViewIfNeeded()
+            await width()
+            await see('Removed · Suggested')
+          }
+        }
+        await click('Save list and new contacts')
+        await see('Visitors · v2')
+        await page.getByLabel('List link',{exact:true}).fill(url)
+        await click('Review link')
+        await page.getByRole('alert').filter({hasText:'already saved'}).waitFor()
+        assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).contacts[0].name,slot),'Other tab')
         await page.getByLabel('List name').fill('Friends')
         await page.locator('.privCheck input').check()
         await click('Sign and export v1 · 1/256')
@@ -238,7 +274,7 @@ export async function visit(
         await page.getByLabel('List name').fill('Family')
         await click('Sign and export v2 · 1/256')
         await page.getByText('Family · v2',{exact:false}).waitFor()
-        assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).lists.length,slot),1)
+        assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).shared.length,slot),2)
         await page.getByText(/one recipient per offer.*Scheduled publication isn’t available yet/).waitFor()
         await click('Use address')
         await page.getByLabel('You lend · mUSDC').fill('100')

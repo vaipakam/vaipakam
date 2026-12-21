@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && tsc -p tsconfig.anvil.json && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "test:markets": "node --experimental-strip-types --test tests/discovery.test.ts tests/contacts.test.ts tests/market.test.ts tests/calendar.test.ts tests/orderBook.test.ts tests/planning.test.ts tests/range.test.ts tests/routing.test.ts tests/atomic.test.ts tests/instant.test.ts tests/marketChanges.test.ts tests/liveMarket.test.ts",
+    "test:markets": "node --experimental-strip-types --test tests/discovery.test.ts tests/contacts.test.ts tests/walletLists.test.ts tests/market.test.ts tests/calendar.test.ts tests/orderBook.test.ts tests/planning.test.ts tests/range.test.ts tests/routing.test.ts tests/atomic.test.ts tests/instant.test.ts tests/marketChanges.test.ts tests/liveMarket.test.ts",
     "test:portfolio": "node --experimental-strip-types --test tests/actions.test.ts tests/confirmations.test.ts tests/funds.test.ts tests/claimPlan.test.ts tests/loanTools.test.ts tests/advanced.test.ts",
     "test:access": "node --experimental-strip-types --test tests/tokenChecks.test.ts tests/riskPolicy.test.ts tests/safeEmbed.test.ts tests/explicitWallet.test.ts tests/walletSession.test.ts tests/terms.test.ts tests/waitTime.test.ts tests/rules.test.ts tests/keeperScans.test.ts tests/worker.test.ts tests/coverage.test.ts",
     "test:cache": "node --experimental-strip-types --test tests/forkCache.test.ts",
@@ -19,6 +19,7 @@
     "test:release": "npm test && npm run test:browser"
   },
   "dependencies": {
+    "@vaipakam/wallet-lists": "workspace:*",
     "@vaipakam/contracts": "workspace:*",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

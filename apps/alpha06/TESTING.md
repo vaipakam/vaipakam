@@ -248,3 +248,9 @@ Refuse a protected Ready limit below principal for either side before approvals.
 Run npm run test:access for fee and impersonation flags, wrong network, wallet read failure, changed bytecode, provider outage, cached refusals and exact contract listing matches. The browser rehearsal injects a selling restriction during market discovery. The remaining fork journeys exercise configured tokens without external coverage. In both themes on phone and desktop, expand Token risks, verify both contract links, status and fallback, then check the access tier remains separate. A simulated report tests the UI and does not establish live provider coverage.
 
 A null counterfeit match must allow a completed report to clear a previous refusal. Missing critical sell checks remain unknown. During Auto-lend review, change an advisory inside the browsing cache window. Assert no transaction is sent and require a new review with the updated warning before proceeding.
+
+### Shared wallet lists
+
+Run `npm run test:markets` for the file marker, raw deflate links, 1, 3 and 256 entries, signed names, invalid input, stale and concurrent versions, local nicknames and independent reissue. Run the Alpha05 shared list tests for the two-way compatibility checks.
+
+The private offer journey in `npm run test:release` imports a file, opens a newer link and checks the review on desktop and mobile in light and dark themes. It saves the revision, rejects replay, checks that a local nickname survives and signs two versions on the fork. These tests use disposable accounts and locally generated examples.
