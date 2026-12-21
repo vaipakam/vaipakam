@@ -212,7 +212,7 @@ function Review({
       </p>
       <p>
         Collateral can be liquidated. The lender may recover less than the loan or receive collateral instead.{' '}
-        {r.warning} {r.band.outside && 'This rate is far from the market average.'}
+        {r.tokenWarning} {r.warning} {r.band.outside && 'This rate is far from the market average.'}
       </p>
       {lend ? (
         <p>

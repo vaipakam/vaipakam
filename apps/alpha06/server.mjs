@@ -1,3 +1,4 @@
+import { middleware } from './screening.mjs'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { register } from './feed.mjs'
@@ -14,6 +15,7 @@ createServer(async (req, res) => {
   const path = req.url.split('?')[0]
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
+  if (path === '/api/token-check') return middleware(req,res)
   if (path === '/api/market') return market(req, res)
   res.setHeader('Content-Security-Policy', 'frame-ancestors https://app.safe.global')
   if (path === '/manifest.json' || path === '/mark.svg') {

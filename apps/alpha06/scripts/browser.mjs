@@ -50,11 +50,22 @@ export async function visit(
     const tx = []
     const ageSelector = toFunctionSelector('getMinTermsAgeSec()')
     let refuseAgeRead = false
+    let reportTime = now
     await page.clock.setFixedTime(new Date(now))
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
       const u = new URL(route.request().url())
       if (u.origin !== origin) return route.abort()
+      if (u.pathname === '/api/token-check') {
+        const rows = stage === 'welcome' ? {
+          '0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': { status: 'blocked', reasons: ['Selling may be blocked'], warnings: [] },
+        } : stage === 'createRule' ? {
+          '0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': {
+            status: 'checked', reasons: [], warnings: [reportTime === now ? 'Code may change' : 'Transfers can be paused'],
+          },
+        } : {}
+        return route.fulfill({ json: { id: 84532, time: reportTime, rows } })
+      }
       if (u.pathname === '/api/market') {
         if (offline) return route.fulfill({ status: 503 })
         const assets = {
@@ -235,6 +246,7 @@ export async function visit(
         await page.getByLabel('Loan term in days').fill('3')
         await page.getByLabel('Annual rate (%)').fill('5')
         await click('Review private offer')
+        await see('Incomplete testnet report for mUSDC')
         await page.getByText(/I accept these terms/).click()
         // Simulate a write whose storage event has not arrived in this tab.
         await page.evaluate(key => {
@@ -371,7 +383,7 @@ export async function visit(
         // permissions and inserts the minimum-fill and collateral controls.
         await ticket
           .getByText('Market access ready', { exact: true })
-          .or(ticket.getByText('Risk checks off', { exact: true }))
+          .or(ticket.getByText('Protocol tier checks off', { exact: true }))
           .waitFor()
         await click('Borrow', ticket)
         await click('Set rate', ticket)
@@ -436,6 +448,14 @@ export async function visit(
         await ticket.getByLabel('Minimum APR (%)', { exact: true }).fill('5.5')
         await click('Review rule')
         await click('Check availability')
+        await see('Code may change', dialog)
+        reportTime += 1000
+        await page.clock.setFixedTime(new Date(reportTime))
+        await agree('Confirm create rule')
+        await see('The preview changed', dialog)
+        assert.equal(tx.length, 0)
+        await click('Check availability')
+        await see('Transfers can be paused', dialog)
         await agree('Confirm create rule')
         await see(/Confirmed. Close to refresh/)
         assert.equal(tx.length, 1)
@@ -847,6 +867,9 @@ export async function visit(
         await click('Create order')
         await click('Borrow',dialog)
         await dialog.getByText('Set my own rate').click()
+        await page.locator('.tokenCheck summary').click()
+        await see('Selling may be blocked')
+        await see('Transfer and resale risks', page.locator('.tokenCheck'))
         assert.equal(await btn('Set rate',ticket).getAttribute('aria-pressed'),'true')
         await page.locator('header nav a[href="#/markets"]').click()
         await click('All pairs')

@@ -1,11 +1,14 @@
+import { screening } from './screening.mjs'
 import { scan, chainOf, directory } from './feed.mjs'
 
 // Only completed data can cross Worker request contexts. Sharing in-flight
 // fetch promises across requests can leave another request waiting forever.
 export function marketWorker(request = fetch) {
   const cache = new Map()
+  const screen = screening(request)
   return {
     async fetch(req) {
+      if (new URL(req.url).pathname === '/api/token-check' && req.method === 'GET') return screen(req.url)
       if (new URL(req.url).pathname !== '/api/market') return new Response(null, { status: 404 })
       if (req.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } })
       try {

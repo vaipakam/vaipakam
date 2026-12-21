@@ -127,6 +127,7 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
                 and ordinary matching in place. Replacing the rule clears instant permissions.
               </p>
               {on && view.ready > view.now && <UnlockTime at={view.ready} />}
+              {view.tokenWarning && <p role="alert">Token risks · {view.tokenWarning}</p>}
               {view.reason && <p>{view.reason}</p>}
               {view.consent.renewal || view.consent.takeover ? (
                 <p>Manage renewal and takeover permissions in the original client.</p>
@@ -364,6 +365,7 @@ function InstantReview({
             reduces interest.
           </p>
           {!directFirst && alternative}
+          {q.tokenWarning && <p role="alert">Token risks · {q.tokenWarning}</p>}
           {q.direct?.review.warning && <p role="alert">{q.direct.review.warning}</p>}
           {!q.gate && <GateNotice />}
           <p className="risk">

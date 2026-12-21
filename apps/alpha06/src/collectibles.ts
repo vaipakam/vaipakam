@@ -1,3 +1,4 @@
+import { requireTokens, legs } from './tokenChecks.ts'
 import { returnQuote, type Rental } from './rental.ts'
 import { erc721Abi, erc1155Abi, erc20Abi, zeroAddress, type Address, type EIP1193Provider } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
@@ -70,6 +71,7 @@ export function rentalBuffer(live: bigint, snapshot?: number) {
   return snapshot ? BigInt(snapshot) : live
 }
 export async function checkItem(order: Listing, account: Address, provider: EIP1193Provider, id?: bigint) {
+  const tokenWarning = await requireTokens(legs(order.pair), provider)
   const { client, guard, latest } = clients(provider, account)
   await guard()
   const block = await latest()
@@ -185,6 +187,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     total,
     approved,
     paysCash,
+    tokenWarning,
     block: block.number,
     time: block.timestamp,
   }
@@ -197,6 +200,7 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
   const recheck = async () => {
     const fresh = await checkItem(order, account, provider, id)
     if (
+      fresh.tokenWarning !== review.tokenWarning ||
       fresh.band?.outside !== review.band?.outside ||
       fresh.band?.termAverage1e18 !== review.band?.termAverage1e18 ||
       fresh.time > time + 300n ||

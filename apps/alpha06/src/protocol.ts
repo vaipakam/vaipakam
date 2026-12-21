@@ -1,3 +1,4 @@
+import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId,network} from './chains.ts'
 import { sameMembers } from './borrowings.ts'
 import { cushion, type Rules } from './rules.ts'
@@ -101,6 +102,7 @@ export type Review = {
   setup?: 'Terms' | 'Pair consent' | 'Risk level' | 'Strict pair acknowledgement'
   band: { available: boolean; outside: boolean; above: boolean; termAverage1e18: bigint; distanceBps: bigint }
   risk?: { level: number; nonce: bigint; version: bigint }
+  tokenWarning?: string
   warning?: string
   ltv?: bigint
   floor?: bigint
@@ -208,6 +210,7 @@ export type Offer = {
   linkKind: number
 }
 export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider, fromVault = false) {
+  const tokenWarning = await requireTokens(legs(trade.pair), provider)
   const { client, guard } = clients(provider, account)
   await guard()
   const block = await client.getBlock({ blockTag: 'latest' })
@@ -310,8 +313,9 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     BigInt(rate),
   )
   if (Boolean(mask) !== band.outside) throw Error('Rate warning unavailable.')
-  const digest = json([offer, fee, share, liquidA, liquidB, mask, band])
+  const digest = json([offer, fee, share, liquidA, liquidB, mask, band, tokenWarning])
   const review: Review = {
+    tokenWarning,
     gate,
     trade,
     provider,
@@ -1349,13 +1353,14 @@ export async function marketAccess(pair: Pair, account: Address, provider: EIP11
     (await checkPending(account, provider, block.number)) ??
     (await accessAt(pair, account, read, block.timestamp, current, gate))
   await guard()
-  return { account, pair, provider, gate, access, coin, pledge, split, fee, minimum: binds ? minimum : 0n }
+  const tokenWarning = access.setup && access.setup !== 'Terms' ? await requireTokens(legs(pair), provider) : ''
+  return { account, pair, provider, gate, access, coin, pledge, split, fee, tokenWarning, minimum: binds ? minimum : 0n }
 }
 export type AccessSnapshot = Awaited<ReturnType<typeof marketAccess>>
 export async function enableAccess(snapshot: AccessSnapshot, progress: Progress) {
   const { pair, account, provider, access } = snapshot
   const current = await marketAccess(pair, account, provider)
-  if (current.gate !== snapshot.gate || !access.setup || access.stop || json(access) !== json(current.access))
+  if (current.tokenWarning !== snapshot.tokenWarning || current.gate !== snapshot.gate || !access.setup || access.stop || json(access) !== json(current.access))
     throw Error('Access changed. Check again.')
   return sendSetup(access, pair, sender(account, provider, progress, true))
 }

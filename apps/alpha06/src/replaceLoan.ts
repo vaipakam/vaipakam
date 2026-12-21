@@ -1,3 +1,4 @@
+import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId} from './chains.ts'
 import rateLink from '@vaipakam/contracts/abis/RateLinkFacet.json'
 import { erc20Abi, isAddressEqual, toHex, zeroAddress, type Abi, type Address, type EIP1193Provider } from 'viem'
@@ -193,12 +194,15 @@ export async function createRequest(
   expiresAt: bigint,
   label: string,
 ): Promise<Task> {
+  const tokenWarning = await requireTokens(legs(d.p.pair), d.p.provider)
   const consent = await warning(d, rate, days)
   const t = { pair: d.p.pair, lend: false, amount: d.old.principal, collateral: d.old.collateralAmount, days, rate }
   return {
     label,
-    warning: consent,
+    warning: [consent, tokenWarning].filter(Boolean).join(' '),
     run: async (report) => {
+      if (tokenWarning !== await requireTokens(legs(d.p.pair), d.p.provider))
+        throw Error('Token risks changed. Review again.')
       const next = await details(d.p)
       if (
         next.key !== d.key ||

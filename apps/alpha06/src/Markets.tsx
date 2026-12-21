@@ -1,3 +1,4 @@
+import { TokenChecks } from './TokenChecks.tsx'
 import { Badge, marketLink, type Books } from './Networks.tsx'
 import { chains,tokens } from './chains.ts'
 import { networkId, network } from './chains.ts'
@@ -418,6 +419,7 @@ export function Market({
         </h1>
         <span className="tag">{network.name}</span>
       </div>
+      <TokenChecks key={pair.id} pair={pair} />
       {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
         <strong>No open direct orders in this snapshot</strong>
         <p>Check Auto-lend for other liquidity or post your own terms. Funding is not guaranteed. Cancel an unfilled order to release its reserved funds.</p>

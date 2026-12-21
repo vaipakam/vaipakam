@@ -1,3 +1,4 @@
+import { requireTokens, legs } from './tokenChecks.ts'
 import guards from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import instant from '@vaipakam/contracts/abis/InstantMarketFacet.json'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
@@ -124,6 +125,7 @@ export async function permission(k: Key, slot: number) {
     !rule.active || !rule.acceptsProRata || rule.requiresKeeperAuth
       ? 'This rule needs open matching and pro-rata interest.'
       : stop
+  const tokenWarning = consent.fills ? '' : await requireTokens(legs(k.pair), k.provider)
   const ready = (rule.termsSetAt > consent.setAt ? rule.termsSetAt : consent.setAt) + age
   return {
     consent,
@@ -133,7 +135,8 @@ export async function permission(k: Key, slot: number) {
     reason,
     ready,
     now: block.timestamp,
-    digest: json([args, rule, consent, age]),
+    tokenWarning,
+    digest: json([args, rule, consent, age, tokenWarning]),
   }
 }
 export async function changePermission(k: Key, p: Awaited<ReturnType<typeof permission>>, progress: Progress) {
@@ -420,6 +423,7 @@ export async function quoteInstant(
   t: Terms,
   prior?: { sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
 ) {
+  const tokenWarning = await requireTokens(legs(k.pair), k.provider)
   const s = await snapshot(k)
   if (s.stop) throw Error(s.stop)
   if (t.pair.id !== k.pair.id) throw Error('Market changed.')
@@ -494,6 +498,7 @@ export async function quoteInstant(
   })
   const { sources, limited, q, warnings, direct } = checked
   const digest = json([
+    tokenWarning,
     q,
     ltv,
     warnings,
@@ -516,6 +521,7 @@ export async function quoteInstant(
     ltv,
     digest,
     gasLimit,
+    tokenWarning,
     unusual: warnings.some(([mask]) => !!mask),
     gate: access.gate,
     ...q,

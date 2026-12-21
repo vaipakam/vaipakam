@@ -469,6 +469,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
               </p>
             </>
           )}
+          {preview?.tokenWarning && <p role="alert">Token risks · {preview.tokenWarning}</p>}
           {preview?.gate === false && <GateNotice />}
           {preview?.fee !== undefined && (
             <p>
