@@ -15,6 +15,9 @@
  * SUPPORTED_LOCALES — never throws, never blocks an alert.
  */
 
+import { alertMarkerEmoji } from '@vaipakam/lib/alertsMessage';
+import { markKeyOf, type AlertMark } from './telegramState/store';
+
 export const SUPPORTED_LOCALES = [
   'en', 'es', 'fr', 'de', 'ja', 'zh', 'ko', 'hi', 'ta', 'ar',
 ] as const;
@@ -748,26 +751,30 @@ const PHRASE_CAT: Record<Locale, PhraseCatalogue> = {
   },
 };
 
-/** A phrase as it appears in a message: in guillemets, so where it starts
- *  and ends is plain. */
-const quote = (p: string) => `«${p}»`;
+/** A mark as it appears in a message: the marker (#4888), when one was
+ *  picked, then the phrase in guillemets, so where the phrase starts and
+ *  ends is plain. */
+const quote = (m: AlertMark): string => {
+  const emoji = alertMarkerEmoji(m.marker);
+  return emoji === null ? `«${m.phrase}»` : `${emoji} «${m.phrase}»`;
+};
 
 /** #3346 — the phrase line and the phrase notices. */
 export const phraseCopy = {
   /** `text` led by the phrase line, in its one fixed place: the first line.
-   *  `phrases` are what the chat was told for each wallet the message is
-   *  for; unchanged when none. */
-  mark: (locale: string | null | undefined, phrases: readonly (string | null)[], text: string): string => {
-    const distinct = [...new Set(phrases.filter((p): p is string => p !== null))];
+   *  `marks` are what the chat was told for each wallet the message is for
+   *  (the phrase and its marker); unchanged when none. */
+  mark: (locale: string | null | undefined, marks: readonly (AlertMark | null)[], text: string): string => {
+    const distinct = [...new Map(marks.filter((m): m is AlertMark => m !== null).map((m) => [markKeyOf(m), m])).values()];
     if (distinct.length === 0) return text;
     return `${PHRASE_CAT[resolveLocale(locale)].phraseLine(distinct.map(quote).join(' · '))}\n\n${text}`;
   },
-  /** The notice of a change: `phrase` now in force (null: removed), with
+  /** The notice of a change: `mark` now in force (null: removed), with
    *  what to do if the owner did not make it (`protectedAccount`: lock). */
-  changed: (locale: string | null | undefined, entries: readonly Entry[], phrase: string | null, protectedAccount: boolean): string => {
+  changed: (locale: string | null | undefined, entries: readonly Entry[], mark: AlertMark | null, protectedAccount: boolean): string => {
     const l = resolveLocale(locale);
     const list = channelList(locale, entries);
-    const body = phrase === null ? PHRASE_CAT[l].phraseRemoved(list) : PHRASE_CAT[l].phraseSet(list, quote(phrase));
+    const body = mark === null ? PHRASE_CAT[l].phraseRemoved(list) : PHRASE_CAT[l].phraseSet(list, quote(mark));
     return `${body} ${CHECK[l][protectedAccount ? 1 : 0]}`;
   },
 };

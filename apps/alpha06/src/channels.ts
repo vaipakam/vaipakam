@@ -12,6 +12,15 @@ export const paths = {
   clear: '/telegram/phrase/clear',
 }
 export type Action = keyof typeof paths
+
+/** #4888 — the marker id a select value names: one of `ids` (the shared
+ *  list), else 0, no marker. A value off the list never reaches the signed
+ *  fingerprint or the request. */
+export function markerChoice(value: string, ids: readonly number[]): number {
+  if (!/^[1-9][0-9]{0,4}$/.test(value)) return 0
+  const id = Number(value)
+  return ids.includes(id) ? id : 0
+}
 const date = (seconds: unknown) =>
   typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 8640000000000
     ? new Date(seconds * 1000).toLocaleString()

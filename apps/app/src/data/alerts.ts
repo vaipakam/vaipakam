@@ -41,6 +41,7 @@
 import {
   alertPhraseFingerprint,
   alertPhraseProblem,
+  isAlertMarkerId,
   buildAlertPhraseClearMessage,
   buildAlertPhraseMessage,
   buildAlertSettingsMessage,
@@ -747,7 +748,9 @@ export type AlertPhraseScope = 'all' | 'network';
  *  seconds) and where it applies. The service never returns the phrase
  *  itself. `unknown` when it could not be asked. */
 export type AlertPhraseStatus =
-  | { kind: 'set'; setAt: number; scope: AlertPhraseScope | null }
+  // #4888 — `markerSet` says whether a recognition marker stands beside the
+  // phrase; the service never says which one.
+  | { kind: 'set'; setAt: number; scope: AlertPhraseScope | null; markerSet: boolean }
   | { kind: 'none' }
   | { kind: 'unknown' };
 
@@ -766,7 +769,7 @@ export async function fetchAlertPhraseStatus(wallet: string, chainId: number): P
     });
     if (!res.ok) return { kind: 'unknown' };
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (data?.set === true && typeof data.setAt === 'number') return { kind: 'set', setAt: data.setAt, scope: phraseScopeOf(data.scope) };
+    if (data?.set === true && typeof data.setAt === 'number') return { kind: 'set', setAt: data.setAt, scope: phraseScopeOf(data.scope), markerSet: data.markerSet === true };
     if (data?.set === false) return { kind: 'none' };
     return { kind: 'unknown' };
   } catch {
@@ -791,44 +794,50 @@ export type AlertPhraseOutcome =
 export { alertPhraseProblem };
 
 /**
- * Set the wallet's alert phrase. The wallet signs a text naming the phrase's
- * fingerprint, never the phrase, so a contract wallet's approval (which its
- * other owners and the chain may see) never shows it. A request that waits
- * for such an approval is kept in this browser WITHOUT the phrase: to finish
- * it, the owner types the phrase again and it must match what was signed
- * ({@link pendingPhraseMatches}).
+ * Set the wallet's alert phrase and its recognition marker (#4888; a listed
+ * marker id, or {@link ALERT_MARKER_NONE}). The wallet signs a text naming
+ * one fingerprint of both, never either, so a contract wallet's approval
+ * (which its other owners and the chain may see) shows neither. A request
+ * that waits for such an approval is kept in this browser WITHOUT them: to
+ * finish it, the owner types the phrase and picks the marker again, and both
+ * must match what was signed ({@link pendingPhraseMatches}).
  */
 export async function setAlertPhrase(
   wallet: `0x${string}`,
   chainId: number,
   phrase: string,
+  marker: number,
   signMessage: (message: string) => Promise<string>,
   resume?: PendingAlertRequest,
 ): Promise<AlertPhraseOutcome> {
   if (alertPhraseProblem(phrase)) throw new Error(copy.alerts.phraseInvalid);
+  if (!isAlertMarkerId(marker)) throw new Error(copy.alerts.phraseInvalid);
   let req: PendingAlertRequest;
   if (resume?.kind === 'set-phrase') {
-    if (!pendingPhraseMatches(resume, phrase)) throw new Error(copy.alerts.phraseMismatch);
+    if (!pendingPhraseMatches(resume, phrase, marker)) throw new Error(copy.alerts.phraseMismatch);
     req = resume;
   } else {
     req = newAlertRequest('set-phrase', wallet, chainId, '/telegram/phrase', { wallet, chain_id: chainId }, () => '');
-    const fingerprint = alertPhraseFingerprint(req.requestKey, phrase);
+    const fingerprint = alertPhraseFingerprint(req.requestKey, phrase, marker);
     req = {
       ...req,
       message: buildAlertPhraseMessage(wallet, chainId, fingerprint, req.issuedAt, requestKeyHash(req.requestKey)),
       context: { fingerprint },
     };
   }
-  const res = await signAndSendAlertRequest(req, signMessage, post, req === resume ? 'resume' : 'start', { phrase });
+  const res = await signAndSendAlertRequest(req, signMessage, post, req === resume ? 'resume' : 'start', { phrase, marker });
   if (res.status === 409 && res.data?.error === 'no-private-chat') return { kind: 'no-private-chat', reference: res.reference };
   if (!res.ok) throw failure(res, signedRequestRefusal(res) ?? `setting the alert phrase failed (${res.status})`);
   return { kind: 'set', groupLinked: res.data?.groupLinked === true, scope: phraseScopeOf(res.data?.scope) };
 }
 
-/** Whether `phrase` is the one a waiting set request signed for. */
-export function pendingPhraseMatches(pending: PendingAlertRequest, phrase: string): boolean {
+/** Whether `phrase` and `marker` are the pair a waiting set request signed
+ *  for. A marker off the list never matches. */
+export function pendingPhraseMatches(pending: PendingAlertRequest, phrase: string, marker: number): boolean {
   const fingerprint = (pending.context as { fingerprint?: unknown } | undefined)?.fingerprint;
-  return typeof fingerprint === 'string' && alertPhraseFingerprint(pending.requestKey, phrase) === fingerprint;
+  return (
+    typeof fingerprint === 'string' && isAlertMarkerId(marker) && alertPhraseFingerprint(pending.requestKey, phrase, marker) === fingerprint
+  );
 }
 
 /** Remove the wallet's alert phrase (its own signed text). Returns where

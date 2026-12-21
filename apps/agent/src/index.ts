@@ -73,16 +73,18 @@
  *                                             to the linked chat (UX-012;
  *                                             EIP-191 signature required too)
  *   POST /telegram/phrase                   — frontend → set the wallet's alert
- *                                             phrase (#3346; signed over its
- *                                             fingerprint, never the phrase;
+ *                                             phrase and its marker (#3346,
+ *                                             #4888; signed over their
+ *                                             fingerprint, never either;
  *                                             every network for a key's
  *                                             signature, the signed network
  *                                             for a contract wallet's)
  *   POST /telegram/phrase/clear             — frontend → remove it (signed,
  *                                             same scope rule)
  *   GET  /telegram/phrase?wallet=&chainId=  — whether one is set on that
- *                                             network, since when, and its
- *                                             scope (never the phrase)
+ *                                             network, since when, its scope
+ *                                             and whether a marker is set
+ *                                             (never the phrase or marker)
  *   POST /telegram/status                   — frontend → whether a chat is
  *                                             linked on the signed network,
  *                                             and any removal or chat move
@@ -202,7 +204,7 @@ import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
 import { pushRailConfigOf } from './pushRail';
 import { makeOwnerAlertPush } from './ownerAlertPush';
-import { alertPhraseFingerprint, alertPhraseProblem } from '@vaipakam/lib/alertsMessage';
+import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
   authoriseAlertRequest,
@@ -1425,16 +1427,18 @@ async function handleUnlinkTelegram(
 }
 
 /**
- * #3346 — set the wallet's alert phrase. The body carries the phrase and the
- * request key; the signed message names neither, only the phrase's
- * fingerprint, which is recomputed here from the two. So a signature verifies
+ * #3346 — set the wallet's alert phrase, with the recognition marker picked
+ * beside it (#4888). The body carries the phrase, the marker id and the
+ * request key; the signed message names none of them, only their
+ * fingerprint, which is recomputed here from the three. So a signature verifies
  * only for the phrase it was made over, and a public approval (a contract
  * wallet's) never shows the phrase. A phrase that is not already in its one
  * accepted form is refused by name, before anything is claimed: it is never
  * cleaned into a phrase the owner did not type.
  *
- * The phrase and the request key never reach a log, a diagnostic or an
- * error text: every refusal below names the rule, never the value.
+ * The phrase, the marker and the request key never reach a log, a
+ * diagnostic or an error text: every refusal below names the rule, never
+ * the value.
  */
 async function handleSetAlertPhrase(req: Request, env: Env): Promise<Response> {
   const corsOrigin = resolveAllowedOrigin(req, env);
@@ -1447,7 +1451,12 @@ async function handleSetAlertPhrase(req: Request, env: Env): Promise<Response> {
   if (typeof phrase !== 'string') return json({ error: 'invalid-payload', reason: 'phrase must be a string' }, 400, corsOrigin);
   const problem = alertPhraseProblem(phrase);
   if (problem) return json({ error: 'phrase-refused', reason: problem }, 400, corsOrigin);
-  const fingerprint = alertPhraseFingerprint(parsed.req.requestKey, phrase);
+  // #4888 — the recognition marker picked with the phrase: an id on the
+  // fixed list, 0 (or left out) for none. The fingerprint covers it, so a
+  // marker the owner did not sign is refused with the signature.
+  const marker = body?.marker ?? ALERT_MARKER_NONE;
+  if (!isAlertMarkerId(marker)) return json({ error: 'invalid-payload', reason: 'marker must be an id on the list' }, 400, corsOrigin);
+  const fingerprint = alertPhraseFingerprint(parsed.req.requestKey, phrase, marker);
   const verified = await authoriseAlertRequest(req, env, parsed.req, { action: 'set-phrase', fingerprint });
   if (!verified.ok) return refusal(verified, corsOrigin);
   const now = Math.floor(Date.now() / 1000);
@@ -1457,7 +1466,7 @@ async function handleSetAlertPhrase(req: Request, env: Env): Promise<Response> {
   const outcome = await stateStub(env).setPhrase(
     parsed.req.wallet.toLowerCase(),
     verified.via === 'chain' ? parsed.req.chain_id : null,
-    phrase,
+    { phrase, marker },
     parsed.req.issuedAt,
     now,
   );
@@ -1505,15 +1514,16 @@ async function tellPhraseNow(env: Env): Promise<void> {
 }
 
 /** #3346 — whether `wallet` has an alert phrase on `chainId`, since when,
- *  and whether it is that network's own or the wallet's on every network.
- *  Never the phrase itself. */
+ *  whether it is that network's own or the wallet's on every network, and
+ *  whether a marker is set with it (#4888). Never the phrase itself and
+ *  never the marker's id. */
 async function handleAlertPhraseStatus(url: URL, env: Env, corsOrigin: string): Promise<Response> {
   const wallet = url.searchParams.get('wallet') ?? '';
   if (!/^0x[0-9a-fA-F]{40}$/.test(wallet)) return json({ error: 'invalid-wallet' }, 400, corsOrigin);
   const chainRaw = url.searchParams.get('chainId') ?? '';
   if (!/^[1-9][0-9]{0,15}$/.test(chainRaw)) return json({ error: 'invalid-chain' }, 400, corsOrigin);
   const status = await stateStub(env).phraseStatus(wallet.toLowerCase(), Number(chainRaw));
-  return json({ set: status.set, setAt: status.setAt, scope: status.scope }, 200, corsOrigin);
+  return json({ set: status.set, setAt: status.setAt, scope: status.scope, markerSet: status.markerSet }, 200, corsOrigin);
 }
 
 /**
