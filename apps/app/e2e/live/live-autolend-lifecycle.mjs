@@ -56,7 +56,8 @@
 // (0.1, per request), RATE_BPS (605), MIN_RATE_BPS (500), DURATION_DAYS (7),
 // MAX_LTV_BPS (4500, as in the reference run), MATCH_WAIT_MIN (180: covers the two-hour price
 // checkpoint wait on a fresh Diamond), KEEPER_WAIT_MIN (45), INDEXER_ORIGIN,
-// EVIDENCE_FILE (default: a file in the OS temp folder).
+// EVIDENCE_FILE (default: a new private folder in the OS temp folder; a
+// given file must not exist yet).
 //
 // Exit: 0 = automation-ready; 1 = the run went wrong (a stage failed or the
 // reuse is not proven); 2 = BLOCKED before or during the run, with the reason.
@@ -481,8 +482,11 @@ async function judge(startBlock, request1, request2, stopped) {
     stages: v.stages,
     reuse: v.reuse,
   };
-  const file = env('EVIDENCE_FILE', path.join(os.tmpdir(), `autolend-lifecycle-${CHAIN_ID}-${Date.now()}.json`));
-  fs.writeFileSync(file, JSON.stringify(evidence, (_, x) => (typeof x === 'bigint' ? x.toString() : x), 2));
+  // The default goes in a fresh private folder (mkdtemp), never a guessable
+  // name in the shared temp folder; the file is created new, owner-only.
+  const file =
+    process.env.EVIDENCE_FILE || path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'autolend-lifecycle-')), `evidence-${CHAIN_ID}.json`);
+  fs.writeFileSync(file, JSON.stringify(evidence, (_, x) => (typeof x === 'bigint' ? x.toString() : x), 2), { flag: 'wx', mode: 0o600 });
   console.log(`\nEvidence: ${file}`);
   if (v.ready) {
     console.log(`\nPASS: chain ${CHAIN_ID} is automation-ready (one full Auto-lend lifecycle, reuse proven).`);
