@@ -640,7 +640,7 @@
     "StandingInstructionFacet.fundBorrowingReserve(uint256,uint256,uint8,uint256)": "no preview named",
     "StandingInstructionFacet.runCollateralTopUp(uint256)": "no preview named",
     "StandingInstructionFacet.runPayments(uint256)": "no preview named",
-    "StandingInstructionFacet.setReserveLeg(uint256,address)": "no preview named",
+    "StandingInstructionFacet.setReserveLeg(uint256,uint256,address)": "no preview named",
     "StandingInstructionFacet.setStandingInstructionConfig(struct:LibVaipakam.StandingInstructionConfig)": "no preview named",
     "StandingInstructionFacet.setStandingInstructions(uint256,uint256,struct:StandingInstructionFacet.InstructionInput)": "no preview named",
     "StandingInstructionFacet.withdrawBorrowingReserve(address,uint256,uint8,uint256)": "no preview named",
