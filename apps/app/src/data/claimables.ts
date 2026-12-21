@@ -61,7 +61,7 @@ import {
   claimVerdictPut,
 } from './claimVerdictCache';
 import { readPositionHolderOn } from '../contracts/positionNft';
-import { readBasketRestHeld } from './basketRestHeld';
+import { borrowerClaimableStatus, readBasketRestHeld } from './basketRestHeld';
 import { readBasketSlices } from './basketSlices';
 
 const REFRESH_MS = 30_000;
@@ -404,16 +404,15 @@ export async function probeClaim(
       }
     }
 
-    // #4537 C4 — basket collateral held for the borrower's side at an
-    // in-kind close-out. Only a defaulted or liquidated ERC-20 loan can carry
-    // it, so no other loan spends the read. A refused read is no lane; a
-    // transport error is a real "couldn't confirm".
+    // #4537 C4 — basket collateral held for a flagged borrower position
+    // holder at a close-out. Read on every ERC-20 loan in a status the
+    // borrower claim runs on (`borrowerClaimableStatus`, the contract's own
+    // rule): a default or liquidation in kind holds it, and so does a
+    // holder's exit or a swap-to-repay full close, which ends the loan Repaid
+    // (Codex #4824 r9). A refused read is no lane; a transport error is a
+    // real "couldn't confirm".
     let heldRest: { asset: string; amount: bigint }[] = [];
-    if (
-      !isLender &&
-      loan.assetType === AssetType.ERC20 &&
-      (loan.status === 'defaulted' || loan.status === 'liquidated')
-    ) {
+    if (!isLender && loan.assetType === AssetType.ERC20 && borrowerClaimableStatus(loan.status)) {
       const read = await readBasketRestHeld(publicClient, diamond, loan.loanId);
       if (read === 'unconfirmed') return UNCONFIRMED;
       heldRest = read;

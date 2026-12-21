@@ -493,6 +493,26 @@ describe('probeClaim — basket collateral held for the borrower (#4537 C4)', ()
     expect(r.kind === 'claimable' && r.loan.claim.heldRest).toEqual([{ asset: WETH, amount: 4n }]);
   });
 
+  // Codex #4824 r9 — a holder's exit or a full swap-to-repay ends the loan
+  // Repaid and can hold the rest for a flagged holder; the borrower claim
+  // runs on Repaid, so the read does too.
+  it('lists a Repaid loan whose only open lane is a held basket rest', async () => {
+    const r = await probeClaim(
+      client({
+        ownerOf: ME,
+        getClaimable: [WETH, 0n, true, 0n, 0n, 0n, 0n, false],
+        getBorrowerSurplusClaim: [USDC, 0n, false],
+        getLoanCollateralLien: noLien,
+        getBasketRestHeld: [[WETH, WBTC], [0n, 5n]],
+      }),
+      DIAMOND,
+      ME,
+      { ...borrowerLoan, status: 'repaid' } as PositionLoan,
+    );
+    expect(r.kind).toBe('claimable');
+    expect(r.kind === 'claimable' && r.loan.claim.heldRest).toEqual([{ asset: WBTC, amount: 5n }]);
+  });
+
   it('reports a transport failure on the held-rest read as unconfirmed, never as none', async () => {
     const r = await probeClaim(
       client({

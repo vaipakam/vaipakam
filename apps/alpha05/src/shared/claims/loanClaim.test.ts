@@ -112,15 +112,23 @@ describe('a basket closed in kind (#4537 C4)', () => {
   const slices = { slicesRecorded: true, slices: [{ asset: A, amount: 5n }], heldRest: [] };
   const retry: SideClaim = { ...empty, asset: A, claimed: true, basket: slices };
 
+  // Codex #4824 r9 — a rest can be held on a Repaid loan (a holder's exit or
+  // a full swap-to-repay), so the borrower reads on every status its claim runs on.
+  it('reads the borrower held rest on every status the borrower claim runs on', () => {
+    for (const status of [1, 2, 5]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(true);
+    for (const status of [0, 3, 4]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(false);
+    expect(mayCarryBasketRecord('borrower', { status: 1, assetType: 1 })).toBe(false);
+  });
+
   it('works out each lender share as the leg less the rest held, by leg position', () => {
     expect(slicesFromLegs([{ asset: A, amount: 10n }, { asset: B, amount: 4n }], [{ asset: A, amount: 3n }, { asset: B, amount: 4n }])).toEqual([{ asset: A, amount: 7n }]);
     // A rest read at another position or token is not taken off.
     expect(slicesFromLegs([{ asset: A, amount: 10n }], [{ asset: B, amount: 3n }])).toEqual([{ asset: A, amount: 10n }]);
   });
 
-  it('reads the basket record only on an ERC-20 loan that defaulted or settled', () => {
-    expect(mayCarryBasketRecord({ status: 2, assetType: 0 }) && mayCarryBasketRecord({ status: 3, assetType: 0 })).toBe(true);
-    expect(mayCarryBasketRecord({ status: 1, assetType: 0 }) || mayCarryBasketRecord({ status: 2, assetType: 1 })).toBe(false);
+  it('reads the lender basket record only on an ERC-20 loan that defaulted or settled', () => {
+    expect(mayCarryBasketRecord('lender', { status: 2, assetType: 0 }) && mayCarryBasketRecord('lender', { status: 3, assetType: 0 })).toBe(true);
+    expect(mayCarryBasketRecord('lender', { status: 1, assetType: 0 }) || mayCarryBasketRecord('lender', { status: 2, assetType: 1 })).toBe(false);
     expect(sideReadStatus('lender', 3)).toBe(true);
     expect(sideReadStatus('borrower', 3)).toBe(false);
   });

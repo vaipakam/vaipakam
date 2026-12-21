@@ -143,7 +143,7 @@ export async function readSideClaim(
     read<ClaimableTuple>(CLAIM_VIEW, 'getClaimable', [loanId, lender]),
     lender ? null : read<readonly [Hex, bigint, boolean]>(CLAIM_VIEW, 'getBorrowerSurplusClaim', [loanId]),
     lender ? null : read<{ asset: Hex; amount: bigint; released: boolean }>(METRICS, 'getLoanCollateralLien', [loanId]),
-    loan && mayCarryBasketRecord(loan) ? readBasketClaim(read, loanId, side) : null,
+    loan && mayCarryBasketRecord(side, loan) ? readBasketClaim(read, loanId, side) : null,
   ]);
   if (row === null || (!lender && (surplus === null || lien === null))) return null;
   const [asset, amount, claimed, assetType, tokenId, quantity, heldForLender, hasRentalNftReturn] = row;

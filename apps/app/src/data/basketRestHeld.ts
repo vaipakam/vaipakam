@@ -20,6 +20,28 @@ import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
 import { isRevert } from './liveLoanRow';
 
+/**
+ * Whether the chain lets the borrower position holder run the borrower claim
+ * on a loan in this status, and so whether a held basket rest can be waiting
+ * for that holder. Mirrors the contract rule
+ * `LibCloseoutFreeze.borrowerClaimableStatus`: Repaid, Defaulted and
+ * InternalMatched. The app's `liquidated` is Defaulted on chain.
+ *
+ * A rest is held whenever the holder was flagged at the close-out, and the
+ * close-out may be a default or liquidation in kind, but also a holder's exit
+ * or a swap-to-repay full close that ends the loan Repaid (#4824 r9). Every
+ * held-rest read and surface gates on this one rule, never on the default
+ * statuses alone.
+ */
+export function borrowerClaimableStatus(status: string | null | undefined): boolean {
+  return (
+    status === 'repaid' ||
+    status === 'defaulted' ||
+    status === 'liquidated' ||
+    status === 'internal_matched'
+  );
+}
+
 /** One leg's held rest. */
 export interface HeldRest {
   asset: `0x${string}`;

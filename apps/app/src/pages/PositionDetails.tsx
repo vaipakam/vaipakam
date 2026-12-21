@@ -108,6 +108,7 @@ import { OffsetFlow } from '../components/OffsetFlow';
 import { OffsetPendingCard } from '../components/OffsetPendingCard';
 import { SaleListingHoldCard } from '../components/SaleListingHoldCard';
 import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
+import { borrowerClaimableStatus } from '../data/basketRestHeld';
 import { BasketSlicesCard } from '../components/BasketSlicesCard';
 import { sliceOutcome } from '../data/basketSlices';
 import {
@@ -3529,7 +3530,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         />
       ) : null}
       {/* #4537 C4 round 2 — basket collateral held for the borrower's side
-          after an in-kind close-out. Read-only: the borrower's ordinary claim
+          after a close-out (in kind, or a holder's exit or full swap-to-repay
+          that ended the loan Repaid, Codex #4824 r9), on every status the
+          borrower claim runs on. Read-only: the borrower's ordinary claim
           on this page is what releases it (there is no separate entry, Codex
           #4824 r4), so the card hides once that claim has run this session.
           It reads the chain's own record and renders nothing when none is
@@ -3537,9 +3540,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       <BasketRestHeldCard
         loanId={loanId}
         enabled={
-          isBorrowerHolder &&
-          !claimed.borrower &&
-          (row.status === 'defaulted' || row.status === 'liquidated')
+          isBorrowerHolder && !claimed.borrower && borrowerClaimableStatus(row.status)
         }
       />
 

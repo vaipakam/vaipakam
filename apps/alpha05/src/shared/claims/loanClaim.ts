@@ -196,11 +196,17 @@ export function slicesFromLegs(legs: readonly BasketAmount[], rest: readonly Bas
   return out;
 }
 
-/** Whether a loan may carry a basket close-out in kind: an ERC-20 loan that
- *  ended Defaulted (the close-out's end) or has since settled. Only these
- *  spend the basket reads. */
-export function mayCarryBasketRecord(loan: { status: number; assetType: number }): boolean {
-  return loan.assetType === ASSET_ERC20 && (loan.status === DEFAULTED || loan.status === SETTLED);
+/** Whether `side` may have a basket record on this loan, so only these spend
+ *  the basket reads. Borrower: a rest held for a flagged holder, on every
+ *  status the borrower claim runs on (the contract's
+ *  `LibCloseoutFreeze.borrowerClaimableStatus`: Repaid, Defaulted,
+ *  InternalMatched), since a holder's exit or a full swap-to-repay ends the
+ *  loan Repaid and can hold one too (Codex #4824 r9). Lender: shares of an
+ *  in-kind close-out, which ends Defaulted, read also once it has settled. */
+export function mayCarryBasketRecord(side: ClaimSide, loan: { status: number; assetType: number }): boolean {
+  if (loan.assetType !== ASSET_ERC20) return false;
+  if (side === 'borrower') return sideClaimableStatus('borrower', loan.status);
+  return loan.status === DEFAULTED || loan.status === SETTLED;
 }
 
 /** The payouts the claim makes, in the order it makes them. Empty rows are
