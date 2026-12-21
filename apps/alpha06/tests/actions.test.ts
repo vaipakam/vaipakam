@@ -76,6 +76,10 @@ test('a receipt spanning pages appears once, failure history does not contribute
     )[0].title,
     'Automatic payment failed',
   )
+  const remote = {...page,chainId:97,events:[{...event,chainId:97}]}
+  assert.equal(personalEvents(remote, page.wallet, 97).length, 1)
+  assert.throws(() => personalEvents(remote, page.wallet, 421614))
+  assert.throws(() => personalEvents({...remote, events:page.events},page.wallet,97))
   assert.throws(() => personalEvents(page, '0xdef'))
   assert.throws(() => personalEvents({ ...page, chainId: 1 }, page.wallet))
 })

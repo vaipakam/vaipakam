@@ -1,3 +1,4 @@
+import { Token } from './ui.tsx'
 import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
@@ -104,7 +105,7 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
           const format = (n?: bigint | null) => (n == null ? '—' : n < 0n ? '−' + exact(-n) : exact(n))
           return (
             <div className="panel pad" key={coin}>
-              <b>{coin}</b>
+              <strong><Token coin={coin}/>{coin}</strong>
               <dl>
                 <div>
                   <dt>Gross interest booked</dt>

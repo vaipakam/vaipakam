@@ -3,7 +3,8 @@ import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
 import { Guide, Help } from './help/Guide.tsx'
 import { CreateOrder } from './CreateOrder.tsx'
-import { Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
+import { recentLoans } from './discovery.ts'
+import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
 import { network } from './chains.ts'
 import { initial, remember, languages, detect, translate, label } from './language.ts'
@@ -24,7 +25,7 @@ import { createRoot } from 'react-dom/client'
 import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, Layers3 } from 'lucide-react'
 import { load, pairs, short, type Feed } from './model.ts'
 import { Book, Market, Markets } from './Markets.tsx'
-import { Dialog, History } from './ui.tsx'
+import { Dialog, History, Identity } from './ui.tsx'
 const SettingsCenter = lazy(() => import('./Security.tsx').then((m) => ({ default: m.ProtectionCenter })))
 const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
 const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
@@ -206,7 +207,11 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         : itemPage || page === 'orders'
           ? 'full'
           : 'directory'
-  const networks = useNetworks(scope, content, error)
+  const marketLog = page === 'activity' && !personal && !inbox
+  const activityNetworks = useAccountNetworks()
+  const historyNetworks = useAccountNetworks(true)
+  const positionNetworks = useAccountNetworks()
+  const networks = useNetworks(marketLog ? 'full' : scope, content, error, marketLog ? activityNetworks : undefined)
   useEffect(() => {
     if (!pair && !(itemPage && payload)) return
     try {
@@ -218,8 +223,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   }, [pair, itemPage, payload])
   const books = networks.books
   const directory = browse && !(itemPage && payload)
-  const showCurrent = !directory || networks.ids.includes(networkId)
-  const needsWallet = page === 'portfolio' || personal || inbox || pair || (itemPage && payload)
+  const showCurrent = (!directory && !marketLog) || networks.ids.includes(networkId)
+  const needsWallet = (page === 'portfolio' && section !== 'networks') || inbox || pair || (itemPage && payload)
   const switchPanel = (
     <section className="walletRoute panel">
       <Mark id={networkId} />
@@ -288,7 +293,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         </div>
       </header>
-      <main className="wrap">
+      <main className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
         {prefs && (
           <Dialog title="Settings" close={() => settings(false)}>
             <div className="automation preferences">
@@ -433,8 +438,6 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>}
           </div>
         )}
-        {((page === 'portfolio' && !privatePage) || page === 'activity') &&
-          <NetworkNav path={inbox?'activity/alerts':personal?'activity/mine':page === 'portfolio' ? portfolioPath : page}/>}
         {page === 'activity' && (
           <>
             <h1>{t('Activity')}</h1>
@@ -449,8 +452,14 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 Needs attention
               </a>
             </div>
+            {marketLog && <NetworkFilters data={networks} all={t('All networks')} hint="Filter market activity. Your wallet network stays unchanged."/>}
+            {personal && viewing && <>
+              <NetworkFilters data={historyNetworks} all={t('All networks')} hint="The indexer checks this address on each selected network."/>
+              <p>Orders, loans and payments for {short(viewing)}, including activity by other parties. Each network updates separately.</p>
+            </>}
+            {inbox && <NetworkNav path="activity/alerts"/>}
             {inbox && account && (
-              <p>Open actions for {short(account)}. Each clears when the underlying condition resolves.</p>
+              <p>Open actions for {short(account)} on {network.name}. Each clears when the underlying condition resolves.</p>
             )}
           </>
         )}
@@ -486,7 +495,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   </a>
                 ))}
               </div>
-              {(section === 'orders' || section === 'positions') && (
+              {section !== 'networks' && <NetworkNav path={portfolioPath}/>}
+              {(section === 'positions' || section === 'orders') && (
                 <a className="itemPositions" href="#/portfolio/networks">NFT loans and rentals across networks →</a>
               )}
               {section === 'orders' && <a
@@ -497,10 +507,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               </a>}
             </>
           ))}
-        {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
-        {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
-          <NetworkPositions data={networks} owner={viewing} verified={!!account} alerts={inbox} />
-        )}
+
         {account && (
           <Portfolio
             section={section}
@@ -512,14 +519,24 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             account={account}
             feed={content}
             view={
-              inbox ? 'alerts' : personal ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'
+              inbox ? 'alerts' : personal && historyNetworks.ids.includes(networkId) ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'
             }
           />
         )}
+        {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
+        {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
+          <div className="networkSummary">
+            <h2>{inbox ? 'Indexed deadlines' : 'Positions and orders'}</h2>
+            <NetworkFilters data={positionNetworks} all={t('All networks')} hint="Filter indexed positions and deadlines. Wallet actions stay on the current network."/>
+            <NetworkPositions data={networks} ids={positionNetworks.ids} owner={viewing} verified={!!account} alerts={inbox}/>
+          </div>
+        )}
         {page === 'portfolio' && viewing ? null : inbox || personal ? (
           viewing ? (
-            personal && account ? (
-              <MyActivity key={'history-' + account} account={account} />
+            personal ? (
+              chains.filter(c => historyNetworks.ids.includes(c.id)).map(c =>
+                <MyActivity key={viewing + c.id} account={viewing} chain={c.id}/>
+              )
             ) : null
           ) : (
             <section className="panel empty">
@@ -593,11 +610,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               />
             </section>
           </>
-        ) : page === 'activity' && content ? (
+        ) : marketLog ? (
           <>
-            <p>Supported markets within the latest 200 network loans, including settled loans.</p>
-            <section className="panel">
-              <History loans={content.loans} />
+            <p>Newest first · Supported markets in the latest 200 loans per selected network.</p>
+            <section className="panel historyPanel">
+              {networks.books.length ? <History key={networks.ids.join()} loans={recentLoans(networks.books)} market={(id,pair) => (
+                <a className="loanMarket" href={marketLink(id,'markets/'+pair.id)}><Identity pair={pair}/><Badge id={id}/></a>
+              )}/> : <p className="empty">No network history loaded.</p>}
             </section>
           </>
         ) : (

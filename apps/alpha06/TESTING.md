@@ -323,3 +323,9 @@ Run the recent fork visuals on 97 and 421614 in both themes. Check Positions, Or
 ### Wallet network permissions
 
 Run `npm run test:access` and `npm run build && npm run test:wallet-modes`. For both single-network and multichain providers, browsing and connecting must leave the active chain unchanged. From another network, a market must show an explicit switch action. Declining leaves the current chain unchanged. Retry must verify the selected network and account. Do not request another signing session or submit through an inactive network. The release suite also exercises atomic borrowing on the selected network using Anvil. Verify physical wallet prompts and mobile handoff separately.
+
+### Account pages
+
+Check Positions, Orders, Vault, Auto-lend, History, Networks and all three Activity tabs at 375 and 1280 pixels, in both themes with each role. Filter positions and orders down to zero, clear, and verify that actions still refer to the right loan or order. Unknown balances remain visible when zero balances are hidden. Check the selected asset before reviewing Auto-lend changes.
+
+In Market activity check descending opening times and network-specific links. In My activity check independent pagination, receipt destinations, reserve-only searches, network mismatch rejection and refresh failures. The selected wallet network must stay unchanged throughout filtering. Check current actions separately from indexed deadlines. The visual suite exercises the network picker independently of the Markets preference. Run the release suite for fork-backed transactions and wallet switching.

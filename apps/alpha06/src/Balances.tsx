@@ -25,6 +25,7 @@ export function Balances({
   refresh: string
   changed: () => void
 }) {
+  const [hideEmpty, hide] = useState(false)
   const selectedProvider = useWalletProvider()
   const positions = loans?.filter((l) => l.status === 1 && l.pending !== false)
   const unclaimed = positions?.every((l) => l.credits !== undefined)
@@ -75,8 +76,9 @@ export function Balances({
             As of {new Date(Number(data.timestamp) * 1000).toLocaleString()} · Refresh portfolio for current balances
             and release times.
           </small>
+          <label className="assetToggle"><input type="checkbox" checked={hideEmpty} onChange={e=>hide(e.target.checked)}/> Hide zero balances</label>
           <section className="funds">
-            {data.tokens.map(({ coin, wallet, free, reserved }) => (
+            {data.tokens.filter(t => !hideEmpty || t.free!==0n || t.reserved!==0n || t.wallet!==0n || !unclaimed || unclaimed.some(x=>x.coin===t.coin && x.amount!==0n)).map(({ coin, wallet, free, reserved }) => (
               <article className="panel pad" key={coin}>
                 <div className="between">
                   <strong>
@@ -110,6 +112,7 @@ export function Balances({
                 </dl>
               </article>
             ))}
+            {hideEmpty && <p className="empty noAssets">No nonzero balances.</p>}
           </section>
           {!!(data.queue.length + data.other) && (
             <>

@@ -219,7 +219,7 @@ export async function visuals(url, chain, block) {
               await button('Apply').click()
               assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '')
             }
-            if (route === 'activity/mine' || route === 'portfolio') {
+            if (route === 'portfolio') {
               await page.locator('.networkNav > button').click()
               const picker = page.locator('.networkNav dialog')
               await picker.locator('a[href="?network=84532#/' + route + '"]').waitFor()
@@ -237,6 +237,19 @@ export async function visuals(url, chain, block) {
                 .locator('.comparison[open] a[href^="?network=' + other + '"]')
                 .filter({ hasText: i ? 'offered' : 'No matching orders' })
                 .waitFor()
+            }
+            if (route === 'activity/mine' || route === 'activity') {
+              const previous = await page.evaluate(()=>localStorage.getItem('alpha06.networks'))
+              await page.locator('.scopeBar .networkTrigger').click()
+              const picker = page.locator('dialog[open]')
+              await picker.getByRole('button',{name:'Only Base Sepolia'}).click()
+              await page.locator('.networkTrigger .scopeName').filter({hasText:'Base Sepolia'}).waitFor()
+              if(route === 'activity/mine') await page.locator('.inboxToolbar .chainTag').filter({hasText:'Base Sepolia'}).waitFor()
+              await capture(route+'-base')
+              await page.locator('.scopeBar .networkTrigger').click()
+              await picker.getByRole('button',{name:'Reset'}).click()
+              await picker.getByRole('button',{name:/Apply/}).click()
+              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')),previous)
             }
             if (route === 'portfolio/private') await page.getByText(/Open private offers on Base Sepolia/).waitFor()
             if (route === 'portfolio') {
@@ -290,7 +303,7 @@ export async function visuals(url, chain, block) {
               await button('Apply').click()
               assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '')
             }
-            if (route === 'activity/mine' || route === 'portfolio') {
+            if (route === 'portfolio') {
               await page.locator('.networkNav > button').click()
               const picker = page.locator('.networkNav dialog')
               await picker.locator('a[href="?network=84532#/' + route + '"]').waitFor()

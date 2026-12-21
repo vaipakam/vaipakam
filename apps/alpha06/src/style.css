@@ -2547,3 +2547,96 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
   .loanMarket { flex-direction:row; align-items:center; flex-wrap:wrap; justify-content:space-between }
 }
 .itemPositions { display:block; font-size:13px; color:var(--green); margin:0 0 12px }
+
+/* Account pages keep network context, amounts and actions together. */
+.accountView { --gutter:clamp(14px,2vw,24px); overflow-wrap:anywhere }
+.accountView h1 { margin:0 0 18px; font-size:clamp(30px,4vw,44px); letter-spacing:-.035em }
+.accountView .section { margin:26px 0 14px }
+.accountView .scopeBar { margin:16px 0 }
+.accountView .networkShortcuts a,.networkNav .scopeName {
+  align-items:center; gap:8px; font-size:13px; font-weight:550
+}
+.accountView .networkShortcuts a {display:flex;color:var(--muted);padding:10px 12px;border-radius:10px}
+.accountView .networkShortcuts a:hover { background:var(--wash) }
+.accountView .networkShortcuts [aria-current],.accountView .networkShortcuts [aria-pressed=true] {
+  background:var(--tint); color:var(--green)
+}
+.accountView .activityLinks { margin:0 0 18px }
+.accountView .itemPositions,.accountView .privateEntry {
+  display:inline-flex; padding:8px 12px; background:var(--panel); margin:0 8px 8px 0;
+  border-radius:10px; border:1px solid var(--line); font-size:13px; color:var(--green)
+}
+.accountView .portfolioBar { padding:12px 0; margin-bottom:10px; gap:8px }
+.accountView .portfolioBar > p { margin:0 auto 0 0 }
+.accountView .panel { min-width:0 }
+.accountView .funds { grid-template-columns:repeat(auto-fit,minmax(min(274px,100%),1fr));gap:12px }
+.accountView .funds .panel { padding:18px; margin:0 }
+.accountView .funds dl > div { padding:7px 0; align-items:baseline; gap:3px 8px }
+.accountView .funds dl > div + div {border-top:1px solid var(--line)}
+.accountView .funds dd { margin-left:auto; text-align:right; font-weight:550 }
+.accountView .funds dt { font-size:13px }
+.assetToggle { display:flex; align-items:center;gap:8px;margin:14px 0 }
+.noAssets:not(:only-child) { display:none }
+.accountView .panel.pad > summary {font-weight:600;min-height:32px;line-height:2}
+.accountView .panel.pad > summary:hover { color:var(--green) }
+.accountView .payouts {border-inline-start:3px solid var(--green)}
+.accountView .payoutAmounts {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.accountView .payoutAmounts p { margin:0;padding:7px 12px;background:var(--tint);border-radius:10px }
+.accountView .payoutAmounts strong { color:var(--green);font-size:16px }
+.accountView .listQuery {display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+.listQuery input {min-width:0;color:var(--ink);background:var(--input);border:1px solid var(--line);border-radius:12px;padding:11px}
+.accountRow {display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2.2fr) minmax(140px,1fr); gap:20px; align-items:center; padding:var(--gutter)}
+.accountRow + .accountRow,.accountView .panel > .between.pad + .between.pad {border-top:1px solid var(--line)}
+.accountRow > div:first-child > small {display:block;margin-top:5px}
+.rowFacts,.rowControls {display:grid; gap:7px;min-width:0}
+.rowControls {justify-items:end}
+.rowControls button:last-child,.accountView .alertRow a {color:var(--green)}
+.accountRow .loanInfo {max-width:none; font-size:13px}
+.accountView .networkSummary {margin-top:26px}
+.accountView .netRow {padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--input);margin:12px 0 0}
+.accountView .netRow .chainTag,.accountView .inboxToolbar .chainTag {display:flex;gap:6px;margin:4px 0;color:var(--muted)}
+.accountView .netRow > p {padding-top:12px;border-top:1px solid var(--line)}
+.accountView .inbox {margin:18px 0}
+.accountView .alertRow {padding-block:16px;align-items:start}
+.accountView .alertRow > div {min-width:0}
+.accountView .alertRow > div > span {margin-top:5px}
+.accountView .alertRow > a,.accountView .alertRow > button {align-self:center;white-space:nowrap}
+.accountView .returns {margin:12px 0;border-radius:12px;background:var(--input);padding:14px}
+.accountView .returns summary {font-weight:600}
+.accountView .inbox button[aria-pressed=true] {color:var(--green);background:var(--tint)}
+.accountView #auto select {min-height:42px;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px}
+.accountView .historyPanel {margin-top:14px}
+@media(max-width:1220px) {
+ .networkNav .scopeName {display:flex}
+}
+@media(max-width:800px) {
+ .accountRow {grid-template-columns:minmax(0,1fr);gap:12px}
+ .rowControls {display:flex;justify-content:flex-start;flex-wrap:wrap}
+ .rowControls button {min-height:44px;flex:1 1 auto}
+ .accountView .scopeBar .networkTrigger {width:100%;justify-content:flex-start}
+ .accountView .networkTrigger > svg {margin-inline-start:auto}
+ .accountView .portfolioBar > p {width:100%}
+ .accountView .portfolioBar > button {flex:1 1 auto}
+ .accountView .listQuery {width:100%}
+ .listQuery input {flex:1}
+ .accountView .historyPanel .loanHistory tr {gap:10px;padding:16px}
+ .accountView .alertRow > a {min-height:42px;display:flex;align-items:center}
+ .accountView .netRow {padding:12px}
+}
+.accountView .assetToggle input {width:18px;height:18px;accent-color:var(--green)}
+.accountView .listQuery span,.accountView .listQuery button {flex:none; white-space:nowrap}
+.accountView .listQuery input:focus-visible {outline:2px solid var(--green);outline-offset:2px}
+.accountView .inbox .listQuery input {flex:1}
+.accountView .assetOptions {display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+.accountView .assetOptions button {min-height:44px; display:flex; align-items:center; gap:6px}
+.accountView .assetOptions button[aria-pressed=true] {border-color:var(--green); color:var(--green);background:var(--tint)}
+.accountView .funds:has(>div:only-child) dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.accountView .funds:has(>div:only-child) dl > div {display:grid;border:0;justify-content:start}
+.accountView .funds:has(>div:only-child) dd {margin:0;text-align:start;font-size:16px}
+@media(max-width:560px) {
+ .accountView .inbox .listQuery {flex-wrap:wrap}
+ .accountView .inbox .listQuery input {flex:1 1 100%}
+ .accountView .assetOptions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .accountView .assetOptions button {justify-content:center}
+ .accountView .portfolioTabs a {font-size:12px}
+}

@@ -135,6 +135,15 @@ export function Portfolio({
     open(undefined)
     automate(undefined)
   }, [view, market, section])
+  const [positionQuery, searchPositions] = useState('')
+  const [orderQuery, searchOrders] = useState('')
+  const matches = (text: string, query: string) => query.trim().toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word))
+  const positions = items?.loans.filter(l => matches(
+    [l.pair.id, '#' + l.id, l.borrower ? 'borrow borrowing borrower' : 'lend lending lender', l.status === 0 ? 'active' : l.status === 1 ? 'repaid' : '', eligible(l) ? 'claim' : ''].join(' '), positionQuery
+  )) ?? []
+  const offers = items?.orders.filter(o => matches(
+    [o.pair.id, '#' + o.id, o.lender ? 'lend' : 'borrow', o.expired ? 'expired' : ''].join(' '), orderQuery
+  )) ?? []
   const payout = !error && items ? payoutSummary(items.loans) : undefined
   const alerts = error ? (
     <>
@@ -170,7 +179,7 @@ export function Portfolio({
       {view === 'mine' && !error && items && items.loans.length > 0 && (
         <details className="panel pad">
           <summary>
-            On-chain positions · {items.loans.length} · {new Date(Number(items.time) * 1000).toLocaleTimeString()}
+            On-chain positions · {network.name} · {items.loans.length} · {new Date(Number(items.time) * 1000).toLocaleTimeString()}
           </summary>
           <Pages
             rows={items.loans}
@@ -194,11 +203,11 @@ export function Portfolio({
       {view === 'alerts' && !items && !error && <p role="status">Checking wallet actions…</p>}
       {view === 'portfolio' && (
         <>
-          <div className="between portfolioBar">
+          {section !== 'networks' && <div className="between portfolioBar">
             <p>{short(account)} · {network.name}</p>
             <button onClick={() => reload((x) => x + 1)}>Refresh portfolio</button>
             <ProtectionCenter account={account} refresh={() => reload((n) => n + 1)} />
-          </div>
+          </div>}
           {section === 'positions' && payout && items && (payout.count > 0 || payout.missing > 0) && (
             <section className="panel pad payouts">
               <div className="between">
@@ -256,11 +265,10 @@ export function Portfolio({
           </>}
           {section === 'positions' && <div className="between section">
             <h2>Current positions<Help topic="borrowing/repayment"/></h2>
-            {!error && items && items.loans.filter(eligible).length > 1 && (
-              <button className="primary" onClick={() => collect({ loans: items.loans })}>
-                Claim multiple positions
-              </button>
-            )}
+            {!!items?.loans.length && !error && <label className="listQuery">
+              <span>{positions.length} of {items.loans.length}</span>
+              <input type="search" aria-label="Filter positions" placeholder="Asset, loan # or role" value={positionQuery} onChange={e=>searchPositions(e.target.value)}/>
+            </label>}
           </div>}
           {(section === 'positions' || section === 'orders') && (error ? (
             <p role="alert">Could not verify your positions. Refresh your portfolio.</p>
@@ -269,23 +277,24 @@ export function Portfolio({
           ) : (
             section === 'positions' ?
               <section className="panel">
-                {!items.loans.length ? (
-                  <p className="empty">No supported loan positions found.</p>
+                {!positions.length ? (
+                  <p className="empty">{items.loans.length ? <>No matching positions. <button onClick={()=>searchPositions('')}>Clear filter</button></> : 'No supported loan positions found.'}</p>
                 ) : (
                   <Pages
-                    rows={items.loans}
+                    key={positionQuery} rows={positions}
                     render={(rows) =>
                       rows.map((l) => (
-                        <div className="between pad" key={l.id + String(l.borrower)}>
-                          <Identity pair={l.pair} /> Loan #{l.id} ·{' '}
+                        <article className="accountRow" key={l.id + String(l.borrower)}>
+                          <div><Identity pair={l.pair} /><small>{l.borrower ? 'Borrowing' : 'Lending'}</small></div>
+                          <div className="rowFacts"><strong>Loan #{l.id} ·{' '}
                           {l.status === 0
                             ? 'Active'
                             : l.status === 1
                               ? (l.pending ? 'Repaid · Available to claim' : 'Repaid')
                               : l.status === 4
                                 ? 'Fallback pending'
-                                : 'Other settlement'}
-                          {l.borrower && <PartTerms loan={l}/>}
+                                : 'Other settlement'}</strong>
+                          {l.borrower ? <PartTerms loan={l}/> : <span>{exact(l.principal)} {l.pair.coin} principal · {pct(l.rate)} APR · {l.days ? l.days+' days' : 'Term unavailable'}</span>}
                           <Health l={l} />
                           {l.estimate && (
                             <small>
@@ -293,6 +302,7 @@ export function Portfolio({
                               {l.pair.pledge} · Short by {exact(l.estimate.gap)} {l.pair.pledge}
                             </small>
                           )}
+                          </div><div className="rowControls">
                           {l.status === 0 && (
                             <button onClick={() => automate(l)}>{l.borrower ? 'Automate' : 'Renewal'}</button>
                           )}
@@ -300,28 +310,34 @@ export function Portfolio({
                             <button onClick={() => open(l)}>Convert or refinance</button>
                           )}
                           <button onClick={() => select(l)}>Manage {l.borrower ? 'borrowing' : 'lending'}</button>
-                        </div>
+                          </div>
+                        </article>
                       ))
                     }
                   />
                 )}
               </section>
               : <>
-              <h2 className="section">Orders you hold</h2>
+              <div className="section between"><h2>Orders you hold</h2>
+                {!!items.orders.length && <label className="listQuery">
+                  <span>{offers.length} of {items.orders.length}</span>
+                  <input type="search" aria-label="Filter open orders" placeholder="Asset, order # or role" value={orderQuery} onChange={e=>searchOrders(e.target.value)}/>
+                </label>}
+              </div>
               <section className="panel">
-                {!items.orders.length ? (
-                  <p className="empty">No supported open orders found.</p>
+                {!offers.length ? (
+                  <p className="empty">{items.orders.length ? <>No matching orders. <button onClick={()=>searchOrders('')}>Clear filter</button></> : 'No supported open orders found.'}</p>
                 ) : (
                   <Pages
-                    rows={items.orders}
+                    key={orderQuery} rows={offers}
                     render={(rows) =>
                       rows.map((o) => (
-                        <div key={o.id} className="between pad">
-                          <Identity pair={o.pair} />
-                          <span>
+                        <article key={o.id} className="accountRow">
+                          <a href={'#/markets/'+o.pair.id}><Identity pair={o.pair} /></a>
+                          <div className="rowFacts"><strong>
                             #{o.id} · {o.lender ? 'Lend' : 'Borrow'} {exact(o.open)} {o.pair.coin}
-                          </span>
-                          {o.expired ? 'Expired · Cancel to release funds' : 'Unfilled balance'}
+                          </strong><small>{o.expired ? 'Expired · Cancellation releases funds' : 'Unfilled balance'}</small></div>
+                          <div className="rowControls">
                           {!o.lender && o.expired && (
                             <button
                               onClick={() => {
@@ -333,7 +349,8 @@ export function Portfolio({
                             </button>
                           )}
                           <button onClick={() => select(o)}>Cancel order</button>
-                        </div>
+                          </div>
+                        </article>
                       ))
                     }
                   />
@@ -346,7 +363,8 @@ export function Portfolio({
           </div>}
           {section === 'history' && <>
           <h2 className="section">Loan history</h2>
-          <section className="panel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
+          <p>Loans linked to this wallet in the latest 200 network loans. Earlier loans may be missing.</p>
+          <section className="panel historyPanel">{feed ? <History loans={loans} /> : <p>History is unavailable.</p>}</section>
           </>}
         </>
       )}
