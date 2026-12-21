@@ -162,9 +162,11 @@ export function waitFigures(offers: readonly WaitOffer[], windowDays: WaitWindow
         continue;
       }
       // Still reserved: not in the market yet. Otherwise it joined the
-      // market when it opened, and is counted as posted then.
+      // market when it was both posted and open to everyone: the later of
+      // the two (an order posted after its open time joined when posted,
+      // Codex #4884 r1), and is counted as posted then.
       if (raw.heldUntil > asOf) continue;
-      o = { ...raw, postedAt: raw.heldUntil, heldUntil: null };
+      o = { ...raw, postedAt: Math.max(raw.postedAt, raw.heldUntil), heldUntil: null };
     }
     if (!inWindow(o.postedAt)) continue;
     const bucket = bucketOf(o);

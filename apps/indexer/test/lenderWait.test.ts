@@ -72,6 +72,14 @@ describe('lender wait: the rule', () => {
     expect(f).toMatchObject({ posted: 2, filled: 1, open: 1, endedHeld: 3, oneAddress: 0 });
   });
 
+  it('counts an order posted after its open time from its posting, never from the earlier open time (Codex #4884 r1)', () => {
+    // Open to everyone from 40 days ago, but posted 2 days ago: it joined
+    // the market when posted, inside the window.
+    const late = offer({ creator: addr(8), postedAt: NOW - 2 * DAY, heldUntil: NOW - 40 * DAY, firstFillAt: NOW - DAY, firstFillBorrower: addr(502) });
+    const [f] = waitFigures([late], 30, NOW);
+    expect(f).toMatchObject({ posted: 1, filled: 1, endedHeld: 0 });
+  });
+
   it('takes nearest-rank quantiles, never an interpolated figure', () => {
     expect(nearestRank([], 0.5)).toBeNull();
     expect(nearestRank([10, 20, 30, 40], 0.5)).toBe(20);

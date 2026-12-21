@@ -17,6 +17,7 @@
  * The struct's field list below is the call's argument, field for field; the
  * unit test reads the compiled `acceptOffer` ABI and refuses any drift.
  */
+import { termAtFill as libTermAtFill } from '@vaipakam/lib/dueBy';
 import type { AcceptTerms } from '../abi/contractStructs';
 import { encodeAbiParameters, keccak256, type TypedDataDefinition } from 'viem';
 import { ACCEPT_COMMITMENT_TYPES, acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
@@ -203,15 +204,14 @@ export interface AcceptContext {
 }
 
 /** #4734 — whole days from `now` to `dueBy`, rounded down, as
- *  `LibDueBy.daysLeft` counts them; 0 once the date has passed. */
-export function dueByDaysLeft(dueBy: bigint, now: bigint): bigint {
-  return dueBy > now ? (dueBy - now) / 86_400n : 0n;
-}
+ *  `LibDueBy.daysLeft` counts them; 0 once the date has passed. The one
+ *  rule lives in `@vaipakam/lib/dueBy`. */
+export { dueByDaysLeft } from '@vaipakam/lib/dueBy';
 
 /** The term a fill binds: the stored term, or on a due-by request the whole
  *  days left to the due date at `now` (`LibDueBy.term`). */
 export function termAtFill(o: Pick<StoredOffer, 'durationDays' | 'dueBy'>, now: bigint): bigint {
-  return o.dueBy === 0n ? o.durationDays : dueByDaysLeft(o.dueBy, now);
+  return libTermAtFill(o.durationDays, o.dueBy, now);
 }
 
 /** The message, from the offer as stored and the review's context. The Full

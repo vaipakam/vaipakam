@@ -37,6 +37,7 @@ import { chainConfig, jsonResponse } from './signedOfferRoutes';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { ceilingOf } from './signedOfferEip712';
 import { refreshOneMarketSummary } from './marketSummary';
+import { termAtFill } from '@vaipakam/lib/dueBy';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 
 const HEX64 = /^0x[0-9a-fA-F]{64}$/;
@@ -80,7 +81,7 @@ export async function handleSignedOfferWithdrawal(
   if (typeof body.orderHash !== 'string' || !HEX64.test(body.orderHash)) return jsonResponse({ error: 'bad-order-hash' }, 400);
   const orderHash = body.orderHash.toLowerCase() as Hex;
 
-  let row: { signer: string; lending_asset: string; collateral_asset: string; duration_days: number } | null;
+  let row: { signer: string; lending_asset: string; collateral_asset: string; duration_days: number; due_by: string | null } | null;
   try {
     const done = await env.DB.prepare(
       `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
@@ -90,7 +91,8 @@ export async function handleSignedOfferWithdrawal(
     // Already withdrawn: the same answer again, nothing changes.
     if (done) return jsonResponse({ chainId, orderHash, withdrawnAt: done.withdrawn_at }, 200);
     row = await env.DB.prepare(
-      `SELECT signer, lending_asset, collateral_asset, duration_days
+      `SELECT signer, lending_asset, collateral_asset, duration_days,
+              json_extract(order_json, '$.dueBy') AS due_by
          FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
     )
       .bind(chainId, orderHash)
@@ -138,7 +140,12 @@ export async function handleSignedOfferWithdrawal(
     await refreshOneMarketSummary(
       env.DB,
       chainId,
-      { lendingAsset: row.lending_asset, collateralAsset: row.collateral_asset, durationDays: Number(row.duration_days) },
+      {
+        lendingAsset: row.lending_asset,
+        collateralAsset: row.collateral_asset,
+        // #4734 — the market of the order's term now.
+        durationDays: Number(termAtFill(BigInt(row.duration_days), BigInt(row.due_by ?? '0'), BigInt(now))),
+      },
       now,
     );
   } catch (err) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OFFER_BORROWER } from '../offers/acceptTerms';
 import { ACCEPT_ERRORS, termsWaitSec } from '../offers/reads';
 import { BORROWER, offer } from '../offers/testOffer';
-import { acceptStampBound, changedBetween, promptCount, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, promptCount, resolveTermAt, reviewBlockers, type AcceptReview } from './acceptReview';
 import { acceptReceipt } from './receipt';
 import type { SaleFacts } from './saleFacts';
 
@@ -206,7 +206,8 @@ describe('retired vault-version refusal (#3204)', () => {
 describe('signed-offer refusals (#3552)', () => {
   it('read as the code this build cannot name, since previewAccept never reports them', () => {
     const signed = ACCEPT_ERRORS.filter((n) => n.startsWith('SignedOffer'));
-    expect(signed).toHaveLength(12);
+    // 18 since W9's #4810 taker stages and #4734 added their refusals; every one still reads unrecognised.
+    expect(signed).toHaveLength(18);
     for (const error of signed) {
       const preview = { ...review().preview, error };
       expect(reviewBlockers(review({ preview }), null, copy)).toEqual(['accept.err.Unrecognised']);
@@ -395,5 +396,21 @@ describe("the borrower's cost all in (#4444)", () => {
     const before = review();
     const after = review({ preview: { ...before.preview, lifEstimate: before.preview.lifEstimate + 1n } });
     expect(changedBetween(before, after, copy)).not.toBeNull();
+  });
+});
+
+describe('a due-by request’s term (#4734)', () => {
+  const NOW = 1_800_000_000n;
+  const dated = { ...review().offer, durationDays: 30n, dueBy: NOW + 7n * 86_400n + 10n };
+  it('states the whole days left at the chain clock, not the stored term', () => {
+    expect(resolveTermAt(dated, NOW).durationDays).toBe(7n);
+    const undated = { ...review().offer, dueBy: 0n };
+    expect(resolveTermAt(undated, NOW)).toBe(undated);
+  });
+  it('asks for a fresh review once the next whole day passes', () => {
+    const a = review({ offer: resolveTermAt(dated, NOW) });
+    const b = review({ offer: resolveTermAt(dated, NOW + 20n) });
+    expect(changedBetween(a, b, copy)).toBe('accept.changedOffer');
+    expect(changedBetween(a, review({ offer: resolveTermAt(dated, NOW + 5n) }), copy)).toBeNull();
   });
 });

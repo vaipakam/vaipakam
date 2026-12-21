@@ -7695,6 +7695,8 @@ export const copy = {
     },
     changedOffer: B('The offer'),
     changedPreview: B('What the offer gives you'),
+    // #4734 — a due-by request's term shrank by a day between review and signing.
+    termMoved: A('A whole day passed since your review, so this request’s term is shorter now. Review it again.'),
     changedFunds: B('Your wallet balance'),
     changedClass: B('What the protocol says about these tokens'),
     changedVault: B('Your vault'),

@@ -59,6 +59,8 @@ import { NO_COLLECTION, canonicalOrderJson, signedOfferColumns } from '@vaipakam
 import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferSet';
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
+import { signedTermAtSql } from './offerTermSql';
+import { termAtFill } from '@vaipakam/lib/dueBy';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
@@ -869,6 +871,15 @@ export async function handleSignedOfferPost(
       : jsonResponse({ error: 'signature-check-unavailable' }, 503);
   }
   const accepted = (status: 200 | 201) => jsonResponse({ chainId, orderHash }, status);
+  const withdrawnResponse = (withdrawnAt: number) =>
+    jsonResponse(
+      {
+        error: 'publication-withdrawn',
+        withdrawnAt,
+        message: 'The maker withdrew this order from the book. To list again, sign a new order.',
+      },
+      409,
+    );
 
   // #4810 — a withdrawal is final for its order: the book keeps only the
   // order's hash and the time, and takes neither the order nor its consent
@@ -879,16 +890,7 @@ export async function handleSignedOfferPost(
     )
       .bind(chainId, orderHash)
       .first<{ withdrawn_at: number }>();
-    if (withdrawn) {
-      return jsonResponse(
-        {
-          error: 'publication-withdrawn',
-          withdrawnAt: withdrawn.withdrawn_at,
-          message: 'The maker withdrew this order from the book. To list again, sign a new order.',
-        },
-        409,
-      );
-    }
+    if (withdrawn) return withdrawnResponse(withdrawn.withdrawn_at);
   } catch (err) {
     console.error('[signedOfferRoutes] withdrawal lookup failed', redactedError(err));
     return jsonResponse({ error: 'lookup-failed' }, 500);
@@ -1129,7 +1131,7 @@ export async function handleSignedOfferPost(
   // the same one the off-chain restore re-admits archived rows against (#1481).
   const columns = signedOfferColumns(order);
   try {
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT OR IGNORE INTO signed_offers
         (chain_id, order_hash, signer, order_json, signature,
          offer_type, lending_asset, collateral_asset, duration_days,
@@ -1139,7 +1141,10 @@ export async function handleSignedOfferPost(
          fill_mode, expires_at, deadline, nonce, public_from, publication_signature,
          status, filled_amount, created_at, updated_at, offer_set,
          last_event_block, last_event_tx_index, last_event_log_index)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (
+          SELECT 1 FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?
+        )`,
     )
       .bind(
         chainId,
@@ -1174,8 +1179,23 @@ export async function handleSignedOfferPost(
         // Born off chain: unknown (no event has changed it) unless the fill
         // seeded above was read, at the named block (see the gate above).
         ...lastEventBinds(seededAt),
+        // #4810 — the withdrawal check and the write are ONE statement, so a
+        // withdrawal landing after the lookup above can never be undone by
+        // this post (Codex #4884 r1).
+        chainId,
+        orderHash,
       )
       .run();
+    if ((inserted.meta?.changes ?? 0) === 0) {
+      // Nothing written: the order is already in the book (a repeat post,
+      // answered as before), or it was withdrawn since the lookup above.
+      const withdrawn = await env.DB.prepare(
+        `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
+      )
+        .bind(chainId, orderHash)
+        .first<{ withdrawn_at: number }>();
+      if (withdrawn) return withdrawnResponse(withdrawn.withdrawn_at);
+    }
     // #1270 — gasless posts never cross the chain scan, so the POST
     // maintains its own market's discovery row synchronously (the
     // scan-tail sweep would also catch it via updated_at, but only at
@@ -1190,7 +1210,9 @@ export async function handleSignedOfferPost(
         {
           lendingAsset: order.lendingAsset,
           collateralAsset: order.collateralAsset,
-          durationDays: Number(order.durationDays),
+          // #4734 — the market of the order's term now (a dated order's
+          // whole days left to its date).
+          durationDays: Number(termAtFill(BigInt(order.durationDays), BigInt(order.dueBy ?? '0'), BigInt(now))),
         },
         now,
       );
@@ -1328,6 +1350,9 @@ export async function handleSignedOffersGet(
     // and 0093 removed the older shapes (#1481, #3327).
     const perSideCap =
       signer !== null ? SIGNER_BOOK_ROWS_PER_SIDE : MAX_BOOK_ROWS_PER_SIDE;
+    // #4734 — an order is in the tenor of its term NOW: a dated order
+    // (stored term 0) the whole days left to its date (bound to `now`).
+    const BOOK_TERM = signedTermAtSql('', '?');
     const sideQuery = (offerType: 0 | 1, orderBy: string) =>
       env.DB.prepare(
         `SELECT order_hash, signer, order_json, signature, status,
@@ -1335,7 +1360,7 @@ export async function handleSignedOffersGet(
            FROM signed_offers
           WHERE chain_id = ? AND status = 'active'
             ${signer !== null ? '' : 'AND replay_pending_through IS NULL'}
-            AND lending_asset = ? AND collateral_asset = ? AND duration_days = ?
+            AND lending_asset = ? AND collateral_asset = ? AND ${BOOK_TERM} = ?
             AND offer_type = ?
             ${signer !== null ? 'AND signer = ?' : ''}
             AND (expires_at = 0 OR expires_at > ?)
@@ -1349,6 +1374,7 @@ export async function handleSignedOffersGet(
             chainId,
             lendingAsset,
             collateralAsset,
+            now,
             durationDays,
             offerType,
             ...(signer !== null ? [signer] : []),
@@ -1373,7 +1399,7 @@ export async function handleSignedOffersGet(
          FROM signed_offers
         WHERE chain_id = ? AND status = 'active'
           AND replay_pending_through IS NOT NULL
-          AND lending_asset = ? AND collateral_asset = ? AND duration_days = ?
+          AND lending_asset = ? AND collateral_asset = ? AND ${BOOK_TERM} = ?
           ${signer !== null ? 'AND signer = ?' : ''}
           AND (expires_at = 0 OR expires_at > ?)
           AND (deadline = 0 OR deadline > ?)
@@ -1384,6 +1410,7 @@ export async function handleSignedOffersGet(
           chainId,
           lendingAsset,
           collateralAsset,
+          now,
           durationDays,
           ...(signer !== null ? [signer] : []),
           now,
