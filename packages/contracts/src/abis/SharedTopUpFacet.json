@@ -253,6 +253,96 @@
   },
   {
     "type": "function",
+    "name": "previewSharedTopUpAfter",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "reserveAdds",
+        "type": "tuple[]",
+        "internalType": "struct SharedTopUpFacet.Leg[]",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "hf",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "moves",
+        "type": "tuple[]",
+        "internalType": "struct SharedTopUpFacet.Move[]",
+        "components": [
+          {
+            "name": "fromLoanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "toLoanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "fromHfBefore",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "toHfBefore",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      },
+      {
+        "name": "skips",
+        "type": "tuple[]",
+        "internalType": "struct SharedTopUpFacet.Skip[]",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reason",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "missing",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setSharedTopUp",
     "inputs": [
       {
