@@ -2407,3 +2407,22 @@ html:not([lang='en']) nav a {
 .comparison a { display: grid; grid-template-columns: 1fr auto; padding: .7rem 0; gap: .25rem .5rem; }
 .comparison a > svg { grid-column: 2; grid-row: 1 / 3; }
 .comparison a span { overflow-wrap: anywhere; }
+
+.guideLinks,.guideGrid{display:flex;gap:16px;flex-wrap:wrap}
+.guideLinks a,.guideArticle a,.userGuide>a{color:var(--green)}
+.guideGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));margin-top:22px}
+.guideGrid small{text-transform:capitalize;color:var(--muted)}
+.guideGrid h3{margin:8px 0 0}
+.guideGrid a:hover{border-color:var(--green)}
+.userGuide input{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(100%,600px);padding:14px;font-size:16px}
+button.topicInfo{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;min-width:44px;width:44px;height:44px;min-height:44px;border:0;background:none;padding:0;color:var(--muted);margin:0}
+button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
+.guidePanel{margin:0;position:fixed;inset:auto;width:min(360px,94vw);padding:18px;overscroll-behavior:contain}
+.guidePanel p,.guideArticle p{font-size:15px;line-height:1.6;max-width:65ch}
+.guidePanel.article{inset:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(490px,100vw);max-width:100vw;border-radius:0;padding:24px}
+.guideArticle{margin-block:22px;overflow-wrap:anywhere}
+.guidePanel:focus-visible,.topicInfo:focus-visible,.guidePanel button:focus-visible,.guideGrid a:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+@media(max-width:699px){
+  .guidePanel.brief{inset:auto 0 0;width:100%;max-width:100%;border-radius:20px 20px 0 0;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+  .guidePanel.article{width:100%;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+}

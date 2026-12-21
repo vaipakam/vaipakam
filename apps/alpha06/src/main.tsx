@@ -1,3 +1,4 @@
+import { Guide, Help } from './help/Guide.tsx'
 import { CreateOrder } from './CreateOrder.tsx'
 import { NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
 import { networkId, destination } from './chains.ts'
@@ -501,6 +502,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               <a href="#/insights">{t('Insights')} →</a>
             </div>
           </>
+        ) : page === 'guide' ? (
+          <Guide key={id} path={[id,payload].filter(Boolean).join('/')} />
         ) : page === 'insights' ? (
           <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}</h1>
           <Overview books={networks.all} title={t('Protocol overview')} /></>
