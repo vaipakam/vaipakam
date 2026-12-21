@@ -149,7 +149,7 @@ export async function visuals(url, chain, block) {
               })
           }
           for (const route of [
-            'home',
+            'home', 'guide', 'insights',
             'markets',
             'orders',
             'markets/mUSDC-mWETH',
@@ -170,6 +170,7 @@ export async function visuals(url, chain, block) {
               await page.getByLabel('Order network').waitFor()
             else if (!route.includes('/') || section === 'activity') {
               const title = {
+                guide: 'User guide', insights: 'Insights',
                 home: 'What would you like to do?',
                 markets: 'Fixed-rate markets',
                 orders: 'Orders',
@@ -201,6 +202,26 @@ export async function visuals(url, chain, block) {
               await page.locator('.privateEntry[href^="?network=84532"]').waitFor()
             }
             await page.waitForTimeout(200)
+            if (route === 'home') {
+              assert.equal(await page.locator('.overview').count(),0)
+              await button('About Order book').click()
+              await capture('brief')
+              await button('Read about Order book →').click()
+              await capture('article')
+              await page.keyboard.press('Escape')
+              assert.ok(await button('About Order book').evaluate(b=>document.activeElement===b))
+            }
+            if (route === 'guide') {
+              const query=page.getByLabel('Search guide')
+              await query.fill('unknown-topic-123')
+              await page.getByText(/No topics found/).waitFor()
+              await query.fill('reinvestment')
+              await page.locator('a[href="#/guide/lending/reinvestment"]').click()
+              await page.locator('.guideArticle').waitFor()
+              await capture('deep-link')
+              await page.getByText('← All topics').click()
+              await query.waitFor()
+            }
             await capture(route)
             if (route === 'markets/mUSDC-mWETH') {
               for (const name of ['Rates', 'Orders', 'Loan history', 'Risk']) {

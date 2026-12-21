@@ -293,3 +293,9 @@ The pinned rehearsal now creates 16 rules through Auto-lend on a disposable snap
 ### Auto-lend price records
 
 The rules journey rechecks the lending balance before editing a rule. Offline cases cover missing records on one or both assets, midnight UTC, unusable data and failed reads. On a live network, compare a waiting rule with the previous two complete UTC hours, then recheck after the hour changes. Only a passing protocol check clears the wait. Verify an actual keeper fill separately.
+
+### Guide, language and reviews
+
+Run `npm run test:portfolio` for link coverage, terminology, owner-specific returns and refusal freshness. Browser branches verify a draft survives guide use without a transaction, disabled consent and transfer destinations. The multi-network visual suite opens brief help, expands the guide, checks Escape and focus restoration, searches with and without results and visits Insights in both themes at phone and desktop widths. Check actual headings for clipping and ensure fees and warnings remain outside help.
+
+For the live lifecycle use a dedicated testnet rule, record initial available funds and confirm an independent match. Verify partial repayment, held return, full repayment and roll from receipts. Without adding lender funds, request more than the available balance before the roll. Verify a second match. Compare My activity with the receipts and check the missing-token fallback when the opening event is outside the loaded pages. A fork cannot verify the live service.
