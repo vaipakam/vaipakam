@@ -5608,6 +5608,8 @@
     "GraceSalePrices": "起始价格必须大于零，且不低于最低价格。",
     "GraceSaleDefaultRefused": "这笔贷款的违约目前无法进行，因此无法启动出售。借款人仍可启动自己的出售。",
     "GraceSaleFillRefused": "此出售目前无法成交：已结束、仅限其他买方、出价低于当前价格、贷款的违约现在只会出售所需部分，或网络仍在从中断中恢复。",
-    "GraceSaleNotLive": "这笔贷款没有进行中的宽限期出售。"
+    "GraceSaleNotLive": "这笔贷款没有进行中的宽限期出售。",
+    "ReserveFromVaultTakesNoPermit": "从金库注资的储备使用您的金库余额，因此不需要钱包许可。请在不使用许可的情况下从金库注资，或从钱包注资。",
+    "ShorterTermNeedsFullTermInterest": "“此期限或更短”只适用于按整个期限收取利息的报价。只按实际持有时间收取利息的报价本来就接受更短的期限，因此请关闭该选项后重试。"
   }
 }

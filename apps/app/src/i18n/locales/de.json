@@ -5608,6 +5608,8 @@
     "GraceSalePrices": "Der Startpreis muss größer als null und mindestens so hoch wie der Mindestpreis sein.",
     "GraceSaleDefaultRefused": "Der Ausfall dieses Kredits könnte jetzt nicht stattfinden, daher kann kein Verkauf gestartet werden. Der Kreditnehmer kann weiterhin seinen eigenen starten.",
     "GraceSaleFillRefused": "Dieser Verkauf kann jetzt nicht ausgeführt werden: Er ist beendet, er ist für einen anderen Käufer, der gebotene Preis liegt unter dem aktuellen Preis, der Ausfall des Kredits würde jetzt nur das Nötige verkaufen, oder das Netzwerk erholt sich noch von einem Ausfall.",
-    "GraceSaleNotLive": "Dieser Kredit hat keinen laufenden Verkauf in der Kulanzfrist."
+    "GraceSaleNotLive": "Dieser Kredit hat keinen laufenden Verkauf in der Kulanzfrist.",
+    "ReserveFromVaultTakesNoPermit": "Eine aus Ihrem Tresor finanzierte Reserve nutzt Ihr Tresorguthaben und braucht daher keine Wallet-Freigabe. Finanzieren Sie sie ohne Freigabe aus Ihrem Tresor oder aus Ihrer Wallet.",
+    "ShorterTermNeedsFullTermInterest": "„Diese Laufzeit oder kürzer“ gilt nur für ein Angebot, das Zinsen für die ganze Laufzeit berechnet. Ein Angebot, das Zinsen nur für die gehaltene Zeit berechnet, nimmt kürzere Laufzeiten bereits an. Schalten Sie die Option aus und versuchen Sie es erneut."
   }
 }

@@ -5608,6 +5608,8 @@
     "GraceSalePrices": "Le prix de départ doit être supérieur à zéro et au moins égal au prix minimum.",
     "GraceSaleDefaultRefused": "Le défaut de ce prêt ne pourrait pas avoir lieu maintenant, donc aucune vente ne peut être lancée. L’emprunteur peut toujours lancer la sienne.",
     "GraceSaleFillRefused": "Cette vente ne peut pas être exécutée maintenant : elle est terminée, elle est destinée à un autre acheteur, le prix proposé est inférieur au prix actuel, le défaut du prêt ne vendrait plus que le nécessaire, ou le réseau se remet encore d’une interruption.",
-    "GraceSaleNotLive": "Ce prêt n’a aucune vente active pendant le délai de grâce."
+    "GraceSaleNotLive": "Ce prêt n’a aucune vente active pendant le délai de grâce.",
+    "ReserveFromVaultTakesNoPermit": "Une réserve financée depuis votre coffre utilise le solde de votre coffre : elle ne prend donc aucun permis du portefeuille. Financez-la depuis votre coffre sans permis, ou depuis votre portefeuille.",
+    "ShorterTermNeedsFullTermInterest": "« Cette durée ou moins » ne s’applique qu’à une offre qui facture les intérêts sur toute la durée. Une offre qui ne facture les intérêts que pour le temps écoulé accepte déjà des durées plus courtes : désactivez l’option et réessayez."
   }
 }

@@ -5608,6 +5608,8 @@
     "GraceSalePrices": "El precio inicial debe ser mayor que cero y al menos igual al precio mínimo.",
     "GraceSaleDefaultRefused": "El impago de este préstamo no podría realizarse ahora, así que no se puede iniciar ninguna venta. El prestatario aún puede iniciar la suya.",
     "GraceSaleFillRefused": "Esta venta no se puede ejecutar ahora: ha terminado, es para otro comprador, el precio ofrecido es inferior al actual, el impago del préstamo ahora vendería solo lo necesario, o la red aún se recupera de una interrupción.",
-    "GraceSaleNotLive": "Este préstamo no tiene ninguna venta activa en el periodo de gracia."
+    "GraceSaleNotLive": "Este préstamo no tiene ninguna venta activa en el periodo de gracia.",
+    "ReserveFromVaultTakesNoPermit": "Una reserva financiada desde tu bóveda usa el saldo de tu bóveda, así que no lleva permiso de la cartera. Finánciala desde tu bóveda sin permiso, o desde tu cartera.",
+    "ShorterTermNeedsFullTermInterest": "«Este plazo o uno más corto» solo se aplica a una oferta que cobra intereses por todo el plazo. Una oferta que cobra intereses solo por el tiempo que se mantiene ya acepta plazos más cortos, así que desactiva la opción y vuelve a intentarlo."
   }
 }
