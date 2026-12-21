@@ -34,7 +34,7 @@ import { type Env, getChainConfigs, type ChainConfig } from './env';
 import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI } from './diamondAbi';
 import { chainNotServed, requestedChainId } from './servedChain';
 import {
-  refreshOneMarketSummary,
+  refreshMarketPairSummaries,
   seedMarketSweepCursorIfAbsent,
 } from './marketSummary';
 import {
@@ -76,7 +76,6 @@ import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } f
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
 import { signedTermAtSql } from './offerTermSql';
-import { termAtFill } from '@vaipakam/lib/dueBy';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
@@ -1202,23 +1201,20 @@ export async function handleSignedOfferPost(
       if (withdrawn) return withdrawnResponse(withdrawn.withdrawn_at);
     }
     // #1270 — gasless posts never cross the chain scan, so the POST
-    // maintains its own market's discovery row synchronously (the
+    // maintains its own pair's discovery rows synchronously (the
     // scan-tail sweep would also catch it via updated_at, but only at
     // scan cadence — a fresh signed-only market should be discoverable
     // immediately). Fail-open: the row is persisted and served by
     // GET /signed-offers regardless; a summary hiccup self-heals on
     // the next sweep.
     try {
-      await refreshOneMarketSummary(
+      // #4734 (Codex #4884 r4) — every tenor of the order's pair, never the
+      // one tenor its term has now: a dated order moves between tenors as
+      // days pass, and the pair is the one unit every refresh shares.
+      await refreshMarketPairSummaries(
         env.DB,
         chainId,
-        {
-          lendingAsset: order.lendingAsset,
-          collateralAsset: order.collateralAsset,
-          // #4734 — the market of the order's term now (a dated order's
-          // whole days left to its date).
-          durationDays: Number(termAtFill(BigInt(order.durationDays), BigInt(order.dueBy ?? '0'), BigInt(now))),
-        },
+        { lendingAsset: order.lendingAsset, collateralAsset: order.collateralAsset },
         now,
       );
       // #1270 (Codex #1288 r5) — best-effort OPTIMIZATION: on a chain

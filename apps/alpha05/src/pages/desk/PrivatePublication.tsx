@@ -26,12 +26,17 @@ type Hex = `0x${string}`;
 
 const STATUS_POLL_MS = 60_000;
 
-type Step =
-  | { kind: 'idle' }
-  | { kind: 'scheduling' }
+/** What the maker is doing now. Back to `idle` as soon as a step's answer
+ *  is in, so the controls the book's status allows come back (Codex #4884
+ *  r4): a schedule that failed can be tried again, and a scheduled order can
+ *  be taken off. */
+type Op = 'idle' | 'scheduling' | 'confirm-withdraw' | 'withdrawing';
+
+/** The answer of the last step, shown until the next step starts. Kept apart
+ *  from `Op` so showing a result never holds the controls back. */
+type Shown =
+  | { kind: 'none' }
   | { kind: 'scheduled'; answer: ScheduleAnswer }
-  | { kind: 'confirm-withdraw' }
-  | { kind: 'withdrawing' }
   | { kind: 'withdrawn'; answer: WithdrawAnswer | { kind: 'not-signed'; reason: string } };
 
 /**
@@ -64,7 +69,8 @@ export function PrivatePublication({
   const world = useWorldRail();
   const config = useConfig();
   const queryClient = useQueryClient();
-  const [step, setStep] = useState<Step>({ kind: 'idle' });
+  const [op, setOp] = useState<Op>('idle');
+  const [shown, setShown] = useState<Shown>({ kind: 'none' });
   const opens = opensToAll(offer.order);
   const noBook = world.indexer.origin === null;
   const key = worldKey(offer.chainId, 'privatePublication', offer.orderHash);
@@ -81,38 +87,50 @@ export function PrivatePublication({
   const reasonOf = (e: unknown) => refusalFromError(e).reason;
   const refresh = () => queryClient.invalidateQueries({ queryKey: key });
 
+  // Each step ends back at `idle` whatever happens (a `finally`), so no
+  // answer, and no throw, can leave the controls hidden.
   const schedule = async () => {
-    setStep({ kind: 'scheduling' });
-    const answer = await scheduleOnBook(
-      world.indexer,
-      offer,
-      diamond,
-      (typed) => signTypedDataFor(config, offer.chainId, { account: own.account, ...typed }),
-      reasonOf,
-    );
-    setStep({ kind: 'scheduled', answer });
+    setOp('scheduling');
+    setShown({ kind: 'none' });
+    try {
+      const answer = await scheduleOnBook(
+        world.indexer,
+        offer,
+        diamond,
+        (typed) => signTypedDataFor(config, offer.chainId, { account: own.account, ...typed }),
+        reasonOf,
+      );
+      setShown({ kind: 'scheduled', answer });
+    } finally {
+      setOp('idle');
+    }
     await refresh();
   };
 
   const withdraw = async () => {
-    setStep({ kind: 'withdrawing' });
-    let signature: Hex;
+    setOp('withdrawing');
+    setShown({ kind: 'none' });
     try {
-      signature = await signTypedDataFor(config, offer.chainId, {
-        account: own.account,
-        ...publicationTypedData('WithdrawSignedOfferPublication', offer.chainId, diamond, offer.orderHash),
-      });
-    } catch (e) {
-      setStep({ kind: 'withdrawn', answer: { kind: 'not-signed', reason: reasonOf(e) } });
-      return;
+      let signature: Hex;
+      try {
+        signature = await signTypedDataFor(config, offer.chainId, {
+          account: own.account,
+          ...publicationTypedData('WithdrawSignedOfferPublication', offer.chainId, diamond, offer.orderHash),
+        });
+      } catch (e) {
+        setShown({ kind: 'withdrawn', answer: { kind: 'not-signed', reason: reasonOf(e) } });
+        return;
+      }
+      const answer = await withdrawPublication(world.indexer, offer.chainId, offer.orderHash, signature);
+      setShown({ kind: 'withdrawn', answer });
+    } finally {
+      setOp('idle');
     }
-    const answer = await withdrawPublication(world.indexer, offer.chainId, offer.orderHash, signature);
-    setStep({ kind: 'withdrawn', answer });
     await refresh();
   };
 
   const p = status.data;
-  const busy = step.kind === 'scheduling' || step.kind === 'withdrawing';
+  const busy = op === 'scheduling' || op === 'withdrawing';
   return (
     <div data-testid="desk-private-publication" data-publication={p?.kind ?? (status.isError ? 'failed' : 'reading')}>
       <p className="tier-b">{format('privateLink.opensToAllAt', { at: formatUtc(at) })}</p>
@@ -129,7 +147,7 @@ export function PrivatePublication({
           {p.kind === 'withdrawn' && format('privateLink.bookWithdrawn', { at: formatUtc(p.at) })}
         </p>
       )}
-      {takeable && p?.kind === 'not-held' && step.kind === 'idle' && (
+      {takeable && p?.kind === 'not-held' && op === 'idle' && (
         <>
           <p className="tier-a">{format('privateLink.scheduleNote', { at: formatUtc(at) })}</p>
           <p className="actions">
@@ -139,14 +157,17 @@ export function PrivatePublication({
           </p>
         </>
       )}
-      {takeable && (p?.kind === 'scheduled' || p?.kind === 'listed') && step.kind === 'idle' && (
+      {takeable && (p?.kind === 'scheduled' || p?.kind === 'listed') && op === 'idle' && (
         <p className="actions">
-          <button type="button" className="btn" onClick={() => setStep({ kind: 'confirm-withdraw' })} data-testid="desk-private-withdraw">
+          <button type="button" className="btn" onClick={() => {
+              setShown({ kind: 'none' });
+              setOp('confirm-withdraw');
+            }} data-testid="desk-private-withdraw">
             {text('privateLink.withdraw')}
           </button>
         </p>
       )}
-      {step.kind === 'confirm-withdraw' && (
+      {op === 'confirm-withdraw' && (
         <>
           <Notice tone="warn" tier="A">
             {text('privateLink.withdrawNote')}
@@ -155,15 +176,15 @@ export function PrivatePublication({
             <button type="button" className="btn" onClick={() => void withdraw()} data-testid="desk-private-withdraw-confirm">
               {text('privateLink.withdrawConfirm')}
             </button>
-            <button type="button" className="btn" onClick={() => setStep({ kind: 'idle' })}>
+            <button type="button" className="btn" onClick={() => setOp('idle')}>
               {text('privateLink.withdrawBack')}
             </button>
           </p>
         </>
       )}
-      {busy && <p className="tier-b">{text(step.kind === 'scheduling' ? 'privateLink.scheduling' : 'privateLink.withdrawing')}</p>}
-      {step.kind === 'scheduled' && <ScheduleResult answer={step.answer} opensAt={at} copy={copy} />}
-      {step.kind === 'withdrawn' && <WithdrawResult answer={step.answer} copy={copy} />}
+      {busy && <p className="tier-b">{text(op === 'scheduling' ? 'privateLink.scheduling' : 'privateLink.withdrawing')}</p>}
+      {shown.kind === 'scheduled' && <ScheduleResult answer={shown.answer} opensAt={at} copy={copy} />}
+      {shown.kind === 'withdrawn' && <WithdrawResult answer={shown.answer} copy={copy} />}
     </div>
   );
 }

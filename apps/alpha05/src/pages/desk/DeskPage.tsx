@@ -110,7 +110,8 @@ export function DeskPage() {
     staleTime: BOOK_POLL_MS / 2,
     retry: 1,
   });
-  const nowSec = useNow() / 1000;
+  // Whole seconds, as the contracts count them (Codex #4884 r4).
+  const nowSec = Math.floor(useNow() / 1000);
   // The chain's own records keep a loan-bound offer or a takeover request
   // off the ladder, whatever the index says (#3844).
   const links = useBookLinks(chain, book.data?.rows ?? []);

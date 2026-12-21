@@ -13,24 +13,30 @@
  * again.
  */
 
+import { wholeSeconds, type Clock } from './clock.mjs';
+
+export type { Clock } from './clock.mjs';
+
 /** One day in seconds, as `LibDueBy` counts whole days. */
 export const DAY_SECONDS = 86_400n;
 
 /** Whole days from `now` to `dueBy` (unix seconds), rounded down; 0 once the
- *  date is less than one day away. */
-export function dueByDaysLeft(dueBy: bigint, now: bigint): bigint {
-  return dueBy > now ? (dueBy - now) / DAY_SECONDS : 0n;
+ *  date is less than one day away. Every clock here is a {@link Clock}: a
+ *  fractional one is floored once, at the rule's entry. */
+export function dueByDaysLeft(dueBy: bigint, now: Clock): bigint {
+  const t = wholeSeconds(now);
+  return dueBy > t ? (dueBy - t) / DAY_SECONDS : 0n;
 }
 
 /** The term a fill at `now` binds: the stored term, or on a dated request
  *  (`dueBy` non-zero) the whole days left to its date. */
-export function termAtFill(durationDays: bigint, dueBy: bigint, now: bigint): bigint {
+export function termAtFill(durationDays: bigint, dueBy: bigint, now: Clock): bigint {
   return dueBy === 0n ? durationDays : dueByDaysLeft(dueBy, now);
 }
 
 /** The clock in unix seconds. */
 export function nowSeconds(): bigint {
-  return BigInt(Math.floor(Date.now() / 1000));
+  return wholeSeconds(Date.now() / 1000);
 }
 
 /** An offer's term fields in any of the forms the apps carry them: an
@@ -45,14 +51,14 @@ export interface TermFields {
  *  not known (`dueBy` null or absent) shows its stored term; every accept
  *  reads the offer on chain before anything is signed and refuses terms that
  *  differ from its review. */
-export function offerTermNow(o: TermFields, now: bigint = nowSeconds()): number {
+export function offerTermNow(o: TermFields, now: Clock = nowSeconds()): number {
   return Number(termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? 0), now));
 }
 
 /** The first second at which a dated request's term (whole days left to
  *  `dueBy`) is one day shorter than it is at `now`; null when the term is
  *  already 0 (it never changes again) or the request carries no date. */
-export function termChangesAt(dueBy: bigint, now: bigint): bigint | null {
+export function termChangesAt(dueBy: bigint, now: Clock): bigint | null {
   if (dueBy === 0n) return null;
   const left = dueByDaysLeft(dueBy, now);
   return left === 0n ? null : dueBy - left * DAY_SECONDS + 1n;
@@ -73,7 +79,8 @@ export interface OfferTermView {
   changesAt: bigint | null;
 }
 
-export function offerTermView(o: TermFields, now: bigint = nowSeconds()): OfferTermView {
+export function offerTermView(o: TermFields, now: Clock = nowSeconds()): OfferTermView {
   const dueBy = BigInt(o.dueBy ?? 0);
-  return { termDays: offerTermNow(o, now), asOf: now, changesAt: termChangesAt(dueBy, now) };
+  const asOf = wholeSeconds(now);
+  return { termDays: offerTermNow(o, asOf), asOf, changesAt: termChangesAt(dueBy, asOf) };
 }

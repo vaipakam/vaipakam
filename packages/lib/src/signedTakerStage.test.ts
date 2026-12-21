@@ -72,3 +72,16 @@ describe('signedTakerStage', () => {
     expect(signedTakerStage(rule({ openToAllAt: '1' }), OTHER, 5n)).toBe('OpenTimeWithoutTaker');
   });
 });
+
+describe('signedTakerStage with a fractional clock (Codex #4884 r4)', () => {
+  it('floors the clock: a list that opens at a whole second is not open a fraction before it', () => {
+    const order = {
+      allowedTaker: '0x00000000000000000000000000000000000000c3',
+      takerRoot: `0x${'ab'.repeat(32)}`,
+      listOpenAt: '1800000001',
+      openToAllAt: '1900000000',
+    };
+    expect(signedTakerStage(order, undefined, 1_800_000_000.999, true)).toBe('ListNotYetOpen');
+    expect(signedTakerStage(order, undefined, 1_800_000_001.2, true)).toBeNull();
+  });
+});

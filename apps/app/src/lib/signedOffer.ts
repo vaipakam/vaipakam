@@ -490,7 +490,7 @@ export function signedRowToDeskRow(
     // the one rule: a signed order due by a date signs `durationDays` 0, so
     // the stored figure is never its tenor. The date travels with the row,
     // so every market check reads the term the same way (`isLiveMarketRow`).
-    durationDays: offerTermNow({ durationDays: Number(o.durationDays), dueBy: Number(o.dueBy) }, BigInt(nowSec)),
+    durationDays: offerTermNow({ durationDays: Number(o.durationDays), dueBy: Number(o.dueBy) }, nowSec),
     dueBy: Number(o.dueBy),
     positionTokenId: '0',
     prepayAsset: o.prepayAsset,

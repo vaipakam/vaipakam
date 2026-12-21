@@ -159,7 +159,8 @@ type TakerFields = Pick<SignedOrderWire, 'allowedTaker' | 'takerRoot' | 'listOpe
 export function signedTakerStage(
   order: TakerFields,
   taker: string | undefined,
-  now: bigint,
+  /** Unix seconds, whole or fractional; floored once inside. */
+  now: number | bigint,
   onList?: boolean,
 ): SignedTakerStageRefusal | null;
 export function signedTakerFormProblem(order: TakerFields): SignedTakerFormProblem | null;

@@ -31,3 +31,25 @@ describe('dueBy (#4734)', () => {
     expect(offerTermView({ durationDays: 9, dueBy: 0 }, now)).toEqual({ termDays: 9, asOf: now, changesAt: null });
   });
 });
+
+describe('a fractional clock (Codex #4884 r4)', () => {
+  // A screen's clock is milliseconds / 1000: a fraction. Every rule floors it
+  // once, at its entry, so a caller never converts it.
+  const frac = 1_800_000_000.123;
+  const whole = 1_800_000_000n;
+  it('reads the term and the view at the whole second below', () => {
+    const o = { durationDays: 0, dueBy: Number(whole + 7n * DAY_SECONDS) };
+    expect(offerTermNow(o, frac)).toBe(7);
+    expect(offerTermView(o, frac)).toEqual(offerTermView(o, whole));
+    expect(offerTermView(o, frac).asOf).toBe(whole);
+    expect(termAtFill(0n, whole + DAY_SECONDS, frac)).toBe(1n);
+    expect(dueByDaysLeft(whole + DAY_SECONDS, frac)).toBe(1n);
+    expect(termChangesAt(whole + 2n * DAY_SECONDS, frac)).toBe(termChangesAt(whole + 2n * DAY_SECONDS, whole));
+  });
+  it('a date exactly one day after the whole second is one day, not zero', () => {
+    expect(dueByDaysLeft(whole + DAY_SECONDS, frac)).toBe(1n);
+  });
+  it('refuses a clock that is not a number', () => {
+    expect(() => offerTermNow({ durationDays: 0, dueBy: 1 }, Number.NaN)).toThrow(RangeError);
+  });
+});

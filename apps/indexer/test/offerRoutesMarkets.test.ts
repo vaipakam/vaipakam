@@ -21,7 +21,6 @@ import { handleOffersMarkets } from '../src/offerRoutes';
 import {
   refreshMarketSummaries,
   refreshMarketPairSummaries,
-  refreshOneMarketSummary,
   seedMarketSweepCursorIfAbsent,
   MARKET_SWEEP_CURSOR_KIND,
 } from '../src/marketSummary';
@@ -433,26 +432,16 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
   });
 
-  it('refreshOneMarketSummary (the signed-POST path) maintains exactly its own market', async () => {
+  it('refreshMarketPairSummaries (the signed-POST path) maintains exactly its own pair', async () => {
     const h = freshDb();
     insertSigned(h, { orderHash: 's-1', offerType: 0, lendingAsset: L1, durationDays: 7, rateBps: 450 });
     insertOffer(h, { offerType: 0, lendingAsset: L2, durationDays: 30, rateBps: 500 });
-    // Only L1's market is refreshed — L2 stays absent until ITS touch.
-    await refreshOneMarketSummary(
-      h.d1 as D1Database,
-      CHAIN_ID,
-      { lendingAsset: L1, collateralAsset: C1, durationDays: 7 },
-      2_000,
-    );
+    // Only L1's pair is refreshed — L2 stays absent until ITS touch.
+    await refreshMarketPairSummaries(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1 }, 2_000);
     expect(summaryRows(h)).toEqual([{ lending_asset: L1, total: 1 }]);
     // Re-running after the row is gone deletes the summary row too.
     h.db.prepare(`UPDATE signed_offers SET status = 'cancelled'`).run();
-    await refreshOneMarketSummary(
-      h.d1 as D1Database,
-      CHAIN_ID,
-      { lendingAsset: L1, collateralAsset: C1, durationDays: 7 },
-      3_000,
-    );
+    await refreshMarketPairSummaries(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1 }, 3_000);
     expect(summaryRows(h)).toEqual([]);
   });
 
@@ -487,9 +476,39 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
       { lending_asset: L1, duration_days: 9, total: 1 },
       { lending_asset: L2, duration_days: 9, total: 1 },
     ]);
-    // The one-market refresh groups the signed order at its term now.
-    await refreshOneMarketSummary(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1, durationDays: 8 }, T0 + 2 * DAY + 50);
-    expect(tenors().filter((r) => r.lending_asset === L1).map((r) => r.duration_days).sort()).toEqual([8, 9]);
+    // The pair refresh regroups the signed order at its term now, and clears
+    // the tenor it was counted in.
+    await refreshMarketPairSummaries(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1 }, T0 + 2 * DAY + 50);
+    expect(tenors().filter((r) => r.lending_asset === L1).map((r) => r.duration_days)).toEqual([8]);
+  });
+
+  it('a late sweep across several days clears a tenor a POST refresh filled between sweeps (Codex #4884 r4)', async () => {
+    const h = freshDb();
+    const DAY = 86_400;
+    const T0 = 1_000_000;
+    insertSigned(h, { orderHash: 'dated', offerType: 1, lendingAsset: L1, durationDays: 0, rateBps: 450 });
+    h.db.prepare(`UPDATE signed_offers SET order_json = ?, updated_at = ? WHERE order_hash = 'dated'`).run(
+      JSON.stringify({ dueBy: String(T0 + 10 * DAY + 100) }),
+      T0,
+    );
+    const tenors = () =>
+      h.db
+        .prepare(`SELECT duration_days FROM market_summary WHERE chain_id = ${CHAIN_ID} ORDER BY duration_days`)
+        .all()
+        .map((r) => (r as { duration_days: number }).duration_days);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, T0 - 10, T0, 0, 0);
+    expect(tenors()).toEqual([10]);
+    // Two days on, a POST on the pair (before any sweep) counts the order
+    // under 8: a tenor neither the last sweep's time nor the next one names.
+    await refreshMarketPairSummaries(h.d1 as D1Database, CHAIN_ID, { lendingAsset: L1, collateralAsset: C1 }, T0 + 2 * DAY + 50);
+    expect(tenors()).toEqual([8]);
+    // The next sweep runs five days after the last one. It still clears 8.
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, T0, T0 + 5 * DAY + 50, 0, 0);
+    expect(tenors()).toEqual([5]);
+    // And once the order is withdrawn, the same late sweep shape leaves no row.
+    h.db.prepare(`UPDATE signed_offers SET status = 'cancelled', updated_at = ?`).run(T0 + 6 * DAY);
+    await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, T0 + 5 * DAY + 50, T0 + 7 * DAY, 0, 0);
+    expect(tenors()).toEqual([]);
   });
 
   it('the pair refresh drops a withdrawn dated order from the tenor it was counted in, not only its term now (Codex #4884 r2)', async () => {
