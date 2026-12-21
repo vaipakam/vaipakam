@@ -848,7 +848,9 @@ but a second runner with the same key would send beside the primary.
 
 **A refusal means stop.** A 4xx or auth refusal from a database holds the
 keeper; it is never an outage to ride out. Revoking the database token is the
-owner's way to stop a stay from outside the machine.
+owner's way to stop a stay from outside the machine, but only while a
+database still answers: with both unreachable the refusal is never seen, so
+stop the unit on the machine instead.
 
 **Turn it off** by setting `CHAIN_ONLY_MODE_ENABLED=` and restarting. A stay in
 progress ends on the next tick, and the journal is still uploaded once the
