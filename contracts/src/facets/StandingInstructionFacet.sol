@@ -421,13 +421,24 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
 
     /// @notice #4537 A4 — name the leg asset a basket borrowing's collateral
     ///         reserve holds and its top-up adds to: one of the legs of the
-    ///         borrowing's one basket loan. The caller manages the borrowing's
-    ///         owner. Refused while the owner's collateral reserve for the
-    ///         borrowing holds anything, so a reserve never holds two assets.
-    ///         Raises the settings version.
-    function setReserveLeg(uint256 borrowingId, address asset) external {
+    ///         borrowing's one basket loan. Name the borrowing, or the loan
+    ///         (its borrowing; for a loan in none, one opened for it in the
+    ///         same call), as {fundBorrowingReserve} and
+    ///         {setStandingInstructions} do, so the owner names the leg in one
+    ///         step. The caller manages the borrowing's owner. Refused while
+    ///         the owner's collateral reserve for the borrowing holds
+    ///         anything, so a reserve never holds two assets. Raises the
+    ///         settings version.
+    /// @return b The borrowing set.
+    function setReserveLeg(uint256 borrowingId, uint256 loanId, address asset)
+        external
+        nonReentrant
+        returns (uint256 b)
+    {
         LibPausable.requireNotPaused();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        b = LibBorrowing.resolveOrOpen(s, borrowingId, loanId);
+        borrowingId = b;
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, borrowingId);
         if (br.collateralAsset != address(0)) revert ReserveLegInvalid(borrowingId, asset);
         uint256 reserved = s.borrowingCollateralReserve[borrowingId][br.owner];

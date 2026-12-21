@@ -142,7 +142,7 @@ contract BasketTopUpTest is SetupTest {
 
     function _nameLeg(uint256 b, address asset) internal {
         vm.prank(borrower);
-        _si().setReserveLeg(b, asset);
+        _si().setReserveLeg(b, 0, asset);
     }
 
     function _fund(uint256 b, uint256 amount) internal {
@@ -207,12 +207,26 @@ contract BasketTopUpTest is SetupTest {
         assertEq(_reserve(b).collateralAsset, tokB, "the reserve holds leg B");
     }
 
+    /// @notice Named by the loan, the leg is set in one step: the loan's
+    ///         borrowing is opened in the same call and returned.
+    function test_reserveLeg_byLoanOpensTheBorrowing() public {
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN), 0, "no borrowing yet");
+        vm.prank(borrower);
+        uint256 b = _si().setReserveLeg(0, LOAN, tokB);
+        assertGt(b, 0);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN), b, "the loan counts in it");
+        assertEq(_reserve(b).collateralAsset, tokB, "the reserve holds leg B");
+        // Named again by the loan, the same borrowing is used.
+        vm.prank(borrower);
+        assertEq(_si().setReserveLeg(0, LOAN, tokB), b);
+    }
+
     /// @notice An asset that is no leg of the loan is refused.
     function test_reserveLeg_refusesANonLeg() public {
         uint256 b = _open();
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.ReserveLegInvalid.selector, b, mockERC20));
-        _si().setReserveLeg(b, mockERC20);
+        _si().setReserveLeg(b, 0, mockERC20);
     }
 
     /// @notice Only the borrowing's owner (its manager) names the leg.
@@ -220,7 +234,7 @@ contract BasketTopUpTest is SetupTest {
         uint256 b = _open();
         vm.prank(lender);
         vm.expectRevert();
-        _si().setReserveLeg(b, tokB);
+        _si().setReserveLeg(b, 0, tokB);
     }
 
     /// @notice The leg changes only while the reserve is empty, so a reserve
@@ -231,7 +245,7 @@ contract BasketTopUpTest is SetupTest {
         _fund(b, 100 ether);
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.ReserveLegInUse.selector, b, 100 ether));
-        _si().setReserveLeg(b, mockCollateralERC20);
+        _si().setReserveLeg(b, 0, mockCollateralERC20);
     }
 
     /// @notice A basket borrowing's collateral reserve is not offered until
