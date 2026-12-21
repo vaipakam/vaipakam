@@ -1,3 +1,4 @@
+import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
@@ -144,8 +145,10 @@ export function ReviewDialog({
     >
       <p>{network.name} · {short(account)}</p>
       <Identity pair={pair} /><Help topic="borrowing/loan-to-value"/>
+      {opened && !lend && <OpenedLoans account={account} hash={hash}/>}
       {data && !done && (
         <>
+          {take && !lend && <Lender address={take.owner}/>}
           {!data.setup && <FundFlow from="Your wallet" amount={exact(data.stake)+' '+(lend ? pair.coin : pair.pledge)}
             to={take ? lend ? 'Loan funding' : 'Pledged collateral' : 'Reserved in your vault'}
             effect={take ? 'Approval alone opens no loan. Acceptance uses the order terms below.' : 'Posting reserves funds. Each match opens a separate loan. Approval alone does not post the order.'}/>}
@@ -314,7 +317,7 @@ export function ReviewDialog({
             </p>
           )}
           <p className="risk">
-            Collateral can be liquidated. If a sale is unsafe, the lender may get collateral instead of the loan token.
+            Collateral can be liquidated. If a sale cannot proceed, the lender may get collateral instead of the loan token.
             If pricing fails or liquidity disappears, all collateral may transfer regardless of its value. The lender
             may recover much less than the amount lent. You can lose all your funds. Transactions cannot be reversed.
           </p>

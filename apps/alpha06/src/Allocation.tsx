@@ -1,5 +1,6 @@
+import { Lender } from './LoanParts.tsx'
 import type { Pair } from './model.ts'
-import { exact, pct, short, units, number } from './model.ts'
+import { exact, pct, units, number } from './model.ts'
 import { allocate, routeStep, tripleLimit } from './routing.ts'
 import type { Trade } from './protocol.ts'
 function estimate(value: bigint) {
@@ -58,7 +59,7 @@ export function Allocation({
             #{o.id} · {exact(o.direct) + coin} at {pct(o.rate)}
           </b>
           <small>
-            {short(o.owner)} · {o.days} days · {exact(o.collateral)} {pair.pledge} collateral
+            <Lender address={o.owner}/> · {o.days} days · {exact(o.collateral)} {pair.pledge} collateral
           </small>
           <small>
             Fee {exact(fee)} · Interest {estimate(interest) + coin}

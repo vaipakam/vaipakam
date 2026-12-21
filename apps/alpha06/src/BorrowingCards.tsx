@@ -1,3 +1,4 @@
+import { PartTerms } from './LoanParts.tsx'
 import { Help } from './help/Guide.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { useState } from 'react'
@@ -59,12 +60,12 @@ export function BorrowingCards({
                 {g.parts.some((p) => !p.due || p.checkpoint === undefined) && (
                   <p>Some deadlines could not be checked. Review each loan.</p>
                 )}
-                <details>
+                <details open>
                   <summary>Individual loans</summary>
                   {g.parts.map((l) => (
                     <div className="between" key={l.id}>
                       <span>
-                        #{l.id} · {l.payoff ? exact(l.payoff) + ' ' + coin : 'Payoff unavailable'} ·{' '}
+                        #{l.id} · <PartTerms loan={l}/> {l.payoff ? exact(l.payoff) + ' ' + coin : 'Payoff unavailable'} ·{' '}
                         {l.due ? displayTime(l.due) : 'Maturity unavailable'}
                       </span>
                       <button onClick={() => select(l)}>Manage loan #{l.id}</button>
@@ -141,7 +142,7 @@ function GroupReview({ group, close }: { group: Borrowing; close: () => void }) 
         <>
           {quote.quotes.map((q) => (
             <p className="between" key={q.p.id}>
-              Loan #{q.p.id}
+              Loan #{q.p.id}<PartTerms loan={group.parts.find(p=>p.id===q.p.id)!}/>
               <strong>
                 {exact(q.due)} {coin}
               </strong>

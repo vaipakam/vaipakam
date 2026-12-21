@@ -14,3 +14,5 @@
 | Alerts | Use “accepted by the alert service” only with acknowledgement. Local browser notifications depend on the visible tab. |
 
 Apply this vocabulary to rendered copy. Keep external wallet names, ABI identifiers, event fields, signatures and mandatory legal text intact.
+
+The instant market and available offers describe combined views. Technical explanations follow the same language rules as headings. Identify each lender, amount, APR and term before signing and after opening, including separate repayment options. Distinguish the lender at opening from the current position holder.

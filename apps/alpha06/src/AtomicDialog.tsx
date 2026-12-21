@@ -1,3 +1,4 @@
+import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -147,7 +148,7 @@ export function AtomicDialog({
           {plan.legs.map(({ o, r, fee, interest }) => (
             <section key={o.id}>
               <h3>
-                Order #{o.id} · {short(o.owner)}
+                Order #{o.id} · <Lender address={o.owner}/>
               </h3>
               <p>
                 {exact(o.direct) + coin} at {pct(o.rate)} · {o.days} days · Due {utcDate(Number(r.time) * 1000, o.days)}{' '}
@@ -202,6 +203,7 @@ export function AtomicDialog({
           )}
         </>
       )}
+      {done && <OpenedLoans account={account} hash={hash}/>}
       {message && <p role="status">{message}</p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">

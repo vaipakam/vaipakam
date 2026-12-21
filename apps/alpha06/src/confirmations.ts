@@ -1,3 +1,4 @@
+import { openingTerms } from './openings.ts'
 import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import type { Change } from './marketChanges.ts'
@@ -6,7 +7,7 @@ import { parseAbi, parseEventLogs, type TransactionReceipt } from 'viem'
 type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'> & {
   logs?: { transactionHash: string | null }[]
 }
-type Confirmation = { hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
+type Confirmation = { submission: string; opened: ReturnType<typeof openingTerms>; hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
 const names: Record<string, string> = {
   acceptSignedOffer: 'Private offer accepted',
   cancelSignedOffer: 'Private offer cancelled',
@@ -88,6 +89,8 @@ export function confirmed(
   if (method === 'borrowInstant') {
     for (const id of orders) changes.push({ kind: 'order', id })
   }
+  let terms: ReturnType<typeof openingTerms> = []
+  const submission = hash
   // A direct acceptance also creates a loan. Never infer IDs from counters.
   if (r.logs?.length) {
     try {
@@ -100,6 +103,7 @@ export function confirmed(
         changes.push({ kind: 'loan', id: args.loanId, opening: { block: r.blockNumber, principal: args.principal } })
         changes.push({ kind: 'order', id: args.offerId })
       }
+      terms = openingTerms(r.logs as TransactionReceipt['logs'], contract, account)
     } catch { /* Keep the verified receipt even when a provider omits log fields. */ }
   }
   // SafeAppProvider keeps the chain hash on logs even when the receipt
@@ -112,7 +116,7 @@ export function confirmed(
     }).catch(() => {}) // Scheduled ingestion remains the fallback.
   }
   const rows = [
-    { hash, block: r.blockNumber, title, change, changes, at: Date.now() },
+    { hash, submission, opened: terms, block: r.blockNumber, title, change, changes, at: Date.now() },
     ...(recent.get(key) ?? []).filter((x) => x.hash !== hash),
   ]
   recent.set(key, rows.sort((a, b) => Number(b.block - a.block)).slice(0, 12))

@@ -1,3 +1,4 @@
+import { PartTerms } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
@@ -279,6 +280,7 @@ export function Portfolio({
                               : l.status === 4
                                 ? 'Fallback pending'
                                 : 'Other settlement'}
+                          {l.borrower && <PartTerms loan={l}/>}
                           <Health l={l} />
                           {l.estimate && (
                             <small>
@@ -945,6 +947,7 @@ function MarketWallet({
               <div key={l.id + ('borrower' in l ? String(l.borrower) : 'order')} className="between leg">
                 {'borrower' in l ? (
                   <span>
+                    {l.borrower && <PartTerms loan={l}/>}
                     Loan #{l.id} · {l.borrower ? 'Borrow' : 'Lend'} ·{' '}
                     {l.status === 0
                       ? exact(l.principal) + ' ' + pair.coin + ' at ' + pct(l.rate)

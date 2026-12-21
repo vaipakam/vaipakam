@@ -20,7 +20,7 @@ test('all help paths resolve, support search and have contextual entry points', 
   for(const [,id] of files.matchAll(/<Help topic="([^"]+)"/g)) assert.ok(Object.hasOwn(topics,id))
 })
 test('objective comparison labels and plain-language vault actions',()=>{
-  assert.doesNotMatch(files+JSON.stringify(topics),/\b(best match|best overall|best rate|best lend APR|best borrow APR|recommended action|risk-free|passive income|escrow|deposit to vault|guaranteed return)\b/i)
+  assert.doesNotMatch(files+JSON.stringify(topics),/\b(best match|best overall|best rate|best lend APR|best borrow APR|recommended action|risk-free|passive income|escrow|deposit to vault|guaranteed|pooled|lending pool|P2P|trustless|auto-staking)\b/i)
 })
 test('reinvestment identifies the owner, token, loan and unique event across loaded pages',()=>{
   const wallet='0xabc'
@@ -40,4 +40,16 @@ test('only named, fresh, network-specific reasons are displayed',()=>{
   assert.equal(read('internal details')?.reason,undefined)
   assert.equal(read('GAS_TOKEN_UNCONFIGURED',1001),undefined)
   assert.match(read('GAS_TOKEN_UNCONFIGURED')!.reason!,/not configured/)
+})
+
+import { openingEvents } from '../src/openings.ts'
+import { createRequire } from 'node:module'
+import { toEventSelector } from 'viem'
+test('receipt loan terms match both exported opening events',()=>{
+  const abi = createRequire(import.meta.url)('@vaipakam/contracts/abis/_shared.json')
+  for(const e of openingEvents) {
+    const ref = abi.find((a: {name:string})=>a.name===e.name)
+    assert.equal(toEventSelector(e),toEventSelector(ref))
+    assert.deepEqual(e.inputs.map(i=>!!i.indexed), ref.inputs.map((i:{indexed:boolean})=>!!i.indexed))
+  }
 })

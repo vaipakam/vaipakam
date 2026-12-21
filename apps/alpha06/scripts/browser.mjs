@@ -180,6 +180,17 @@ export async function visit(
       for (const [i, value] of [amount, collateral, apr].entries()) await boxes.nth(i).fill(value)
     }
     const loanRow = () => page.locator('.between.pad').filter({ hasText: new RegExp('Loan #' + id + '\\b') })
+    const verifyParts = async () => {
+      const rows = dialog.getByLabel('Confirmed loans').locator('.fundFlow')
+      await rows.nth(1).waitFor({timeout:10000})
+      assert.equal(await rows.count(),2)
+      for (const row of await rows.all()) {
+        const text = await row.innerText()
+        assert.match(text, /Loan #\d+.*mUSDC/)
+        assert.match(text, /Lender · 0x[0-9a-f]{40}/i)
+        assert.match(text, /% APR · \d+ days/)
+      }
+    }
     const agree = async (name) => {
       await btn(name, dialog).waitFor()
       assert.ok(await btn(name, dialog).isDisabled())
@@ -569,7 +580,7 @@ export async function visit(
         await click('Reserves', dialog)
         await click('Collateral', dialog)
         await click('Renewal', dialog)
-        await click('Payments and top-ups', dialog)
+        await click('Rules', dialog)
         await dialog.getByLabel('Add collateral when health falls').check()
         await click('Review automation')
         await click('Confirm in wallet')
@@ -780,6 +791,7 @@ export async function visit(
         await dialog.getByLabel('Movement of funds').filter({hasText:'Collateral across the loans'}).waitFor()
         await agree('Confirm all loans')
         await see(/Opened loans #\d+ and #\d+/)
+        await verifyParts()
         assert.equal(tx.length, 2)
       },
       async mixed() {
@@ -804,6 +816,7 @@ export async function visit(
         await width()
         await agree('Borrow now')
         await see(/Loans #.*opened/)
+        await verifyParts()
         assert.equal(tx.length, 2)
         await see('Keep separate', dialog)
         await width()

@@ -353,7 +353,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </div>
         )}
         {openError && !account && (
-          <p role="alert">Could not connect to Safe. Open this app in Safe on {network.name} and try again.</p>
+          <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
         )}
         {((status === 'switch' && (!browse || itemPage) && page !== 'home') || status === 'failed') && (
           <div role="alert" className="alertNote">
@@ -606,7 +606,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         )
       )}
       {safe && safeMenu && (
-        <Dialog title="Safe wallet" close={() => showSafeMenu(false)}>
+        <Dialog title="Connected wallet" close={() => showSafeMenu(false)}>
           <p>{account}</p>
           <button onClick={() => disconnect()}>Disconnect</button>
         </Dialog>

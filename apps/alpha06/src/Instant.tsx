@@ -1,3 +1,4 @@
+import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useState, useEffect } from 'react'
@@ -251,6 +252,7 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const [openingHash, rememberOpening] = useState<Hex>()
   const [guide, guideGrouping] = useState(true)
   const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
   const [q, set] = useState<InstantQuote>(),
@@ -316,7 +318,7 @@ function InstantReview({
                 {q.sources[i].offerId
                   ? 'Pro-rata order #' + q.sources[i].offerId
                   : 'Auto-lend · Rule ' + (q.sources[i].slot + 1)}{' '}
-                · {short(q.sources[i].owner)}
+                · <Lender address={q.sources[i].owner}/>
               </strong>
               <p>
                 {exact(f.amount) + coin} · {pct(Number(f.rateBps))} APR · {days} days ·{' '}
@@ -420,6 +422,7 @@ function InstantReview({
                   onClick={() =>
                     run(async () => {
                       const loan = await executeInstant(q, ack, report)
+                      rememberOpening(loan.openingHash)
                       if (guide) offerGroup(mixedParts(loan.loans))
                       finish(true)
                       report(
@@ -446,6 +449,7 @@ function InstantReview({
         </>
       )}
       {info}
+      {done && openingHash && <OpenedLoans account={account} hash={openingHash}/>}
       {error && !q && alternative}
       {error && !done && <button type="button" onClick={close}>Back to routing options</button>}
       {done && parts && (
