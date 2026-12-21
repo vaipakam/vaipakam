@@ -43,7 +43,7 @@ describe('fault run', () => {
 
 const want: RecordExpectation = { runnerId: 'host:a', build: 'abc', diamonds: new Map([[84532, D1.toUpperCase().replace('0X', '0x')], [421614, D2]]) };
 const good = () =>
-  buildRecord({ runnerId: 'host:a', build: 'abc', nowMs: 5000, leaseRenewedAt: 4000, leaseAcquiredAt: 1000, schemaOkAt: 4500, diamonds: want.diamonds, privateSends: [] });
+  buildRecord({ runnerId: 'host:a', build: 'abc', nowMs: 5000, leaseRenewedAt: 4000, leaseAcquiredAt: 1000, schemaOkAt: 4500, diamonds: want.diamonds, privateSends: [], takeoverPending: [] });
 
 describe('local record', () => {
   it('accepts the record a good tick writes', () => {

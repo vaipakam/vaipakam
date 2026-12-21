@@ -51,6 +51,9 @@ export interface ChainOnlyRecord {
   schemaOkAt: number;
   chains: RecordChain[];
   privateSends: RecordPrivateSend[];
+  /** Networks whose lease takeover (#4320) was not done at the last good
+   *  tick: the mode sends nothing on them, as the normal tick would not. */
+  takeoverPending: number[];
 }
 
 /** What a record must match to permit entry. */
@@ -84,6 +87,9 @@ export function validateRecord(raw: unknown, want: RecordExpectation): RecordVer
   }
   if (!Array.isArray(r.chains)) return { ok: false, reason: 'the record has no network list' };
   if (!Array.isArray(r.privateSends)) return { ok: false, reason: 'the record has no private send list' };
+  if (!Array.isArray(r.takeoverPending) || !(r.takeoverPending as unknown[]).every((id) => isInt(id) && id > 0)) {
+    return { ok: false, reason: 'the record has no list of networks awaiting the lease takeover' };
+  }
 
   const chains: RecordChain[] = [];
   for (const c of r.chains as unknown[]) {
@@ -128,6 +134,7 @@ export function validateRecord(raw: unknown, want: RecordExpectation): RecordVer
       schemaOkAt: r.schemaOkAt as number,
       chains,
       privateSends: sends,
+      takeoverPending: [...(r.takeoverPending as number[])],
     },
   };
 }
@@ -142,6 +149,7 @@ export function buildRecord(x: {
   schemaOkAt: number;
   diamonds: ReadonlyMap<number, string>;
   privateSends: readonly RecordPrivateSend[];
+  takeoverPending: readonly number[];
 }): ChainOnlyRecord {
   const chains = [...x.diamonds]
     .sort(([a], [b]) => a - b)
@@ -156,5 +164,6 @@ export function buildRecord(x: {
     schemaOkAt: x.schemaOkAt,
     chains,
     privateSends: x.privateSends.map((p) => ({ ...p, account: p.account.toLowerCase() })),
+    takeoverPending: [...x.takeoverPending].sort((a, b) => a - b),
   };
 }

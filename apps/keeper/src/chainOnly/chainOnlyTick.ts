@@ -30,6 +30,7 @@ import { d1NonceReservations } from '../privateNonce';
 import { d1PrivateSendRecords } from '../privateRebroadcast';
 import { privateRouteEvents } from '../privateRouteOps';
 import { claimRunnerLease, createPassLeaseFence, LEASE_NAME } from '../runnerLease';
+import { d1TakeoverRecord } from '../nonceTakeover';
 import { PRIVATE_ROUTE_FLOOR_TTL_MS } from '../submissionRoute';
 import { KEEPER_PASSES, cadenceSkipReason, runDeadline } from '../passSchedule';
 import { timedPass } from '../tick';
@@ -126,13 +127,25 @@ export async function runChainOnlyTick(
     if (!lease.held) return { declined: lease.reason };
     // A new acquisition owes the nonce takeover, which the normal tick runs;
     // the mode does not start on one.
-    if (lease.acquired) return { declined: 'the lease was newly acquired; chain-only mode continues only an existing hold' };
+    if (lease.acquired || lease.acquiredAt !== deps.record.leaseAcquiredAt) {
+      return { declined: 'the lease is not the hold the last good tick ran under; chain-only mode continues only that hold' };
+    }
     const fence = { lease: LEASE_NAME, holder: env.KEEPER_RUNNER_ID as string, acquiredAt: lease.acquiredAt };
+    // The lease takeover's state is in the keeper database, which answers:
+    // a network it still holds sends nothing, as in the normal tick.
+    let takeover: Set<number>;
+    try {
+      takeover = await d1TakeoverRecord(keeperDb).pending(LEASE_NAME, lease.acquiredAt);
+    } catch {
+      return { declined: 'the lease takeover record could not be read' };
+    }
     const routes = readSubmissionRoutes(resolved.PRIVATE_TX_RPCS, resolved.PRIVATE_TX_FALLBACK_CHAIN_IDS, resolved.PRIVATE_TX_PUBLIC_AFTER_SECONDS);
     armSubmissionRoutes(routes, d1NonceReservations(keeperDb), privateRouteEvents(resolved, chains, d1PrivateSendRecords(keeperDb)));
     armDecisionRecord(keeperDb, chains);
     setRunSink(null);
-    baseFence = () => ({ ...createPassLeaseFence(keeperDb, fence), charge });
+    const takeoverRefusal = (chainId: number) =>
+      takeover.has(chainId) ? `the lease takeover is not done on network ${chainId}, so nothing is sent there` : null;
+    baseFence = () => ({ ...createPassLeaseFence(keeperDb, fence), refusal: takeoverRefusal, charge });
   } else {
     // The keeper database is down: public route everywhere, nonces from the
     // chain, no reservation record, and the journal in place of the record.
@@ -152,7 +165,12 @@ export async function runChainOnlyTick(
       return {
         renew: active,
         beforeBroadcast: active,
-        refusal: (chainId) => holds.get(chainId) ?? salePausedReason(row, chainId, privateChains, fallbackChains),
+        refusal: (chainId) =>
+          holds.get(chainId) ??
+          (deps.record.takeoverPending.includes(chainId)
+            ? `the lease takeover was not done on network ${chainId} at the last good tick, so nothing is sent there`
+            : null) ??
+          salePausedReason(row, chainId, privateChains, fallbackChains),
         charge,
       };
     };

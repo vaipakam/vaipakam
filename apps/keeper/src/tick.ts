@@ -38,7 +38,8 @@ import {
 } from './nonceTakeover';
 import { createPublicClient, createWalletClient, http } from 'viem';
 import { adoptKeeperDeployments } from './keeperEpoch';
-import { armEpochFence } from './epochFence';
+import { armEpochFence, assertEpochsHold, configuredDiamonds } from './epochFence';
+import { recentPrivateSends, type GoodTick } from './chainOnly/goodTick';
 import { senderPoolHealth, signingKeyHealth } from './signingKeyAlert';
 import { resolveSenderPool, signingAccounts } from './senderPool';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -89,6 +90,8 @@ export async function timedPass(name: string, run: () => Promise<void>): Promise
 export function switchStates(env: Parameters<typeof keeperFlagOn>[0]): Record<string, boolean> {
   const out: Record<string, boolean> = { KEEPER_ENABLED: keeperFlagOn(env) };
   for (const flag of PASS_ARMING_FLAGS) out[flag] = env[flag] === 'true' || env[flag] === '1';
+  // #4850 — the machine's chain-only mode is a switch too, recorded the same way.
+  out.CHAIN_ONLY_MODE_ENABLED = env.CHAIN_ONLY_MODE_ENABLED === 'true' || env.CHAIN_ONLY_MODE_ENABLED === '1';
   return out;
 }
 
@@ -106,6 +109,11 @@ export async function runKeeperTick(
   env: WorkerEnv,
   scheduledTimeMs: number | undefined,
   launch: (passName: string, run: () => Promise<void>) => void,
+  /** #4850 — told once per tick that reached its passes with both databases
+   *  answering, so the host can refresh its chain-only record. Never awaited
+   *  past a failure: the record is a permission, and a failure to write it
+   *  costs the tick nothing (the old record ages out of every window). */
+  onGoodTick?: (good: GoodTick) => Promise<void>,
 ): Promise<void> {
   // #2239 — decline the whole tick when this build has no D1 binding.
   //
@@ -135,6 +143,9 @@ export async function runKeeperTick(
   // says whose lease it is waiting on. A failure to claim declines too.
   // #1722 — in the keeper's PRIVATE database, which nothing but the keeper
   // can write; both bindings are confirmed present just above.
+  // #4850 — taken BEFORE the claim, so the time a chain-only record keeps
+  // for the renewal is never later than the renewal itself.
+  const claimStartedAt = Date.now();
   const lease = await claimRunnerLease(env.KEEPER_DB, env.KEEPER_RUNNER_ID);
   if (!lease.held) {
     // eslint-disable-next-line no-console
@@ -260,6 +271,7 @@ export async function runKeeperTick(
   // eslint-disable-next-line no-console
   console.log(`[keeper] submission routes: ${describeSubmissionRoutes(routes, chains)}`);
 
+
   // #4320 — a new holder of the lease reconciles each network's nonces with
   // the chain before its first send there; until a network is done, the
   // fence refuses every signature on it (`nonceTakeover.ts`). The state is in
@@ -317,6 +329,27 @@ export async function runKeeperTick(
   if (takeoverBlocked.size > 0) {
     // eslint-disable-next-line no-console
     console.warn(`[keeper] networks held for the lease takeover: ${[...takeoverBlocked].map(([id, r]) => `${id} (${r})`).join('; ')}`);
+  }
+
+  // #4850 — a good tick: both databases answered, the lease is held and the
+  // indexer's epochs are read now (not remembered) to match every configured
+  // Diamond. Only then may the host refresh its chain-only record, which also
+  // names the networks still owed the lease takeover just above.
+  if (onGoodTick !== undefined) {
+    try {
+      await assertEpochsHold();
+      await onGoodTick({
+        runnerId: fence.holder,
+        leaseRenewedAt: claimStartedAt,
+        leaseAcquiredAt: lease.acquiredAt,
+        diamonds: configuredDiamonds(chains),
+        takeoverPending: [...takeoverBlocked.keys()],
+        privateSendsSince: (sinceMs) => recentPrivateSends(resolved.KEEPER_DB, sinceMs),
+      });
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`[keeper] chain-only record not refreshed (${redactedError(err, { stack: false })})`);
+    }
   }
 
   // #3408 — a public copy of every private send still unmined after its
