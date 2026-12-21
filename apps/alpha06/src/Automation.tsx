@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -368,7 +369,7 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
   const v = s.reserve
   return (
     <>
-      <h3>Automatic payments</h3>
+      <h3>Automatic payments<Help topic="automation/reserves"/></h3>
       <p>
         Reserved · {exact(v?.paymentReserve ?? 0n)} {s.pair.coin}. Payments go to the earliest deadlines first.
         Full repayment needs enough for principal and interest.
@@ -393,7 +394,7 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
         </label>
       )}
       {due && <p>Up to one day early (86,400 seconds). Zero starts at maturity.</p>}
-      <h3>Automatic collateral top-up</h3>
+      <h3>Automatic collateral top-up<Help topic="automation/top-ups"/></h3>
       {!!old?.topUpTriggerHf &&
         (s.cushion ? (
           <section className="panel pad">
@@ -503,7 +504,7 @@ function Renewal({ s, review }: Props) {
   }
   return (
     <>
-      <h3>Renew with the same lender</h3>
+      <h3>Renew with the same lender<Help topic="automation/renewal"/></h3>
       <p>
         Both sides must agree. The protocol picks an APR within both ranges. The new term runs up to {s.term[0]}{' '}
         days from renewal, limited by the earlier end date.
@@ -654,7 +655,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
   }, [])
   return (
     <section className="panel keeperChecks">
-      <strong>Keeper checks</strong>
+      <strong>Keeper checks<Help topic="automation/status"/></strong>
       {steps
         .filter((step) => borrower || step === 'extend')
         .map((step) => {

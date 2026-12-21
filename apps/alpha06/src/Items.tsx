@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
 import { knownItem, supportedCollections } from './discovery.ts'
 import { Pages } from './ui.tsx'
@@ -38,7 +39,7 @@ export function Items({
   return (
     <>
       <a href="#/markets">← Token markets</a>
-      <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}</h1>
+      <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/></h1>
       <p>
         {rent
           ? 'The NFT stays in its vault. The renter receives temporary usage rights. Check that your game or app recognises these rights.'

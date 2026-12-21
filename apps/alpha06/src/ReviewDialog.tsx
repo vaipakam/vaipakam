@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { displayTime } from './calendar.ts'
@@ -141,7 +142,7 @@ export function ReviewDialog({
       close={busy ? undefined : close}
     >
       <p>{network.name} · {short(account)}</p>
-      <Identity pair={pair} />
+      <Identity pair={pair} /><Help topic="borrowing/loan-to-value"/>
       {data && !done && (
         <>
           {data.setup === 'Risk level' && <strong>Applies to your entire vault · no funds move yet</strong>}

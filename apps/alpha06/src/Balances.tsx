@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { totals } from './claimPlan.ts'
@@ -59,7 +60,7 @@ export function Balances({
     <>
       <div className="between section">
         <h2 id="vault-funds" tabIndex={-1}>
-          <Wallet /> Your funds
+          <Wallet /> Your funds<Help topic="portfolio/vault"/>
         </h2>
         <button aria-pressed={precise} onClick={() => toggle(!precise)}>
           {precise ? 'Short amounts' : 'Exact amounts'}

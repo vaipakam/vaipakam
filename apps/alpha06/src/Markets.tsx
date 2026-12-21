@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
 import { Badge, marketLink, useNetworks, type Books } from './Networks.tsx'
 import { chains,tokens } from './chains.ts'
@@ -240,7 +241,7 @@ function Chart({ loans }: { loans: Loan[] }) {
     <div className="chart">
       <div>
         <small>Volume-weighted opening APR</small>
-        <h2>{pct(avg)}</h2>
+        <h2>{pct(avg)}<Help topic="markets/interest"/></h2>
         <small>Last {data.length} confirmed loans · oldest first</small>
       </div>
       <div className="bars">

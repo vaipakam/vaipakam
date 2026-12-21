@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import { network } from './chains.ts'
@@ -51,7 +52,7 @@ export function MarketAccess({ account, review }: { account: Address; review: (t
   return (
     <section className="automation accessPanel">
       <div className="between">
-        <h3>Market access · {network.name}</h3>
+        <h3>Market access · {network.name}<Help topic="settings/risk-tiers"/></h3>
         <button onClick={refresh}>Refresh access</button>
       </div>
       {!s ? (

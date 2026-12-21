@@ -261,7 +261,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       </header>
       <main className="wrap">
         {prefs && (
-          <Dialog title="Settings" close={() => settings(false)}>
+          <Dialog title="Settings" close={() => settings(false)}><Help topic="start/wallet"/>
             <div className="automation preferences">
               <label>
                 Appearance
@@ -612,7 +612,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         </Dialog>
       )}
       {help && (
-        <Dialog title="How it works" close={() => showHelp(false)}>
+        <Dialog title="How it works" close={() => showHelp(false)}><Help topic="start/overview"/>
           <h3>1. Choose a market</h3>
           <p>The first token is lent. The second secures the loan. Only {network.name} test tokens are supported.</p>
           <h3>2. Compare annual rates</h3>

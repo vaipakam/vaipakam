@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { InstantRule } from './Instant.tsx'
@@ -183,7 +184,7 @@ function Asset({
       <div className="section between">
         <h2>
           <Token coin={coin} /> {exact(data.available)} {coin} available to lend
-        </h2>
+<Help topic="lending/auto-lend"/>        </h2>
         <small>As of {new Date(Number(data.timestamp) * 1000).toLocaleString()}</small>
         <button disabled={!!action} onClick={() => retry(n => n + 1)}>
           Recheck rules
@@ -194,7 +195,7 @@ function Asset({
         the balance available to others.
       </p>
       <Stops data={data} />
-      <ReturnsScan />
+      <ReturnsScan /><Help topic="lending/reinvestment"/>
       {!data.enabled && <p role="alert">Automatic matching is disabled on this network.</p>}
       <div className="between">
         <label>

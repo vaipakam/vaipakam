@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { useState, useEffect, type ReactNode } from 'react'
 import { ListImport } from './ListImport.tsx'
 import {
@@ -40,7 +41,7 @@ export function WalletLists(props: ListProps) {
   }
   return (
     <>
-      <h2>Signed wallet lists</h2>
+      <h2>Signed wallet lists<Help topic="private/lists"/></h2>
       <p>
         Anyone with the link or file can see the list name, addresses and nicknames. Lists help you choose a recipient.
         They grant no spending rights and cannot change an offer.

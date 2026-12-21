@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { positionSignal } from './provisional.ts'
 import { claimStatus } from './claimStatus.ts'
@@ -197,7 +198,7 @@ export function Portfolio({
           {payout && items && (payout.count > 0 || payout.missing > 0) && (
             <section className="panel pad payouts">
               <div className="between">
-                <h2>Available to claim</h2>
+                <h2>Available to claim<Help topic="portfolio/claims"/></h2>
                 {payout.count > 0 && (
                   <button className="primary" onClick={() => collect({ loans: items.loans })}>
                     {payout.count > maxBatch
@@ -247,7 +248,7 @@ export function Portfolio({
           <Auto account={account} refresh={nonce} changed={() => reload((x) => x + 1)} />
           <Approvals account={account} />
           <div className="between section">
-            <h2>Current positions</h2>
+            <h2>Current positions<Help topic="borrowing/repayment"/></h2>
             {!error && items && items.loans.filter(eligible).length > 1 && (
               <button className="primary" onClick={() => collect({ loans: items.loans })}>
                 Claim multiple positions

@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { PublicationChoice, PublicationStatus } from './PublicationControls.tsx'
 import { obsolete, prune } from './privateDeployment.ts'
 import { unavailable } from './privateSignature.ts'
@@ -439,7 +440,7 @@ export default function Private({
     <section className="panel priv">
       <a href="#/portfolio">← Portfolio</a>
       <h1>
-        <LockKeyhole /> Private offers
+        <LockKeyhole /> Private offers<Help topic="private/offers"/>
       </h1>
       <PublicationChoice />
       <p>Your wallet provider can see checks and transactions. Accepted loans are public.</p>

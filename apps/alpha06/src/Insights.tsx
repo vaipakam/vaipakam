@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
 import { BorrowingCards } from './BorrowingCards.tsx'
 import { repaymentDays, reminder, displayTime } from './calendar.ts'
@@ -132,7 +133,7 @@ export function Alerts({
                   ? 'Some checks unavailable'
                   : 'No actions needed'}
             </strong>
-            <span>Updated {date(items.time)}</span>
+            <span>Updated {date(items.time)}</span><Help topic="settings/alerts"/>
           </div>
           {unknown.length > 0 && (
             <details className="alertNote">

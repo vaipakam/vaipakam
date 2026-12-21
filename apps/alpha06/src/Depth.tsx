@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -129,7 +130,7 @@ export function Depth({
   return (
     <>
       <div className="between bookTop">
-        <strong>{days ? days + ' days · if funded today' : 'All terms'}</strong>
+        <strong>{days ? days + ' days · if funded today' : 'All terms'}</strong><Help topic="markets/order-book"/>
         <button type="button" className="aprTrigger" aria-haspopup="dialog" onClick={() => choose(true)}>
           <Layers3 aria-hidden /> Group APR <strong>{pct(step)}</strong>
           <ChevronDown aria-hidden />

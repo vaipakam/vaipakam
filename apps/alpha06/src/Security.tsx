@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { MarketAccess } from './MarketAccess.tsx'
 import { network } from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -310,7 +311,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
                   </button>
                 )}
               </details>
-              <h3>Lost-wallet recovery</h3>
+              <h3>Lost-wallet recovery<Help topic="settings/withdrawals"/></h3>
               <p>{s.alerts}</p>
               <p>
                 {allowed ? 'Your backup can claim after ' + seconds / 86400 + ' days.' : 'Claims are off.'}{' '}

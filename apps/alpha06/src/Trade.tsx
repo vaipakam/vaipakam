@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import type { Renewal } from './planning.ts'
 import { schedule, usable, displayTime } from './calendar.ts'
@@ -199,7 +200,7 @@ export function Ticket({initialPost,
       ) : (
         <>
           <h2>
-            {find ? 'Find a ' + (lend ? 'borrower' : 'lender') : lend ? 'New lending offer' : 'New borrow request'}
+            {find ? 'Find a ' + (lend ? 'borrower' : 'lender') : lend ? 'New lending offer' : 'New borrow request'}<Help topic={lend ? 'lending/offers' : 'borrowing/routes'}/>
           </h2>
           {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
             <small>WETH is the configured wrapped asset on {network.name}. Mock mWETH is a separate token.</small>
@@ -504,6 +505,7 @@ export function Ticket({initialPost,
                     />{' '}
                     Allow partial fills
                   </label>
+                  <Help topic="markets/terms"/>
                   {split && a > 0n && (
                     <>
                       <label>

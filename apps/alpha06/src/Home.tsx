@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { limited } from './discovery.ts'
 import { network } from './chains.ts'
 import { ArrowUpRight, ArrowDownLeft, KeyRound, ArrowRight, Bell } from 'lucide-react'
@@ -34,7 +35,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
         ))}
       </section>
       <div className="between section">
-        <h2>{t('Explore markets')}</h2>
+        <h2>{t('Explore markets')}<Help topic="markets/order-book"/></h2>
         <a href="#/markets">{t('All markets')} →</a>
       </div>
       <section className="panel pad">
