@@ -11,4 +11,3 @@ Lenders of a source loan can read whether their loan may give collateral to the 
 The design and the alternatives considered are in docs/DesignsAndPlans/BorrowingDesign.md, section 19. Advances #4534 (steps 1 and 2).
 
 > Caveat: the owner-signed refill (step 3b) is not in this change; the shared draw does not yet refuse a run that should wait for a refill.
-> Caveat: the keeper does not yet read the shared preview, the indexer does not yet record the move event, and the app does not yet show the source lender's statement; those land in their own threads.
