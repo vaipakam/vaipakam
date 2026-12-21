@@ -463,8 +463,7 @@ library LibVaultLienRows {
         uint256 freeLeft
     );
     /// @notice A refill rule refused when the owner's commitment is used.
-    ///         `reason`: 1 a malformed rule (an asset of zero, or the header
-    ///         sets something aside), 2 a trigger not below its target, 3 a
+    ///         `reason`: 1 an asset of zero, 2 a trigger not below its target, 3 a
     ///         zero limit, 4 an end date already passed.
     error RefillRuleRefused(bytes32 key, uint8 reason);
     /// @notice A refill refused. `reason`: 1 no rule in force, 2 past its

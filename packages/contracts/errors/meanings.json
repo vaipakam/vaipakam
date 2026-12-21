@@ -737,14 +737,6 @@
       "actor": "user",
       "message": "Your vault refused this reserve refill rule as written. The reason code says why: the rule is malformed or names no asset, its trigger is not below its target, a limit is zero, or its end time has already passed. Nothing was recorded; sign the rule again with corrected terms."
     },
-    "RefillRefused": {
-      "actor": "user",
-      "message": "Your vault refused to move free money into this borrowing's reserve under your refill rule. The reason code says which part of the rule stopped it, for example no rule in force, the rule ended, the vault is locked or was recovered, the owner or signers changed, a wait after an unlock or the last refill is still running, the amount is above the per-refill or the 24-hour limit, or it would leave less free money than your floor. Nothing was moved."
-    },
-    "RefillEndNotAllowed": {
-      "actor": "user",
-      "message": "Only the vault's owner, or the platform on the owner's behalf, can end a reserve refill rule. Nothing was changed."
-    },
     "OutflowExceedsFree": {
       "actor": "user",
       "message": "This asks for more than is free in your vault. Part of the balance is held for open loans, offers or queued payouts. Lower the amount to what is free and try again. Nothing was changed."
