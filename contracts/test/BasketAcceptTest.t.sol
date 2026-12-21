@@ -495,7 +495,9 @@ contract BasketAcceptTest is SetupTest {
             abi.encodeWithSelector(
                 LibVaultCommitmentTypes.CommitmentTermsMalformed.selector,
                 LibVaultCommitmentTypes.KIND_BASKET_ACCEPT,
-                uint256(1664)
+                // The terms' own length, from the one encoder, so a new
+                // accept field never leaves a stale figure here.
+                LibBasketAcceptTerms.commitmentTerms(b).length
             )
         );
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
