@@ -841,6 +841,15 @@ is down: on entry, every 6 hours of a stay, when a cap is reached, on exit and
 for each network whose sales are paused. A post Telegram did not accept is
 logged as not accepted by Telegram.
 
+**Never start the standby** while either database is down or the primary is
+in a stay, unless the primary machine is confirmed stopped (the machine, not
+only the unit). The standby has no record, so it never enters the mode itself,
+but a second runner with the same key would send beside the primary.
+
+**A refusal means stop.** A 4xx or auth refusal from a database holds the
+keeper; it is never an outage to ride out. Revoking the database token is the
+owner's way to stop a stay from outside the machine.
+
 **Turn it off** by setting `CHAIN_ONLY_MODE_ENABLED=` and restarting. A stay in
 progress ends on the next tick, and the journal is still uploaded once the
 databases answer.
