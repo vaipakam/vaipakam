@@ -50,6 +50,17 @@ cleaner one both satisfy the request, the cleaner one is the requirement.
 The same principle is recorded for all agents in
 [`AGENTS.md`](AGENTS.md) under "Standing principle".
 
+### Root fix first (user directive 2026-12-21)
+
+Before designing or fixing anything, look for the root fix: the one rule,
+seam or host every affected path passes through. Check that fixing it there
+is right for every downstream path, found from the code. Fix path by path only
+when the root cannot take the fix, and say why. Every design card, design doc
+and fix carries a "Root check" with those answers. The rule, the four
+questions and what a review checks are in [`AGENTS.md`](AGENTS.md) under
+"Root fix first". The round-15 root scout in the Codex policy below stays as
+the backstop.
+
 ## Build & Test Commands
 
 All commands must be run from the `contracts/` directory:
@@ -2970,9 +2981,10 @@ remedy when one does not start. Apply this loop on every PR:
   counts as clean — fix or defer P3s at the agent's judgment without
   restarting the loop.
 - **Triage gate — every finding gets exactly one of** (2026-07-05b):
-  1. *Accept + fix* in the PR (mechanical, minimal — no opportunistic
-     refactors mid-loop; a real refactor legitimately resets the
-     surface-change window).
+  1. *Accept + fix* in the PR (minimal, at the root where one exists —
+     see the next bullet; no opportunistic refactors mid-loop; a root
+     fix is not opportunistic, and a real refactor legitimately resets
+     the surface-change window).
   2. *Refute with evidence* in the thread (quote the code/behaviour
      that disproves it), then resolve.
   3. *Defer to a follow-up issue* — reply "Deferred to #NNN", open the
@@ -2980,6 +2992,29 @@ remedy when one does not start. Apply this loop on every PR:
      workflow), resolve the thread. Only accepted fixes may grow the
      PR diff; deferral exists precisely so the diff stops feeding the
      next round.
+- **Root fix first, for every finding, from round 1** (user directive
+  2026-12-21, verbatim: "all builder threads while fixing on any codex
+  review findings from github, ask them to first check for root fix (if
+  available), rather than looking to patch at every path. also see fixing
+  the root, would be fine or not with respect to its all downstream paths.
+  if such root fix solution is not available or not possible, then you may
+  look for fixes in the paths."). Before accepting a finding as a fix:
+  1. Ask whether it is one instance of a class: search the diff and the
+     code it reaches for the same helper, seam or shape of input.
+  2. Fix the class at its shared rule, with one test at the root that
+     covers the class.
+  3. Before pushing, check every caller and consumer of that rule. A path
+     the root fix would change wrongly keeps its own handling, and the
+     reply says so.
+  4. Patch the path alone only when there is no root, or the root is out
+     of the PR's reach, and say why.
+  5. Every reply on a finding names which it was: "Root fix: <rule>,
+     covers <paths>" or "Path fix: <reason>".
+  6. A root fix larger than the PR goes into this PR when the class
+     touches funds or security. Otherwise fix this instance, open an issue
+     for the root (the triage gate's deferral), and say so in the reply.
+  The round-15 scout above stays as the backstop. The rule for designs and
+  reviews is in [`AGENTS.md`](AGENTS.md) under "Root fix first".
 - **High-risk PRs** (contracts, fund-moving paths): run an
   independent adversarial self-review BEFORE Codex round 1 so the
   loop starts from a cleaner base. Not required for app/test-infra

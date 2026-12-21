@@ -36,6 +36,76 @@ What this means in practice, for reviews and for implementation alike:
 
 Applies to `#2072` and to every future intent decision of the same shape.
 
+## Root fix first: designs, fixes and reviews
+
+**Owner directive, 2026-12-21**, verbatim: "while designing first check for
+root solution (if available), rather than looking to patch at every path.
+also see fixing the root, would be fine or not with respect to its all
+downstream paths. if such root fix solution is not available or not
+possible, then you may look for fixing in the paths."
+
+It applies to every design, every card, every bug fix and every review. It
+is the standing principle above applied to where a change goes: a fix at
+the root is the clean placement, and a patch in each path is the shortcut
+that principle refuses.
+
+**Every design card, design doc and fix carries a "Root check"**, beside its
+"Alternatives considered" and "Recommendation":
+
+1. **The root.** Name the one rule, seam or host that every affected path
+   passes through: a facet entry, a library, a gate, a keeper step, an app
+   hook. If the problem has no single root, say so.
+2. **Can the root take the fix?** Yes, or why not: for example, the paths
+   need different behaviour by design, or the root fix needs a fresh deploy
+   the change cannot wait for.
+3. **Every downstream path, found from the code.** List what reaches the
+   root by search or from the compiler's AST: callers, self-calls through the
+   Diamond, keeper passes, indexer handlers, app reads. Never list them from
+   memory or from an older list. Give each path a verdict: works unchanged,
+   needs a change (say which), or breaks. A path that breaks means the root
+   fix is not ready yet.
+4. **Path fixes only when the root cannot take the fix.** Name each path and
+   give the reason.
+
+**Then keep the root the root.**
+
+- **One host per rule.** The paths call it; none carries its own copy.
+- **A check that refuses a bypass**, where the rule can be stated
+  mechanically, as the one-writer checks already do
+  (`contracts/script/check-loan-collateral-writer.mjs`,
+  `contracts/script/check-lender-side-writer.mjs`) and the permissionless
+  steps ledger (`contracts/script/check-permissionless-steps.mjs`).
+- **Tests at the root** for the rule, plus one per caller showing that it
+  goes through the root.
+
+**When fixing a review finding**, from the first round (owner directive,
+2026-12-21, for every builder fixing a Codex finding):
+
+1. Ask whether the finding is one instance of a class: search the diff and
+   the code it reaches for the same helper, seam or shape of input.
+2. Fix the class at its shared rule, with one test at the root that covers
+   the class.
+3. Before pushing, check every caller and consumer of that rule. A path the
+   root fix would change wrongly keeps its own handling, stated in the reply.
+4. Patch the path alone only when there is no root, or the root is out of the
+   change's reach, and give the reason.
+5. Every reply on a finding names which it was: "Root fix: <rule>, covers
+   <paths>" or "Path fix: <reason>".
+6. A root fix larger than the change goes in when the class touches funds or
+   security; otherwise the instance is fixed, an issue is opened for the root,
+   and the reply says so.
+
+**A reviewer reports the class, not only the instance.** When a finding is
+one instance of a pattern, the review says so and names the other instances
+it can see, so the fix can be made once at the root.
+
+**A review checks it**, in every mode. It flags a change that patches
+several paths where one root exists, a root check whose downstream list
+misses a path the code shows, and a root fix that breaks a downstream path.
+The round-15 root scout in `CLAUDE.md`'s Codex policy stays as the backstop
+for a review loop that slipped past this; the aim is that a design never
+needs it.
+
 ## The specification — what a review checks a change against
 
 The platform's intended behaviour is stated in `docs/CanonicalSpec/`, one
@@ -182,7 +252,10 @@ Equivalent to `review adversarial` plus:
   may have under-weighted or missed entirely;
 - check the doc is internally consistent — definitions used uniformly,
   invariants not silently relaxed in later sections;
-- propose at least one alternative approach the doc didn't consider.
+- propose at least one alternative approach the doc didn't consider;
+- check the doc's "Root check" (see "Root fix first" above): a root the doc
+  missed, a downstream path its list leaves out, or a path fix where the
+  root could take the change.
 
 Use this on doc-only PRs to `docs/DesignsAndPlans/` — the pattern is to
 open a design proposal as its own PR, get a clean adversarial pass on the
