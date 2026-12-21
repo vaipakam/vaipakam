@@ -76,6 +76,8 @@ export const ACCEPT_TERMS_TYPES = {
     // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
     { name: 'minLiquidationLtvBps', type: 'uint16' },
     { name: 'maxLiqDiscountBps', type: 'uint16' },
+    // #4734 — the offer's due-by date (unix seconds, 0 = none), last in the typehash.
+    { name: 'dueBy', type: 'uint64' },
   ],
 } as const;
 
@@ -255,6 +257,8 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: (ctx.stampBound ?? NO_STAMP_BOUND).minLiquidationLtvBps,
     maxLiqDiscountBps: (ctx.stampBound ?? NO_STAMP_BOUND).maxLiqDiscountBps,
+    // #4734 — bound by equality against the offer (`OfferTermsMismatch(25)`).
+    dueBy: o.dueBy,
   };
 }
 

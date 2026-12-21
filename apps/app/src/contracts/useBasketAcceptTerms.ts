@@ -517,6 +517,8 @@ export function useBasketAcceptSigning() {
         // A basket's bound is per leg; the single bound must be zero.
         minLiquidationLtvBps: 0,
         maxLiqDiscountBps: 0,
+        // #4734 — the offer's due-by date, bound by equality on chain.
+        dueBy: BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
       };
 
       // The signature is the acknowledgement: terms the review did not show
