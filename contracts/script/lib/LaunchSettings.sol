@@ -19,6 +19,7 @@ library LaunchSettings {
     string internal constant FLASH_FEE_BOUNDS = "flash-fee-bounds";
     string internal constant FLASH_PLATFORM_FEE = "flash-platform-fee";
     string internal constant GRACE_SCHEDULE = "grace-schedule";
+    string internal constant BASKET_LOWEST_TIER = "basket-lowest-tier";
     /// @dev The grace schedule's fixed row count (`GRACE_BUCKETS_FIXED_COUNT`).
     uint256 internal constant GRACE_ROWS = 6;
     uint256 internal constant MAX_SETTINGS = 64;
@@ -68,6 +69,15 @@ library LaunchSettings {
         for (uint256 i = 1; i < GRACE_ROWS - 1; ++i) {
             require(maxDays[i] > maxDays[i - 1], "LaunchSettings: grace-schedule's lengths do not rise");
         }
+    }
+
+    /// @notice The expected lowest liquidity tier allowed in a basket for the
+    ///         class (#4829, PRM-133): 1 (thinnest) to 3 (deepest).
+    function basketLowestTier(string memory json, bool production) internal view returns (uint8 tier) {
+        string memory cls = _class(json, BASKET_LOWEST_TIER, production);
+        uint256 v = CHEATS.parseJsonUint(json, string.concat(cls, ".tier"));
+        require(v >= 1 && v <= 3, "LaunchSettings: basket-lowest-tier is not a tier from 1 to 3");
+        tier = uint8(v);
     }
 
     /// @dev The JSON path of setting `id`'s expected value for the class.

@@ -1625,6 +1625,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         //     (owner decision 2026-12-02: on at launch on every network).
         _setFlashLending();
 
+        // 5i. #4829 (PRM-133) — the lowest liquidity tier allowed in a
+        //     basket, from its launch settings row: unset (the deepest) on a
+        //     production chain, the thinnest on a test network.
+        _setBasketLowestTier();
+
         // ── Step 6: Handover to admin (only when admin != deployer) ─────
         // Phase-1 testnet pattern: deployer EOA signs the deploy but the
         // long-lived privileged EOA is a separate admin address. After the
@@ -2263,6 +2268,22 @@ contract DeployDiamond is Script, ArtifactRootBase {
         FlashLoanFacet(diamond).setFlashFeeBounds(minBps, maxBps);
         FlashLoanFacet(diamond).setFlashLendingEnabled(true);
         console.log("Flash lending switched on (launch list); lender fee bounds (bps):", uint256(minBps), uint256(maxBps));
+    }
+
+    /// @dev Step 5i, in its own frame. The setting reads the deepest tier (3)
+    ///      while unset, which is the production value, so a production chain
+    ///      gets no write. Elsewhere the deploy writes the governed value from
+    ///      `script/launch/launch-settings.json` (the thinnest tier on test
+    ///      networks, owner decision 2026-12-21) while the deployer still holds
+    ///      ADMIN_ROLE; the daily launch check compares the same row.
+    function _setBasketLowestTier() internal {
+        uint8 tier = LaunchSettings.basketLowestTier(LaunchSettings.load(), Deployments.requiresProductionGovernance());
+        if (tier == BasketFacet(diamond).getBasketLowestTier()) {
+            console.log("Basket lowest tier left at its default:", uint256(tier));
+            return;
+        }
+        BasketFacet(diamond).setBasketLowestTier(tier);
+        console.log("Basket lowest tier set (launch settings):", uint256(tier));
     }
 
     /// @dev #3337 part 1 — the standalone rate reference, owned by the admin
@@ -3028,7 +3049,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      the weakest-leg share, the opening cap and verdict, the stamps
     ///      and the health and borrowing-power reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](15);
+        s = new bytes4[](17);
         s[0] = BasketFacet.setBasketsEnabled.selector;
         s[1] = BasketFacet.basketsEnabled.selector;
         s[2] = BasketFacet.getLoanCollateral.selector;
@@ -3044,6 +3065,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[12] = BasketFacet.basketHealthFactorOf.selector;
         s[13] = BasketFacet.basketBorrowingPowerOf.selector;
         s[14] = BasketFacet.basketValueOf.selector;
+        s[15] = BasketFacet.setBasketLowestTier.selector;
+        s[16] = BasketFacet.getBasketLowestTier.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the

@@ -959,7 +959,7 @@ contract HelperTest {
     ///      and (A2) the basket's value.
     ///      Mirrors `DeployDiamond._getBasketSelectors`.
     function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](15);
+        selectors = new bytes4[](17);
         selectors[0] = BasketFacet.setBasketsEnabled.selector;
         selectors[1] = BasketFacet.basketsEnabled.selector;
         selectors[2] = BasketFacet.getLoanCollateral.selector;
@@ -975,6 +975,8 @@ contract HelperTest {
         selectors[12] = BasketFacet.basketHealthFactorOf.selector;
         selectors[13] = BasketFacet.basketBorrowingPowerOf.selector;
         selectors[14] = BasketFacet.basketValueOf.selector;
+        selectors[15] = BasketFacet.setBasketLowestTier.selector;
+        selectors[16] = BasketFacet.getBasketLowestTier.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
