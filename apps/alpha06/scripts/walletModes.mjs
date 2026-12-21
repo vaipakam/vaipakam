@@ -29,20 +29,6 @@ try {
         await page.route('**/*', (route) => {
           const req = route.request()
           const url = new URL(req.url())
-          if (url.origin === new URL(chain.rpcUrls.default.http[0]).origin && req.method() === 'POST') {
-            const reply = ({ method, id }) => ({
-              jsonrpc: '2.0',
-              id,
-              ...(method === 'eth_chainId'
-                ? { result: toHex(chain.id) }
-                : { error: { code: -32000, message: 'Offline' } }),
-            })
-            const rpc = req.postDataJSON()
-            return route.fulfill({
-              json: Array.isArray(rpc) ? rpc.map(reply) : reply(rpc),
-              headers: { 'access-control-allow-origin': origin },
-            })
-          }
           if (url.origin !== origin) return route.abort()
           if (url.pathname === '/api/market')
             return route.fulfill({ json: { offers: [], loans: [], time: Date.now() } })
@@ -68,6 +54,7 @@ try {
               async request({ method, params }) {
                 if (method === 'eth_chainId') return window.active
                 if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [address]
+                if (method === 'wallet_getSession') window.unexpected.push(method)
                 if (method === 'wallet_getSession' && multi)
                   return {
                     sessionScopes: {
@@ -100,8 +87,7 @@ try {
         await page.evaluate(() => (location.hash = '/markets/mUSDC-mWETH'))
         const panel = page.locator('.walletRoute')
         const action = panel.getByRole('button', { name: 'Switch to ' + chain.name })
-        if (multi) await page.getByText('Requests use ' + chain.name, { exact: false }).waitFor()
-        else await action.waitFor()
+        await action.waitFor()
         assert.equal(await page.evaluate(() => window.switches), 0)
         assert.equal(await page.evaluate(() => window.active), toHex(other.id))
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
@@ -109,20 +95,18 @@ try {
           await page.screenshot({
             path: dir + '/' + chain.id + '-' + role + '-' + (multi ? 'multi' : 'single') + '.png',
           })
-        if (!multi) {
-          await action.click()
-          await panel.getByRole('alert').waitFor()
-          assert.equal(await page.evaluate(() => window.active), toHex(other.id))
-          await action.click()
-          await panel.waitFor({ state: 'hidden' })
-          await page.locator('header button.primary').filter({ hasText: /0x/ }).waitFor()
-          assert.equal(await page.evaluate(() => window.active), toHex(chain.id))
-          assert.equal(await page.evaluate(() => window.switches), 2)
-        } else assert.equal(await panel.count(), 0)
+        await action.click()
+        await panel.getByRole('alert').waitFor()
+        assert.equal(await page.evaluate(() => window.active), toHex(other.id))
+        await action.click()
+        await panel.waitFor({ state: 'hidden' })
+        await page.locator('header button.primary').filter({ hasText: /0x/ }).waitFor()
+        assert.equal(await page.evaluate(() => window.active), toHex(chain.id))
+        assert.equal(await page.evaluate(() => window.switches), 2)
         assert.deepEqual(await page.evaluate(() => window.unexpected), [])
         assert.deepEqual(errors, [])
         await page.close()
-        console.log(chain.id, role, multi ? 'scoped' : 'single network', 'passed')
+        console.log(chain.id, role, multi ? 'multiple networks' : 'single network', 'passed')
       }
     }
 } finally {

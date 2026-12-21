@@ -1,8 +1,6 @@
-import { submitted, received } from './awaitingReceipt.ts'
 import { network } from './chains.ts'
 import { safeReceipt } from './safeReceipt.ts'
 import type { Address, EIP1193Provider, Hex } from 'viem'
-import { scopedWallet, targetReader } from './scopedWallet.ts'
 
 type Connection = {
   address: Address
@@ -12,7 +10,6 @@ type Connection = {
 type Session = {
   generation: number
   status: 'idle' | 'switch' | 'checking' | 'failed' | 'ready'
-  scoped?: boolean
   safe?: boolean
   account?: Address
   provider?: EIP1193Provider
@@ -20,7 +17,7 @@ type Session = {
 
 // A connector can return the same provider after reconnect. Give each session
 // a distinct request handle so a previous review can never use the new session.
-export function createWalletSession(reader = targetReader) {
+export function createWalletSession() {
   const listeners = new Set<() => void>()
   let current: Session = { generation: 0, status: 'idle' }
   function publish(next: Session) {
@@ -30,33 +27,11 @@ export function createWalletSession(reader = targetReader) {
   async function select(connection?: Connection) {
     const generation = current.generation + (current.provider ? 1 : 0)
     if (!connection) return publish({ generation, status: 'idle' })
-    const scoped = connection.chainId !== network.id
-    if (scoped && connection.connector.type !== 'walletConnect' && connection.connector.type !== 'injected')
-      return publish({ generation, status: 'switch' })
+    if (connection.chainId !== network.id) return publish({ generation, status: 'switch' })
     const pending: Session = { generation, status: 'checking' }
-    let provider: EIP1193Provider | undefined
-    const active = () => current === pending || (!!provider && current.provider === provider)
-    function unavailable() {
-      if (active()) publish({ generation: generation + (current.provider ? 1 : 0), status: 'switch' })
-    }
-    // A legacy wallet may ignore unknown discovery requests.
-    const timeout = scoped ? setTimeout(unavailable, 7000) : undefined
     publish(pending)
     try {
-      const source = (await connection.connector.getProvider()) as EIP1193Provider
-      if (current !== pending) return
-      const raw = scoped
-        ? await scopedWallet(
-            source,
-            connection.connector.type,
-            connection.address,
-            connection.chainId,
-            network.id,
-            active,
-            unavailable,
-            reader,
-          )
-        : source
+      const raw = (await connection.connector.getProvider()) as EIP1193Provider
       if (current !== pending) return
       const [chain, accounts] = await Promise.all([
         raw.request({ method: 'eth_chainId' }),
@@ -66,9 +41,36 @@ export function createWalletSession(reader = targetReader) {
       if (Number(chain) !== network.id || accounts[0]?.toLowerCase() !== connection.address.toLowerCase())
         throw Error('Wallet changed')
       const safe = connection.connector.type === 'safe'
-      provider = {
+      const provider: EIP1193Provider = {
         request: async (args) => {
           if (current.provider !== provider) throw Error('Wallet changed. Reconnect on ' + network.name + '.')
+          if (args.method === 'eth_sendTransaction' || args.method === 'eth_signTypedData_v4') {
+            const [id, accounts] = await Promise.all([
+              raw.request({ method: 'eth_chainId' }),
+              raw.request({ method: 'eth_accounts' }),
+            ])
+            if (current.provider !== provider) throw Error('Wallet changed')
+            const owner = connection.address.toLowerCase()
+            if (accounts[0]?.toLowerCase() !== owner || Number(id) !== network.id) {
+              publish({
+                generation: generation + 1,
+                status: accounts[0]?.toLowerCase() === owner ? 'switch' : 'failed',
+              })
+              throw Error('Wallet or network changed')
+            }
+            let from: string, chainId: unknown
+            if (args.method === 'eth_sendTransaction') {
+              const [tx] = args.params as [{ from: string; chainId?: string }]
+              from = tx.from
+              chainId = tx.chainId
+            } else {
+              const [address, data] = args.params as [string, string]
+              from = address
+              chainId = JSON.parse(data).domain.chainId
+            }
+            if (from?.toLowerCase() !== owner || (chainId != null && Number(chainId) !== network.id))
+              throw Error('Unexpected account or network')
+          }
           if (safe && args.method === 'eth_getTransactionReceipt') {
             const [hash] = args.params as [Hex]
             const receipt = await raw.request({ method: 'eth_getTransactionReceipt', params: [hash] })
@@ -76,22 +78,14 @@ export function createWalletSession(reader = targetReader) {
             if (!receipt) return null
             return safeReceipt(raw, connection.address, hash, receipt)
           }
-          const result = await Reflect.apply(raw.request, raw, [args])
-          if (scoped && args.method === 'eth_sendTransaction') submitted(connection.address, result)
-          if (args.method === 'eth_getTransactionReceipt') {
-            const [hash] = args.params as [Hex]
-            received(connection.address, hash, result)
-          }
-          return result
+          return Reflect.apply(raw.request, raw, [args])
         },
         on: raw.on?.bind(raw),
         removeListener: raw.removeListener?.bind(raw),
       }
-      publish({ generation, status: 'ready', scoped, safe, account: connection.address, provider })
+      publish({ generation, status: 'ready', safe, account: connection.address, provider })
     } catch {
-      if (current === pending) publish({ generation, status: scoped ? 'switch' : 'failed' })
-    } finally {
-      clearTimeout(timeout)
+      if (current === pending) publish({ generation, status: 'failed' })
     }
   }
   return {

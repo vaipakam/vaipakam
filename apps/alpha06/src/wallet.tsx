@@ -149,7 +149,7 @@ export function WalletPicker({ light, children }: { light: boolean; children: Re
 }
 
 export function useWallet() {
-  const { account, status, safe, scoped } = useSyncExternalStore(session.subscribe, session.snapshot)
+  const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { open, setOpen } = useModal()
   const { disconnect } = useDisconnect()
   const { address,chainId,isConnecting, isReconnecting } = useAccount()
@@ -172,5 +172,5 @@ export function useWallet() {
     rememberWallet()
     window.location.reload()
   } : undefined
-  return { scoped, chainId, open, cancelPairing, account, viewing:account??(status==='switch'?address:undefined),status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
+  return { chainId, open, cancelPairing, account, viewing:account??(status==='switch'?address:undefined),status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
 }

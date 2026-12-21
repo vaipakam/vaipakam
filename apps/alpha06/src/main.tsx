@@ -1,5 +1,3 @@
-import { dismissReceipt, submissions, watchSubmissions } from './awaitingReceipt.ts'
-import { useWalletProvider } from './walletContext.ts'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
@@ -21,7 +19,7 @@ import { useWalletMarket } from './useWalletMarket.ts'
 import { Welcome, TermsContext } from './Welcome.tsx'
 import { lazy, Suspense } from 'react'
 import { subscribe } from './confirmations.ts'
-import { useSyncExternalStore, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, Layers3 } from 'lucide-react'
 import { load, pairs, short, type Feed } from './model.ts'
@@ -88,7 +86,6 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const {
     account,
     viewing,
-    scoped,
     chainId,
     safe,
     connect,
@@ -101,19 +98,6 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     isPending,
     error: switchError,
   } = useWallet()
-  const tracked = useSyncExternalStore(watchSubmissions, () => viewing && submissions(viewing))
-  const walletProvider = useWalletProvider()
-  useEffect(() => {
-    const pending = tracked?.filter(entry => !entry.outcome)
-    if (!walletProvider || !pending?.length) return
-    // The original dialog polls while mounted. Resume after switching or reconnecting.
-    const timer = setInterval(() => {
-      if (document.hidden) return
-      for (const {hash} of pending)
-        void walletProvider.request({ method: 'eth_getTransactionReceipt', params: [hash] }).catch(() => {})
-    }, 30000)
-    return () => clearInterval(timer)
-  }, [walletProvider, tracked])
   const [lang, setLang] = useState(initial)
   const t = (key: string) => translate(lang, key)
   const [[path, id, payload, listLink], go] = useState(route),
@@ -399,20 +383,6 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         )}
         {openError && !account && (
           <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
-        )}
-        {viewing && tracked?.map(({hash, outcome, block}) => (
-          <section className="panel pad" key={hash} role="status">
-            <div className="between">
-              <strong>{network.name} · {outcome ? 'Transaction ' + outcome.toLowerCase() + ' at block ' + block : 'Transaction submitted · Outcome unknown'}</strong>
-              <button onClick={() => dismissReceipt(viewing, hash)}>Dismiss</button>
-            </div>
-            {!outcome && <p>Check the receipt before submitting again.</p>}
-            <a className="walletAddress" href={network.blockExplorers.default.url + '/tx/' + hash}
-              target="_blank" rel="noreferrer">View transaction {hash}</a>
-          </section>
-        ))}
-        {scoped && needsWallet && (
-          <p className="walletScope"><Mark id={networkId} /> Requests use {network.name} through this wallet session.</p>
         )}
         {switching && !walletMenu && (needsWallet || switchError) && switchPanel}
         {status === 'failed' && (
