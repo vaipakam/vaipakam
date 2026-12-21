@@ -947,7 +947,7 @@ const copySource = {
     // #4888 — a kept request made under an older signed text: the service
     // would refuse it, so it is only discarded, never signed again.
     pendingObsolete:
-      'This request was made with an older version of the message your wallet signs, so it can no longer be finished. Discard it and start again; nothing was changed.',
+      'This request was made with an older version of the message your wallet signs, so it can no longer be sent. An earlier attempt may or may not have taken effect: check the status shown on this card, then discard the request and start again if needed.',
     // #3346 — the alert phrase: a phrase only the owner knows, which our
     // Telegram messages to a private chat lead with. Telegram only.
     phraseTitle: 'Alert phrase',

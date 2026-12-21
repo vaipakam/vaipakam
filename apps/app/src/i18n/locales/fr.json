@@ -471,7 +471,7 @@
       "markerNone": "Aucun marqueur",
       "phraseStatusMarkerSet": "Un marqueur est défini à côté.",
       "phraseStatusMarkerNone": "Aucun marqueur n’est défini à côté.",
-      "pendingObsolete": "Cette demande a été créée avec une version antérieure du message que signe votre portefeuille ; elle ne peut donc plus être terminée. Abandonnez-la et recommencez ; rien n’a été modifié."
+      "pendingObsolete": "Cette demande a été créée avec une version antérieure du message que signe votre portefeuille ; elle ne peut donc plus être envoyée. Une tentative précédente a pu prendre effet ou non : vérifiez l’état affiché sur cette carte, puis abandonnez la demande et recommencez si nécessaire."
     },
     "notifications": {
       "bellLabel": "Notifications",

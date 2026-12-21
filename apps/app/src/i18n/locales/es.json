@@ -471,7 +471,7 @@
       "markerNone": "Sin marcador",
       "phraseStatusMarkerSet": "Hay un marcador junto a ella.",
       "phraseStatusMarkerNone": "No hay ningún marcador junto a ella.",
-      "pendingObsolete": "Esta solicitud se creó con una versión anterior del mensaje que firma tu billetera, por lo que ya no se puede terminar. Descártala y empieza de nuevo; no se cambió nada."
+      "pendingObsolete": "Esta solicitud se creó con una versión anterior del mensaje que firma tu billetera, por lo que ya no se puede enviar. Un intento anterior puede haber surtido efecto o no: revisa el estado que muestra esta tarjeta, luego descarta la solicitud y empieza de nuevo si hace falta."
     },
     "notifications": {
       "bellLabel": "Notificaciones",

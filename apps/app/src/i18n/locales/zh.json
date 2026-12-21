@@ -471,7 +471,7 @@
       "markerNone": "无标记",
       "phraseStatusMarkerSet": "旁边已设置标记。",
       "phraseStatusMarkerNone": "旁边未设置标记。",
-      "pendingObsolete": "此请求是用你的钱包所签消息的旧版本创建的,因此无法再完成。请放弃它并重新开始;没有任何更改。"
+      "pendingObsolete": "此请求是用你的钱包所签消息的旧版本创建的,因此无法再发送。之前的尝试可能已生效,也可能未生效:请查看此卡片显示的状态,然后放弃该请求,如有需要重新开始。"
     },
     "notifications": {
       "bellLabel": "通知",
