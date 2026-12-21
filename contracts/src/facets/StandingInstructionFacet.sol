@@ -598,7 +598,12 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             LibFacet.crossFacetStaticCall(abi.encodeCall(Plan.previewCollateralTopUp, (borrowingId)), bytes4(0)),
             (Plan.TopUpItem[], Plan.WalkSkip[])
         );
-        if (items.length == 0 && skips.length == 0) revert NothingToRun(borrowingId, INSTRUCTION_TOP_UP);
+        // #4534 — nothing to run is decided over both steps of the walk: a
+        // loan the reserve's plan leaves out (inside its top-up interval)
+        // may still be one the shared top-up would draw into.
+        if (items.length == 0 && skips.length == 0 && !_sharedMoves(s, borrowingId)) {
+            revert NothingToRun(borrowingId, INSTRUCTION_TOP_UP);
+        }
         for (uint256 i; i < skips.length; ++i) {
             _skip(skips[i].loanId, INSTRUCTION_TOP_UP, skips[i].reason, 0);
         }
@@ -619,6 +624,17 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             LibFacet.crossFacetCall(abi.encodeCall(SharedTopUpFacet.drawShared, (borrowingId, msg.sender)), bytes4(0));
         }
         LibBorrowing.exitWalk();
+    }
+
+    /// @dev Whether the shared top-up (#4534, when switched on) would move
+    ///      anything in `borrowingId` now: its own plan, read from its host.
+    function _sharedMoves(LibVaipakam.Storage storage s, uint256 borrowingId) private view returns (bool) {
+        if (!s.cfgSharedTopUpEnabled) return false;
+        (SharedTopUpFacet.Move[] memory moves,) = abi.decode(
+            LibFacet.crossFacetStaticCall(abi.encodeCall(SharedTopUpFacet.previewSharedTopUp, (borrowingId)), bytes4(0)),
+            (SharedTopUpFacet.Move[], SharedTopUpFacet.Skip[])
+        );
+        return moves.length != 0;
     }
 
     /// @notice One loan's top-up. Self-only, run by {runCollateralTopUp} as

@@ -9,6 +9,7 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {PartialWithdrawalFacet} from "../src/facets/PartialWithdrawalFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
@@ -244,6 +245,40 @@ contract SharedTopUpTest is SetupTest {
         uint256 need = (5500 ether * (uint256(TARGET) - hf) + hf - 1) / hf;
         assertEq(_coll(WEAK), 5000 ether + 500 ether + need, "reserve first, then the shared move");
         assertEq(_coll(STRONG), 5000 ether - need);
+    }
+
+    /// @dev Nothing to run is decided over both steps (#4534 root check): a
+    ///      second run in the block, after the reserve topped the weak loan
+    ///      up without reaching target, finds the reserve's plan empty (the
+    ///      loan is inside its interval) while the shared step would still
+    ///      draw into it. The walk runs instead of refusing.
+    function test_reservePlanEmpty_sharedStillMoves_walkRuns() public {
+        _fundReserve(100 ether);
+        _mockHf(WEAK, 1.2e18);
+        _mockHf(STRONG, 4e18);
+        _run();
+        assertEq(_coll(WEAK), 5100 ether, "the reserve went in, short of target");
+        (StandingInstructionPlanFacet.TopUpItem[] memory items, StandingInstructionPlanFacet.WalkSkip[] memory skips) =
+            StandingInstructionPlanFacet(address(diamond)).previewCollateralTopUp(B);
+        assertEq(items.length + skips.length, 0, "the reserve's plan leaves the loan out now");
+
+        _turnOn(KEEP);
+        (SharedTopUpFacet.Move[] memory moves,) = _st().previewSharedTopUp(B);
+        assertEq(moves.length, 1, "the shared step would draw into it");
+        _run();
+        assertGt(_coll(WEAK), 5100 ether, "the shared step moved");
+    }
+
+    /// @dev With neither step moving anything, the walk still refuses.
+    function test_nothingInEitherPlan_refuses() public {
+        _turnOn(KEEP);
+        _mockHf(WEAK, 2e18);
+        _mockHf(STRONG, 4e18);
+        vm.prank(runner);
+        vm.expectRevert(
+            abi.encodeWithSelector(StandingInstructionFacet.NothingToRun.selector, B, uint8(1))
+        );
+        StandingInstructionFacet(address(diamond)).runCollateralTopUp(B);
     }
 
     /// @dev The source gives only down to the keep level, at the lower of
