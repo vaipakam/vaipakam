@@ -43,7 +43,6 @@ import {Vm} from "forge-std/Vm.sol";
 contract BasketSaleTestHost is IBasketLienHost {
     event LegLienDrawn(uint256 loanId, uint256 legIndex, uint256 amount);
     event LegLienAdded(uint256 loanId, uint256 legIndex, uint256 amount);
-    event InKindReturnAsked(uint256 loanId, address to);
     event ConsolidationAsked(uint256 loanId, address to);
 
     function convertToBasket(uint256 loanId, LibVaipakam.BasketLeg[] memory legs) external {
@@ -54,6 +53,20 @@ contract BasketSaleTestHost is IBasketLienHost {
         LibLoanCollateral.openBasket(loan, legs, loan.principalAsset);
         // The opening stamps each leg's tier and line in the same step.
         BasketFacet(address(this)).stampBasketLegs(loanId, new uint16[](legs.length));
+    }
+
+    /// @dev Open part B's basket lien on a converted loan's legs, as the
+    ///      opening does, so a test can run against the real lien.
+    function openBasketLien(uint256 loanId) external {
+        LibEncumbrance.createBasketCollateralLien(loanId);
+    }
+
+    /// @dev A basket lien record with nothing liened, for suites that stub
+    ///      the lien host's seam: the in-kind close can mark it split and
+    ///      release it without a vault lien row behind it.
+    function stubBasketLien(uint256 loanId) external {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        s.loanBasketLien[loanId].user = s.loans[loanId].borrower;
     }
 
     /// @dev A wallet the sanctions registry has confirmed flagged (as a
@@ -108,10 +121,6 @@ contract BasketSaleTestHost is IBasketLienHost {
 
     function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
         emit LegLienAdded(loanId, legIndex, amount);
-    }
-
-    function returnBasketLegsInKind(uint256 loanId, address to) external {
-        emit InKindReturnAsked(loanId, to);
     }
 
     /// @dev Moves every leg to the holder's vault through the consolidation
@@ -183,18 +192,18 @@ contract BasketSaleTest is SetupTest {
 
     function _cutHost() internal {
         host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](4);
+        bytes4[] memory sel = new bytes4[](5);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.sellUnderGuard.selector;
         sel[2] = BasketSaleTestHost.reduceLegAt.selector;
         sel[3] = BasketSaleTestHost.restampLegs.selector;
-        // #4537 part B — the lien host routes the seam entries on
+        sel[4] = BasketSaleTestHost.stubBasketLien.selector;
+        // #4537 part B — the lien host routes the two seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
-        bytes4[] memory seam = new bytes4[](3);
+        bytes4[] memory seam = new bytes4[](2);
         seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
-        seam[1] = IBasketLienHost.returnBasketLegsInKind.selector;
-        seam[2] = IBasketLienHost.incrementBasketLegLien.selector;
+        seam[1] = IBasketLienHost.incrementBasketLegLien.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -365,13 +374,12 @@ contract BasketSaleTest is SetupTest {
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
         _assertSettled(logs, out);
-        (uint256 sold, uint256 returned, uint256 drawn, uint256 asked) = _countLegEvents(logs);
+        (uint256 sold, uint256 returned, uint256 drawn) = _countLegEvents(logs);
         assertEq(sold, 1, "one leg sold");
         assertEq(returned, 2, "both legs' rest returned");
         // #4844: the rest returns through the in-kind split's release rule,
-        // one lien draw per leg released, never the whole-lien return.
+        // one lien draw per leg released.
         assertEq(drawn, 3, "a lien draw for the leg sold and each leg's rest");
-        assertEq(asked, 0, "no whole-lien return");
     }
 
     /// @dev Leg A cannot cover alone: it is sold whole, and leg B only for
@@ -448,6 +456,9 @@ contract BasketSaleTest is SetupTest {
     ///      leg B; the leg goes back under its lien and the close turns to the
     ///      in-kind split (#4537 C4, BasketInKindTest covers the split).
     function test_failedLeg_neverPassedOver() public {
+        // The in-kind close marks part B's lien split, so this loan needs a
+        // lien record (the seam itself is stubbed here).
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
         _price(mockCollateralERC20, 200 * 1e8);
         LibBasketSale.Plan memory p = _plan();
         adapter.setShouldRevert(true);
@@ -552,7 +563,7 @@ contract BasketSaleTest is SetupTest {
     function _countLegEvents(Vm.Log[] memory logs)
         internal
         view
-        returns (uint256 sold, uint256 returned, uint256 drawn, uint256 asked)
+        returns (uint256 sold, uint256 returned, uint256 drawn)
     {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(diamond) || logs[i].topics.length == 0) continue;
@@ -560,7 +571,6 @@ contract BasketSaleTest is SetupTest {
             if (t0 == IBasketSaleEvents.BasketLegSold.selector) ++sold;
             if (t0 == IBasketSaleEvents.BasketLegReturned.selector) ++returned;
             if (t0 == BasketSaleTestHost.LegLienDrawn.selector) ++drawn;
-            if (t0 == BasketSaleTestHost.InKindReturnAsked.selector) ++asked;
         }
     }
 }

@@ -935,7 +935,7 @@ contract HelperTest {
     }
 
     function getBasketInKindFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](10);
+        s = new bytes4[](11);
         s[0] = BasketInKindFacet.returnUnsoldLeg.selector;
         s[1] = BasketInKindFacet.settleBasketRest.selector;
         s[2] = BasketInKindFacet.handOverLenderSlices.selector;
@@ -946,6 +946,7 @@ contract HelperTest {
         s[7] = BasketInKindFacet.getBasketRestHeld.selector;
         s[8] = BasketInKindFacet.releaseHeldRest.selector;
         s[9] = BasketInKindFacet.returnRestInKind.selector;
+        s[10] = BasketInKindFacet.basketSaleOrder.selector;
     }
 
     /// @dev #4537 part C2b — `BasketReduceFacet`. Mirrors
@@ -1677,7 +1678,7 @@ contract HelperTest {
     /// @dev #3685 — the collateral-lien entries, split off
     ///      EncumbranceMutateFacet. Mirrors `DeployDiamond._getCollateralLienSelectors`.
     function getCollateralLienFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](13);
         selectors[0] = CollateralLienFacet.releaseCollateralLien.selector;
         selectors[1] = CollateralLienFacet.decrementCollateralLien.selector;
         selectors[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -1688,10 +1689,9 @@ contract HelperTest {
         selectors[7] = CollateralLienFacet.pledgeRecordStep.selector;
         selectors[8] = CollateralLienFacet.stateCollateralTerms.selector; // #3379 B3 2c-3c
         selectors[9] = CollateralLienFacet.decrementBasketLegLien.selector; // #4537 part B
-        selectors[10] = CollateralLienFacet.returnBasketLegsInKind.selector; // #4537 part B
-        selectors[11] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
-        selectors[12] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
-        selectors[13] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
+        selectors[10] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
+        selectors[11] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
+        selectors[12] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
     }
 
     function getRepayFacetSelectors()

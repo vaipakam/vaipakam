@@ -246,24 +246,6 @@
   },
   {
     "type": "function",
-    "name": "returnBasketLegsInKind",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "to",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "returnCollateralAndRelien",
     "inputs": [
       {

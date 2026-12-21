@@ -204,13 +204,6 @@ library LibLoanCollateral {
         return loan.collateralQuantity;
     }
 
-    /// @notice How many basket legs `loan` records: zero for a single
-    ///         collateral (read {legs} for its one ERC-20 leg). A storage
-    ///         length read, for callers with no room to copy the legs.
-    function basketLegCount(LibVaipakam.Loan storage loan) internal view returns (uint256) {
-        return LibVaipakam.storageSlot().loanBasketLegs[loan.id].length;
-    }
-
     /// @notice Every leg of `loan`'s collateral: a basket's legs, one leg for
     ///         a single ERC-20 collateral (its asset and amount, no caps), and
     ///         none for an NFT collateral (read {single} for the token) or for
@@ -233,6 +226,13 @@ library LibLoanCollateral {
     ///         through this library.
     function basketLegs(uint256 loanId) internal view returns (LibVaipakam.BasketLeg[] memory) {
         return LibVaipakam.storageSlot().loanBasketLegs[loanId];
+    }
+
+    /// @notice Offer `offerId`'s basket legs as recorded, or none for an
+    ///         offer that names no basket: {basketLegs}' read for an offer.
+    ///         A copy, so a leg can be changed only through this library.
+    function offerBasketLegs(uint256 offerId) internal view returns (LibVaipakam.BasketLeg[] memory) {
+        return LibVaipakam.storageSlot().offerBasketLegs[offerId];
     }
 
     // ─── Reads: an offer ─────────────────────────────────────────────────

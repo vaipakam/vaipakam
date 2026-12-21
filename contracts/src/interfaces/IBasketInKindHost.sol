@@ -47,9 +47,28 @@ interface IBasketInKindHost {
     function handOverLenderSlices(uint256 loanId) external returns (uint256 moved, uint256 left);
 
     /// @notice Release every borrower rest of basket loan `loanId` held at its
-    ///         in-kind close-out (a flagged holder then) to `to`, the borrower
-    ///         position holder the borrower claim has just screened and
-    ///         checked, before that claim retires the position token.
+    ///         in-kind close-out (a flagged holder then) to the borrower
+    ///         position holder's vault, which the borrower claim has just
+    ///         screened and checked, before that claim retires the position
+    ///         token. Each release event names that holder, read from the
+    ///         token, never the account that ran the claim.
     /// @return released How many legs' rests were released.
-    function releaseHeldRest(uint256 loanId, address to) external returns (uint256 released);
+    function releaseHeldRest(uint256 loanId) external returns (uint256 released);
+
+    /// @notice The order a closing sale walks basket loan `loanId`'s legs,
+    ///         at the leg amounts `amounts` (stored leg order): priced legs
+    ///         first, by deepest close-out tier, ties to the larger oracle
+    ///         value in the lending asset, then to the lower index; a leg that
+    ///         has lost its price (a missing feed, a zero price, unreadable
+    ///         decimals) last, never sold (BasketCollateralDesign 3.3). The
+    ///         price is classified by the in-kind split's own rule
+    ///         (`LibBasketInKind.legRate`): a price the guard does not vouch
+    ///         for refuses by name.
+    /// @return ord      The leg indexes in sale order.
+    /// @return tiers    Each leg's close-out tier, by leg index.
+    /// @return unpriced Bit `i` set when leg `i` has no price.
+    function basketSaleOrder(uint256 loanId, uint256[] calldata amounts)
+        external
+        view
+        returns (uint8[] memory ord, uint8[] memory tiers, uint8 unpriced);
 }

@@ -73,7 +73,13 @@ export const EXEMPT = {
   RENTAL: ['RepayPeriodicFacet.sol', 'DefaultedFacet.sol'],
   CLAWBACK: ['RecoveryClawbackFacet.sol'],
   RECOVERY_SWEEP: ['RecoveryClawbackFacet.sol'],
-  CONSOLIDATION: ['LibConsolidation.sol'],
+  CONSOLIDATION: [
+    'LibConsolidation.sol',
+    // #4537 part B — a basket loan's part of that consolidation: each leg
+    // follows the borrower position under its lien, moved by the lien host,
+    // which only LibConsolidation's collateral step self-calls.
+    'CollateralLienFacet.sol',
+  ],
   RECYCLE: ['LibFeeEntitlement.sol', 'LibNotificationFee.sol', 'PerkFacet.sol'],
   INCENTIVE: ['OfferAcceptFeeFacet.sol'],
 };
