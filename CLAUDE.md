@@ -50,6 +50,17 @@ cleaner one both satisfy the request, the cleaner one is the requirement.
 The same principle is recorded for all agents in
 [`AGENTS.md`](AGENTS.md) under "Standing principle".
 
+### Root fix first (user directive 2026-12-21)
+
+Before designing or fixing anything, look for the root fix: the one rule,
+seam or host every affected path passes through. Check that fixing it there
+is right for every downstream path, found from the code. Fix path by path only
+when the root cannot take the fix, and say why. Every design card, design doc
+and fix carries a "Root check" with those answers. The rule, the four
+questions and what a review checks are in [`AGENTS.md`](AGENTS.md) under
+"Root fix first". The round-15 root scout in the Codex policy below stays as
+the backstop.
+
 ## Build & Test Commands
 
 All commands must be run from the `contracts/` directory:
