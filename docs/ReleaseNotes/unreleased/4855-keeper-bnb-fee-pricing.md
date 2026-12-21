@@ -1,4 +1,4 @@
-## Keeper — fee pricing from the deployment record, BNB Chain included (PR #TBD)
+## Keeper — fee pricing from the deployment record, BNB Chain included (PR #4864)
 
 The keeper values each transaction fee it weighs (the Auto-lend roll's gas floor, the discounted liquidation, the flash-loan discount path, the safety relayer's quote, the fee balance alert) in the network's wrapped gas token, through the Diamond's own pricing rule. Which token that is, and how the network charges (gas only, or the OP-stack L1 data fee and operator fee on top), used to be tables in the keeper's code that left BNB Chain out. So on BNB Chain Testnet every step that weighs its fee declined, and the Auto-lend roll showed as not armed there while it ran on Arbitrum Sepolia.
 
