@@ -925,7 +925,15 @@ library LibEncumbrance {
         // #4163 — the balance's waiting-since time moves with the arrival.
         LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
-        if (renewLoan != 0) LibVaultLedger.lienRenew(owner, lendingAsset, renewLoan, amount, closes);
+        if (renewLoan != 0) {
+            // What of the loan's principal is still out: the vault counts as
+            // returned principal only what the loan no longer owes, so the
+            // rest of a return is interest. Nothing is out once the loan is
+            // no longer Active, or on its last return.
+            LibVaipakam.Loan storage loan = s.loans[renewLoan];
+            uint256 principalLeft = !closes && loan.status == LibVaipakam.LoanStatus.Active ? loan.principal : 0;
+            LibVaultLedger.lienRenew(owner, lendingAsset, renewLoan, amount, principalLeft, closes);
+        }
         LibLendingBalance.syncFeed(owner, lendingAsset);
     }
 
