@@ -2063,7 +2063,6 @@
 {"type":"error","name":"BasketLegQuoteOutOfRange","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"asset","type":"address","internalType":"address"},{"name":"quoted","type":"uint256","internalType":"uint256"},{"name":"least","type":"uint256","internalType":"uint256"},{"name":"most","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"BasketLegSaleFailed","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"asset","type":"address","internalType":"address"}]},
 {"type":"error","name":"BasketQuoteCount","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"given","type":"uint256","internalType":"uint256"},{"name":"legs","type":"uint256","internalType":"uint256"}]},
-{"type":"error","name":"BasketRestNone","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"BasketSaleKindNotCarried","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"kind","type":"uint8","internalType":"uint8"}]},
 {"type":"error","name":"BasketSaleNotDue","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"BasketSlicesNone","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"}]},
