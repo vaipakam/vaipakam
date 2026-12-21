@@ -66,7 +66,7 @@ export function Help({ topic }: {topic: Topic}) {
       }}>
       <div className="between"><strong>{view==='brief'?title:'User guide'}</strong>
         <button type="button" className="icon" aria-label="Close help" onClick={()=>set(undefined)}><X/></button></div>
-      {view==='brief'? <><p>{brief}</p><button type="button" onClick={()=>set('article')}>Read about {title} →</button></> :
+      {view==='brief'? <><p>{brief}</p><button type="button" onClick={()=>set('article')}>How it works →</button></> :
         <><Article id={topic} panel/><button type="button" onClick={()=>set(undefined)}>Back to the app</button></>}
     </dialog>,document.querySelector('.app')!)}
   </>

@@ -2,6 +2,7 @@ import { exact, names } from './model.ts'
 import {networkId, tokens} from './chains.ts'
 const titles: Record<string, string> = {
   TermsAccepted: 'Terms accepted',
+  VaultDeposited: 'Vault funded',
   VaultWithdrawRequested: 'Vault withdrawal requested',
   VaultOutflow: 'Vault balance updated',
   InstantLoanOpened: 'Instant loan opened',

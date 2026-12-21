@@ -1,6 +1,6 @@
 import { limited } from './discovery.ts'
 import { Dialog } from './ui.tsx'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Check, ArrowRight } from 'lucide-react'
 import { effectiveDate, heldLoans, heldOrders } from './holders.ts'
 import { lazy } from 'react'
 const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.CancelItem })))
@@ -233,7 +233,7 @@ export function NetworkNav({path}:{path:string}) {
       <div className="networkPicker">
         <p>This changes the page you view. Your wallet may ask to switch before a transaction.</p>
         {chains.map(c=><a key={c.id} className="scopeOption" aria-current={c.id===networkId?'page':undefined} onClick={()=>set(false)}
-          href={marketLink(c.id,path)}><Badge id={c.id}/>{c.id===networkId?'Current':'Open →'}</a>)}
+          href={marketLink(c.id,path)}><Badge id={c.id}/><span>{c.id===networkId ? <>Current <Check aria-hidden /></> : <>Open <ArrowRight aria-hidden /></>}</span></a>)}
       </div>
     </Dialog>}
   </div>

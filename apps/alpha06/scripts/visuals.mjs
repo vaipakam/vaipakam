@@ -131,7 +131,7 @@ export async function visuals(url, chain, block) {
       for (const theme of ['dark', 'light']) {
         if (theme === 'light') {
           await button('Settings').click()
-          await page.getByLabel('Appearance').selectOption('light')
+          await page.locator('[data-theme=light]').click()
           await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).first().click()
         }
         await page.locator(theme === 'light' ? '.app.light' : '.app:not(.light)').waitFor()
@@ -277,7 +277,8 @@ export async function visuals(url, chain, block) {
               assert.equal(await page.locator('.overview').count(),0)
               await button('About Explore markets').click()
               await capture('brief')
-              await button('Read about Explore markets →').click()
+              assert.equal(await page.locator('.guidePanel').evaluate(el => getComputedStyle(el,'::backdrop').backdropFilter), 'none')
+              await button('How it works →').click()
               await capture('article')
               await page.keyboard.press('Escape')
               assert.ok(await button('About Explore markets').evaluate(b=>document.activeElement===b))

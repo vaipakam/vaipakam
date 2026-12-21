@@ -67,7 +67,8 @@ export function Welcome({ account, request, updated }: { account: Address; reque
   if (!state && !failure) return <small role="status">Checking wallet terms…</small>
   if (failure || state?.kind !== 'required' || !opened) {
     return (
-      <div className="between access" role="status">
+      <div className="between access termsNotice" role="status">
+        <span>
         {failure
           ? 'Could not verify wallet terms.'
           : state?.kind === 'pending'
@@ -75,7 +76,7 @@ export function Welcome({ account, request, updated }: { account: Address; reque
             : state?.kind === 'unsupported'
               ? 'This app cannot verify the current terms. Signing is unavailable.'
               : 'Review the risks and terms before opening a loan or posting an order.'}
-        {link}
+        {link}</span>
         <button onClick={() => retry((x) => x + 1)}>
           {!failure && state?.kind === 'required' ? 'Review risks and terms' : 'Check again'}
         </button>

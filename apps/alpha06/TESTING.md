@@ -329,3 +329,9 @@ Run `npm run test:access` and `npm run build && npm run test:wallet-modes`. For 
 Check Positions, Orders, Vault, Auto-lend, History, Networks and all three Activity tabs at 375 and 1280 pixels, in both themes with each role. Filter positions and orders down to zero, clear, and verify that actions still refer to the right loan or order. Unknown balances remain visible when zero balances are hidden. Check the selected asset before reviewing Auto-lend changes.
 
 In Market activity check descending opening times and network-specific links. In My activity check independent pagination, receipt destinations, reserve-only searches, network mismatch rejection and refresh failures. The selected wallet network must stay unchanged throughout filtering. Check current actions separately from indexed deadlines. The visual suite exercises the network picker independently of the Markets preference. Run the release suite for fork-backed transactions and wallet switching.
+
+### Vault activity and contextual help
+
+For each test network, check Portfolio → Vault and My activity at 375 and 1280 pixels. A confirmed addition updates the available balance and shows one “Vault funded” receipt in this tab. Filter out the network and restore it. Once indexed, the same hash must appear once, including after reload. Only Base Sepolia accepts an explicit index refresh hint. Record the receipt and index timestamps separately. Use the local fork for repeat runs.
+
+In Settings check all three appearance choices and change language in both directions. Open the Explore markets info icon. The brief keeps the page readable, “How it works” opens the matching guide article, and Escape returns focus.

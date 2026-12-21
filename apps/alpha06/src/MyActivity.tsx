@@ -129,7 +129,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
               <CircleCheck className="matched" aria-hidden />
               <div>
                 <strong>{row.title}</strong>
-                <span>Confirmed on-chain · Block {String(row.block)} · From this tab</span>
+                <span>Confirmed on-chain · Block {String(row.block)} · From this tab · Awaiting indexed activity</span>
               </div>
               <a
                 href={explorer + '/tx/' + row.hash}

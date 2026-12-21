@@ -2403,8 +2403,6 @@ html:not([lang='en']) nav a {
 .accessPanel label { display: grid; gap: 6px; }
 .accessPanel select, .accessPanel input { width: 100%; min-width: 0; }
 .preferences .locale {display:grid; margin:0;justify-content:stretch}
-.preferences label,.preferences .locale label {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.preferences select,.preferences .locale select {max-width:100%;padding:10px;background:var(--input);color:var(--ink);border:1px solid var(--line);border-radius:10px}
 @media(max-width:600px){
  dialog:has(.preferences,.networkPicker,.orderCreator){margin:auto 0 0;width:100%;max-width:100%;border-radius:20px 20px 0 0;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
 }
@@ -2639,4 +2637,114 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
  .accountView .assetOptions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  .accountView .assetOptions button {justify-content:center}
  .accountView .portfolioTabs a {font-size:12px}
+}
+
+/* Context help keeps the underlying figures readable. */
+dialog.guidePanel::backdrop {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
+.guidePanel.brief > button { color: var(--green) }
+
+.preferences { gap: 6px; margin-top: 12px }
+.appearance {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 4px;
+  gap: 4px;
+}
+.preferences button, .preferences a, .preferences summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 10px 12px;
+  gap: 10px;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.preferences svg { color: var(--muted); flex: none }
+.preferences .appearance button { justify-content: center; padding: 8px 2px; gap: 5px }
+.preferences :is(button,a,summary):hover { background: var(--wash) }
+.preferences button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--green) 13%, var(--panel));
+  color: var(--green);
+}
+.preferences button[aria-pressed=true] svg { color: inherit }
+.preferences .locale { border-bottom: 1px solid var(--line); padding: 4px 0 }
+.preferences summary::-webkit-details-marker,.pairDetails summary::-webkit-details-marker { display:none }
+.locale summary b { margin-inline-start: auto; color: var(--green); font-weight: 500 }
+.locale[open] summary svg:last-child { transform: rotate(180deg) }
+.languageOptions { max-height: min(34dvh,250px); overflow: auto; padding: 4px; background: var(--input); border-radius: 12px }
+.languageOptions button { width: 100%; justify-content: space-between }
+.preferences > details:not(.locale) summary::before { content: '+'; width: 18px; text-align: center; color: var(--muted) }
+.preferences > details[open]:not(.locale) summary::before { content: '−' }
+
+.networkPicker a.scopeOption {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 8px;
+  padding: 14px 12px;
+  border: 1px solid var(--line);
+  margin-top: 8px;
+  border-radius: 12px;
+  color: var(--green);
+}
+.networkPicker a.scopeOption[aria-current] {
+  background: color-mix(in srgb, var(--green) 8%, var(--panel));
+  border-color: color-mix(in srgb, var(--green) 40%, var(--line));
+}
+.networkPicker a.scopeOption > span { display: flex; gap: 6px; align-items: center; font-size: 13px }
+.networkPicker a.scopeOption .chainTag { font-size: 14px; overflow-wrap: anywhere; white-space: normal }
+.termsNotice { background: var(--panel); margin-block: 14px; gap: 12px; padding: 12px 16px }
+.termsNotice span { flex: 1 1 300px }
+.termsNotice > button { width: auto; margin: 0 }
+.pairDetails { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 16px 0 }
+.pairDetails details { padding: 0; margin: 0; font-size: 14px }
+.pairDetails details[open], .pairDetails details:only-child { grid-column: 1/-1 }
+.pairDetails details[open] { padding: 0 16px 16px }
+.pairDetails details[open] summary { margin-inline: -16px }
+.pairDetails summary { display: flex; align-items: center; padding: 14px 16px; border-radius: inherit; gap: 6px }
+.pairDetails summary:hover { background: var(--wash) }
+.pairDetails summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin-inline-start: auto;
+}
+.pairDetails [open] summary::after { transform: rotate(225deg) }
+.orderCheck { padding: 0 4px 12px; gap: 10px }
+.featuredMarkets { overflow: hidden }
+.featuredMarkets .feature {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto auto auto;
+  padding: 16px 20px;
+  gap: 16px;
+}
+.featuredMarkets .identity, .featuredMarkets .identity span { margin: 0; color: var(--ink) }
+.featuredMarkets .postedRate { color: var(--green); font-variant-numeric: tabular-nums }
+.featuredMarkets footer { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:14px 20px; background:var(--input) }
+.featuredMarkets .chainTag { display:inline-flex; align-items:center; gap:6px; font-size:13px }
+@media(max-width: 720px) {
+  .pairDetails { grid-template-columns: minmax(0,1fr) }
+  .featuredMarkets .feature { grid-template-columns: 1fr auto; gap: 6px; padding: 14px }
+  .featuredMarkets .feature > svg { grid-area: 1/2 }
+  .featuredMarkets .feature small { grid-area: 2/1/3/3 }
+  .featuredMarkets .postedRate { grid-column: 1/-1; margin: 0; font-size: 14px }
+  .featuredMarkets footer { padding: 14px }
+  .preferences .appearance button { flex-direction: column }
+  .termsNotice > button { width:100% }
 }

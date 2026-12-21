@@ -109,7 +109,8 @@ export function confirmed(
   // SafeAppProvider keeps the chain hash on logs even when the receipt
   // itself is keyed by the Safe proposal. Indexers use the chain hash.
   hash = r.logs?.[0]?.transactionHash ?? hash
-  if (typeof window !== 'undefined' && /^0x[a-f0-9]{64}$/i.test(hash) &&
+  // Only Base Sepolia currently accepts a refresh hint. Other networks ingest on their own schedule.
+  if (networkId === 84532 && typeof window !== 'undefined' && /^0x[a-f0-9]{64}$/i.test(hash) &&
       !recent.get(key)?.some(x => x.hash === hash)) {
     void fetch(indexer + '/refresh/' + networkId + '/' + hash, {
       method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000),
