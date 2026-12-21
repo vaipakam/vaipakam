@@ -1194,7 +1194,7 @@ contract BorrowerPartialFillTest is SetupTest {
             _flexParams(LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM, LibVaipakam.OfferType.Lender);
         p.useFullTermInterest = true;
         vm.prank(lender);
-        lo = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        lo = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
     }
 
@@ -1230,7 +1230,7 @@ contract BorrowerPartialFillTest is SetupTest {
     function test_shorterTerm_proRataOfferCannotCarryTheMark() public {
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSignature("ShorterTermNeedsFullTermInterest()"));
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond),
             _flexParams(LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM, LibVaipakam.OfferType.Lender),
             type(uint64).max
         );

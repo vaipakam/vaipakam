@@ -10,4 +10,4 @@ When a loan opens from such a request, a new event states the loan, the request,
 
 Closes #4734.
 
-> Caveat: signed lender offers and the signed basket offer are not yet able to carry a date; that change to their signed types follows in this PR's last part.
+Signed lender offers and the signed basket offer carry the date too, as a field of their signed types.

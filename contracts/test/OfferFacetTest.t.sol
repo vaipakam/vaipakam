@@ -792,7 +792,8 @@ contract OfferFacetTest is Test {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         address vault = OfferCreateFacet(address(diamond)).getUserVault(user1);
         uint256 deadline = block.timestamp + 1 days;
