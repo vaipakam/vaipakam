@@ -138,9 +138,14 @@ published under that id, so the stale-version check keeps working.
 with a public development test key that holds nothing (the second default
 Anvil account). Never use that key on a live network. The file covers:
 
-- three valid lists, of 1, 3 and 256 wallets. Each comes with its wire
-  JSON, `walletsHash`, EIP-712 digest, signature and link fragment. The
-  3-wallet list has unsorted wallets and non-ASCII names.
+- three valid lists, of 1, 3 and 256 wallets. Each list comes with:
+  - its wire JSON, `walletsHash`, EIP-712 digest and signature;
+  - the link form: the `fragment` and the `link` path, which follows the
+    app's origin;
+  - the file form, `fileText`, which is exactly what this app writes: the
+    wire object with `"format"` added in front.
+
+  The 3-wallet list has unsorted wallets and non-ASCII names.
 - the refused lists, each with the code a reader gives.
 - the version cases: stale, same and newer.
 

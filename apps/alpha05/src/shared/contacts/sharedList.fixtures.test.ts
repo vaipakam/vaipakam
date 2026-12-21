@@ -27,6 +27,9 @@ import {
   walletsHash,
   listFileText,
   listFragment,
+  listLink,
+  LIST_FILE_FORMAT,
+  SHARED_LIST_PATH,
   type KeptList,
   type ListWallet,
   type SharedList,
@@ -134,6 +137,10 @@ async function build() {
       digest: hashTypedData(sharedListTypedData(s.list)),
       signature: s.signature,
       fragment: await listFragment(s),
+      /** The link's path and fragment; a link is the app's origin followed by this. */
+      link: await listLink(s, ''),
+      /** The file exactly as this app writes it: the wire object with `format` added. */
+      fileText: listFileText(s),
     });
   }
   const good = wireOf(await sign(VALID[0].list)) as unknown as Record<string, unknown>;
@@ -180,7 +187,12 @@ describe('shared wallet-list fixtures (#4811)', async () => {
     expect(hashTypedData(sharedListTypedData(read.list))).toBe(f.digest);
     expect(await recoverTypedDataAddress({ ...sharedListTypedData(read.list), signature: f.signature })).toBe(signer.address);
     expect(await parseListFragment(f.fragment)).toEqual(read);
-    expect(readListFile(listFileText(read))).toEqual(read);
+    expect(f.link).toBe(`${SHARED_LIST_PATH}#${f.fragment}`);
+    expect(readListFile(f.fileText)).toEqual(read);
+    const file = JSON.parse(f.fileText);
+    expect(file.format).toBe(LIST_FILE_FORMAT);
+    const { format: _format, ...envelope } = file;
+    expect(envelope).toEqual(f.wire);
   });
 
   it.each(REFUSED.map((r, i) => [r.case, i] as const))('refuses: %s', (_c, i) => {
