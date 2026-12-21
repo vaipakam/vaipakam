@@ -176,3 +176,103 @@ test('only resume the same order after connection and current terms, discard aba
   assert.equal(pendingReview(order, { ...ready, path: '#/portfolio' }), 'discard')
   assert.equal(pendingReview(order, { ...ready, now: order.until }), 'discard')
 })
+
+function multi(type: 'walletConnect' | 'injected') {
+  const scope = 'eip155:84532'
+  const permissions = { accounts: [scope + ':' + address], methods: ['eth_sendTransaction', 'eth_signTypedData_v4'] }
+  const record = { expiry: Date.now() / 1000 + 60, namespaces: { eip155: permissions } }
+  const prompts: string[] = []
+  const state = { error: 0, account: address as string }
+  function sign(chain: string) {
+    prompts.push(chain)
+    if (state.error) throw Object.assign(Error('Refused'), { code: state.error })
+    return '0x1234'
+  }
+  const raw = {
+    session: { topic: 'test' },
+    signer: {
+      client: {
+        session: { get: () => record },
+        request: ({ chainId, topic }: { chainId: string; topic: string }) => {
+          assert.equal(topic, 'test')
+          return sign(chainId)
+        },
+      },
+    },
+    async request({ method, params }: { method: string; params: { scope: string } }) {
+      if (method === 'eth_chainId') return '0x61'
+      if (method === 'eth_accounts') return [state.account]
+      if (method === 'wallet_getSession' && type === 'injected') return { sessionScopes: { [scope]: permissions } }
+      if (method === 'wallet_invokeMethod' && type === 'injected') return sign(params.scope)
+      throw Error('Unexpected unscoped request')
+    },
+  }
+  const session = createWalletSession(async () => async ({ method }) => {
+    assert.equal(method, 'eth_chainId')
+    return '0x14a34'
+  })
+  const connection = { address, chainId: 97, connector: { uid: type, type, getProvider: async () => raw } }
+  return { session, connection, permissions, prompts, state, raw, record }
+}
+
+for (const type of ['injected', 'walletConnect'] as const) {
+  test(type + ' routes only verified requests and never resends after rejection', async () => {
+    const { session, connection, prompts, state, permissions } = multi(type)
+    await session.select(connection)
+    const p = session.snapshot().provider!
+    assert.equal(session.snapshot().scoped, true)
+    const tx = { method: 'eth_sendTransaction', params: [{ from: address, to: address }] } as const
+    await assert.rejects(p.request({ ...tx, params: [{ from: address, chainId: '0x61' }] }), /Unexpected/)
+    await assert.rejects(p.request({ method: 'eth_signTypedData_v4', params: [address, '{"domain":{"chainId":97}}'] }))
+    assert.deepEqual(prompts, [])
+    await p.request(tx)
+    state.error = 4001
+    await assert.rejects(p.request({ method: 'eth_signTypedData_v4', params: [address, '{"domain":{}}'] }))
+    assert.equal(session.snapshot().status, 'ready')
+    permissions.accounts = []
+    await assert.rejects(p.request(tx))
+    assert.equal(session.snapshot().status, 'switch')
+    assert.deepEqual(prompts, ['eip155:84532', 'eip155:84532'])
+  })
+  test(type + ' requires both methods, exact target account and verified reads', async () => {
+    for (const modify of [
+      (m: ReturnType<typeof multi>) => m.permissions.methods.pop(),
+      (m: ReturnType<typeof multi>) => (m.permissions.accounts = ['eip155:97:' + address]),
+      (m: ReturnType<typeof multi>) => (m.state.account = '0x2222222222222222222222222222222222222222'),
+    ]) {
+      const m = multi(type)
+      modify(m)
+      await m.session.select(m.connection)
+      assert.equal(m.session.snapshot().status, 'switch')
+      assert.equal(m.session.snapshot().provider, undefined)
+    }
+    const m = multi(type)
+    const session = createWalletSession(async () => async () => '0x61')
+    await session.select(m.connection)
+    assert.equal(session.snapshot().status, 'switch')
+  })
+}
+test('session replacement, expiry or refusal disables scoped signing', async () => {
+  for (const reason of ['replaced', 'expired', 'unsupported']) {
+    const m = multi('walletConnect')
+    await m.session.select(m.connection)
+    if (reason === 'expired') m.record.expiry = 0
+    if (reason === 'replaced') m.raw.session.topic = 'other'
+    if (reason === 'unsupported') m.state.error = 4901
+    await assert.rejects(
+      m.session.snapshot().provider!.request({ method: 'eth_sendTransaction', params: [{ from: address }] }),
+    )
+    assert.equal(m.session.snapshot().status, 'switch')
+    assert.equal(m.prompts.length, reason === 'unsupported' ? 1 : 0)
+  }
+})
+test('disconnect during a scoped permission check cannot dispatch a signature', async () => {
+  const m = multi('injected')
+  await m.session.select(m.connection)
+  const provider = m.session.snapshot().provider!
+  const pending = provider.request({ method: 'eth_sendTransaction', params: [{ from: address }] })
+  await m.session.select()
+  await assert.rejects(pending)
+  assert.deepEqual(m.prompts, [])
+  assert.equal(m.session.snapshot().status, 'idle')
+})

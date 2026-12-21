@@ -86,6 +86,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const {
     account,
     viewing,
+    scoped,
     chainId,
     safe,
     connect,
@@ -383,6 +384,9 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         )}
         {openError && !account && (
           <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
+        )}
+        {scoped && needsWallet && (
+          <p className="walletScope"><Mark id={networkId} /> Requests use {network.name} through this wallet session.</p>
         )}
         {switching && !walletMenu && (needsWallet || switchError) && switchPanel}
         {status === 'failed' && (
