@@ -51,7 +51,11 @@ export const BASKET_MATCH_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
   (x) =>
     x.type === 'error' ||
     (x.type === 'function' &&
-      (x.name === 'getOfferCollateral' || x.name === 'previewBasketMatch' || x.name === 'matchBasketOffers')),
+      (x.name === 'getOfferCollateral' ||
+        x.name === 'previewBasketMatch' ||
+        x.name === 'matchBasketOffers' ||
+        x.name === 'getBasketLowestTier' ||
+        x.name === 'getEffectiveLiquidityTier')),
 );
 
 /** `LibVaipakam.CollateralKind.Basket`. */
@@ -128,14 +132,76 @@ export async function readBasketLegs(
 }
 
 /**
+ * #4829 — the pledged assets a fill would refuse now for their tier: every
+ * distinct leg asset whose effective liquidity tier
+ * (`OracleFacet.getEffectiveLiquidityTier`) is below the lowest tier allowed
+ * in a basket (`BasketFacet.getBasketLowestTier`, 1 to 3). The contract asks
+ * the same rule (`requireBasketLegsAdmitted`, refusal
+ * `BasketLegTierBelowLowest`) at every fill, but `previewBasketMatch` does
+ * not, so without this a pair with such a leg spends a preview and a
+ * simulation each run. The contract stays the judge: this only keeps the
+ * budget for pairs it could admit.
+ *
+ * One read under the run's deadline: the setting plus each distinct asset's
+ * tier. An asset whose tier read fails or is still in flight is treated as
+ * below (the contract reads a failed tier as 0, below every setting), so it is
+ * passed over this run and read again next run. Returns null when the setting
+ * itself could not be read: the caller then skips the basket step this run
+ * rather than guess the bound.
+ */
+export async function readLegsBelowLowest(
+  ctx: Pick<KeeperContext, 'client' | 'diamond' | 'chainId'>,
+  legs: BasketLegs,
+  deadlineMs: number,
+): Promise<Set<string> | null> {
+  const assets = [...new Set([...legs.values()].flatMap((l) => [...l]))];
+  let results: Awaited<ReturnType<typeof settledRead>>;
+  try {
+    results = await settledRead(
+      ctx.client,
+      [
+        { address: ctx.diamond, abi: BASKET_MATCH_ABI, functionName: 'getBasketLowestTier' as const, args: [] as const },
+        ...assets.map((a) => ({
+          address: ctx.diamond,
+          abi: BASKET_MATCH_ABI,
+          functionName: 'getEffectiveLiquidityTier' as const,
+          args: [a as Address] as const,
+        })),
+      ],
+      `matcher chain=${ctx.chainId} basketTiers`,
+      deadlineMs,
+    );
+  } catch (err) {
+    console.log(`[matcher] chain=${ctx.chainId} basket tier read failed: ${summarizeFailure(err, 200)}`);
+    return null;
+  }
+  const [lowestRead, ...tiers] = results;
+  if (!lowestRead || lowestRead.status !== 'success') return null;
+  const lowest = Number(lowestRead.result as number | bigint);
+  const below = new Set<string>();
+  assets.forEach((a, i) => {
+    const r = tiers[i];
+    if (!r || r.status !== 'success' || Number(r.result as number | bigint) < lowest) below.add(a);
+  });
+  return below;
+}
+
+/**
  * The free check before a basket preview, the contract's own order where it
  * can be read from the offer: both lend an ERC-20 asset, the borrower's offer
  * is unfilled, its whole amount sits in the lender's range and remaining room
  * (and is the lender's exact amount on an all-or-nothing lender offer), and
- * every asset the borrower pledges is one the lender named. The term rule is
- * the matcher's `termsFit`, checked by the caller.
+ * every asset the borrower pledges is one the lender named and, when
+ * `belowLowest` is given, none is below the lowest basket tier now (#4829,
+ * {@link readLegsBelowLowest}). The term rule is the matcher's `termsFit`,
+ * checked by the caller.
  */
-export function basketFit(L: OfferLite, B: OfferLite, legs: BasketLegs): boolean {
+export function basketFit(
+  L: OfferLite,
+  B: OfferLite,
+  legs: BasketLegs,
+  belowLowest?: ReadonlySet<string>,
+): boolean {
   if (L.assetType !== ASSET_TYPE_ERC20 || B.assetType !== ASSET_TYPE_ERC20) return false;
   if (L.lendingAsset.toLowerCase() !== B.lendingAsset.toLowerCase()) return false;
   if (B.amountFilled !== 0n) return false;
@@ -145,7 +211,10 @@ export function basketFit(L: OfferLite, B: OfferLite, legs: BasketLegs): boolean
   const named = legs.get(L.id);
   const pledged = legs.get(B.id);
   if (!named || !pledged || pledged.size === 0) return false;
-  for (const asset of pledged) if (!named.has(asset)) return false;
+  for (const asset of pledged) {
+    if (!named.has(asset)) return false;
+    if (belowLowest?.has(asset)) return false;
+  }
   return true;
 }
 
@@ -175,6 +244,9 @@ export interface BasketWalkArgs {
    *  `offerMatchUnits` over the basket offers' buckets). */
   units: Iterable<FairUnit<OfferLite, OfferLite>>;
   legs: BasketLegs;
+  /** Pledged assets below the lowest basket tier now (#4829,
+   *  {@link readLegsBelowLowest}); a pair pledging one is passed over. */
+  belowLowest?: ReadonlySet<string>;
   /** The matcher's term rule. */
   termsFit(L: OfferLite, B: OfferLite): boolean;
   /** Borrowers another step of this run left in flight. */
@@ -239,7 +311,7 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
       args.notCurrent.has(L.creator) ||
       args.notCurrent.has(B.creator) ||
       !args.termsFit(L, B) ||
-      !basketFit(L, B, args.legs)
+      !basketFit(L, B, args.legs, args.belowLowest)
     );
   };
   for (const [L, B] of fairPairs(args.units, {

@@ -10,6 +10,7 @@ import {
   basketFit,
   mayBeBasket,
   readBasketLegs,
+  readLegsBelowLowest,
   runBasketMatchWalk,
   submitBasketMatch,
   type BasketMatchIo,
@@ -73,12 +74,14 @@ function walk(
   uncertain = new Set<string>(),
   left: { previews: number; submits: number } = { previews: 2000, submits: 25 },
   notCurrent = new TermsNotCurrent(),
+  belowLowest?: ReadonlySet<string>,
 ) {
   const book = partitionByBucket(offers);
   const lines: string[] = [];
   return runBasketMatchWalk({
     units: offerMatchUnits(book.lenders, book.borrowers, 0),
     legs,
+    belowLowest,
     termsFit,
     uncertainBorrowers: uncertain,
     notCurrent,
@@ -127,6 +130,61 @@ describe('readBasketLegs', () => {
   });
 });
 
+describe('readLegsBelowLowest (#4829)', () => {
+  const legs = new Map<bigint, Set<string>>([
+    [1n, new Set([WETH.toLowerCase(), WBTC.toLowerCase()])],
+    [2n, new Set([WETH.toLowerCase(), LINK.toLowerCase()])],
+  ]);
+  type Call = { functionName: string; args: readonly unknown[] };
+  const clientWith = (answer: (c: Call) => unknown) => ({
+    multicall: async (req: { contracts: Call[] }) => req.contracts.map(answer),
+  });
+
+  it('reads the setting once and each distinct leg asset once, and names those below it', async () => {
+    const asked: string[] = [];
+    const tiers: Record<string, number> = { [WETH.toLowerCase()]: 3, [WBTC.toLowerCase()]: 1, [LINK.toLowerCase()]: 2 };
+    const client = clientWith((c) => {
+      asked.push(c.functionName === 'getBasketLowestTier' ? 'lowest' : String(c.args[0]));
+      if (c.functionName === 'getBasketLowestTier') return { status: 'success', result: 2 };
+      return { status: 'success', result: tiers[String(c.args[0])] };
+    });
+    const below = await readLegsBelowLowest({ client, diamond: USDC, chainId: 97 } as never, legs, Date.now() + 10_000);
+    expect(asked).toHaveLength(4);
+    expect(asked[0]).toBe('lowest');
+    expect([...below!]).toEqual([WBTC.toLowerCase()]);
+  });
+
+  it('counts an asset whose tier read failed as below, as the contract reads it as tier 0', async () => {
+    const client = clientWith((c) =>
+      c.functionName === 'getBasketLowestTier'
+        ? { status: 'success', result: 1 }
+        : String(c.args[0]) === LINK.toLowerCase()
+          ? { status: 'failure', error: new Error('unread') }
+          : { status: 'success', result: 3 },
+    );
+    const below = await readLegsBelowLowest({ client, diamond: USDC, chainId: 97 } as never, legs, Date.now() + 10_000);
+    expect([...below!]).toEqual([LINK.toLowerCase()]);
+  });
+
+  it('returns null when the setting itself could not be read', async () => {
+    const client = clientWith((c) =>
+      c.functionName === 'getBasketLowestTier'
+        ? { status: 'failure', error: new Error('unread') }
+        : { status: 'success', result: 3 },
+    );
+    expect(await readLegsBelowLowest({ client, diamond: USDC, chainId: 97 } as never, legs, Date.now() + 10_000)).toBeNull();
+  });
+
+  it('returns null when the whole read throws', async () => {
+    const client = {
+      multicall: async () => {
+        throw new Error('rpc down');
+      },
+    };
+    expect(await readLegsBelowLowest({ client, diamond: USDC, chainId: 97 } as never, legs, Date.now() + 10_000)).toBeNull();
+  });
+});
+
 describe('basketFit', () => {
   const legs = new Map<bigint, Set<string>>([
     [1n, new Set([WETH.toLowerCase(), WBTC.toLowerCase()])],
@@ -153,6 +211,11 @@ describe('basketFit', () => {
   it('refuses an offer whose legs were not read', () => {
     expect(basketFit(lender(9n, A), borrower(2n, B), legs)).toBe(false);
   });
+  it('refuses a borrower pledging an asset below the lowest basket tier (#4829)', () => {
+    expect(basketFit(lender(1n, A), borrower(2n, B), legs, new Set([WBTC.toLowerCase()]))).toBe(false);
+    expect(basketFit(lender(1n, A), borrower(2n, B), legs, new Set([LINK.toLowerCase()]))).toBe(true);
+    expect(basketFit(lender(1n, A), borrower(2n, B), legs, new Set())).toBe(true);
+  });
 });
 
 describe('runBasketMatchWalk', () => {
@@ -177,6 +240,29 @@ describe('runBasketMatchWalk', () => {
     const { r } = await walk([L1, L4, borrower(2n, B)], legs, io);
     expect(r.submits).toBe(1);
     expect(sent).toHaveLength(1);
+  });
+
+  it('passes over a pair pledging a leg below the lowest basket tier without a preview (#4829)', async () => {
+    let previews = 0;
+    const io: WalkIo = {
+      preview: async () => {
+        previews += 1;
+        return ok(1_000n, 4_000n);
+      },
+      submit: async () => ({ kind: 'matched' }),
+    };
+    const { r } = await walk(
+      [lender(1n, A), borrower(2n, B), borrower(3n, C)],
+      legs,
+      io,
+      undefined,
+      undefined,
+      undefined,
+      new Set([WETH.toLowerCase()]),
+    );
+    // Borrower 2 pledges WETH (below): never previewed. Borrower 3 pledges WBTC only.
+    expect(previews).toBe(1);
+    expect(r.submits).toBe(1);
   });
 
   it('logs a simulated refusal by name and sends nothing for it', async () => {

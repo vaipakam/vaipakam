@@ -92,7 +92,13 @@ import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription'
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
-import { previewBasketMatch, readBasketLegs, runBasketMatchWalk, submitBasketMatch } from './basketMatch';
+import {
+  previewBasketMatch,
+  readBasketLegs,
+  readLegsBelowLowest,
+  runBasketMatchWalk,
+  submitBasketMatch,
+} from './basketMatch';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -2557,31 +2563,41 @@ async function runOfferMatcherTickForChain(
     !capacitySpent &&
     !overBudget()
   ) {
-    const basket = partitionByBucket(basketOffers);
-    const bw = await runBasketMatchWalk({
-      units: offerMatchUnits(basket.lenders, basket.borrowers, run),
-      legs: basketLegs,
-      termsFit,
-      uncertainBorrowers,
-      notCurrent,
-      passEndMs: passEnd,
-      previewsLeft: basketPreviewsLeft,
-      submitsLeft: basketSubmitsLeft,
-      io: {
-        preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
-        submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),
-        termsSide: (L, B, deadlineMs) =>
-          beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
-      },
-      log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
-    });
-    previewCalls += bw.previews;
-    submits += bw.submits;
-    capacitySpent ||= bw.capacitySpent;
-    for (const b of bw.uncertainBorrowers) uncertainBorrowers.add(b);
-    console.log(
-      `[matcher] chain=${ctx.chainId} basket match: ${basketOffers.length} basket offer(s), ${bw.previews} preview(s), ${bw.submits} match(es) of ${bw.attempts} sent, ${bw.refused} refused in simulation`,
-    );
+    // #4829 — a pair pledging a leg below the lowest basket tier is refused
+    // at every fill, and the preview does not say so: read the bound once
+    // and pass such pairs over. Without the bound the step waits for the
+    // next run rather than guess it.
+    const belowLowest = await readLegsBelowLowest(ctx, basketLegs, passEnd);
+    if (belowLowest === null) {
+      console.log(`[matcher] chain=${ctx.chainId} basket match: lowest basket tier unreadable; skipped this run`);
+    } else {
+      const basket = partitionByBucket(basketOffers);
+      const bw = await runBasketMatchWalk({
+        units: offerMatchUnits(basket.lenders, basket.borrowers, run),
+        legs: basketLegs,
+        belowLowest,
+        termsFit,
+        uncertainBorrowers,
+        notCurrent,
+        passEndMs: passEnd,
+        previewsLeft: basketPreviewsLeft,
+        submitsLeft: basketSubmitsLeft,
+        io: {
+          preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
+          submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),
+          termsSide: (L, B, deadlineMs) =>
+            beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
+        },
+        log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
+      });
+      previewCalls += bw.previews;
+      submits += bw.submits;
+      capacitySpent ||= bw.capacitySpent;
+      for (const b of bw.uncertainBorrowers) uncertainBorrowers.add(b);
+      console.log(
+        `[matcher] chain=${ctx.chainId} basket match: ${basketOffers.length} basket offer(s), ${belowLowest.size} leg asset(s) below the lowest basket tier, ${bw.previews} preview(s), ${bw.submits} match(es) of ${bw.attempts} sent, ${bw.refused} refused in simulation`,
+      );
+    }
   }
 
   // #625 WI-2c — auto-lend intent-fill pass. Reuses the hydrated borrower book
