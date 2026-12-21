@@ -139,7 +139,7 @@ import { decidePushOptIn, handlePushStatus, servicePushStatus } from './pushRail
 import { handlePasskeySignupStatus } from './passkeySignup';
 import { handle1inchQuote, handleQuoteReadiness } from './quoteProxy';
 import { slotRefusal, takeCallerSlot } from './rateLimit';
-import { parseOriginList } from '@vaipakam/lib/originAllowList';
+import { isAllowedOrigin, preflight, resolveAllowedOrigin } from './originGate';
 import { lockRequestIsStale } from '@vaipakam/lib/protectedLock';
 import { handleOpenSeaListingPost } from './openseaProxy';
 import { handleIntentFusionPost } from './intentFusionPost';
@@ -1801,78 +1801,9 @@ async function handleTelegramWebhook(
 
 // ─── CORS helpers ──────────────────────────────────────────────────
 
-/**
- * The CORS policy is a function of `FRONTEND_ORIGIN` ALONE, so these helpers
- * take that field rather than the resolved `Env` (#2252 r3 P1). The
- * maintenance branch answers BEFORE `resolveEnv`, and a CORS policy that
- * demanded a resolved env would have forced either a duplicate policy there
- * or a resolve the branch exists to avoid. `FRONTEND_ORIGIN` is a plain var,
- * present identically on the raw and resolved envs.
- */
-type CorsEnv = { FRONTEND_ORIGIN?: string };
-
-function preflight(req: Request, env: CorsEnv): Response {
-  const origin = req.headers.get('Origin') ?? '';
-  if (!isOriginMatch(origin, env)) return new Response(null, { status: 403 });
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
-      // #3922 — a write carries the app's request reference.
-      'Access-Control-Allow-Headers': `Content-Type, ${REQUEST_REF_HEADER}`,
-      'Access-Control-Max-Age': '86400',
-    },
-  });
-}
-
-function isAllowedOrigin(req: Request, env: CorsEnv): boolean {
-  const origin = req.headers.get('Origin') ?? '';
-  return isOriginMatch(origin, env);
-}
-
-function isOriginMatch(origin: string, env: CorsEnv): boolean {
-  if (!origin) return false;
-  return allowList(env).includes(origin);
-}
-
-/**
- * The configured origins, tolerating an ABSENT `FRONTEND_ORIGIN`.
- *
- * The type said `string` and the runtime does not guarantee it: it is a
- * wrangler var, and a deployment can simply not carry it. Both helpers used
- * to call `.split` on it directly, which threw a `TypeError` — harmless while
- * every caller sat behind route handling that would have failed anyway, and
- * NOT harmless once the maintenance branch runs before everything else
- * (#2252 r3 P1). A throw there turns the deliberate 503 into a 500, which is
- * precisely the indistinguishable failure the maintenance answer exists to
- * replace. Caught by the entry-point tests, which pass an env with no vars at
- * all — which is also what a maintenance build can look like.
- *
- * Empty entries are dropped so a trailing comma cannot put `''` in the list
- * and make an empty `Origin` header match. The parse is the shared one
- * (`@vaipakam/lib/originAllowList`), which the indexer's push channel
- * reads too (#2756).
- */
-function allowList(env: CorsEnv): string[] {
-  return parseOriginList(env.FRONTEND_ORIGIN);
-}
-
-/**
- * Resolve the CORS origin to echo back per request. Returns the
- * requesting Origin iff it appears in the allow-list; otherwise
- * the first allow-list entry as a safe fallback for non-browser
- * callers (curl / debug). The CORS spec requires
- * `Access-Control-Allow-Origin` to EXACTLY equal the inbound Origin
- * — returning a different allow-list entry, even one that's also
- * authorized, makes the browser reject the response.
- */
-function resolveAllowedOrigin(req: Request, env: CorsEnv): string {
-  const origin = req.headers.get('Origin') ?? '';
-  const allow = allowList(env);
-  if (origin && allow.includes(origin)) return origin;
-  return allow[0] ?? '*';
-}
+// The CORS policy is the one origin rule in `originGate.ts` (#4891):
+// `preflight`, `isAllowedOrigin` and `resolveAllowedOrigin` are imported from
+// there and read one route-class table.
 
 function json(data: unknown, status: number, corsOrigin: string): Response {
   return new Response(JSON.stringify(data), {
