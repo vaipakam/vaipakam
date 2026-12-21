@@ -289,3 +289,7 @@ Check an immediate direct take in the block where terms were set. A refusal for 
 At the Auto-lend date limit, try a fifth distinct end date across pairs sharing one lending token. Review stays unavailable until choosing a compatible existing UTC date or explicitly selecting No end date. At the total slot limit neither option adds a rule. Missing limit reads leave contract simulation authoritative.
 
 The pinned rehearsal now creates 16 rules through Auto-lend on a disposable snapshot. It checks the fifth closing date refusal across pairs, reuses one date successfully, checks the asset slot refusal with a third pair, rereads state after each refusal and restores the snapshot.
+
+### Auto-lend price records
+
+The rules journey rechecks the lending balance before editing a rule. Offline cases cover missing records on one or both assets, midnight UTC, unusable data and failed reads. On a live network, compare a waiting rule with the previous two complete UTC hours, then recheck after the hour changes. Only a passing protocol check clears the wait. Verify an actual keeper fill separately.

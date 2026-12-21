@@ -184,3 +184,20 @@ export function ruleCapacity(
   const dates = [...days].filter((d) => d <= today + 365n).map((d) => utcDate(Number(d * day) * 1000)).sort()
   return { full, datesFull, blocked: full || (datesFull && newDay), dates }
 }
+
+// Raw checkpoints explain a wait. Only intentCalmStatus can clear the guard.
+export function priceWait(hour: bigint, principal: string, collateral: string, records: readonly (bigint | undefined)[]) {
+  const fallback = 'Waiting for usable price records for both assets from the previous two UTC hours.'
+  if (records.length !== 6 || records.some((x) => x === undefined)) return fallback
+  const at = (index: bigint) => new Date(Number(index) * 3600000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+  const missing = [2, 1].flatMap((offset) => {
+    const names = [principal, collateral].filter((_, i) => records[i * 3 + offset] === 0n)
+    return names.length ? [names.join(' and ') + ' at ' + at(hour - BigInt(offset))] : []
+  })
+  if (!missing.length) return 'Both hours have records, but the protocol cannot use them yet. Recheck later.'
+  const next = records[1] && records[4] ? hour + 1n : hour + 2n
+  const progress = records[0] && records[3]
+    ? 'Both assets have records for the current hour.'
+    : 'The current hour still needs price records.'
+  return 'Missing ' + missing.join(', ') + '. ' + progress + ' Earliest possible recheck for a match · ' + at(next) + '. Other checks still apply.'
+}
