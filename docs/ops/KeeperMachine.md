@@ -765,6 +765,17 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   the services machine has not answered on its SSH port for 15 minutes, and
   once when it answers again.
 
+  **Testnet drill, 2026-12-21.** Installed on the third machine from the
+  merged kit and armed on the owner's word, watching the keeper primary, the
+  services machine and the keeper standby; the first run found all three
+  answering. For the drill a fake entry on a documentation address was added
+  with the silence set to 5 minutes. The watch sent one silent message for it
+  about 5 minutes after the first silent run, Telegram accepted it, and the
+  owner confirmed it arrived in the ops chat. No second message followed.
+  With the entry removed and the settings restored, the next run found all
+  three answering and sent no recovery message for the removed entry, as the
+  kit's README says.
+
 ## 4e. Chain-only mode (#4850)
 
 When a database the keeper reads is unreachable, the normal tick stops at its

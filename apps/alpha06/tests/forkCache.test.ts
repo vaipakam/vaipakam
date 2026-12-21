@@ -26,8 +26,9 @@ function harness(t: TestContext) {
     finalized: 0,
     age: 0,
   }
-  const open = (recent = false) =>
+  const open = (recent = false, chain = 84532) =>
     forkCache({
+      chain,
       recent,
       root,
       now: () => state.time,
@@ -128,4 +129,25 @@ test('mutable tags, malformed values and failures never persist, mixed write bat
   assert.equal((await cache.relay(request())).result, '0xab')
   assert.equal(cache.stats.hits, 0)
   cache.close()
+})
+
+test('recent caches stay isolated even at identical heights and hashes', async (t) => {
+  const { open, state } = harness(t)
+  await assert.rejects(open(true, 97), /Expected archive/)
+  for (const chain of [97, 421614, 84532]) {
+    state.chain = '0x' + chain.toString(16)
+    state.result = chain === 97 ? '0xff' : '0xab'
+    const c = await open(true, chain)
+    assert.equal((await c.relay(request())).result, state.result)
+    assert.equal(c.stats.hits, 0)
+    await c.verify()
+    c.close()
+  }
+  state.chain = '0x61'
+  const reopened = await open(true, 97)
+  assert.equal((await reopened.relay(request())).result, '0xff')
+  assert.equal(reopened.stats.hits, 1)
+  reopened.close()
+  await assert.rejects(open(false, 97), /Unsupported/)
+  await assert.rejects(open(true, 1), /Unsupported/)
 })

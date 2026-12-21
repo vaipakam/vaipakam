@@ -153,3 +153,14 @@ test('a signing check inside the cache window detects a new refusal without requ
   assert.equal((await read('&verify=1')).status, 'blocked')
   assert.equal(calls, 3)
 })
+
+test('testnet token identities are scoped to deployment and network', async () => {
+  const { fingerprint } = await import('../src/tokenChecks.ts')
+  for (const id of [84532, 421614, 97]) {
+    for (const address of contracts(id)) {
+      assert.match(fingerprint(id, address.toUpperCase()), /^0x[a-f0-9]{64}$/)
+      assert.equal(fingerprint(1, address), undefined)
+    }
+  }
+  assert.notEqual(fingerprint(97, contracts(97)[3]), fingerprint(421614, contracts(421614)[3]))
+})

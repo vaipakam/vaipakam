@@ -451,7 +451,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                 className="privateEntry"
                 href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
               >
-                Private offers &amp; contacts →
+                Private offers &amp; contacts {networkId !== 84532 && 'on Base Sepolia '}→
               </a>
             </>
           ))}

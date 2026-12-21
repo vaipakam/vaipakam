@@ -91,6 +91,74 @@ export async function run(url: string, browser?: Visit) {
     const base = await c.getBlock({ blockTag: 'latest' })
     if (tip.number > base.number) await call('anvil_mine', ['0x' + (tip.number - base.number).toString(16), '0xa'])
   }
+  {
+    // Exercise the shared asset limits through the same reviews as the browser.
+    const ruleBranch = await call('evm_snapshot')
+    const actor = await connect(accounts[0])
+    const other = pairs.find((p) => p.id === 'mUSDC-mWETH')!
+    const third = pairs.find((p) => p.id === 'mUSDC-tLIQ')!
+    const terms = await walletTerms(actor.account, actor.provider)
+    assert.equal(terms.kind, 'required')
+    await signTerms(terms, console.log)
+    for (const collateral of [pair, other, third]) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const check = await marketAccess(collateral, actor.account, actor.provider)
+        const { access } = check
+        if (access.unlock) {
+          await call('evm_setNextBlockTimestamp', [Number(access.unlock) + 1])
+          await call('evm_mine')
+        } else if (access.setup) await enableAccess(check, console.log)
+        else {
+          assert.ok(!access.stop, access.stop)
+          break
+        }
+      }
+    }
+    const rulesForAsset = () => automatic({ ...actor, coin: 'mUSDC' })
+    const empty = await rulesForAsset()
+    assert.deepEqual(empty.slotLimits, [16n, 4n])
+    assert.equal(empty.rules.length, 0)
+    const create = (collateral: typeof pair, offset: number) => ({
+      kind: 'Create rule' as const,
+      plan: {
+        pair: collateral,
+        continuous: false,
+        days: 3,
+        until: empty.timestamp + BigInt(10 + offset) * 86400n,
+        cap: t.amount,
+        min: t.amount,
+        rate: 550,
+        ltv: 4500,
+      },
+    })
+    const add = async (collateral: typeof pair, offset: number) => {
+      const data = await rulesForAsset()
+      const action = create(collateral, offset)
+      await sendAuto(data, action, await previewAuto(data, action), () => {})
+    }
+    for (let i = 0; i < 4; i++) await add(pair, i)
+    const four = await rulesForAsset()
+    assert.equal(four.rules.length, 4)
+    await assert.rejects(previewAuto(four, create(other, 4)), /existing end date/)
+    assert.deepEqual((await rulesForAsset()).rules, four.rules)
+    await add(other, 0)
+    const five = await rulesForAsset()
+    assert.equal(five.rules.length, 5)
+    assert.ok(
+      five.rules.some(
+        (r) =>
+          r.collateralAsset.toLowerCase() === assets.mWETH.toLowerCase() && r.lendUntil === create(other, 0).plan.until,
+      ),
+    )
+    for (let i = 5; i < 16; i++) await add(i < 9 ? pair : other, i % 4)
+    const full = await rulesForAsset()
+    assert.equal(full.rules.length, 16)
+    await assert.rejects(previewAuto(full, create(third, 0)), /rule limit/)
+    assert.deepEqual((await rulesForAsset()).rules, full.rules)
+    await restore(ruleBranch)
+    assert.equal((await rulesForAsset()).rules.length, 0)
+    console.log('Shared closing dates and total rule capacity verified')
+  }
   const accessBranch = await call("evm_snapshot")
   await checkAccess(await connect(accounts[1]))
   await restore(accessBranch)

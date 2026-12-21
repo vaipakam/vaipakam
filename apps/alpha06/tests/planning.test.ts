@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { matches, deadline, health, openingLimit, openSlot } from '../src/planning.ts'
+import { matches, deadline, health, openingLimit, openSlot, ruleCapacity } from '../src/planning.ts'
 const base = {
   id: 1,
   pair: 'mWETH-tLIQ',
@@ -230,4 +230,16 @@ test('closest smaller loan respects all non-size constraints and prefers cheaper
   assert.equal(smallerLoan([next], prefs, 10), undefined)
   assert.equal(smallerLoan([next], { ...q, lend: true }, 10), undefined)
   assert.equal(matches([next], q, 10).length, 0)
+})
+
+test('Auto-lend shares the closing day limit across collateral and counts expired rules only for slots', () => {
+  const day = 86400n
+  const rules = [0n, 1n, 2n, 2n, 3n].map((d) => ({ lendUntil: d * day }))
+  const check = (until: bigint) => ruleCapacity(rules, day, [6n, 2n], until)
+  assert.deepEqual(check(4n * day).dates, ['1970-01-03', '1970-01-04'])
+  assert.equal(check(4n * day).blocked, true)
+  assert.equal(check(4n * day - 1n).blocked, false)
+  assert.equal(check(0n).blocked, false)
+  assert.equal(ruleCapacity(rules, day, [5n, 2n], 0n).blocked, true)
+  assert.equal(ruleCapacity(rules, day, undefined, 4n * day).blocked, false)
 })

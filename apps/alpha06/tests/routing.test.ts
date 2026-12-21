@@ -89,6 +89,8 @@ test('blocks the first take for a later refusal, changed terms or a combined col
   }))
   const limits = { room: 30n, balance: 30n }
   assert.equal(routeBlocker([a, b], previews, limits), undefined)
+  const waiting = routeBlocker([a, b], [previews[0], { ...previews[1], errorCode: 23 }], limits)
+  assert.ok(waiting?.includes('Order #' + b.id + ' is in the waiting period'))
   assert.match(routeBlocker([a, b], previews, { ...limits, room: 29n })!, /capacity/)
   assert.match(routeBlocker([a, b], previews, { ...limits, balance: 29n })!, /wallet/)
   for (const patch of [

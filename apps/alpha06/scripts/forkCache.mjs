@@ -8,7 +8,6 @@ export const fixture = {
   number: '0x4649ae8',
   hash: '0x6cb02c7aa7eafcdcf502bd8b3e0ef8d5a30faaa6e7726b1747fa7a1fc896c1a0',
 }
-const chain = 84532
 const ttl = 6 * 60 * 60 * 1000
 const readOnly =
   /^eth_(chainId|blockNumber|get(BlockByNumber|BlockByHash|StorageAt|Balance|TransactionCount|Code|Proof|TransactionByHash|TransactionReceipt))$/
@@ -37,9 +36,11 @@ function validateHeader(block) {
 export async function forkCache({
   read,
   recent = false,
+  chain = 84532,
   now = Date.now,
   root = process.env.ALPHA06_FORK_CACHE_DIR || join(homedir(), '.cache', 'vaipakam', 'alpha06'),
 }) {
+  if (![84532, 421614, 97].includes(chain) || (!recent && chain !== 84532)) throw Error('Unsupported fork network')
   const stats = { hits: 0, upstream: 0 }
   const call = async (method, params = []) => {
     stats.upstream++
@@ -49,7 +50,8 @@ export async function forkCache({
     return reply.result
   }
   const checkChain = async () => {
-    if (Number(await call('eth_chainId')) !== chain) throw Error('Expected Base Sepolia archive')
+    if (Number(await call('eth_chainId')) !== chain)
+      throw Error(chain === 84532 ? 'Expected Base Sepolia archive' : 'Expected archive for chain ' + chain)
   }
   await checkChain()
   mkdirSync(root, { recursive: true, mode: 0o700 })

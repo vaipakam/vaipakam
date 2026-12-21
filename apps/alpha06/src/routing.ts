@@ -146,7 +146,12 @@ export type Acceptance = {
   collateralAmount: bigint
   interestRateBps: bigint
 }
+// OfferAcceptFacet.AcceptError.TermsTooFresh. This only explains a refusal.
+// A fresh preview must still succeed before any approval or signature.
+export const termsTooFresh = 23
 export function routeBlocker(remaining: Quote[], previews: Acceptance[], limits?: { balance: bigint; room: bigint }) {
+  const waiting = remaining.find((_, i) => previews[i]?.errorCode === termsTooFresh)
+  if (waiting) return 'Order #' + waiting.id + ' is in the waiting period for new or changed terms. Recheck after the wait.'
   if (
     remaining.some((o, i) => {
       const preview = previews[i]

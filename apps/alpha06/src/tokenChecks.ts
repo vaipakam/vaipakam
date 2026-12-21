@@ -6,6 +6,16 @@ import { assets, type Pair, type SymbolName } from './model.ts'
 // a fresh deployment can never inherit a previous contract's identity.
 const mock = '0xc2d8a6896160af8828216260bc7ed4234ee8e569290d929768ae3d88f0fb8c5c'
 const pins: Record<string, string> = {
+  '421614:0x7373406f7d21ee2a8f53f8128d04cd0d4295e34c': mock,
+  '421614:0x5c2bb1c8440adfb14101f9dfe3d0205bfcd6a958': mock,
+  '421614:0x5025c62a0e498e1b47e2b9fd859f3a9b23669a09': mock,
+  '421614:0x980b62da83eff3d4576c647993b0c1d7faf17c73':
+    '0x8a1593d032307ff2286c334c968d0828ef480e1aac8457db3aa1b56d571e4336',
+  '97:0x8f457b3a2dd0cdaefe3b5705909f7662e0cfe159': mock,
+  '97:0x25c6f5a4630b11a07e8cc0a9ad887f0a59d7fc24': mock,
+  '97:0xd9ab32fb1f0d031286281680976112a582cbaed6': mock,
+  '97:0x6d874ff9a55517c61cece2936b8f457a3ad9102d':
+    '0xc5e0077b9401b1ee8e54c108c34798fa20d58bc9a951225a7d35376becf2a3d3',
   '84532:0x5fdb0ffa8c5e3af967e3219ad95c8ba7c929dc10': mock,
   '84532:0x6d5ee82873af0365067033447f1ccf75f34a38d5': mock,
   '84532:0x757e1bc32f82fbd172a7acc800dc0f6a2a4f7b14': mock,
@@ -16,6 +26,9 @@ type Row = { status: 'checked' | 'blocked' | 'unknown'; reasons: string[]; warni
 type Feed = { id: number; time: number; rows: Record<string, Row> }
 // A missing refresh must not silently remove a refusal observed in this tab.
 const refusals = new Map<string, Row>()
+export function fingerprint(chain: number, address: string) {
+  return pins[chain + ':' + address.toLowerCase()]
+}
 export function applyReport(address: string, row?: Row, verified = true) {
   if (row?.status === 'blocked') refusals.set(address, row)
   if (verified && row?.status === 'checked') refusals.delete(address)
@@ -57,7 +70,7 @@ export async function inspectToken(name: SymbolName, provider?: EIP1193Provider)
     ])
     if (!code || code === '0x') return refusal('Contract code missing')
     if (!decimals || BigInt(decimals) !== 18n) return refusal('Unexpected token decimals')
-    const pin = pins[networkId + ':' + address.toLowerCase()]
+    const pin = fingerprint(networkId, address)
     if (pin && pin !== keccak256(code)) return refusal('Contract code changed')
     return {
       ok: true,
