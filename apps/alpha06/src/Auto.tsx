@@ -10,7 +10,7 @@ import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './mode
 import { GateNotice, Dialog, Token } from './ui.tsx'
 import { EndDate, type DateChoice } from './EndDate.tsx'
 import { PairAccess, useAccess } from './PairAccess.tsx'
-import { lendingWindow, termDays } from './planning.ts'
+import { lendingWindow, termDays, ruleCapacity } from './planning.ts'
 import { assets, type Pair } from './model.ts'
 import { observation } from './keeperScans.ts'
 import { indexer } from './network.ts'
@@ -278,6 +278,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
   const local = useAccess(pair, !market && expanded ? data.account : undefined)
   const until = market?.date ?? custom
   const term = lendingWindow(continuous, until, shorter, Number(data.timestamp) * 1000)
+  const room = ruleCapacity(data.rules, data.timestamp, data.slotLimits, term?.until)
   const full = data.rules.filter((r) => symbol(r.collateralAsset) === pair.pledge).length >= 8
   const limit = data.limits[assets[pair.pledge].toLowerCase()]
   const plan = term && {
@@ -333,6 +334,23 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
       ) : (
         <EndDate label="Latest agreed maturity" date={until} setDate={market?.setDate ?? change} />
       )}
+      {room.full ? (
+        <p role="alert">The rule limit for {data.coin} is reached. Manage your existing rules first.</p>
+      ) : room.datesFull && !continuous ? (
+        <div className="section">
+          <p role="status">
+            {data.coin} has reached its limit of {String(data.slotLimits?.[1])} end dates across all pairs.
+            Choose an existing UTC date or use No end date if you want ongoing lending.
+          </p>
+          <div className="networks">
+            {room.dates.map((date) => (
+              <button key={date} aria-pressed={date === until} onClick={() => (market?.setDate ?? change)(date)}>
+                {date}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <label>
         {continuous ? 'Longest loan (days)' : 'Optional shorter limit (days)'}
         <span className="input">
@@ -406,6 +424,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
         disabled={
           !(market?.ready ?? local.ready) ||
           full ||
+          room.blocked ||
           !limit ||
           !data.enabled ||
           !plan ||

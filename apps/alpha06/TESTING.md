@@ -285,3 +285,5 @@ Optionally set `ALPHA06_SCREENSHOTS` to a private output directory outside the r
 On small screens the selected market network badge must remain visible above Compare. Both network destinations must retain their own name and arrow even with long APR text.
 
 Check an immediate direct take in the block where terms were set. A refusal for fresh terms must identify the affected order even later in a route. Show the unlock time if the chain supplies it. A new preview is still required. The additional network samples use the observed 100 mUSDC Auto-lend minimum. Check the live minimum before submitting.
+
+At the Auto-lend date limit, try a fifth distinct end date across pairs sharing one lending token. Review stays unavailable until choosing a compatible existing UTC date or explicitly selecting No end date. At the total slot limit neither option adds a rule. Missing limit reads leave contract simulation authoritative.

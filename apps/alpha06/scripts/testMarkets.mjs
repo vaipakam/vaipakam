@@ -21,7 +21,8 @@ export function testMarkets(chainId) {
   )
   const rules = series(5, (i) => ({
     rate: 600 + 50 * i,
-    days: terms[i + 3],
+    days: terms[Math.min(i + 3, 6)],
+    pledge: i === 4 ? 'tLIQ' : 'mWETH',
     cap: parseEther('150'),
     min: parseEther('100'),
     ltv: 4500,

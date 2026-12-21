@@ -166,3 +166,21 @@ export function smallerLoan(rows: Quote[], q: Search, now: number) {
     undefined,
   )
 }
+
+// A fixed rule closes to new matches one day before its maturity limit.
+// Count UTC days across every collateral pair sharing this lending asset.
+export function ruleCapacity(
+  rules: readonly { lendUntil: bigint }[],
+  timestamp: bigint,
+  limits: readonly [bigint, bigint] | undefined,
+  proposed: bigint | undefined,
+) {
+  const day = 86400n
+  const today = timestamp / day
+  const days = new Set(rules.map((r) => r.lendUntil / day).filter((d) => d > today))
+  const full = !!limits && BigInt(rules.length) >= limits[0]
+  const newDay = !!proposed && !days.has(proposed / day)
+  const datesFull = !!limits && BigInt(days.size) >= limits[1]
+  const dates = [...days].filter((d) => d <= today + 365n).map((d) => utcDate(Number(d * day) * 1000)).sort()
+  return { full, datesFull, blocked: full || (datesFull && newDay), dates }
+}
