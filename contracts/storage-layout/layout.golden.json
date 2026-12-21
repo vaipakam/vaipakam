@@ -1713,6 +1713,7 @@
     "L|vaipakam@757[uint256]|11|0|uint256|borrowings[].extendCapsPending.maxExtensionFee",
     "L|vaipakam@757[uint256]|12|0|address|borrowings[].extendCapsPending.setter",
     "L|vaipakam@757[uint256]|13|0|uint64|borrowings[].extendCapsPendingAt",
+    "L|vaipakam@757[uint256]|13|10|address|borrowings[].reserveLegAsset",
     "L|vaipakam@757[uint256]|13|8|uint16|borrowings[].termAfterContinuingDays",
     "L|vaipakam@757[uint256]|1|0|uint64|borrowings[].exitPendingAt",
     "L|vaipakam@757[uint256]|1|8|address|borrowings[].lendingAsset",
