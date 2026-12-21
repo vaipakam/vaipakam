@@ -1029,6 +1029,67 @@ describe('#3719 — terms and protection rows', () => {
     });
     expect(rows[0].createdAt).toBe(1_700);
   });
+
+  // ── #4890 — every protection step, from the one classifier ──
+  const TX = '0x' + 'ab'.repeat(32);
+  const withTx = (log: NotifSourceLog, tx: string | null = TX): NotifSourceLog => ({ ...log, transactionHash: tx });
+
+  it('#4890: a vault step is a protection_step row naming its kind, phase and the time it applies no earlier than', () => {
+    const rows = plan([
+      withTx(ev('SignerAddRequested', { account: LENDER, signer: KEEPER, readyAt: 2_000n, by: LENDER }, 400n, 1)),
+      withTx(ev('SignerChangeCancelled', { account: LENDER, signer: KEEPER, by: LENDER }, 400n, 2)),
+      withTx(ev('ProtectionDisabled', { account: LENDER }, 400n, 3)),
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual(['protection_step', 'protection_step', 'protection_step']);
+    expect(rows.every((r) => r.recipient === LENDER.toLowerCase())).toBe(true);
+    expect(JSON.parse(rows[0].dataJson)).toEqual({
+      step: 'signerAdd',
+      phase: 'requested',
+      subject: KEEPER.toLowerCase(),
+      effectiveAt: 2_000,
+      by: LENDER.toLowerCase(),
+      tx: TX,
+    });
+    // A cancel and a completion state no time: neither is waiting.
+    expect(JSON.parse(rows[1].dataJson)).toMatchObject({ step: 'signerChange', phase: 'cancelled' });
+    expect(JSON.parse(rows[1].dataJson).effectiveAt).toBeUndefined();
+    expect(JSON.parse(rows[2].dataJson)).toEqual({ step: 'protectionOff', phase: 'completed', tx: TX });
+  });
+
+  it('#4890: a role change beside a specific step of the same account in one transaction is not a second row', () => {
+    const specific = withTx(ev('RecoveryAddressSet', { account: LENDER, previous: SITE, recovery: KEEPER }, 400n, 1));
+    const role = withTx(ev('ProtectionRoleChanged', { account: LENDER, role: 3, oldAddr: SITE, newAddr: KEEPER }, 400n, 2));
+    const rows = plan([specific, role]);
+    expect(rows.map((r) => `${r.kind}:${JSON.parse(r.dataJson).step}`)).toEqual(['protection_step:recoveryAddress']);
+    // In another transaction, or with no transaction to compare, it stands.
+    expect(plan([specific, withTx(role, '0x' + 'cd'.repeat(32))]).map((r) => r.kind)).toEqual([
+      'protection_step',
+      'protection_changed',
+    ]);
+    expect(plan([specific, withTx(role, null)]).map((r) => r.kind)).toEqual(['protection_step', 'protection_changed']);
+  });
+
+  it('#4890: the asset access level and a pair consent stay protection_lowered rows, never also a step', () => {
+    const rows = plan([
+      ev('VaultRiskTierSet', { vault: LENDER, level: 2, previousLevel: 1, usableFrom: 2_000n }, 400n, 1),
+      ev('IlliquidPairConsentSet', { vault: LENDER, lendAsset: SITE, collAsset: KEEPER, consent: true, usableFrom: 2_000n }, 400n, 2),
+    ]);
+    expect(rows.map((r) => r.kind)).toEqual(['protection_lowered', 'protection_lowered']);
+  });
+
+  it('#4890: the archive replay reads the transaction, so a replayed role change is not doubled either', async () => {
+    const r = createSqliteD1(ALL_MIGRATIONS);
+    const ins = r.db.prepare(
+      `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at)
+       VALUES (?, 400, ?, ?, ?, ?, 1700)`,
+    );
+    ins.run(CHAIN, 1, TX, 'RecoveryAddressSet', JSON.stringify({ account: LENDER, previous: SITE, recovery: KEEPER }));
+    ins.run(CHAIN, 2, TX, 'ProtectionRoleChanged', JSON.stringify({ account: LENDER, role: 3, oldAddr: SITE, newAddr: KEEPER }));
+    expect(await replayNotificationsFromArchive(r.d1 as never, CHAIN, 0n, 500n, 999)).toBe(1);
+    const row = r.db.prepare('SELECT kind, data_json FROM notifications').get() as { kind: string; data_json: string };
+    expect(row.kind).toBe('protection_step');
+    expect(JSON.parse(row.data_json)).toMatchObject({ step: 'recoveryAddress', phase: 'completed', tx: TX });
+  });
 });
 
 // ─── #3808 — a queued gather's row, updated in place ─────────────────────────
