@@ -229,11 +229,28 @@ export function lifecycleVerdict(run, events, fmt = String) {
     const funded = evs.filter(
       (e) => e.eventName === 'LendingBalanceAdded' && lc(e.args.owner) === lender && lc(e.args.lendingAsset) === lc(run.lendingAsset) && after(e, m1) && !after(e, m2),
     );
+    // The lending balance is shared by every slot of the lender in this asset,
+    // so another loan's money coming back after the roll could fund the second
+    // loan too. Count it: the second loan proves reuse only if it is larger
+    // than everything the balance held without this loan's roll. (A held
+    // re-commit names no lending asset; counting all of the lender's is the
+    // cautious side.)
+    const otherReturns = evs.filter(
+      (e) =>
+        after(e, roll) &&
+        !after(e, m2) &&
+        e.args.loanId !== roll.args.loanId &&
+        lc(e.args.owner) === lender &&
+        ((e.eventName === 'IntentLoanRolled' && lc(e.args.lendingAsset) === lc(run.lendingAsset)) || e.eventName === 'HeldRecommittedToIntent'),
+    );
+    const otherIn = otherReturns.reduce((t, e) => t + (e.eventName === 'IntentLoanRolled' ? e.args.rolledAmount : e.args.amount), 0n);
+    const without = beforeRoll + otherIn;
+    const others = otherIn > 0n ? ` plus ${fmt(otherIn)} other loans returned after the roll` : '';
     if (funded.length) reuse = { ok: false, detail: `the lender added funds during the run (${funded.map((e) => e.txHash).join(', ')})` };
-    else if (m2.args.fillAmount <= beforeRoll) {
-      reuse = { ok: false, detail: `the second loan (${fmt(m2.args.fillAmount)}) fits the balance before the roll (${fmt(beforeRoll)}), so it does not prove reuse` };
+    else if (m2.args.fillAmount <= without) {
+      reuse = { ok: false, detail: `the second loan (${fmt(m2.args.fillAmount)}) fits the balance before the roll (${fmt(beforeRoll)})${others}, so it does not prove reuse` };
     } else {
-      reuse = { ok: true, detail: `the second loan (${fmt(m2.args.fillAmount)}) is larger than the balance before the roll (${fmt(beforeRoll)}) and no funds were added` };
+      reuse = { ok: true, detail: `the second loan (${fmt(m2.args.fillAmount)}) is larger than the balance before the roll (${fmt(beforeRoll)})${others} and no funds were added` };
     }
   }
   return { ready: stages.every((s) => s.ok) && reuse.ok, stages, reuse };

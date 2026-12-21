@@ -247,9 +247,16 @@ async function postRequest(lending, collateral, amount, collateralAmount, label)
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false,
   };
-  const { result, receipt } = await send(BORROWER_ROLE, `${label}: post borrow request for ${formatUnits(amount, lending.decimals)} ${lending.symbol}`, diamondCall('createOffer', [params, now + 600n]));
-  console.log(`    request id ${result}`);
-  return { id: result, block: receipt.blockNumber };
+  const { receipt } = await send(BORROWER_ROLE, `${label}: post borrow request for ${formatUnits(amount, lending.decimals)} ${lending.symbol}`, diamondCall('createOffer', [params, now + 600n]));
+  // The id comes from the confirmed transaction's own OfferCreated, never
+  // from the simulation: another offer created in between takes that id.
+  const created = parseEventLogs({ abi: ABI, logs: receipt.logs, eventName: 'OfferCreated', strict: false }).filter(
+    (l) => l.address.toLowerCase() === DIAMOND.toLowerCase() && l.args.creator?.toLowerCase() === BORROWER.toLowerCase(),
+  );
+  if (created.length !== 1) FAIL(`${label}: the transaction ${receipt.transactionHash} carries ${created.length} OfferCreated events for the borrower, not one`);
+  const id = created[0].args.offerId;
+  console.log(`    request id ${id}`);
+  return { id, block: receipt.blockNumber };
 }
 
 // ── Main ────────────────────────────────────────────────────────────────
@@ -277,6 +284,9 @@ async function main() {
   // 2. Platform switches and both wallets' standing.
   if (await read('paused')) BLOCK('the Diamond is paused');
   if (!(await read('isLenderIntentEnabled'))) BLOCK('Auto-lend is switched off on this network (isLenderIntentEnabled = false)');
+  // Every slot fill goes through the partial-fill match, which refuses while
+  // this switch is off, whatever the keeper's own steps report.
+  if (!(await read('getPartialFillEnabled'))) BLOCK('slot matching is switched off on this network (getPartialFillEnabled = false), so no request can be matched');
   for (const [role, who] of [[LENDER_ROLE, LENDER], [BORROWER_ROLE, BORROWER]]) {
     if (!(await read('isTermsCurrent', [who]))) BLOCK(`${role} ${who} has not accepted the current Terms; accept them in the app first (this drive never accepts for a wallet)`);
   }
@@ -344,6 +354,15 @@ async function main() {
   if (lenderWallet < funding) BLOCK(`the lender's wallet holds ${fmt(lenderWallet)}, less than FUNDING ${fmt(funding)} (use the faucet)`);
   if (borrowerCollateral < 2n * collateralEach) BLOCK(`the borrower's wallet holds ${fmt(borrowerCollateral, collateral)}, less than ${fmt(2n * collateralEach, collateral)} for two requests (use the faucet, or wrap gas tokens for WETH)`);
   const borrowerLending = await read('balanceOf', [BORROWER], lending.address, erc20Abi);
+  // Loan 1 pays the borrower its principal less the opening fee, and the two
+  // repayments take the principal plus interest, so the borrower's wallet
+  // must already hold the fee and the interest. The quote is the fee before
+  // any discount, so this asks for at least what the run can need.
+  const [fee1] = await read('quoteLoanInitiationFee', [request1, BigInt(env('DURATION_DAYS', '7'))]);
+  const borrowerNeeds = fee1 + request1 / 100n;
+  if (borrowerLending < borrowerNeeds) {
+    BLOCK(`the borrower's wallet holds ${fmt(borrowerLending)}, less than ${fmt(borrowerNeeds)} (loan 1's opening fee ${fmt(fee1)} plus an interest allowance of 1%) that repaying loan 1 needs beyond what it pays out; add the difference (use the faucet)`);
+  }
 
   console.log('\nMoney this run moves (testnet tokens):');
   console.log(`  - lender wallet -> its own vault, as lending balance: ${fmt(funding)} (balance now ${fmt(startBalance)})`);

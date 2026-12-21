@@ -16,6 +16,9 @@ const ev = (eventName, args) => ({ eventName, args, txHash: `0x${(block++).toStr
 const match = (req, loanId, fill, matcher = KEEPER) =>
   ev('IntentMatched', { lender: LENDER, matcher, lendingAsset: USDC, collateralAsset: WETH, slot: 0, sliceOfferId: 1n, counterpartyOfferId: req, loanId, fillAmount: fill });
 
+/** The reference events up to the roll, without match 2 (an index filter over events, not source text). */
+const beforeMatch2 = (logs) => logs.filter((_, i) => i < 5);
+
 /** The Arbitrum Sepolia reference run of 2026-12-21, as logs. */
 function reference() {
   block = 100n;
@@ -79,8 +82,7 @@ describe('lifecycleVerdict', () => {
   it('does not take a match that happened before the roll as the second loan', () => {
     const logs = reference();
     const early = { ...logs[5], blockNumber: logs[1].blockNumber, logIndex: 5 };
-    // not-a-source-region: drops the last reference event (match 2) from a list of events, not from source text.
-    const v = lifecycleVerdict(run, [...logs.slice(0, 5), early]);
+    const v = lifecycleVerdict(run, [...beforeMatch2(logs), early]);
     expect(v.stages.find((s) => s.stage === 'match2').ok).toBe(false);
   });
 });
@@ -121,5 +123,23 @@ describe('keeperPreflight', () => {
   it('blocks an unreadable or wrong-chain answer', () => {
     expect(keeperPreflight({ error: 'unavailable' }, want).blockers.length).toBe(1);
     expect(keeperPreflight({ chainId: 84532, steps: [] }, want).blockers.join()).toMatch(/not 97/);
+  });
+});
+
+describe('reuse with other loans returning money (Codex #4862 r1)', () => {
+  it('counts another loan rolled back after this roll, so reuse is not proven', () => {
+    const logs = reference();
+    const other = ev('IntentLoanRolled', { owner: LENDER, roller: KEEPER, loanId: 7n, lendingAsset: USDC, collateralAsset: WETH, slot: 1, rolledAmount: 100n * E, newBalance: 300n * E });
+    const v = lifecycleVerdict(run, [...beforeMatch2(logs), other, { ...logs[5], blockNumber: block + 1n }]);
+    expect(v.reuse.ok).toBe(false);
+    expect(v.reuse.detail).toMatch(/other loans returned/);
+  });
+
+  it('ignores another lender, and another asset rolled back', () => {
+    const logs = reference();
+    const stranger = ev('IntentLoanRolled', { owner: KEEPER, roller: KEEPER, loanId: 7n, lendingAsset: USDC, collateralAsset: WETH, slot: 0, rolledAmount: 100n * E, newBalance: 100n * E });
+    const otherAsset = ev('IntentLoanRolled', { owner: LENDER, roller: KEEPER, loanId: 8n, lendingAsset: WETH, collateralAsset: USDC, slot: 0, rolledAmount: 100n * E, newBalance: 100n * E });
+    const v = lifecycleVerdict(run, [...beforeMatch2(logs), stranger, otherAsset, { ...logs[5], blockNumber: block + 1n }]);
+    expect(v.reuse.ok).toBe(true);
   });
 });
