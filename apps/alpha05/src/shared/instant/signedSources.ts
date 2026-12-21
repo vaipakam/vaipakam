@@ -23,13 +23,11 @@
  * all-or-nothing, an order already partly filled is left out, and the
  * collateral it locks is fixed by the order, not by the borrower's ratio.
  */
-import { parseEventLogs, type Abi, type Log } from 'viem';
+import { decodeFunctionResult, parseEventLogs, type Abi, type Log } from 'viem';
 import { BorrowingFacetABI, InstantMarketFacetABI } from '@vaipakam/contracts/abis';
-import { SIGNED_OFFER } from '../desk/mySignedOrders';
-import { setArg, NO_FILL_AUTH, readSignedPreview, signedFillFrom, storedOfferFromSigned } from '../desk/signedFill';
-import { buildAcceptTerms, type AcceptContext } from '../offers/acceptTerms';
-import { SIGNED_LENDER, signedStakeLeft, typedMessage } from '../desk/signedOrder';
-import type { AcceptTerms } from '../abi/contractStructs';
+import { readSignedPreview, signedFillCall, signedFillFrom, storedOfferFromSigned } from '../desk/signedFill';
+import { buildAcceptTerms, type AcceptContext, type AcceptTermsMessage } from '../offers/acceptTerms';
+import { SIGNED_LENDER, signedStakeLeft } from '../desk/signedOrder';
 import type { BatchStep } from '../tx/batch';
 import { routeState, selectorOf } from '../capability/routes';
 import { offerCandidate, replayFills, type BorrowNowTerms, type Candidate, type InstantBorrowRequest, type InstantSource, type RequestedTerms } from './borrowNow';
@@ -109,6 +107,12 @@ export function signedSource(o: BookSignedOrder, open: boolean, lending: Hex, co
   const stored = storedOfferFromSigned(o.order);
   const c = offerCandidate(0n, stored, lending, collateral, borrower, maxRateBps, want);
   if (c === null) return null;
+  // A signed fill opens its loan on the order's own terms: the instant
+  // market's flexible choices do not apply to it. So the term, the partial
+  // repayment choice and the prepay listing must be the borrower's own,
+  // exactly, or the borrowing would hold a loan on other terms.
+  if (stored.durationDays !== BigInt(want.termDays)) return null;
+  if (stored.allowsPartialRepay !== want.allowsPartialRepay || stored.allowsPrepayListing) return null;
   const amount = stored.amountMax;
   if (amount === 0n) return null;
   return { order: o, rateBps: stored.interestRateBps, amount, collateral: stored.collateralAmount, fee: null };
@@ -258,7 +262,7 @@ export function splitSigned(
  *  with their signature. */
 export interface SignedFillStep {
   order: BookSignedOrder;
-  terms: AcceptTerms;
+  terms: AcceptTermsMessage;
   termsSignature: Hex;
 }
 
@@ -273,14 +277,21 @@ export function groupedBorrowSteps(
   holder: Hex,
   grouping: Grouping,
 ): BatchStep[] {
-  const steps: BatchStep[] = fills.map((f) => ({
-    abi: SIGNED_OFFER,
-    functionName: 'acceptSignedOffer',
-    args: [typedMessage(f.order.order), f.order.signature, setArg(f.order), f.terms, f.termsSignature, NO_FILL_AUTH],
-  }));
+  // Each fill is the same call the single accept sends (one builder).
+  const steps: BatchStep[] = fills.map((f) => signedFillCall(f.order, f.terms, f.termsSignature));
   if (instant !== null) steps.push({ abi: INSTANT, functionName: 'borrowInstant', args: [instant.req, instant.sources] });
   if (grouping === 'in-transaction') steps.push({ abi: BORROWING, functionName: 'groupOpenedLoans', args: [holder] });
   return steps;
+}
+
+/** The instant borrow's own result inside a batch's dry run: the step after
+ *  the signed fills. Null when the batch carries no instant step or its
+ *  result is missing (the review then has nothing to compare with). */
+export function instantResultOfBatch(result: unknown, fillCount: number): unknown | null {
+  const results = result as readonly { success: boolean; returnData: Hex }[] | undefined;
+  const r = results?.[fillCount];
+  if (r === undefined || !r.success) return null;
+  return decodeFunctionResult({ abi: INSTANT, functionName: 'borrowInstant', data: r.returnData });
 }
 
 /** The separate gather step, where the batch could not group: each signed
@@ -291,8 +302,8 @@ export function gatherSteps(borrowingId: bigint, loanIds: readonly bigint[]): Ba
 
 /** The terms the borrower signs for one signed fill: the order as the fill
  *  stores it, bound to the order's hash. */
-export function signedFillTerms(s: SignedSource, ctx: Omit<AcceptContext, 'offerKey' | 'linkedLoanId' | 'sale'>): AcceptTerms {
-  return buildAcceptTerms(storedOfferFromSigned(s.order.order), { ...ctx, linkedLoanId: 0n, offerKey: s.order.orderHash }) as unknown as AcceptTerms;
+export function signedFillTerms(s: SignedSource, ctx: Omit<AcceptContext, 'offerKey' | 'linkedLoanId' | 'sale'>): AcceptTermsMessage {
+  return buildAcceptTerms(storedOfferFromSigned(s.order.order), { ...ctx, linkedLoanId: 0n, offerKey: s.order.orderHash });
 }
 
 // ─── The outcome ──────────────────────────────────────────────────────────
@@ -328,4 +339,26 @@ export function gatherPlan(o: GroupedOutcome, instantLoans: readonly bigint[]): 
   const borrowingId = [...ids][0]!;
   const loanIds = o.signedLoans.map((s) => s.loanId).filter((l): l is bigint => l !== null && o.borrowingOf.get(l) !== borrowingId);
   return { borrowingId, loanIds };
+}
+
+/** How many of the signed loans are outside the one borrowing every loan of
+ *  this borrow should share: the borrowing the instant fills joined, or,
+ *  with no instant fill, the one the signed loans share. A loan whose log is
+ *  missing is counted as outside, never assumed grouped. */
+export function signedOutsideBorrowing(o: GroupedOutcome, instantLoans: readonly bigint[]): number {
+  const fromInstant = new Set(instantLoans.map((l) => o.borrowingOf.get(l)).filter((b): b is bigint => b !== undefined));
+  const fromSigned = new Set(o.signedLoans.map((s) => (s.loanId === null ? undefined : o.borrowingOf.get(s.loanId))).filter((b): b is bigint => b !== undefined));
+  const pool = instantLoans.length > 0 ? fromInstant : fromSigned;
+  const target = pool.size === 1 ? [...pool][0]! : null;
+  return o.signedLoans.filter((s) => target === null || s.loanId === null || o.borrowingOf.get(s.loanId) !== target).length;
+}
+
+/** What the gather step did, from its own logs: the loans that joined the
+ *  borrowing, and the rest (on a protected account, a gather that loosens a
+ *  setting waits the account's delay and joins nothing now). */
+export function gatherResult(logs: readonly Log[], diamond: Hex, borrowingId: bigint, loanIds: readonly bigint[]): { joined: bigint[]; waiting: bigint[] } {
+  const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
+  const added = parseEventLogs({ abi: BORROWING, logs: [...own], eventName: 'BorrowingLoanAdded', strict: false }) as unknown as { args: { borrowingId?: bigint; loanId?: bigint } }[];
+  const into = new Set(added.filter((e) => e.args.borrowingId === borrowingId && e.args.loanId !== undefined).map((e) => e.args.loanId!));
+  return { joined: loanIds.filter((l) => into.has(l)), waiting: loanIds.filter((l) => !into.has(l)) };
 }

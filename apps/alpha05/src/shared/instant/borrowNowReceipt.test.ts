@@ -89,3 +89,48 @@ describe('borrow now, each loan all in (#4444)', () => {
     expect(borrowNowKey(planned(LIF))).not.toBe(borrowNowKey(planned({ ...LIF, firstPeriodBps: 30n })));
   });
 });
+
+describe('borrow now with signed lender orders (#4786 part 2)', () => {
+  const H = `0x${'11'.repeat(32)}` as `0x${string}`;
+  const signedFill = { order: { orderHash: H } as never, rateBps: 625n, amount: 3n, collateral: 6n, fee: 0n };
+  const instantPlan = { fills: [{ source: { kind: 0, offerId: 1n }, amount: 2n, rateBps: 500n, collateral: 4n }], total: 2n, collateralLocked: 4n };
+  const withSigned = (over: Partial<BorrowNowReview> = {}) =>
+    review({
+      state: { kind: 'plan', plan: instantPlan } as never,
+      signed: { kind: 'read', sources: [signedFill], grouping: 'in-transaction', left: 0, bookPartial: false } as never,
+      signedFills: [signedFill],
+      grouping: 'in-transaction',
+      instantTerms: { lending: A, collateral: A, amount: 2n, maxRateBps: 500n, termDays: 30, collateralOffered: 4n, allowsPartialRepay: false } as never,
+      approvalSteps: 1,
+      ...over,
+    });
+
+  it('lists the signed loan first, binding, and numbers the instant loans after it', () => {
+    const rows = borrowNowReceipt(withSigned(), A, null, copy).rows.filter((r) => r.label === 'borrowNow.rowLoan');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.binding).toBe(true);
+  });
+  it('states the whole borrow: the signed amount added to the instant plan', () => {
+    const gives = borrowNowReceipt(withSigned(), A, null, copy).rows.find((r) => r.label === 'borrowNow.rowGives');
+    expect(gives?.value).toEqual({ kind: 'amount', asset: A, amount: 5n });
+  });
+  it('says how the loans are kept, and that each signed order is taken whole', () => {
+    const rc = borrowNowReceipt(withSigned(), A, null, copy);
+    expect(rc.rows.find((r) => r.label === 'borrowNow.rowGrouping')?.value).toEqual({ kind: 'text', text: 'borrowNow.groupInTx' });
+    expect(rc.consequences.map(String)).toContain('borrowNow.loseSignedWhole');
+    expect(borrowNowReceipt(withSigned({ grouping: 'gather-after' }), A, null, copy).rows.find((r) => r.label === 'borrowNow.rowGrouping')?.value).toEqual({
+      kind: 'text',
+      text: 'borrowNow.groupGatherAfter',
+    });
+  });
+  it('counts one wallet prompt per signed order', () => {
+    expect(borrowNowReceipt(withSigned(), A, null, copy).prompts).toBe(3);
+  });
+  it('an unread book is stated as unread, never as "no signed orders"', () => {
+    const rc = borrowNowReceipt(review({ signed: { kind: 'unread', why: 'book' } as never }), A, null, copy);
+    expect(rc.rows.find((r) => r.label === 'borrowNow.rowSigned')?.value).toEqual({ kind: 'unknown', why: 'borrowNow.signedUnread' });
+  });
+  it('a changed signed fill asks for a new confirmation', () => {
+    expect(borrowNowKey(withSigned())).not.toBe(borrowNowKey(withSigned({ signedFills: [{ ...signedFill, rateBps: 700n }] })));
+  });
+});

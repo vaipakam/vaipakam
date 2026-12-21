@@ -2,9 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND } from '@vaipakam/lib/signedOfferWire';
 import type { BookSignedOrder } from '../desk/signedBook';
 import { orderHashOf, type SignedOrderWire } from '../desk/signedOrder';
-import type { AcceptTerms } from '../abi/contractStructs';
+import type { AcceptTermsMessage } from '../offers/acceptTerms';
 import type { Candidate, InstantBorrowRequest, InstantSource } from './borrowNow';
-import { gatherSteps, groupedBorrowOn, groupedBorrowSteps, groupingFor, signedSource, splitSigned, type SignedSource } from './signedSources';
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionResult, type Abi, type Log } from 'viem';
+import { BorrowingFacetABI, InstantMarketFacetABI, SignedOfferFacetABI } from '@vaipakam/contracts/abis';
+import {
+  gatherPlan,
+  gatherResult,
+  gatherSteps,
+  groupedBorrowOn,
+  groupedBorrowSteps,
+  groupedOutcome,
+  groupingFor,
+  instantResultOfBatch,
+  signedOutsideBorrowing,
+  signedSource,
+  splitSigned,
+  type SignedSource,
+} from './signedSources';
 
 type Hex = `0x${string}`;
 
@@ -119,6 +134,17 @@ describe('signedSource', () => {
   });
 });
 
+describe('signedSource keeps the borrower\u2019s own terms', () => {
+  it('refuses a longer term, another partial-repayment choice and a prepay listing, even where the order is flexible', () => {
+    // The fill opens on the order's own terms; the instant market's flexible
+    // choices do not reach it.
+    expect(take(order({ durationDays: '31' }))).toBeNull();
+    expect(take(order({ allowsPartialRepay: true }))).toBeNull();
+    expect(take(order({ allowsPartialRepay: true, lifecycleFlex: '1' }))).toBeNull();
+    expect(take(order({ allowsPrepayListing: true }))).toBeNull();
+  });
+});
+
 describe('splitSigned', () => {
   it('takes a cheaper signed order before a standing source and leaves the rest to the instant market', () => {
     const r = splitSigned([signed(500n, 100n, 400n)], [standing(600n, 1000n, 1n)], 300n, 1200n, 8);
@@ -151,7 +177,7 @@ describe('splitSigned', () => {
 });
 
 describe('the batch', () => {
-  const fill = { order: book(order()), terms: { nonce: 1n } as unknown as AcceptTerms, termsSignature: SIG };
+  const fill = { order: book(order()), terms: { nonce: 1n } as unknown as AcceptTermsMessage, termsSignature: SIG };
   const instant = { req: { principalAmount: 1n } as unknown as InstantBorrowRequest, sources: [] as InstantSource[] };
 
   it('sends the fills, then the instant borrow, then the grouping step', () => {
@@ -173,5 +199,82 @@ describe('the batch', () => {
       ['gather', [9n, 3n]],
       ['gather', [9n, 4n]],
     ]);
+  });
+});
+
+// ─── The outcome, read from the transaction's own logs ─────────────────────
+
+const DIAMOND = '0x00000000000000000000000000000000000000ee' as Hex;
+const H1 = `0x${'11'.repeat(32)}` as Hex;
+const H2 = `0x${'22'.repeat(32)}` as Hex;
+
+function log(abi: Abi, eventName: string, args: Record<string, unknown>, data: { types: { type: string }[]; values: unknown[] }, address: Hex = DIAMOND): Log {
+  return {
+    address,
+    topics: encodeEventTopics({ abi, eventName, args } as never) as Log['topics'],
+    data: encodeAbiParameters(data.types, data.values),
+  } as unknown as Log;
+}
+const filled = (orderHash: Hex, loanId: bigint) =>
+  log(SignedOfferFacetABI as Abi, 'SignedOfferFilled', { orderHash, signer: MAKER, acceptor: BORROWER }, { types: [{ type: 'uint256' }, { type: 'uint256' }], values: [loanId + 100n, loanId] });
+const added = (borrowingId: bigint, loanId: bigint, address?: Hex) => log(BorrowingFacetABI as Abi, 'BorrowingLoanAdded', { borrowingId, loanId }, { types: [], values: [] }, address);
+const instantOpened = (borrowingId: bigint, loanId: bigint) =>
+  log(InstantMarketFacetABI as Abi, 'InstantLoanOpened', { borrowingId, loanId }, { types: [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], values: [0n, 10n, 600n, 50n] });
+
+describe('groupedOutcome', () => {
+  it('reads each signed loan and the borrowing every loan joined', () => {
+    const o = groupedOutcome([filled(H1, 7n), filled(H2, 8n), instantOpened(3n, 9n), added(3n, 7n), added(3n, 8n)], DIAMOND, [H1, H2]);
+    expect(o.signedLoans).toEqual([
+      { orderHash: H1, loanId: 7n },
+      { orderHash: H2, loanId: 8n },
+    ]);
+    expect(o.borrowingOf.get(7n)).toBe(3n);
+    expect(o.borrowingOf.get(9n)).toBe(3n);
+    expect(signedOutsideBorrowing(o, [9n])).toBe(0);
+  });
+
+  it('never reads another contract’s log, and counts a missing loan as outside', () => {
+    const elsewhere = '0x00000000000000000000000000000000000000ff' as Hex;
+    const o = groupedOutcome([filled(H1, 7n), instantOpened(3n, 9n), added(3n, 7n, elsewhere)], DIAMOND, [H1, H2]);
+    expect(o.signedLoans[1]!.loanId).toBeNull();
+    expect(o.borrowingOf.has(7n)).toBe(false);
+    expect(signedOutsideBorrowing(o, [9n])).toBe(2);
+  });
+
+  it('with no instant fill, the signed loans grouped together count as grouped', () => {
+    const o = groupedOutcome([filled(H1, 7n), filled(H2, 8n), added(4n, 7n), added(4n, 8n)], DIAMOND, [H1, H2]);
+    expect(signedOutsideBorrowing(o, [])).toBe(0);
+  });
+});
+
+describe('gatherPlan and gatherResult', () => {
+  it('gathers the signed loans not yet in the instant fills’ borrowing', () => {
+    const o = groupedOutcome([filled(H1, 7n), filled(H2, 8n), instantOpened(3n, 9n)], DIAMOND, [H1, H2]);
+    expect(gatherPlan(o, [9n])).toEqual({ borrowingId: 3n, loanIds: [7n, 8n] });
+    expect(signedOutsideBorrowing(o, [9n])).toBe(2);
+  });
+
+  it('has nothing to gather into when the instant fills opened no borrowing', () => {
+    const o = groupedOutcome([filled(H1, 7n)], DIAMOND, [H1]);
+    expect(gatherPlan(o, [])).toBeNull();
+  });
+
+  it('reads which loans joined and which wait (a protected account’s delay)', () => {
+    expect(gatherResult([added(3n, 7n), added(5n, 8n)], DIAMOND, 3n, [7n, 8n])).toEqual({ joined: [7n], waiting: [8n] });
+  });
+});
+
+describe('instantResultOfBatch', () => {
+  it('decodes the instant borrow’s result from the step after the signed fills', () => {
+    const result = encodeFunctionResult({ abi: InstantMarketFacetABI as Abi, functionName: 'borrowInstant', result: [10n, []] as never });
+    const decoded = instantResultOfBatch(
+      [
+        { success: true, returnData: '0x' },
+        { success: true, returnData: result },
+      ],
+      1,
+    ) as readonly unknown[];
+    expect(decoded[0]).toBe(10n);
+    expect(instantResultOfBatch([{ success: true, returnData: '0x' }], 1)).toBeNull();
   });
 });

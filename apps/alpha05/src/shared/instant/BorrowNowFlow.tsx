@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
+import type { Log } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
@@ -24,11 +25,19 @@ import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { pageHandoff } from '../../routes/pageMap';
-import { borrowNowCall, borrowNowLogs, coverage, instantRequest, planFrom, planOf, restOf, type BorrowNowReview, type BorrowNowTerms, type SourceChoice, type SourceEstimate } from './borrowNow';
+import { borrowNowCall, borrowNowLogs, combinedPlan, coverage, instantRequest, planFrom, planOf, restOf, signedTotals, type BorrowNowReview, type BorrowNowTerms, type SourceChoice, type SourceEstimate } from './borrowNow';
 import { borrowNowBlocker, borrowNowReceipt } from './borrowNowReceipt';
 import { borrowNowKey, readBorrowNowReview } from './borrowNowReview';
 import { BORROW_NOW_KEY } from './BorrowNowForm';
 import { boundFromStamp } from '../risk/openingStamp';
+import { useWorldRail } from '../reads/world/WorldRailContext';
+import { readRiskTermsHash } from '../offers/reads';
+import { acceptSigningRequest, freshNonce } from '../offers/acceptTerms';
+import { readCommitVault } from '../post/vaultCommit';
+import { signTypedDataFor } from '../tx/walletGuard';
+import { batchCall } from '../tx/batch';
+import { GatherSignedLoans } from './GatherSignedLoans';
+import { gatherPlan, groupedBorrowSteps, groupedOutcome, instantResultOfBatch, signedFillTerms, signedOutsideBorrowing, type SignedFillStep } from './signedSources';
 
 type Hex = `0x${string}`;
 
@@ -74,6 +83,9 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
+  // #4786 — the signed order book the review reads (its own switch decides
+  // whether any is read at all).
+  const book = { indexer: useWorldRail().indexer, chainId: chain.chainId };
   // The connected identity as of the latest render, for the checks an async
   // step makes after its own awaits.
   const liveIdentity = useRef(identity);
@@ -85,6 +97,9 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
   const [consentFor, setConsentFor] = useStoredValue<number>(`${flowKey}:consent`);
   const [rest, setRest] = useStoredValue<BorrowNowRest>(`${flowKey}:rest`);
   const [riskOpen, setRiskOpen] = useStoredValue<RiskNeed>(`${flowKey}:risk`);
+  /** #4786 — after a borrow with signed fills that could not be grouped in
+   *  the transaction: where the separate gather step puts them. */
+  const [gather, setGather] = useStoredValue<{ plan: { borrowingId: bigint; loanIds: bigint[] } | null }>(`${flowKey}:gather`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [approving, setApproving] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -97,6 +112,60 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
   const exact = (asset: Hex, v: bigint) => exactTokenAmount(v, asset, meta, format);
   const { readAllowance, allowanceIo, approveExactly, putBack } = approvalFlow({ own, config, chainId: chain.chainId, diamond, copy, exactAmount: exact, setStep });
 
+  /**
+   * #4786 — the outcome of a borrow with signed fills, from its own logs:
+   * each signed order's loan, the instant borrow's part when one was sent,
+   * and where the loans sit. Nothing is assumed: a loan whose log is missing
+   * is said to be unread, and a loan outside the borrowing is counted.
+   */
+  const measureGrouped = (r: BorrowNowReview, logs: readonly Log[], blockNumber: bigint): LegOutcome[] => {
+    const t = r.terms;
+    const legs: LegOutcome[] = [];
+    const fills = r.signedFills ?? [];
+    const o = groupedOutcome(logs, diamond, fills.map((f) => f.order.orderHash));
+    const landed = fills.filter((_, i) => o.signedLoans[i]!.loanId !== null);
+    const signedAmount = landed.reduce((x, f) => x + f.amount, 0n);
+    const signedCollateral = landed.reduce((x, f) => x + f.collateral, 0n);
+    const signedLabel = format('borrowNow.legSigned', { amount: tokenAmount(signedAmount, t.lending, meta, format), count: String(landed.length) });
+    if (landed.length === fills.length) legs.push({ status: 'done', label: signedLabel });
+    else legs.push({ status: 'unknown', label: signedLabel, reason: text('borrowNow.legSignedMissing') });
+
+    const instantPlan = planOf(r);
+    const instantSent = instantPlan !== null && instantPlan.total > 0n;
+    const inst = instantSent ? borrowNowLogs(logs, diamond, account) : null;
+    const left = approvalLeft.current;
+    approvalLeft.current = null;
+    if (instantSent && inst === null) {
+      legs.push({ status: 'unknown', label: text('borrowNow.legNotBorrowed'), reason: text('borrowNow.legUnread') });
+    } else {
+      const fromWallet = (inst?.fromWallet ?? 0n) + signedCollateral;
+      if (left && fromWallet <= left.amount) leftover.current = { token: left.token, prior: left.prior, expect: left.amount - fromWallet, since: blockNumber };
+      if (inst !== null && instantPlan !== null) {
+        const label = format('borrowNow.legBorrowed', { amount: tokenAmount(inst.total, t.lending, meta, format), count: String(inst.loans.length) });
+        if (inst.total < instantPlan.total) legs.push({ status: 'not-done', label, reason: format('borrowNow.legOther', { amount: exact(t.lending, inst.total), expected: exact(t.lending, instantPlan.total) }) });
+        else legs.push({ status: 'done', label });
+      }
+      const total = signedAmount + (inst?.total ?? 0n);
+      if (total < t.amount) {
+        const rest = restOf(t, { fills: [], total, collateralLocked: signedCollateral + (inst?.collateralLocked ?? 0n) });
+        setRest({ terms: t, amount: rest.amount, collateral: rest.collateral });
+      }
+    }
+
+    const instantLoans = inst?.loans ?? [];
+    if (r.grouping === 'in-transaction') {
+      const outside = signedOutsideBorrowing(o, instantLoans);
+      if (outside === 0) legs.push({ status: 'done', label: text('borrowNow.legGrouped') });
+      else legs.push({ status: 'not-done', label: text('borrowNow.rowGrouping'), reason: format('borrowNow.legGroupedNot', { count: String(outside) }) });
+    } else if (r.grouping === 'gather-after') {
+      const plan = gatherPlan(o, instantLoans);
+      setGather({ plan });
+      const outside = plan === null ? landed.length : plan.loanIds.length;
+      if (outside > 0) legs.push({ status: 'not-done', label: text('borrowNow.rowGrouping'), reason: format('borrowNow.legGroupedNot', { count: String(outside) }) });
+    }
+    return legs;
+  };
+
   const tx = useTrackedTx({
     key: flowKey,
     chainId: chain.chainId,
@@ -108,7 +177,8 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       if (!r || plan === null) throw new Error('no borrow under review');
       const t = r.terms;
       const token = t.collateral;
-      counter.current = { n: 0, total: r.approvalSteps + 1 };
+      const signedFills = r.signedFills ?? [];
+      counter.current = { n: 0, total: r.approvalSteps + signedFills.length + 1 };
       const say = (what: string) => setStep(format('accept.stepOf', { n: String(++counter.current.n), total: String(counter.current.total), what }));
       approvalLeft.current = null;
 
@@ -136,6 +206,60 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         const after = await putItBack();
         throw new StatedRefusal({ code: 'BorrowStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
       };
+
+      // #4786 — with signed fills: the taker's terms for each, then ONE batch
+      // (every fill, the instant borrow for the rest, the grouping step).
+      if (signedFills.length > 0) {
+        let steps: ReturnType<typeof groupedBorrowSteps>;
+        try {
+          const [riskTermsHash, vault, deadline] = await Promise.all([
+            own.read((c) => readRiskTermsHash(c, diamond)).then((x) => x.value),
+            own.read((c) => readCommitVault(c, diamond, account)).then((x) => x.value),
+            readValidUntil(own, 'borrowInstant'),
+          ]);
+          const fills: SignedFillStep[] = [];
+          for (const [i, f] of signedFills.entries()) {
+            const message = signedFillTerms(f, {
+              acceptor: account,
+              riskTermsHash,
+              nonce: freshNonce(),
+              deadline,
+              illiquidLending: r.lendingClass === 'illiquid',
+              illiquidCollateral: r.collateralClass === 'illiquid',
+              stampBound: boundFromStamp(r.stamp),
+            });
+            say(format('borrowNow.stepSign', { n: String(i + 1) }));
+            const termsSignature = await signTypedDataFor(config, chain.chainId, { account, ...acceptSigningRequest(message, chain.chainId, vault) });
+            fills.push({ order: f.order, terms: message, termsSignature });
+          }
+          const instant = plan.total > 0n ? { req: instantRequest(r.instantTerms, plan.total, deadline, boundFromStamp(r.stamp)), sources: r.sources } : null;
+          steps = groupedBorrowSteps(fills, instant, account, r.grouping ?? 'separate');
+        } catch (e) {
+          return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
+        }
+        const batch = batchCall(steps);
+        let asked: Awaited<ReturnType<typeof askAfter>>;
+        try {
+          asked = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...batch, account, blockNumber }));
+        } catch (e) {
+          return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
+        }
+        if (asked.kind === 'reverted') return stop(format('borrowNow.dryRunRefused', { reason: refusalFromError(asked.error).reason }));
+        if (asked.kind === 'unreadable') return stop(format('flow.unreadable', { reason: asked.reason }));
+        if (plan.total > 0n) {
+          // The instant part is held to the figure shown, as on its own.
+          const result = instantResultOfBatch((asked.value as { result: unknown }).result, signedFills.length);
+          const now = result === null ? null : planFrom(result, r.sources);
+          if (now === null || now.total < plan.total)
+            return stop(format('borrowNow.dryRunLess', { now: exact(t.lending, (now?.total ?? 0n) + signedTotals(r).amount), shown: exact(t.lending, plan.total + signedTotals(r).amount) }));
+        }
+        say(text('borrowNow.stepSend'));
+        try {
+          return await sendWrite(config, { address: diamond, ...batch, chainId: chain.chainId, account });
+        } catch (e) {
+          return stop(format('borrowNow.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        }
+      }
 
       // 2. Asked again right before signing, with the approval in place and
       //    the figure shown as the least it borrows.
@@ -172,6 +296,8 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
     measure: async (receipt, at) => {
       if (!review) return [];
       const t = review.terms;
+      const signedFills = review.signedFills ?? [];
+      if (signedFills.length > 0) return measureGrouped(review, receipt.logs, at.blockNumber);
       const plan = planOf(review);
       const legs: LegOutcome[] = [];
       const logs = borrowNowLogs(receipt.logs, diamond, account);
@@ -209,7 +335,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
   const mounted = useMounted();
   const load = async () => {
     try {
-      const next = await readBorrowNowReview(own, diamond, terms, identity);
+      const next = await readBorrowNowReview(own, diamond, terms, identity, book);
       if (!mounted.current) return;
       setLoadError(null);
       setReview(next);
@@ -224,7 +350,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
     chainId: chain.chainId,
     active: onReview,
     review,
-    read: (before) => readBorrowNowReview(own, diamond, before.terms, before.identity),
+    read: (before) => readBorrowNowReview(own, diamond, before.terms, before.identity, book),
     sameSubject: (a, b) => a.terms === b.terms,
     changed: (before, next) => borrowNowKey(before) !== borrowNowKey(next),
     setReview,
@@ -245,8 +371,9 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
       setConsentFor(null);
       setRest(null);
       setRiskOpen(null);
+      setGather(null);
       let live = true;
-      readBorrowNowReview(own, diamond, terms, identity).then(
+      readBorrowNowReview(own, diamond, terms, identity, book).then(
         (next) => {
           if (!live) return;
           setLoadError(null);
@@ -263,9 +390,11 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terms]);
 
-  const plan = review ? planOf(review) : null;
   const blocker = review ? borrowNowBlocker(review, meta, copy) : null;
-  const cover = review ? coverage(plan, review.terms.amount) : 'none';
+  // #4786 — what the whole borrow gives: the instant plan with the signed
+  // fills added (the same figure the receipt states).
+  const whole = review ? combinedPlan(review) : null;
+  const cover = review ? coverage(whole, review.terms.amount) : 'none';
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
@@ -273,7 +402,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
     let nowTerms: TermsState;
     try {
       [next, nowTerms] = await Promise.all([
-        readBorrowNowReview(own, diamond, review.terms, review.identity),
+        readBorrowNowReview(own, diamond, review.terms, review.identity, book),
         own.read((c) => readTerms(c, diamond, account)).then((x) => x.value),
       ]);
     } catch (e) {
@@ -324,6 +453,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
   };
 
   const clear = () => {
+    setGather(null);
     setReview(null);
     setConsentFor(null);
     setStep(null);
@@ -394,11 +524,11 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
                 {approving !== null && <span className="tier-b"> {approving}</span>}
               </p>
             )}
-            {plan !== null && (
+            {whole !== null && (
               <p className="tier-a" data-testid="borrownow-cover" data-cover={cover}>
                 {cover === 'all'
                   ? text('borrowNow.coverAll')
-                  : format('borrowNow.coverPart', { part: tokenAmount(plan.total, terms.lending, meta, format), amount: tokenAmount(terms.amount, terms.lending, meta, format) })}
+                  : format('borrowNow.coverPart', { part: tokenAmount(whole.total, terms.lending, meta, format), amount: tokenAmount(terms.amount, terms.lending, meta, format) })}
                 {cover === 'part' && ` ${text('borrowNow.restLater')}`}
               </p>
             )}
@@ -428,7 +558,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
               <p className="actions">
                 {(cover !== 'all' || review.state.kind === 'market-off' || review.state.kind === 'no-source' || review.state.kind === 'none-found') && review.state.kind !== 'needs-approval' && (
                   <button type="button" className="btn" onClick={requestAll} data-testid="borrownow-request-all">
-                    {text(plan === null ? 'borrowNow.chooseRequest' : 'borrowNow.chooseAll')}
+                    {text(whole === null ? 'borrowNow.chooseRequest' : 'borrowNow.chooseAll')}
                   </button>
                 )}
                 <button type="button" className="btn btn-link" onClick={edit} data-testid="borrownow-edit">
@@ -490,6 +620,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
           onClose={close}
         />
       )}
+      {gather !== null && tx.phase.kind === 'measured' && <GatherSignedLoans chain={chain} own={own} plan={gather.plan} />}
       {rest !== null && rest.amount > 0n && tx.phase.kind === 'measured' && (
         <section className="borrownow-rest" aria-labelledby="borrownow-rest-title" data-testid="borrownow-rest">
           <h3 id="borrownow-rest-title">{text('borrowNow.restTitle')}</h3>
