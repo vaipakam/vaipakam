@@ -5111,7 +5111,8 @@
       "autoLendWithheld": "No hay actividad suficiente para mostrarlo: menos de {{min}} días con dinero de Auto-lend en los últimos {{window}} días.",
       "autoLendStale": "La última lectura del libro de mercado tiene más de un día, así que no se muestra ninguna cifra.",
       "autoLendNotComputed": "Aún no hay lecturas de dinero de Auto-lend en este activo.",
-      "autoLendUnsettled": "Algunas lecturas se tomaron en un bloque que la red aún no había dado por asentado."
+      "autoLendUnsettled": "Algunas lecturas se tomaron en un bloque que la red aún no había dado por asentado.",
+      "leftOutHeld": "También quedan fuera: {{count}} ofertas firmadas reservadas para billeteras concretas que se completaron, se cancelaron o terminaron antes de abrirse a todos. Una oferta reservada cuenta desde que se abre."
     },
     "graceSale": {
       "title": "Venta de la garantía antes del impago",
@@ -5768,6 +5769,19 @@
     "BasketWeakestLegShareOutOfRange": "La parte que los activos menos líquidos de la cesta pueden contar junto a los más líquidos debe estar entre el 25 % y el 75 %. Elige un valor en ese rango.",
     "BasketMatchNeedsBaskets": "Aquí solo se pueden emparejar dos ofertas de cesta. Empareja una oferta con una sola garantía mediante el emparejamiento normal.",
     "NotABasketOffer": "Esta oferta no acepta una cesta de activos de garantía, así que no hay cesta que previsualizar. Acéptala como una oferta normal.",
-    "BasketLoanNotOpen": "La garantía de un préstamo de cesta solo puede seguir a su posición prestataria hacia un nuevo titular mientras el préstamo está abierto. Este préstamo ya terminó, así que no se movió nada."
+    "BasketLoanNotOpen": "La garantía de un préstamo de cesta solo puede seguir a su posición prestataria hacia un nuevo titular mientras el préstamo está abierto. Este préstamo ya terminó, así que no se movió nada.",
+    "SignedOfferListTimeWithoutBoth": "Esta oferta firmada fija una hora a partir de la cual su lista de billeteras puede tomarla, pero no nombra a la vez la billetera para la que se reserva primero y la lista. No se puede tomar. Pide a quien la creó que la vuelva a firmar.",
+    "DueByTooClose": "Queda menos de un día completo hasta la fecha en que esta solicitud debe estar devuelta, así que ahora no puede abrirse ningún préstamo con ella. Elige una fecha posterior y publica una nueva solicitud.",
+    "SignedOfferTakerListAndTaker": "Esta oferta firmada nombra a la vez una billetera y una lista de billeteras como quienes pueden tomarla. Solo puede llevar una de las dos, así que no se puede tomar. Pide a quien la creó que la vuelva a firmar.",
+    "DueByOnRefinanceRequest": "Una solicitud que pasa un préstamo existente a nuevas condiciones todavía no puede indicar una fecha de devolución. Indica un plazo en días y vuelve a intentarlo.",
+    "SignedOfferListNotYetOpen": "Esta billetera está en la lista de quien creó esta oferta firmada, pero la lista solo puede tomarla a partir de la hora fijada. Hasta entonces solo puede tomarla la billetera nombrada primero. Vuelve a intentarlo a partir de esa hora.",
+    "DueByWithTerm": "Una solicitud indica un plazo o una fecha de devolución, no ambos. Quita uno de los dos y vuelve a intentarlo.",
+    "SignedOfferOpenTimeNotAfterListTime": "Esta oferta firmada se abre a todos no más tarde que a su lista de billeteras, así que la etapa de la lista nunca ocurriría. No se puede tomar. Pide a quien la creó que la vuelva a firmar con la hora de apertura posterior a la de la lista.",
+    "DueByOnHandover": "Una oferta que asume un préstamo existente todavía no puede indicar una fecha de devolución. Indica un plazo en días y vuelve a intentarlo.",
+    "DueByNotBorrowerErc20Request": "Solo una solicitud de préstamo de un token puede indicar una fecha de devolución. Indica un plazo en días y vuelve a intentarlo.",
+    "SignedOfferTakerNotListed": "Esta oferta firmada se hizo para una lista de billeteras, y no consta que esta billetera esté en ella. Solo una billetera de la lista puede tomarla.",
+    "ShorterTermNeedsFullTermInterest": "«Este plazo o más corto» solo se aplica a una oferta que cobra intereses por todo el plazo. Una oferta que cobra intereses solo por el tiempo que dura ya acepta plazos más cortos, así que desactiva la opción y vuelve a intentarlo.",
+    "DueByEndTooLate": "Una solicitud con fecha de devolución debe dejar de aceptar tomas al menos un día completo antes de esa fecha. Haz que la solicitud cierre antes y vuelve a intentarlo.",
+    "SignedOfferOpenTimeWithoutTaker": "Esta oferta firmada fija una hora en que se abre a todos, pero no nombra ninguna billetera ni lista para la que se reserve hasta entonces, así que no se puede tomar. Pide a quien la creó que la vuelva a firmar sin esa hora."
   }
 }
