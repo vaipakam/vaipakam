@@ -6,6 +6,6 @@ Each step shows the facts it depends on before anything is signed: the basket's 
 
 What happened is read from the transaction's receipt, never assumed: the token named, the amount added and the total now reserved, the levels recorded, the top-up turned off, and the amount taken back. If the receipt does not show the expected change, the page says so.
 
-The read of the loan's top-up state and the receipt readers now live once in the shared library, so both apps read the same facts the same way.
+The read of the loan's top-up state, the receipt readers and the calls each step sends now live once in the shared library, so both apps read the same facts and send the same calls. Each call names either the loan or its borrowing, never both. When a top-up run now would move nothing, both apps show the reason the protocol's own plan gives (for example, a price that could not be read), and fall back to the general sentence only when the plan names none. A top-up run on a basket loan is reported in the basket token it moved.
 
 The reserve stays in the borrower's own vault, locked for this loan's top-up until it moves into collateral or is taken back. A top-up does not promise to stop a liquidation.

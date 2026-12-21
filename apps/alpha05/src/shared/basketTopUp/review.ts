@@ -52,6 +52,7 @@ import { allowanceSteps } from '../tx/approval';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatScaled } from '../ui/format';
+import { skipText } from '../runYourself/standing';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -107,6 +108,21 @@ export function stepAmount(r: Pick<TopUpReview, 'choice' | 'read'>): bigint | nu
   return null;
 }
 
+/**
+ * What a top-up run now would do, as the protocol's own plan says: the
+ * amount it would move, else the plan's own reason it would move nothing
+ * (`topUpSkipNow`), else the plain case (above the starting level, or
+ * nothing set or reserved). Null when no reserve asset is named and the
+ * plan names no skip: there is nothing to state yet.
+ */
+export function runNowText(read: BasketTopUpRead | null, asset: Hex | null, w: Pick<TopUpWords, 'amount'>, copy: Copy): string | null {
+  if (read === null) return null;
+  if (read.topUpNow && asset !== null)
+    return copy.format('basketTopUp.runNow', { hf: formatScaled(read.topUpNow.healthFactor), amount: w.amount(asset, read.topUpNow.amount, false) });
+  if (read.topUpSkipNow) return copy.format('basketTopUp.runNowSkipped', { reason: skipText(read.topUpSkipNow.reason, copy) });
+  return asset === null ? null : copy.text('basketTopUp.runNowNone');
+}
+
 /** The call the review stands for. */
 export function topUpCall(r: Pick<TopUpReview, 'choice' | 'read' | 'loanId'>, account: Hex) {
   const b = r.read?.facts.borrowingId ?? 0n;
@@ -117,7 +133,7 @@ export function topUpCall(r: Pick<TopUpReview, 'choice' | 'read' | 'loanId'>, ac
       : c.action === 'fund'
         ? topUpCalls.fund(b, r.loanId, c.amount)
         : c.action === 'arm'
-          ? { functionName: 'setStandingInstructions' as const, args: [b, r.loanId, topUpInstructionInput(c.trigger, c.target)] as const }
+          ? topUpCalls.arm(b, r.loanId, topUpInstructionInput(c.trigger, c.target))
           : c.action === 'clear'
             ? topUpCalls.clear(b)
             : topUpCalls.withdraw(account, b, r.read?.facts.reserved ?? 0n);
@@ -416,10 +432,8 @@ export function topUpReceipt(r: TopUpReview, w: TopUpWords, copy: Copy): Receipt
       break;
   }
   if (c.action !== 'leg') rows.push(borrowing);
-  if (r.read?.topUpNow && asset !== null)
-    consequences.push(
-      format('basketTopUp.runNow', { hf: formatScaled(r.read.topUpNow.healthFactor), amount: w.amount(asset, r.read.topUpNow.amount, false) }),
-    );
+  const runNow = runNowText(r.read, asset, w, copy);
+  if (runNow !== null) consequences.push(runNow);
   return { title: topUpTitle(c.action, r.loanId, copy), rows, consequences, prompts: topUpPromptCount(r), readAt: r.readAt };
 }
 

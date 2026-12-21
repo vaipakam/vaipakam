@@ -39,7 +39,15 @@ import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { ownFundingVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { COLLATERAL_RESERVE } from '../data/autoExtend';
-import { collateralFunded, reserveLegSet, topUpCleared, topUpLevelsSet, useBasketTopUp, type BasketTopUpRead } from '../data/basketTopUp';
+import {
+  collateralFunded,
+  reserveLegSet,
+  topUpCalls,
+  topUpCleared,
+  topUpLevelsSet,
+  useBasketTopUp,
+  type BasketTopUpRead,
+} from '../data/basketTopUp';
 import { captureTxError } from '../lib/errors';
 import { formatTokenAmount, parseExactUnits, shortAddress } from '../lib/format';
 
@@ -47,6 +55,33 @@ type Meta = { decimals: number; symbol: string } | undefined;
 type Mode = 'leg' | 'fund' | 'arm' | 'clear';
 
 const b = copy.basketTopUp;
+
+/** The `StandingInstructionSkipped` reason codes `LibStandingInstructions`
+ *  names, in words. The protocol's own plan gives the code; a code this
+ *  app does not name is stated as a code, never guessed. */
+const SKIP_REASON: Readonly<Record<number, Exclude<keyof typeof b.skip, 'other'>>> = {
+  1: 'holderChanged',
+  2: 'reserveEmpty',
+  3: 'reserveShort',
+  4: 'loanBusy',
+  5: 'priceUnavailable',
+  6: 'paused',
+  7: 'accountLocked',
+  8: 'notConsolidated',
+  9: 'legRefused',
+  10: 'sanctioned',
+  11: 'notCalm',
+  12: 'noCheckpoint',
+  13: 'cannotCover',
+  14: 'topUpFirst',
+  15: 'newlyHeld',
+};
+
+/** Why the protocol's plan says a top-up run now would move nothing. */
+export function skipReasonText(reason: number): string {
+  const key = SKIP_REASON[reason];
+  return key === undefined ? b.skip.other(String(reason)) : b.skip[key];
+}
 
 function amountText(amount: bigint, meta: Meta): string {
   return meta ? `${formatTokenAmount(amount, meta.decimals)} ${meta.symbol}` : copy.claims.row.amountLoadingInline;
@@ -131,7 +166,7 @@ function BasketTopUpBody({
   const protection = useProtectedAccount();
   const fundingVerdict = ownFundingVerdict(protection.data, protection.isError);
   const queryClient = useQueryClient();
-  const { facts, bounds, topUpNow } = read;
+  const { facts, bounds, topUpNow, topUpSkipNow } = read;
   const steps = topUpSteps(facts, address ?? '');
   const reserveMeta = useTokenMeta(facts.reserveLeg ?? undefined);
   const meta = reserveMeta.data;
@@ -198,7 +233,8 @@ function BasketTopUpBody({
         await preflight(owner, diamond, true);
         // One call: names the loan, so it opens a borrowing for it when it is
         // in none, and names the asset the collateral reserve will hold.
-        const { receipt } = await write('setReserveLeg', [facts.borrowingId, BigInt(loanId), pickedLeg.asset]);
+        const call = topUpCalls.setReserveLeg(facts.borrowingId, BigInt(loanId), pickedLeg.asset as Address);
+        const { receipt } = await write(call.functionName, call.args);
         const set = reserveLegSet(receipt.logs as Log[], diamond, owner);
         setDone(set && pickedMeta && set.asset.toLowerCase() === pickedLeg.asset.toLowerCase() ? b.legSaved(pickedMeta.symbol) : b.legSavedUnread);
       } else if (mode === 'fund') {
@@ -214,7 +250,8 @@ function BasketTopUpBody({
         await assertErc20BalanceLive({ publicClient, token: asset, owner, amount, symbol: meta?.symbol });
         approving = true;
         await ensureAllowance({ publicClient, walletClient, token: asset, owner, spender: diamond, amount, ...approval.hooks(asset) });
-        const { receipt } = await write('fundBorrowingReserve', [facts.borrowingId, BigInt(loanId), COLLATERAL_RESERVE, amount]);
+        const call = topUpCalls.fund(facts.borrowingId, BigInt(loanId), amount);
+        const { receipt } = await write(call.functionName, call.args);
         approving = false;
         const funded = collateralFunded(receipt.logs as Log[], diamond, owner);
         setAmountInput('');
@@ -222,12 +259,14 @@ function BasketTopUpBody({
       } else if (mode === 'arm') {
         if (trigger === null || target === null || boundsRefusal !== null) return;
         await preflight(owner, diamond, true);
-        const { receipt } = await write('setStandingInstructions', [facts.borrowingId, BigInt(loanId), topUpInstructionInput(trigger, target)]);
+        const call = topUpCalls.arm(facts.borrowingId, BigInt(loanId), topUpInstructionInput(trigger, target));
+        const { receipt } = await write(call.functionName, call.args);
         const levels = topUpLevelsSet(receipt.logs as Log[], diamond, owner);
         setDone(levels ? b.levelsSaved(formatHealthFactor(levels.trigger), formatHealthFactor(levels.target)) : b.levelsSavedUnread);
       } else {
         await preflight(owner, diamond, false);
-        const { receipt } = await write('clearStandingInstructions', [facts.borrowingId]);
+        const call = topUpCalls.clear(facts.borrowingId);
+        const { receipt } = await write(call.functionName, call.args);
         setDone(topUpCleared(receipt.logs as Log[], diamond, owner, facts.borrowingId) ? b.cleared : b.clearedUnread);
       }
       setMode(null);
@@ -283,7 +322,11 @@ function BasketTopUpBody({
         <li>{levelsText}</li>
       </ul>
       <p className="muted">
-        {topUpNow && topUpNow.amount > 0n ? b.runNow(amountText(topUpNow.amount, meta), formatHealthFactor(topUpNow.healthFactor)) : b.runNowNone}
+        {topUpNow && topUpNow.amount > 0n
+          ? b.runNow(amountText(topUpNow.amount, meta), formatHealthFactor(topUpNow.healthFactor))
+          : topUpSkipNow
+            ? b.runNowSkipped(skipReasonText(topUpSkipNow.reason))
+            : b.runNowNone}
       </p>
       <p className="muted">{b.whoRuns}</p>
       <p className="muted">{b.readAt(read.block.toString())}</p>

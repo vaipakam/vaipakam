@@ -21,6 +21,7 @@ export {
   collateralWithdrawn,
   readBasketTopUp,
   reserveLegSet,
+  topUpCalls,
   topUpCleared,
   topUpLevelsSet,
   type BasketTopUpRead,

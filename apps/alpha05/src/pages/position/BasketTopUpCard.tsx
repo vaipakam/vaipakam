@@ -10,6 +10,7 @@ import {
   closedText,
   measureTopUp,
   readTopUpReview,
+  runNowText,
   topUpBlockers,
   topUpCall,
   topUpChanged,
@@ -144,10 +145,12 @@ export function BasketTopUpCard({ loanId, chain, own, borrowerHolder, active, le
 
 /** What the card states, read at one block. */
 function Facts({ data, meta }: { data: BasketTopUpRead; meta: TokenMetaMap | null }) {
-  const { text, format } = useCopy();
+  const copy = useCopy();
+  const { text, format } = copy;
   const f = data.facts;
   const w = words(meta, format);
   const leg = f.reserveLeg as Hex | null;
+  const runNow = runNowText(data, leg, w, copy);
   return (
     <dl className="position-facts-list" data-testid="basket-topup-facts">
       <dt>{text('basketTopUp.factLegs')}</dt>
@@ -171,10 +174,10 @@ function Facts({ data, meta }: { data: BasketTopUpRead; meta: TokenMetaMap | nul
       <dd data-testid="basket-topup-reserved">{leg === null ? text('basketTopUp.nothingReserved') : w.amount(leg, f.reserved, false)}</dd>
       <dt>{text('basketTopUp.rowLevelsNow')}</dt>
       <dd>{f.triggerHf === 0n ? text('basketTopUp.levelsOff') : format('basketTopUp.levels', { trigger: formatScaled(f.triggerHf), target: formatScaled(f.targetHf) })}</dd>
-      {data.topUpNow && leg !== null && (
+      {runNow !== null && (
         <>
           <dt>{text('basketTopUp.rowRunNow')}</dt>
-          <dd>{format('basketTopUp.runNow', { hf: formatScaled(data.topUpNow.healthFactor), amount: w.amount(leg, data.topUpNow.amount, false) })}</dd>
+          <dd data-testid="basket-topup-run-now">{runNow}</dd>
         </>
       )}
     </dl>
