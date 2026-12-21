@@ -4,7 +4,8 @@ pragma solidity ^0.8.29;
 /**
  * @title  IBasketLienHost
  * @author Vaipakam Developer Team
- * @notice #4537 — the seam between the basket close-out (part C) and the
+ * @notice #4537 — the seam between the basket steps that change a leg
+ *         (the close-out, part C; the standing top-up, part A4) and the
  *         basket's collateral lien (part B). Every entry is
  *         `address(this)`-gated self-calls on the Diamond, hosted by part B
  *         beside the single-asset lien entries (`CollateralLienFacet`).
@@ -17,6 +18,14 @@ interface IBasketLienHost {
     ///         `amount`, ahead of that much of the leg leaving the stored
     ///         borrower's vault for a sale. Reverts when the lien holds less.
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
+
+    /// @notice #4537 A4 — raise the lien on leg `legIndex` of basket loan
+    ///         `loanId` by `amount`, which is already in the stored borrower's
+    ///         vault: the standing top-up, which has just released that much
+    ///         of the leg's asset from the borrowing's collateral reserve and
+    ///         added it to the leg's record. The amount may rise; no asset is
+    ///         added (VLT-164).
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
     /// @notice Release what is left of the basket loan's lien and put every
     ///         leg's remaining amount (as the loan's leg record states it now)

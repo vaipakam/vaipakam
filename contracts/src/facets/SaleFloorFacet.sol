@@ -247,7 +247,7 @@ contract SaleFloorFacet is DiamondAccessControl {
         returns (SaleFloor memory f)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
         LibVaipakam.BasketLegStamp[] storage stamps = s.loanBasketLegStamps[loanId];
         if (legIndex >= legs.length) revert LibLoanCollateral.BasketLegOutOfRange(legIndex);
         if (legAmounts.length != legs.length) revert BasketFacet.BasketLegCountMismatch(legs.length, legAmounts.length);

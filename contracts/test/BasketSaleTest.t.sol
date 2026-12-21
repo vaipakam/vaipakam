@@ -41,6 +41,7 @@ import {Vm} from "forge-std/Vm.sol";
 ///      no state.
 contract BasketSaleTestHost is IBasketLienHost {
     event LegLienDrawn(uint256 loanId, uint256 legIndex, uint256 amount);
+    event LegLienRaised(uint256 loanId, uint256 legIndex, uint256 amount);
     event InKindReturnAsked(uint256 loanId, address to);
     event ConsolidationAsked(uint256 loanId, address to);
 
@@ -89,6 +90,11 @@ contract BasketSaleTestHost is IBasketLienHost {
 
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
         emit LegLienDrawn(loanId, legIndex, amount);
+    }
+
+    /// @dev #4537 A4 — part B's lien raise, recorded only.
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
+        emit LegLienRaised(loanId, legIndex, amount);
     }
 
     function returnBasketLegsInKind(uint256 loanId, address to) external {

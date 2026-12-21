@@ -3090,7 +3090,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `StandingInstructionFacet` (#3681) — the loan
     ///      reserve, the standing instructions, their executors and views.
     function _getStandingInstructionSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](13);
         s[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
         s[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         s[2] = StandingInstructionFacet.setStandingInstructions.selector;
@@ -3103,6 +3103,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
         s[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
         s[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
+        s[12] = StandingInstructionFacet.setReserveLeg.selector; // #4537 A4
     }
 
     /// @dev Selectors for `LoanClockFacet` (#3410) — the loan clock's
