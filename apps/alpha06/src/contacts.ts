@@ -1,3 +1,4 @@
+import type { SignedList as Shared } from '@vaipakam/wallet-lists'
 import { originalDiamond } from './privateDeployment.ts'
 import { encodeAbiParameters, keccak256, toHex } from 'viem'
 import { signedBy } from './privateSignature.ts'
@@ -23,7 +24,7 @@ export type Directory = {
   wallets: Address[]
 }
 export type SignedList = { list: Directory; signature: Hex }
-export type Book = { contacts: Contact[]; lists: SignedList[]; sent: string[] }
+export type Book = { contacts: Contact[]; lists: SignedList[]; shared?: Shared[]; sent: string[] }
 const slot = (owner: Address) => 'alpha06.private.1.' + owner.toLowerCase()
 export function loadBook(owner: Address): Book {
   const raw = localStorage.getItem(slot(owner))
