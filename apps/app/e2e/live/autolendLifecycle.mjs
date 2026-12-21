@@ -17,18 +17,26 @@
 /** The stages of one lifecycle, in the order they must happen. */
 export const STAGES = Object.freeze(['match1', 'partial', 'recommit', 'repay', 'roll', 'match2']);
 
-/** The keeper steps the run depends on. `required` rows must be published
- *  and running; the others are checked when the route publishes them (the
- *  route publishes `matcher/roll` today; #4855 adds the rest and the named
- *  refusal reasons). */
+/** The keeper steps the run depends on, as `/keeper/steps` publishes them.
+ *  Every row here must be published and running. The keeper publishes one
+ *  row for this lifecycle, `matcher/roll`: the held re-commit runs inside
+ *  that same pass, so the row covers it, and the matcher's match has no row
+ *  of its own. The run itself is the proof for those two (see
+ *  UNPUBLISHED_STEPS). */
 export const KEEPER_STEPS = Object.freeze([
-  { pass: 'matcher', step: 'roll', required: true },
-  { pass: 'matcher', step: 'recommit', required: false },
-  { pass: 'matcher', step: 'match', required: false },
+  { pass: 'matcher', step: 'roll' },
 ]);
 
-/** The named refusal reasons #4855 adds to a step that cannot price its fee.
- *  Any other non-empty reason on a row also blocks; these are listed so the
+/** Keeper work the run needs that has no row of its own, and what stands
+ *  in for one. Reported as notes, never as a pass. */
+export const UNPUBLISHED_STEPS = Object.freeze([
+  'matcher match: no row of its own; the run proves it when the keeper matches request 1 and request 2',
+  'held re-commit: runs inside the matcher/roll pass, so that row covers it; the run proves it when the keeper re-commits the partial repayment',
+]);
+
+/** The named refusal reasons a row's `reason` field carries when the step
+ *  cannot price its fee (#4855; the row's `armed` is false whenever a reason
+ *  is set). Any other non-empty reason also blocks; these are listed so the
  *  report can say what each means. */
 export const GAS_REASONS = Object.freeze({
   GAS_TOKEN_UNCONFIGURED: 'the network has no wrapped gas token configured, so the keeper cannot value its fee',
@@ -38,12 +46,10 @@ export const GAS_REASONS = Object.freeze({
 
 const lc = (a) => (typeof a === 'string' ? a.toLowerCase() : a);
 
-/** The reason a published row carries, under any of the names it may use. */
+/** The refusal reason a published row carries in its `reason` field
+ *  (null or absent when the step may run). */
 function rowReason(row) {
-  for (const k of ['reason', 'refusal', 'refusalReason', 'declineReason']) {
-    if (typeof row?.[k] === 'string' && row[k] !== '') return row[k];
-  }
-  return null;
+  return typeof row?.reason === 'string' && row.reason !== '' ? row.reason : null;
 }
 
 /**
@@ -69,8 +75,7 @@ export function keeperPreflight(answer, want) {
     const row = answer.steps.find((r) => r?.pass === need.pass && r?.step === need.step);
     const name = `${need.pass}/${need.step}`;
     if (!row) {
-      if (need.required) blockers.push(`${name}: not published, so whether it runs is unknown`);
-      else notes.push(`${name}: not published yet (#4855); the run itself is the proof for this step`);
+      blockers.push(`${name}: not published, so whether it runs is unknown`);
       continue;
     }
     if (lc(row.diamond) !== lc(want.diamond)) {
@@ -86,6 +91,7 @@ export function keeperPreflight(answer, want) {
     if (row.armed !== true) blockers.push(`${name}: not armed`);
     else if (row.running !== true) blockers.push(`${name}: armed but no recent scan`);
   }
+  notes.push(...UNPUBLISHED_STEPS);
   return { blockers, notes };
 }
 

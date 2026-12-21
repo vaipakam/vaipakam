@@ -102,10 +102,15 @@ describe('keeperPreflight', () => {
   const row = (step, extra = {}) => ({ pass: 'matcher', step, diamond: DIAMOND, observedAt: 1, armed: true, running: true, ...extra });
   const want = { chainId: 97, diamond: DIAMOND.toUpperCase().replace('0X', '0x') };
 
-  it('passes when the roll step runs, noting unpublished steps', () => {
+  it('passes when the roll step runs, noting the match and re-commit that have no row', () => {
     const v = keeperPreflight({ chainId: 97, steps: [row('roll')] }, want);
     expect(v.blockers).toEqual([]);
-    expect(v.notes.length).toBe(2);
+    expect(v.notes.join()).toMatch(/matcher match.*held re-commit/);
+  });
+  it('reads only the reason field, and blocks on any reason even if armed', () => {
+    const v = keeperPreflight({ chainId: 97, steps: [row('roll', { reason: 'GAS_PRICE_UNAVAILABLE', armed: false })] }, want);
+    expect(v.blockers.join()).toMatch(/GAS_PRICE_UNAVAILABLE.*current price/);
+    expect(keeperPreflight({ chainId: 97, steps: [row('roll', { reason: null })] }, want).blockers).toEqual([]);
   });
   it('blocks on a named gas reason', () => {
     const v = keeperPreflight({ chainId: 97, steps: [row('roll', { reason: 'GAS_TOKEN_UNCONFIGURED' })] }, want);
@@ -116,9 +121,9 @@ describe('keeperPreflight', () => {
     expect(keeperPreflight({ chainId: 97, steps: [row('roll', { running: false })] }, want).blockers.join()).toMatch(/no recent scan/);
     expect(keeperPreflight({ chainId: 97, steps: [row('roll', { diamond: '0x1' })] }, want).blockers.join()).toMatch(/another Diamond/);
   });
-  it('blocks a published recommit step that is off', () => {
-    const v = keeperPreflight({ chainId: 97, steps: [row('roll'), row('recommit', { armed: false, running: false })] }, want);
-    expect(v.blockers.join()).toMatch(/matcher\/recommit: not armed/);
+  it('blocks a roll step that is off (it also carries the re-commit)', () => {
+    const v = keeperPreflight({ chainId: 97, steps: [row('roll', { armed: false, running: false })] }, want);
+    expect(v.blockers.join()).toMatch(/matcher\/roll: not armed/);
   });
   it('blocks an unreadable or wrong-chain answer', () => {
     expect(keeperPreflight({ error: 'unavailable' }, want).blockers.length).toBe(1);
