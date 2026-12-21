@@ -326,23 +326,33 @@ test('read transport failure restores manual switching, while a simulation rever
   assert.equal(session.snapshot().provider, undefined)
 })
 
-import { awaitingReceipt, received } from '../src/awaitingReceipt.ts'
-test('a submitted hash survives transport loss and a session switch until its own receipt arrives', async () => {
-  const m = multi('injected')
-  const session = createWalletSession(async () => async ({method}) => {
-    if (method === 'eth_chainId') return '0x14a34'
-    throw Object.assign(Error('offline'), {name:'HttpRequestError'})
+import { submissions, dismissReceipt, received } from '../src/awaitingReceipt.ts'
+for (const status of ['0x0', '0x1'])
+  test('recover a receipt after a scoped read failure and remount: ' + status, async () => {
+    const m = multi('injected')
+    const session = createWalletSession(async () => async ({ method }) => {
+      if (method === 'eth_chainId') return '0x14a34'
+      throw Object.assign(Error('offline'), { name: 'HttpRequestError' })
+    })
+    await session.select(m.connection)
+    const p = session.snapshot().provider!
+    const hash = await p.request({ method: 'eth_sendTransaction', params: [{ from: address }] })
+    await assert.rejects(p.request({ method: 'eth_getTransactionReceipt', params: [hash] }))
+    assert.equal(session.snapshot().status, 'switch')
+    const remount = createWalletSession()
+    const { connection, raw } = fixture()
+    const original = raw.request.bind(raw)
+    raw.request = async (args) =>
+      args.method === 'eth_getTransactionReceipt'
+        ? { transactionHash: hash, blockNumber: '0x2', status }
+        : original(args)
+    await remount.select(connection)
+    assert.deepEqual(submissions(address), [{ hash }])
+    assert.equal(submissions('0x2222222222222222222222222222222222222222').length, 0)
+    received(address, hash, { transactionHash: '0x00', blockNumber: '0x1', status: '0x1' })
+    assert.deepEqual(submissions(address), [{ hash }])
+    await remount.snapshot().provider!.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+    assert.deepEqual(submissions(address), [{ hash, block: '2', outcome: status === '0x1' ? 'Succeeded' : 'Reverted' }])
+    dismissReceipt(address, hash)
+    assert.deepEqual(submissions(address), [])
   })
-  await session.select(m.connection)
-  const p = session.snapshot().provider!
-  const hash = await p.request({method:'eth_sendTransaction',params:[{from:address}]})
-  await assert.rejects(p.request({method:'eth_getTransactionReceipt',params:[hash]}))
-  assert.equal(session.snapshot().status,'switch')
-  await session.select(fixture().connection)
-  assert.ok(awaitingReceipt(address).includes(hash))
-  assert.equal(awaitingReceipt('0x2222222222222222222222222222222222222222').length,0)
-  received(address,hash,{transactionHash:'0x00',blockNumber:'0x1',status:'0x1'})
-  assert.ok(awaitingReceipt(address).includes(hash))
-  received(address,hash,{transactionHash:hash,blockNumber:'0x1',status:'0x0'})
-  assert.ok(!awaitingReceipt(address).includes(hash))
-})

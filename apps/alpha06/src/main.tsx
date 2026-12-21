@@ -1,4 +1,4 @@
-import { awaitingReceipt, watchSubmissions } from './awaitingReceipt.ts'
+import { dismissReceipt, submissions, watchSubmissions } from './awaitingReceipt.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
@@ -101,18 +101,19 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     isPending,
     error: switchError,
   } = useWallet()
-  const pendingHashes = useSyncExternalStore(watchSubmissions, () => viewing && awaitingReceipt(viewing))
+  const tracked = useSyncExternalStore(watchSubmissions, () => viewing && submissions(viewing))
   const walletProvider = useWalletProvider()
   useEffect(() => {
-    if (!walletProvider || !pendingHashes?.length) return
+    const pending = tracked?.filter(entry => !entry.outcome)
+    if (!walletProvider || !pending?.length) return
     // The original dialog polls while mounted. Resume after switching or reconnecting.
     const timer = setInterval(() => {
       if (document.hidden) return
-      for (const hash of pendingHashes)
+      for (const {hash} of pending)
         void walletProvider.request({ method: 'eth_getTransactionReceipt', params: [hash] }).catch(() => {})
     }, 30000)
     return () => clearInterval(timer)
-  }, [walletProvider, pendingHashes])
+  }, [walletProvider, tracked])
   const [lang, setLang] = useState(initial)
   const t = (key: string) => translate(lang, key)
   const [[path, id, payload, listLink], go] = useState(route),
@@ -399,10 +400,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {openError && !account && (
           <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
         )}
-        {pendingHashes?.map(hash => (
+        {viewing && tracked?.map(({hash, outcome, block}) => (
           <section className="panel pad" key={hash} role="status">
-            <strong>Transaction submitted on {network.name} · Outcome unknown</strong>
-            <p>Check the receipt before submitting again.</p>
+            <div className="between">
+              <strong>{network.name} · {outcome ? 'Transaction ' + outcome.toLowerCase() + ' at block ' + block : 'Transaction submitted · Outcome unknown'}</strong>
+              <button onClick={() => dismissReceipt(viewing, hash)}>Dismiss</button>
+            </div>
+            {!outcome && <p>Check the receipt before submitting again.</p>}
             <a className="walletAddress" href={network.blockExplorers.default.url + '/tx/' + hash}
               target="_blank" rel="noreferrer">View transaction {hash}</a>
           </section>

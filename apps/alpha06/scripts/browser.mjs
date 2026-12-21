@@ -845,6 +845,10 @@ export async function visit(
         await agree('Confirm all loans')
         await see(/Opened loans #\d+ and #\d+/)
         await verifyParts()
+        for (const hash of tx) {
+          const receipt = page.locator('section[role=status]').filter({hasText:hash})
+          assert.match(await receipt.innerText(), /Transaction succeeded at block/)
+        }
         assert.equal(tx.length, 2)
       },
       async mixed() {
