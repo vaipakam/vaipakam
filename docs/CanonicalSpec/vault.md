@@ -1955,7 +1955,7 @@ narrows it at once. Each change is on record with the setting before and after a
 | Hand over the slice, or the backstop's buyout | With no split, above the recorded slice, or a buyout without proof of its payment, VLT-143, VLT-144. On a basket, while a held rest stays under the lien, VLT-178 |
 | Hand over the slice, leaving a held rest | On a lien that is not a basket's, or with no held rest, VLT-178. As for any hand-over of the slice, VLT-143 |
 | Release a held rest | On a lien that is not a basket's, with nothing else left under the lien, above the recorded rest, or to anyone but that side's holder, VLT-178. A flagged holder, PLT-062 |
-| Release a held rest, leaving nothing | As for any release of a held rest, and while a slice is still under the lien, VLT-178 |
+| Release a held rest, leaving nothing | On a lien that is not a basket's, while a slice is still under the lien, above the recorded rest, or to anyone but that side's holder, VLT-178. A flagged holder, PLT-062 |
 | Release in full | While principal is owed, outside a close-out in kind, VLT-128 |
 | End a rental | At a close in time, before the renter's right has ended and the rent owed has a receipt or a held record, VLT-148 |
 
