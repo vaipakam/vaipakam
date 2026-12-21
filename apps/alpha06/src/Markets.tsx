@@ -100,7 +100,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
         <div className="eyebrow">
           <span className="dot" /> TEST NETWORKS
         </div>
-        <h1>{t(side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets')}</h1>
+        <h1>{t(side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets')}<Help topic="markets/explore"/></h1>
         <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
         <div className="metrics">
           {(
@@ -210,7 +210,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <div className="between section">
         <h2>
           <ChartNoAxesCombined />
-          Recent loans
+          Recent loans<Help topic="settings/activity"/>
         </h2>
         <small>Newest first · Selected networks</small>
       </div>
@@ -359,6 +359,7 @@ function CompareNetworks({ pair, lend, account }: { pair: Pair; lend: boolean; a
   return (
     <details className="panel pad comparison" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Compare this pair across networks</summary>
+      <strong>Network availability<Help topic="settings/networks"/></strong>
       <p>
         Other networks use separate tokens and balances. These indicative rates include all terms and exclude your own
         orders and Auto-lend. Opening a market starts a new draft.
@@ -531,7 +532,7 @@ export function Market({
               <History loans={loans} />
             ) : (
               <div className="pad">
-                <h2>What can go wrong?</h2>
+                <h2>What can go wrong?<Help topic="markets/risks"/></h2>
                 <p>
                   A drop in collateral value can trigger liquidation. The lender may recover less than the loan. Each
                   loan has its own deadline and collateral.

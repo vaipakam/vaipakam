@@ -75,7 +75,7 @@ function Calendar({ date, setDate, close }: DateChoice & { close: () => void }) 
   const offset = (n: number) => utcDate(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + n, 1)).slice(0, 7)
   const count = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate()
   return (
-    <Dialog title="End date · UTC" close={close}>
+    <Dialog topic="markets/terms" title="End date · UTC" close={close}>
       <div className="monthNav">
         <button
           type="button"

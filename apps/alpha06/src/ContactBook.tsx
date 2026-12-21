@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { useState, useEffect } from 'react'
 import type { Address, EIP1193Provider } from 'viem'
 import { address, editContact, type EditBook, listId, verifyList, type Book, type SignedList } from './contacts.ts'
@@ -42,7 +43,7 @@ export function ContactBook({
   const owner = address(a)
   return (
     <>
-      <h2>Contacts</h2>
+      <h2>Contacts<Help topic="private/lists"/></h2>
       <p>
         Saved in this browser for this wallet. Clearing site data removes them. Only nicknames you include in a signed
         list are shared.

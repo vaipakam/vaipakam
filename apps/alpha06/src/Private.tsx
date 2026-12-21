@@ -601,7 +601,7 @@ export default function Private({
             </>
           ) : (
             <>
-              <h2>Who can take this offer?</h2>
+              <h2>Who can take this offer?<Help topic="private/offers"/></h2>
               <label>
                 One wallet
                 <input

@@ -1,3 +1,4 @@
+import { AccountNotices, ChannelSettings, useAccountNotices } from './AccountNotices.tsx'
 import { SwitchTarget } from './walletContext.ts'
 import { chains } from './chains.ts'
 import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
@@ -173,6 +174,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const privatePage = page === 'portfolio' && id === 'private'
   const inbox = page === 'activity' && id === 'alerts',
     personal = page === 'activity' && id === 'mine'
+  const notices = useAccountNotices(viewing, inbox)
   const { market, note } = useWalletMarket(account, feed)
   const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
   const pendingOrder = useRef<{ order: Trade; path: string; until: number } | undefined>(undefined)
@@ -268,6 +270,9 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             >
               <Bell aria-hidden />
               <span className="bellLabel">Needs attention</span>
+              {notices.recent && <span className="changeDot" title="Account changes recorded in the last 24 hours">
+                <span className="bellLabel">Account changes recorded in the last 24 hours</span>
+              </span>}
               <span ref={slot} />
             </a>
             <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={() => settings(true)}>
@@ -295,7 +300,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       </header>
       <main className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
         {prefs && (
-          <Dialog title="Settings" close={() => settings(false)}>
+          <Dialog topic="settings/preferences" title="Settings" close={() => settings(false)}>
             <div className="automation preferences">
               <div role="group" aria-label="Appearance" className="appearance">
                 {([['system', 'System', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const)
@@ -359,6 +364,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
                   available or reserved assets on one network.
                 </p>
               </details>
+              <ChannelSettings />
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
                 <ArrowUpRight aria-hidden /> Terms and risks
               </a>
@@ -437,7 +443,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         )}
         {page === 'activity' && (
           <>
-            <h1>{t('Activity')}</h1>
+            <h1>{t('Activity')}<Help topic="settings/activity"/></h1>
             <div className="activityLinks">
               <a href="#/activity" aria-current={!inbox && !personal ? 'page' : undefined}>
                 Market activity
@@ -455,6 +461,8 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               <p>Orders, loans and payments for {short(viewing)}, including activity by other parties. Each network updates separately.</p>
             </>}
             {inbox && <NetworkNav path="activity/alerts"/>}
+            {inbox && viewing && <AccountNotices key={viewing} state={notices}
+              review={account ? () => protect('account') : undefined} />}
             {inbox && account && (
               <p>Open actions for {short(account)} on {network.name}. Each clears when the underlying condition resolves.</p>
             )}
@@ -483,7 +491,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             )
           ) : (
             <>
-              <h1>{t('Portfolio')}</h1>
+              <h1>{t('Portfolio')}<Help topic="portfolio/overview"/></h1>
               <div role="navigation" aria-label="Portfolio sections" className="portfolioTabs">
                 {sections.map(([key, title, Icon]) => (
                   <a key={key} href={key === 'positions' ? '#/portfolio' : '#/portfolio/' + key}
@@ -523,7 +531,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
         {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
           <div className="networkSummary">
-            <h2>{inbox ? 'Indexed deadlines' : 'Positions and orders'}</h2>
+            <h2>{inbox ? 'Indexed deadlines' : 'Positions and orders'}<Help topic="settings/networks"/></h2>
             <NetworkFilters data={positionNetworks} all={t('All networks')} hint="Filter indexed positions and deadlines. Wallet actions stay on the current network."/>
             <NetworkPositions data={networks} ids={positionNetworks.ids} owner={viewing} verified={!!account} alerts={inbox}/>
           </div>
@@ -559,7 +567,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         ) : page === 'guide' ? (
           <Guide key={id} path={[id,payload].filter(Boolean).join('/')} />
         ) : page === 'insights' ? (
-          <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}</h1>
+          <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}<Help topic="markets/insights"/></h1>
           <Overview books={networks.all} title={t('Protocol overview')} /></>
         ) : itemPage ? (
           <Items
@@ -597,7 +605,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           )
         ) : page === 'orders' ? (
           <>
-            <h1>{t('Orders')}</h1>
+            <div className="headingHelp"><h1>{t('Orders')}</h1><Help topic="markets/orders"/></div>
             <p>Compare posted offers and requests across token pairs.</p>
             <section className="panel">
               <Book
@@ -618,7 +626,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           </>
         ) : (
           <>
-            <h1>{t('Portfolio')}</h1>
+            <h1>{t('Portfolio')}<Help topic="portfolio/overview"/></h1>
 
             <section className="panel empty">
               <BriefcaseBusiness />
@@ -673,7 +681,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         )
       )}
       {(safe || switching) && walletMenu && (
-        <Dialog title="Connected wallet" close={() => showWalletMenu(false)}>
+        <Dialog topic="start/wallet" title="Connected wallet" close={() => showWalletMenu(false)}>
           <p className="walletAddress">{viewing}</p>
           {switching && switchPanel}
           <button onClick={() => disconnect()}>Disconnect</button>
@@ -683,7 +691,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         <Dialog title="How it works" close={() => showHelp(false)}>
           <h3>1. Choose a market<Help topic="start/overview"/></h3>
           <p>The first token is lent. The second secures the loan. You are browsing {network.name}.</p>
-          <h3>2. Compare annual rates</h3>
+          <h3>2. Compare annual rates<Help topic="markets/interest"/></h3>
           <p>
             Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live terms.
           </p>

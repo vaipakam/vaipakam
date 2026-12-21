@@ -492,7 +492,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
     }
   }
   return (
-    <Dialog title={action.kind + ' · ' + data.coin} close={busy ? undefined : close}>
+    <Dialog topic="lending/auto-lend" title={action.kind + ' · ' + data.coin} close={busy ? undefined : close}>
       {!hash && (
         <>
           <Stops data={data} />

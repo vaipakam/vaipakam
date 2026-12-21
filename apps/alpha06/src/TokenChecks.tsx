@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { useEffect, useState } from 'react'
 import { ShieldQuestion } from 'lucide-react'
 import { network } from './chains.ts'
@@ -39,6 +40,7 @@ export function TokenChecks({ pair }: { pair: Pair }) {
                 ? 'Limited coverage'
                 : 'View report'}
       </summary>
+      <strong>Screening coverage<Help topic="markets/risks"/></strong>
       <p>
         Test network · {network.name}. Your tier and Strict mode control access separately.
         {incomplete && !blocked && ' Supported test tokens can be used without a full report.'}

@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import { Lender } from './LoanParts.tsx'
 import type { Pair } from './model.ts'
 import { exact, pct, units, number } from './model.ts'
@@ -28,7 +29,7 @@ export function Allocation({
   return (
     <section className="match allocation">
       <b>
-        {plan.orders.length === 1 ? 'Single offer' : plan.orders.length + ' loans'} · {pct(plan.apr)} weighted APR
+        {plan.orders.length === 1 ? 'Single offer' : plan.orders.length + ' loans'} · {pct(plan.apr)} weighted APR<Help topic="borrowing/weighted"/>
       </b>
       <p>
         {{ balanced: 'Cost and loan count', cost: 'Lowest estimated cost', fewest: 'Fewest loans' }[plan.preference]} among direct routes checked.{' '}

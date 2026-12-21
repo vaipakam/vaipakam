@@ -335,3 +335,9 @@ In Market activity check descending opening times and network-specific links. In
 For each test network, check Portfolio → Vault and My activity at 375 and 1280 pixels. A confirmed addition updates the available balance and shows one “Vault funded” receipt in this tab. Filter out the network and restore it. Once indexed, the same hash must appear once, including after reload. Only Base Sepolia accepts an explicit index refresh hint. Record the receipt and index timestamps separately. Use the local fork for repeat runs.
 
 In Settings check all three appearance choices and change language in both directions. Open the Explore markets info icon. The brief keeps the page readable, “How it works” opens the matching guide article, and Escape returns focus.
+
+### Context help, vault totals and account notices
+
+At desktop and mobile widths in both themes, open info buttons on a page, in a card and inside a withdrawal draft. Check the definition, How it works, topic link, Escape, restored focus and unchanged inputs. Help must never sign. Vault total equals the requested-withdrawal amount available plus unavailable funds, excluding wallet holdings. Keep the estimated claims separate even if the amounts match. Verify missing amounts stay unavailable.
+
+Test the signed-in network with a recovery-address change, a stale or wrong-network response and an empty sample. The history and 24-hour dot are independent from the open action count. Verify the external Telegram settings link without initiating a link, signature or message. Read-only fixtures exercise presentation. Check live indexing separately.

@@ -1,3 +1,4 @@
+import { Help } from './help/Guide.tsx'
 import type { Network } from './chains.ts'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
@@ -67,7 +68,7 @@ export function Wave() {
     </svg>
   )
 }
-export function Dialog({ title, close, children }: { title: string; close?: () => void; children: ReactNode }) {
+export function Dialog({ title, close, children, topic }: { topic?: import('./help/topics.ts').Topic; title: string; close?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const d = ref.current!
@@ -84,7 +85,7 @@ export function Dialog({ title, close, children }: { title: string; close?: () =
       }}
     >
       <div className="between">
-        <h2>{title}</h2>
+        <h2>{title}{topic && <Help topic={topic}/>}</h2>
         <button type="button" className="icon" aria-label="Close" disabled={!close} onClick={close}>
           <X />
         </button>

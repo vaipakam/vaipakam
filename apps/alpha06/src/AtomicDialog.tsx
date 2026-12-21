@@ -105,7 +105,7 @@ export function AtomicDialog({
     }
   }
   return (
-    <Dialog title={done ? 'Confirmed' : 'All or nothing'} close={busy ? undefined : close}>
+    <Dialog topic="borrowing/routes" title={done ? 'Confirmed' : 'All or nothing'} close={busy ? undefined : close}>
       <p>{network.name} · {short(account)}</p>
       <Identity pair={pair} />
       {plan && !done && (

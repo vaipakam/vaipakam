@@ -54,7 +54,7 @@ export function CreateOrder({
         Create order
       </button>
       {open && (
-        <Dialog title="Create order" close={() => set(false)}>
+        <Dialog topic="markets/orders" title="Create order" close={() => set(false)}>
           <div className="automation orderCreator">
             <label>
               Network
