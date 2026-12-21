@@ -9,3 +9,5 @@ Copy now says only what the platform knows: the alert service accepted a message
 The unused HF alert wording in the agent's own catalogue is removed. The keeper's HF alert wording still uses its own copy, and a follow-up moves it to the shared renderer.
 
 Closes #4889
+
+The link check now also reads bare domains, such as a name followed by a dot and a web ending, which chat apps turn into links without a scheme: one off the app's own address is refused like any other outside link, and one on it is held to the same page rules. The checks now run over the Push notice as well as the chat text, in every language, and the agent's Push sender for vault alerts is its own small module whose test shows it sends exactly the notice the shared renderer wrote, with no link when the configured address cannot be linked.

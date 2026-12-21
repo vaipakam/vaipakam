@@ -63,6 +63,14 @@ describe('alertContentProblems (#4889)', () => {
     expect(alertContentProblems('https://app.example/sign/3', en).join()).toContain('signing or connecting step');
     expect(alertContentProblems('Open wc:abc@2?relay=x now', en).join()).toContain('deep link');
     expect(alertContentProblems('Open metamask://dapp/x', en).join()).toContain('deep link');
+    // Bare domains: clients link them without a scheme (Codex #4897).
+    expect(alertContentProblems('Review your position: evil.com', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('Review at evil.example/loans/3 now.', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('Your vault is ready.Open it', en).join()).toContain('outside the app origin');
+    expect(alertContentProblems('Open app.example/sign/3', en).join()).toContain('signing or connecting step');
+    expect(alertContentProblems('https://app.example/vault and app.example/loans/3', en).join()).toContain('at most one view link');
+    expect(alertContentProblems('Open app.example/loans/3.', en)).toEqual([]);
+    expect(alertContentProblems('Health 1.25, rate 4.5%, e.g. later. See https://app.example/loans/3', en)).toEqual([]);
     // A link is refused whatever the language.
     expect(alertContentProblems('https://evil.example', { appOrigin: APP, english: false }).length).toBeGreaterThan(0);
     // No origin configured: every link is off-origin.

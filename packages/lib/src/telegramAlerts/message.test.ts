@@ -13,6 +13,7 @@ import {
   outflowClassOf,
   parseAddressedAlert,
   plainField,
+  renderPushAlert,
   renderTelegramAlert,
   type AddressedAlert,
   type ChangeKind,
@@ -597,6 +598,37 @@ describe('content rules over every alert (#4889)', () => {
         expect(r.link.startsWith(`${ctx.appOrigin}/`) || r.link === ctx.appOrigin, where).toBe(true);
         const linked = r.text.match(/https?:\/\/[^\s<>"'()]+/g) ?? [];
         for (const l of linked) expect(l.replace(/[.,;:!?]+$/, ''), where).toBe(r.link);
+      }
+    }
+  });
+
+  it('keeps rules 1 to 3 in the Push title and body, in every language, with the link on the app origin', () => {
+    for (const locale of [...SUPPORTED_LOCALES, null]) {
+      for (const m of parsed) {
+        const p = renderPushAlert(m, { ...ctx, locale });
+        const where = `push ${m.alert.kind} ${JSON.stringify(m.alert)} ${locale}`;
+        // The owner alerts' short bodies are written in English whatever the
+        // locale, so the English word rules apply to them too.
+        const shortBody = m.alert.kind === 'outflow' || m.alert.kind === 'vaultCode' || m.alert.kind === 'delegation';
+        const english = locale === 'en' || locale === null || shortBody;
+        expect(alertContentProblems(p.title, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+        expect(alertContentProblems(p.body, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+        expect(p.link, where).not.toBeNull();
+        expect(alertContentProblems(p.link!, { appOrigin: ctx.appOrigin, english: true }), where).toEqual([]);
+        expect(p.link!.startsWith(`${ctx.appOrigin}/`) || p.link === ctx.appOrigin, where).toBe(true);
+        // The body and the link together still carry one view link.
+        expect(alertContentProblems(`${p.title}\n${p.body}\n${p.link}`, { appOrigin: ctx.appOrigin, english }), where).toEqual([]);
+      }
+    }
+  });
+
+  it('gives a Push notice no link, and no link in its body, when the configured origin is not a plain https origin', () => {
+    for (const appOrigin of ['', 'https://app.example/path', 'https://app.example?x=1', 'javascript:alert(1)']) {
+      for (const m of parsed) {
+        const p = renderPushAlert(m, { ...ctx, appOrigin });
+        expect(p.link, appOrigin).toBeNull();
+        expect(p.body, appOrigin).not.toMatch(/https?:\/\/|javascript:/);
+        expect(alertContentProblems(p.body, { appOrigin: 'https://app.example', english: true }), appOrigin).toEqual([]);
       }
     }
   });
