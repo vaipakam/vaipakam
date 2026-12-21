@@ -315,6 +315,30 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
     ///         walk's step carries out exactly this plan. Empty while the
     ///         switch is off or no setting is in force.
     function previewSharedTopUp(uint256 borrowingId) public view returns (Move[] memory moves, Skip[] memory skips) {
+        Leg[] memory none;
+        return _preview(borrowingId, none);
+    }
+
+    /// @notice The same plan as the walk makes it AFTER its reserve step has
+    ///         added `reserveAdds` (loan, amount; `hf` unused): each loan the
+    ///         reserve tops up enters the draw with the health factor and the
+    ///         need left after that add, and leaves it when the add met the
+    ///         target, so the order of the draw is the walk's. The one read of
+    ///         "what the whole walk adds" (`StandingInstructionPlanFacet.
+    ///         topUpNowFor`) asks this with the reserve's own plan.
+    function previewSharedTopUpAfter(uint256 borrowingId, Leg[] memory reserveAdds)
+        external
+        view
+        returns (Move[] memory moves, Skip[] memory skips)
+    {
+        return _preview(borrowingId, reserveAdds);
+    }
+
+    function _preview(uint256 borrowingId, Leg[] memory reserveAdds)
+        private
+        view
+        returns (Move[] memory moves, Skip[] memory skips)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
         LibVaipakam.SharedTopUp memory st = _inForce(br);
@@ -326,7 +350,7 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
             uint64 floor = _keepFloor(s, br);
             if (keep < floor) keep = floor;
         }
-        (Leg[] memory dests, Leg[] memory sources) = _legs(s, borrowingId, br, keep);
+        (Leg[] memory dests, Leg[] memory sources) = _legs(s, borrowingId, br, keep, reserveAdds);
         if (dests.length == 0) return (moves, skips);
         skips = new Skip[](dests.length);
         uint8 why = _runSkip(s, br);
@@ -491,11 +515,13 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
     /// @dev The destinations (loans in need, lowest health first, each with
     ///      the collateral that brings it to the target) and the sources
     ///      (highest health first, each with what it may give).
-    function _legs(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br, uint256 keep)
-        private
-        view
-        returns (Leg[] memory dests, Leg[] memory sources)
-    {
+    function _legs(
+        LibVaipakam.Storage storage s,
+        uint256 b,
+        LibVaipakam.Borrowing storage br,
+        uint256 keep,
+        Leg[] memory reserveAdds
+    ) private view returns (Leg[] memory dests, Leg[] memory sources) {
         uint256[] memory loans = LibBorrowing.countedLoans(s, b);
         dests = new Leg[](loans.length);
         sources = new Leg[](loans.length);
@@ -512,6 +538,7 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
             LibVaipakam.LoanRunState storage rs = s.loanRunState[loanId];
             if (_isDest(s, br, rs, hf)) {
                 uint256 need = _toTarget(loan.collateralAmount, hf, br.instructions.topUpTargetHf);
+                (hf, need) = _afterReserve(reserveAdds, loanId, hf, need, br.instructions.topUpTargetHf);
                 if (need != 0) dests[nD++] = Leg({loanId: loanId, hf: hf, amount: need});
             } else if (_mayGive(s, loanId, rs, hf, keep)) {
                 uint256 room = _room(loanId, loan.collateralAmount, hf * ratio / 10_000, keep);
@@ -524,6 +551,24 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
             mstore(dests, nD)
             mstore(sources, nS)
         }
+    }
+
+    /// @dev A destination as the reserve step leaves it: the health factor
+    ///      rises in proportion to the collateral, so an add of `add` against
+    ///      the need `need` to `target` lifts it by `(target - hf) * add /
+    ///      need` and leaves `need - add`.
+    function _afterReserve(Leg[] memory adds, uint256 loanId, uint256 hf, uint256 need, uint256 target)
+        private
+        pure
+        returns (uint256, uint256)
+    {
+        for (uint256 i; i < adds.length; ++i) {
+            if (adds[i].loanId != loanId || adds[i].amount == 0) continue;
+            uint256 add = adds[i].amount;
+            if (add >= need) return (target, 0);
+            return (hf + (target - hf) * add / need, need - add);
+        }
+        return (hf, need);
     }
 
     /// @dev A loan in need: below its trigger and due for a top-up, or

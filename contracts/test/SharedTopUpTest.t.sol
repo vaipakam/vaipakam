@@ -248,6 +248,38 @@ contract SharedTopUpTest is SetupTest {
         assertEq(plan.topUpNowFor(B, STRONG), 0, "a source is not topped up");
     }
 
+    /// @dev The shared draw is planned as the walk runs it, AFTER the
+    ///      reserve's adds (Codex #4882 r3): a weaker loan the reserve mends
+    ///      leaves the draw, so the source's room goes to the next loan in
+    ///      need, and `topUpNowFor` says so for that loan.
+    function test_topUpNowFor_sharedPlannedAfterTheReserve() public {
+        _openLoan();
+        uint256 third = 3;
+        vm.prank(borrower);
+        BorrowingFacet(address(diamond)).gather(B, third);
+        _mockHf(WEAK, 1.0e18);
+        _mockHf(third, 1.2e18);
+        _mockHf(STRONG, 4e18);
+        _turnOn(KEEP);
+
+        // Before the reserve, the draw serves the weakest loan first and the
+        // source cannot also reach the second.
+        (SharedTopUpFacet.Move[] memory before,) = _st().previewSharedTopUp(B);
+        uint256 intoThird;
+        for (uint256 i; i < before.length; ++i) if (before[i].toLoanId == third) intoThird += before[i].amount;
+        uint256 room;
+        for (uint256 i; i < before.length; ++i) room += before[i].amount;
+        assertLt(room, _need(1.0e18) + _need(1.2e18), "the source cannot serve both");
+
+        // The reserve covers the weakest loan whole.
+        _fundReserve(_need(1.0e18));
+        StandingInstructionPlanFacet plan = StandingInstructionPlanFacet(address(diamond));
+        assertEq(plan.topUpNowFor(B, WEAK), _need(1.0e18), "the reserve mends the weakest");
+        uint256 expectThird = room < _need(1.2e18) ? room : _need(1.2e18);
+        assertGt(expectThird, intoThird, "the room the weakest no longer takes");
+        assertEq(plan.topUpNowFor(B, third), expectThird, "the draw serves the next loan in need");
+    }
+
     /// @dev The reserve acts first; the shared step takes only the rest.
     function test_move_reserveFirst_thenTheRest() public {
         _fundReserve(500 ether);

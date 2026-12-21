@@ -3510,7 +3510,7 @@ contract HelperTest {
 
     /// #4534 — the shared top-up. Mirrors `DeployDiamond._getSharedTopUpSelectors`.
     function getSharedTopUpFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = SharedTopUpFacet.setSharedTopUp.selector;
         s[1] = SharedTopUpFacet.clearSharedTopUp.selector;
         s[2] = SharedTopUpFacet.setSharedTopUpEnabled.selector;
@@ -3520,6 +3520,7 @@ contract HelperTest {
         s[6] = SharedTopUpFacet.previewSharedTopUp.selector;
         s[7] = SharedTopUpFacet.drawShared.selector;
         s[8] = SharedTopUpFacet.moveShared.selector;
+        s[9] = SharedTopUpFacet.previewSharedTopUpAfter.selector;
     }
 
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {

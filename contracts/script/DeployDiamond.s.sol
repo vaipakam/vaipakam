@@ -4124,7 +4124,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `SharedTopUpFacet` (#4534) - the shared top-up:
     ///      the owner's setting, the switch, the reads and the walk's step.
     function _getSharedTopUpSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = SharedTopUpFacet.setSharedTopUp.selector;
         s[1] = SharedTopUpFacet.clearSharedTopUp.selector;
         s[2] = SharedTopUpFacet.setSharedTopUpEnabled.selector;
@@ -4134,6 +4134,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[6] = SharedTopUpFacet.previewSharedTopUp.selector;
         s[7] = SharedTopUpFacet.drawShared.selector;
         s[8] = SharedTopUpFacet.moveShared.selector;
+        s[9] = SharedTopUpFacet.previewSharedTopUpAfter.selector;
     }
 
     function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {
