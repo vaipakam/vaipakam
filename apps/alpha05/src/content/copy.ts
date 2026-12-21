@@ -4061,6 +4061,8 @@ export const copy = {
       BasketTreasuryShareTaken: B('The protocol’s share of one basket collateral asset was taken after an in-kind close.'),
       BasketSliceHandedOver: B('Basket collateral owed to the lender’s side was handed over to the lender’s vault.'),
       BasketSliceKept: B('Basket collateral owed to the lender’s side stays waiting for their claim; its token refused the move.'),
+      BasketRestHeld: B('Basket collateral for the borrower’s side is held under the loan until their claim.'),
+      BasketRestReleased: B('Basket collateral held for the borrower’s side was claimed and is now free in their vault.'),
       LoanPreclosedDirect: B('The borrower closed a loan early.'),
       LoanRefinanced: B('A loan was refinanced onto new terms.'),
       LoanRepaid: B('A loan was repaid.'),

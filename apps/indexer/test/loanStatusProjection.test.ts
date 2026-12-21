@@ -259,6 +259,20 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     expect(lastEventBlock(h, 18)).toBe(200);
   });
 
+  it('moves the last event, and never the status, on BasketRestHeld and BasketRestReleased (#4537 C4 r2)', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 19);
+    await run(h, [hfLog('BasketInKindSplit', 19, 100)]);
+    await run(h, [hfLog('BasketRestHeld', 19, 100)]);
+    expect(lastEventBlock(h, 19)).toBe(100);
+    const res = await run(h, [hfLog('BasketRestReleased', 19, 300)]);
+    expect(res.statusUpdates).toBe(0);
+    expect(statusOf(h, 19)).toBe('defaulted');
+    expect(lastEventBlock(h, 19)).toBe(300);
+    await run(h, [hfLog('BasketRestReleased', 19, 250)]);
+    expect(lastEventBlock(h, 19)).toBe(300);
+  });
+
   it('does nothing on a BasketRepaySettled of an unknown kind', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedActiveLoan(h, 13);

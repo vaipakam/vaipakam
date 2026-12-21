@@ -107,6 +107,7 @@ import { ObligationTransferFlow } from '../components/ObligationTransferFlow';
 import { OffsetFlow } from '../components/OffsetFlow';
 import { OffsetPendingCard } from '../components/OffsetPendingCard';
 import { SaleListingHoldCard } from '../components/SaleListingHoldCard';
+import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
 import {
   probeSaleHoldLive,
   useSaleListingHold,
@@ -169,6 +170,7 @@ type ConfirmSurface =
   | 'early-exit'
   | 'loan-sale'
   | 'sale-teardown'
+  | 'basket-rest'
   | 'forced-close';
 
 
@@ -3509,6 +3511,19 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           }}
         />
       ) : null}
+      {/* #4537 C4 round 2 — basket collateral held for the borrower's side
+          after an in-kind close-out, claimed by the borrower position's
+          holder. The card reads the chain's own record and renders nothing
+          when none is held. */}
+      <BasketRestHeldCard
+        loanId={loanId}
+        enabled={isBorrowerHolder && (row.status === 'defaulted' || row.status === 'liquidated')}
+        confirmOpen={confirmingSurface === 'basket-rest'}
+        onOpenConfirm={() => setConfirmingSurface('basket-rest')}
+        onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-rest' ? null : s))}
+        busy={busy}
+        setBusy={setBusy}
+      />
 
       {/* #1557 — ONE rule, shared with the live review drive's mirror. */}
       {earlyRepayChooserRenders({

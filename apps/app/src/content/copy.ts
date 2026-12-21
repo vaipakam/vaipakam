@@ -4704,6 +4704,27 @@ const copySource = {
     },
   },
 
+  // #4537 C4 round 2 — a basket loan closed out in kind holds the borrower
+  // side's rest when the borrower position's holder was flagged at the
+  // close-out. The card names only what the chain holds; the flag's reason
+  // stays in the flagged wallet's own banner.
+  basketRest: {
+    title: 'Basket collateral held for the borrower’s side',
+    body: 'This loan was closed out with its basket collateral split in kind. The part below is held for the borrower’s side until their claim. Claiming it makes it free balance in your vault.',
+    unconfirmed: 'The held basket collateral could not be read just now. Nothing was sent; it is read again shortly.',
+    action: 'Claim held basket collateral',
+    confirmAction: 'Confirm — claim held basket collateral',
+    done: 'Claimed. The held basket collateral is now free balance in your vault.',
+    receipt: {
+      youReceive: 'Each amount listed above, as free balance in your vault, ready to withdraw.',
+      youLock: 'Nothing.',
+      youMayOwe: 'Only network gas for this one transaction.',
+      youCanLose: 'Nothing. The claim only releases collateral held for your side.',
+      fees: 'None.',
+      whenThisEnds: 'When the transaction confirms.',
+    },
+  },
+
   loanSale: {
     // Review-receipt / hint lines (extracted from LoanSaleFlow.tsx +
     // LoanSalePendingCard.tsx inline templates).
@@ -7616,6 +7637,8 @@ const copySource = {
       BasketTreasuryShareTaken: 'Protocol share of a basket collateral asset taken',
       BasketSliceHandedOver: "Basket collateral owed to the lender's side handed over",
       BasketSliceKept: "Basket collateral owed to the lender's side, waiting for their claim",
+      BasketRestHeld: "Basket collateral held for the borrower's side until their claim",
+      BasketRestReleased: "Basket collateral held for the borrower's side claimed",
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',

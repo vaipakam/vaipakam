@@ -146,6 +146,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 C4 — the lender position holder whose vault received a lender
   // slice of a basket closed out in kind.
   ['BasketSliceHandedOver', ['to']],
+  // #4537 C4 r2 — the flagged borrower position holder a rest is held for,
+  // and the holder whose own claim released it.
+  ['BasketRestHeld', ['holder']],
+  ['BasketRestReleased', ['to']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],

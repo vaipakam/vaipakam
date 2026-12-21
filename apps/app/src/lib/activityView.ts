@@ -396,6 +396,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   BasketTreasuryShareTaken: { label: 'Protocol share of a basket collateral asset taken', category: 'loan-default', priority: 40 },
   BasketSliceHandedOver: { label: "Basket collateral owed to the lender's side handed over", category: 'loan-close', priority: 70 },
   BasketSliceKept: { label: "Basket collateral owed to the lender's side, waiting for their claim", category: 'loan-close', priority: 60 },
+  BasketRestHeld: { label: "Basket collateral held for the borrower's side until their claim", category: 'loan-close', priority: 60 },
+  BasketRestReleased: { label: "Basket collateral held for the borrower's side claimed", category: 'loan-close', priority: 70 },
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },

@@ -7227,6 +7227,16 @@ export async function processLoanLogs(
       // the row's last event makes the legs lane read the leg record again, so
       // the slice no longer shows as waiting for the claim.
       await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRestHeld' || log.eventName === 'BasketRestReleased') {
+      // #4537 C4 round 2 — a borrower rest of a basket closed in kind, held
+      // under the lien because the borrower position's holder was flagged at
+      // the close-out (BasketRestHeld, in the split's transaction), then
+      // released at the holder's `claimBasketRest` (BasketRestReleased). The
+      // loan is already Defaulted; only its leg record changed (a held rest
+      // stays in the leg record until it is claimed). The amounts are the
+      // events' own, recorded by the activity ledger. Moving the row's last
+      // event makes the legs lane read the leg record again.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
     } else if (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'close') {
       // #4537 C3b — the holder's full swap-to-repay on a basket loan
       // (`BasketHolderStepFacet.swapToRepayBasketFull`, kind 4), and (C3c) the

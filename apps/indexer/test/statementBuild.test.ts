@@ -1981,6 +1981,23 @@ describe('statement rows: basket sales (#4537 part E)', () => {
     expect(got.note).toContain('received 48 of the 50');
   });
 
+  // #4537 C4 round 2 — a borrower rest held for a flagged holder.
+  it('states a held borrower rest released in the record borrower’s own vault as no row, and its hold as no row', () => {
+    const held = ev('BasketRestHeld', { asset: WETH, amount: '30', holder: BORROWER });
+    const released = ev('BasketRestReleased', { asset: WETH, amount: '30', arrived: '30', to: BORROWER }, { block: 20 });
+    expect(buildStatement(input(BORROWER, [held, released])).rows).toHaveLength(0);
+  });
+
+  it('states a held borrower rest claimed by a new holder as the record borrower’s out and the holder’s in, with a short arrival said', () => {
+    const e = ev('BasketRestReleased', { asset: WETH, amount: '30', arrived: '29', to: BUYER });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketRestReleased.amount')!;
+    expect(out.amount).toBe('30');
+    expect(out.kind).toBe('Collateral moved to the position’s new holder');
+    const got = buildStatement(input(BUYER, [e])).rows.find((r) => r.rule === 'BasketRestReleased.amount')!;
+    expect(got.kind).toBe('Collateral released to the position’s holder');
+    expect(got.note).toContain('received 29 of the 30');
+  });
+
   it('states a leg’s treasury share as handed over by the borrower side, and the split itself as no row', () => {
     const taken = ev('BasketTreasuryShareTaken', { asset: WETH, amount: '7', accrued: '7' });
     const split = ev('BasketInKindSplit', { failedAsset: WETH, lenderDue: '100', treasuryDue: '7', covered: true });

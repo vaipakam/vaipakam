@@ -1710,6 +1710,22 @@
         "whenThisEnds": "De inmediato al confirmarse la transacción: se libera la retención (cada opción queda entonces utilizable hasta donde permita el plazo restante del préstamo) y el prestamista no puede volver a anunciar este préstamo durante un día."
       }
     },
+    "basketRest": {
+      "title": "Garantía de cesta retenida para el lado prestatario",
+      "body": "Este préstamo se cerró dividiendo su garantía de cesta en especie. La parte de abajo se retiene para el lado prestatario hasta su reclamo. Al reclamarla pasa a ser saldo libre en tu Vault.",
+      "unconfirmed": "No se pudo leer ahora la garantía de cesta retenida. No se envió nada; se vuelve a leer en breve.",
+      "action": "Reclamar la garantía de cesta retenida",
+      "confirmAction": "Confirmar — reclamar la garantía de cesta retenida",
+      "done": "Reclamada. La garantía de cesta retenida es ahora saldo libre en tu Vault.",
+      "receipt": {
+        "youReceive": "Cada importe indicado arriba, como saldo libre en tu Vault, listo para retirar.",
+        "youLock": "Nada.",
+        "youMayOwe": "Solo el gas de red de esta única transacción.",
+        "youCanLose": "Nada. El reclamo solo libera garantía retenida para tu lado.",
+        "fees": "Ninguna.",
+        "whenThisEnds": "Cuando se confirma la transacción."
+      }
+    },
     "loanSale": {
       "receiptYouMayOwe": "Nada de tu billetera. Cuando un comprador acepta, la liquidación se descuenta de su pago antes de que el resto te llegue: la diferencia de tasa por el plazo restante, cuando tu tasa supera la propia del préstamo. Ahora mismo serían ~{{amount}} {{sym}}.",
       "consentLabel": "Entiendo que mover mi NFT de posición de prestamista cancela este anuncio, y la liquidación descontada del pago del comprador, y los acepto.",
@@ -3121,6 +3137,8 @@
         "BasketTreasuryShareTaken": "Parte del protocolo de un activo de la garantía de cesta tomada",
         "BasketSliceHandedOver": "Garantía de cesta debida al lado prestamista entregada",
         "BasketSliceKept": "Garantía de cesta debida al lado prestamista, a la espera de su reclamo",
+        "BasketRestHeld": "Garantía de cesta retenida para el lado prestatario hasta su reclamo",
+        "BasketRestReleased": "Garantía de cesta retenida para el lado prestatario reclamada",
         "LoanSaleListingTornDown": "Anuncio de venta del préstamo retirado",
         "LoanStatusChanged": "Estado del préstamo actualizado",
         "NotificationFeeBilled": "Comisión de notificación cobrada",
@@ -5217,6 +5235,7 @@
     "InsufficientPartialAmount": "El importe de amortización parcial es demasiado pequeño (por debajo del umbral mínimo).",
     "NotDailyYet": "La deducción diaria aún no vence — espera hasta que hayan pasado 24 horas.",
     "NotNFTRental": "Esta acción solo aplica a préstamos de alquiler NFT.",
+    "BasketSlicesNone": "Este préstamo no tiene ninguna parte de la garantía guardada para su prestamista, así que aquí no hay nada que reclamar.",
     "PartialRepayWorsensHealthFactor": "Esta amortización parcial reduciría el factor de salud del préstamo en vez de mejorarlo. Una amortización parcial no debe empeorar el HF — ajusta el importe y reintenta.",
     "PartialSwapWorsensHealthFactor": "Este swap de garantía para reembolsar reduciría el factor de salud del préstamo en vez de mejorarlo. Ajusta el swap para que no empeore el HF.",
     "BasketNotSupported": "Este préstamo, oferta o espacio de Auto-lend tiene una cesta de varios activos de garantía, y este paso solo funciona con un único activo de garantía.",
@@ -5307,6 +5326,7 @@
     "UrgentApprovalForScheduledOperation": "Este cambio de gobernanza ya está programado, así que una aprobación urgente ya no puede aplicarse a él. No se cambió nada.",
     "BorrowingPairMismatch": "Este préstamo o solicitud es de un activo de préstamo o una garantía distintos de los del grupo de préstamos. Un grupo de préstamos solo contiene préstamos de un mismo par. No se cambió nada.",
     "BorrowingLoanNotEligible": "Este préstamo no puede unirse al grupo de préstamos: debe ser un préstamo activo de un token, del mismo par, y debes tener su posición de prestatario. No se cambió nada.",
+    "BasketSlicesRefused": "Cada parte de la garantía guardada para el prestamista fue rechazada por su token, así que no se movió nada. Las partes quedan registradas para un reclamo posterior.",
     "ExitHealthUnreadable": "No se pudo leer la salud del préstamo en este momento, normalmente porque falta un precio, así que la instrucción de salida no se ejecutó. No se vendió nada; podrá ejecutarse cuando vuelvan los precios.",
     "ExitReductionTooFine": "Esta reducción está demasiado cerca de lo que puede lograr una venta con esta tolerancia como para que una ejecución la dimensione. Elige un objetivo o una tolerancia menores, o la forma de cierre. No se cambió nada.",
     "ExitLevelAboveHealth": "La salud del préstamo ya está por debajo de este nivel, así que la instrucción se ejecutaría de inmediato. Usa una venta y pago manual, o elige un nivel más bajo. No se cambió nada.",
@@ -5387,6 +5407,7 @@
     "AdvanceExposureExceeded": "El anticipo llevaría al espacio por encima del máximo que tendrá prestado a la vez. Pide menos o elige otro espacio.",
     "SaleInstructionEndedByLock": "La instrucción de venta de este préstamo terminó cuando se bloquearon las posiciones o el vault del titular. Configura una nueva instrucción si aún la quieres.",
     "AdvanceLocksPosition": "Esta posición tiene un anticipo abierto, o dinero reservado para uno que aún no ha llegado al propietario del espacio. No puede moverse, venderse, publicarse, traspasarse ni volver a prestarse hasta que el anticipo se reembolse y se pague.",
+    "BasketExitTargetUnreachable": "Vender la garantía de la cesta no puede elevar la salud de este préstamo hasta el objetivo de la instrucción, así que la reducción no se ejecutó y no se vendió nada. Baja el objetivo, elige la forma de cierre o añade garantía.",
     "AdvanceShareOutOfRange": "La parte de una posición que anticipará el espacio debe estar entre el 0.01% y el 85%.",
     "AdvanceNeedsInterestByTime": "Un anticipo necesita un préstamo cuyo interés corra con el tiempo. El interés de este préstamo no lo hace, así que no se puede tomar un anticipo sobre él.",
     "SequencerUnreadable": "No se puede leer el estado del secuenciador de la red, así que ahora mismo no se confía en ningún precio. Pagar y añadir garantía siguen abiertos; los demás pasos esperan a que el estado vuelva a leerse.",
@@ -5398,6 +5419,7 @@
     "CollectionCallGasShort": "La transacción no llevaba gas suficiente para el paso que actualiza la colección del artículo. No se cambió nada. Envíala de nuevo con un límite de gas mayor.",
     "InvalidTakeoverOffer": "Una solicitud para asumir un préstamo debe nombrar un préstamo que siga abierto y ser una solicitud de préstamo simple (no de refinanciación ni de venta). No se publicó nada. Revisa el préstamo y publica la solicitud de nuevo.",
     "RenterForwardRefused": "El alquiler no pudo empezar porque la colección del artículo se negó a registrar al arrendatario. No se movió nada. Prueba con otro artículo o pregunta al operador de la colección por qué lo rechaza.",
+    "BasketRestNone": "Este préstamo no retiene garantía que su prestatario pueda reclamar, así que aquí no hay nada que reclamar.",
     "PrimaryReadFailed": "Una fuente de precio de la que depende este activo no respondió, o respondió en un formato que la plataforma no acepta. No se confía en el precio, así que el paso se rechaza en lugar de tratarse como si no hubiera precio. Inténtalo más tarde; los operadores reciben un aviso cuando una fuente deja de responder.",
     "HandoverOfferTokenMoved": "La posición de la solicitud de traspaso se ha movido a otra billetera desde que se publicó, así que quien la tiene ahora no es quien la publicó ni quien tiene la garantía que la respalda. El traspaso no puede usarla. No se envió nada. Quien tenga la posición de la solicitud aún puede cancelarla y cobrar lo que contiene.",
     "BasketsDisabled": "Los préstamos con una cesta de activos de garantía están desactivados ahora en esta red. Use un único activo de garantía o inténtelo de nuevo cuando se activen.",
@@ -5430,6 +5452,7 @@
     "CollateralSwapAllRoutesFailed": "Ninguna ruta de intercambio pudo vender la garantía por al menos su mínimo. No cambió nada. Inténtelo de nuevo o con un mínimo más bajo.",
     "BasketOfferNeedsBasketAccept": "Esta oferta está respaldada por una cesta de activos de garantía, así que se acepta en la pantalla de cesta, donde cada activo se muestra y se firma. Use esa pantalla para aceptarla.",
     "SwapInNotOffered": "El prestamista no ha aceptado cambios de garantía a este activo. Lo acepta activando el consentimiento de cambio en su espacio Auto-lend para este par.",
+    "BasketLegPriceDistrusted": "El precio de uno de los activos de garantía de la cesta, o del activo prestado, no es fiable ahora, así que la cesta no pudo dividirse en especie y no se movió nada. Inténtalo de nuevo cuando el precio sea fiable.",
     "SwapInLtvAboveSlot": "Tras el cambio, la relación préstamo-valor superaría lo que acepta el espacio del prestamista para el nuevo activo. Añada garantía primero y luego cambie.",
     "CollateralSwapPartialFill": "La ruta de intercambio vendió solo una parte de la garantía, y un préstamo tiene un solo activo de garantía, así que el cambio se rechazó. No cambió nada. Pruebe otra ruta.",
     "CollateralSwapLoanBusy": "El préstamo tiene otro paso abierto (una oferta de compensación, una venta de la garantía, un compromiso, una solicitud de refinanciación o una venta del prestamista). Cierre primero ese paso y luego cambie la garantía.",

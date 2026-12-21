@@ -1710,6 +1710,22 @@
         "whenThisEnds": "交易确认后立即生效——暂停被解除（此后各选项在贷款剩余期限允许的范围内可用），并且出借人一天内不得重新挂出本笔贷款。"
       }
     },
+    "basketRest": {
+      "title": "为借款方一侧保留的篮子抵押品",
+      "body": "这笔贷款通过将篮子抵押品按实物分割而结束。下方部分为借款方一侧保留，直至其领取。领取后它将成为你 Vault 中的可用余额。",
+      "unconfirmed": "暂时无法读取保留的篮子抵押品。未发送任何内容；稍后会再次读取。",
+      "action": "领取保留的篮子抵押品",
+      "confirmAction": "确认 — 领取保留的篮子抵押品",
+      "done": "已领取。保留的篮子抵押品现在是你 Vault 中的可用余额。",
+      "receipt": {
+        "youReceive": "上方列出的每笔金额，作为你 Vault 中的可用余额，可随时提取。",
+        "youLock": "无。",
+        "youMayOwe": "仅这一笔交易的网络 gas 费。",
+        "youCanLose": "无。领取只会释放为你这一侧保留的抵押品。",
+        "fees": "无。",
+        "whenThisEnds": "交易确认时。"
+      }
+    },
     "loanSale": {
       "receiptYouMayOwe": "无需从您的钱包支付。买方接受时，结算款会先从其付款中扣除，余额再转给您：当您的利率高于贷款自身的利率时，即剩余期限的利率差额。目前为 ~{{amount}} {{sym}}。",
       "consentLabel": "我了解移动我的出借人持仓 NFT 会取消此挂单，以及从买家付款中扣除的结算金额，并同意。",
@@ -3121,6 +3137,8 @@
         "BasketTreasuryShareTaken": "已从篮子抵押资产中收取协议份额",
         "BasketSliceHandedOver": "归属出借方一侧的篮子抵押品已交付",
         "BasketSliceKept": "归属出借方一侧的篮子抵押品，等待其领取",
+        "BasketRestHeld": "为借款方一侧保留至其领取的篮子抵押品",
+        "BasketRestReleased": "为借款方一侧保留的篮子抵押品已领取",
         "LoanSaleListingTornDown": "贷款出售挂单已移除",
         "LoanStatusChanged": "贷款状态已更新",
         "NotificationFeeBilled": "已收取通知费",
@@ -5217,6 +5235,7 @@
     "InsufficientPartialAmount": "部分还款金额太小（低于最小阈值）。",
     "NotDailyYet": "每日扣减尚未到期 — 请等待 24 小时过去。",
     "NotNFTRental": "此操作仅适用于 NFT 租赁贷款。",
+    "BasketSlicesNone": "这笔贷款没有为其出借方保留的抵押品份额，因此这里没有可领取的内容。",
     "PartialRepayWorsensHealthFactor": "此部分还款会降低贷款健康因子，而不是改善。部分还款不能恶化 HF — 请调整金额后重试。",
     "PartialSwapWorsensHealthFactor": "此抵押品 swap-to-repay 会降低贷款健康因子，而不是改善。请调整 swap，确保不恶化 HF。",
     "BasketNotSupported": "此贷款、报价或 Auto-lend 位持有由多种抵押资产组成的组合，而此步骤仅适用于单一抵押资产。",
@@ -5307,6 +5326,7 @@
     "UrgentApprovalForScheduledOperation": "此治理变更已经排期，因此紧急批准不能再适用于它。未做任何更改。",
     "BorrowingPairMismatch": "此贷款或请求的出借资产或抵押品与借款组不同。一个借款组只包含同一交易对的贷款。未做任何更改。",
     "BorrowingLoanNotEligible": "此贷款不能加入借款组：它必须是同一交易对上某个代币的活跃贷款，并且您必须持有其借款人头寸。未做任何更改。",
+    "BasketSlicesRefused": "为出借方保留的每一份抵押品都被其代币拒绝，因此没有任何移动。这些份额仍记录在案，供日后领取。",
     "ExitHealthUnreadable": "目前无法读取贷款的健康度，通常是因为价格不可用，因此退出指令没有执行。未出售任何资产；价格恢复后即可执行。",
     "ExitReductionTooFine": "此次减仓与该容差下的出售所能达到的结果过于接近，执行时无法确定规模。请选择更低的目标或容差，或选择平仓形式。未做任何更改。",
     "ExitLevelAboveHealth": "贷款的健康度已经低于此水平，因此该指令会立即执行。请改用手动出售还款，或选择更低的水平。未做任何更改。",
@@ -5387,6 +5407,7 @@
     "AdvanceExposureExceeded": "该预付款将使槽位超过其同时出借的上限。请减少金额，或选择其他槽位。",
     "SaleInstructionEndedByLock": "持有人的头寸或 vault 被锁定时，这笔贷款的出售指令已结束。如仍需要，请设置新的指令。",
     "AdvanceLocksPosition": "此头寸有一笔未结的预付款，或为其预留但尚未到达槽位所有者的资金。在预付款偿还并支付之前，它不能被转移、出售、挂单、接管或再次出借。",
+    "BasketExitTargetUnreachable": "出售篮子抵押品无法将这笔贷款的健康度提升到指令的目标，因此减仓未执行，也没有出售任何资产。请降低目标、选择平仓形式或增加抵押品。",
     "AdvanceShareOutOfRange": "槽位对头寸预付的比例必须在 0.01% 到 85% 之间。",
     "AdvanceNeedsInterestByTime": "预付款需要利息按时间计算的贷款。这笔贷款的利息并非如此，因此无法对其申请预付款。",
     "SequencerUnreadable": "无法读取网络排序器的状态,因此目前不信任任何价格。还款和追加抵押品仍可进行;其他步骤需等待状态恢复可读。",
@@ -5398,6 +5419,7 @@
     "CollectionCallGasShort": "交易携带的 gas 不足以完成更新该物品所属合集的步骤。未做任何更改。请提高 gas 上限后重新发送。",
     "InvalidTakeoverOffer": "接手贷款的请求必须指明一笔仍在进行中的贷款,并且是普通借款请求(不是再融资或出售请求)。未发布任何内容。请检查该贷款后重新发布请求。",
     "RenterForwardRefused": "该物品所属合集拒绝记录租用人,因此租赁无法开始。没有任何资产被移动。请尝试其他物品,或询问该合集的运营方拒绝的原因。",
+    "BasketRestNone": "这笔贷款没有为其借款方保留可领取的抵押品，因此这里没有可领取的内容。",
     "PrimaryReadFailed": "该资产依赖的某个价格来源没有应答,或以平台不接受的格式应答。价格不被信任,因此该步骤被拒绝,而不是按无价格处理。请稍后重试;来源停止应答时会通知运营方。",
     "HandoverOfferTokenMoved": "该接管请求的仓位在发布后已转移到另一个钱包，因此现在的持有人既不是发布者，也不持有其背后的抵押品。此次交接无法使用它。未发送任何内容。持有该请求仓位的人仍可取消它并领取其中的资产。",
     "BasketsDisabled": "此网络目前已关闭使用抵押资产组合的贷款。请使用单一抵押资产，或在开启后重试。",
@@ -5430,6 +5452,7 @@
     "CollateralSwapAllRoutesFailed": "没有任何兑换路径能以不低于您最低要求的价格卖出抵押品。未作任何更改。请重试，或降低最低要求。",
     "BasketOfferNeedsBasketAccept": "此报价由抵押资产组合担保，因此需在组合页面接受，该页面会显示并签署每项资产。请在该页面接受。",
     "SwapInNotOffered": "出借人尚未同意将抵押品更换为该资产。出借人需在该交易对的 Auto-lend 槽位上开启更换同意。",
+    "BasketLegPriceDistrusted": "篮子中某项抵押资产或出借资产的价格目前不可信，因此篮子无法按实物分割，没有任何移动。价格可信后请重试。",
     "SwapInLtvAboveSlot": "更换后贷款价值比将超过出借人在新资产槽位上接受的上限。请先补充抵押品，再进行更换。",
     "CollateralSwapPartialFill": "兑换路径只卖出了部分抵押品，而一笔贷款只能持有一种抵押资产，因此更换被拒绝。未作任何更改。请尝试其他路径。",
     "CollateralSwapLoanBusy": "该贷款正处于另一个未完成的步骤中（抵消报价、抵押品出售挂单、承诺、再融资请求或出借人出售挂单）。请先结束该步骤，再更换抵押品。",

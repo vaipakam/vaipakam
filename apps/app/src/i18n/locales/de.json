@@ -1710,6 +1710,22 @@
         "whenThisEnds": "Sofort mit der Bestätigung der Transaktion — die Sperre wird gelöst (jede Option ist dann nutzbar, soweit die Restlaufzeit des Kredits es zulässt) und der Kreditgeber kann diesen Kredit einen Tag lang nicht erneut inserieren."
       }
     },
+    "basketRest": {
+      "title": "Für die Kreditnehmerseite gehaltene Korb-Sicherheit",
+      "body": "Dieser Kredit wurde abgeschlossen, indem seine Korb-Sicherheit in Sachwerten aufgeteilt wurde. Der unten genannte Teil wird für die Kreditnehmerseite bis zu ihrem Anspruch gehalten. Mit dem Anspruch wird er zu freiem Guthaben in deinem Vault.",
+      "unconfirmed": "Die gehaltene Korb-Sicherheit konnte gerade nicht gelesen werden. Es wurde nichts gesendet; sie wird in Kürze erneut gelesen.",
+      "action": "Gehaltene Korb-Sicherheit beanspruchen",
+      "confirmAction": "Bestätigen — gehaltene Korb-Sicherheit beanspruchen",
+      "done": "Beansprucht. Die gehaltene Korb-Sicherheit ist jetzt freies Guthaben in deinem Vault.",
+      "receipt": {
+        "youReceive": "Jeden oben genannten Betrag als freies Guthaben in deinem Vault, bereit zur Auszahlung.",
+        "youLock": "Nichts.",
+        "youMayOwe": "Nur Netzwerkgebühren für diese eine Transaktion.",
+        "youCanLose": "Nichts. Der Anspruch gibt nur für deine Seite gehaltene Sicherheit frei.",
+        "fees": "Keine.",
+        "whenThisEnds": "Sobald die Transaktion bestätigt ist."
+      }
+    },
     "loanSale": {
       "receiptYouMayOwe": "Nichts aus Ihrer Wallet. Nimmt ein Käufer an, wird die Abrechnung von seiner Zahlung abgezogen, bevor der Rest Sie erreicht: die Zinsdifferenz für die Restlaufzeit, wenn Ihr Zinssatz über dem eigenen Satz des Kredits liegt. Derzeit wären das ~{{amount}} {{sym}}.",
       "consentLabel": "Ich verstehe, dass das Bewegen meines Kreditgeber-Positions-NFTs dieses Inserat storniert, verstehe die von der Zahlung des Käufers abgezogene Abrechnung und stimme beidem zu.",
@@ -3121,6 +3137,8 @@
         "BasketTreasuryShareTaken": "Protokollanteil einer Korb-Sicherheit einbehalten",
         "BasketSliceHandedOver": "Der Kreditgeberseite zustehende Korb-Sicherheit übergeben",
         "BasketSliceKept": "Der Kreditgeberseite zustehende Korb-Sicherheit wartet auf ihren Anspruch",
+        "BasketRestHeld": "Für die Kreditnehmerseite bis zu ihrem Anspruch gehaltene Korb-Sicherheit",
+        "BasketRestReleased": "Für die Kreditnehmerseite gehaltene Korb-Sicherheit beansprucht",
         "LoanSaleListingTornDown": "Verkaufsangebot des Kredits entfernt",
         "LoanStatusChanged": "Kreditstatus aktualisiert",
         "NotificationFeeBilled": "Benachrichtigungsgebühr berechnet",
@@ -5217,6 +5235,7 @@
     "InsufficientPartialAmount": "Der Teilrückzahlungsbetrag ist zu klein (unterhalb der Mindestschwelle).",
     "NotDailyYet": "Täglicher Abzug noch nicht fällig — warten Sie, bis 24 Stunden vergangen sind.",
     "NotNFTRental": "Diese Aktion gilt nur für NFT-Mietkredite.",
+    "BasketSlicesNone": "Für diesen Kredit ist kein Anteil der Sicherheit für seinen Kreditgeber gehalten, daher gibt es hier nichts zu beanspruchen.",
     "PartialRepayWorsensHealthFactor": "Diese Teilrückzahlung würde den Gesundheitsfaktor des Kredits senken statt verbessern. Eine Teilrückzahlung darf den HF nicht verschlechtern — passen Sie den Betrag an und versuchen Sie es erneut.",
     "PartialSwapWorsensHealthFactor": "Dieser Sicherheiten-Swap zur Rückzahlung würde den Gesundheitsfaktor des Kredits senken statt verbessern. Passen Sie den Swap so an, dass er den HF nicht verschlechtert.",
     "BasketNotSupported": "Dieser Kredit, dieses Angebot oder dieser Auto-lend-Platz hält einen Korb aus mehreren Sicherheiten, und dieser Schritt funktioniert nur mit einer einzigen Sicherheit.",
@@ -5307,6 +5326,7 @@
     "UrgentApprovalForScheduledOperation": "Diese Governance-Änderung ist bereits geplant, daher kann eine dringende Freigabe nicht mehr für sie gelten. Es wurde nichts geändert.",
     "BorrowingPairMismatch": "Dieser Kredit oder diese Anfrage betrifft einen anderen Kreditwert oder eine andere Sicherheit als die Kreditgruppe. Eine Kreditgruppe enthält nur Kredite eines Paares. Es wurde nichts geändert.",
     "BorrowingLoanNotEligible": "Dieser Kredit kann der Kreditgruppe nicht beitreten: Er muss ein aktiver Kredit eines Tokens auf demselben Paar sein, und Sie müssen seine Kreditnehmerposition halten. Es wurde nichts geändert.",
+    "BasketSlicesRefused": "Jeder für den Kreditgeber gehaltene Anteil der Sicherheit wurde von seinem Token abgelehnt, daher wurde nichts bewegt. Die Anteile bleiben für einen späteren Anspruch erfasst.",
     "ExitHealthUnreadable": "Die Gesundheit des Kredits konnte gerade nicht gelesen werden, meist weil ein Preis fehlt, daher wurde die Ausstiegsanweisung nicht ausgeführt. Es wurde nichts verkauft; sie kann laufen, sobald die Preise wieder verfügbar sind.",
     "ExitReductionTooFine": "Diese Reduzierung liegt zu nah an dem, was ein Verkauf mit dieser Toleranz erreichen kann, als dass ein Lauf sie bemessen könnte. Wählen Sie ein niedrigeres Ziel oder eine niedrigere Toleranz oder die Schließen-Form. Es wurde nichts geändert.",
     "ExitLevelAboveHealth": "Die Gesundheit des Kredits liegt bereits unter dieser Stufe, daher würde die Anweisung sofort laufen. Nutzen Sie stattdessen einen manuellen Verkauf mit Rückzahlung, oder wählen Sie eine niedrigere Stufe. Es wurde nichts geändert.",
@@ -5387,6 +5407,7 @@
     "AdvanceExposureExceeded": "Der Vorschuss würde den Slot über den Höchstbetrag bringen, den er gleichzeitig verliehen haben will. Verlangen Sie weniger oder wählen Sie einen anderen Slot.",
     "SaleInstructionEndedByLock": "Die Verkaufsanweisung für diesen Kredit endete, als die Positionen oder der Vault des Inhabers gesperrt wurden. Legen Sie eine neue Anweisung fest, wenn Sie sie weiterhin wollen.",
     "AdvanceLocksPosition": "Diese Position hat einen offenen Vorschuss oder zurückgelegtes Geld für einen, das den Slot-Inhaber noch nicht erreicht hat. Sie kann nicht bewegt, verkauft, gelistet, übernommen oder neu verliehen werden, bis der Vorschuss zurückgezahlt und ausgezahlt ist.",
+    "BasketExitTargetUnreachable": "Der Verkauf der Korb-Sicherheit kann die Gesundheit dieses Kredits nicht auf das Ziel der Anweisung heben, daher lief die Reduzierung nicht und nichts wurde verkauft. Senke das Ziel, wähle die Schließen-Form oder füge Sicherheit hinzu.",
     "AdvanceShareOutOfRange": "Der Anteil einer Position, den der Slot vorschießt, muss zwischen 0.01% und 85% liegen.",
     "AdvanceNeedsInterestByTime": "Ein Vorschuss braucht einen Kredit, dessen Zinsen mit der Zeit laufen. Bei diesem Kredit ist das nicht so, daher ist kein Vorschuss darauf möglich.",
     "SequencerUnreadable": "Der Sequencer-Status des Netzwerks kann nicht gelesen werden, daher wird derzeit keinem Preis vertraut. Rückzahlen und Sicherheiten hinzufügen bleiben möglich; andere Schritte warten, bis der Status wieder lesbar ist.",
@@ -5398,6 +5419,7 @@
     "CollectionCallGasShort": "Die Transaktion hatte nicht genug Gas für den Schritt, der die Kollektion des Objekts aktualisiert. Es wurde nichts geändert. Sende sie erneut mit einem höheren Gaslimit.",
     "InvalidTakeoverOffer": "Eine Anfrage zur Übernahme eines Kredits muss einen noch offenen Kredit nennen und eine einfache Kreditanfrage sein (keine Refinanzierungs- oder Verkaufsanfrage). Es wurde nichts veröffentlicht. Prüfe den Kredit und veröffentliche die Anfrage erneut.",
     "RenterForwardRefused": "Die Vermietung konnte nicht beginnen, weil die Kollektion des Objekts die Eintragung des Mieters verweigert hat. Es wurde nichts bewegt. Versuche ein anderes Objekt oder frage den Betreiber der Kollektion, warum er ablehnt.",
+    "BasketRestNone": "Für diesen Kredit ist keine Sicherheit für seinen Kreditnehmer gehalten, daher gibt es hier nichts zu beanspruchen.",
     "PrimaryReadFailed": "Eine Preisquelle, auf die sich dieses Asset stützt, hat nicht geantwortet oder in einer Form geantwortet, die die Plattform nicht akzeptiert. Dem Preis wird nicht vertraut, daher wird der Schritt abgelehnt, statt so behandelt zu werden, als gäbe es keinen Preis. Versuche es später erneut; die Betreiber werden benachrichtigt, wenn eine Quelle nicht mehr antwortet.",
     "HandoverOfferTokenMoved": "Die Position der Übernahmeanfrage wurde seit ihrer Veröffentlichung in eine andere Wallet verschoben. Wer sie jetzt hält, ist also nicht die Person, die sie veröffentlicht hat und die Sicherheit dahinter hält. Die Übergabe kann sie nicht verwenden. Es wurde nichts gesendet. Wer die Position der Anfrage hält, kann sie weiterhin stornieren und einziehen, was sie enthält.",
     "BasketsDisabled": "Kredite mit einem Korb aus Sicherheiten sind in diesem Netzwerk derzeit ausgeschaltet. Verwenden Sie eine einzige Sicherheit oder versuchen Sie es erneut, sobald sie eingeschaltet sind.",
@@ -5430,6 +5452,7 @@
     "CollateralSwapAllRoutesFailed": "Keine Tauschroute konnte die Sicherheit für mindestens Ihren Mindestbetrag verkaufen. Nichts wurde geändert. Versuchen Sie es erneut oder mit einem niedrigeren Minimum.",
     "BasketOfferNeedsBasketAccept": "Dieses Angebot ist durch einen Korb aus Sicherheiten gedeckt und wird daher auf dem Korb-Bildschirm angenommen, wo jeder Vermögenswert angezeigt und signiert wird. Nehmen Sie es dort an.",
     "SwapInNotOffered": "Der Kreditgeber hat dem Sicherheitentausch auf diesen Vermögenswert nicht zugestimmt. Er stimmt zu, indem er die Tauschzustimmung in seinem Auto-Lend-Slot für dieses Paar einschaltet.",
+    "BasketLegPriceDistrusted": "Der Preis eines der Sicherheitswerte des Korbs oder des Kreditwerts gilt gerade nicht als vertrauenswürdig, daher konnte der Korb nicht in Sachwerten aufgeteilt werden und nichts wurde bewegt. Versuche es erneut, sobald der Preis wieder vertrauenswürdig ist.",
     "SwapInLtvAboveSlot": "Nach dem Tausch läge der Beleihungswert über dem, was der Slot des Kreditgebers für den neuen Vermögenswert akzeptiert. Fügen Sie zuerst Sicherheiten hinzu und tauschen Sie dann.",
     "CollateralSwapPartialFill": "Die Tauschroute hat nur einen Teil der Sicherheit verkauft, und ein Kredit hält nur einen Sicherheitswert, daher wurde der Tausch abgelehnt. Nichts wurde geändert. Versuchen Sie eine andere Route.",
     "CollateralSwapLoanBusy": "Für den Kredit läuft ein anderer offener Schritt (ein Verrechnungsangebot, ein Verkaufsangebot für die Sicherheit, eine Bindung, eine Refinanzierungsanfrage oder ein Verkaufsangebot des Kreditgebers). Schließen Sie diesen Schritt zuerst ab und tauschen Sie dann die Sicherheit.",
