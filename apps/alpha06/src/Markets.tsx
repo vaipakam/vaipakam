@@ -395,9 +395,9 @@ function CompareNetworks({ pair, lend, account }: { pair: Pair; lend: boolean; a
                       ' ' +
                       pair.coin +
                       (lend ? ' requested · Best lend APR ' : ' offered · Best borrow APR ') +
-                      best(rows, lend)}{' '}
-                →
+                      best(rows, lend)}
               </span>
+              <ArrowRight aria-hidden="true" />
             </a>
           )
         })}
@@ -464,7 +464,7 @@ export function Market({
         <h1>
           <Identity pair={pair} />
         </h1>
-        <span className="tag">{network.name}</span>
+        <span className="tag"><Badge id={networkId} /></span>
       </div>
       <CompareNetworks pair={pair} lend={lend} account={account} />
       <TokenChecks key={pair.id} pair={pair} />

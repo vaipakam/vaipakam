@@ -992,7 +992,7 @@ dd {
     font-size: 12px;
   }
   .tag {
-    display: none;
+    margin-bottom: .5rem;
   }
 }
 .funds {
@@ -2403,5 +2403,7 @@ html:not([lang='en']) nav a {
 .tokenCheck p {margin:8px 0}
 
 .comparison summary { cursor: pointer; font-weight: 600; }
-.comparison a { flex-wrap: wrap; padding: .7rem 0; gap: .4rem; }
+.tag .chainTag, .comparison .chainTag { display: inline-flex; align-items: center; gap: .35rem; font-size: 13px; }
+.comparison a { display: grid; grid-template-columns: 1fr auto; padding: .7rem 0; gap: .25rem .5rem; }
+.comparison a > svg { grid-column: 2; grid-row: 1 / 3; }
 .comparison a span { overflow-wrap: anywhere; }

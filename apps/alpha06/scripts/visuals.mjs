@@ -182,6 +182,10 @@ export async function visuals(url, chain, block) {
               await page.locator('.activityLinks a[aria-current="page"][href="#/' + route + '"]').waitFor()
 
             if (route === 'markets/mUSDC-mWETH') {
+              await page
+                .locator('.tag .chainTag')
+                .filter({ hasText: chain === 97 ? 'BNB' : 'Arbitrum' })
+                .waitFor()
               await page.locator('.comparison summary').click()
               const other = chain === 97 ? 421614 : 97
               await page
