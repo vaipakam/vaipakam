@@ -68,6 +68,14 @@ library LibBasketLegSale {
         uint256 quote,
         LibSwap.AdapterCall[] calldata calls
     ) internal returns (uint256 got) {
+        // A leg with no price has no floor to sell under (Codex #4861 r1):
+        // it is a leg no route can sell, so a closing forced step goes to
+        // the in-kind close-out there and any other step is refused by name.
+        if (lp.unpriced) {
+            if (!j.inKind) revert IBasketSaleEvents.BasketLegSaleFailed(j.loanId, lp.asset);
+            j.failed = lp.asset;
+            return 0;
+        }
         LibBasketSale.sizeLeg(loan, lp, left);
         if (quote < lp.sell || quote > lp.maxSell) {
             revert IBasketSaleEvents.BasketLegQuoteOutOfRange(j.loanId, lp.asset, quote, lp.sell, lp.maxSell);

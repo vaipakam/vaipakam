@@ -2111,9 +2111,14 @@
       "message": "Something went wrong inside the platform: a step tried to put part of a basket loan's collateral back under its lien before that amount was back and free in the borrower's vault. Nothing was changed.",
       "internal": true
     },
+    "BasketLienEnded": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a basket loan's close-out tried to mark its collateral lien divided, but that lien had already ended or was never opened. Nothing was changed.",
+      "internal": true
+    },
     "BasketLienSplit": {
       "actor": "nobody",
-      "message": "Something went wrong inside the platform: a step tried to change a basket loan's collateral after the close-out had divided it, when only the lender's claim may move what is left. Nothing was changed.",
+      "message": "Something went wrong inside the platform: a step tried to change a basket loan's collateral after the close-out had divided it, when only the lender's and the borrower's own claims may move what is left. Nothing was changed.",
       "internal": true
     },
     "BasketLoanNotOpen": {
