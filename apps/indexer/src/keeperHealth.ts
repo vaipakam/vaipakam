@@ -140,7 +140,7 @@ export async function handleKeeperSteps(req: Request, db: D1Like, now = Math.flo
       `SELECT s.pass, s.step, s.diamond, s.observed_at, s.armed, s.reason
        FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
        WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
-         AND ((s.pass = 'matcher' AND s.step = 'roll')
+         AND ((s.pass = 'matcher' AND s.step IN ('roll', 'recommit'))
            OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
            OR (s.pass = 'autoLifecycle' AND s.step = 'extend')
            OR (s.pass = 'protectedAccount' AND s.step = 'owner alerts'))

@@ -8,6 +8,9 @@ export type StepReason = GasPricingCode;
 const passes = {
   'owner alerts': 'protectedAccount',
   roll: 'matcher',
+  // The roll pass's held-payment re-commit (#3629, #4858): its own switch,
+  // HELD_RECOMMIT_ENABLED, so its own row.
+  recommit: 'matcher',
   topUp: 'standingInstructions',
   payments: 'standingInstructions',
   extend: 'autoLifecycle',

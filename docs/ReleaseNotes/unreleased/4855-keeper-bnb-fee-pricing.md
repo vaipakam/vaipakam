@@ -12,4 +12,6 @@ If the BNB Chain Testnet price guard does not yet price WBNB, the readiness chec
 
 Closes #4855.
 
-> Caveat: the matcher's match and held re-commit steps have no row of their own on `/keeper/steps`; only the roll is published.
+The roll's held-payment re-commit, which has its own switch, now has its own `matcher` / `recommit` row on `/keeper/steps`, under the same gas check: it reads as running only when that switch is on and the check passes.
+
+> Caveat: the matcher's match step has no row of its own on `/keeper/steps`.

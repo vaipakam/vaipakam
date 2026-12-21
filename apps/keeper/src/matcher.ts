@@ -91,7 +91,7 @@ import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription'
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { reportScan } from './stepStatus';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
-import { estimateTxFeeWei, gasPricingReadiness, txFeeConfigRefusal, type GasPricingRefusal } from './txFee';
+import { estimateTxFeeWei, gasPricingReadiness, type GasPricingRefusal } from './txFee';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -1960,13 +1960,13 @@ async function submitRoll(
  */
 async function runIntentRollPass(
   ctx: KeeperContext,
+  gasReady: Promise<GasPricingRefusal | null>,
   overBudget: () => boolean,
   submitsUsed: number,
   run = 0,
   recommitArmed = false,
   passEndMs = Number.POSITIVE_INFINITY,
   onScan?: () => void,
-  gasReady: Promise<GasPricingRefusal | null> = Promise.resolve(txFeeConfigRefusal(ctx.chainId)),
 ): Promise<void> {
   if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
   if (!ctx.wallet.account) return;
@@ -2384,11 +2384,11 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
 /** One pass over a chain's order book. */
 async function runOfferMatcherTickForChain(
   ctx: KeeperContext,
+  gasReady: Promise<GasPricingRefusal | null>,
   run: number,
   share: number,
   recommitArmed = false,
   onScan?: () => void,
-  gasReady: Promise<GasPricingRefusal | null> = Promise.resolve(txFeeConfigRefusal(ctx.chainId)),
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2408,7 +2408,7 @@ async function runOfferMatcherTickForChain(
   if (listed === 0) {
     // No open offers to match/fill, but there may still be fully-repaid intent
     // loans to AUTO-ROLL (independent of the offer book) — #625 WI-2c part 2b.
-    if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd, onScan);
+    if (!overBudget()) await runIntentRollPass(ctx, gasReady, overBudget, 0, run, recommitArmed, chainEnd, onScan);
     return;
   }
   const { lenders, borrowers } = partitionByBucket(offers);
@@ -2506,7 +2506,7 @@ async function runOfferMatcherTickForChain(
   // #625 WI-2c part 2b — auto-roll fully-repaid intent loans, sharing the
   // per-tick submit + wall-time budget carried through the match + fill passes.
   if (!overBudget()) {
-    await runIntentRollPass(ctx, overBudget, submits, run, recommitArmed, chainEnd, onScan, gasReady);
+    await runIntentRollPass(ctx, gasReady, overBudget, submits, run, recommitArmed, chainEnd, onScan);
   }
 
   if (overBudget()) {
@@ -2546,12 +2546,16 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         // roll runs only when it passes, and its row says why when it does not.
         const gasReady = gasPricingReadiness(publicClient, ctx.diamond as Address, ctx.chainId);
         let observedAt = 0;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, () => {
+        await runOfferMatcherTickForChain(ctx, gasReady, run, share, recommitArmed, () => {
           observedAt = Math.floor(Date.now() / 1000);
-        }, gasReady);
+        });
         if (observedAt) {
           const gasRefusal = await gasReady;
           await reportScan(env.DB, ctx.chainId, ctx.diamond, 'roll', observedAt, gasRefusal === null, gasRefusal?.code ?? null);
+          // The re-commit runs inside the roll pass, under the same gas check
+          // and its own switch; a switch left off is not a named reason.
+          await reportScan(env.DB, ctx.chainId, ctx.diamond, 'recommit', observedAt,
+            recommitArmed && gasRefusal === null, recommitArmed ? gasRefusal?.code ?? null : null);
         }
       } catch (err) {
         console.error(

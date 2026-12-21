@@ -131,6 +131,7 @@ it('reports independent loan scans and only rolls up complete evidence for the s
   h.db.prepare("INSERT INTO indexer_deployment VALUES (84532, '0xABC', 1, 1, 0, 0)").run();
   const put = h.db.prepare('INSERT OR REPLACE INTO keeper_step_status (chain_id, pass, step, diamond, observed_at, armed) VALUES (84532, ?, ?, ?, ?, ?)');
   put.run('matcher', 'roll', '0xabc', NOW, 1);
+  put.run('matcher', 'recommit', '0xabc', NOW, 0);
   put.run('standingInstructions', 'payments', '0xabc', NOW, 1);
   put.run('autoLifecycle', 'extend', '0xabc', NOW, 0);
   put.run('matcher', 'extend', '0xabc', NOW, 1);
@@ -139,7 +140,7 @@ it('reports independent loan scans and only rolls up complete evidence for the s
     new Request('https://x/keeper/steps?chainId=84532'), h.d1, NOW,
   )).json() as { steps: {step: string; running: boolean}[] }).steps.map(x => [x.step, x.running]);
   const posture = async () => (await readKeeperHealth(h.d1, 84532, NOW)).rows.find(r => r.pass === 'standingInstructions')?.armed;
-  expect(await steps()).toEqual([['extend', false], ['roll', true], ['payments', true]]);
+  expect(await steps()).toEqual([['extend', false], ['recommit', false], ['roll', true], ['payments', true]]);
   expect(await posture()).toBe('unknown');
   put.run('standingInstructions', 'topUp', '0xabc', NOW - 901, 1);
   expect((await steps()).at(-1)).toEqual(['topUp', false]);
