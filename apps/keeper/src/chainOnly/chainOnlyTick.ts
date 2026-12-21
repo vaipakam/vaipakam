@@ -35,12 +35,18 @@ import { PRIVATE_ROUTE_FLOOR_TTL_MS } from '../submissionRoute';
 import { KEEPER_PASSES, cadenceSkipReason, runDeadline } from '../passSchedule';
 import { timedPass } from '../tick';
 import { parseChainIdList } from '../chainIdList';
-import { chainOnlyPass, salePausedReason } from './allowedPasses';
+import { CHAIN_ONLY_PASSES, chainOnlyPass, salePausedReason } from './allowedPasses';
+import { runFallbackEnd } from '../fallbackEnd';
 import type { ChainOnlyCase } from './controller';
 import type { ChainOnlyRecord } from './record';
 import { worstCaseFee, type ChainOnlySpend } from './spendCap';
 
 const STUB_NAME = 'vaipakam-keeper (chain-only mode)';
+
+/** A pass that shares another pass's slot runs its own body alone in the mode. */
+const OWN_RUN: Readonly<Record<string, (env: Parameters<typeof runFallbackEnd>[0], tick: Parameters<typeof runFallbackEnd>[1]) => Promise<void>>> = {
+  fallbackEnd: runFallbackEnd,
+};
 
 export interface ChainOnlyTickDeps {
   case: ChainOnlyCase;
@@ -53,6 +59,15 @@ export interface ChainOnlyTickDeps {
   /** Post an operator alert without any database (the mode's own alerts). */
   alert: (line: string) => Promise<void>;
   now?: () => number;
+}
+
+/** An allowed pass's schedule slot and the body the mode runs for it, or null when it has no slot. */
+export function chainOnlyRun(pass: string): { slot: (typeof KEEPER_PASSES)[number]; run: (typeof KEEPER_PASSES)[number]['run'] } | null {
+  const allowed = chainOnlyPass(pass);
+  if (allowed === undefined) return null;
+  const slot = KEEPER_PASSES.find((p) => p.name === (allowed.runsIn ?? allowed.pass));
+  const run = OWN_RUN[allowed.pass] ?? slot?.run;
+  return slot === undefined || run === undefined ? null : { slot, run };
 }
 
 /** What the tick did, for the host's log line. */
@@ -178,18 +193,23 @@ export async function runChainOnlyTick(
 
   const ran: string[] = [];
   const skipped: string[] = [];
-  for (const pass of KEEPER_PASSES) {
-    if (chainOnlyPass(pass.name) === undefined) continue;
-    const skip = cadenceSkipReason(pass, scheduledTimeMs);
-    if (skip !== null) {
-      skipped.push(`${pass.name} (${skip})`);
+  for (const allowed of CHAIN_ONLY_PASSES) {
+    const found = chainOnlyRun(allowed.pass);
+    if (found === null) {
+      skipped.push(`${allowed.pass} (no schedule slot)`);
       continue;
     }
-    const fence = baseFence(pass.name);
-    ran.push(pass.name);
-    launch(pass.name, () =>
+    const { slot, run } = found;
+    const skip = cadenceSkipReason(slot, scheduledTimeMs);
+    if (skip !== null) {
+      skipped.push(`${allowed.pass} (${skip})`);
+      continue;
+    }
+    const fence = baseFence(allowed.pass);
+    ran.push(allowed.pass);
+    launch(allowed.pass, () =>
       runUnderLeaseFence(fence, () =>
-        timedPass(pass.name, () => pass.run(resolved, { scheduledTimeMs, deadlineMs: runDeadline(pass, scheduledTimeMs) })),
+        timedPass(allowed.pass, () => run(resolved, { scheduledTimeMs, deadlineMs: runDeadline(slot, scheduledTimeMs) })),
       ),
     );
   }

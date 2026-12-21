@@ -30,6 +30,9 @@ export interface AllowedPass {
   repeatRefusal: string;
   /** True when the pass's sends sell collateral. */
   sale: boolean;
+  /** The schedule slot it runs in, when it has none of its own (it shares
+   *  another pass's slot in the normal tick, and runs alone in the mode). */
+  runsIn?: string;
 }
 
 export const CHAIN_ONLY_PASSES: readonly AllowedPass[] = [
@@ -67,6 +70,9 @@ export const CHAIN_ONLY_PASSES: readonly AllowedPass[] = [
     pass: 'fallbackEnd',
     repeatRefusal: 'finishFallbackInKind refuses a loan no longer in the fallback state, and a finished loan is Defaulted',
     sale: false,
+    // In the normal tick it runs after the rental days in positionUpkeep's
+    // slot; the rental-day steps are not in the mode, so it runs alone.
+    runsIn: 'positionUpkeep',
   },
   {
     pass: 'sequencerRecord',

@@ -765,6 +765,75 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   the services machine has not answered on its SSH port for 15 minutes, and
   once when it answers again.
 
+## 4e. Chain-only mode (#4850)
+
+When a database the keeper reads is unreachable, the normal tick stops at its
+schema or lease check and nothing is sent. Chain-only mode keeps a short list
+of passes running in that case, passes that find their work by reading the
+chain rather than the databases. It ships off.
+
+**Arm it** with `CHAIN_ONLY_MODE_ENABLED=true` in the env file, then restart
+the unit. While it is armed, every good normal tick writes a local record of
+itself (`record.json`): this runner, this build, the lease acquisition it
+holds, every configured Diamond, the networks still held for a nonce takeover
+and any private send still inside its private window. The mode trusts nothing
+else from the time before the outage.
+
+**When it runs.** Each tick probes both databases first. A refusal (a 4xx, an
+auth failure, a statement error) from either one always holds the keeper: only
+a transport fault counts as an outage.
+
+- **Case A, shared database down, keeper database answering.** Entered on the
+  first such tick. The lease, nonce records and private-send records work as
+  normal, so a stay continues only the same lease acquisition the record
+  names, and a network held for a nonce takeover stays held.
+- **Case B, keeper database down.** Entered only after the faults have run
+  unbroken for a full lease time-to-live on the machine's monotonic clock,
+  and only when the record names this runner, this build and every
+  configured Diamond, and its lease renewal was less than one time-to-live
+  old when the faults began. With no lease to renew, nothing else can be
+  running by then. A network the record shows held for a takeover, or with a
+  private send still in its window, sends nothing. A pass that sells
+  collateral is paused on a network that sends sales privately with no public
+  fallback (`PRIVATE_TX_FALLBACK_CHAIN_IDS`), and the alerts name it.
+
+A restart in the middle of a stay continues it on the next transport fault
+without waiting again.
+
+**The passes.** `liquidator`, `graceDefault`, `periodicSettle`, `exitRunner`,
+`matcher`, `autoLifecycle`, `fallbackEnd`, `sequencerRecord` and
+`rateReferenceUpdate`, each only where its own flag is already armed. The list
+and the reason each pass is on it are in `src/chainOnly/allowedPasses.ts`. The
+tests show each listed pass runs against a live chain with no database use at
+all; they do not show it finds every piece of its work that way, so the list
+rests on the code reading recorded there. Add a pass only with that reading.
+
+**Caps.** A stay lasts at most `CHAIN_ONLY_MAX_HOURS` (1 to 72, default 24).
+Each network may spend at most `CHAIN_ONLY_SENDS_PER_HOUR` (default 20) and
+`CHAIN_ONLY_SENDS_PER_MODE` (default 200) times its `GAS_MAX_TX_FEE_WEI`,
+counted at the signing guard before each send. The spend is kept in
+`spend.json`, so a restart does not reset it; a spend file that cannot be read
+holds the keeper rather than reading as zero. A malformed setting holds too.
+
+**Files.** In the unit's state directory, `/var/lib/vaipakam-keeper` (mode
+0700, files 0600), or `CHAIN_ONLY_STATE_DIR`: `record.json`, `stay.json`,
+`spend.json` and `journal.ndjson`, one line per send made in the mode.
+
+**Coming back.** When both databases answer again, the next tick first uploads
+the journal into the keeper database (`keeper_chain_only_journal`, plus a
+`keeper_send` row per send, idempotent), archives the file and only then runs
+the normal tick. If the upload fails, the tick holds and tries again next
+time; a journal line that cannot be read is alerted, never dropped silently.
+
+**Alerts** go to the ops chat directly, since the agent may be the thing that
+is down: on entry, every 6 hours of a stay, when a cap is reached, on exit and
+for each network whose sales are paused. A post Telegram did not accept is
+logged as not accepted by Telegram.
+
+**Turn it off** by setting `CHAIN_ONLY_MODE_ENABLED=` and restarting. A stay in
+progress ends on the next tick, and the journal is still uploaded once the
+databases answer.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at

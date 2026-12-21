@@ -36,7 +36,7 @@ export const STAY_ALERT_INTERVAL_MS = 6 * 60 * 60_000;
 
 export type ChainOnlyCase = 'A' | 'B';
 
-/** A stay in the mode, as the host persists it (`chain-only-stay.json`). */
+/** A stay in the mode, as the host persists it (`stay.json`). */
 export interface Stay {
   case: ChainOnlyCase;
   runnerId: string;
