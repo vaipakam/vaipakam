@@ -969,10 +969,12 @@ empty.
 
 ## 7. Not yet true
 
-- **The standby host is not yet drilled** (#4320, #4796). The fence, the
-  takeover and the readiness check (§4d) are in place; a second machine runs
-  only after the testnet failover drill records the takeover time, the first
-  send and a stalled pass.
+- **The standby host is drilled, but too small to stay on** (#4796). The
+  testnet drill of 2026-12-21 is recorded under "Failover drill record" below.
+  The fence, the takeover and the readiness check (§4d) worked as designed in
+  both directions. The current standby (1 GB) took the lease but missed its run
+  deadlines in most ticks while it held it, so it is a hand-over host only until
+  the standby role moves to a machine with at least 2 GB of memory.
 - **Batch atomicity over the D1 HTTP API is unverified, and nothing relies on
   it.** Both `batch` call sites ([`apps/keeper/src/hfBandNotifications.ts`](../../apps/keeper/src/hfBandNotifications.ts)) are idempotent
   and already run as two separate batches, so a partial write leaves the same
@@ -981,6 +983,32 @@ empty.
 - **The lease stays in the shared database** for now, while every other
   keeper-only table moves to the private one (§4a). Moving it later is its own
   change, because two runners must agree on one lease while they cut over.
+
+## Failover drill record (#4796)
+
+Testnets (Base Sepolia, Arbitrum Sepolia, BNB testnet), 2026-12-21, build
+f97b08f on both machines, `OPS_STATUS_ENABLED=true` on both. Machines are named
+by runner id: `host:vaipakam-keeper` is the primary (5.9 GB), `host:pper-trade-vnic`
+the standby (954 MB). Times are UTC.
+
+| Step | What happened |
+| --- | --- |
+| Negative test | The standby was started (not enabled) at 00:47:48 while the primary held the lease. Both its ticks declined, naming the primary as the lease holder; the last send the RPC accepted on every chain stayed the primary's. Stopped at 00:51:08. |
+| Primary stopped | Last tick 00:51:00; keeper and update timer disabled, update service stopped, 00:51:42. |
+| Standby takes over | Enabled 00:51:54, declined 9 ticks until the lease lapsed, took it at 01:01:02. The nonce takeover reconciled every chain with no fills (Base Sepolia mined 1558 = pending 1558; Arbitrum Sepolia 757/757; BNB testnet 757/757). First sends: two `recordReading` transactions on Base Sepolia from the same keeper address. |
+| Switch back | Standby's last chain-resolving tick 01:07:00, disabled 01:10:48. Primary re-enabled 01:11:25, declined 6 ticks, took the lease at 01:18:00, nonce takeover clean (Base Sepolia 1560/1560, counting the standby's two sends). Clean ticks after. |
+
+- **No-keeper gaps:** 10 minutes (primary to standby) and 11 minutes (back).
+  Almost all of it is the 10-minute lease TTL, by design.
+- **Stalled passes:** as lease holder the standby logged run-deadline misses
+  and failed reads in three of its five complete ticks ("past the run
+  deadline", "chains not reached before the deadline"), and its last tick never
+  resolved chains before it was stopped. Swap rose from about 380 MB to 560 MB
+  with load near 5. It never ran out of memory, but it was CPU- and swap-bound.
+  The primary runs the same passes at about 750 MB with no swap.
+- **What follows:** the hand-over itself is proven. A standby that may have to
+  run for hours needs at least 2 GB of memory. Repeat the drill before mainnet
+  arming (#4787 changes how releases reach the machines).
 
 ## Verify automatic re-lending on Base Sepolia
 
