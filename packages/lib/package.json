@@ -158,6 +158,10 @@
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"
     },
+    "./protectionSteps": {
+      "types": "./src/protectionSteps.d.mts",
+      "default": "./src/protectionSteps.mjs"
+    },
     "./termsAlertNotifications": {
       "types": "./src/termsAlertNotifications.d.mts",
       "default": "./src/termsAlertNotifications.mjs"

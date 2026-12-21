@@ -1,0 +1,492 @@
+/**
+ * #4890 — ONE classifier for every step of a protection change.
+ *
+ * A protected account's changes are recorded as events, some by the account's
+ * own vault (`VaultProtection` / `VaultRecovery`) and some by the Diamond (a
+ * payout, a co-sign switch-off, a Ready top-up, an exit-instruction change, a
+ * gather, the asset access level, an illiquid pair consent). Two readers turn
+ * them into alerts: the keeper's protected-account pass (chat and push) and the
+ * indexer's in-app rows. Each used to keep its own list, and each missed steps
+ * the other saw. Both now read this module, so a step is named the same way on
+ * every channel.
+ *
+ * Each event maps to one {@link ProtectionStep}:
+ *
+ *   - `kind`        what changes (a signer added, the recovery address, ...);
+ *   - `phase`       where the change is:
+ *       `requested`  asked for, and waiting (or, with no `effectiveAt`,
+ *                    waiting for something other than time, such as a
+ *                    replacement's approvals);
+ *       `replaced`   asked for again while an earlier request was waiting,
+ *                    which the new one takes the place of;
+ *       `cancelled`  a waiting change cancelled by a key that may cancel it;
+ *       `removed`    a waiting change dropped by another step (a lock, a
+ *                    replacement, a clawback, protected mode switched off);
+ *       `completed`  the step took effect;
+ *   - `subject`     the address the step is about, where the event names one;
+ *   - `value`       its figure (a delay in seconds, a level, a borrowing id,
+ *                   a payout id), as a decimal string;
+ *   - `ref`         a second figure, for the one kind that carries two (a
+ *                   gather: the loan id);
+ *   - `effectiveAt` the event's own time the change takes effect (its
+ *                   `readyAt`, `at`, `runnableAt`, `usableFrom`, `liveAt` or
+ *                   `effectiveAt`); absent for a step that takes effect at once;
+ *   - `by`          the key that acted, where the event names one;
+ *   - `tx`          the transaction, where the reader has it.
+ *
+ * WHAT THIS MODULE NEVER SAYS. "In force" is never inferred from time alone
+ * (VLT-602): a cancel, a lock, a completed replacement, protected mode switched
+ * off, a clawback or a clear can end a waiting change before its time. So a
+ * `requested` step states when the change applies NO EARLIER than, and an
+ * alert sent at that time must read the vault's state first.
+ *
+ * `ProtectionRoleChanged` restates a fact the specific event beside it
+ * already carries (the recovery address, signer, nominee and owner steps all
+ * emit both). {@link withoutDuplicateRoleChanges} drops it wherever a specific
+ * step of the same account is in the same transaction; on its own it is
+ * classified neutrally, as `role` (#3912 lists the duplicate for the
+ * refactor's one-fact-one-event rule).
+ *
+ * Plain JavaScript, typed by the `.d.mts` beside it, like
+ * `termsAlertNotifications.mjs`, so a stock `node` script can import it too.
+ */
+
+/** The phases, in the order a change moves through them. */
+export const PROTECTION_PHASES = Object.freeze(['requested', 'replaced', 'cancelled', 'removed', 'completed']);
+
+/** Every kind of step. The agent's change alert renders each of these. */
+export const PROTECTION_STEP_KINDS = Object.freeze([
+  'signerAdd',
+  'signerRemove',
+  'signerChange',
+  'allowlistAdd',
+  'allowlistRemove',
+  'delayLower',
+  'delaySet',
+  'protectionOff',
+  'protectionOn',
+  'unlock',
+  'lock',
+  'cosignOff',
+  'recoveryAddress',
+  'recoveryClear',
+  'claimSetting',
+  'claimSettingOff',
+  'recoveryClaim',
+  'positionMove',
+  'replacement',
+  'replacementDelay',
+  'readyTopUp',
+  'readyIdle',
+  'readyIdleSet',
+  'exitLoosen',
+  'payout',
+  'gather',
+  'riskTier',
+  'pairConsent',
+  'pairConsentOff',
+  'role',
+]);
+
+/** `ProtectionSettingRequested.action` and its companions (VaultProtectionBase `SETTINGS_*`). */
+const SETTINGS_DELAY = 2;
+const SETTINGS_DISABLE = 3;
+const SETTINGS_UNLOCK = 4;
+/** `SettingChange*.kind` for the co-sign switch-off (ProtectedAccountFacet `CHANGE_COSIGN_OFF`). */
+const CHANGE_COSIGN_OFF = 4;
+/** `RecoveryClaimEnded.reason` (VaultProtectionBase `CLAIM_END_*`): the ones a
+ *  key chose (a cancel, the owner's direct call, the claim switched off). Every
+ *  other reason is a drop by another step (a lock, a replacement, a clawback,
+ *  protected mode off, the recovery address changed). */
+const CLAIM_END_CHOSEN = new Set([0, 1, 2]);
+/** `ProtectionRoleChanged.role` for the recovery nominee (a proposed replacement). */
+const ROLE_RECOVERY_NOMINEE = 2;
+
+/**
+ * The events this classifier reads, each with how it is read. Kept as one
+ * list so the test can walk it and the readers can subscribe to it.
+ */
+export const PROTECTION_STEP_EVENTS = Object.freeze([
+  // The vault's own events (VaultProtection / VaultRecovery).
+  'SignerAddRequested',
+  'SignerRemoveRequested',
+  'SignerChangeCancelled',
+  'SignerAdded',
+  'SignerRemoved',
+  'AllowlistAddRequested',
+  'AllowlistAddCancelled',
+  'AllowlistAdded',
+  'AllowlistRemoved',
+  'ProtectionSettingRequested',
+  'ProtectionSettingCancelled',
+  'ProtectionSettingApplied',
+  'ProtectionDisabled',
+  'ProtectionEnabled',
+  'VaultLocked',
+  'RecoveryAddressRequested',
+  'RecoveryAddressCancelled',
+  'RecoveryAddressCleared',
+  'RecoveryAddressDropped',
+  'RecoveryAddressSet',
+  'RecoveryClaimSettingRequested',
+  'RecoveryClaimSettingCancelled',
+  'RecoveryClaimSettingChanged',
+  'RecoveryClaimRequested',
+  'RecoveryClaimEnded',
+  'AccountRecovered',
+  'PositionMoveRequested',
+  'PositionMoveCancelled',
+  'PositionMoveDropped',
+  'ReplacementProposed',
+  'ReplacementScheduled',
+  'ReplacementCancelled',
+  'PrimaryReplaced',
+  'ReplacementDelayRequested',
+  'ReplacementDelayLoweringDropped',
+  'ReplacementDelaySet',
+  'ProtectionRoleChanged',
+  // The Diamond's events about a protected account.
+  'SettingChangeRequested',
+  'SettingChangeCancelled',
+  'SettingChangeApplied',
+  'ReadyTopUpRequested',
+  'ReadyTopUpCancelled',
+  'ReadyIdlePeriodChangeRequested',
+  'ReadyIdlePeriodSet',
+  'ExitInstructionChangeQueued',
+  'ExitInstructionChangeCancelled',
+  'ExitInstructionChangeApplied',
+  'PayoutQueued',
+  'PayoutCancelled',
+  'PayoutReleased',
+  'BorrowingGatherQueued',
+  'BorrowingGatherCancelled',
+  'VaultRiskTierSet',
+  'IlliquidPairConsentSet',
+]);
+
+/**
+ * The protection events that are deliberately NOT a step, each with why, so
+ * the test can prove every vault event is either read or named here.
+ */
+export const PROTECTION_EVENTS_NOT_STEPS = Object.freeze({
+  SignerAccepted: 'the nominee accepting its own nomination; the addition it is part of has its own request and completion',
+  ReplacementApproved: 'one approval toward a replacement; the replacement is scheduled (a step) once the approvals are in',
+  DestinationVerified: 'a check that a destination can receive; it changes no protection',
+  NonceBurned: "a key retiring one of its own signature nonces; it changes no protection",
+});
+
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
+const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+const TX_RE = /^0x[0-9a-fA-F]{64}$/;
+/** Latest time a step may state, like the agent's own bound. */
+const MAX_TIME = 2 ** 40;
+
+function addr(v) {
+  if (typeof v !== 'string' || !ADDR_RE.test(v)) return null;
+  const a = v.toLowerCase();
+  return a === ZERO_ADDR ? null : a;
+}
+
+function big(v) {
+  if (typeof v === 'bigint') return v >= 0n ? v : null;
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) return BigInt(v);
+  if (typeof v === 'string' && /^[0-9]+$/.test(v)) return BigInt(v);
+  return null;
+}
+
+function dec(v) {
+  const b = big(v);
+  return b === null ? null : b.toString();
+}
+
+function small(v) {
+  const b = big(v);
+  return b === null || b > BigInt(Number.MAX_SAFE_INTEGER) ? null : Number(b);
+}
+
+/** A time the change takes effect: a positive number of seconds; null otherwise. */
+function time(v) {
+  const b = big(v);
+  return b === null || b < 1n || b > BigInt(MAX_TIME) ? null : Number(b);
+}
+
+/** The step for a waiting-change event whose time is `at`. */
+function waiting(kind, at, rest) {
+  return { kind, phase: 'requested', effectiveAt: time(at), ...rest };
+}
+
+/**
+ * The step one event records, or null when the event is not a protection step
+ * (or carries a setting this classifier does not report, such as a raised
+ * delay request, which no event emits, or a setting kind other than the
+ * co-sign switch-off). `account` is the wallet the step belongs to: the
+ * event's own `account`, an exit instruction's `owner`, the asset access and
+ * pair consent's `vault` (the owner WALLET, RiskAccessFacet). A gather names
+ * no account (its reader resolves the borrowing's owner), so it is null there.
+ */
+function stepOf(eventName, a) {
+  const account = addr(a.account);
+  switch (eventName) {
+    // ── Signers ────────────────────────────────────────────────────────
+    case 'SignerAddRequested':
+      return waiting('signerAdd', a.readyAt, { account, subject: addr(a.signer), by: addr(a.by) });
+    case 'SignerRemoveRequested':
+      return waiting('signerRemove', a.readyAt, { account, subject: addr(a.signer), by: addr(a.by) });
+    case 'SignerChangeCancelled':
+      // The cancel names the signer but not which way the change went.
+      return { kind: 'signerChange', phase: 'cancelled', account, subject: addr(a.signer), by: addr(a.by) };
+    case 'SignerAdded':
+      return { kind: 'signerAdd', phase: 'completed', account, subject: addr(a.signer) };
+    case 'SignerRemoved':
+      return { kind: 'signerRemove', phase: 'completed', account, subject: addr(a.signer) };
+    // ── Approved payout destinations ───────────────────────────────────
+    case 'AllowlistAddRequested':
+      return waiting('allowlistAdd', a.readyAt, { account, subject: addr(a.destination), by: addr(a.by) });
+    case 'AllowlistAddCancelled':
+      return { kind: 'allowlistAdd', phase: 'cancelled', account, subject: addr(a.destination), by: addr(a.by) };
+    case 'AllowlistAdded':
+      return { kind: 'allowlistAdd', phase: 'completed', account, subject: addr(a.destination) };
+    case 'AllowlistRemoved':
+      return { kind: 'allowlistRemove', phase: 'completed', account, subject: addr(a.destination), by: addr(a.by) };
+    // ── Delay, switch-off, unlock, lock ───────────────────────────────
+    case 'ProtectionSettingRequested': {
+      const action = small(a.action);
+      if (action === SETTINGS_DELAY) return waiting('delayLower', a.at, { account, value: dec(a.value), by: addr(a.by) });
+      if (action === SETTINGS_DISABLE) return waiting('protectionOff', a.at, { account, by: addr(a.by) });
+      if (action === SETTINGS_UNLOCK) return waiting('unlock', a.at, { account, by: addr(a.by) });
+      return null;
+    }
+    case 'ProtectionSettingCancelled': {
+      const action = small(a.action);
+      const kind =
+        action === SETTINGS_DELAY ? 'delayLower' : action === SETTINGS_DISABLE ? 'protectionOff' : action === SETTINGS_UNLOCK ? 'unlock' : null;
+      return kind === null ? null : { kind, phase: 'cancelled', account, by: addr(a.by) };
+    }
+    case 'ProtectionSettingApplied': {
+      const action = small(a.action);
+      // A raise applies at once and a lowering after its wait, and both
+      // record this same event, so it states the delay set, not a lowering.
+      if (action === SETTINGS_DELAY) return { kind: 'delaySet', phase: 'completed', account, value: dec(a.value) };
+      if (action === SETTINGS_UNLOCK) return { kind: 'unlock', phase: 'completed', account };
+      return null;
+    }
+    case 'ProtectionDisabled':
+      return { kind: 'protectionOff', phase: 'completed', account };
+    case 'ProtectionEnabled':
+      return { kind: 'protectionOn', phase: 'completed', account, value: dec(a.delay), by: addr(a.by) };
+    case 'VaultLocked':
+      return { kind: 'lock', phase: 'completed', account, by: addr(a.by) };
+    // ── The recovery address ──────────────────────────────────────────
+    case 'RecoveryAddressRequested':
+      return waiting('recoveryAddress', a.at, { account, subject: addr(a.recovery), by: addr(a.by) });
+    case 'RecoveryAddressCancelled':
+      return { kind: 'recoveryAddress', phase: 'cancelled', account, subject: addr(a.recovery), by: addr(a.by) };
+    case 'RecoveryAddressDropped':
+      return { kind: 'recoveryAddress', phase: 'removed', account, subject: addr(a.recovery) };
+    case 'RecoveryAddressSet':
+      return { kind: 'recoveryAddress', phase: 'completed', account, subject: addr(a.recovery) };
+    case 'RecoveryAddressCleared':
+      return { kind: 'recoveryClear', phase: 'completed', account, subject: addr(a.recovery), by: addr(a.by) };
+    // ── The recovery claim and its setting ────────────────────────────
+    case 'RecoveryClaimSettingRequested':
+      return waiting('claimSetting', a.at, { account, value: dec(a.wait), by: addr(a.by) });
+    case 'RecoveryClaimSettingCancelled':
+      return { kind: 'claimSetting', phase: 'cancelled', account, by: addr(a.by) };
+    case 'RecoveryClaimSettingChanged':
+      return a.allowed === true
+        ? { kind: 'claimSetting', phase: 'completed', account, value: dec(a.wait) }
+        : a.allowed === false
+          ? { kind: 'claimSettingOff', phase: 'completed', account }
+          : null;
+    case 'RecoveryClaimRequested':
+      // The claim is the recovery address's own request; it may run from `runnableAt`.
+      return waiting('recoveryClaim', a.runnableAt, { account, subject: addr(a.recovery), by: addr(a.recovery) });
+    case 'RecoveryClaimEnded': {
+      const reason = small(a.reason);
+      if (reason === null) return null;
+      return {
+        kind: 'recoveryClaim',
+        phase: CLAIM_END_CHOSEN.has(reason) ? 'cancelled' : 'removed',
+        account,
+        by: addr(a.by),
+        reason,
+      };
+    }
+    case 'AccountRecovered':
+      return { kind: 'recoveryClaim', phase: 'completed', account, subject: addr(a.recovery), by: addr(a.by) };
+    // ── Moving the account's positions ─────────────────────────────────
+    case 'PositionMoveRequested':
+      return waiting('positionMove', a.readyAt, { account, subject: addr(a.to), by: addr(a.by) });
+    case 'PositionMoveCancelled':
+      return { kind: 'positionMove', phase: 'cancelled', account, by: addr(a.by) };
+    case 'PositionMoveDropped':
+      return { kind: 'positionMove', phase: 'removed', account };
+    // ── Replacing the primary wallet ──────────────────────────────────
+    case 'ReplacementProposed':
+      // Waits for the signers' approvals, not for a time: no `effectiveAt`.
+      return { kind: 'replacement', phase: 'requested', account, subject: addr(a.nominee), by: addr(a.by) };
+    case 'ReplacementScheduled':
+      return waiting('replacement', a.readyAt, { account, subject: addr(a.nominee) });
+    case 'ReplacementCancelled':
+      return { kind: 'replacement', phase: 'cancelled', account, subject: addr(a.nominee), by: addr(a.by) };
+    case 'PrimaryReplaced':
+      return { kind: 'replacement', phase: 'completed', account, subject: addr(a.newOwner) };
+    case 'ReplacementDelayRequested':
+      return waiting('replacementDelay', a.at, { account, value: dec(a.delay) });
+    case 'ReplacementDelayLoweringDropped':
+      return { kind: 'replacementDelay', phase: 'removed', account, value: dec(a.delay) };
+    case 'ReplacementDelaySet':
+      return { kind: 'replacementDelay', phase: 'completed', account, value: dec(a.delay) };
+    // ── A role, where no specific event says which step it was ─────────
+    case 'ProtectionRoleChanged':
+      return { kind: 'role', phase: 'completed', account, value: dec(a.role) };
+    // ── The Diamond's protected-account steps ─────────────────────────
+    case 'SettingChangeRequested':
+      return small(a.kind) === CHANGE_COSIGN_OFF ? waiting('cosignOff', a.effectiveAt, { account }) : null;
+    case 'SettingChangeCancelled':
+      return small(a.kind) === CHANGE_COSIGN_OFF ? { kind: 'cosignOff', phase: 'cancelled', account, by: addr(a.by) } : null;
+    case 'SettingChangeApplied':
+      return small(a.kind) === CHANGE_COSIGN_OFF ? { kind: 'cosignOff', phase: 'completed', account } : null;
+    case 'ReadyTopUpRequested':
+      return waiting('readyTopUp', a.liveAt, { account, subject: addr(a.asset), value: dec(a.amount), by: account });
+    case 'ReadyTopUpCancelled':
+      return { kind: 'readyTopUp', phase: 'cancelled', account, subject: addr(a.asset), value: dec(a.amount), by: addr(a.by) };
+    case 'ReadyIdlePeriodChangeRequested':
+      return waiting('readyIdle', a.liveAt, { account, value: dec(a.idle), by: account });
+    case 'ReadyIdlePeriodSet':
+      // A shortening applies at once and a lengthening after its wait, both
+      // recorded by this event, so it states the period set.
+      return { kind: 'readyIdleSet', phase: 'completed', account, value: dec(a.idle) };
+    case 'ExitInstructionChangeQueued':
+      return waiting('exitLoosen', a.effectiveAt, { account: addr(a.owner), value: dec(a.borrowingId), by: addr(a.setBy) });
+    case 'ExitInstructionChangeCancelled':
+      return { kind: 'exitLoosen', phase: 'cancelled', account: addr(a.owner), value: dec(a.borrowingId), by: addr(a.by) };
+    case 'ExitInstructionChangeApplied':
+      return { kind: 'exitLoosen', phase: 'completed', account: addr(a.owner), value: dec(a.borrowingId) };
+    case 'PayoutQueued':
+      return waiting('payout', a.releaseAt, { account, subject: addr(a.recipient), value: dec(a.id) });
+    case 'PayoutCancelled':
+      return { kind: 'payout', phase: 'cancelled', account, value: dec(a.id), by: addr(a.by) };
+    case 'PayoutReleased':
+      return { kind: 'payout', phase: 'completed', account, subject: addr(a.recipient), value: dec(a.id) };
+    case 'BorrowingGatherQueued':
+      return waiting('gather', a.effectiveAt, { account: null, value: dec(a.borrowingId), ref: dec(a.loanId), by: addr(a.setBy) });
+    case 'BorrowingGatherCancelled':
+      return { kind: 'gather', phase: 'cancelled', account: null, value: dec(a.borrowingId), ref: dec(a.loanId), by: addr(a.by) };
+    case 'VaultRiskTierSet': {
+      // Only a raise of the asset access level lowers protection; a lowering
+      // of the level is the owner tightening their own vault.
+      const level = small(a.level);
+      const previous = small(a.previousLevel);
+      if (level === null || previous === null || level <= previous) return null;
+      return { kind: 'riskTier', phase: 'requested', account: addr(a.vault), value: String(level), effectiveAt: time(a.usableFrom) };
+    }
+    case 'IlliquidPairConsentSet':
+      return a.consent === true
+        ? { kind: 'pairConsent', phase: 'requested', account: addr(a.vault), subject: addr(a.lendAsset), other: addr(a.collAsset), effectiveAt: time(a.usableFrom) }
+        : a.consent === false
+          ? { kind: 'pairConsentOff', phase: 'completed', account: addr(a.vault), subject: addr(a.lendAsset), other: addr(a.collAsset) }
+          : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The step one log records, or null. `blockTime` (seconds), when given, is
+ * the time of the block the log is in: a `requested` step whose own time is
+ * already reached by then took effect in that block (an asset access raise or
+ * a pair consent with no wait), so it reads as `completed` with no
+ * `effectiveAt`. A `requested` step with no time and no reason to wait for one
+ * (a field out of shape) is still returned, with `effectiveAt` absent, so the
+ * reader decides; only {@link PROTECTION_STEP_KINDS}' kinds are produced.
+ */
+export function classifyProtectionStep(log, blockTime) {
+  const step = stepOf(log.eventName, log.args ?? {});
+  if (step === null) return null;
+  const out = {
+    kind: step.kind,
+    phase: step.phase,
+    account: step.account ?? null,
+    subject: step.subject ?? null,
+    other: step.other ?? null,
+    value: step.value ?? null,
+    ref: step.ref ?? null,
+    effectiveAt: step.effectiveAt ?? null,
+    by: step.by ?? null,
+    tx: typeof log.transactionHash === 'string' && TX_RE.test(log.transactionHash) ? log.transactionHash.toLowerCase() : null,
+    eventName: log.eventName,
+  };
+  if (step.reason !== undefined) out.reason = step.reason;
+  if (out.phase !== 'requested') out.effectiveAt = null;
+  else if (out.effectiveAt !== null && typeof blockTime === 'number' && out.effectiveAt <= blockTime) {
+    out.phase = 'completed';
+    out.effectiveAt = null;
+  }
+  return out;
+}
+
+/**
+ * The logs with every `ProtectionRoleChanged` dropped that restates a
+ * specific step: one whose transaction also holds a classified step of the
+ * same account (other than another role change). A role change whose
+ * transaction is unknown is kept, since nothing shows it is a duplicate.
+ *
+ * It also marks the one case the specific events alone cannot tell: a
+ * replacement proposed while an earlier proposal was waiting. The vault then
+ * records the nominee role moving from the earlier nominee to the new one,
+ * and the proposal is `replaced` rather than `requested`. Returned as a set
+ * of the replaced proposals' positions (`${tx}:${logIndex}`).
+ */
+export function withoutDuplicateRoleChanges(logs) {
+  const specific = new Set();
+  const nomineeMoves = new Map();
+  for (const log of logs) {
+    const tx = typeof log.transactionHash === 'string' ? log.transactionHash.toLowerCase() : null;
+    if (tx === null || !PROTECTION_STEP_EVENTS.includes(log.eventName)) continue;
+    if (log.eventName === 'ProtectionRoleChanged') {
+      const a = log.args ?? {};
+      if (small(a.role) === ROLE_RECOVERY_NOMINEE && addr(a.oldAddr) !== null && addr(a.newAddr) !== null) {
+        nomineeMoves.set(`${tx}:${addr(a.account)}`, addr(a.newAddr));
+      }
+      continue;
+    }
+    const step = stepOf(log.eventName, log.args ?? {});
+    if (step === null || step.account === null) continue;
+    specific.add(`${tx}:${step.account}`);
+  }
+  const kept = [];
+  const replaced = new Set();
+  for (const log of logs) {
+    const tx = typeof log.transactionHash === 'string' ? log.transactionHash.toLowerCase() : null;
+    if (log.eventName === 'ProtectionRoleChanged' && tx !== null && specific.has(`${tx}:${addr((log.args ?? {}).account)}`)) {
+      continue;
+    }
+    if (log.eventName === 'ReplacementProposed' && tx !== null) {
+      const a = log.args ?? {};
+      const moved = nomineeMoves.get(`${tx}:${addr(a.account)}`);
+      if (moved !== undefined && moved === addr(a.nominee)) replaced.add(`${tx}:${log.logIndex}`);
+    }
+    kept.push(log);
+  }
+  return { logs: kept, replaced };
+}
+
+/**
+ * Every step in `logs`, in their order: the duplicate role changes dropped,
+ * a replaced proposal marked `replaced`. `blockTimes` maps a block number to
+ * its time, where the reader has it.
+ */
+export function classifyProtectionSteps(logs, blockTimes) {
+  const { logs: kept, replaced } = withoutDuplicateRoleChanges(logs);
+  const out = [];
+  for (const log of kept) {
+    const bt = blockTimes ? blockTimes.get(log.blockNumber) : undefined;
+    const step = classifyProtectionStep(log, bt);
+    if (step === null) continue;
+    if (step.tx !== null && replaced.has(`${step.tx}:${log.logIndex}`)) step.phase = 'replaced';
+    out.push({ log, step });
+  }
+  return out;
+}
