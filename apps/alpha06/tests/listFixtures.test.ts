@@ -7,7 +7,7 @@ import { listFileText, parseListFragment, readListFile, sharedListTypedData } fr
 import { checked, verified, saveRevision } from '../src/listModel.ts'
 
 const fixtures = JSON.parse(
-  readFileSync(new URL('../../alpha05/src/shared/contacts/sharedList.fixtures.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('./fixtures/sharedList.v1.json', import.meta.url), 'utf8'),
 )
 for (const example of fixtures.valid) {
   test('Reference file and link · ' + example.case, async () => {

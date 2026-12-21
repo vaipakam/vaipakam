@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ShieldAlert, ExternalLink, RefreshCw } from 'lucide-react'
+import { ShieldAlert, RefreshCw } from 'lucide-react'
 import { network, networkId } from './chains.ts'
 import { accountNotices } from './accountNotices.ts'
 import { indexer } from './network.ts'
@@ -92,9 +92,11 @@ export function AccountNotices({ state, review }: {
 export function ChannelSettings() {
   return <div className="channelSettings">
     <strong>Telegram alerts<Help topic="settings/channels"/></strong>
-    <small>Optional. Linking connects your wallet address to a chat. Supported alerts can arrive while this page is closed.</small>
-    <a href="https://app.vaipakam.com/settings#alerts" target="_blank" rel="noopener noreferrer">
-      Manage in Vaipakam Settings <ExternalLink aria-hidden />
-    </a>
+    <small>Setup unavailable in Alpha06. Existing subscriptions are unchanged.</small>
+    <details>
+      <summary>Coverage and privacy</summary>
+      <p>Supported alerts include payment reminders, health warnings and some account changes. Coverage differs from the in-app bell.</p>
+      <p>The service associates a chat with a wallet on one network. A private chat can use an optional alert phrase. Anyone who sees the phrase can copy it.</p>
+    </details>
   </div>
 }

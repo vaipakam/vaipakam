@@ -2787,8 +2787,8 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
-.channelSettings a { display: inline-flex; align-items: center; gap: 8px; color: var(--green); padding: 6px 0 }
-.channelSettings a svg { flex: none }
+.channelSettings summary { cursor: pointer; color: var(--green); padding-block: 8px }
+.channelSettings p { margin: 6px 0; font-size: 14px }
 .funds article { display: flex; flex-direction: column; min-width: 0 }
 .funds article dl { flex: 1 }
 .funds article dl > div:first-child { padding-bottom: 8px; font-weight: 600 }
