@@ -5,6 +5,7 @@ import {SignatureChecker} from
     "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibInitiationFee} from "./LibInitiationFee.sol";
+import {LibDueBy} from "./LibDueBy.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
@@ -516,8 +517,9 @@ library LibSignedOffer {
         if (s.signedOfferNonceUsed[o.signer][o.nonce]) return VetFailure.NonceInvalidated;
         if (o.nonce < s.signedOfferNonceFloor[o.signer]) return VetFailure.BelowCancelFloor;
         if (LibVaipakam.cfgTreasuryFeeBps() > o.maxTreasuryFeeBps) return VetFailure.TreasuryFeeAboveCap;
-        // #3649 — the rate for the term the loan opens with (the order's own).
-        if (LibInitiationFee.rateBpsUp(o.durationDays) > o.maxLoanInitiationFeeBps) {
+        // #3649 — the rate for the term the loan opens with: the order's own,
+        // or on a due-by request the whole days left at this fill (#4734).
+        if (LibInitiationFee.rateBpsUp(termAtFill(o)) > o.maxLoanInitiationFeeBps) {
             return VetFailure.LoanInitiationFeeAboveCap;
         }
         VetFailure t = takerFailure(o, taker, auth.takerProof);
@@ -539,6 +541,17 @@ library LibSignedOffer {
 
     function takerRuleOf(SignedOffer calldata o) internal pure returns (TakerRule memory r) {
         r = TakerRule(o.allowedTaker, o.takerRoot, o.listOpenAt, o.openToAllAt);
+    }
+
+    /// @notice The term a fill of `o` opens a loan with, now (#4734): the
+    ///         order's own term, or on a due-by request the whole days left to
+    ///         its date ({LibDueBy.term}). Where no whole day is left the fill
+    ///         itself refuses with `DueByTooClose`, so the fee check here reads
+    ///         the shortest term ({LibDueBy.MIN_TERM_DAYS}) and never passes a
+    ///         cap on a figure of zero.
+    function termAtFill(SignedOffer calldata o) internal view returns (uint256) {
+        (uint256 d, bool ok) = LibDueBy.tryTerm(o.durationDays, o.dueBy);
+        return ok ? d : LibDueBy.MIN_TERM_DAYS;
     }
 
     /// @notice #4810 — the taker rule's verdict on `taker`, asked of its one
@@ -666,7 +679,7 @@ library LibSignedOffer {
             revert SignedOfferTreasuryFeeAboveCap(LibVaipakam.cfgTreasuryFeeBps(), o.maxTreasuryFeeBps);
         }
         if (f == VetFailure.LoanInitiationFeeAboveCap) {
-            revert SignedOfferLoanInitiationFeeAboveCap(LibInitiationFee.rateBpsUp(o.durationDays), o.maxLoanInitiationFeeBps);
+            revert SignedOfferLoanInitiationFeeAboveCap(LibInitiationFee.rateBpsUp(termAtFill(o)), o.maxLoanInitiationFeeBps);
         }
         if (isTakerFailure(f)) {
             // The named refusal comes from the rule's one host.

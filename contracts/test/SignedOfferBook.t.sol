@@ -15,6 +15,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -1303,6 +1304,26 @@ contract SignedOfferBookTest is SetupTest {
             abi.encodeWithSelector(
                 LibSignedOffer.SignedOfferLoanInitiationFeeAboveCap.selector, uint256(20), uint256(0)
             )
+        );
+    }
+
+    /// @dev #4734 — a dated order's fee cap is checked against the term the
+    ///      fill opens with (the whole days left to its date), never against
+    ///      its signed term of zero, so a zero cap refuses a dated order.
+    function test_4734_feeCapReadsTheDueByTermAtFill() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1612, 0);
+        o.maxTreasuryFeeBps = 200;
+        o.maxLoanInitiationFeeBps = 0;
+        o.durationDays = 0;
+        o.dueBy = uint64(block.timestamp + 10 days + 12 hours);
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
+        (,, uint256 rate10) = FeeLevelsFacet(address(diamond)).quoteLoanInitiationFee(PRINCIPAL, 10);
+        assertGt(rate10, 0, "a ten-day term carries a fee");
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferLoanInitiationFeeAboveCap.selector, rate10, uint256(0))
         );
     }
 
