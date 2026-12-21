@@ -199,6 +199,68 @@ contract SharedTopUpTest is SetupTest {
         _st().setSharedTopUp(B, KEEP);
     }
 
+    function _version() internal view returns (uint64) {
+        return BorrowingFacet(address(diamond)).getBorrowing(B).settingsVersion;
+    }
+
+    /// @dev Every settings event, each with its values: the switch, turning
+    ///      the shared top-up on (immediate), and turning it off.
+    function test_settingsEvents_carryTheirValues() public {
+        vm.expectEmit(address(diamond));
+        emit SharedTopUpFacet.SharedTopUpEnabledSet(false, owner);
+        vm.prank(owner);
+        _st().setSharedTopUpEnabled(false);
+        vm.expectEmit(address(diamond));
+        emit SharedTopUpFacet.SharedTopUpEnabledSet(true, owner);
+        vm.prank(owner);
+        _st().setSharedTopUpEnabled(true);
+
+        uint64 v = _version();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit SharedTopUpFacet.SharedTopUpSet(B, borrower, borrower, KEEP, v + 1);
+        _turnOn(KEEP);
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit SharedTopUpFacet.SharedTopUpCleared(B, borrower, borrower, v + 2);
+        vm.prank(borrower);
+        _st().clearSharedTopUp(B);
+    }
+
+    /// @dev On a protected account, turning it on is queued: the event names
+    ///      the keep level and the time it takes effect.
+    function test_changeQueued_carriesItsValues() public {
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
+        vm.mockCall(
+            vault,
+            abi.encodeWithSignature("protectionCore()"),
+            abi.encode(true, false, uint32(1 days), borrower, false)
+        );
+        uint64 v = _version();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit SharedTopUpFacet.SharedTopUpChangeQueued(
+            B, borrower, borrower, KEEP, uint64(vm.getBlockTimestamp() + 1 days), v + 1
+        );
+        _turnOn(KEEP);
+    }
+
+    /// @dev A move larger than the source loan's release limit (VLT-128),
+    ///      read again at the move, is refused with the loan, the amount and
+    ///      the limit; nothing moves.
+    function test_move_overTheReleaseLimit_refused() public {
+        _turnOn(KEEP);
+        uint256 limit = PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(STRONG);
+        uint256 collBefore = _coll(STRONG);
+        SharedTopUpFacet.Move memory m = SharedTopUpFacet.Move({
+            fromLoanId: STRONG, toLoanId: WEAK, amount: limit + 1, fromHfBefore: 0, toHfBefore: 0
+        });
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(SharedTopUpFacet.SharedTopUpOverLimit.selector, STRONG, limit + 1, limit)
+        );
+        _st().moveShared(B, m, runner);
+        assertEq(_coll(STRONG), collBefore, "nothing moved");
+    }
+
     // ─── The move ─────────────────────────────────────────────────────
 
     /// @dev Reserve empty: the weak loan's whole need moves from the strong
