@@ -11799,9 +11799,11 @@ library LibVaipakam {
         address user;
         bool released;
         /// @dev Set once by the close-out's split: the legs now hold only
-        ///      the lender's recorded slices, waiting for their claim. Only
-        ///      the claim's hand-over may lower them; nothing else touches
-        ///      the lien.
+        ///      what the split recorded, the lender holder's slices and a
+        ///      flagged borrower's held rest, each waiting for its own
+        ///      side's claim. Only a claim's hand-over of a recorded item, to
+        ///      its own side's holder and never past the record, may lower
+        ///      them; nothing else touches the lien.
         bool split;
         uint256[3] amounts;
     }

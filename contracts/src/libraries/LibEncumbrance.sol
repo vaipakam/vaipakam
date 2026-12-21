@@ -1555,9 +1555,10 @@ library LibEncumbrance {
     /// @notice #4537 — a raise of leg `legIndex` by `amount` beyond what the
     ///         lien holder's vault holds free of that asset (`free`).
     error BasketLegNotFree(uint256 loanId, uint256 legIndex, uint256 free, uint256 amount);
-    /// @notice #4537 — a step other than the lender's claim on basket loan
+    /// @notice #4537 — a step other than a claim's hand-over on basket loan
     ///         `loanId`'s lien after the close-out split it: its legs hold
-    ///         only the lender's slices, waiting for that claim.
+    ///         only what the split recorded, each item waiting for its own
+    ///         side's claim.
     error BasketLienSplit(uint256 loanId);
     /// @notice #4537 — a split marked on basket loan `loanId`'s lien that
     ///         has ended or never opened.
@@ -1668,13 +1669,18 @@ library LibEncumbrance {
     }
 
     /// @notice Mark basket loan `loanId`'s lien split: the close-out's split
-    ///         has left its legs holding only the lender's recorded slices,
-    ///         which wait in the borrower's vault, under the lien, for the
-    ///         lender's claim. From then on only that claim's hand-over
-    ///         ({decrementBasketLegLien}, never past a leg's record) touches
-    ///         the lien, and {releaseBasketCollateralLien} ends it once every
-    ///         leg is zero; every other step refuses `BasketLienSplit`.
-    ///         Refuses a lien that has ended and a second mark.
+    ///         has left its legs holding only what the split recorded, which
+    ///         waits in the borrower's vault, under the lien, for a claim:
+    ///         the lender holder's slices, and a flagged borrower's held rest
+    ///         (released only at the borrower holder's own claim, which
+    ///         screens that holder then and is refused while the flag
+    ///         stands). From then on only a claim's hand-over of a recorded
+    ///         item, to its own side's holder and never past the record
+    ///         ({decrementBasketLegLien}), touches the lien, and
+    ///         {releaseBasketCollateralLien} ends it once the last item has
+    ///         left; every other step (add, cure, repay, release, a custody
+    ///         move) refuses `BasketLienSplit`. Refuses a lien that has ended
+    ///         and a second mark.
     function markBasketLienSplit(uint256 loanId) internal {
         LibVaipakam.BasketLien storage b = LibVaipakam.storageSlot().loanBasketLien[loanId];
         if (b.released || b.user == address(0)) revert BasketLienEnded(loanId);
@@ -1690,7 +1696,7 @@ library LibEncumbrance {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
         if (b.released || b.user == address(0)) return address(0);
-        // A split lien ends only once the claim has handed every slice over.
+        // A split lien ends only once the last recorded item has left.
         if (b.split && (b.amounts[0] | b.amounts[1] | b.amounts[2]) != 0) revert BasketLienSplit(loanId);
         user = b.user;
         LibVaipakam.BasketLeg[] storage legs = s.loanBasketLegs[loanId];

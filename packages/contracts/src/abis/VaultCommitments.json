@@ -472,6 +472,22 @@
   },
   {
     "type": "error",
+    "name": "BasketLienLegsInvalid",
+    "inputs": [
+      {
+        "name": "key",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "CommitmentBatchSend",
     "inputs": []
   },

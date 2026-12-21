@@ -189,8 +189,10 @@ contract CollateralLienFacet is IBasketLienHost {
     ///         vault owner whose legs it holds, whether it has ended, whether
     ///         the close-out has split it, and what it holds of each leg in
     ///         the basket's leg order (unused slots zero). Once split, what
-    ///         it holds is the lender side's, waiting in that vault for the
-    ///         lender's claim, never the borrower's collateral.
+    ///         it holds is never the borrower's collateral: it is what the
+    ///         split recorded, "owed to the lender's side, waiting for their
+    ///         claim" and "held for the borrower's side until their claim"
+    ///         (the close-out's own record says which part is which).
     function getBasketLien(uint256 loanId)
         external
         view
@@ -285,8 +287,9 @@ contract CollateralLienFacet is IBasketLienHost {
         if (st != LibVaipakam.LoanStatus.Active && st != LibVaipakam.LoanStatus.FallbackPending) {
             revert BasketLoanNotOpen(loanId, uint8(st));
         }
-        // A split lien holds the lender's waiting slices: it never moves
-        // with the borrower position.
+        // A split lien holds only what the split recorded, each item
+        // waiting for its own side's claim: it never moves with the
+        // borrower position.
         if (s.loanBasketLien[loanId].split) revert LibEncumbrance.BasketLienSplit(loanId);
         address from = loan.borrower;
         if (to == from) return;

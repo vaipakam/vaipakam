@@ -2116,11 +2116,6 @@
       "message": "Something went wrong inside the platform: a step tried to change a basket loan's collateral after the close-out had divided it, when only the lender's claim may move what is left. Nothing was changed.",
       "internal": true
     },
-    "BasketLienEnded": {
-      "actor": "nobody",
-      "message": "Something went wrong inside the platform: a step tried to mark a basket loan's collateral as divided after its lien had ended. Nothing was changed.",
-      "internal": true
-    },
     "BasketLoanNotOpen": {
       "actor": "user",
       "message": "A basket loan's collateral can follow its borrower position to a new holder only while the loan is open. This loan has ended, so nothing moved."
