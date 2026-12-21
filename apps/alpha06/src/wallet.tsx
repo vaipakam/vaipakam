@@ -149,7 +149,7 @@ export function WalletPicker({ light, children }: { light: boolean; children: Re
 }
 
 export function useWallet() {
-  const { account, status, safe, scoped } = useSyncExternalStore(session.subscribe, session.snapshot)
+  const { account, status, safe } = useSyncExternalStore(session.subscribe, session.snapshot)
   const { open, setOpen } = useModal()
   const { disconnect } = useDisconnect()
   const { address,chainId,isConnecting, isReconnecting } = useAccount()
@@ -160,8 +160,16 @@ export function useWallet() {
   const { switchChain, isPending, error } = useSwitchChain()
   function connect() {
     if (restoring || isPending || opening || joining || status === 'checking') return
-    if (status === 'switch') switchChain({ chainId: baseSepolia.id })
-    else if (status === 'failed') selectWallet()
+    if (status === 'switch') {
+      const pending = session.snapshot()
+      switchChain({ chainId: baseSepolia.id }, {
+        onSuccess() {
+          // A silent network change can leave the connector already reporting
+          // the target. Recheck the provider even if no account event fired.
+          if (session.snapshot() === pending && pending.status === 'switch') selectWallet()
+        },
+      })
+    } else if (status === 'failed') selectWallet()
     else if (host && !account) choose({ connector: host })
     else setOpen(true)
   }
@@ -172,5 +180,5 @@ export function useWallet() {
     rememberWallet()
     window.location.reload()
   } : undefined
-  return { scoped, chainId, open, cancelPairing, account, viewing:account??(status==='switch'?address:undefined),status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
+  return { chainId, open, cancelPairing, account, viewing:account??(status==='switch'?address:undefined),status, safe, connect, disconnect, restoring, isPending: isPending || opening || joining, error, openError }
 }
