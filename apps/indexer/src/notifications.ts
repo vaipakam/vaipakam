@@ -258,6 +258,11 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   ExitReductionRun: "PR2 — a loan reduced by the exit instruction → borrower; the keeper's owner alerts carry it meanwhile",
   BasketExitRun:
     "#4537 C3c — the run record of the exit instruction on a basket loan; the repaid or part-repaid row comes from BasketRepaySettled (kind 6 or 7) in the same transaction, as for the holder's own swap-to-repay",
+  // ── #4537 C4 basket in-kind close-out ─────────────────────────────
+  BasketInKindSplit:
+    "#4537 C4 — the in-kind split of a basket close-out; the same transaction's BasketLiquidated or BasketDefaulted carries the loan_defaulted row to both parties, which says to see what they can claim",
+  BasketSliceHandedOver:
+    "#4537 C4 — a lender slice moved to the lender position holder's vault by that holder's own claim (the lender's claim or claimBasketSlices); a party's own step gets no inbox row, and both parties see it on their Activity page",
   // ── General safety nets — the SPECIFIC event carries the notification ─
   // #1782 — emitted by `LibLifecycle.transition` for EVERY status edge, so it
   // fires alongside whichever specific terminal event applies. Mapping it would
