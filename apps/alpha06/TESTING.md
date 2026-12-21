@@ -260,3 +260,7 @@ The Alpha06 market tests also read the official Alpha05 fixtures from `apps/alph
 ### Testnet readiness
 
 Run `npm run test:readiness` with BASE_SEPOLIA_RPC_URL, ARB_SEPOLIA_RPC_URL and BNB_TESTNET_RPC_URL in the process environment. Missing endpoints use the chain's public RPC. Optional LENDER_ADDRESS and BORROWER_ADDRESS enable balance, terms and effective risk checks. This read-only check verifies the RPC chain, pause state, token identities, decimals, liquidity status and matching switches. A matching code hash does not establish token safety. Never put RPC credentials or test signing keys in Vite variables.
+
+### Additional test markets
+
+`scripts/testMarkets.mjs` describes the reproducible mock order matrix for networks 97 and 421614. The market tests check counts, distinct item IDs, sides and non-crossing rates. This is input data only. Running the tests never submits an order or uses a signing key. Live orders can expire, be taken, or change independently of this matrix.
