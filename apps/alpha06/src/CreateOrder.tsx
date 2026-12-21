@@ -144,7 +144,7 @@ export function CreateOrder({
                         eligibility in the market.
                       </p>
                       <a className="primary" href={marketLink(id, path + action)} onClick={() => set(false)}>
-                        Review best match
+                        Review match
                       </a>
                     </>
                   ) : (

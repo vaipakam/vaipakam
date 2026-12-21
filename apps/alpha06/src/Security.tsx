@@ -273,7 +273,7 @@ function Settings({ s, review }: { s: Security; review: Review }) {
                 </button>
               )}
               <details>
-                <summary>Manage protection</summary>
+                <summary>Manage automation</summary>
                 {!locked && !s.pending[3] && (
                   <button
                     onClick={() =>

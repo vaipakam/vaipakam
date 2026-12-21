@@ -263,7 +263,7 @@ function Review({
               })
             }
           >
-            Deposit {exact(gap)} {pair.coin} to vault
+            Add {exact(gap)} {pair.coin} to your vault
           </button>
         </>
       ) : !lend && r.allowance !== 0n && r.allowance !== r.stake ? (

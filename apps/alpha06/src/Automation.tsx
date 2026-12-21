@@ -338,7 +338,7 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
             )
           }
         >
-          Review {release ? 'release' : 'deposit'}
+          Review {release ? 'release' : 'funding'}
         </button>
       )}
     </>
@@ -393,21 +393,21 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
         </label>
       )}
       {due && <p>Up to one day early (86,400 seconds). Zero starts at maturity.</p>}
-      <h3>Collateral protection</h3>
+      <h3>Automatic collateral top-up</h3>
       {!!old?.topUpTriggerHf &&
         (s.cushion ? (
           <section className="panel pad">
             <strong>
               Shared target ≈ {exact(s.cushion.target)} {s.pair.pledge}
             </strong>
-            <p>One top-up per active loan under saved settings. This cannot guarantee protection.</p>
+            <p>One top-up per active loan under saved settings. Liquidation remains possible.</p>
             {s.cushion.gap > 0n ? (
               <>
                 <p>
                   Short by {exact(s.cushion.gap)} {s.pair.pledge} · Wallet {exact(s.funds[1].balance)}{' '}
                   {s.pair.pledge}
                 </p>
-                <button onClick={fund}>Prepare collateral deposit</button>
+                <button onClick={fund}>Prepare collateral funding</button>
               </>
             ) : (
               <p>Reserve covers the estimate.</p>
@@ -466,7 +466,7 @@ function Protection({ s, review, fund }: Props & { fund: () => void }) {
           })
         }
       >
-        Review protection
+        Review automation
       </button>
     </>
   )
@@ -677,7 +677,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
           state.reserve.topUpSkipsNow.length,
         )}</p>
       )}
-      <p>Checks cover the network. They don’t guarantee action on your loan. Monitor health and deadlines.</p>
+      <p>A network scan does not confirm action on this loan. Deadlines still apply.</p>
     </section>
   )
 }

@@ -141,8 +141,8 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <section className="panel pairs">
         <div className="pairline labels">
           <span>Loan / Collateral</span>
-          <span>Best lend APR</span>
-          <span>Best borrow APR</span>
+          <span>Highest lend APR</span>
+          <span>Lowest borrow APR</span>
           <span>Offered</span>
           <span>Requested</span>
           <span>Orders</span>
@@ -260,7 +260,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
   const [q, set] = useState(''),
     [side, choose] = useState('All'),
     [term, days] = useState(''),
-    [sort, order] = useState('Best rate')
+    [sort, order] = useState('APR by side')
   const list = rows
     .filter(
       (o) =>
@@ -296,7 +296,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
             ))}
         </select>
         <select value={sort} aria-label="Sort orders" onChange={(e) => order(e.target.value)}>
-          {['Best rate', 'Newest', 'Shortest term'].map((x) => (
+          {['APR by side', 'Newest', 'Shortest term'].map((x) => (
             <option key={x}>{x}</option>
           ))}
         </select>
@@ -394,7 +394,7 @@ function CompareNetworks({ pair, lend, account }: { pair: Pair; lend: boolean; a
                     : count(rows, !lend) +
                       ' ' +
                       pair.coin +
-                      (lend ? ' requested · Best lend APR ' : ' offered · Best borrow APR ') +
+                      (lend ? ' requested · Highest lend APR ' : ' offered · Lowest borrow APR ') +
                       best(rows, lend)}
               </span>
               <ArrowRight aria-hidden="true" />
@@ -470,7 +470,7 @@ export function Market({
       <TokenChecks key={pair.id} pair={pair} />
       {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
         <strong>No open direct orders in this snapshot</strong>
-        <p>Check Auto-lend for other liquidity or post your own terms. Funding is not guaranteed. Cancel an unfilled order to release its reserved funds.</p>
+        <p>Check Auto-lend for other liquidity or post your own terms. Funding depends on matching. Cancel an unfilled order to release its reserved funds.</p>
         <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>Post lending offer</a><a href={'#/markets/'+pair.id+'/post-borrow'}>Post borrowing request</a></div>
       </div>}
       {account && (

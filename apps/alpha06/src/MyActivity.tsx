@@ -105,7 +105,7 @@ export function MyActivity({ account }: { account: string }) {
         </button>
         {reserves && (
           <p>
-            Reserve movements in loaded receipts. Load older activity for earlier deposits, releases and automatic
+            Reserve movements in loaded receipts. Load older activity for earlier additions, releases and automatic
             actions.
           </p>
         )}

@@ -268,7 +268,7 @@ export function Depth({
                   )
                 ) : !auto ? (
                   result === undefined ? (
-                    'Checking shared balances…'
+                    'Checking lending balances…'
                   ) : (
                     'Fresh Auto-lend data unavailable.'
                   )
@@ -285,7 +285,7 @@ export function Depth({
                     )}
                     <small>
                       Shared funds counted once here, including your rules. Rates can rise. Posting locks collateral. A
-                      posted request needs matching. Check Best match separately for instant access.
+                      posted request needs matching. Check Find matches separately for instant access.
                     </small>
                   </>
                 )}
@@ -295,7 +295,7 @@ export function Depth({
         )
       })}
       <p className="note">
-        Direct totals add individual takes from the best rate. Each opens a separate loan on its own terms. Your orders
+        Direct totals add individual takes in the displayed rate order. Each opens a separate loan on its own terms. Your orders
         and partially filled orders are excluded. Expand a row to review or copy an APR.
       </p>
     </>

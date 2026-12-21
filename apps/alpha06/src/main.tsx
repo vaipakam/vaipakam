@@ -150,7 +150,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
       document.removeEventListener('visibilitychange', visible)
     }
   }, [refresh])
-  const page = tabs.find((t) => t[0] === path)?.[0] ?? 'home',
+  const page = path === 'insights' || path === 'guide' ? path : tabs.find((t) => t[0] === path)?.[0] ?? 'home',
     pair = pairs.find((x) => x.id === id)
 
   const privatePage = page === 'portfolio' && id === 'private'
@@ -183,7 +183,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const browse = (page === 'markets' && !pair) || page === 'orders'
   const itemPage = page === 'markets' && (id === 'rent' || id === 'nft')
   const scope =
-    page === 'home'
+    page === 'insights'
       ? 'home'
       : !browse || (itemPage && payload)
         ? 'off'
@@ -318,11 +318,13 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
               >
                 How it works
               </button>
+              <a href="#/guide" onClick={() => settings(false)}>{t('User guide')}</a>
+              <a href="#/insights" onClick={() => settings(false)}>{t('Insights')}</a>
               <details>
                 <summary>Glossary</summary>
                 <p>
-                  APR is the annual interest rate. Collateral is the asset pledged to secure a loan. A vault holds your
-                  deposited or reserved assets on one network.
+                  APR is the annual interest rate. Collateral is the asset pledged for a loan. A vault holds your
+                  available or reserved assets on one network.
                 </p>
               </details>
               <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
@@ -494,8 +496,14 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
         ) : page === 'home' ? (
           <>
             <Home t={t} connected={!!account} feed={content} />
-            <Overview books={networks.all} title={t('Protocol overview')} />
+            <div className="section guideLinks">
+              <a href="#/guide">{t('User guide')} →</a>
+              <a href="#/insights">{t('Insights')} →</a>
+            </div>
           </>
+        ) : page === 'insights' ? (
+          <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}</h1>
+          <Overview books={networks.all} title={t('Protocol overview')} /></>
         ) : itemPage ? (
           <Items
             ids={networks.ids}
@@ -611,7 +619,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           <h3>3. Review before signing</h3>
           <p>
             Take an existing order or post your own. Collateral may be liquidated and funds can be lost. Borrowed funds
-            arrive in the protocol vault.
+            arrive in your own vault.
           </p>
           <p>
             Use Portfolio to repay, collect payouts or cancel an order. Claims go to your vault. Withdraw available

@@ -50,7 +50,7 @@ function ReturnsScan() {
   return (
     <p role="status">
       {network.name} · {!scan ? 'Automatic reinvestment status unavailable. Check returns manually.'
-        : scan.scanned ? 'Last network scan for reinvestment at ' + new Date(scan.at * 1000).toLocaleTimeString() + '. Reinvestment is not guaranteed.'
+        : scan.scanned ? 'Last scan of this network for reinvestment · ' + new Date(scan.at * 1000).toLocaleTimeString() + '. A scan does not confirm reinvestment.'
         : 'The keeper reports automatic reinvestment is off. Check repaid loans in Portfolio and claim available funds manually.'}
     </p>
   )
@@ -513,7 +513,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
                 {action.kind === 'Stop rule'
                   ? 'Ends matching for this rule and removes its settings. Existing loans continue.'
                   : action.kind === 'Reinvest'
-                    ? 'Anyone can return eligible repayments to your shared balance for new loans.'
+                    ? 'Anyone can return eligible repayments to your lending balance for new loans.'
                     : 'Only you may recommit returns. The rule can still lend available funds.'}
               </p>
             </>
@@ -528,7 +528,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
                 {p.continuous ? 'No end date' : 'Agreed maturity by ' + new Date(Number(p.until) * 1000).toUTCString()}
               </p>
               <p>
-                Anyone can match this rule against your shared balance after the waiting period. Allows full-term and
+                Anyone can match this rule against your lending balance after the waiting period. Allows full-term and
                 pro-rata interest and partial repayment.{' '}
                 {p.continuous
                   ? 'Reinvestment starts on. You can turn it off separately. Stopping the rule leaves existing loans in place.'
@@ -558,7 +558,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
               {p?.continuous && (
                 <label className="check">
                   <input type="checkbox" checked={recycle} onChange={(e) => consent(e.target.checked)} />I allow ongoing
-                  matching and reinvestment of eligible returns into my shared balance.
+                  matching and reinvestment of eligible returns into my lending balance.
                 </label>
               )}
               {preview.warning && (

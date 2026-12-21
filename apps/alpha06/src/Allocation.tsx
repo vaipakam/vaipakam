@@ -30,7 +30,7 @@ export function Allocation({
         {plan.orders.length === 1 ? 'Single offer' : plan.orders.length + ' loans'} · {pct(plan.apr)} weighted APR
       </b>
       <p>
-        {{ balanced: 'Best overall', cost: 'Lowest estimated cost', fewest: 'Fewest loans' }[plan.preference]} among direct routes checked.{' '}
+        {{ balanced: 'Cost and loan count', cost: 'Lowest estimated cost', fewest: 'Fewest loans' }[plan.preference]} among direct routes checked.{' '}
         {plan.limited && 'Three-loan searches use the ' + tripleLimit + ' lowest estimated costs per unit.'}
       </p>
       <dl>

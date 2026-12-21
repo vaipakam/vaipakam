@@ -51,7 +51,7 @@ export function BorrowingCards({
                 ) : (
                   <p>{g.topUpsEnabled === false
                     ? 'Automatic collateral top-ups are off.'
-                    : 'Reserve estimate unavailable. Check protection settings.'}</p>
+                    : 'Reserve estimate unavailable. See automation settings.'}</p>
                 )}
                 <p>{g.next ? 'Next payment · ' + displayTime(g.next) : 'Next payment unavailable'}</p>
                 {g.parts.some((p) => !p.due || p.checkpoint === undefined) && (
@@ -79,7 +79,7 @@ export function BorrowingCards({
                     </a>
                   )}
                   <button onClick={() => automate(g.parts[0])}>
-                    {g.reserve?.gap ? 'Review shortfall' : 'Manage protection'}
+                    {g.reserve?.gap ? 'Review shortfall' : 'Manage automation'}
                   </button>
                   {g.parts.length > 1 && (
                     <button className="primary" onClick={() => choose(g)}>

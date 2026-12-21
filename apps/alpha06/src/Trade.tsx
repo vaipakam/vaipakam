@@ -169,7 +169,7 @@ export function Ticket({initialPost,
               mode(x)
             }}
           >
-            {x ? 'Best match' : lend ? 'One-time' : 'Set rate'}
+            {x ? 'Find matches' : lend ? 'One-time' : 'Set rate'}
           </button>
         ))}
         {lend && (
@@ -335,23 +335,23 @@ export function Ticket({initialPost,
             {find ? (
               <>
                 <p>
-                  Best posted rates first. Each review takes one order on its own terms.{' '}
+                  Lender offers start with the lowest APR. Borrower requests start with the highest APR. Each review takes one order on its own terms.{' '}
                   {lend
                     ? 'A direct take can close a request at its minimum.'
-                    : 'Repay early to save interest. Each loan has a due date, even when you search any term.'}
+                    : 'Early repayment reduces interest only on pro-rata loans. Each loan has a due date, even when you search any term.'}
                 </p>
                 {!lend && (
                   <details className="routingOptions">
-                    <summary>Routing · {preference === 'balanced' ? 'Best overall' : preference === 'fewest' ? 'Fewest loans' : 'Lowest cost'}</summary>
+                    <summary>Routing · {preference === 'balanced' ? 'Cost and loan count' : preference === 'fewest' ? 'Fewest loans' : 'Lowest cost'}</summary>
                     <div className="row">
                       {(['balanced', 'cost', 'fewest'] as const).map((value, i) => (
                         <button type="button" key={value} aria-pressed={value === preference}
                           className={value === preference ? 'primary' : ''} onClick={() => prefer(value)}>
-                          {['Best overall', 'Lowest cost', 'Fewest loans'][i]}
+                          {['Cost and loan count', 'Lowest cost', 'Fewest loans'][i]}
                         </button>
                       ))}
                     </div>
-                    <small>Applies to complete direct and instant routes. Best overall favors fewer loans when each avoided loan costs up to 0.01% of principal extra. Lowest cost compares interest and opening fees. Fewer loans can save gas but may cost more in interest. Gas is estimated after signing.</small>
+                    <small>Applies to complete direct and instant routes. Cost and loan count favors fewer loans when each avoided loan costs up to 0.01% of principal extra. Lowest cost compares interest and opening fees. Fewer loans can save gas but may cost more in interest. Gas is estimated after signing.</small>
                   </details>
                 )}
                 {!lend &&
@@ -421,8 +421,7 @@ export function Ticket({initialPost,
                 )}
                 {!lend && valid && d > 0 && (
                   <p>
-                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A match
-                    is not guaranteed.
+                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A request may remain unmatched.
                   </p>
                 )}
                 {valid && !list.length && !smaller && (

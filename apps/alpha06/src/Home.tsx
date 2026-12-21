@@ -18,7 +18,7 @@ export function Home({ feed, connected, t }: { t: (key: string) => string; feed?
       <section className="choices">
         {(
           [
-            ['Lend', 'Earn interest on your tokens.', 'markets/lend', ArrowUpRight],
+            ['Lend', 'Offer tokens at a fixed annual rate.', 'markets/lend', ArrowUpRight],
             ['Borrow', 'Use collateral to borrow tokens.', 'markets/borrow', ArrowDownLeft],
             ['Rent', 'Explore NFT usage rights.', 'markets/rent', KeyRound],
           ] as const

@@ -343,7 +343,7 @@ function Editor({
             </p>
           )}
           <p>
-            Protocol share of earnings · {pct(Number(review.share))}. Fees may change. No guaranteed return. You may
+            Protocol share of earnings · {pct(Number(review.share))}. Fees may change. Returns depend on settlement. You may
             lose all funds.
           </p>
           <p>
@@ -358,7 +358,7 @@ function Editor({
                     : 'Lock this NFT as collateral. You can lose it if you default.'
                 : 'Posting reserves ' +
                   (review.paysCash ? exact(review.total) + ' mUSDC' : 'your NFT') +
-                  ' in your vault. Matching is not guaranteed. Cancel an unfilled order to release the reserve, even after expiry.'
+                  ' in your vault. The order may remain open. Cancel an unfilled order to release the reserve, even after expiry.'
               : review.paysCash
                 ? 'Approve ' + exact(review.total) + ' mUSDC. Approval remains if the next step fails.'
                 : contract === collections[2]
@@ -555,7 +555,7 @@ export function CancelItem({ account, id }: { account: Address; id: number }) {
     <details>
       <summary>Cancel order #{id}</summary>
       <p>
-        Cancelling returns remaining escrow to the position holder’s vault. It does not remove wallet approvals. Network
+        Cancelling returns remaining reserved assets to the position holder’s vault. It does not remove wallet approvals. Network
         fees apply.
       </p>
       <button

@@ -722,7 +722,7 @@ function Manage({
                   {purpose === 'Add collateral' && (
                     <div className="access">
                       <b>
-                        Collateral after deposit · {exact(r.l.collateralAmount + r.part)} {token}
+                        Collateral after adding funds · {exact(r.l.collateralAmount + r.part)} {token}
                       </b>
                       <p>
                         Health factor · {healthText(r.hf)} →{' '}

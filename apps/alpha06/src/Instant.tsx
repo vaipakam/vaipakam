@@ -115,7 +115,7 @@ export function InstantRule({ data, rule, changed }: { data: Data; rule: Rule; c
           {!done && (
             <>
               <p>
-                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your shared balance
+                Instant fills are <strong>{on ? 'on' : 'off'}</strong>. Borrowers can use your lending balance
                 directly at the rule’s effective minimum APR, without waiting for a keeper or another signature.
               </p>
               <p>
@@ -299,7 +299,7 @@ function InstantReview({
       {q && !done && (
         <>
           <small>
-            Estimated cost through maturity, before discounts and gas. Ranked by {terms.preference === 'fewest' ? 'fewest loans' : terms.preference === 'balanced' ? 'best overall' : 'lowest cost'}. Auto-lend wins equal-cost, equal-size ties.
+            Estimated cost through maturity, before discounts and gas. Ranked by {terms.preference === 'fewest' ? 'fewest loans' : terms.preference === 'balanced' ? 'cost and loan count' : 'lowest cost'}. Auto-lend wins equal-cost, equal-size ties.
           </small>
           {directFirst && alternative}
           <h3>Instant · {estimate(q.cost) + coin} estimated cost</h3>
