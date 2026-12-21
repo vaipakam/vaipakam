@@ -29,7 +29,9 @@ import {
   protectionExitTerms,
   protectionStepAddresses,
   protectionStepFigure,
+  protectionStepUntil,
   type ProtectionExitSettings,
+  type ProtectionUntil,
   type ProtectionPhase,
   type ProtectionStepKind,
 } from '../protectionSteps.mjs';
@@ -263,6 +265,11 @@ export type TelegramAlert =
        *  step, on a cancel, and where the record carries none (the alert then
        *  says the settings are not stated). */
       exit: ProtectionExitSettings | null;
+      /** #4890 — a later time the step names, with what it is (a recovery
+       *  claim's lapse, the earliest new claim, the end of a new owner's
+       *  cool-down), read by the one rule `protectionStepUntil`. Null where
+       *  the step names none. */
+      until: ProtectionUntil | null;
     }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
@@ -569,6 +576,9 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
   if (payout === undefined) return null;
   const exit = parseStepExit(a.step as ProtectionStepKind, phase, a.exit);
   if (exit === undefined) return null;
+  // A later time: absent reads as none; present, it must be one the rule reads.
+  const until = a.until === null || a.until === undefined ? null : protectionStepUntil(a.until);
+  if (until === null && a.until !== null && a.until !== undefined) return null;
   // The figure: a decimal the one rule can read for this kind, or none.
   const rawValue = a.value ?? null;
   const rawAmount = a.amount ?? null;
@@ -583,6 +593,7 @@ function parseProtectionStep(a: Record<string, unknown>): TelegramAlert | null {
     kind: 'protectionStep',
     payout,
     exit,
+    until,
     value,
     amount,
     other,
@@ -711,6 +722,7 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
           .join('') +
         figureText(sc, ctx.locale, a) +
         exitText(sc, a) +
+        (a.until === null ? '' : sc.until[a.until.label](new Date(a.until.at * 1000).toISOString().slice(0, 16).replace('T', ' '))) +
         payoutText(sc, a.step, a.phase, a.payout) +
         (a.by === null ? '' : sc.by(a.by)) +
         (a.lockHint ? sc.notYouLock : sc.notYou);

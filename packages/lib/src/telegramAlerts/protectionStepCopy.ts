@@ -70,6 +70,8 @@ export type StepCopy = {
   exitFastOn: string;
   exitFastOff: string;
   exitNotStated: string;
+  /** #4890 — a later time the step names (`protectionStepUntil`); `t` a UTC date and time. */
+  until: Record<'claimLapses' | 'newClaimFrom' | 'cooldownEnds', (t: string) => string>;
 };
 
 const COPY: Record<Locale, StepCopy> = {
@@ -149,6 +151,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " In a fast-moving market: sells without waiting for calm.",
     exitFastOff: " In a fast-moving market: waits for calm before selling.",
     exitNotStated: " Settings: this record does not state them.",
+    until: { claimLapses: (t) => ` The claim lapses at ${t} UTC: if it has not run by then, it is void.`, newClaimFrom: (t) => ` A new claim can be asked from ${t} UTC.`, cooldownEnds: (t) => ` Changes that loosen the account's protection are refused until ${t} UTC.` },
   },
   es: {
     what: {
@@ -226,6 +229,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " En un mercado de movimientos rápidos: vende sin esperar calma.",
     exitFastOff: " En un mercado de movimientos rápidos: espera calma antes de vender.",
     exitNotStated: " Ajustes: este registro no los indica.",
+    until: { claimLapses: (t) => ` La reclamación caduca el ${t} UTC: si no se ha ejecutado para entonces, queda sin efecto.`, newClaimFrom: (t) => ` Se puede pedir una nueva reclamación desde el ${t} UTC.`, cooldownEnds: (t) => ` Los cambios que reducen la protección de la cuenta se rechazan hasta el ${t} UTC.` },
   },
   fr: {
     what: {
@@ -303,6 +307,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " Dans un marché qui bouge vite : vend sans attendre le calme.",
     exitFastOff: " Dans un marché qui bouge vite : attend le calme avant de vendre.",
     exitNotStated: " Réglages : cet enregistrement ne les indique pas.",
+    until: { claimLapses: (t) => ` La réclamation expire le ${t} UTC : si elle n’a pas été exécutée d’ici là, elle est nulle.`, newClaimFrom: (t) => ` Une nouvelle réclamation peut être demandée à partir du ${t} UTC.`, cooldownEnds: (t) => ` Les changements qui réduisent la protection du compte sont refusés jusqu’au ${t} UTC.` },
   },
   de: {
     what: {
@@ -380,6 +385,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " In einem schnellen Markt: verkauft, ohne auf Ruhe zu warten.",
     exitFastOff: " In einem schnellen Markt: wartet vor dem Verkauf auf Ruhe.",
     exitNotStated: " Einstellungen: in diesem Eintrag nicht genannt.",
+    until: { claimLapses: (t) => ` Der Anspruch verfällt am ${t} UTC: Wurde er bis dahin nicht ausgeführt, ist er ungültig.`, newClaimFrom: (t) => ` Ein neuer Anspruch kann ab ${t} UTC gestellt werden.`, cooldownEnds: (t) => ` Änderungen, die den Schutz des Kontos lockern, werden bis ${t} UTC abgelehnt.` },
   },
   ja: {
     what: {
@@ -457,6 +463,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " 相場が急変しているとき：落ち着くのを待たずに売却。",
     exitFastOff: " 相場が急変しているとき：落ち着くのを待ってから売却。",
     exitNotStated: " 設定：この記録には記載がありません。",
+    until: { claimLapses: (t) => ` 請求は${t} UTCに失効します：それまでに実行されなければ無効です。`, newClaimFrom: (t) => ` 新しい請求は${t} UTCから申請できます。`, cooldownEnds: (t) => ` アカウントの保護を緩める変更は${t} UTCまで拒否されます。` },
   },
   zh: {
     what: {
@@ -534,6 +541,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " 市场快速变动时：不等待平稳即出售。",
     exitFastOff: " 市场快速变动时：等待平稳后再出售。",
     exitNotStated: " 设置：本记录未写明。",
+    until: { claimLapses: (t) => ` 该申领于${t} UTC失效：届时尚未执行则作废。`, newClaimFrom: (t) => ` 可从${t} UTC起提出新的申领。`, cooldownEnds: (t) => ` 放宽账户保护的更改在${t} UTC之前会被拒绝。` },
   },
   ko: {
     what: {
@@ -611,6 +619,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " 시장이 급변할 때: 안정을 기다리지 않고 매도.",
     exitFastOff: " 시장이 급변할 때: 안정될 때까지 기다린 뒤 매도.",
     exitNotStated: " 설정: 이 기록에는 나와 있지 않음.",
+    until: { claimLapses: (t) => ` 청구는 ${t} UTC에 만료됩니다: 그때까지 실행되지 않으면 무효입니다.`, newClaimFrom: (t) => ` 새 청구는 ${t} UTC부터 요청할 수 있습니다.`, cooldownEnds: (t) => ` 계정 보호를 완화하는 변경은 ${t} UTC까지 거부됩니다.` },
   },
   hi: {
     what: {
@@ -688,6 +697,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " तेज़ी से बदलते बाज़ार में: शांति की प्रतीक्षा किए बिना बेचता है।",
     exitFastOff: " तेज़ी से बदलते बाज़ार में: बेचने से पहले शांति की प्रतीक्षा करता है।",
     exitNotStated: " सेटिंग्स: यह रिकॉर्ड इन्हें नहीं बताता।",
+    until: { claimLapses: (t) => ` दावा ${t} UTC पर समाप्त हो जाता है: अगर तब तक नहीं चला, तो यह अमान्य है।`, newClaimFrom: (t) => ` नया दावा ${t} UTC से माँगा जा सकता है।`, cooldownEnds: (t) => ` खाते की सुरक्षा ढीली करने वाले बदलाव ${t} UTC तक अस्वीकार किए जाते हैं।` },
   },
   ta: {
     what: {
@@ -765,6 +775,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " வேகமாக மாறும் சந்தையில்: அமைதிக்குக் காத்திருக்காமல் விற்கும்.",
     exitFastOff: " வேகமாக மாறும் சந்தையில்: விற்கும் முன் அமைதிக்குக் காத்திருக்கும்.",
     exitNotStated: " அமைப்புகள்: இந்தப் பதிவு அவற்றைக் குறிப்பிடவில்லை.",
+    until: { claimLapses: (t) => ` கோரிக்கை ${t} UTC அன்று காலாவதியாகும்: அதுவரை இயங்காவிட்டால் அது செல்லாது.`, newClaimFrom: (t) => ` புதிய கோரிக்கையை ${t} UTC முதல் கேட்கலாம்.`, cooldownEnds: (t) => ` கணக்கின் பாதுகாப்பைத் தளர்த்தும் மாற்றங்கள் ${t} UTC வரை மறுக்கப்படும்.` },
   },
   ar: {
     what: {
@@ -842,6 +853,7 @@ const COPY: Record<Locale, StepCopy> = {
     exitFastOn: " في سوق سريعة الحركة: يبيع دون انتظار الهدوء.",
     exitFastOff: " في سوق سريعة الحركة: ينتظر الهدوء قبل البيع.",
     exitNotStated: " الإعدادات: لا يذكرها هذا السجل.",
+    until: { claimLapses: (t) => ` تنقضي المطالبة في ${t} UTC: إن لم تُنفَّذ بحلول ذلك الوقت فهي لاغية.`, newClaimFrom: (t) => ` يمكن طلب مطالبة جديدة اعتبارًا من ${t} UTC.`, cooldownEnds: (t) => ` تُرفض التغييرات التي تخفّف حماية الحساب حتى ${t} UTC.` },
   },
 };
 

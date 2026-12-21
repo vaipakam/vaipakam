@@ -89,6 +89,13 @@ describe('#4890 — a protection_step row', () => {
     expect(s({ step: 'exitLoosen' }).exit).toBeUndefined();
   });
 
+  it('keeps a later time the step names only when the one rule reads it (#4890)', () => {
+    const s = (data: Record<string, unknown>) => protectionStepOf(row({ phase: 'requested', step: 'recoveryClaim', ...data }))!;
+    expect(s({ until: { label: 'claimLapses', at: 3_000 } }).until).toEqual({ label: 'claimLapses', at: 3_000 });
+    expect(s({ until: { label: 'later', at: 3_000 } }).until).toBeUndefined();
+    expect(s({ until: { label: 'claimLapses', at: -1 } }).until).toBeUndefined();
+  });
+
   it('accepts every kind and phase the one classifier names', () => {
     for (const step of PROTECTION_STEP_KINDS) {
       for (const phase of PROTECTION_PHASES) {

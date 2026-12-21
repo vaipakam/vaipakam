@@ -1393,6 +1393,9 @@ const copySource = {
       exitFastOn: 'In a fast-moving market: sells without waiting for calm',
       exitFastOff: 'In a fast-moving market: waits for calm before selling',
       exitNotStated: 'Settings: this record does not state them',
+      untilClaimLapses: tmpl("The claim lapses at {{when}}: if it has not run by then, it is void", ['when']),
+      untilNewClaimFrom: tmpl("A new claim can be asked from {{when}}", ['when']),
+      untilCooldownEnds: tmpl("Changes that loosen the account's protection are refused until {{when}}", ['when']),
       // #4890 — what a payout moves, as its event states it. The amount the
       // event records, what the recipient measurably received and what
       // stays queued are three figures, never folded into one.

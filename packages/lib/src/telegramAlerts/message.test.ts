@@ -636,6 +636,21 @@ describe('#4890 protection step alert', () => {
     expect(parseAddressedAlert(step({ step: 'exitLoosen', exit: { actInFastMarket: 'yes' } }))).toBeNull();
   });
 
+  it('states a later time the step names, by what it is, and refuses one the rule cannot read (#4890)', () => {
+    const text = (over: Record<string, unknown>, locale = 'en') =>
+      renderTelegramAlert(parseAddressedAlert(step({ step: 'recoveryClaim', ...over })) as AddressedAlert, { ...ctx, locale }).text;
+    const when = new Date(1_800_086_400 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    expect(text({ until: { label: 'claimLapses', at: 1_800_086_400 } })).toContain(`The claim lapses at ${when} UTC: if it has not run by then, it is void.`);
+    expect(text({ phase: 'cancelled', effectiveAt: null, until: { label: 'newClaimFrom', at: 1_800_086_400 } })).toContain(`A new claim can be asked from ${when} UTC.`);
+    expect(text({ step: 'replacement', phase: 'completed', effectiveAt: null, until: { label: 'cooldownEnds', at: 1_800_086_400 } })).toContain(
+      `refused until ${when} UTC.`,
+    );
+    expect(text({ until: { label: 'claimLapses', at: 1_800_086_400 } }, 'ja')).toContain(when);
+    expect(text({})).not.toContain('lapses');
+    expect(parseAddressedAlert(step({ until: { label: 'someday', at: 1 } }))).toBeNull();
+    expect(parseAddressedAlert(step({ until: { label: 'claimLapses', at: '1800000000' } }))).toBeNull();
+  });
+
   it('names role 2 as the proposed new owner, never a recovery address (#4890)', () => {
     const m = parseAddressedAlert(step({ step: 'role', phase: 'completed', effectiveAt: null, value: '2' })) as AddressedAlert;
     const t = renderTelegramAlert(m, ctx).text;

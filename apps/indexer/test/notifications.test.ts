@@ -1142,6 +1142,15 @@ describe('#3719 — terms and protection rows', () => {
     expect(JSON.parse(rows[0].dataJson)).toMatchObject({ step: 'readyTopUp', phase: 'completed', subject: SITE.toLowerCase(), value: '5' });
   });
 
+  it("#4890: a recovery claim row carries when it lapses; a replacement row when its cool-down ends", () => {
+    const rows = plan([
+      withTx(ev('RecoveryClaimRequested', { account: LENDER, recovery: KEEPER, requestedAt: 1_000n, runnableAt: 2_000n, lapsesAt: 3_000n }, 400n, 1)),
+      withTx(ev('PrimaryReplaced', { account: LENDER, previousOwner: SITE, newOwner: KEEPER, cooldownUntil: 4_000n }, 401n, 1)),
+    ]);
+    expect(JSON.parse(rows[0].dataJson)).toMatchObject({ step: 'recoveryClaim', until: { label: 'claimLapses', at: 3_000 } });
+    expect(JSON.parse(rows[1].dataJson)).toMatchObject({ step: 'replacement', until: { label: 'cooldownEnds', at: 4_000 } });
+  });
+
   it('#4890: the archive replay reads the transaction, so a replayed role change is not doubled either', async () => {
     const r = createSqliteD1(ALL_MIGRATIONS);
     const ins = r.db.prepare(

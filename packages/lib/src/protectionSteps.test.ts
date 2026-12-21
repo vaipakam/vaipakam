@@ -15,6 +15,7 @@ import {
   protectionExitTerms,
   protectionStepAddresses,
   protectionStepFigure,
+  protectionStepUntil,
   withoutDuplicateRoleChanges,
   type ProtectionSourceLog,
 } from './protectionSteps.mjs';
@@ -57,8 +58,8 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['RecoveryClaimSettingRequested', { account: ACC, wait: 604_800, at: T, by: BY }, { kind: 'claimSetting', phase: 'requested', value: '604800', effectiveAt: Number(T) }],
   ['RecoveryClaimSettingCancelled', { account: ACC, at: T, by: BY }, { kind: 'claimSetting', phase: 'cancelled', by: BY, effectiveAt: null }],
   ['RecoveryClaimSettingChanged', { account: ACC, allowed: true, wait: 604_800 }, { kind: 'claimSetting', phase: 'completed', value: '604800' }],
-  ['RecoveryClaimRequested', { account: ACC, recovery: SUB, requestedAt: T - 10n, runnableAt: T, lapsesAt: T + 10n }, { kind: 'recoveryClaim', phase: 'requested', subject: SUB, by: SUB, effectiveAt: Number(T) }],
-  ['RecoveryClaimEnded', { account: ACC, requestedAt: T, by: BY, reason: 0, newRequestAt: T + 1n }, { kind: 'recoveryClaim', phase: 'cancelled', by: BY, reason: 0 }],
+  ['RecoveryClaimRequested', { account: ACC, recovery: SUB, requestedAt: T - 10n, runnableAt: T, lapsesAt: T + 10n }, { kind: 'recoveryClaim', phase: 'requested', subject: SUB, by: SUB, effectiveAt: Number(T), until: { label: 'claimLapses', at: Number(T + 10n) } }],
+  ['RecoveryClaimEnded', { account: ACC, requestedAt: T, by: BY, reason: 0, newRequestAt: T + 1n }, { kind: 'recoveryClaim', phase: 'cancelled', by: BY, reason: 0, until: { label: 'newClaimFrom', at: Number(T + 1n) } }],
   ['AccountRecovered', { account: ACC, recovery: SUB, by: BY, role: 0 }, { kind: 'clawback', phase: 'completed', subject: SUB, by: BY }],
   ['PositionMoveRequested', { account: ACC, to: SUB, readyAt: T, by: BY }, { kind: 'positionMove', phase: 'requested', subject: SUB, effectiveAt: Number(T) }],
   ['PositionMoveCancelled', { account: ACC, readyAt: T, by: BY }, { kind: 'positionMove', phase: 'cancelled', by: BY, effectiveAt: null }],
@@ -66,7 +67,7 @@ const CASES: [string, Record<string, unknown>, Record<string, unknown> | null][]
   ['ReplacementProposed', { account: ACC, nominee: SUB, by: BY, round: 1 }, { kind: 'replacement', phase: 'requested', subject: SUB, by: BY, effectiveAt: null }],
   ['ReplacementScheduled', { account: ACC, nominee: SUB, readyAt: T }, { kind: 'replacement', phase: 'requested', subject: SUB, effectiveAt: Number(T) }],
   ['ReplacementCancelled', { account: ACC, nominee: SUB, by: BY }, { kind: 'replacement', phase: 'cancelled', subject: SUB, by: BY }],
-  ['PrimaryReplaced', { account: ACC, previousOwner: OTHER, newOwner: SUB, cooldownUntil: T }, { kind: 'replacement', phase: 'completed', subject: SUB }],
+  ['PrimaryReplaced', { account: ACC, previousOwner: OTHER, newOwner: SUB, cooldownUntil: T }, { kind: 'replacement', phase: 'completed', subject: SUB, until: { label: 'cooldownEnds', at: Number(T) } }],
   ['ReplacementDelayRequested', { account: ACC, delay: 3_600, at: T }, { kind: 'replacementDelay', phase: 'requested', value: '3600', effectiveAt: Number(T) }],
   ['ReplacementDelayLoweringDropped', { account: ACC, delay: 3_600 }, { kind: 'replacementDelay', phase: 'removed', value: '3600' }],
   ['ReplacementDelaySet', { account: ACC, previous: 7_200, delay: 3_600 }, { kind: 'replacementDelay', phase: 'completed', value: '3600' }],
@@ -332,5 +333,28 @@ describe('the role-change duplicate', () => {
       ['replacement', 'replaced'],
       ['replacement', 'requested'],
     ]);
+  });
+});
+
+describe('#4890 protectionStepUntil', () => {
+  it('reads a known label and a time, and nothing else', () => {
+    expect(protectionStepUntil({ label: 'claimLapses', at: 2_000 })).toEqual({ label: 'claimLapses', at: 2_000 });
+    expect(protectionStepUntil({ label: 'later', at: 2_000 })).toBeNull();
+    expect(protectionStepUntil({ label: 'cooldownEnds', at: 0 })).toBeNull();
+    expect(protectionStepUntil({ label: 'cooldownEnds', at: '2000' })).toBeNull();
+    expect(protectionStepUntil(null)).toBeNull();
+  });
+
+  it('a recovery claim keeps its lapse even once it is runnable at the block', () => {
+    const step = classifyProtectionStep(
+      log('RecoveryClaimRequested', { account: ACC, recovery: SUB, requestedAt: T - 10n, runnableAt: T, lapsesAt: T + 10n }),
+      Number(T),
+    );
+    expect(step?.until).toEqual({ label: 'claimLapses', at: Number(T + 10n) });
+  });
+
+  it('carries no later time where the event has none', () => {
+    const step = classifyProtectionStep(log('PrimaryReplaced', { account: ACC, previousOwner: OTHER, newOwner: SUB, cooldownUntil: 0n }));
+    expect(step?.until).toBeUndefined();
   });
 });

@@ -385,6 +385,8 @@ function planStep(log, blockTime, replaced) {
       payout: step.payout === undefined ? null : compact(step.payout),
       // The settings an exit instruction loosening sets (#4890).
       exit: step.exit === undefined ? null : compact(step.exit),
+      // A later time the step names, with what it is (#4890).
+      until: step.until === undefined ? null : step.until,
     }),
   };
 }

@@ -394,6 +394,35 @@ function exitOf(v) {
   };
 }
 
+/**
+ * The later times a step names besides the one it applies from (#4890), each
+ * with what it is: a recovery claim's lapse (void if not run by then), the
+ * earliest a new claim may be asked after one ended, and the end of a new
+ * owner's withdrawal cooldown. The readers state them by this label.
+ */
+export const PROTECTION_UNTIL_LABELS = Object.freeze(['claimLapses', 'newClaimFrom', 'cooldownEnds']);
+
+/** A later time with its label, or null when the event does not carry one. */
+function untilOf(label, v) {
+  const at = time(v);
+  return at === null ? null : { label, at };
+}
+
+/**
+ * The ONE reading of a step's later time (#4890): a known label and a time,
+ * or null. The bell and the chat both read a row or payload through it.
+ *
+ * @param {unknown} v
+ * @returns {{ label: 'claimLapses' | 'newClaimFrom' | 'cooldownEnds', at: number } | null}
+ */
+export function protectionStepUntil(v) {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return null;
+  const { label, at } = /** @type {Record<string, unknown>} */ (v);
+  if (typeof label !== 'string' || !PROTECTION_UNTIL_LABELS.includes(label)) return null;
+  if (typeof at !== 'number' || !Number.isSafeInteger(at) || at < 1 || at > MAX_TIME) return null;
+  return { label: /** @type {'claimLapses' | 'newClaimFrom' | 'cooldownEnds'} */ (label), at };
+}
+
 /** The step for a waiting-change event whose time is `at`. */
 function waiting(kind, at, rest) {
   return { kind, phase: 'requested', effectiveAt: time(at), ...rest };
@@ -484,7 +513,14 @@ function stepOf(eventName, a) {
           : null;
     case 'RecoveryClaimRequested':
       // The claim is the recovery address's own request; it may run from `runnableAt`.
-      return waiting('recoveryClaim', a.runnableAt, { account, subject: addr(a.recovery), by: addr(a.recovery) });
+      // It lapses at `lapsesAt` (#4890): a claim not run by then is void, so
+      // the step carries that end as well as the time it opens.
+      return waiting('recoveryClaim', a.runnableAt, {
+        account,
+        subject: addr(a.recovery),
+        by: addr(a.recovery),
+        until: untilOf('claimLapses', a.lapsesAt),
+      });
     case 'RecoveryClaimEnded': {
       const reason = small(a.reason);
       if (reason === null) return null;
@@ -494,6 +530,8 @@ function stepOf(eventName, a) {
         account,
         by: addr(a.by),
         reason,
+        // No new claim is accepted before `newRequestAt` (#4890).
+        until: untilOf('newClaimFrom', a.newRequestAt),
       };
     }
     case 'AccountRecovered': {
@@ -526,7 +564,8 @@ function stepOf(eventName, a) {
     case 'ReplacementCancelled':
       return { kind: 'replacement', phase: 'cancelled', account, subject: addr(a.nominee), by: addr(a.by) };
     case 'PrimaryReplaced':
-      return { kind: 'replacement', phase: 'completed', account, subject: addr(a.newOwner) };
+      // The new owner's withdrawals wait until `cooldownUntil` (#4890).
+      return { kind: 'replacement', phase: 'completed', account, subject: addr(a.newOwner), until: untilOf('cooldownEnds', a.cooldownUntil) };
     case 'ReplacementDelayRequested':
       return waiting('replacementDelay', a.at, { account, value: dec(a.delay) });
     case 'ReplacementDelayLoweringDropped':
@@ -650,6 +689,7 @@ export function classifyProtectionStep(log, blockTime) {
   if (step.reason !== undefined) out.reason = step.reason;
   if (step.payout !== undefined) out.payout = step.payout;
   if (step.exit !== undefined && step.exit !== null) out.exit = step.exit;
+  if (step.until !== undefined && step.until !== null) out.until = step.until;
   if (out.phase !== 'requested') out.effectiveAt = null;
   else if (out.effectiveAt !== null && typeof blockTime === 'number' && out.effectiveAt <= blockTime) {
     out.phase = 'completed';

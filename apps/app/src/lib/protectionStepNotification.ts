@@ -14,11 +14,13 @@ import {
   protectionExitTerms,
   protectionStepAddresses,
   protectionStepFigure,
+  protectionStepUntil,
   type ProtectionAddressRole,
   type ProtectionExitTerms,
   type ProtectionPhase,
   type ProtectionStepFigure,
   type ProtectionStepKind,
+  type ProtectionUntil,
 } from '@vaipakam/lib/protectionSteps';
 import type { IndexedNotification } from '../data/indexer';
 
@@ -45,6 +47,9 @@ export interface ProtectionStepRow {
   /** The settings an exit instruction loosening sets (#4890), as the
    *  classifier's one reading states them. */
   exit?: ProtectionExitTerms;
+  /** A later time the step names, with what it is (#4890): a claim's lapse,
+   *  the earliest new claim, or the end of a new owner's cool-down. */
+  until?: ProtectionUntil;
 }
 
 /**
@@ -125,6 +130,8 @@ export function protectionStepOf(row: Pick<IndexedNotification, 'kind' | 'data'>
     const exit = exitOf(d.exit);
     if (exit !== undefined) out.exit = exit;
   }
+  const until = protectionStepUntil(d.until);
+  if (until !== null) out.until = until;
   if (isPayoutStep(out.step)) {
     const payout = payoutOf(d.payout);
     if (payout !== undefined) out.payout = payout;

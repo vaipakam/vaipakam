@@ -134,7 +134,19 @@ export interface ProtectionStep {
   payout?: ProtectionPayout;
   /** An exit instruction loosening: the settings it sets (#4890). */
   exit?: ProtectionExitSettings;
+  /** A later time the step names, with what it is (#4890). */
+  until?: ProtectionUntil;
 }
+
+/** A later time a step names besides the one it applies from (#4890). */
+export type ProtectionUntilLabel = 'claimLapses' | 'newClaimFrom' | 'cooldownEnds';
+export interface ProtectionUntil {
+  label: ProtectionUntilLabel;
+  at: number;
+}
+export declare const PROTECTION_UNTIL_LABELS: readonly ProtectionUntilLabel[];
+/** The one reading of a step's later time: a known label and a time, or null. */
+export declare function protectionStepUntil(v: unknown): ProtectionUntil | null;
 
 /** What a payout event moves. Figures are decimal strings in the asset's own
  *  units; a figure the event does not carry is null. */

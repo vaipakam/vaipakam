@@ -187,6 +187,17 @@ function stepLine(s: ProtectionStepRow): string {
 /** The settings an exit instruction loosening sets (#4890): the form, the
  *  level it runs below, the tolerance and the fast-market switch. A queued or
  *  applied loosening whose record carries none says so; a cancel names none. */
+/** A later time the step names, by what it is (#4890). */
+function untilLine(u: NonNullable<ProtectionStepRow['until']>): string {
+  const p = copy.notifications.protectionStep;
+  const when = formatDateTime(u.at);
+  return u.label === 'claimLapses'
+    ? p.untilClaimLapses(when)
+    : u.label === 'newClaimFrom'
+      ? p.untilNewClaimFrom(when)
+      : p.untilCooldownEnds(when);
+}
+
 function exitLines(step: ProtectionStepRow): string[] {
   const p = copy.notifications.protectionStep;
   if (step.step !== 'exitLoosen' || step.phase === 'cancelled') return [];
@@ -264,6 +275,7 @@ function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
     else if (amount?.kind === 'unread') lines.push(p.amountUnread(amount.asset));
   }
   lines.push(...exitLines(step));
+  if (step.until !== undefined) lines.push(untilLine(step.until));
   lines.push(...payoutLines);
   if (step.by !== undefined) lines.push(p.by(shortAddr(step.by)));
   lines.push(copy.notifications.terms.notYou);
