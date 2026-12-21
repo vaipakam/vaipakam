@@ -73,7 +73,7 @@ import { fileURLToPath } from 'node:url';
 import { decodeErrorResult, erc20Abi, formatUnits, parseEventLogs, parseUnits, zeroAddress } from 'viem';
 import { addressOf, CHAINS, clientsFor, indexerOrigin, requireSigningRole } from './driver.mjs';
 import { redactUrl } from './redact.mjs';
-import { keeperPreflight, lifecycleVerdict, RUN_EVENTS, sizingProblems, slotLimits } from './autolendLifecycle.mjs';
+import { keeperPreflight, lifecycleTerms, lifecycleVerdict, requestFitProblems, RUN_EVENTS, sizingProblems, slotLimits } from './autolendLifecycle.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../../..');
@@ -107,6 +107,13 @@ if (LENDER_ROLE === BORROWER_ROLE) BLOCK('LENDER_ROLE and BORROWER_ROLE must be 
 const SLOT = Number(env('SLOT', '0'));
 // A lender has 8 slots per pair (LibVaipakam.MAX_INTENT_SLOTS).
 if (!Number.isInteger(SLOT) || SLOT < 0 || SLOT > 7) BLOCK('SLOT must be 0..7 (a lender has 8 slots per pair)');
+const DURATION_DAYS = Number(env('DURATION_DAYS', '7'));
+if (!Number.isInteger(DURATION_DAYS) || DURATION_DAYS < 1) BLOCK('DURATION_DAYS must be a whole number of days, at least 1');
+// The slot's and the requests' terms, from one builder: what the preflight
+// checks is what is sent.
+const TERMS = lifecycleTerms({ rateBps: BigInt(env('RATE_BPS', '605')), minRateBps: BigInt(env('MIN_RATE_BPS', '500')), durationDays: DURATION_DAYS });
+const FIT = requestFitProblems(TERMS.slot, TERMS.request);
+if (FIT.length) BLOCK(`the keeper would never match these requests from this slot:\n  - ${FIT.join('\n  - ')}`);
 
 const deployment = readJson('packages/contracts/src/deployments.json')[String(CHAIN_ID)];
 if (!deployment?.diamond) BLOCK(`no deployment recorded for chain ${CHAIN_ID}`);
@@ -228,10 +235,10 @@ async function postRequest(lending, collateral, amount, collateralAmount, label)
     offerType: 1,
     lendingAsset: lending.address,
     amount,
-    interestRateBps: BigInt(env('RATE_BPS', '605')),
+    interestRateBps: TERMS.request.interestRateBps,
     collateralAsset: collateral.address,
     collateralAmount,
-    durationDays: BigInt(env('DURATION_DAYS', '7')),
+    durationDays: TERMS.request.durationDays,
     assetType: 0,
     tokenId: 0n,
     quantity: 1n,
@@ -240,9 +247,9 @@ async function postRequest(lending, collateral, amount, collateralAmount, label)
     collateralAssetType: 0,
     collateralTokenId: 0n,
     collateralQuantity: 0n,
-    allowsPartialRepay: true,
+    allowsPartialRepay: TERMS.request.allowsPartialRepay,
     amountMax: amount,
-    interestRateBpsMax: BigInt(env('RATE_BPS', '605')),
+    interestRateBpsMax: TERMS.request.interestRateBpsMax,
     collateralAmountMax: collateralAmount,
     periodicInterestCadence: 0,
     expiresAt: now + 86_400n,
@@ -250,7 +257,7 @@ async function postRequest(lending, collateral, amount, collateralAmount, label)
     allowsPrepayListing: false,
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
-    useFullTermInterest: false,
+    useFullTermInterest: TERMS.request.useFullTermInterest,
     lifecycleFlex: 0,
     integrator: zeroAddress,
     linkKind: 0,
@@ -293,6 +300,9 @@ async function main() {
 
   // 2. Platform switches and both wallets' standing.
   if (await read('paused')) BLOCK('the Diamond is paused');
+  // The keeper's own operational pause: its match pass stands down while it
+  // is set, though its roll pass still scans and the roll row stays fresh.
+  if (await read('keepersPaused')) BLOCK('keepers are paused on this network (keepersPaused = true), so the keeper matches no request');
   if (!(await read('isLenderIntentEnabled'))) BLOCK('Auto-lend is switched off on this network (isLenderIntentEnabled = false)');
   // Every slot fill goes through the partial-fill match, which refuses while
   // this switch is off, whatever the keeper's own steps report.
@@ -382,7 +392,7 @@ async function main() {
   // repayments take the principal plus interest, so the borrower's wallet
   // must already hold the fee and the interest. The quote is the fee before
   // any discount, so this asks for at least what the run can need.
-  const [fee1] = await read('quoteLoanInitiationFee', [request1, BigInt(env('DURATION_DAYS', '7'))]);
+  const [fee1] = await read('quoteLoanInitiationFee', [request1, BigInt(DURATION_DAYS)]);
   const borrowerNeeds = fee1 + request1 / 100n;
   if (borrowerLending < borrowerNeeds) {
     BLOCK(`the borrower's wallet holds ${fmt(borrowerLending)}, less than ${fmt(borrowerNeeds)} (loan 1's opening fee ${fmt(fee1)} plus an interest allowance of 1%) that repaying loan 1 needs beyond what it pays out; add the difference (use the faucet)`);
@@ -414,15 +424,15 @@ async function main() {
       collateral.address,
       SLOT,
       limits.maxExposure,
-      BigInt(env('MIN_RATE_BPS', '500')),
+      TERMS.slot.minRateBps,
       maxLtvBps,
-      Math.max(30, Number(env('DURATION_DAYS', '7'))),
+      TERMS.slot.maxDurationDays,
       limits.minFill,
-      false,
+      TERMS.slot.requiresKeeperAuth,
       // Lend-until must leave room for a whole loan term after the second
       // match: the term plus a week covers the keeper waits.
-      now + BigInt(Math.max(30, Number(env('DURATION_DAYS', '7')) + 7)) * 86_400n,
-      true,
+      now + BigInt(Math.max(30, DURATION_DAYS + 7)) * 86_400n,
+      TERMS.slot.acceptsProRata,
       true,
       { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false },
       now + 600n,

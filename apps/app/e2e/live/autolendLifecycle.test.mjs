@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keeperPreflight, lifecycleVerdict, sizingProblems, slotLimits, STAGES } from './autolendLifecycle.mjs';
+import { keeperPreflight, lifecycleTerms, lifecycleVerdict, requestFitProblems, sizingProblems, slotLimits, STAGES } from './autolendLifecycle.mjs';
 
 const DIAMOND = '0x8dfc4e2cb6e68a7427a165e16496cd9e7e4cd66b';
 const LENDER = '0x00000000000000000000000000000000000000a1';
@@ -169,3 +169,26 @@ describe('slot limits and the least partial repayment (Codex #4862 r3)', () => {
     expect(sizingProblems({ ...base, minPartialBps: 3000n }).join()).toMatch(/least partial repayment/);
   });
 });
+
+describe('slot and request terms (Codex #4862 r7)', () => {
+  const base = { rateBps: 605n, minRateBps: 500n, durationDays: 7 };
+  it('the default terms fit', () => {
+    const t = lifecycleTerms(base);
+    expect(requestFitProblems(t.slot, t.request)).toEqual([]);
+    expect(t.slot.maxDurationDays).toBe(30);
+  });
+  it('refuses a least rate above the request rate', () => {
+    const t = lifecycleTerms({ ...base, minRateBps: 700n });
+    expect(requestFitProblems(t.slot, t.request).join()).toMatch(/MIN_RATE_BPS 700.*RATE_BPS 605/);
+  });
+  it('widens the slot term to fit a long request', () => {
+    const t = lifecycleTerms({ ...base, durationDays: 60 });
+    expect(requestFitProblems(t.slot, t.request)).toEqual([]);
+  });
+  it('mirrors the keeper lifecycle rule', () => {
+    const t = lifecycleTerms(base);
+    expect(requestFitProblems({ ...t.slot, acceptsProRata: false }, t.request).join()).toMatch(/interest by time/);
+    expect(requestFitProblems(t.slot, { ...t.request, useFullTermInterest: true }).join()).toMatch(/partial repayment/);
+  });
+});
+

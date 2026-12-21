@@ -112,6 +112,50 @@ export function keeperPreflight(answer, want, opts = {}) {
 }
 
 /**
+ * The terms the drive gives its slot and its two requests, built in ONE
+ * place so the preflight checks exactly what is later sent (Codex #4862 r7).
+ *
+ * @param {{ rateBps: bigint, minRateBps: bigint, durationDays: number }} c
+ */
+export function lifecycleTerms(c) {
+  const slot = {
+    minRateBps: c.minRateBps,
+    maxDurationDays: Math.max(30, c.durationDays),
+    requiresKeeperAuth: false,
+    acceptsProRata: true,
+  };
+  const request = {
+    interestRateBps: c.rateBps,
+    interestRateBpsMax: c.rateBps,
+    durationDays: BigInt(c.durationDays),
+    allowsPartialRepay: true,
+    useFullTermInterest: false,
+  };
+  return { slot, request };
+}
+
+/**
+ * Why the keeper would never match `request` from `slot`, or [] when it may.
+ * The same conditions as the keeper's borrower pre-filter
+ * (`borrowerFitsIntent` in apps/keeper/src/matcher.ts: term, the lifecycle
+ * rule, rate overlap); the asset and self-trade parts hold by construction
+ * here. Read before any write, so a mismatch is a configuration blocker and
+ * never a keeper timeout with funds committed.
+ */
+export function requestFitProblems(slot, request) {
+  const out = [];
+  if (Number(request.durationDays) > slot.maxDurationDays) {
+    out.push(`the request's term (${request.durationDays} days) is longer than the slot allows (${slot.maxDurationDays} days)`);
+  }
+  if (!request.useFullTermInterest && !slot.acceptsProRata) out.push('the request pays interest by time but the slot does not accept that');
+  if (request.useFullTermInterest && request.allowsPartialRepay) out.push('partial repayment needs interest by time, not full-term interest');
+  if (slot.minRateBps > request.interestRateBpsMax) {
+    out.push(`the slot's least rate (MIN_RATE_BPS ${slot.minRateBps}) is above the request's highest rate (RATE_BPS ${request.interestRateBpsMax})`);
+  }
+  return out;
+}
+
+/**
  * The sizes the run uses, and whether they can prove fund reuse. The second
  * request must be LARGER than what the slot holds just before the roll, and
  * no larger than what it holds after, so only the rolled funds can fill it.
