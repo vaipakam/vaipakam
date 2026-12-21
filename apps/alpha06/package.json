@@ -19,6 +19,7 @@
     "test:release": "npm test && npm run test:browser"
   },
   "dependencies": {
+    "@vaipakam/wallet-lists": "workspace:*",
     "@vaipakam/contracts": "workspace:*",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

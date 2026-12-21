@@ -1,0 +1,12 @@
+{
+  "name": "@vaipakam/wallet-lists",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./codec": "./codec.ts",
+    "./lookalike": "./lookalike.ts"
+  },
+  "dependencies": { "viem": "^2.48.4" }
+}
