@@ -729,6 +729,10 @@
       "message": "Something went wrong inside the platform: a vault's balance record was asked to release more than it holds, so the step refused instead of guessing. Nothing was changed. Please report it with the transaction.",
       "internal": true
     },
+    "StandingWidenRefused": {
+      "actor": "user",
+      "message": "Your vault refused to put money back into an Auto-lend slot by its standing terms. The reason code says which term stopped it: no standing terms, past their end date, the vault is locked or was recovered, it was locked or replaced since you signed, the slot would pass your signed ceiling, the terms do not allow interest to be renewed, the money is not free, or the loan was not funded from this slot. Nothing was changed; the money stays free in your vault."
+    },
     "OutflowExceedsFree": {
       "actor": "user",
       "message": "This asks for more than is free in your vault. Part of the balance is held for open loans, offers or queued payouts. Lower the amount to what is free and try again. Nothing was changed."
