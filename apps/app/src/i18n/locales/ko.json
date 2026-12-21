@@ -3115,6 +3115,8 @@
         "BasketReduceSettled": "바스켓 대출 축소가 정산됨",
         "BasketRepaySettled": "담보 매도로 바스켓 대출 상환",
         "BasketExitRun": "바스켓 대출 출구 지시 실행됨",
+        "BasketLegTopUpRun": "적립금에서 바스켓 대출 담보 보충됨",
+        "ReserveLegSet": "바스켓 차입의 적립 담보 지정됨",
         "LoanSaleListingTornDown": "대출 매각 등록 제거됨",
         "LoanStatusChanged": "대출 상태 업데이트됨",
         "NotificationFeeBilled": "알림 수수료 청구됨",

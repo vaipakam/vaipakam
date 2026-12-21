@@ -3115,6 +3115,8 @@
         "BasketReduceSettled": "Réduction du prêt panier réglée",
         "BasketRepaySettled": "Remboursement du prêt panier par une vente de la garantie",
         "BasketExitRun": "L'instruction de sortie du prêt panier a été exécutée",
+        "BasketLegTopUpRun": "Garantie du prêt panier complétée depuis la réserve",
+        "ReserveLegSet": "Garantie de réserve choisie pour un emprunt panier",
         "LoanSaleListingTornDown": "Annonce de vente du prêt retirée",
         "LoanStatusChanged": "Statut du prêt mis à jour",
         "NotificationFeeBilled": "Frais de notification prélevés",

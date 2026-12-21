@@ -7610,6 +7610,8 @@ const copySource = {
       BasketReduceSettled: 'Basket loan reduce settled',
       BasketRepaySettled: 'Basket loan repayment from a collateral sale',
       BasketExitRun: 'Basket loan exit instruction ran',
+      BasketLegTopUpRun: 'Basket loan leg topped up from reserve',
+      ReserveLegSet: 'Reserve leg set for a basket borrowing',
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',

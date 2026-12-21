@@ -70,6 +70,8 @@ const DELIBERATELY_NOT_HANDLED = {
     '#3808 — a queued gather withdrawn; membership only, no loans-row field changes',
   StandingInstructionsSet:
     "#3681 — a loan's standing instructions are settings the app reads from the contract; no loans-row field changes",
+  ReserveLegSet:
+    "#4537 A4 — the owner names which leg of a basket loan the borrowing's collateral reserve tops up; a borrowing setting the app reads from the contract (getBorrowingReserve), no loans-row field changes",
   StandingInstructionsCleared:
     "#3681 — as StandingInstructionsSet: settings only, no loans-row field changes",
   InterestPaidFromReserve:

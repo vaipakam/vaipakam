@@ -3115,6 +3115,8 @@
         "BasketReduceSettled": "Verringerung des Korb-Kredits abgerechnet",
         "BasketRepaySettled": "Rückzahlung des Korb-Kredits aus einem Sicherheitenverkauf",
         "BasketExitRun": "Ausstiegsauftrag für den Korb-Kredit ausgeführt",
+        "BasketLegTopUpRun": "Korb-Kredit-Sicherheit aus der Reserve aufgestockt",
+        "ReserveLegSet": "Reserve-Sicherheit für eine Korb-Kreditaufnahme festgelegt",
         "LoanSaleListingTornDown": "Verkaufsangebot des Kredits entfernt",
         "LoanStatusChanged": "Kreditstatus aktualisiert",
         "NotificationFeeBilled": "Benachrichtigungsgebühr berechnet",

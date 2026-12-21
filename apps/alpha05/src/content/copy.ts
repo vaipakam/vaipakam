@@ -4055,6 +4055,8 @@ export const copy = {
       BasketReduceSettled: B('The sale that reduced a basket-backed loan paid part of its debt; the loan stays open.'),
       BasketRepaySettled: B('The borrower sold collateral from a basket-backed loan to repay all or part of it.'),
       BasketExitRun: B('A basket-backed loan’s sell-and-repay instruction ran and sold collateral to repay it.'),
+      BasketLegTopUpRun: B('Collateral was added to one asset of a basket-backed loan from the borrower’s reserve.'),
+      ReserveLegSet: B('The borrower chose which basket asset their collateral reserve holds.'),
       LoanPreclosedDirect: B('The borrower closed a loan early.'),
       LoanRefinanced: B('A loan was refinanced onto new terms.'),
       LoanRepaid: B('A loan was repaid.'),

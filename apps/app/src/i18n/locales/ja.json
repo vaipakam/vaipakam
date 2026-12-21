@@ -3115,6 +3115,8 @@
         "BasketReduceSettled": "バスケットローンの縮小を決済",
         "BasketRepaySettled": "担保の売却によるバスケットローンの返済",
         "BasketExitRun": "バスケットローンの退出指示を実行",
+        "BasketLegTopUpRun": "リザーブからバスケットローンの担保を追加",
+        "ReserveLegSet": "バスケット借入のリザーブ担保を設定",
         "LoanSaleListingTornDown": "ローン売却の出品を削除",
         "LoanStatusChanged": "ローンの状態を更新",
         "NotificationFeeBilled": "通知手数料を請求",
