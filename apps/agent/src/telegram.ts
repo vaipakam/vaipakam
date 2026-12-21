@@ -240,6 +240,6 @@ export async function isTelegramDelivery(req: Request, botToken: string): Promis
   return diff === 0;
 }
 
-// `formatAlert` was moved to `./i18n.ts` (Phase 3b) so the message
-// body can be sent in the user's preferred locale. Keep this file
-// focused on raw Telegram API helpers.
+// Alert wording lives in the shared renderer (`@vaipakam/lib/telegramAlerts`),
+// which holds the content rules every channel follows (#4889). Keep this
+// file focused on raw Telegram API helpers.

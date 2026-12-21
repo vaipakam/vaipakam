@@ -183,7 +183,8 @@ import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from '
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
-import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { linkOrigin } from '@vaipakam/lib/telegramAlerts/contentRules';
 import { createPublicClient, http as viemHttp, type Abi, type Address, type PublicClient } from 'viem';
 import { verifyRpcChainIdentity } from '@vaipakam/lib/rpcIdentity';
 import { DEPLOYMENTS, getDeployment } from '@vaipakam/contracts/deployments';
@@ -200,6 +201,7 @@ import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDe
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
 import { pushRailConfigOf } from './pushRail';
+import { makeOwnerAlertPush } from './ownerAlertPush';
 import { alertPhraseFingerprint, alertPhraseProblem } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
@@ -1145,7 +1147,7 @@ async function pushChatChanged(env: Env, wallet: string, chainId: number): Promi
     const { title, body } = chatChangedPush(row.locale, network);
     await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: env.FRONTEND_ORIGIN.split(',')[0]!.trim() },
+      { subscriber: wallet, title, body, deepLinkUrl: linkOrigin(env.FRONTEND_ORIGIN.split(',')[0]!.trim()) ?? undefined },
     );
   } catch (err) {
     console.error('[agent] chat-change Push not sent:', redactedError(err));
@@ -1314,38 +1316,20 @@ function rotated<T>(chains: readonly T[]): T[] {
   return [...chains.slice(start), ...chains.slice(0, start)];
 }
 
-/** #3434 — the Push notice for an owner alert, to a wallet that opted in to
- *  Push on that chain; undefined when this agent has no Push signer. The
- *  notice carries the alert's title, the network and one link, the app's
- *  vault page; the full detail is in the app and in Telegram. Resolves true
- *  only when a notice was sent. */
+/** #3434 — the Push notice for an owner alert; undefined when this agent has
+ *  no Push signer. The notice itself is written by the one Push renderer
+ *  (`ownerAlertPush.ts`, #4889). */
 function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
   const signer = env.PUSH_CHANNEL_PK;
   if (!signer) return undefined;
-  const origin = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
   const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
-  return async (wallet, m) => {
-    const row = await env.DB.prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
-      .bind(wallet.toLowerCase(), m.chainId)
-      .first<{ push_channel: string | null }>();
-    // Not opted in: nothing is sent, and the caller must not count it.
-    if (!row?.push_channel) return false;
-    const network = names.get(m.chainId) ?? String(m.chainId);
-    const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
-    const body =
-      m.alert.kind === 'outflow'
-        ? `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`
-        : m.alert.kind === 'vaultCode'
-          ? `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`
-          : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
-    const where = m.alert.kind === 'delegation' ? '/protection' : m.alert.kind === 'vaultCode' ? '#vault-code' : '';
+  return makeOwnerAlertPush({
+    db: env.DB,
+    appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
+    chainName: (chainId) => names.get(chainId) ?? String(chainId),
     // Only an accepted send counts: the helper reports a failure, it does not throw.
-    const sent = await sendPush(
-      { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
-    );
-    return sent === 'accepted';
-  };
+    send: (notice) => sendPush({ ...pushRailConfigOf(env), channelPk: signer }, notice),
+  });
 }
 
 /** #1722 — what the keeper routes need: the token, the state object, the
