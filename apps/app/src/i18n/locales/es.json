@@ -3115,6 +3115,8 @@
         "BasketReduceSettled": "Reducción del préstamo de cesta liquidada",
         "BasketRepaySettled": "Pago del préstamo de cesta con una venta de la garantía",
         "BasketExitRun": "Se ejecutó la instrucción de salida del préstamo de cesta",
+        "BasketLegTopUpRun": "Garantía del préstamo de cesta reforzada desde la reserva",
+        "ReserveLegSet": "Garantía de reserva fijada para un préstamo de cesta",
         "LoanSaleListingTornDown": "Anuncio de venta del préstamo retirado",
         "LoanStatusChanged": "Estado del préstamo actualizado",
         "NotificationFeeBilled": "Comisión de notificación cobrada",

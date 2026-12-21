@@ -6836,6 +6836,22 @@ export async function processLoanLogs(
         .run();
       // RPC read-diet PR 0 — collateral grew without a status flip.
       if ((collateralAdded.meta?.changes ?? 0) > 0) entitlementUpdates++;
+    } else if (log.eventName === 'BasketLegTopUpRun') {
+      // #4537 A4 — the standing top-up on a basket loan moved collateral
+      // from the borrowing's collateral reserve into one leg, in the same
+      // vault. A basket loan's single-collateral columns stay empty, and its
+      // legs are read from the chain by the legs lane (collateralLegs.ts),
+      // which reads a loan again once its last event passes its last read.
+      // So the only write is the last event: the lane then reads the raised
+      // leg at a settled block. The amounts are the event's own and stay in
+      // the activity ledger; nothing here guesses a leg figure.
+      const legTouched = await env.DB.prepare(
+        `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+         WHERE chain_id = ? AND loan_id = ?`,
+      )
+        .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, Number(a.loanId as bigint))
+        .run();
+      if ((legTouched.meta?.changes ?? 0) > 0) entitlementUpdates++;
     } else if (log.eventName === 'CollateralSwapped') {
       // #4191 — the loan's whole collateral was swapped for another asset;
       // the loan stays Active on the same record. The event carries the new

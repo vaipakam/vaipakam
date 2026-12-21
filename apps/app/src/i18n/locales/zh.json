@@ -3115,6 +3115,8 @@
         "BasketReduceSettled": "篮子贷款减少已结算",
         "BasketRepaySettled": "以出售抵押品偿还篮子贷款",
         "BasketExitRun": "篮子贷款的退出指令已执行",
+        "BasketLegTopUpRun": "已从储备补充篮子贷款的一项抵押品",
+        "ReserveLegSet": "已为篮子借款设定储备抵押品",
         "LoanSaleListingTornDown": "贷款出售挂单已移除",
         "LoanStatusChanged": "贷款状态已更新",
         "NotificationFeeBilled": "已收取通知费",

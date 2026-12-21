@@ -3115,6 +3115,8 @@
         "BasketReduceSettled": "سُوّي تخفيض قرض السلة",
         "BasketRepaySettled": "سداد قرض السلة من بيع الضمان",
         "BasketExitRun": "نُفّذت تعليمة الخروج لقرض السلة",
+        "BasketLegTopUpRun": "زِيدت إحدى ضمانات قرض السلة من الاحتياطي",
+        "ReserveLegSet": "حُدّدت ضمانة الاحتياطي لاقتراض السلة",
         "LoanSaleListingTornDown": "أُزيل إدراج بيع القرض",
         "LoanStatusChanged": "تم تحديث حالة القرض",
         "NotificationFeeBilled": "تم تحصيل رسوم الإشعار",
