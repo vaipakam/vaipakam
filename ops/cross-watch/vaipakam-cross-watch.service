@@ -23,7 +23,7 @@ DynamicUser=yes
 StateDirectory=vaipakam-cross-watch
 StateDirectoryMode=0700
 LoadCredential=cross-watch.env:/etc/vaipakam/cross-watch.env
-ExecStart=/usr/bin/env -i STATE_DIRECTORY=/var/lib/vaipakam-cross-watch /usr/local/bin/node --max-old-space-size=32 --env-file=%d/cross-watch.env /opt/vaipakam-cross-watch/current/ops/cross-watch/src/watch.mjs
+ExecStart=/usr/bin/env -i STATE_DIRECTORY=/var/lib/vaipakam-cross-watch /usr/local/bin/node --max-old-space-size=32 --env-file=%d/cross-watch.env /opt/vaipakam-cross-watch/current/ops/cross-watch/bin/run.mjs
 # A run is a few TCP connections and at most a few chat messages. The cap
 # keeps it small on a 1 GB machine, and the weights leave the machine to
 # anything else it runs.

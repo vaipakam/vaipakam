@@ -194,3 +194,114 @@ test('the chat sender names the HTTP status only, never the token', async () => 
   const ok = opsChat({ token: 'SECRET', chatId: 'c', fetchImpl: async () => ({ ok: true, status: 200 }) });
   assert.equal(await ok('x'), true);
 });
+
+test('a retried recovery message reports the silence as it was, not up to the retry (Codex #4846 r1)', () => {
+  let s = emptyState();
+  const texts = [];
+  const run = (t, ok, accept = true) => {
+    const r = step(s, { a: ok }, t * MIN, accept);
+    s = r.state;
+    texts.push(...r.messages.map((m) => m.text));
+  };
+  run(0, true);
+  run(15, false); // alert accepted
+  run(20, true, false); // recovered at 20, not accepted
+  run(60, true); // retried and accepted at 60
+  const recovered = texts.filter((t) => t.startsWith('✅'));
+  assert.equal(recovered.length, 2);
+  for (const t of recovered) assert.match(t, /after about 20 min without an answer/);
+  assert.equal(s.machines.a.recoveredAt, null);
+  assert.equal(s.machines.a.alerted, false);
+});
+
+test('silent again before the recovery is accepted stays one silence, with no second alert', () => {
+  let s = emptyState();
+  const kinds = [];
+  const run = (t, ok, accept = true) => {
+    const r = step(s, { a: ok }, t * MIN, accept);
+    s = r.state;
+    kinds.push(...r.messages.map((m) => `${t}:${m.kind}`));
+  };
+  run(0, true);
+  run(15, false);
+  run(20, true, false);
+  run(25, false);
+  run(40, false);
+  assert.deepEqual(kinds, ['15:silent', '20:recovered']);
+  assert.equal(s.machines.a.recoveredAt, null);
+  assert.equal(s.machines.a.alerted, true);
+});
+
+test('a label that names an Object property gets its own state (Codex #4846 r1)', () => {
+  let s = parseState(JSON.stringify(emptyState()));
+  for (const t of [0, 5, 10, 15]) {
+    const r = step(s, { constructor: false, tostring: false }, t * MIN);
+    s = r.state;
+    if (t === 15) assert.deepEqual(r.messages.map((m) => `${m.label}:${m.kind}`).sort(), ['constructor:silent', 'tostring:silent']);
+  }
+  assert.equal(s.machines.constructor.silentSince, 0);
+  assert.equal(s.machines.constructor.alerted, true);
+  const back = parseState(JSON.stringify(s));
+  assert.equal(back.machines.constructor.alerted, true);
+});
+
+test('runOnce saves the observations before sending and stops sending when its time is spent', async () => {
+  const labels = Array.from({ length: 6 }, (_, i) => `m${i}`);
+  const config = readConfig({ ...BASE, CROSS_WATCH_TARGETS: labels.map((l) => `${l}=h-${l}`).join(',') });
+  let now = 16 * MIN;
+  const writes = [];
+  const timeouts = [];
+  const out = await runOnce({
+    config,
+    probe: async () => false,
+    send: async (_t, timeoutMs) => {
+      timeouts.push(timeoutMs);
+      now += 20_000; // each send takes its whole timeout and is refused
+      return false;
+    },
+    readState: () => ({ version: 1, machines: Object.fromEntries(labels.map((l) => [l, { lastAnswerAt: 0, silentSince: null, alerted: false }])) }),
+    writeState: (s) => writes.push(s),
+    clock: () => now,
+    log: () => {},
+    sendBudgetMs: 50_000,
+  });
+  assert.ok(writes.length >= 1, 'observations saved before any send');
+  assert.equal(writes[0].machines.m0.silentSince, 0);
+  assert.deepEqual(timeouts, [20_000, 20_000, 10_000]);
+  assert.equal(out.owed, 6);
+});
+
+test('runOnce saves each accepted message as it is accepted', async () => {
+  const config = readConfig({ ...BASE, CROSS_WATCH_TARGETS: 'a=h-a,b=h-b' });
+  const writes = [];
+  let n = 0;
+  await runOnce({
+    config,
+    probe: async () => false,
+    send: async () => (++n === 1),
+    readState: () => ({ version: 1, machines: { a: { lastAnswerAt: 0, silentSince: null, alerted: false }, b: { lastAnswerAt: 0, silentSince: null, alerted: false } } }),
+    writeState: (s) => writes.push(JSON.parse(JSON.stringify(s))),
+    clock: () => 16 * MIN,
+    log: () => {},
+  });
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].machines.a.alerted, true);
+  assert.equal(writes[1].machines.b.alerted, false);
+});
+
+test('the service entry point runs the watch when started through a symlinked release (Codex #4846 r1)', async () => {
+  const { mkdtempSync, symlinkSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { execFileSync } = await import('node:child_process');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+  const dir = mkdtempSync(join(tmpdir(), 'cw-'));
+  try {
+    symlinkSync(repo, join(dir, 'current'));
+    const out = execFileSync(process.execPath, [join(dir, 'current/ops/cross-watch/bin/run.mjs')], { env: {}, encoding: 'utf8' });
+    assert.match(out, /CROSS_WATCH_ENABLED is not set/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

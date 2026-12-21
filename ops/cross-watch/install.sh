@@ -61,7 +61,7 @@ main() {
   git -C "$ROOT/repo" fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main"
   git -C "$ROOT/repo" cat-file -e "${commit}^{commit}" 2>/dev/null || die "commit $commit is not in $REPO_URL"
   git -C "$ROOT/repo" merge-base --is-ancestor "$commit" origin/main || die "commit $commit is not on main: only reviewed code is deployed"
-  git -C "$ROOT/repo" cat-file -e "${commit}:$KIT/src/watch.mjs" 2>/dev/null || die "commit $commit has no $KIT"
+  git -C "$ROOT/repo" cat-file -e "${commit}:$KIT/bin/run.mjs" 2>/dev/null || die "commit $commit has no $KIT"
 
   local rel="$ROOT/releases/$commit"
   if [ ! -f "$rel/.complete" ]; then

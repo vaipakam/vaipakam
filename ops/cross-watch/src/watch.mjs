@@ -26,7 +26,6 @@
 import net from 'node:net';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /** How long a machine may be silent before the chat is told: the card's 15 minutes. */
 export const DEFAULT_SILENCE_MIN = 15;
@@ -38,6 +37,14 @@ export const PROBE_TIMEOUT_MS = 10_000;
 export const PROBE_RETRY_GAP_MS = 5_000;
 /** The most machines one watch takes: it is meant for a handful. */
 export const MAX_TARGETS = 16;
+/**
+ * How long one run may spend sending, all messages together. The unit stops a
+ * run after 3 minutes (TimeoutStartSec); probing takes at most about 25 s, so
+ * sending stops well before then and whatever is left is owed next run.
+ */
+export const SEND_BUDGET_MS = 120_000;
+/** The longest one send may take. */
+export const SEND_TIMEOUT_MS = 20_000;
 
 const LABEL_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
@@ -116,6 +123,13 @@ export function parseState(text) {
   return emptyState();
 }
 
+const NEW_MACHINE = Object.freeze({ lastAnswerAt: null, silentSince: null, alerted: false, recoveredAt: null });
+
+/** A machine's saved state, read as an own entry only (a label is never looked up on the prototype). */
+function machineState(machines, label) {
+  return Object.hasOwn(machines, label) ? machines[label] : NEW_MACHINE;
+}
+
 const minutes = (ms) => `${Math.max(0, Math.round(ms / 60_000))} min`;
 const utc = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
@@ -128,7 +142,10 @@ const utc = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
  * Per machine the state holds:
  *   - `lastAnswerAt`: the last run it answered (null: not since the watch began);
  *   - `silentSince`: the first run of the current silence (null: answering);
- *   - `alerted`: the chat has accepted the silence alert for this silence.
+ *   - `alerted`: the chat has accepted the silence alert for this silence;
+ *   - `recoveredAt`: the first run that found it answering again after an
+ *     accepted alert, kept until the chat accepts the recovery message, so a
+ *     retried message reports the silence as it was, not up to the retry.
  *
  * The clock for silence starts at its last answer, or, for a machine that has
  * not answered since the watch began, at the first run that found it silent.
@@ -138,21 +155,23 @@ export function judge(state, results, nowMs, silenceMs) {
   const machines = {};
   const messages = [];
   for (const [label, answered] of Object.entries(results)) {
-    const prev = state.machines[label] ?? { lastAnswerAt: null, silentSince: null, alerted: false };
-    const m = { ...prev };
+    const m = { ...NEW_MACHINE, ...machineState(state.machines, label) };
     if (answered) {
       if (m.alerted) {
-        const since = m.silentSince ?? m.lastAnswerAt ?? nowMs;
+        if (m.recoveredAt === null) m.recoveredAt = nowMs;
+        const since = m.silentSince ?? m.recoveredAt;
         messages.push({
           label,
           kind: 'recovered',
-          text: `✅ Cross-watch: machine "${label}" answers again, after about ${minutes(nowMs - since)} without an answer.`,
+          text: `✅ Cross-watch: machine "${label}" answers again (since ${utc(m.recoveredAt)}), after about ${minutes(m.recoveredAt - since)} without an answer.`,
         });
       } else {
         m.silentSince = null;
       }
       m.lastAnswerAt = nowMs;
     } else {
+      // Silent again before the chat took the recovery: still the one silence.
+      m.recoveredAt = null;
       if (m.silentSince === null) m.silentSince = m.lastAnswerAt ?? nowMs;
       const silentFor = nowMs - m.silentSince;
       if (!m.alerted && silentFor >= silenceMs) {
@@ -173,10 +192,10 @@ export function judge(state, results, nowMs, silenceMs) {
 export function applyAccepted(state, accepted) {
   const machines = { ...state.machines };
   for (const msg of accepted) {
+    if (!Object.hasOwn(machines, msg.label)) continue;
     const m = machines[msg.label];
-    if (!m) continue;
     if (msg.kind === 'silent') machines[msg.label] = { ...m, alerted: true };
-    if (msg.kind === 'recovered') machines[msg.label] = { ...m, alerted: false, silentSince: null };
+    if (msg.kind === 'recovered') machines[msg.label] = { ...m, alerted: false, silentSince: null, recoveredAt: null };
   }
   return { ...state, machines };
 }
@@ -221,13 +240,13 @@ export async function probeWithRetry(target, { probe = probeSsh, sleep = (ms) =>
  * journal says so. The token is in the URL, so a failure names the status only.
  */
 export function opsChat({ token, chatId, fetchImpl = fetch, log = console.log }) {
-  return async (text) => {
+  return async (text, timeoutMs = SEND_TIMEOUT_MS) => {
     try {
       const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
         log(`[cross-watch] ops chat send failed: HTTP ${res.status}`);
@@ -242,26 +261,36 @@ export function opsChat({ token, chatId, fetchImpl = fetch, log = console.log })
 }
 
 /**
- * One run: probe every machine at once, judge, send what is owed, save. The
- * state is saved even when a send fails, so the silence clock keeps running.
+ * One run: probe every machine at once, judge, save, send what is owed. The
+ * observations are saved before any send, and each accepted message is saved
+ * as it is accepted, so a run stopped part-way loses neither. Sending stops
+ * once {@link SEND_BUDGET_MS} is spent; what is left is owed next run.
  * Returns what happened, for the journal and the tests.
  */
-export async function runOnce({ config, probe, send, readState, writeState, clock = Date.now, log = console.log }) {
+export async function runOnce({ config, probe, send, readState, writeState, clock = Date.now, log = console.log, sendBudgetMs = SEND_BUDGET_MS }) {
   const state = readState();
   const answers = await Promise.all(config.targets.map((t) => probe(t)));
   const results = Object.fromEntries(config.targets.map((t, i) => [t.label, answers[i]]));
   const { state: next, messages } = judge(state, results, clock(), config.silenceMs);
+  let saved = next;
+  writeState(saved);
+  const deadline = clock() + sendBudgetMs;
   const accepted = [];
   for (const msg of messages) {
-    if (await send(msg.text)) {
+    const left = deadline - clock();
+    if (left < 1_000) {
+      log(`[cross-watch] ${msg.kind} alert for "${msg.label}" not sent: this run's send time is spent; owed again next run`);
+      continue;
+    }
+    if (await send(msg.text, Math.min(SEND_TIMEOUT_MS, left))) {
       accepted.push(msg);
+      saved = applyAccepted(saved, [msg]);
+      writeState(saved);
       log(`[cross-watch] ${msg.kind} alert for "${msg.label}" accepted by Telegram`);
     } else {
       log(`[cross-watch] ${msg.kind} alert for "${msg.label}" not accepted; owed again next run`);
     }
   }
-  const saved = applyAccepted(next, accepted);
-  writeState(saved);
   const silent = Object.entries(results).filter(([, ok]) => !ok).map(([l]) => l);
   log(`[cross-watch] ${config.targets.length - silent.length}/${config.targets.length} machines answered${silent.length ? `; no answer: ${silent.join(', ')}` : ''}`);
   return { results, sent: accepted.map((m) => `${m.kind}:${m.label}`), owed: messages.length - accepted.length };
@@ -302,8 +331,4 @@ export async function main(vars = process.env) {
     },
   });
   return 0;
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main().then((code) => process.exit(code));
 }
