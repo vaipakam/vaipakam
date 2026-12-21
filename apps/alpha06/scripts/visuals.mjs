@@ -182,6 +182,35 @@ export async function visuals(url, chain, block) {
             if (section === 'activity')
               await page.locator('.activityLinks a[aria-current="page"][href="#/' + route + '"]').waitFor()
 
+            if (route === 'markets') {
+              await page.locator('.pairline .chainTag').first().waitFor()
+              const trigger = page.locator('.networkTrigger')
+              await trigger.click()
+              await capture('network-filter')
+              await button('Only Arbitrum Sepolia').click()
+              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '421614')
+              await page.locator('.pairline .chainTag').filter({hasNotText:'Arbitrum'}).first().waitFor({state:'hidden'})
+              await trigger.click()
+              await page.getByRole('checkbox', {name:/Base Sepolia/}).check()
+              await button('Apply').click()
+              await page.evaluate(()=>location.hash='/orders')
+              await page.getByRole('heading',{name:'Orders',exact:true}).first().waitFor()
+              assert.match(await trigger.getAttribute('aria-label'), /Base Sepolia, Arbitrum Sepolia/)
+              await button('Refresh selected networks').click()
+              await page.evaluate(()=>location.hash='/markets')
+              await page.locator('.hero').waitFor()
+              await trigger.click()
+              await button('Reset').click()
+              await button('Apply').click()
+              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '')
+            }
+            if (route === 'activity/mine' || route === 'portfolio') {
+              await page.locator('.networkNav > button').click()
+              const picker = page.locator('.networkNav dialog')
+              await picker.locator('a[href="?network=84532#/' + route + '"]').waitFor()
+              await capture(route+'-networks')
+              await page.keyboard.press('Escape')
+            }
             if (route === 'markets/mUSDC-mWETH') {
               await page
                 .locator('.tag .chainTag')
@@ -224,6 +253,35 @@ export async function visuals(url, chain, block) {
               await query.waitFor()
             }
             await capture(route)
+            if (route === 'markets') {
+              await page.locator('.pairline .chainTag').first().waitFor()
+              const trigger = page.locator('.networkTrigger')
+              await trigger.click()
+              await capture('network-filter')
+              await button('Only Arbitrum Sepolia').click()
+              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '421614')
+              await page.locator('.pairline .chainTag').filter({hasNotText:'Arbitrum'}).first().waitFor({state:'hidden'})
+              await trigger.click()
+              await page.getByRole('checkbox', {name:/Base Sepolia/}).check()
+              await button('Apply').click()
+              await page.evaluate(()=>location.hash='/orders')
+              await page.getByRole('heading',{name:'Orders',exact:true}).first().waitFor()
+              assert.match(await trigger.getAttribute('aria-label'), /Base Sepolia, Arbitrum Sepolia/)
+              await button('Refresh selected networks').click()
+              await page.evaluate(()=>location.hash='/markets')
+              await page.locator('.hero').waitFor()
+              await trigger.click()
+              await button('Reset').click()
+              await button('Apply').click()
+              assert.equal(await page.evaluate(()=>localStorage.getItem('alpha06.networks')), '')
+            }
+            if (route === 'activity/mine' || route === 'portfolio') {
+              await page.locator('.networkNav > button').click()
+              const picker = page.locator('.networkNav dialog')
+              await picker.locator('a[href="?network=84532#/' + route + '"]').waitFor()
+              await capture(route+'-networks')
+              await page.keyboard.press('Escape')
+            }
             if (route === 'markets/mUSDC-mWETH') {
               for (const name of ['Rates', 'Orders', 'Loan history', 'Risk']) {
                 const tab = page.locator('.marketTabs').getByRole('button', { name, exact: true })

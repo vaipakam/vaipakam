@@ -2437,3 +2437,48 @@ button.topicInfo:hover,.guideGrid a:focus-visible{color:var(--green)}
 .guideLinks a{padding:12px 0}
 .guideLinks{margin-bottom:12px}
 .partTerms{display:block;overflow-wrap:anywhere;font-size:13px;color:var(--muted);margin:4px 0}
+
+/* Keep network identity visible when column captions collapse. */
+.pairline .chainTag, .order .chainTag, .scopeOption .chainTag, .netRow .chainTag {
+  display:flex; align-items:center; gap:6px; margin-top:4px; font-size:12px; font-weight:500;
+}
+.chainTag svg { width:16px; height:16px; flex:none }
+.directoryTools, .scopeBar, .networkShortcuts, .networkMarks, .scopeOption {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.directoryTools, .scopeOption { justify-content:space-between }
+.directoryTools, .networkNav { margin:8px 0 20px; gap:12px }
+.directoryTools .networks { margin:0; gap:6px }
+.scopeBar { min-width:0 }
+.scopeBar small { flex-basis:100% }
+.networkShortcuts { gap:2px; padding:4px; background:var(--input); border:1px solid var(--line); border-radius:14px }
+.networkShortcuts button { padding:8px 10px; border:0; font-size:13px; background:transparent; color:var(--muted) }
+.networkShortcuts button:hover, .scopeOption:hover { background:var(--wash) }
+.networkShortcuts button[aria-pressed=true] { background:var(--tint); color:var(--accent) }
+.networkShortcuts svg { width:17px; height:17px }
+.scopeOption { border-top:1px solid var(--line); padding:8px; border-radius:8px }
+.scopeOption label { flex:1; min-width:0; overflow-wrap:anywhere }
+.scopeOption svg, .scopeOption input { flex:none }
+.scopeOption button { color:var(--accent); padding:9px 12px }
+.networkNav a.scopeOption { padding:18px 10px }
+.networkNav .chainTag { margin:0; font-size:14px; color:var(--ink) }
+.networkMarks, .scopeName { display:none }
+@media(max-width:1220px) {
+  .networkShortcuts,.scopeCount { display:none }
+  .networkMarks {display:flex; gap:3px; flex-wrap:nowrap}
+  .scopeName { display:block }
+  .networkTrigger { text-align:left; min-height:44px }
+}
+@media(max-width:760px) {
+  .directoryTools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px }
+  .scopeBar { grid-column:1; grid-row:1 }
+  .directoryTools .networks { display:contents }
+  .directoryTools .networks button { grid-column:2; grid-row:1; padding:10px; min-height:44px }
+  .directoryTools .networks a { padding:9px 6px; text-align:center; justify-content:center; font-size:13px; min-height:40px }
+  .networkTrigger { width:100%; padding:9px; font-size:13px; gap:6px }
+  .networkTrigger > svg {margin-left:auto; flex:none}
+  .networkMarks svg {width:16px;height:16px}
+  .scopeName {overflow-wrap:anywhere}
+  .directoryTools:not(:has(.networks)) .scopeBar {grid-column:1/-1}
+}
+@media(max-width:365px) { .networkMarks {display:none} }

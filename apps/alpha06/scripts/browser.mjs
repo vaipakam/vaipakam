@@ -51,7 +51,7 @@ export async function visit(
       reject = false
     const tx = []
     const ageSelector = toFunctionSelector('getMinTermsAgeSec()')
-    let refuseAgeRead = false
+    let refuseAgeRead = false, refusedReads = 0, recoveredReads = 0
     let reportTime = now
     await page.clock.setFixedTime(new Date(now))
     await page.routeWebSocket('**/*', (ws) => ws.close())
@@ -137,9 +137,13 @@ export async function visit(
       }
       // Exercise recovery before any signature. Only the isolated page can
       // encounter this failure. Recheck must read the actual fork value.
-      if (refuseAgeRead && method === 'eth_call' && params[0].data === ageSelector)
+      const windowRead = method === 'eth_call' && params[0].data === ageSelector
+      if (refuseAgeRead && windowRead) {
+        refusedReads++
         throw Error('Test funding window read unavailable')
+      }
       const result = await request(method, params)
+      if (windowRead && refusedReads) recoveredReads++
       if (method === 'eth_sendTransaction') tx.push(result)
       return result
     })
@@ -449,12 +453,27 @@ export async function visit(
         assert.ok(await review.getByRole('alert').isVisible())
         assert.equal(await btn('Confirm order', review).count(), 0)
         assert.equal(tx.length, 0)
-        refuseAgeRead = false
-        await recheck.click()
+        assert.ok(refusedReads > 0, 'Expected the injected funding-window failure')
+        // A refusal and a successful review are both terminal. Never wait for
+        // a confirmation button while the app is already showing a refusal.
         const confirm = btn('Confirm order', review)
-        // The previous Recheck button may still be present during the asynchronous read.
-        await confirm.waitFor({ state: 'visible', timeout: 120000 })
-        assert.ok(await confirm.isVisible(), 'Request review blocked after rechecking the funding window')
+        // Exercise a repeated failure before restoring the real read.
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          refuseAgeRead = attempt === 1
+          const previous = refusedReads
+          await recheck.press('Enter')
+          await review.locator('[data-review-attempt="' + attempt + '"]').waitFor()
+          await confirm.or(recheck).first().waitFor({timeout:120000})
+          if (attempt === 1) {
+            assert.ok(refusedReads > previous)
+            assert.equal(await confirm.count(), 0)
+          }
+          if (await confirm.isVisible()) break
+          assert.equal(tx.length, 0)
+          assert.ok(await review.getByRole('alert').count(), 'Review stopped on a protocol condition')
+        }
+        assert.ok(recoveredReads > 0, 'Recheck did not fetch the funding window')
+        assert.ok(await confirm.isVisible(), 'Request still refused after read-only recheck')
         const midnight = new Date(now)
         midnight.setUTCHours(24, 0, 0, 0)
         const cutoff = midnight.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
@@ -922,7 +941,7 @@ export async function visit(
         await page.locator('a[href="#/markets/nft"]').click()
         await see('Borrow against an NFT')
         await page.locator('header nav a[href="#/markets"]').click()
-        await click('All networks')
+        await click('Choose networks · All networks')
         await dialog.getByLabel('Search networks').fill('Arbitrum')
         assert.equal(await dialog.getByRole('checkbox').count(),2)
         await click('Reset',dialog)
