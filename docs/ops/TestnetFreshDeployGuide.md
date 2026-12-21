@@ -924,6 +924,29 @@ sale uses the full slippage cap and guarded offers cannot fill),
 step 3. Note: `docs/ops/KeeperMachine.md` currently contains unresolved merge
 markers (lines 333–416) — read both halves.
 
+**Arm the price checkpoint first, then wait about two hours before the first
+match (#4859).** Every fill from an Auto-lend slot (the keeper's
+`matchIntent` and a borrower's instant borrow, and `previewIntent`, which asks
+the same rule) refuses `PairNoCheckpoint` until the hourly price checkpoint
+pass has written both assets' records for **the two completed UTC hours
+before the current one**. The slot's calm check is on unless its owner turned
+it off. A fresh Diamond has no records. So, on each network:
+
+1. Arm `PRICE_CHECKPOINT_ENABLED` first, before the matcher's passes, and
+   check its `done in` line in the journal.
+2. Plan the first match about two hours later. The rule reads the
+   checkpoints of the two UTC hours before the current one, and a checkpoint
+   written at any minute of an hour counts for that hour. Example: the first
+   checkpoint is written at 05:20 UTC (hour 05) and the next at 06:00
+   (hour 06), so matching can pass from 07:00 UTC. An hour the pass misses
+   pushes this back by an hour, so check that it writes every hour.
+3. Until then, a borrow request that `previewIntent` refuses with
+   `PairNoCheckpoint` is the protection working, not a fault. Do not turn
+   the protection off to hurry the first match.
+
+Seen on Arbitrum Sepolia on 2026-12-21: the preview refused until both
+records existed, passed at 08:00 UTC, and the keeper matched at 08:00:13 UTC.
+
 ---
 
 ## 8. Verification and smoke tests
@@ -956,6 +979,24 @@ markers (lines 333–416) — read both halves.
    serve the same `/assets/index-*.js`; drive the features end to end with the
    dev test wallets (Playwright driver; `apps/app/e2e/live/`,
    `run-live-batch.mjs`); never review `alpha02`.
+10. **Auto-lend automation readiness, per network (#4858).** A network counts
+    as automation-ready only after one full Auto-lend lifecycle has run on it,
+    driven by our own live driver (`apps/app/e2e/live/`). In order:
+    - the keeper matches a borrow request against a lender's Auto-lend slot;
+    - the borrower repays part of the loan, and the keeper re-commits the held
+      payment to the slot;
+    - the borrower repays the rest, and the keeper rolls the closed loan's
+      funds back into the slot;
+    - the keeper opens a second loan from the slot, which needs the rolled
+      funds, with no new lender funding.
+
+    A keeper scan alone does not show that returned money is lent again.
+    Run this only after the price checkpoints allow matching (§7.5). The
+    per-network gas pricing check (#4855) must pass, and `/keeper/steps` must
+    show the match, recommit and roll steps armed with no named refusal.
+    Record the network, Diamond, transaction hashes and the slot's available
+    balance at each stage. The Arbitrum Sepolia run of 2026-12-21 (loans 10
+    and 11) is the reference.
 
 ---
 
@@ -1015,7 +1056,9 @@ markers (lines 333–416) — read both halves.
 - [ ] `abi-sync`; typechecks; keeper-bot sync; commit; PR; merge.
 - [ ] `cf-indexer` → `cf-keeper` → `cf-agent` → `cf-app` → `cf-www`; alpha05; mesh-watcher.
 - [ ] Indexer `/health/ingest` new Diamonds; keeper ticks clean; arm keeper flags one by one (owner OK).
+- [ ] `PRICE_CHECKPOINT_ENABLED` armed first on each network; first match planned about 2 h later (§7.5).
 - [ ] Fork-scenarios run; live app review on the deployed build.
+- [ ] Auto-lend lifecycle readiness run per network (§8 item 10): match, partial repay, recommit, repay, roll, re-lend from rolled funds.
 
 ---
 
