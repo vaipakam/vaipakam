@@ -256,3 +256,36 @@ Run `npm run test:markets` for the file marker, raw deflate links, 1, 3 and 256 
 The private offer journey in `npm run test:release` imports a file, opens a newer link and checks the review on desktop and mobile in light and dark themes. It saves the revision, rejects replay, checks that a local nickname survives and signs two versions on the fork. These tests use disposable accounts and locally generated examples.
 
 The Alpha06 market tests also read the official Alpha05 fixtures from `apps/alpha05/src/shared/contacts/sharedList.fixtures.json`. They verify each signed file and link against its digest and wallet hash, exercise each refusal through both readers and check the three revision decisions. Keep the fixture file maintained by the app team as the common reference.
+
+### Testnet readiness
+
+Run `npm run test:readiness` with BASE_SEPOLIA_RPC_URL, ARB_SEPOLIA_RPC_URL and BNB_TESTNET_RPC_URL in the process environment. Missing endpoints use the chain's public RPC. Optional LENDER_ADDRESS and BORROWER_ADDRESS enable balance, terms and effective risk checks. This read-only check verifies the RPC chain, pause state, token identities, decimals, liquidity status and matching switches. A matching code hash does not establish token safety. Never put RPC credentials or test signing keys in Vite variables.
+
+### Additional test markets
+
+`scripts/testMarkets.mjs` describes the reproducible mock order matrix for networks 97 and 421614. The market tests check counts, distinct item IDs, sides and non-crossing rates. This is input data only. Running the tests never submits an order or uses a signing key. Live orders can expire, be taken, or change independently of this matrix.
+
+The atomic browser journey opens the comparison on the pair page and checks both network-specific destinations. Comparison reads the public directory on demand. Opening a destination starts a separate draft.
+
+### Recent multi-network browser checks
+
+Build once with `npm run build`. Set the public test addresses in `LENDER_ADDRESS` and `BORROWER_ADDRESS`, and supply the selected network's archive endpoint as for readiness. No wallet keys are needed.
+
+```sh
+npm run test:recent -- --chain=421614 --visuals
+npm run test:recent -- --chain=97 --visuals
+```
+
+Omit `--visuals` for a quick deployment and decimals check. The default remains Base Sepolia. The pinned transaction suite is Base Sepolia only. An unsupported network, wrong endpoint or mismatched block must fail. Each network caches read-only state separately. Recent tests reuse the selected finalized block for six hours and recheck its identity. Finality can lag the latest transaction. To deliberately refresh after finalization, use a fresh temporary directory for `ALPHA06_FORK_CACHE_DIR`. These settings never affect live wallet reads.
+
+The browser wallet forwards only reads to local Anvil. If the selected block predates terms acceptance the test chooses Browse for now. It exercises both accounts at 375 and 1280 pixels in light and dark, including network comparison, market tabs, token orders, NFT collateral and rental forms, personal activity, alerts, Portfolio, Auto-lend, the Base-only private entry and Settings. It checks for page errors and horizontal overflow. The default directory uses deterministic orders for both networks, including an own-order exclusion. Set `ALPHA06_MARKET_FILE` to a saved public market response for the selected chain to inspect real order rows. This file and the fork are independent snapshots. Third-party requests and WebSockets are blocked. These checks do not verify a keeper send or an indexer refresh.
+
+Optionally set `ALPHA06_SCREENSHOTS` to a private output directory outside the repository. Screenshots can contain balances and wallet addresses. Review navigation overlap and wrapping before release. Check live reinvestment coverage separately with `/keeper/steps`. A recent roll scan applies only to that network and deployment. Off and unverified must remain distinct, and a scan never guarantees a particular loan will reinvest.
+
+On small screens the selected market network badge must remain visible above Compare. Both network destinations must retain their own name and arrow even with long APR text.
+
+Check an immediate direct take in the block where terms were set. A refusal for fresh terms must identify the affected order even later in a route. Show the unlock time if the chain supplies it. A new preview is still required. The additional network samples use the observed 100 mUSDC Auto-lend minimum. Check the live minimum before submitting.
+
+At the Auto-lend date limit, try a fifth distinct end date across pairs sharing one lending token. Review stays unavailable until choosing a compatible existing UTC date or explicitly selecting No end date. At the total slot limit neither option adds a rule. Missing limit reads leave contract simulation authoritative.
+
+The pinned rehearsal now creates 16 rules through Auto-lend on a disposable snapshot. It checks the fifth closing date refusal across pairs, reuses one date successfully, checks the asset slot refusal with a third pair, rereads state after each refusal and restores the snapshot.

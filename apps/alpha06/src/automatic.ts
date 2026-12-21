@@ -19,7 +19,7 @@ import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
 import { localTime } from './waitTime.ts'
 import { accessAt, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
-import { stopNotice, openSlot, openingLimit } from './planning.ts'
+import { stopNotice, openSlot, openingLimit, ruleCapacity } from './planning.ts'
 
 const protection = parseAbi([
   'function protectionCore() view returns (bool,bool,uint32,address,bool)',
@@ -79,11 +79,12 @@ async function snapshot(key: Key) {
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
   const asset = assets[coin]
-  const [available, master, list, matching] = await Promise.all([
+  const [available, master, list, matching, slotLimits] = await Promise.all([
     read<bigint>('getLendingBalance', account, asset),
     read<boolean>('isLenderIntentEnabled'),
     read<Summary[]>('getOwnerAssetSlots', account, asset),
     read<boolean>('getPartialFillEnabled'),
+    read<[bigint, bigint]>('getLendingSlotLimits').catch(() => undefined),
   ])
   const enabled = master && matching
   // One pinned multicall per small group, including the actual fill guard.
@@ -146,7 +147,7 @@ async function snapshot(key: Key) {
   )
   await guard()
   return {
-    data: { ...key, minimum, available, enabled, rules, timestamp, limits, stops },
+    data: { ...key, minimum, available, enabled, rules, timestamp, limits, stops, slotLimits },
     read,
     client,
     wallet,
@@ -204,6 +205,9 @@ async function check(data: Data, action: Action) {
     if (now.minimum === undefined || now.minimum !== data.minimum || min < now.minimum)
       throw Error('Minimum loan size unavailable or changed. Refresh your rules.')
     const other = assets[pair.pledge]
+    const room = ruleCapacity(now.rules, now.timestamp, now.slotLimits, until)
+    if (room.full) throw Error('The rule limit for this asset is reached. Manage your existing rules first.')
+    if (room.blocked) throw Error('Choose an existing end date for this asset. Refresh to check available dates.')
     const used = now.rules.filter((x) => x.collateralAsset.toLowerCase() === other.toLowerCase()).map((x) => x.slot)
     let slot = openSlot(used)
     while (slot !== undefined && (await read<bigint>('getLenderIntentLivePrincipal', account, asset, other, slot))) {

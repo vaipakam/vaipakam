@@ -1,5 +1,5 @@
 import { TokenChecks } from './TokenChecks.tsx'
-import { Badge, marketLink, type Books } from './Networks.tsx'
+import { Badge, marketLink, useNetworks, type Books } from './Networks.tsx'
 import { chains,tokens } from './chains.ts'
 import { networkId, network } from './chains.ts'
 import type { Renewal } from './planning.ts'
@@ -358,6 +358,53 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
   )
 }
 
+function CompareNetworks({ pair, lend, account }: { pair: Pair; lend: boolean; account?: Address }) {
+  const [open, setOpen] = useState(false)
+  const { all, states } = useNetworks(open ? 'home' : 'off', undefined, false)
+  return (
+    <details className="panel pad comparison" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Compare this pair across networks</summary>
+      <p>
+        Other networks use separate tokens and balances. These indicative rates include all terms and exclude your own
+        orders and Auto-lend. Opening a market starts a new draft.
+      </p>
+      {states
+        .filter((n) => n.id !== networkId)
+        .map((n) => {
+          const book = all.find((b) => b.id === n.id)
+          const rows = book?.feed.orders.filter(
+            (o) =>
+              o.pair === pair.id &&
+              o.lender !== lend &&
+              o.owner.toLowerCase() !== account?.toLowerCase() &&
+              (!o.expiry || o.expiry > Date.now() / 1000),
+          )
+          return (
+            <a
+              className="between"
+              key={n.id}
+              href={marketLink(n.id, 'markets/' + pair.id + (lend ? '/lend' : '/borrow'))}
+            >
+              <Badge id={n.id} />
+              <span>
+                {!rows
+                  ? n.state
+                  : !rows.length
+                    ? 'No matching orders'
+                    : count(rows, !lend) +
+                      ' ' +
+                      pair.coin +
+                      (lend ? ' requested · Best lend APR ' : ' offered · Best borrow APR ') +
+                      best(rows, lend)}
+              </span>
+              <ArrowRight aria-hidden="true" />
+            </a>
+          )
+        })}
+    </details>
+  )
+}
+
 export function Market({
   initialLend,initialPost,
   draft,
@@ -417,8 +464,9 @@ export function Market({
         <h1>
           <Identity pair={pair} />
         </h1>
-        <span className="tag">{network.name}</span>
+        <span className="tag"><Badge id={networkId} /></span>
       </div>
+      <CompareNetworks pair={pair} lend={lend} account={account} />
       <TokenChecks key={pair.id} pair={pair} />
       {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
         <strong>No open direct orders in this snapshot</strong>

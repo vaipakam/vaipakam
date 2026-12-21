@@ -6,7 +6,7 @@ import { usable, type Schedule } from './calendar.ts'
 import { encodeFunctionData } from 'viem'
 import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
 import riskPreview from '@vaipakam/contracts/abis/RiskPreviewFacet.json'
-import { projectedCap, type Concentration, permittedOpening, routeBlocker, type Acceptance } from './routing.ts'
+import { projectedCap, type Concentration, permittedOpening, routeBlocker, termsTooFresh, type Acceptance } from './routing.ts'
 import { orderBounds } from './orderBook.ts'
 import { creditsFor, type Credit } from './claimPlan.ts'
 import { localTime } from './waitTime.ts'
@@ -182,6 +182,7 @@ export function pairId({ pair }: { pair: Pair }) {
   return [assets[pair.coin], 0, 0n, assets[pair.pledge], 0, 0n, zeroAddress]
 }
 export type Offer = {
+  termsSetAt?: bigint
   refinanceCarryOver: boolean
   fillMode: number
   positionTokenId: bigint
@@ -385,6 +386,15 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     const remaining = trade.route ? trade.route.orders.slice(trade.route.index) : [take]
     const previews = await Promise.all(remaining.map((o) => read<Acceptance>('previewAccept', BigInt(o.id), account)))
     review.stop = routeBlocker(remaining, previews, trade.route ? { balance, room: exp.roomAmount } : undefined)
+    const waiting = remaining.find((_, i) => previews[i]?.errorCode === termsTooFresh)
+    if (waiting) {
+      // Keep the original refusal when the optional timestamp is unavailable.
+      const terms = offer?.id === BigInt(waiting.id) ? offer :
+        await read<Offer>('getOfferDetails', BigInt(waiting.id)).catch(() => undefined)
+      const delay = await read<bigint>('getMinTermsAgeSec').catch(() => undefined)
+      if (terms?.termsSetAt && delay && terms.termsSetAt + delay > block.timestamp)
+        review.unlock = terms.termsSetAt + delay
+    }
   }
   if (!review.setup && !review.stop && balance < stake)
     review.stop = fromVault ? 'Add funds to your vault before signing.' : 'Your wallet balance is below the required amount.'

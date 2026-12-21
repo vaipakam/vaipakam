@@ -1,0 +1,236 @@
+// Read-only Anvil wallet, isolated indexer snapshot and production browser build.
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { isAddress } from 'viem'
+import { chromium } from 'playwright'
+import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
+import { testMarkets } from './testMarkets.mjs'
+
+function directory(chain, now, accounts) {
+  const m = deployments[chain].testnetMocks
+  return {
+    time: now,
+    loans: [],
+    offers: testMarkets(chain).direct.map((o, i) => ({
+      chainId: chain,
+      offerId: i + 1,
+      creator: accounts[o.lend ? 0 : 1],
+      status: 'active',
+      makerTerms: { state: 'current' },
+      offerType: o.lend ? 0 : 1,
+      assetType: 0,
+      collateralAssetType: 0,
+      lendingAsset: m.liquidToken2,
+      collateralAsset: o.pledge === 'mWETH' ? m.mWeth : m.liquidToken,
+      amount: String(o.minimum ?? o.amount),
+      amountMax: String(o.amount),
+      amountFilled: '0',
+      durationDays: o.days,
+      collateralAmount: String(o.collateral),
+      interestRateBps: o.rate,
+      interestRateBpsMax: o.rate,
+      expiresAt: now / 1000 + 86400,
+      allowsPartialRepay: true,
+      useFullTermInterest: false,
+    })),
+  }
+}
+
+export async function visuals(url, chain, block) {
+  assert.ok([421614, 97].includes(chain))
+  const accounts = [process.env.LENDER_ADDRESS, process.env.BORROWER_ADDRESS]
+  assert.ok(
+    accounts.every((a) => a && isAddress(a)) && accounts[0].toLowerCase() !== accounts[1].toLowerCase(),
+    'Set two distinct public test wallet addresses',
+  )
+  const now = Number(block.timestamp) * 1000
+  const origin = 'https://alpha06.test'
+  const dir = process.env.ALPHA06_SCREENSHOTS
+  if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const feed = process.env.ALPHA06_MARKET_FILE
+    ? JSON.parse(readFileSync(process.env.ALPHA06_MARKET_FILE, 'utf8'))
+    : directory(chain, now, accounts)
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM_PATH || (!existsSync(chromium.executablePath()) ? '/usr/bin/chromium' : undefined),
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+  })
+  try {
+    for (const [i, account] of accounts.entries()) {
+      const role = i ? 'borrower' : 'lender'
+      const page = await browser.newPage({ serviceWorkers: 'block', timezoneId: 'UTC', locale: 'en-US' })
+      page.setDefaultTimeout(30000)
+      const errors = []
+      page.on('pageerror', (e) => errors.push(e.name))
+      await page.clock.setFixedTime(new Date(now))
+      await page.routeWebSocket('**/*', (ws) => ws.close())
+      await page.route('**/*', (route) => {
+        const u = new URL(route.request().url())
+        if (u.origin !== origin) return route.abort()
+        if (u.pathname === '/api/market') {
+          const id = Number(u.searchParams.get('network') ?? 84532)
+          return route.fulfill({
+            json:
+              id === chain ? feed : id === 84532 ? { offers: [], loans: [], time: now } : directory(id, now, accounts),
+          })
+        }
+        if (!/^\/(?:assets\/[\w.-]+\.(?:js|css)|(?:mark|icon-dark|logo-light|logo-dark)\.svg)?$/.test(u.pathname))
+          return route.abort()
+        return route.fulfill({ path: 'dist' + (u.pathname === '/' ? '/index.html' : u.pathname) })
+      })
+      let calls = 0
+      await page.exposeBinding('rpc', async ({ frame }, { method, params }) => {
+        assert.ok(frame === page.mainFrame() && new URL(frame.url()).origin === origin)
+        if (['eth_accounts', 'eth_requestAccounts'].includes(method)) return [account]
+        if (
+          !/^eth_(chainId|call|blockNumber|get(BlockByNumber|Balance|Code|TransactionCount|TransactionReceipt))$/.test(
+            method,
+          )
+        ) {
+          errors.push('Unexpected method ' + method)
+          throw Error('Read-only wallet')
+        }
+        const r = await (
+          await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: params ?? [] }),
+          })
+        ).json()
+        if (r.error) throw Error('Fork read failed')
+        if (method === 'eth_call') calls++
+        return r.result
+      })
+      await page.addInitScript(() => {
+        localStorage.theme = 'dark'
+        window.ethereum = {
+          on() {},
+          removeListener() {},
+          request: async (p) => {
+            if (p.method.startsWith('wallet_')) throw Object.assign(Error('Unsupported'), { code: 4200 })
+            return window.rpc(p)
+          },
+        }
+      })
+      await page.goto(origin + '/?network=' + chain + '#/home')
+      const button = (name) => page.getByRole('button', { name, exact: true }).first()
+      await button('Connect wallet').click()
+      await page.getByText(/^Browser Wallet/).click()
+      const connected = page.locator('header button.primary').filter({ hasText: /0x/ })
+      await connected.waitFor()
+      await page.getByText('Checking wallet terms…', { exact: true }).waitFor({ state: 'hidden' })
+      if (await button('Browse for now').isVisible()) await button('Browse for now').click()
+      assert.equal(await page.getByText(/Could not verify wallet terms/).count(), 0)
+      for (const theme of ['dark', 'light']) {
+        if (theme === 'light') {
+          await button('Settings').click()
+          await page.getByLabel('Appearance').selectOption('light')
+          await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).first().click()
+        }
+        await page.locator(theme === 'light' ? '.app.light' : '.app:not(.light)').waitFor()
+        for (const width of [1280, 375]) {
+          await page.setViewportSize({ width, height: 844 })
+          const capture = async (name) => {
+            await page.evaluate(async () => {
+              await document.fonts.ready
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+            })
+            await connected.waitFor()
+            assert.ok(
+              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+              name + ' overflow at ' + width,
+            )
+            if (dir)
+              await page.screenshot({
+                path: join(dir, [chain, role, theme, width, name.replaceAll('/', '-')].join('-') + '.png'),
+                fullPage: true,
+                animations: 'disabled',
+              })
+          }
+          for (const route of [
+            'home',
+            'markets',
+            'orders',
+            'markets/mUSDC-mWETH',
+            'markets/nft',
+            'markets/nft/new',
+            'markets/rent',
+            'markets/rent/new',
+            'portfolio/private',
+            'activity',
+            'activity/mine',
+            'activity/alerts',
+            'portfolio',
+          ]) {
+            await page.evaluate((r) => (location.hash = '/' + r), route)
+            const section = route.split('/')[0]
+            if (route.endsWith('/new')) await page.locator('h2').filter({ hasText: 'New order' }).waitFor()
+            else if (route === 'markets/nft' || route === 'markets/rent')
+              await page.getByLabel('Order network').waitFor()
+            else if (!route.includes('/') || section === 'activity') {
+              const title = {
+                home: 'What would you like to do?',
+                markets: 'Fixed-rate markets',
+                orders: 'Orders',
+                activity: 'Activity',
+                portfolio: 'Portfolio',
+              }[section]
+              await page.locator('h1').filter({ hasText: title }).waitFor()
+            }
+            if (section === 'activity')
+              await page.locator('.activityLinks a[aria-current="page"][href="#/' + route + '"]').waitFor()
+
+            if (route === 'markets/mUSDC-mWETH') {
+              await page
+                .locator('.tag .chainTag')
+                .filter({ hasText: chain === 97 ? 'BNB' : 'Arbitrum' })
+                .waitFor()
+              await page.locator('.comparison summary').click()
+              const other = chain === 97 ? 421614 : 97
+              await page
+                .locator('.comparison[open] a[href^="?network=' + other + '"]')
+                .filter({ hasText: i ? 'offered' : 'No matching orders' })
+                .waitFor()
+            }
+            if (route === 'portfolio/private') await page.getByText(/Open private offers on Base Sepolia/).waitFor()
+            if (route === 'portfolio') {
+              await button('Refresh portfolio').waitFor()
+              await page.getByText('Reading position tokens…').waitFor({ state: 'hidden', timeout: 120000 })
+              assert.equal(await page.getByText(/Could not verify your positions/).count(), 0)
+              await page.locator('.privateEntry[href^="?network=84532"]').waitFor()
+            }
+            await page.waitForTimeout(200)
+            await capture(route)
+            if (route === 'markets/mUSDC-mWETH') {
+              for (const name of ['Rates', 'Orders', 'Loan history', 'Risk']) {
+                const tab = page.locator('.marketTabs').getByRole('button', { name, exact: true })
+                await tab.click()
+                assert.equal(await tab.getAttribute('aria-pressed'), 'true')
+                await capture('market-' + name.replace(' ', '-'))
+              }
+            }
+            if (route === 'portfolio') {
+              await page.locator('#auto summary').first().click()
+              await page
+                .locator('#auto')
+                .getByText(/Automatic reinvestment status unavailable/)
+                .waitFor({ timeout: 90000 })
+              await capture('auto')
+            }
+          }
+          await button('Settings').click()
+          await page.getByLabel('Appearance').waitFor()
+          await capture('settings')
+          await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).first().click()
+          console.log(chain, role, theme, width, 'layouts passed', calls, 'contract reads')
+        }
+      }
+      assert.ok(calls > 0)
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}
