@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "typecheck": "node scripts/gen-typed-abis.mjs --check && tsc -b --noEmit && eslint . && node scripts/check-word-budget.mjs && node ../../packages/lib/scripts/check-wording.mjs src public index.html",
+    "typecheck": "node scripts/gen-typed-abis.mjs --check && tsc -b --noEmit && eslint . && node scripts/check-word-budget.mjs && node ../../packages/lib/scripts/check-wording.mjs src public index.html && node ../../packages/lib/scripts/check-offer-term-reads.mjs tsconfig.app.json",
     "gen:abis": "node scripts/gen-typed-abis.mjs",
     "build": "tsc -b tsconfig.build.json && vite build",
     "preview": "vite preview",

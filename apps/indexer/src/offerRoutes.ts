@@ -36,6 +36,7 @@ import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
 import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { offerPositionFlows, type PositionFlowJson } from './positionFlowMoves';
 import { nearestOpposite } from './nearestOpposite';
@@ -795,7 +796,8 @@ export async function handleOfferNearest(req: Request, env: Env, offerIdRaw: str
       exclude: me.creator,
       rateMin: me.interest_rate_bps,
       rateMax: Math.max(me.interest_rate_bps, me.interest_rate_bps_max),
-      durationDays: me.duration_days,
+      // #4734 — a dated request is placed by its term now.
+      durationDays: offerTermNow({ durationDays: me.duration_days, dueBy: me.due_by }, now),
       term: 'distance',
       now,
       limit,

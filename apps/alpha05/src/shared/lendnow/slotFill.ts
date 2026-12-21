@@ -30,6 +30,7 @@ import type { LegOutcome } from '../tx/outcome';
 import { lenderTermConsequences, lenderTermRows } from '../accept/lenderReceipt';
 import { lifFeeOf, readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { readRefinanceCover, refinanceCoverRows, type RefinanceCover } from '../offers/refinanceCover';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -165,7 +166,7 @@ function lockedCollateral(r: SlotFillReview): bigint | null {
 /** The request's terms the review states, as one comparable string. */
 function lifecycleKey(o: StoredOffer): string {
   return [
-    o.durationDays,
+    BigInt(offerTermNow(o)),
     o.useFullTermInterest,
     o.allowsPartialRepay,
     o.periodicInterestCadence,
@@ -203,7 +204,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   // fee is stated as at most this and what reaches the borrower (or the old
   // loan's lender, on a refinance) as at least the rest.
   const payoff = refinancePayoff(o);
-  const openFee = r.lif === null ? null : lifFeeOf(r.fill, r.lif, o.durationDays);
+  const openFee = r.lif === null ? null : lifFeeOf(r.fill, r.lif, BigInt(offerTermNow(o)));
   rows.push({
     label: text('lendNow.rowOpeningFee'),
     value: openFee === null ? { kind: 'unknown', why: text('lendNow.openingFeeUnread') } : { kind: 'amount', asset: lending, amount: openFee },
@@ -234,7 +235,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
   if (r.verdict?.spendsPriorityCredit === true) {
     rows.push({ label: text('lendNow.rowCredit'), value: { kind: 'text', text: text('lendNow.spendsCredit') }, binding: true });
   }
-  rows.push({ label: text('lendNow.rowTerm'), value: { kind: 'text', text: format('lendNow.termDays', { days: o.durationDays.toString() }) }, binding: true });
+  rows.push({ label: text('lendNow.rowTerm'), value: { kind: 'text', text: format('lendNow.termDays', { days: BigInt(offerTermNow(o)).toString() }) }, binding: true });
   // The request's lifecycle terms bind the loan the fill opens, as on a
   // wallet-funded accept: how interest is owed, its schedule, part
   // repayment and the rest, each stated even at its default.
@@ -248,7 +249,7 @@ export function slotFillReceipt(r: SlotFillReview, w: SlotFillWords, copy: Copy)
       : { label: text('lendNow.rowCollateral'), value: { kind: 'amount', asset: o.collateralAsset, amount: locked }, binding: false, note: text('lendNow.collateralPreview') },
   );
   if (rate !== null) {
-    const interest = interestAtDue(r.fill, rate, o.durationDays);
+    const interest = interestAtDue(r.fill, rate, BigInt(offerTermNow(o)));
     const feeNote: ReceiptText =
       r.treasuryFeeBps === null
         ? text('lendNow.feeUnread')

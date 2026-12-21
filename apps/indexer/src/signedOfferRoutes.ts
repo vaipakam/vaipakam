@@ -944,6 +944,8 @@ export async function handleSignedOfferPost(
   // become fillable again), and would let a re-post clobber lifecycle
   // columns the chainIndexer owns.
   try {
+// signed-offer-read: the re-post of the whole order by its holder; answers
+// only whether this order is already stored.
     const existing = await env.DB.prepare(
       `SELECT status FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
     )

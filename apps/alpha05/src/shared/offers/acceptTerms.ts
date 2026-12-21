@@ -145,7 +145,11 @@ export interface StoredOffer {
 
 /** `LibAcceptTerms.AcceptTerms`, typed from the compiled ABI (#4096): the
  *  message the acceptor signs and `acceptOffer` takes. */
-export type AcceptTermsMessage = AcceptTerms;
+export type AcceptTermsMessage = Omit<AcceptTerms, 'durationDays'> & {
+  /** term-at-fill: the term the acceptance binds, the offer's term at the
+   *  fill (`LibDueBy.term`), never a dated request's stored figure. */
+  durationDays: bigint;
+};
 
 /** A direct offer's key: the offer id, ABI-encoded and hashed. */
 export function directOfferKey(offerId: bigint): Hex {
@@ -211,8 +215,20 @@ export { dueByDaysLeft } from '@vaipakam/lib/dueBy';
 /** The term a fill binds: the stored term, or on a due-by request the whole
  *  days left to the due date at `now` (`LibDueBy.term`). */
 export function termAtFill(o: Pick<StoredOffer, 'durationDays' | 'dueBy'>, now: bigint): bigint {
+  // stored-term: this is the rule's entry, handed the stored figure with its date.
   return libTermAtFill(o.durationDays, o.dueBy, now);
 }
+
+/** #4734 (Codex #4884 r5) — an offer whose term a review has resolved at
+ *  the fill's clock: the same fields as {@link StoredOffer}, with
+ *  `durationDays` holding the term the fill binds. A review that shows a
+ *  term and signs it carries THIS type, so what was shown is what is
+ *  signed. */
+export type TermResolvedOffer = Omit<StoredOffer, 'durationDays'> & {
+  /** term-at-fill: the whole days a fill at the review's clock binds
+   *  (`termAtFill`); on an undated offer its stored term. */
+  durationDays: bigint;
+};
 
 /** The message, from the offer as stored and the review's context. The Full
  *  fee tariff is never opted into here (an Advanced option, RW-20). */

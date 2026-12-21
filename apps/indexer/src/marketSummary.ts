@@ -113,6 +113,8 @@ const OFFER_QUOTABLE = `o.asset_type = 0 AND o.collateral_asset_type = 0
  *  tables needs no record of where an order was counted. The last two legs
  *  touch the pair of every due-by request whose term moved by a whole day in
  *  the window, with no write at all, as an expiry does. */
+// signed-offer-read: which pairs to recompute, never served; the recompute
+// applies signedOfferPublicSql.
 const TOUCHED_PAIRS = `
   SELECT DISTINCT lending_asset, collateral_asset FROM (
     SELECT o.lending_asset AS lending_asset, o.collateral_asset AS collateral_asset

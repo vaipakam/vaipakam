@@ -197,6 +197,30 @@ export async function readOffer(client: PublicClient, diamond: Hex, offerId: big
   return storedOfferFrom(raw);
 }
 
+/** #4734 — the due date of each listed offer, for the lists built on the
+ *  dashboard view, which does not carry it. Only a borrower's ERC-20 request
+ *  can be dated, so every other offer is 0 without a read. A request's date
+ *  is read from its stored record; a failed read is `null` (unknown), never
+ *  0, so a caller never shows the stored term of a dated request as its term. */
+export async function readOfferDueBys(
+  client: PublicClient,
+  diamond: Hex,
+  offers: readonly { id: bigint; offerType: number; assetType: number }[],
+): Promise<(bigint | null)[]> {
+  return Promise.all(
+    offers.map((o) =>
+      o.offerType === OFFER_BORROWER && o.assetType === ASSET_ERC20 && o.id !== 0n
+        ? readOffer(client, diamond, o.id).then(
+            (s) => s.dueBy,
+            () => null,
+          )
+        : Promise.resolve(0n),
+    ),
+  );
+}
+const OFFER_BORROWER = 1;
+const ASSET_ERC20 = 0;
+
 export async function readOfferState(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<OfferState> {
   const s = Number(
     await client.readContract({

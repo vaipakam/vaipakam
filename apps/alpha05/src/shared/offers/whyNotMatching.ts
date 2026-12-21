@@ -21,6 +21,7 @@ import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerCl
 import type { StoredOffer } from './acceptTerms';
 import { readOffer, readOfferState, type OfferState } from './reads';
 import { OFFER_TYPE_LENDER } from '../positions/model';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -201,11 +202,11 @@ export function gapOf(mine: StoredOffer, theirs: StoredOffer, code: number): Gap
     // pro-rata (#3615): then the lender's term is the longest it lends for.
     const [lender, borrower] = lend ? [mine, theirs] : [theirs, mine];
     const bothProRata = !lender.useFullTermInterest && !borrower.useFullTermInterest;
-    if (!bothProRata && !lender.useFullTermInterest && borrower.durationDays < lender.durationDays) {
+    if (!bothProRata && !lender.useFullTermInterest && BigInt(offerTermNow(borrower)) < BigInt(offerTermNow(lender))) {
       // A shorter term would do but for the interest modes: name that.
       return { kind: 'option', which: 'interest-mode' };
     }
-    return { kind: 'term', theirs: theirs.durationDays, mine: mine.durationDays, upTo: bothProRata };
+    return { kind: 'term', theirs: BigInt(offerTermNow(theirs)), mine: BigInt(offerTermNow(mine)), upTo: bothProRata };
   }
   if (code === MATCH_CODE.terms) {
     const which = optionGap(mine, theirs);

@@ -131,6 +131,8 @@ export interface AcceptTerms {
   amount: bigint;
   collateralAmount: bigint;
   interestRateBps: bigint;
+  /** term-at-fill: the term this acceptance binds, the offer's term at the
+   *  fill (`LibDueBy.term`), never a dated request's stored figure. */
   durationDays: bigint;
   tokenId: bigint;
   collateralTokenId: bigint;

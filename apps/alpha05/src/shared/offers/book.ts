@@ -32,7 +32,8 @@ export interface BookRow extends OfferLineFields {
   /** #4734 (Codex #4884 r3) — the term a fill at the row's read time would
    *  bind, read through the one rule (`@vaipakam/lib/dueBy`): on a request
    *  due by a date, the whole days left to it, never the stored figure. A
-   *  market check reads the term at its own clock from `dueBy`. */
+   *  market check reads the term at its own clock from `dueBy`.
+   *  term-at-fill: resolved when the row is read. */
   durationDays: bigint;
   /** #4734 — the date a request must be repaid by (unix seconds); 0 when it
    *  names a term instead, or when the index does not send it. */

@@ -59,6 +59,8 @@ export interface BasketOfferLive {
   /** The rate is outside the term average's warning band (the accept
    *  needs the acceptor's acknowledgement), or null when it is inside. */
   rateWarning: { above: boolean; averageBps: number } | null;
+  /** term-at-fill: the offer's term at the fill, resolved through
+   *  `termAtFill` when the offer is read. */
   durationDays: bigint;
   prepayAsset: Address;
   useFullTermInterest: boolean;

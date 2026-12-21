@@ -89,6 +89,9 @@ export async function handleSignedOfferWithdrawal(
       .first<{ withdrawn_at: number }>();
     // Already withdrawn: the same answer again, nothing changes.
     if (done) return jsonResponse({ chainId, orderHash, withdrawnAt: done.withdrawn_at }, 200);
+// signed-offer-read: keyed by the order hash, which only the maker and its
+// link holders can compute; the signer is checked against the withdrawal.
+// stored-term: read with its date only to name the pair whose figures refresh.
     row = await env.DB.prepare(
       `SELECT signer, lending_asset, collateral_asset, duration_days,
               json_extract(order_json, '$.dueBy') AS due_by
@@ -181,6 +184,8 @@ export async function handleSignedOfferStatus(req: Request, env: Env): Promise<R
       .bind(chainId, orderHash)
       .first<{ withdrawn_at: number }>();
     if (withdrawn) return jsonResponse({ chainId, orderHash, publication: 'withdrawn', at: withdrawn.withdrawn_at });
+// signed-offer-read: keyed by the order hash, which only the maker and its
+// link holders can compute (#4810 status route).
     const row = await env.DB.prepare(
       `SELECT status, filled_amount, amount, amount_max, expires_at, deadline, public_from, created_at
          FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,

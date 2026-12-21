@@ -159,6 +159,8 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
     .all<BookOfferRow>();
   const signedRes = await db
     .prepare(
+      // signed-offer-read: the hold is applied in code: lenderWait counts a held
+      // order only from its public_from (heldUntil), never before.
       `SELECT order_hash, signer, lending_asset, collateral_asset, created_at, status,
               updated_at, expires_at, deadline, public_from
          FROM signed_offers
@@ -340,6 +342,7 @@ function gateStatements(db: D1Database, chainId: number): D1PreparedStatement[] 
   return [
     db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').bind(chainId, INGESTED_BEFORE_TIME_KIND),
     db
+      // signed-offer-read: whether any replay is pending; names no order.
       .prepare('SELECT 1 AS pending FROM signed_offers WHERE chain_id = ? AND replay_pending_through IS NOT NULL LIMIT 1')
       .bind(chainId),
     db.prepare('SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?').bind(chainId, HISTORY_FROM_KIND),

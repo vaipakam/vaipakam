@@ -13,7 +13,7 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { readFeeDiscountConsent } from '../consent/feeDiscount';
 import { readAssetClass, type AssetClass } from '../offers/assets';
 import type { PositionFlowReader, PositionFlowVerdict } from '../offers/positionFlow';
-import { termAtFill, type StoredOffer } from '../offers/acceptTerms';
+import { termAtFill, type StoredOffer, type TermResolvedOffer } from '../offers/acceptTerms';
 import { StatedRefusal } from '../eligibility/refusal';
 import { readSignedPreview, readSignedRiskBlocks, storedOfferFromSigned, type SignedFillPreview, type SignedRiskBlocks } from '../desk/signedFill';
 import type { RiskPair } from '../risk/riskAccess';
@@ -67,8 +67,9 @@ export interface AcceptReview {
   /** What is taken: a stored offer, or a maker's signed order (OFF-60). */
   source: AcceptSource;
   /** For a stored offer, the offer as `getOffer` returns it; for a signed
-   *  order, the offer its fill would write (`storedOfferFromSigned`). */
-  offer: StoredOffer;
+   *  order, the offer its fill would write (`storedOfferFromSigned`), with
+   *  its term resolved at the review's chain clock (#4734). */
+  offer: TermResolvedOffer;
   /** OFF-60 — a signed order's own figures from the protocol's preview:
    *  its hash and the stake a fill draws from the maker's vault against
    *  what that vault holds free now; null for a stored offer. */
@@ -461,8 +462,8 @@ export function termMoved(copy: Pick<CopyAccess, 'text'>): StatedRefusal {
 /** #4734 — the offer with its term as a fill at `now` binds it: a due-by
  *  request's whole days left to its date (`LibDueBy.term`); any other offer
  *  unchanged. */
-export function resolveTermAt(o: StoredOffer, now: bigint): StoredOffer {
-  return o.dueBy === 0n ? o : { ...o, durationDays: termAtFill(o, now) };
+export function resolveTermAt(o: StoredOffer, now: bigint): TermResolvedOffer {
+  return { ...o, durationDays: termAtFill(o, now) };
 }
 
 function offerKey(o: StoredOffer): string {

@@ -33,6 +33,7 @@ import { DEFAULT_INPUT, parseAmount, parseDays, parseRateBps, type ParseError, t
 import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 import type { OpeningStamp } from '../risk/openingStamp';
 import type { AssetClass } from '../offers/assets';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -171,7 +172,7 @@ export function offerCandidate(offerId: bigint, o: StoredOffer, lending: Hex, co
   if (!same(o.lendingAsset as Hex, lending) || !same(o.collateralAsset as Hex, collateral)) return null;
   if (same(o.creator, borrower) || o.useFullTermInterest) return null;
   if (o.interestRateBps > maxRateBps) return null;
-  if (BigInt(want.termDays) > o.durationDays) return null;
+  if (BigInt(want.termDays) > BigInt(offerTermNow(o))) return null;
   if (o.allowsPartialRepay !== want.allowsPartialRepay && (o.lifecycleFlex & FLEX_PARTIAL_REPAY) === 0) return null;
   if (o.allowsPrepayListing && (o.lifecycleFlex & FLEX_PREPAY_LISTING) === 0) return null;
   if (o.periodicInterestCadence !== 0) return null;

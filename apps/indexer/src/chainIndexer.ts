@@ -3953,6 +3953,8 @@ export async function processOfferLogs(
           // the heal lane reads the range at the pass's settled block.
           null,
           null,
+          // The row keeps the stored term beside its due_by; reads go through offerTermSql.
+          // stored-term: written as stored, never read here as the term.
           Number(od.durationDays),
           od.tokenId.toString(),
           od.collateralTokenId.toString(),
@@ -4483,6 +4485,7 @@ export async function processSignedOfferLogs(
       // Row-existence check FIRST so an untracked order never spends the
       // block-pinned RPC read (and never trips the fail-closed abort below
       // for an order the book doesn't even carry).
+// signed-offer-read: the indexer's own ingest of a chain event, never served.
       const row = await env.DB.prepare(
         `SELECT amount, amount_max, status FROM signed_offers
          WHERE chain_id = ? AND order_hash = ?`,
@@ -4568,6 +4571,7 @@ export async function processSignedOfferLogs(
       // is normally a no-op; it keeps the row honest if that changes.
       const orderHash = (a.orderHash as string).toLowerCase();
       const row = await env.DB.prepare(
+        // signed-offer-read: the indexer's own ingest of a chain event, never served.
         `SELECT status FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
       )
         .bind(chainId, orderHash)
@@ -4644,6 +4648,7 @@ export async function processSignedOfferLogs(
       const signer = (a.signer as string).toLowerCase();
       const floor = a.floor as bigint;
       const rows = await env.DB.prepare(
+        // signed-offer-read: the indexer's own ingest of a chain event, never served.
         `SELECT order_hash, nonce FROM signed_offers
          WHERE chain_id = ? AND signer = ? AND status = 'active'`,
       )
@@ -5046,6 +5051,8 @@ async function refreshOfferDetails(
       o.collateralAmount.toString(),
       effectiveCollateralMax(o.collateralAmount, o.collateralAmountMax),
       o.collateralAmountFilled === undefined ? null : o.collateralAmountFilled.toString(),
+      // The row keeps the stored term beside its due_by; reads go through offerTermSql.
+      // stored-term: written as stored, never read here as the term.
       Number(o.durationDays),
       o.positionTokenId.toString(),
       o.prepayAsset.toLowerCase(),

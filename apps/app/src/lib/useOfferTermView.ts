@@ -15,6 +15,7 @@ export function useOfferTermView(
   offer: TermFields | null | undefined,
 ): OfferTermView | null {
   const [now, setNow] = useState(() => nowSeconds());
+  // stored-term: handed straight to offerTermView below with its date.
   const durationDays = offer?.durationDays;
   const dueBy = offer?.dueBy ?? null;
   const view = useMemo(

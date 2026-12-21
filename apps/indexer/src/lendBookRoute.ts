@@ -251,6 +251,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                              WHERE s.chain_id = ?1 AND s.lending_asset = ?2 AND s.collateral_asset = ?3 AND s.active = 1)`,
       ).bind(chainId, lendingAsset, collateralAsset),
       env.DB.prepare(
+        // stored-term: lender offers only (offer_type 0), which are never dated.
         `SELECT interest_rate_bps, link_kind, duration_days, amount_max, amount_filled, expires_at
            FROM offers
           WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3
@@ -261,6 +262,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
           LIMIT ?5`,
       ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
       env.DB.prepare(
+        // stored-term: lender orders only (offer_type 0), which are never dated.
         `SELECT interest_rate_bps, json_extract(order_json, '$.linkKind') AS link_kind,
                 duration_days, amount, amount_max, filled_amount, expires_at, deadline
            FROM signed_offers
