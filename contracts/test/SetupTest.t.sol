@@ -33,6 +33,7 @@ import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
 import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
 import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
+import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
@@ -1658,6 +1659,12 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(BasketExitPlanFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBasketExitPlanFacetSelectors()
+        });
+        // #4537 part C4 — the in-kind split of a basket close-out.
+        cuts[185] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketInKindFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketInKindFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

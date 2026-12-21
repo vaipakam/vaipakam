@@ -17,8 +17,10 @@ interface IBasketLienHost {
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
     /// @notice Raise the lien on leg `legIndex` of basket loan `loanId` by
-    ///         `amount`: part of the leg that left the lien for a sale no
-    ///         route took, already back in the lien holder's vault, goes back
+    ///         `amount`, already in the stored borrower's vault and free there:
+    ///         the leg it was taken from, never a new asset. The add-to-leg row
+    ///         of the basket lien (VLT-164): part of the leg a liquidation or a
+    ///         default could not sell (every route failed, #4537 C4) goes back
     ///         under it. Reverts beyond what that vault holds free.
     function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 

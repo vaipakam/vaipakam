@@ -207,6 +207,42 @@ library LibFallback {
         return (loan.principal * lenderBonusBps) / LibVaipakam.BASIS_POINTS;
     }
 
+    /// @dev What a loan owes in an in-kind close-out, in the lending asset:
+    ///      the lender's side's due (principal, the interest accrued and not
+    ///      already settled, and the fallback bonus) and the treasury's share
+    ///      (the fallback treasury rate on principal), each at the rates
+    ///      stamped at opening. The ONE rule for the single-asset split below
+    ///      and the basket split leg by leg (#4537 C4, `BasketInKindFacet`).
+    function fallbackDues(LibVaipakam.Loan storage loan)
+        internal
+        view
+        returns (uint256 lenderPrincipalDue, uint256 treasuryPrincipalDue)
+    {
+        // #641 — accrue from the interest clock (post-partial origin), not the
+        // immutable term start, so a previously partial-liquidated loan's
+        // fallback split is computed on its true post-partial accrual.
+        uint256 elapsed = block.timestamp - LibVaipakam.interestAccrualStartOf(loan);
+        uint256 accrued = LibEntitlement.proRataInterestSeconds(loan.principal, loan.interestRateBps, elapsed);
+        // #915 (M7 / spec-review S12) — credit interest already forwarded to the
+        // lender via periodic auto-liquidation (`loan.interestSettled`) so the
+        // in-kind fallback split does not over-allocate collateral to the lender
+        // for interest that was already paid. The accrual clock is not reset by
+        // periodic settlement, so the raw `accrued` still spans those periods.
+        accrued = LibEntitlement.creditSettledInterest(loan, accrued);
+        // Prospective fallback split: read from the values snapshotted at
+        // `initiateLoan` so any subsequent governance change via
+        // `ConfigFacet.setFallbackSplit` does NOT retroactively alter the
+        // dual-consent contract. A zero snapshot (pre-upgrade loan) falls
+        // through to the compile-time defaults so legacy loans settle at
+        // the original 3% / 2% terms they were created under.
+        uint256 treasuryBps = loan.fallbackTreasuryBpsAtInit == 0
+            ? LibVaipakam.FALLBACK_TREASURY_BPS
+            : uint256(loan.fallbackTreasuryBpsAtInit);
+        uint256 principalBonus = lenderBonus(loan);
+        lenderPrincipalDue = loan.principal + accrued + principalBonus;
+        treasuryPrincipalDue = (loan.principal * treasuryBps) / LibVaipakam.BASIS_POINTS;
+    }
+
     /// @dev README §7 three-way split: lender gets collateral equivalent of
     ///      (principal + accrued interest + 3% of principal); treasury gets
     ///      2% of principal equivalent; borrower gets the remainder. Late
@@ -249,29 +285,7 @@ library LibFallback {
             bool oracleAvailable
         )
     {
-        // #641 — accrue from the interest clock (post-partial origin), not the
-        // immutable term start, so a previously partial-liquidated loan's
-        // fallback split is computed on its true post-partial accrual.
-        uint256 elapsed = block.timestamp - LibVaipakam.interestAccrualStartOf(loan);
-        uint256 accrued = LibEntitlement.proRataInterestSeconds(loan.principal, loan.interestRateBps, elapsed);
-        // #915 (M7 / spec-review S12) — credit interest already forwarded to the
-        // lender via periodic auto-liquidation (`loan.interestSettled`) so the
-        // in-kind fallback split does not over-allocate collateral to the lender
-        // for interest that was already paid. The accrual clock is not reset by
-        // periodic settlement, so the raw `accrued` still spans those periods.
-        accrued = LibEntitlement.creditSettledInterest(loan, accrued);
-        // Prospective fallback split: read from the values snapshotted at
-        // `initiateLoan` so any subsequent governance change via
-        // `ConfigFacet.setFallbackSplit` does NOT retroactively alter the
-        // dual-consent contract. A zero snapshot (pre-upgrade loan) falls
-        // through to the compile-time defaults so legacy loans settle at
-        // the original 3% / 2% terms they were created under.
-        uint256 treasuryBps = loan.fallbackTreasuryBpsAtInit == 0
-            ? LibVaipakam.FALLBACK_TREASURY_BPS
-            : uint256(loan.fallbackTreasuryBpsAtInit);
-        uint256 principalBonus = lenderBonus(loan);
-        lenderPrincipalDue = loan.principal + accrued + principalBonus;
-        treasuryPrincipalDue = (loan.principal * treasuryBps) / LibVaipakam.BASIS_POINTS;
+        (lenderPrincipalDue, treasuryPrincipalDue) = fallbackDues(loan);
 
         (bool priced, Rate memory r) = tryOracleRate(
             diamond,

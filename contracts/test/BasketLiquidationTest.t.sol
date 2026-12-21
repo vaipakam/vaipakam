@@ -97,12 +97,13 @@ contract BasketLiquidationTest is SetupTest {
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.restampLegs.selector;
         sel[2] = BasketSaleTestHost.unstampLegs.selector;
-        // #4537 part B — the lien host routes the two seam entries on
+        // #4537 part B — the lien host routes the seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
-        bytes4[] memory seam = new bytes4[](2);
+        bytes4[] memory seam = new bytes4[](3);
         seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
         seam[1] = IBasketLienHost.returnBasketLegsInKind.selector;
+        seam[2] = IBasketLienHost.incrementBasketLegLien.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel

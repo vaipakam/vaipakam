@@ -86,6 +86,9 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // Claims — the user's own settled funds.
   'claimAsBorrower',
   'claimAsLender',
+  // #4537 C4 — a basket lender slice a token refused at the lender's claim:
+  // the same settled collateral, collected later.
+  'claimBasketSlices',
   // A past seller's interest claim (#1209): the interest they earned on a
   // position they sold, paid into their vault and withdrawn from there.
   'claimAsSeller',

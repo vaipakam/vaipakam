@@ -21,6 +21,7 @@ import {
   amountFormatter,
   laneAmount,
   lenderPayoutWhat,
+  basketSlicesWhat,
   nftClaimLabel,
   receiptPayout,
   rentalPayoutWhat,
@@ -229,13 +230,6 @@ describe('borrowerPayoutWhat', () => {
     );
   });
 
-  // #4537 part B — a flagged borrower's held rest of a basket closed out in
-  // kind: its own lane, never stated as the lender's.
-  it('states a basket rest held for the borrower’s side', () => {
-    const what = borrowerPayoutWhat({ ...base, basketHeld: [known('6 WBTC')] });
-    expect(what).toBe(labels.basketRestHeld('6 WBTC'));
-  });
-
   it('keeps a lane that is loading or unreadable rather than dropping it', () => {
     const what = borrowerPayoutWhat({ ...base, base: known('5 USDC'), surplus: loading, extraCollateral: unreadable });
     expect(what).toContain(labels.swapSurplus(labels.amountLoadingInline));
@@ -257,6 +251,21 @@ describe('borrowerPayoutWhat', () => {
     expect(what.charAt(0)).toBe(what.charAt(0).toUpperCase());
   });
 
+  it('states each basket leg held for the borrower as its own lane (#4537 C4)', () => {
+    const what = borrowerPayoutWhat({
+      ...base,
+      base: known('5 USDC'),
+      heldRest: [known('0.5 WETH'), unreadable],
+    });
+    expect(what).toBe(
+      [
+        '5 USDC',
+        labels.basketRestHeld('0.5 WETH'),
+        labels.basketRestHeld(labels.amountUnreadableInline),
+      ].join(' + '),
+    );
+  });
+
   it('falls back to a plain description only when no lane names anything', () => {
     expect(borrowerPayoutWhat(base)).toBe(labels.surplusAfterLiquidation);
     expect(borrowerPayoutWhat({ ...base, status: 'internal_matched' })).toBe(labels.residualAfterMatch);
@@ -273,20 +282,6 @@ describe('lenderPayoutWhat', () => {
     collateral: '1 WETH',
     labels,
   };
-
-  // #4537 part B — a basket closed out in kind: each slice owed to the
-  // lender's side is its own lane, beside the claim row and held proceeds.
-  it('states each basket slice as owed to the lender’s side', () => {
-    const what = lenderPayoutWhat({
-      ...base,
-      kind: 'default',
-      held: known('3 USDC'),
-      basketSlices: [known('2 WETH'), loading],
-    });
-    expect(what).toContain(labels.heldFor('3 USDC'));
-    expect(what).toContain(labels.basketSliceOwed('2 WETH'));
-    expect(what).toContain(labels.basketSliceOwed(labels.amountLoadingInline));
-  });
 
   it('keeps a non-fungible default recovery beside held proceeds', () => {
     const what = lenderPayoutWhat({ ...base, kind: 'default', nftClaim: 'NFT 0xab…cd #7', held: known('3 USDC') });
@@ -359,6 +354,48 @@ describe('lenderPayoutWhat', () => {
     expect(lenderPayoutWhat({ ...base, kind: 'fallback', recordedZero: true, held: known('3 USDC') })).toBe(
       labels.provisionalAmount(labels.heldFor('3 USDC')),
     );
+  });
+});
+
+describe('lenderPayoutWhat — basket slices (#4537 C4, Codex #4824 r6)', () => {
+  const base = {
+    base: null,
+    nftClaim: null,
+    held: null,
+    principalPlusInterest: null,
+    collateral: '1 WETH',
+    labels,
+  };
+
+  it('states each slice as the payout of a zero claim row, never nothing recovered', () => {
+    const what = lenderPayoutWhat({
+      ...base,
+      kind: 'default',
+      recordedZero: true,
+      slices: [known('6 WETH'), known('2 WBTC')],
+    });
+    expect(what).not.toBe(labels.nothingRecovered);
+    expect(what).toContain(labels.basketSlice('6 WETH'));
+    expect(what).toContain(labels.basketSlice('2 WBTC'));
+  });
+
+  it('adds slices beside a recovered amount', () => {
+    const what = lenderPayoutWhat({ ...base, kind: 'default', base: known('5 USDC'), slices: [known('6 WETH')] });
+    expect(what).toBe(labels.recoveredFromDefault('5 USDC', ` + ${labels.basketSlice('6 WETH')}`));
+  });
+
+  it('says the amounts could not be read when the record holds slices it cannot size', () => {
+    const what = lenderPayoutWhat({ ...base, kind: 'default', recordedZero: true, slicesUnread: true });
+    expect(what.toLowerCase()).toContain(labels.basketSlicesUnread.toLowerCase());
+  });
+});
+
+describe('basketSlicesWhat (#4537 C4, Codex #4824 r7)', () => {
+  it('lists each refused slice still recorded', () => {
+    expect(basketSlicesWhat([known('6 WETH')], false, labels)).toContain(labels.basketSlice('6 WETH'));
+  });
+  it('states unread amounts instead of an empty line', () => {
+    expect(basketSlicesWhat([], true, labels).toLowerCase()).toBe(labels.basketSlicesUnread.toLowerCase());
   });
 });
 

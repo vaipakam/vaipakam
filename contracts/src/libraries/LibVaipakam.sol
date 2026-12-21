@@ -9864,6 +9864,19 @@ library LibVaipakam {
         /// @dev #4537 part B — each basket loan's collateral lien, leg by leg
         ///      in the loan's leg order. Written only by `LibEncumbrance`.
         mapping(uint256 => BasketLien) loanBasketLien;
+        /// @dev #4537 C4 — set when a basket loan was closed out in kind
+        ///      (`BasketInKindFacet.settleBasketRest`): from then on the
+        ///      loan's leg record holds only the lender's side's slices, still
+        ///      under the lien, until its claim hands them over. Written only
+        ///      by `BasketInKindFacet`.
+        mapping(uint256 => bool) basketSplitInKind;
+        /// @dev #4537 C4 (Codex #4824 r2) — a borrower rest the in-kind
+        ///      close-out could not release because the borrower position's
+        ///      holder was flagged: loan, then leg index, to the amount held
+        ///      for it. It stays in the leg record and under the lien until the
+        ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
+        ///      Written only by `BasketInKindFacet`.
+        mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in

@@ -80,6 +80,7 @@ import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
 import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
 import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
+import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -523,7 +524,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // BasketSlotMatchFacet, BasketOpenSaleFacet and BasketOpenStepFacet.
     // 181 -> 184: BasketHolderStepFacet, BasketExitFacet and
     // BasketExitPlanFacet (#4537 C3b/C3c).
-    uint256 public constant EXPECTED_FACETS = 184;
+    // 184 -> 185: BasketInKindFacet (#4537 C4), the basket in-kind close-out.
+    uint256 public constant EXPECTED_FACETS = 185;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1941,6 +1943,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "basketExitPlanFacet",
             ArtifactDeploy.deploy(type(BasketExitPlanFacet).name),
             _getBasketExitPlanSelectors()
+        );
+        // #4537 part C4 — the in-kind split of a basket close-out.
+        items[184] = Item(
+            "basketInKindFacet",
+            ArtifactDeploy.deploy(type(BasketInKindFacet).name),
+            _getBasketInKindSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

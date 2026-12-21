@@ -2239,6 +2239,18 @@
     "BasketExitTargetUnreachable": {
       "actor": "user",
       "message": "Selling the basket's collateral cannot bring this loan's health up to the instruction's target, so the reduce did not run and nothing was sold. Lower the target, choose the close form, or add collateral."
+    },
+    "BasketLegPriceDistrusted": {
+      "actor": "nobody",
+      "message": "The price of one of the basket's collateral assets, or of the lending asset, is not trusted right now, so the basket could not be split in kind and nothing moved. Try again once the price is trusted."
+    },
+    "BasketSlicesNone": {
+      "actor": "user",
+      "message": "This loan has no collateral share kept for its lender, so there is nothing to claim here."
+    },
+    "BasketSlicesRefused": {
+      "actor": "nobody",
+      "message": "Every collateral share kept for the lender was refused by its token, so nothing moved. The shares stay recorded for a later claim."
     }
   }
 }

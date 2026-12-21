@@ -250,6 +250,15 @@ export interface RowRule {
   rentalOnly?: boolean;
   /** The rule applies only when this holds for the event and its transaction. */
   when?: (args: Args, tx: TxScope) => boolean;
+  /**
+   * A release from the loan record's borrower to the wallet the event names
+   * in `to`: it moves between two vaults only when they are different
+   * wallets. When the record borrower IS that wallet, the amount stayed in
+   * its own vault and only came out from under the lien, which is no money
+   * row (no row is placed). When the index cannot establish the record
+   * borrower, the rows are placed as for `{ recordBorrower }`.
+   */
+  betweenVaults?: { to: string };
 }
 
 /** `from` less each of `less`, from an event's fields. */
@@ -1452,6 +1461,61 @@ export const ROW_RULES: readonly RowRule[] = [
   // leaves the borrower's own vault, so it is no money row: only the seized
   // part moved.
 
+  // #4537 C4 — a basket closed out in kind. The split is final when it is
+  // recorded: each leg's treasury share leaves the borrower side then
+  // (measured, or parked for the treasury in the same vault if the token
+  // refused it: the share is the borrower side's charge either way), and the
+  // borrower's rest is released in place (BasketLegReturned, no row). The
+  // lender's side's slices wait under the lien in the borrower's vault and
+  // move at the lender position holder's claim, measured.
+  //
+  // Both moves leave the LOAN RECORD's borrower's vault (`loan.borrower`),
+  // which a transfer of the borrower position token does not change: the
+  // paying party is that record borrower, never the token's holder at the
+  // event (Codex #4824 r6, the BasketRestReleased rule below).
+  {
+    id: 'BasketTreasuryShareTaken.amount',
+    event: 'BasketTreasuryShareTaken',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    legs: [{ party: { recordBorrower: true }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' }],
+  },
+  {
+    id: 'BasketSliceHandedOver.amount',
+    event: 'BasketSliceHandedOver',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    counter: { asset: { loan: 'principal' } },
+    legs: [
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' },
+      // The receiving party is the vault the slice went to, named by the
+      // event: the lender position holder at the claim.
+      { party: { arg: 'to' }, direction: 'in', kind: 'Collateral received instead', side: 'lender' },
+    ],
+    // What reached the holder's vault is measured (`arrived`).
+    shortDelivery: { net: 'amount', received: 'arrived' },
+  },
+
+  // #4537 C4 round 2 — a borrower rest held at the close-out because the
+  // borrower position's holder was flagged then (BasketRestHeld, no row: it
+  // stays in the record borrower's own vault, under the lien) is released at
+  // the holder's borrower claim, `claimAsBorrower`. It moves only when the claimer is not the
+  // record borrower (the borrower token changed hands after the close-out);
+  // otherwise it becomes free in the same vault, which is no money row.
+  {
+    id: 'BasketRestReleased.amount',
+    event: 'BasketRestReleased',
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    legs: [
+      { party: { recordBorrower: true }, direction: 'out', kind: 'Collateral moved to the position’s new holder', side: 'borrower' },
+      { party: { arg: 'to' }, direction: 'in', kind: 'Collateral released to the position’s holder', side: 'borrower' },
+    ],
+    // What reached the holder's vault is measured (`arrived`).
+    shortDelivery: { net: 'amount', received: 'arrived' },
+    betweenVaults: { to: 'to' },
+  },
+
   // The fallback: collateral handed over in place of a sale.
   {
     id: 'FallbackCustodyMoved.toLender',
@@ -2406,6 +2470,11 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   BasketLiquidated: 'The sale’s figures are stated by BasketLegSold and BasketSaleSettled in the same transaction.',
   BasketDefaulted: 'The sale’s figures are stated by BasketLegSold and BasketSaleSettled in the same transaction.',
   BasketReduced: 'The reduce’s figures are stated by BasketLegSold and BasketReduceSettled in the same transaction.',
+  BasketInKindSplit: 'A summary of the in-kind split; each leg’s part is BasketLegSplit’s, and the moves are stated by BasketTreasuryShareTaken and BasketSliceHandedOver.',
+  BasketLegSplit: 'One leg’s part of the in-kind split, recorded; the treasury share is stated by BasketTreasuryShareTaken, the lender’s slice by BasketSliceHandedOver when it moves, and the borrower’s rest stays in the borrower’s own vault (BasketLegReturned).',
+  BasketLegUnsold: 'A leg no route would buy went back under the lien in the borrower’s own vault; nothing left the borrower side.',
+  BasketSliceKept: 'A lender slice whose token refused the hand-over; it stays in the borrower’s vault under the lien, owed to the lender’s side, and is stated when it moves.',
+  BasketRestHeld: 'A borrower rest held at the in-kind split because the borrower position’s holder was flagged; it stays in the borrower’s own vault under the lien, and is stated by BasketRestReleased when it is claimed.',
   BasketLegReturned: 'What was left of a leg is released from the lien in the borrower’s own vault: both sides are consolidated to their current holders before the sale, so it moves between no wallets.',
   BasketLegsStamped: 'Each leg’s tier and line at opening; moves nothing.',
   BasketPeriodicInterestSettled: 'A period checkpoint; the sale’s figures are stated by BasketLegSold and BasketSaleSettled, and the interest by InterestPaymentBooked, in the same transaction.',

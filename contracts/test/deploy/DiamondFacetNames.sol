@@ -230,8 +230,9 @@ abstract contract DiamondFacetNames {
     ///      181 → 182 with `BasketHolderStepFacet` (the basket steps the
     ///      holder chooses, #4537 part C3b). 182 → 184 with `BasketExitFacet`
     ///      and `BasketExitPlanFacet` (the exit instruction on a basket,
-    ///      #4537 part C3c).
-    function cutFacetNames() internal pure returns (string[184] memory) {
+    ///      #4537 part C3c). 184 → 185 with `BasketInKindFacet` (the in-kind
+    ///      split of a basket close-out, #4537 part C4).
+    function cutFacetNames() internal pure returns (string[185] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -274,6 +275,7 @@ abstract contract DiamondFacetNames {
             "BasketHolderStepFacet",
             "BasketExitFacet",
             "BasketExitPlanFacet",
+            "BasketInKindFacet",
             "MetricsDashboardFacet",
             "MetricsFacet",
             "OfferAcceptFacet",

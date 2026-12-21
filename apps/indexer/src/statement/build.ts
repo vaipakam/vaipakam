@@ -877,6 +877,12 @@ function rowsOf(
   accountReplaced: boolean,
 ): StatementRow[] {
   const out: StatementRow[] = [];
+  if (rule.betweenVaults && loanId !== null) {
+    // A release that stayed in the record borrower's own vault moved no money.
+    const from = recordBorrowerAt(input.events, opening, loanId, ev);
+    const to = ev.args[rule.betweenVaults.to];
+    if (from !== null && isAddress(to) && lc(to) === from) return out;
+  }
   let baseAmount = readAmount(rule.amount, ev.args, opening, replaced);
   if (baseAmount !== null && rule.lessOwnInterest) {
     const own = ownInterestOf(tx);

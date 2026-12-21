@@ -230,6 +230,11 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
+    site: "src/facets/BasketInKindFacet.sol:BasketInKindFacet.claimBasketSlices",
+    uses: 1,
+    reason: "A collection of what a loan owes (a basket's lender slices kept for a later claim).",
+  },
+  {
     site: "src/facets/ClaimViewFacet.sol:ClaimViewFacet.getHeldForLender",
     uses: 1,
     reason: "A view that reports the screen's state, raw by design.",

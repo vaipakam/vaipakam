@@ -42,6 +42,7 @@ import {Vm} from "forge-std/Vm.sol";
 ///      no state.
 contract BasketSaleTestHost is IBasketLienHost {
     event LegLienDrawn(uint256 loanId, uint256 legIndex, uint256 amount);
+    event LegLienAdded(uint256 loanId, uint256 legIndex, uint256 amount);
     event InKindReturnAsked(uint256 loanId, address to);
     event ConsolidationAsked(uint256 loanId, address to);
 
@@ -53,6 +54,19 @@ contract BasketSaleTestHost is IBasketLienHost {
         LibLoanCollateral.openBasket(loan, legs, loan.principalAsset);
         // The opening stamps each leg's tier and line in the same step.
         BasketFacet(address(this)).stampBasketLegs(loanId, new uint16[](legs.length));
+    }
+
+    /// @dev A wallet the sanctions registry has confirmed flagged (as a
+    ///      fail-closed screen elsewhere would have recorded it).
+    function confirmFlag(address who) external {
+        LibVaipakam.storageSlot().sanctionsConfirmedFlagged[who] = true;
+    }
+
+    /// @dev An open borrower surplus row of `amount` of `asset` (as a periodic
+    ///      sale's held extra leaves one), paid from the borrower's vault.
+    function setBorrowerSurplus(uint256 loanId, address asset, uint256 amount) external {
+        LibVaipakam.storageSlot().borrowerSurplusClaims[loanId] =
+            LibVaipakam.ClaimInfo(asset, amount, LibVaipakam.AssetType.ERC20, 0, 0, false);
     }
 
     /// @dev Stamp the legs again, as if the loan had opened under the tier
@@ -90,6 +104,10 @@ contract BasketSaleTestHost is IBasketLienHost {
 
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
         emit LegLienDrawn(loanId, legIndex, amount);
+    }
+
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
+        emit LegLienAdded(loanId, legIndex, amount);
     }
 
     function returnBasketLegsInKind(uint256 loanId, address to) external {
@@ -173,12 +191,13 @@ contract BasketSaleTest is SetupTest {
         sel[1] = BasketSaleTestHost.sellUnderGuard.selector;
         sel[2] = BasketSaleTestHost.reduceLegAt.selector;
         sel[3] = BasketSaleTestHost.restampLegs.selector;
-        // #4537 part B — the lien host routes the two seam entries on
+        // #4537 part B — the lien host routes the seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
-        bytes4[] memory seam = new bytes4[](2);
+        bytes4[] memory seam = new bytes4[](3);
         seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
         seam[1] = IBasketLienHost.returnBasketLegsInKind.selector;
+        seam[2] = IBasketLienHost.incrementBasketLegLien.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -351,8 +370,10 @@ contract BasketSaleTest is SetupTest {
         (uint256 sold, uint256 returned, uint256 drawn, uint256 asked) = _countLegEvents(logs);
         assertEq(sold, 1, "one leg sold");
         assertEq(returned, 2, "both legs' rest returned");
-        assertEq(drawn, 1, "one lien draw, for the leg sold");
-        assertEq(asked, 1, "one in-kind return");
+        // #4844: the rest returns through the in-kind split's release rule,
+        // one lien draw per leg released, never the whole-lien return.
+        assertEq(drawn, 3, "a lien draw for the leg sold and each leg's rest");
+        assertEq(asked, 0, "no whole-lien return");
     }
 
     /// @dev Leg A cannot cover alone: it is sold whole, and leg B only for
@@ -425,17 +446,24 @@ contract BasketSaleTest is SetupTest {
 
     // ─── Refusals ─────────────────────────────────────────────────────────
 
-    /// @dev Every route for the first leg fails: the whole step reverts
-    ///      naming that leg; the walk never moves on to leg B.
+    /// @dev Every route for the first leg fails: the walk never moves on to
+    ///      leg B; the leg goes back under its lien and the close turns to the
+    ///      in-kind split (#4537 C4, BasketInKindTest covers the split).
     function test_failedLeg_neverPassedOver() public {
         _price(mockCollateralERC20, 200 * 1e8);
         LibBasketSale.Plan memory p = _plan();
         adapter.setShouldRevert(true);
         uint256[] memory q = _quotes(p);
-        vm.expectRevert(abi.encodeWithSelector(IBasketSaleEvents.BasketLegSaleFailed.selector, LOAN, mockCollateralERC20));
-        BasketSaleTestHost(address(diamond)).sellUnderGuard(
+        address v = _vaultOf(borrower);
+        uint256 b0 = IERC20(tokB).balanceOf(v);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit IBasketSaleEvents.BasketLegUnsold(LOAN, mockCollateralERC20, p.legs[0].sell, p.legs[0].sell);
+        BasketSaleFacet.BasketSaleOutcome memory out = BasketSaleTestHost(address(diamond)).sellUnderGuard(
             LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
         );
+        assertTrue(out.inKind, "closed in kind");
+        assertEq(out.proceeds, 0, "nothing sold");
+        assertGe(IERC20(tokB).balanceOf(v), b0 - b0 / 10, "leg B never sold in its place (only its treasury share left)");
     }
 
     function test_quoteOutOfRange_refused() public {
