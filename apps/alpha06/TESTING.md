@@ -251,11 +251,11 @@ A null counterfeit match must allow a completed report to clear a previous refus
 
 ### Shared wallet lists
 
-Run `npm run test:markets` for the file marker, raw deflate links, 1, 3 and 256 entries, signed names, invalid input, stale and concurrent versions, local nicknames and independent reissue. Run the Alpha05 shared list tests for the two-way compatibility checks.
+Run `npm run test:markets` for the file marker, raw deflate links, 1, 3 and 256 entries, signed names, invalid input, stale and concurrent versions, local nicknames and independent reissue.
 
 The private offer journey in `npm run test:release` imports a file, opens a newer link and checks the review on desktop and mobile in light and dark themes. It saves the revision, rejects replay, checks that a local nickname survives and signs two versions on the fork. These tests use disposable accounts and locally generated examples.
 
-The Alpha06 market tests also read the official Alpha05 fixtures from `apps/alpha05/src/shared/contacts/sharedList.fixtures.json`. They verify each signed file and link against its digest and wallet hash, exercise each refusal through both readers and check the three revision decisions. Keep the fixture file maintained by the app team as the common reference.
+The market tests use an independent copy of the official version 1 wallet-list fixtures (#4833) at `tests/fixtures/sharedList.v1.json`. They verify each signed file and link against its digest and wallet hash, exercise each refusal through both readers and check the three revision decisions. Keep this version fixed. Add future versions separately using protocol-team test vectors.
 
 ### Testnet readiness
 
@@ -340,4 +340,4 @@ In Settings check all three appearance choices and change language in both direc
 
 At desktop and mobile widths in both themes, open info buttons on a page, in a card and inside a withdrawal draft. Check the definition, How it works, topic link, Escape, restored focus and unchanged inputs. Help must never sign. Vault total equals the requested-withdrawal amount available plus unavailable funds, excluding wallet holdings. Keep the estimated claims separate even if the amounts match. Verify missing amounts stay unavailable.
 
-Test the signed-in network with a recovery-address change, a stale or wrong-network response and an empty sample. The history and 24-hour dot are independent from the open action count. Verify the external Telegram settings link without initiating a link, signature or message. Read-only fixtures exercise presentation. Check live indexing separately.
+Test the signed-in network with a recovery-address change, a stale or wrong-network response and an empty sample. The history and 24-hour dot are independent from the open action count. Open Coverage and privacy in Settings and the bell. Check the local guide and the unavailable state. No other application, signature or message is required. Read-only fixtures exercise presentation. Check live indexing separately.
