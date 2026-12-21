@@ -206,4 +206,10 @@ test('recheck wallet network, sender and signing domain before each prompt', asy
   assert.equal(session.snapshot().status, 'switch')
   assert.equal(methods.filter((m) => m === 'eth_sendTransaction').length, 1)
   assert.equal(methods.includes('eth_signTypedData_v4'), false)
+  // The connector still reports the original chain and emits no event.
+  raw.request = original
+  await session.select(connection)
+  assert.equal(session.snapshot().status, 'ready')
+  await assert.rejects(p.request(tx), /Wallet changed/)
+  assert.equal(methods.filter((m) => m === 'eth_sendTransaction').length, 1)
 })

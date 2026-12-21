@@ -160,8 +160,16 @@ export function useWallet() {
   const { switchChain, isPending, error } = useSwitchChain()
   function connect() {
     if (restoring || isPending || opening || joining || status === 'checking') return
-    if (status === 'switch') switchChain({ chainId: baseSepolia.id })
-    else if (status === 'failed') selectWallet()
+    if (status === 'switch') {
+      const pending = session.snapshot()
+      switchChain({ chainId: baseSepolia.id }, {
+        onSuccess() {
+          // A silent network change can leave the connector already reporting
+          // the target. Recheck the provider even if no account event fired.
+          if (session.snapshot() === pending && pending.status === 'switch') selectWallet()
+        },
+      })
+    } else if (status === 'failed') selectWallet()
     else if (host && !account) choose({ connector: host })
     else setOpen(true)
   }
