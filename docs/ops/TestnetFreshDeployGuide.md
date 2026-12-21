@@ -934,13 +934,23 @@ it off. A fresh Diamond has no records. So, on each network:
 
 1. Arm `PRICE_CHECKPOINT_ENABLED` first, before the matcher's passes, and
    check its `done in` line in the journal.
-2. Plan the first match about two hours later. The rule reads the
+2. Give the pass something to checkpoint. It records only the assets that
+   something reads a checkpoint for: a funded Auto-lend slot with the calm
+   check on, an active loan, or an open offer with the price guard, each with
+   two ERC-20 legs. On an empty Diamond its journal line says `not worked this
+   run` and nothing is recorded. So create and fund the slot for the pair you
+   will match first (for the readiness run in §8 item 10, starting the run
+   does this: its first step funds its own slot, and its match wait covers
+   the two hours), then confirm in the journal that both of the pair's assets were
+   recorded.
+3. Plan the first match about two hours after those first records, not
+   after arming the flag. The rule reads the
    checkpoints of the two UTC hours before the current one, and a checkpoint
    written at any minute of an hour counts for that hour. Example: the first
    checkpoint is written at 05:20 UTC (hour 05) and the next at 06:00
    (hour 06), so matching can pass from 07:00 UTC. An hour the pass misses
    pushes this back by an hour, so check that it writes every hour.
-3. Until then, a borrow request that `previewIntent` refuses with
+4. Until then, a borrow request that `previewIntent` refuses with
    `PairNoCheckpoint` is the protection working, not a fault. Do not turn
    the protection off to hurry the first match.
 
@@ -1056,7 +1066,7 @@ records existed, passed at 08:00 UTC, and the keeper matched at 08:00:13 UTC.
 - [ ] `abi-sync`; typechecks; keeper-bot sync; commit; PR; merge.
 - [ ] `cf-indexer` → `cf-keeper` → `cf-agent` → `cf-app` → `cf-www`; alpha05; mesh-watcher.
 - [ ] Indexer `/health/ingest` new Diamonds; keeper ticks clean; arm keeper flags one by one (owner OK).
-- [ ] `PRICE_CHECKPOINT_ENABLED` armed first on each network; first match planned about 2 h later (§7.5).
+- [ ] `PRICE_CHECKPOINT_ENABLED` armed first on each network, a funded slot on the first pair, and the first match planned about 2 h after that pair's first checkpoints (§7.5).
 - [ ] Fork-scenarios run; live app review on the deployed build.
 - [ ] Auto-lend lifecycle readiness run per network (§8 item 10): match, partial repay, recommit, repay, roll, re-lend from rolled funds.
 
