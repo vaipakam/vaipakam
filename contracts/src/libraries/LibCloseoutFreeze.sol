@@ -209,6 +209,28 @@ library LibCloseoutFreeze {
     }
 
     /**
+     * @notice Whether basket loan `loanId` still records a lender slice from
+     *         an in-kind close-out: its lien is split and not ended, and some
+     *         leg's liened amount is above the rest held there for the
+     *         borrower's side. The lender's side of a basket stays open while
+     *         one is recorded (`BasketInKindFacet.claimBasketSlices` moves it).
+     * @dev    #4537 C4 (Codex #4861 r1) - the lender-side twin of
+     *         {basketRestHeldOpen}: neither claim settles the loan over a
+     *         recorded slice, so a loan reads Settled only once nothing is
+     *         owed to either side. A single-asset loan never splits a basket
+     *         lien, so it reads false.
+     */
+    function basketSlicesOpen(
+        LibVaipakam.Storage storage s,
+        uint256 loanId
+    ) internal view returns (bool) {
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (!b.split || b.released) return false;
+        mapping(uint256 => uint256) storage h = s.basketRestHeld[loanId];
+        return b.amounts[0] > h[0] || b.amounts[1] > h[1] || b.amounts[2] > h[2];
+    }
+
+    /**
      * @notice Whether a borrower collateral row still has something to pay:
      *         unclaimed, and naming an amount or an NFT.
      * @dev    #2795 — an unwritten row (a close-out that wrote only the

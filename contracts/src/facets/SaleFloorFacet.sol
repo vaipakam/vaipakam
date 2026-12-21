@@ -283,7 +283,17 @@ contract SaleFloorFacet is DiamondAccessControl {
         (f, tightBps, , ) = _marketFloor(legs[legIndex].asset, s.loans[loanId].principalAsset, stamps[legIndex].tier);
         if (f.reason != FloorReason.Tight) return f;
 
-        (uint256 colValue, uint256 debtValue) = IBasketHealth(address(this)).basketValueOf(loanId, legAmounts, debt);
+        // The cushion values every leg. One that cannot be valued (a leg that
+        // has lost its price, Codex #4861 r1) leaves the cushion unshown, so
+        // the floor goes to the cap: a missing input never tightens it.
+        uint256 colValue;
+        uint256 debtValue;
+        try IBasketHealth(address(this)).basketValueOf(loanId, legAmounts, debt) returns (uint256 c, uint256 d) {
+            (colValue, debtValue) = (c, d);
+        } catch {
+            f.reason = FloorReason.ThinCushion;
+            return f;
+        }
         if (
             debtValue == 0 ||
             colValue * LibVaipakam.BASIS_POINTS < debtValue * LibVaipakam.cfgSaleFloor().cushionBps
