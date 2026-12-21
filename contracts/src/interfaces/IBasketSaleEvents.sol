@@ -45,10 +45,6 @@ interface IBasketSaleEvents {
     ///         its token this time; each stays recorded under the lien.
     error BasketSlicesRefused(uint256 loanId);
 
-    /// @notice #4537 C4 — basket loan `loanId` holds no borrower rest for a
-    ///         later claim.
-    error BasketRestNone(uint256 loanId);
-
     /// @notice One leg of a basket was sold: `amountSold` of `asset` left
     ///         `vault` (the stored borrower's vault, which a sale first brings
     ///         to the borrower position's current holder) and raised
@@ -194,9 +190,9 @@ interface IBasketSaleEvents {
     /// @notice #4537 C4 — leg `asset`'s borrower rest (`amount`) could not be
     ///         released at the in-kind close-out because the borrower
     ///         position's holder (`holder`) is flagged. It stays in the stored
-    ///         borrower's vault, under the lien, for a later
-    ///         `claimBasketRest` by the borrower position holder once the
-    ///         flag clears.
+    ///         borrower's vault, under the lien, for the
+    ///         borrower position holder's `ClaimFacet.claimAsBorrower` once
+    ///         the flag clears.
     /// @custom:event-category state-change/loan-mutation
     event BasketRestHeld(uint256 indexed loanId, address indexed asset, uint256 amount, address indexed holder);
 

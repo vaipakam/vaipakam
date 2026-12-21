@@ -323,10 +323,11 @@ contract BasketInKindTest is SetupTest {
         assertEq(_legs()[0].amount, pv.lenderSlice[0]);
     }
 
-    /// @dev Codex #4824 r2: a flagged borrower does not stop the close-out.
+    /// @dev Codex #4824 r2/r4: a flagged borrower does not stop the close-out.
     ///      Its rest of each leg is held in the leg record, under the lien;
-    ///      the lender's claim moves only the slices; the borrower position
-    ///      holder claims the rest once the flag clears, as free balance.
+    ///      the lender's claim moves only the slices and does not settle the
+    ///      loan; the borrower position holder's ordinary claim collects the
+    ///      rest once the flag clears, as free balance, and settles.
     function test_flaggedBorrower_restHeld_closeRuns_claimAfterClear() public {
         uint256[] memory q = _pastGrace(400 * 1e8);
         _noRouteFor(tokA);
@@ -351,27 +352,28 @@ contract BasketInKindTest is SetupTest {
         assertEq(IERC20(tokA).balanceOf(lv), pv.lenderSlice[0], "leg A slice only");
         assertEq(IERC20(tokB).balanceOf(lv), pv.lenderSlice[1], "leg B slice only");
         assertEq(_legs()[0].amount, pv.borrowerRest[0], "held rest stays recorded");
+        // Codex #4824 r4: the held rest keeps the borrower side open, so the
+        // lender's claim does not settle the loan over it.
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "not settled over a held rest");
 
-        // Flagged: the claim is refused.
+        // Flagged: the borrower claim is refused.
         vm.prank(borrower);
         vm.expectRevert();
-        BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
+        ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
 
-        // Cleared: the rest becomes the holder's free, withdrawable balance.
+        // Cleared: the borrower claim releases the rest as the holder's free,
+        // withdrawable balance, then settles the loan.
         m.setFlagged(borrower, false);
         uint256 ha0 = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0);
         vm.prank(borrower);
-        uint256 released = BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
-        assertEq(released, 2, "both legs' rests released");
+        ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Settled), "settled once the rest is out");
         assertEq(
             VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokA, 0) - ha0,
             pv.borrowerRest[0],
             "leg A rest withdrawable"
         );
         assertEq(_legs()[0].amount + _legs()[1].amount, 0, "nothing left recorded");
-        vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(IBasketSaleEvents.BasketRestNone.selector, LOAN));
-        BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
     }
 
     /// @dev Codex #4824 r3: a borrower claim that pays a surplus retires the
@@ -441,7 +443,9 @@ contract BasketInKindTest is SetupTest {
         m.setFlagged(borrower, false);
         vm.prank(lender);
         vm.expectRevert();
-        BasketInKindFacet(address(diamond)).claimBasketRest(LOAN);
+        ClaimFacet(address(diamond)).claimAsBorrower(LOAN);
+        (, uint256[] memory held) = BasketInKindFacet(address(diamond)).getBasketRestHeld(LOAN);
+        assertGt(held[0] + held[1], 0, "still held");
     }
 
     // ─── The lender's claim ───────────────────────────────────────────────

@@ -5,8 +5,10 @@
  * The close-out holds a leg's rest (instead of releasing it) when the
  * borrower position's holder was flagged at that moment. The card reads the
  * chain's own per-leg record (`getBasketRestHeld`), lists each held amount,
- * and offers `claimBasketRest` through the page's single confirmation slot
- * and write lock. It renders nothing when nothing is held, and says so when
+ * and offers the borrower's ordinary claim (`claimAsBorrower`, which pays
+ * every held rest before the borrower token retires; there is no separate
+ * entry, Codex #4824 r4) through the page's single confirmation slot and
+ * write lock. It renders nothing when nothing is held, and says so when
  * the record could not be read rather than guessing. The flag's reason is
  * not repeated here: it belongs to the flagged wallet's own banner.
  */
@@ -75,12 +77,14 @@ export function BasketRestHeldCard({
       // The claim screens its caller; asking first turns a refusal into a
       // sentence before the wallet prompt.
       await assertWalletNotSanctionedLive(publicClient, readChain.diamondAddress, address);
-      await write('claimBasketRest', [BigInt(loanId)]);
+      await write('claimAsBorrower', [BigInt(loanId)]);
       setDone(true);
       onCloseConfirm();
       void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
+      void queryClient.invalidateQueries({ queryKey: ['loanLiveStatus'] });
+      void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
     } catch (err) {
       setError(captureTxError(err));
     } finally {

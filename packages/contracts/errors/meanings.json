@@ -1871,10 +1871,6 @@
     "BasketSlicesRefused": {
       "actor": "nobody",
       "message": "Every collateral share kept for the lender was refused by its token, so nothing moved. The shares stay recorded for a later claim."
-    },
-    "BasketRestNone": {
-      "actor": "user",
-      "message": "This loan holds no collateral for its borrower to claim, so there is nothing to claim here."
     }
   }
 }

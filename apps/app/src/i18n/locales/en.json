@@ -5485,7 +5485,6 @@
     "RefinanceRequestNotLive": "This refinance request can no longer be accepted: it has been taken, cancelled or has expired, or the loan no longer fits it.",
     "UrgentApprovalNotPending": "There is no pending urgent approval for this governance change. Nothing was changed.",
     "RenterForwardRefused": "The rental could not start because the item's collection refused to record the renter. Nothing was moved. Try another item, or ask the collection's operator why it refuses.",
-    "BasketRestNone": "This loan holds no collateral for its borrower to claim, so there is nothing to claim here.",
     "RefinanceRequestOpen": "This loan has an open refinance request, which holds the loan as it is: partial repayments, early close, handing the loan over, offsetting, withdrawing collateral, extending and posting another request all wait while it stands. Cancel that request first, then try again.",
     "InvalidRoyalty": "Invalid royalty configuration.",
     "GatherNotDue": "This loan's move into the borrowing is still waiting out its delay. It can complete after the time shown. Nothing was changed.",

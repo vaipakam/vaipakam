@@ -4,8 +4,8 @@
  *
  * At the close-out each leg's rest goes free to the borrower position holder,
  * except when that holder was flagged then: the rest stays in the borrower's
- * vault, under the loan's lien, until the holder (once clear) sends
- * `claimBasketRest`. The chain's own read, `getBasketRestHeld`, states it per
+ * vault, under the loan's lien, until the holder (once clear) runs
+ * the borrower claim, `claimAsBorrower`. The chain's own read, `getBasketRestHeld`, states it per
  * leg; this module reads it and nothing else, so the card never shows an
  * amount the chain does not hold for that side.
  *

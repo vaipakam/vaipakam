@@ -9723,9 +9723,9 @@ library LibVaipakam {
         /// @dev #4537 C4 (Codex #4824 r2) — a borrower rest the in-kind
         ///      close-out could not release because the borrower position's
         ///      holder was flagged: loan, then leg index, to the amount held
-        ///      for it. It stays in the leg record and under the lien until
-        ///      `BasketInKindFacet.claimBasketRest`. Written only by
-        ///      `BasketInKindFacet`.
+        ///      for it. It stays in the leg record and under the lien until the
+        ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
+        ///      Written only by `BasketInKindFacet`.
         mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
     }
 
