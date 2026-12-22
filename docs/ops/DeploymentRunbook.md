@@ -588,7 +588,7 @@ surface stays inert.
    needs every reward outflow stopped needs the reward facets paused, not
    a detach. Confirm with
    `getRewardRole()` (0 Canonical, 1 Mirror, 2 Unconfigured, 3 Detached).
-   On an in-place refresh, declare each chain's role with
+   On an in-place refresh (local forks only, UpgradeSafety.md), declare each chain's role with
    `REWARD_ROLE_EXPECTED_<PREFIX>` — the refresh reads the role back while
    paused and backfills a pre-field detached chain.
 

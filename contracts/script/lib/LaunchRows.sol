@@ -23,8 +23,14 @@ interface ILaunchRowsDiamond {
     function getInternalMatchConfigBundle()
         external
         view
-        returns (bool enabled, uint256 externalLiquidationPriorityWindowBps, uint256 internalMatchIncentivePerLegBps);
+        returns (
+            bool enabled,
+            uint256 externalLiquidationPriorityWindowBps,
+            uint256 internalMatchIncentivePerLegBps,
+            bool internalMatchIncentiveSet
+        );
     function basketRoutesCarried() external view returns (uint256 routes);
+    function basketsEnabled() external view returns (bool);
 }
 
 /// @dev The vault code reads of the vault rows: the beacon's current
@@ -122,7 +128,7 @@ library LaunchRows {
         }
         if (_eq(id, INTERNAL_MATCH)) {
             return _switch(
-                diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 96, "internal match switch"
+                diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 128, "internal match switch"
             );
         }
         if (_eq(id, VAULT_SIGNED_COLLATERAL)) return _vaultSignedCollateral(diamond);
@@ -245,7 +251,24 @@ library LaunchRows {
     ///      Diamond that does not route the getter (its fallback's
     ///      `FunctionDoesNotExist()`) states none, so it reads off too. Any
     ///      other revert, or an answer that is not one word, is unknown.
+    ///
+    ///      The basket switch may be on only once every step is carried, so
+    ///      off is read only with the switch off. The switch on with a step
+    ///      missing is a half state: unknown, which agrees with no
+    ///      expectation on any network. A switch that cannot be read is
+    ///      unknown too, whatever the steps say.
     function _basketLoansComplete(address diamond) private view returns (Observed, string memory) {
+        (Observed routes, string memory what) = _basketRoutes(diamond);
+        if (routes == Observed.Unknown) return (routes, what);
+        (Observed on, string memory switch_) =
+            _switch(diamond, abi.encodeCall(ILaunchRowsDiamond.basketsEnabled, ()), 32, "basket switch");
+        what = string.concat(switch_, "; ", what);
+        if (on == Observed.Unknown || (on == Observed.On && routes == Observed.Off)) return (Observed.Unknown, what);
+        return (routes, what);
+    }
+
+    /// @dev Which steps {_basketLoansComplete} finds carried.
+    function _basketRoutes(address diamond) private view returns (Observed, string memory) {
         (bool ok, bytes memory ret) =
             diamond.staticcall{gas: PROBE_GAS}(abi.encodeCall(ILaunchRowsDiamond.basketRoutesCarried, ()));
         if (!ok) {

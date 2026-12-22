@@ -6,6 +6,9 @@ import {LaunchList} from "../../script/lib/LaunchList.sol";
 import {LaunchRows} from "../../script/lib/LaunchRows.sol";
 import {LaunchListCheck} from "../../script/lib/LaunchListCheck.sol";
 import {RecordLaunchList} from "../../script/RecordLaunchList.s.sol";
+import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
+import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
+import {FlashLoanFacet} from "../../src/facets/FlashLoanFacet.sol";
 import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
 
 /// @dev A registry that answers only the rate reference pointer.
@@ -62,9 +65,9 @@ contract LaunchListStubDiamond {
         return (flashOn, 5, 30, 8);
     }
 
-    function getInternalMatchConfigBundle() external view returns (bool, uint256, uint256) {
+    function getInternalMatchConfigBundle() external view returns (bool, uint256, uint256, bool) {
         require(!switchesUnrouted, "FunctionDoesNotExist");
-        return (matchOn, 200, 100);
+        return (matchOn, 200, 100, false);
     }
 
     // forge-lint: disable-next-line(mixed-case-function)
@@ -111,6 +114,19 @@ contract LaunchListStubDiamond {
             }
         }
         return basketRoutes;
+    }
+
+    bool public basketsOn;
+    bool public basketSwitchUnreadable;
+
+    function setBasketSwitch(bool on, bool unreadable) external {
+        basketsOn = on;
+        basketSwitchUnreadable = unreadable;
+    }
+
+    function basketsEnabled() external view returns (bool) {
+        if (basketSwitchUnreadable) revert FunctionDoesNotExist();
+        return basketsOn;
     }
 
     address public vaultBeacon;
@@ -505,6 +521,51 @@ contract LaunchListTest is Test {
         assertTrue(r[6].compared && r[6].agrees, "expected off on a test network");
     }
 
+    /// @notice The two settings getters are read as the facets answer them,
+    ///         so a value added to either is caught here. Each facet reads
+    ///         its own empty storage: off.
+    function test_Switches_ReadTheFacetsOwnGetters() public {
+        (LaunchRows.Observed f,) =
+            h.read(LaunchRows.FLASH_LENDING, ArtifactDeploy.deploy(type(FlashLoanFacet).name));
+        assertEq(uint8(f), uint8(LaunchRows.Observed.Off), "flash lending");
+        (LaunchRows.Observed m,) = h.read(LaunchRows.INTERNAL_MATCH, ArtifactDeploy.deploy(type(ConfigFacet).name));
+        assertEq(uint8(m), uint8(LaunchRows.Observed.Off), "internal match");
+    }
+
+    /// @notice The basket switch may be on only once every step works: on
+    ///         with the steps unstated, none, or any one missing, the row
+    ///         differs on a test network and on a main network alike.
+    function test_Compare_BasketSwitchNeedsEveryRoute() public {
+        uint256 all = (1 << 9) - 1;
+        diamond.setBasketSwitch(true, false);
+        for (uint256 i; i < 11; ++i) {
+            if (i == 9) diamond.setBasketRoutes(0, "");
+            else if (i == 10) diamond.setBasketRoutes(0, abi.encodeWithSelector(LaunchListStubDiamond.FunctionDoesNotExist.selector));
+            else diamond.setBasketRoutes(all ^ (1 << i), "");
+            vm.chainId(TESTNET);
+            LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), false);
+            assertTrue(r[6].compared && !r[6].agrees, "refused on a test network");
+            assertEq(h.publicLine(r[6]), "basket-loans-complete: expected off, observed unknown");
+            vm.chainId(MAINNET);
+            r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+            assertTrue(r[6].compared && !r[6].agrees, "refused on a main network");
+        }
+        diamond.setBasketRoutes(all, "");
+        LaunchListCheck.Row[] memory done = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(done[6].compared && done[6].agrees, "on with every step agrees");
+    }
+
+    /// @notice A basket switch that cannot be read is unknown, with every
+    ///         step carried or none.
+    function test_BasketLoansComplete_UnreadableSwitch() public {
+        diamond.setBasketSwitch(false, true);
+        (LaunchRows.Observed o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "no steps stated");
+        diamond.setBasketRoutes((1 << 9) - 1, "");
+        (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "every step carried");
+    }
+
     /// @notice The basket row names each missing route, and a revert other
     ///         than the Diamond's unrouted one is unknown.
     function test_BasketLoansComplete_States() public {
@@ -515,7 +576,7 @@ contract LaunchListTest is Test {
         assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "repayment alone");
         assertEq(
             what,
-            "not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale; payments from the reserve; the public reads;"
+            "the basket switch is off; not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale; payments from the reserve; the public reads;"
         );
         diamond.setBasketRoutes(0, hex"deadbeef");
         (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));

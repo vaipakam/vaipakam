@@ -244,11 +244,111 @@
     },
     {
       "chains": "all",
+      "setter": "setAutoRefinanceEnabled(bool)",
+      "getter": "getAutoRefinanceEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Refinances filled by the matcher"
+    },
+    {
+      "chains": "all",
+      "setter": "setPeriodicInterestEnabled(bool)",
+      "getter": "getPeriodicInterestEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Loans that pay interest by period"
+    },
+    {
+      "chains": "all",
+      "setter": "setAdvancesEnabled(bool)",
+      "getter": "advancesEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Advances against a lender position; one opens only when both assets have earned the top liquidity tier"
+    },
+    {
+      "chains": "all",
+      "setter": "setPrepayListingBufferBps(uint16)",
+      "getter": "getPrepayListingBufferBps()(uint256)",
+      "value": "200",
+      "source": "design ruling of 2026-12-22: the design's own figure, needed for the prepay listing switch to do anything",
+      "_what": "The buffer over the payoff a listing must ask, 2%. Before the switch below: at 0 every listing is refused"
+    },
+    {
+      "chains": "all",
+      "setter": "setPrepayListingEnabled(bool)",
+      "getter": "getPrepayListingEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Sales of collateral listed before the due date"
+    },
+    {
+      "chains": [
+        "base-sepolia"
+      ],
+      "setter": "setIntentSwapToRepayEnabled(bool)",
+      "getter": "getIntentSwapToRepayEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Swap-to-repay by limit order; only Base Sepolia has the order protocol"
+    },
+    {
+      "chains": "all",
+      "setter": "setKeeperRewardEnabled(bool)",
+      "getter": "getKeeperRewardEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Keeper reward payouts; the budget is 0 until someone funds it, so it pays nothing yet"
+    },
+    {
+      "chains": "all",
+      "setter": "setDiscountPathEnabled(bool)",
+      "value": "true",
+      "refusal": {
+        "call": "triggerLiquidationDiscounted(uint256,bytes)",
+        "args": [
+          "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+          "0x"
+        ],
+        "answers": {
+          "0x045f33d1": "true",
+          "0xde83bbec": "false"
+        }
+      },
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "The discounted liquidation route. It has no read, so it is read back by a simulated liquidation of a loan that does not exist: the route off answers DiscountPathDisabled(), the route on answers InvalidLoan()"
+    },
+    {
+      "chains": "all",
       "setter": "setBasketsEnabled(bool)",
       "getter": "basketsEnabled()(bool)",
       "value": "false",
       "source": "The exception to the every-switch-on ruling: basket loans stay off until every step on an open one works. A borrower could open one today and then not repay it in the lending asset, add or withdraw collateral by hand or preclose, and its lender could not sell it (#4537, BasketCollateralDesign.md section 3.9). The launch list row basket-loans-complete reads the same fact; turn this on with the change that turns that row on.",
       "_what": "New basket offers, slots and loans, refused while off"
+    },
+    {
+      "chains": "all",
+      "setter": "setClaimRunEnabled(bool)",
+      "getter": "claimRunEnabled()(bool)",
+      "value": "false",
+      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. Collections run by someone other than the holder start in a later, separate step; until then a holder collects with their own claim. Turn it on with the change that opens the feature, here and nowhere else.",
+      "_what": "Permission for anyone to run a holder's collection into the holder's own vault (setClaimRunConsent, runClaim), refused while off; withdrawing a permission and the holder's own claim are not affected"
+    },
+    {
+      "chains": "all",
+      "setter": "setGraceSaleEnabled(bool)",
+      "getter": "graceSaleEnabled()(bool)",
+      "value": "false",
+      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. The grace-period sale starts in a later, separate step; until then a loan's grace period ends as it does without a posted sale. Turn it on with the change that opens the feature, here and nowhere else.",
+      "_what": "Posting a grace-period sale order, refused while off"
+    },
+    {
+      "chains": "all",
+      "setter": "setRateAuctionEnabled(bool)",
+      "getter": "getRateAuctionSettings()((bool,uint8,uint16,uint16,uint32,uint32,uint32))",
+      "value": "false",
+      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. Rate auctions start in a later, separate step. The read-back is the first value of the auction settings. Turn it on with the change that opens the feature, here and nowhere else.",
+      "_what": "Opening a rate auction and bidding in one, refused while off"
     },
     {
       "chains": "all",
@@ -310,6 +410,97 @@
       "_what": "The grace schedule, six rows of (loans up to N days, grace seconds), the last the catch-all: under 7 days 6 hours, under 30 days 1 day, under 90 days 3 days, under 180 days 1 week, under 365 days 2 weeks, longer 30 days. Read back at 1, 6 and 7 days. The same schedule is the launch check's expected value (script/launch/launch-settings.json, grace-schedule)."
     }
   ],
+  "switches": {
+    "setFlashLendingEnabled(bool)": {
+      "kind": "launchList",
+      "getter": "getFlashLendingConfig()(bool,uint16,uint16,uint8)",
+      "expect": [
+        "true"
+      ],
+      "reason": "The launch list row flash-lending states it, and the deploy applies it with the fee bounds (launch-settings.json)."
+    },
+    "setInternalMatchEnabled(bool)": {
+      "kind": "launchList",
+      "getter": "getInternalMatchConfigBundle()(bool,uint256,uint256,bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "The launch list row internal-match states it: off on every network until the match build is deployed."
+    },
+    "setFeeEntitlementEnabled(bool)": {
+      "kind": "byDesign",
+      "chains": [
+        "arb-sepolia",
+        "bnb-testnet"
+      ],
+      "getter": "getFeeEntitlementConfig()(bool,uint256,uint256)",
+      "expect": [
+        "false"
+      ],
+      "reason": "The Diamond refuses it on a mirror: only the canonical chain, where a settings row turns it on, can carry it."
+    },
+    "setKeepersPaused(bool)": {
+      "kind": "byDesign",
+      "getter": "keepersPaused()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on would halt every keeper's delegated steps. It stays clear unless an incident calls for it."
+    },
+    "setAggregatorAdaptersPaused(bool)": {
+      "kind": "byDesign",
+      "getter": "aggregatorAdaptersPaused()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on refuses new aggregator adapters and their fills. It stays clear unless an incident calls for it."
+    },
+    "setPeerLtvReadsPaused(bool)": {
+      "kind": "byDesign",
+      "getter": "peerLtvReadsPaused()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on makes the tier caps use the governed defaults in place of peer protocols' figures. It stays clear unless an incident calls for it."
+    },
+    "setNetworkClosing(bool)": {
+      "kind": "byDesign",
+      "getter": "getNetworkClosing()(bool,uint64)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on closes the network to new positions. A fresh network is open."
+    },
+    "setKYCEnforcement(bool)": {
+      "kind": "byDesign",
+      "getter": "isKYCEnforcementEnabled()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "Never on for the retail deployment, on any network (CLAUDE.md, retail-deploy policy)."
+    },
+    "setIntentSwapToRepayEnabled(bool)": {
+      "kind": "byDesign",
+      "chains": [
+        "arb-sepolia",
+        "bnb-testnet"
+      ],
+      "getter": "getIntentSwapToRepayEnabled()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "The limit-order protocol it uses exists only on Base Sepolia, where a settings row turns it on."
+    },
+    "setDepthTieredLtvEnabled(bool)": {
+      "kind": "byDesign",
+      "getter": "getDepthTieredLtvEnabled()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "On after the warm-up, per network: a network with no earned tier refuses every priced loan. The keeper's hourly confidence readings start it; the switch becomes a settings row once each test asset reads tier 1 or higher (design ruling of 2026-12-22)."
+    }
+  },
+  "_switchesWhy": "Every on/off switch an admin can set on the Diamond is stated in this file, on every chain: a row under settings, or an entry here. launchList: the launch list decides it. byDesign: it stays as deployed, for the reason given. awaitingRuling: as deployed, with no decision recorded; shown by the readback, neither met nor failed, refused on mainnet. The plan and the readback refuse the file when a switch is in neither place, so a new switch can't be left unstated.",
   "sanctionsClearance": {
     "attestor": "bnb-testnet",
     "timelocks": [
@@ -390,7 +581,7 @@
   "_notDeployedHereWhy": "#3893, design ruling 2026-11-22: the readback refuses a zero answer from a Diamond getter that names a deployment contract, and refuses a revert outright, unless the getter is listed here. byDesign: a zero the canonical/mirror split explains (design checks each). venue: an outside contract absent from the chain, with the venue's published deployment list and the date read; where the venue exists, its address is set instead. On mainnet every entry needs the owner's recorded acceptance. awaitingRuling rows are shown, neither met nor failed, and are refused on mainnet.",
   "manual": [],
   "keeper": {
-    "_why": "The backstop and its fill flag are gone (#4137): the platform never lends.",
+    "_why": "The backstop and its fill flag are gone (#4137): the platform never lends. A flag is set once per keeper machine, for every network it serves, so the lists are the same.",
     "armed": {
       "base-sepolia": [
         "KEEPER_ENABLED",
@@ -404,7 +595,14 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
-        "PRICE_CHECKPOINT_ENABLED"
+        "PRICE_CHECKPOINT_ENABLED",
+        "CONFIDENCE_READING_ENABLED",
+        "PERIODIC_SETTLE_ENABLED",
+        "PREPAY_AUTO_LIST_ENABLED",
+        "EXPIRED_TEARDOWN_ENABLED",
+        "PROTOCOL_UPKEEP_ENABLED",
+        "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
+        "AUTO_EXTEND_ENABLED"
       ],
       "arb-sepolia": [
         "KEEPER_ENABLED",
@@ -418,7 +616,14 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
-        "PRICE_CHECKPOINT_ENABLED"
+        "PRICE_CHECKPOINT_ENABLED",
+        "CONFIDENCE_READING_ENABLED",
+        "PERIODIC_SETTLE_ENABLED",
+        "PREPAY_AUTO_LIST_ENABLED",
+        "EXPIRED_TEARDOWN_ENABLED",
+        "PROTOCOL_UPKEEP_ENABLED",
+        "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
+        "AUTO_EXTEND_ENABLED"
       ],
       "bnb-testnet": [
         "KEEPER_ENABLED",
@@ -432,8 +637,21 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
-        "PRICE_CHECKPOINT_ENABLED"
+        "PRICE_CHECKPOINT_ENABLED",
+        "CONFIDENCE_READING_ENABLED",
+        "PERIODIC_SETTLE_ENABLED",
+        "PREPAY_AUTO_LIST_ENABLED",
+        "EXPIRED_TEARDOWN_ENABLED",
+        "PROTOCOL_UPKEEP_ENABLED",
+        "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
+        "AUTO_EXTEND_ENABLED"
       ]
-    }
+    },
+    "confidenceExtraAssets": [
+      "liquidToken",
+      "liquidToken2",
+      "mWeth"
+    ],
+    "_confidenceExtraAssetsWhy": "CONFIDENCE_EXTRA_ASSETS on the keeper machines: these testnetMocks of each network's addresses.json, as chainId:address. A fresh network has no offer or loan to name an asset, so the hourly readings start only from this list. The mocks named illiquid have no pool to read and are left out."
   }
 }
