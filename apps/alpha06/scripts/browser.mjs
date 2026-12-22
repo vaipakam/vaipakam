@@ -764,7 +764,7 @@ export async function visit(
         await click('Manage lending',loanRow())
         await dialog.locator('summary').filter({hasText:'Sell now'}).click()
         await dialog.getByText("Enter buyer details manually").click()
-        await dialog.getByText("Enter buyer details manually").click()
+        assert.ok(await dialog.getByLabel('Buy offer number').isVisible())
         await dialog.getByLabel('Buy offer number').fill('0')
         await click('Review sale')
         await dialog.getByText(/Check the buy offer number/).waitFor()
