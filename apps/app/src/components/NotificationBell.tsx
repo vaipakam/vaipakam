@@ -93,6 +93,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
   refill_rule_set: FileText,
   reserve_refilled: Coins,
   refill_skipped: AlertTriangle,
+  refill_rule_ended: AlertTriangle,
 };
 
 /** RL-3 — a reward-entry row names no loan; it opens the Claim Center, where

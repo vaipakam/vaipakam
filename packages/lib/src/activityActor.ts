@@ -201,6 +201,7 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   ['ReserveRefillRuleSet', arg('owner')],
   ['ReserveRefillRun', arg('owner')],
   ['ReserveRefillSkipped', arg('owner')],
+  ['RefillRuleEndedByPlatform', arg('owner')],
   // #3681 — each run of a standing instruction draws the holder's reserve:
   // filed under that holder, not under whoever ran it (the caller is a party).
   ['InterestPaidFromReserve', arg('holder')],

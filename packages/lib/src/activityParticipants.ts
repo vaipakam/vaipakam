@@ -206,7 +206,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SharedTopUpMoved', ['caller']],
   // #4534 step 3b — a refill, or one that did not run, is filed under the
   // owner whose reserve it is (the actor); whoever sent the walk is a party.
-  // `ReserveRefillRuleSet` names no one but the owner.
+  // `ReserveRefillRuleSet` and `RefillRuleEndedByPlatform` name no one but
+  // the owner.
   ['ReserveRefillRun', ['caller']],
   ['ReserveRefillSkipped', ['caller']],
   // #4132 — a rate auction: the borrower who opens it, each lender who bids,

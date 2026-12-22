@@ -122,6 +122,11 @@ describe('the refill inbox rows', () => {
       copy.reserveRefill.skipped.perDayUsed,
     ]);
     expect(refillLines({ kind: 'refill_skipped', data: null }, meta)).toEqual([]);
+    const ended = (reason: number) => refillLines({ kind: 'refill_rule_ended', data: { borrowingId: '7', commitment: '0x', reason } }, meta);
+    const { endedWhy } = copy.reserveRefill;
+    expect(ended(1).slice(1)).toEqual([endedWhy.holderChanged, copy.notifications.refill.endedNoMore]);
+    expect(ended(2)[1]).toBe(endedWhy.assetChanged);
+    expect(ended(3)[1]).toBe(endedWhy.other('3'));
   });
 });
 

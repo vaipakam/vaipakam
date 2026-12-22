@@ -1231,6 +1231,7 @@ const copySource = {
       refill_rule_set: 'A refill rule was signed for one of your reserves.',
       reserve_refilled: 'Your reserve was refilled from your vault’s free balance.',
       refill_skipped: 'A refill of your reserve was due but did not run.',
+      refill_rule_ended: 'The platform ended the refill rule on one of your reserves.',
       // Fallback for any future kind the client doesn't know yet.
       generic: 'There’s an update on your loan.',
     } as Record<string, string>,
@@ -1290,6 +1291,7 @@ const copySource = {
       reserved: tmpl('In the reserve after it: {{value}}', ['value']),
       nothingLeft: 'Nothing left your vault.',
       nextAt: tmpl('It could run again from {{when}}.', ['when']),
+      endedNoMore: 'No more refills run under that rule.',
       ruleNotYou: 'If you did not sign this rule, end it on the loan’s page and check your account’s settings.',
     },
     // #3808 — the delayed gather's row: which loan, which borrowing, what it
@@ -2829,6 +2831,12 @@ const copySource = {
       otherAsset: 'The reserve held another asset than the one your rule names.',
       nothingSpendable: 'None of your vault’s free balance of this asset could be used.',
       refused: 'The vault refused the refill.',
+      other: tmpl('The contract gave reason {{code}}, which this app does not name.', ['code']),
+    },
+    // Why the platform ended a rule: the inbox.
+    endedWhy: {
+      holderChanged: 'A loan in this borrowing changed holder, which ends the rule.',
+      assetChanged: 'Another asset was named for this reserve, which ends the rule.',
       other: tmpl('The contract gave reason {{code}}, which this app does not name.', ['code']),
     },
     // What set a refill's amount below the need.
@@ -8373,6 +8381,7 @@ const copySource = {
       ReserveRefillRuleSet: 'Reserve refill rule set',
       ReserveRefillRun: 'Reserve refilled from your vault',
       ReserveRefillSkipped: 'Reserve refill did not run',
+      RefillRuleEndedByPlatform: 'Reserve refill rule ended by the platform',
       BorrowingOpened: 'Borrowing opened',
       RateAuctionOpened: 'Rate auction opened',
       AuctionBidPlaced: 'Rate auction bid placed',

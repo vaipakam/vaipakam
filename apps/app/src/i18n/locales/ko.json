@@ -521,7 +521,8 @@
         "protection_step": "보호된 계정에 변경이 있습니다.",
         "refill_rule_set": "회원님의 준비금 중 하나에 채우기 규칙이 서명되었습니다.",
         "reserve_refilled": "금고의 여유 잔액으로 준비금이 채워졌습니다.",
-        "refill_skipped": "준비금을 채울 때가 되었지만 실행되지 않았습니다."
+        "refill_skipped": "준비금을 채울 때가 되었지만 실행되지 않았습니다.",
+        "refill_rule_ended": "플랫폼이 회원님의 준비금 중 하나의 채우기 규칙을 종료했습니다."
       },
       "loanRef": "Loan #{{loanId}} · 탭하여 보기",
       "unreadBadgeTitle_zero": "{{count}}개의 unread notifications",
@@ -716,6 +717,7 @@
         "reserved": "이후 준비금: {{value}}",
         "nothingLeft": "금고에서 나간 것은 없습니다.",
         "nextAt": "{{when}}부터 다시 실행할 수 있었습니다.",
+        "endedNoMore": "이 규칙으로는 더 이상 채우기가 실행되지 않습니다.",
         "ruleNotYou": "이 규칙에 서명하지 않았다면 대출 페이지에서 종료하고 계정 설정을 확인하세요."
       }
     },
@@ -3472,7 +3474,8 @@
         "SharedTopUpMoved": "내 대출 간 담보 이동",
         "ReserveRefillRuleSet": "준비금 채우기 규칙 설정됨",
         "ReserveRefillRun": "금고에서 준비금을 채움",
-        "ReserveRefillSkipped": "준비금 채우기가 실행되지 않음"
+        "ReserveRefillSkipped": "준비금 채우기가 실행되지 않음",
+        "RefillRuleEndedByPlatform": "플랫폼이 준비금 채우기 규칙을 종료함"
       },
       "unavailableFallback": "현재 대출과 임대는 항상 다음에서 확인할 수 있습니다",
       "positionsLink": "내 포지션"
@@ -5686,6 +5689,11 @@
         "otherAsset": "준비금의 자산이 규칙의 자산과 달랐습니다.",
         "nothingSpendable": "이 자산의 금고 여유 잔액 중 쓸 수 있는 것이 없었습니다.",
         "refused": "금고가 채우기를 거부했습니다.",
+        "other": "컨트랙트의 사유 코드는 {{code}}이며 이 앱에는 설명이 없습니다."
+      },
+      "endedWhy": {
+        "holderChanged": "이 차입 그룹의 대출 중 하나의 보유자가 바뀌어 규칙이 종료되었습니다.",
+        "assetChanged": "이 준비금에 다른 자산이 지정되어 규칙이 종료되었습니다.",
         "other": "컨트랙트의 사유 코드는 {{code}}이며 이 앱에는 설명이 없습니다."
       },
       "bound": {

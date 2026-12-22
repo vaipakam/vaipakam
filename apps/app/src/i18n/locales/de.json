@@ -521,7 +521,8 @@
         "protection_step": "Eine Änderung an Ihrem geschützten Konto.",
         "refill_rule_set": "Für eine Ihrer Reserven wurde eine Auffüllregel signiert.",
         "reserve_refilled": "Ihre Reserve wurde aus dem freien Guthaben Ihres Tresors aufgefüllt.",
-        "refill_skipped": "Ein Auffüllen Ihrer Reserve war fällig, lief aber nicht."
+        "refill_skipped": "Ein Auffüllen Ihrer Reserve war fällig, lief aber nicht.",
+        "refill_rule_ended": "Die Plattform hat die Auffüllregel einer Ihrer Reserven beendet."
       },
       "loanRef": "Kredit #{{loanId}} · antippen zum Anzeigen",
       "unreadBadgeTitle_zero": "{{count}} ungelesene Benachrichtigungen",
@@ -716,6 +717,7 @@
         "reserved": "Danach in der Reserve: {{value}}",
         "nothingLeft": "Nichts hat Ihren Tresor verlassen.",
         "nextAt": "Es konnte ab {{when}} wieder laufen.",
+        "endedNoMore": "Unter dieser Regel läuft kein Auffüllen mehr.",
         "ruleNotYou": "Wenn Sie diese Regel nicht signiert haben, beenden Sie sie auf der Seite des Kredits und prüfen Sie die Einstellungen Ihres Kontos."
       }
     },
@@ -3472,7 +3474,8 @@
         "SharedTopUpMoved": "Sicherheiten zwischen Ihren Krediten verschoben",
         "ReserveRefillRuleSet": "Auffüllregel der Reserve festgelegt",
         "ReserveRefillRun": "Reserve aus Ihrem Tresor aufgefüllt",
-        "ReserveRefillSkipped": "Auffüllen der Reserve lief nicht"
+        "ReserveRefillSkipped": "Auffüllen der Reserve lief nicht",
+        "RefillRuleEndedByPlatform": "Auffüllregel der Reserve von der Plattform beendet"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"
@@ -5686,6 +5689,11 @@
         "otherAsset": "Die Reserve hielt einen anderen Vermögenswert, als Ihre Regel nennt.",
         "nothingSpendable": "Vom freien Guthaben Ihres Tresors in diesem Vermögenswert ließ sich nichts verwenden.",
         "refused": "Der Tresor hat das Auffüllen abgelehnt.",
+        "other": "Der Vertrag nannte den Grund {{code}}, den diese App nicht benennt."
+      },
+      "endedWhy": {
+        "holderChanged": "Ein Kredit dieser Kreditgruppe hat den Inhaber gewechselt; das beendet die Regel.",
+        "assetChanged": "Für diese Reserve wurde ein anderes Asset benannt; das beendet die Regel.",
         "other": "Der Vertrag nannte den Grund {{code}}, den diese App nicht benennt."
       },
       "bound": {

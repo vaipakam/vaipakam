@@ -521,7 +521,8 @@
         "protection_step": "Un changement sur votre compte protégé.",
         "refill_rule_set": "Une règle de réapprovisionnement a été signée pour l’une de vos réserves.",
         "reserve_refilled": "Votre réserve a été réapprovisionnée avec le solde libre de votre coffre.",
-        "refill_skipped": "Un réapprovisionnement de votre réserve était dû mais n’a pas eu lieu."
+        "refill_skipped": "Un réapprovisionnement de votre réserve était dû mais n’a pas eu lieu.",
+        "refill_rule_ended": "La plateforme a mis fin à la règle de réapprovisionnement de l’une de vos réserves."
       },
       "loanRef": "Prêt n°{{loanId}} · toucher pour voir",
       "unreadBadgeTitle_zero": "{{count}} notifications non lues",
@@ -716,6 +717,7 @@
         "reserved": "Dans la réserve ensuite : {{value}}",
         "nothingLeft": "Rien n’a quitté votre coffre.",
         "nextAt": "Il pouvait de nouveau s’exécuter à partir du {{when}}.",
+        "endedNoMore": "Plus aucun réapprovisionnement n’aura lieu avec cette règle.",
         "ruleNotYou": "Si vous n’avez pas signé cette règle, mettez-y fin sur la page du prêt et vérifiez les paramètres de votre compte."
       }
     },
@@ -3472,7 +3474,8 @@
         "SharedTopUpMoved": "Garantie déplacée entre vos prêts",
         "ReserveRefillRuleSet": "Règle de réapprovisionnement de la réserve définie",
         "ReserveRefillRun": "Réserve réapprovisionnée depuis votre coffre",
-        "ReserveRefillSkipped": "Le réapprovisionnement de la réserve n’a pas eu lieu"
+        "ReserveRefillSkipped": "Le réapprovisionnement de la réserve n’a pas eu lieu",
+        "RefillRuleEndedByPlatform": "Règle de réapprovisionnement de la réserve terminée par la plateforme"
       },
       "unavailableFallback": "Vos prêts et locations actuels sont toujours disponibles dans",
       "positionsLink": "Mes positions"
@@ -5686,6 +5689,11 @@
         "otherAsset": "La réserve détenait un autre actif que celui de votre règle.",
         "nothingSpendable": "Rien du solde libre de votre coffre dans cet actif ne pouvait être utilisé.",
         "refused": "Le coffre a refusé le réapprovisionnement.",
+        "other": "Le contrat a donné le motif {{code}}, que cette application ne nomme pas."
+      },
+      "endedWhy": {
+        "holderChanged": "Un prêt de ce groupe d’emprunts a changé de détenteur, ce qui met fin à la règle.",
+        "assetChanged": "Un autre actif a été désigné pour cette réserve, ce qui met fin à la règle.",
         "other": "Le contrat a donné le motif {{code}}, que cette application ne nomme pas."
       },
       "bound": {

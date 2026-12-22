@@ -1296,6 +1296,24 @@ describe('#4534 step 3b — the reserve refill rows', () => {
     ]);
   });
 
+  it('tells the owner of every rule the platform ended, with its reason, on the same day', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    const ended = (reason: number, commitment: string) => ({ borrowingId: 7n, owner: BORROWER, commitment, reason });
+    const logs = [
+      at('RefillRuleEndedByPlatform', ended(1, '0x' + 'a'.repeat(64)), 100n),
+      at('RefillRuleEndedByPlatform', ended(1, '0x' + 'b'.repeat(64)), 101n),
+    ];
+    const times = new Map([[100n, 1_000], [101n, 1_010]]);
+    await materializeNotifications(h.d1 as never, 84532, logs, times, 999);
+    await materializeNotifications(h.d1 as never, 84532, logs, times, 999);
+    expect(stored(h).map((r) => [r.recipient, r.kind, r.block_number])).toEqual([
+      [BORROWER, 'refill_rule_ended', 100],
+      [BORROWER, 'refill_rule_ended', 101],
+    ]);
+    const row = h.db.prepare('SELECT data_json FROM notifications WHERE block_number = 100').get() as { data_json: string };
+    expect(JSON.parse(row.data_json)).toMatchObject({ borrowingId: '7', reason: 1, commitment: '0x' + 'a'.repeat(64) });
+  });
+
   it('is re-derived from the archive after a failed insert', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     const text = (v: Record<string, unknown>) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));

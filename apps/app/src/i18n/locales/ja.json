@@ -521,7 +521,8 @@
         "protection_step": "保護されたアカウントに変更がありました。",
         "refill_rule_set": "あなたのリザーブの1つに補充ルールが署名されました。",
         "reserve_refilled": "保管庫の空き残高からリザーブが補充されました。",
-        "refill_skipped": "リザーブの補充時期でしたが、実行されませんでした。"
+        "refill_skipped": "リザーブの補充時期でしたが、実行されませんでした。",
+        "refill_rule_ended": "プラットフォームがあなたのリザーブの1つの補充ルールを終了しました。"
       },
       "loanRef": "ローン #{{loanId}} · タップして表示",
       "unreadBadgeTitle_zero": "未読通知 {{count}} 件",
@@ -716,6 +717,7 @@
         "reserved": "実行後のリザーブ: {{value}}",
         "nothingLeft": "保管庫から出たものはありません。",
         "nextAt": "{{when}} から再び実行できました。",
+        "endedNoMore": "このルールによる補充は今後行われません。",
         "ruleNotYou": "このルールに署名した覚えがない場合は、ローンのページで終了し、アカウントの設定を確認してください。"
       }
     },
@@ -3472,7 +3474,8 @@
         "SharedTopUpMoved": "ローン間で担保を移動",
         "ReserveRefillRuleSet": "リザーブの補充ルールを設定",
         "ReserveRefillRun": "保管庫からリザーブを補充",
-        "ReserveRefillSkipped": "リザーブの補充は実行されませんでした"
+        "ReserveRefillSkipped": "リザーブの補充は実行されませんでした",
+        "RefillRuleEndedByPlatform": "リザーブの補充ルールをプラットフォームが終了"
       },
       "unavailableFallback": "現在のローンとレンタルは常にこちらで利用できます",
       "positionsLink": "自分のポジション"
@@ -5686,6 +5689,11 @@
         "otherAsset": "リザーブの資産が、ルールの資産と異なっていました。",
         "nothingSpendable": "この資産の保管庫の空き残高に使えるものがありませんでした。",
         "refused": "保管庫が補充を拒否しました。",
+        "other": "コントラクトの理由コードは {{code}} で、このアプリには説明がありません。"
+      },
+      "endedWhy": {
+        "holderChanged": "この借入グループのローンの保有者が変わったため、ルールが終了しました。",
+        "assetChanged": "このリザーブに別の資産が指定されたため、ルールが終了しました。",
         "other": "コントラクトの理由コードは {{code}} で、このアプリには説明がありません。"
       },
       "bound": {

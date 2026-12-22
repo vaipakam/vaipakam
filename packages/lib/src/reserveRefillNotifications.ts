@@ -1,7 +1,7 @@
 /**
  * #4534 step 3b — the owner's inbox rows for the reserve refill: a rule they
  * signed lets their borrowing's collateral reserve be topped up from their own
- * free vault balance (`ReserveRefillFacet`). The three events name the owner
+ * free vault balance (`ReserveRefillFacet`). The four events name the owner
  * and a borrowing, never a loan, so the rows need no loan lookup:
  *
  *   - `ReserveRefillRuleSet` (`refill_rule_set`): the platform's record of a
@@ -11,7 +11,11 @@
  *     Nothing left the vault. The vault lets one reserve refill at most once an
  *     hour, so every run gets its own row;
  *   - `ReserveRefillSkipped` (`refill_skipped`): a refill was due and none ran,
- *     with the contract's reason.
+ *     with the contract's reason;
+ *   - `RefillRuleEndedByPlatform` (`refill_rule_ended`): the platform ended the
+ *     rule because of a fact only it sees: a loan of the borrowing changed
+ *     holder, or the reserve is to hold another asset. An owner ending their own
+ *     rule emits the vault's event alone, so it writes no row here.
  *
  * SKIPS ARE THINNED. Anyone may send the walk that records a skip, any number
  * of times while the same cause lasts, so a row per event would let a stranger
@@ -24,6 +28,7 @@ export const RESERVE_REFILL_NOTIF_MAP = Object.freeze({
   ReserveRefillRuleSet: 'refill_rule_set',
   ReserveRefillRun: 'reserve_refilled',
   ReserveRefillSkipped: 'refill_skipped',
+  RefillRuleEndedByPlatform: 'refill_rule_ended',
 } as const);
 
 export type ReserveRefillEvent = keyof typeof RESERVE_REFILL_NOTIF_MAP;
@@ -84,7 +89,15 @@ export interface RefillSkippedData {
   /** What the loans due still lacked, in the reserve's asset. */
   gap: string;
 }
-type Data = RefillRuleSetData | ReserveRefilledData | RefillSkippedData;
+export interface RefillRuleEndedData {
+  borrowingId: string;
+  /** The signed rule that ended. */
+  commitment: string;
+  /** 1: a loan of the borrowing changed holder; 2: the reserve is to hold
+   *  another asset. */
+  reason: number;
+}
+type Data = RefillRuleSetData | ReserveRefilledData | RefillSkippedData | RefillRuleEndedData;
 
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 const DAY = 86_400;
@@ -111,6 +124,12 @@ function dataOf(event: ReserveRefillEvent, borrowingId: string, a: Record<string
   if (event === 'ReserveRefillSkipped') {
     const [reason, nextAt, gap] = [small(a.reason), small(a.nextAt), uint(a.gap)];
     return reason === null || nextAt === null || gap === null ? null : { borrowingId, reason, nextAt, gap };
+  }
+  if (event === 'RefillRuleEndedByPlatform') {
+    const [commitment, reason] = [a.commitment, small(a.reason)];
+    return typeof commitment !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(commitment) || reason === null
+      ? null
+      : { borrowingId, commitment: commitment.toLowerCase(), reason };
   }
   const asset = addr(a.asset);
   if (asset === null) return null;
@@ -146,7 +165,8 @@ export function planReserveRefillNotifications(
     const kind = RESERVE_REFILL_NOTIF_MAP[event];
     const createdAt = blockTimestamps.get(log.blockNumber) ?? nowSec;
     const blockNumber = Number(log.blockNumber);
-    const which = 'reason' in data ? `reason:${data.reason}:day:${Math.floor(createdAt / DAY)}` : `${blockNumber}:${log.logIndex}`;
+    // Only a skip is thinned; every other event is a row of its own.
+    const which = event === 'ReserveRefillSkipped' && 'reason' in data ? `reason:${data.reason}:day:${Math.floor(createdAt / DAY)}` : `${blockNumber}:${log.logIndex}`;
     const dedupKey = `${chainId}:${recipient}:${kind}:borrowing:${borrowingId}:${which}`;
     if (seen.has(dedupKey)) continue;
     seen.add(dedupKey);

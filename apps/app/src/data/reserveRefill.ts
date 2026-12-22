@@ -98,6 +98,12 @@ export function skippedText(code: number): string {
   return key === null ? copy.reserveRefill.skipped.other(String(code)) : copy.reserveRefill.skipped[key];
 }
 
+/** Why the platform ended a rule, from an event's code. */
+export function endedText(code: number): string {
+  const c = copy.reserveRefill.endedWhy;
+  return code === 1 ? c.holderChanged : code === 2 ? c.assetChanged : c.other(String(code));
+}
+
 /** The limit that held a refill below the need; null when none did. */
 export function boundText(code: number): string | null {
   const key = refillBinding(code);

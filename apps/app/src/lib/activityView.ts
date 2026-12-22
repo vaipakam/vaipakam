@@ -320,6 +320,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ReserveRefillRuleSet: { label: 'Reserve refill rule set', category: 'loan-modify', priority: 40 },
   ReserveRefillRun: { label: 'Reserve refilled from your vault', category: 'collateral', priority: 30 },
   ReserveRefillSkipped: { label: 'Reserve refill did not run', category: 'collateral', priority: 50 },
+  RefillRuleEndedByPlatform: { label: 'Reserve refill rule ended by the platform', category: 'loan-modify', priority: 40 },
   BorrowingOpened: { label: 'Borrowing opened', category: 'loan-modify', priority: 40 },
   // #4132 — a rate auction: opened by the borrower, a lender's bid, each loan
   // its settle opens, and the owner's own money held for it or released.

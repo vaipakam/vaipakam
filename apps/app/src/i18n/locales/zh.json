@@ -521,7 +521,8 @@
         "protection_step": "您的受保护账户有一项变更。",
         "refill_rule_set": "您的一个储备已签署续充规则。",
         "reserve_refilled": "已用您金库的可用余额续充储备。",
-        "refill_skipped": "您的储备到了该续充的时候，但没有执行。"
+        "refill_skipped": "您的储备到了该续充的时候，但没有执行。",
+        "refill_rule_ended": "平台已结束您的一个储备的续充规则。"
       },
       "loanRef": "贷款 #{{loanId}} · 点击查看",
       "unreadBadgeTitle_zero": "{{count}} 条未读通知",
@@ -716,6 +717,7 @@
         "reserved": "之后的储备：{{value}}",
         "nothingLeft": "没有任何资产离开您的金库。",
         "nextAt": "从 {{when}} 起可以再次执行。",
+        "endedNoMore": "不会再按该规则续充。",
         "ruleNotYou": "如果这条规则不是您签署的，请在贷款页面结束它，并检查您的账户设置。"
       }
     },
@@ -3472,7 +3474,8 @@
         "SharedTopUpMoved": "担保品已在您的贷款之间转移",
         "ReserveRefillRuleSet": "已设置储备续充规则",
         "ReserveRefillRun": "已从您的金库续充储备",
-        "ReserveRefillSkipped": "储备续充未执行"
+        "ReserveRefillSkipped": "储备续充未执行",
+        "RefillRuleEndedByPlatform": "平台已结束储备续充规则"
       },
       "unavailableFallback": "您的当前贷款和租赁始终可在这里查看",
       "positionsLink": "我的持仓"
@@ -5686,6 +5689,11 @@
         "otherAsset": "储备持有的资产与您规则指定的不同。",
         "nothingSpendable": "您金库中该资产的可用余额没有可动用的部分。",
         "refused": "金库拒绝了续充。",
+        "other": "合约给出的原因代码为 {{code}}，本应用没有对应说明。"
+      },
+      "endedWhy": {
+        "holderChanged": "此借款组中的一笔贷款更换了持有人，规则因此结束。",
+        "assetChanged": "此储备指定了另一种资产，规则因此结束。",
         "other": "合约给出的原因代码为 {{code}}，本应用没有对应说明。"
       },
       "bound": {

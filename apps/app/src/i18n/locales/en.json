@@ -566,6 +566,7 @@
         "refill_rule_set": "A refill rule was signed for one of your reserves.",
         "reserve_refilled": "Your reserve was refilled from your vault’s free balance.",
         "refill_skipped": "A refill of your reserve was due but did not run.",
+        "refill_rule_ended": "The platform ended the refill rule on one of your reserves.",
         "generic": "There’s an update on your loan."
       },
       "terms": {
@@ -611,6 +612,7 @@
         "reserved": "In the reserve after it: {{value}}",
         "nothingLeft": "Nothing left your vault.",
         "nextAt": "It could run again from {{when}}.",
+        "endedNoMore": "No more refills run under that rule.",
         "ruleNotYou": "If you did not sign this rule, end it on the loan’s page and check your account’s settings."
       },
       "gather": {
@@ -1510,6 +1512,11 @@
         "otherAsset": "The reserve held another asset than the one your rule names.",
         "nothingSpendable": "None of your vault’s free balance of this asset could be used.",
         "refused": "The vault refused the refill.",
+        "other": "The contract gave reason {{code}}, which this app does not name."
+      },
+      "endedWhy": {
+        "holderChanged": "A loan in this borrowing changed holder, which ends the rule.",
+        "assetChanged": "Another asset was named for this reserve, which ends the rule.",
         "other": "The contract gave reason {{code}}, which this app does not name."
       },
       "bound": {
@@ -4398,6 +4405,7 @@
         "ReserveRefillRuleSet": "Reserve refill rule set",
         "ReserveRefillRun": "Reserve refilled from your vault",
         "ReserveRefillSkipped": "Reserve refill did not run",
+        "RefillRuleEndedByPlatform": "Reserve refill rule ended by the platform",
         "BorrowingOpened": "Borrowing opened",
         "RateAuctionOpened": "Rate auction opened",
         "AuctionBidPlaced": "Rate auction bid placed",

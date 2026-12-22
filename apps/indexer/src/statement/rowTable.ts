@@ -2566,6 +2566,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   ReserveRefillRuleSet: 'A setting; moves nothing.',
   ReserveRefillRun: 'Part of the owner’s own free vault balance set aside in their own reserve; nothing left the vault.',
   ReserveRefillSkipped: 'A refill that did not run.',
+  RefillRuleEndedByPlatform: 'A setting; moves nothing.',
   CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
   // #4211 — beside-events naming the payer's own vault as the source.
   CollateralAddedFromVault: 'Collateral moved inside the borrower’s own vault, beside its CollateralAdded event.',

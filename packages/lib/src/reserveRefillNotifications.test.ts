@@ -64,6 +64,17 @@ describe('planReserveRefillNotifications', () => {
     expect(again[0].dedupKey).toBe(rows[2].dedupKey);
   });
 
+  it('says why the platform ended a rule, once per ending', () => {
+    const commitment = `0x${'Ab'.repeat(32)}`;
+    const ended = (reason: number, b: bigint) => log('RefillRuleEndedByPlatform', { commitment, reason }, b);
+    const at = new Map([[100n, DAY], [101n, DAY + 60]]);
+    const rows = planReserveRefillNotifications(1, [ended(1, 100n), ended(1, 101n), ended(2, 101n)].map((l, i) => ({ ...l, logIndex: i })), at, 0);
+    // Two endings on one day for one reason are two facts, unlike a skip.
+    expect(rows.map((r) => [r.recipient, r.kind, JSON.parse(r.dataJson).reason])).toEqual([1, 1, 2].map((r) => [OWNER.toLowerCase(), 'refill_rule_ended', r]));
+    expect(JSON.parse(rows[0].dataJson)).toEqual({ borrowingId: '7', commitment: commitment.toLowerCase(), reason: 1 });
+    expect(planReserveRefillNotifications(1, [log('RefillRuleEndedByPlatform', { reason: 1 })], at, 0)).toEqual([]);
+  });
+
   it('writes nothing when the owner, the borrowing or a stated figure is missing', () => {
     const bad = [run({ owner: `0x${'0'.repeat(40)}` }), run({ borrowingId: undefined }), run({ amount: undefined }), skip(9, 1n, 0, { gap: undefined })];
     expect(planReserveRefillNotifications(1, bad, new Map(), 0)).toEqual([]);
@@ -79,6 +90,7 @@ describe('planReserveRefillNotifications', () => {
     expect(fields('ReserveRefillRuleSet')).toEqual(
       expect.arrayContaining(['borrowingId', 'owner', 'asset', 'triggerHf', 'targetHf', 'floor', 'maxPerRefill', 'maxPerWindow', 'endsAt']),
     );
-    expect(Object.keys(RESERVE_REFILL_NOTIF_MAP)).toHaveLength(3);
+    expect(fields('RefillRuleEndedByPlatform')).toEqual(['borrowingId', 'owner', 'commitment', 'reason']);
+    expect(Object.keys(RESERVE_REFILL_NOTIF_MAP)).toHaveLength(4);
   });
 });

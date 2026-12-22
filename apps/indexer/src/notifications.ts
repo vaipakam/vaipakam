@@ -97,6 +97,8 @@ export const NOTIF_KINDS = [
   'refill_rule_set',
   'reserve_refilled',
   'refill_skipped',
+  // The platform ended the rule; the row says why.
+  'refill_rule_ended',
 ] as const;
 export type NotifKind = (typeof NOTIF_KINDS)[number];
 
@@ -208,7 +210,7 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
  * longer claim that entry. The map is defined once, in
  * `@vaipakam/lib/rewardOwnerNotifications`, with the planner below (#3207).
  *
- * #4534 step 3b adds the reserve refill's three events, whose owner is named
+ * #4534 step 3b adds the reserve refill's four events, whose owner is named
  * in `owner`; their map and planner are `@vaipakam/lib/reserveRefillNotifications`.
  */
 export const EVENT_OWNER_NOTIF_MAP: Readonly<Record<string, NotifKind>> = {

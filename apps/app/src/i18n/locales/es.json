@@ -521,7 +521,8 @@
         "protection_step": "Un cambio en su cuenta protegida.",
         "refill_rule_set": "Se firmó una regla de relleno para una de tus reservas.",
         "reserve_refilled": "Tu reserva se rellenó con el saldo libre de tu bóveda.",
-        "refill_skipped": "Tocaba rellenar tu reserva, pero no se hizo."
+        "refill_skipped": "Tocaba rellenar tu reserva, pero no se hizo.",
+        "refill_rule_ended": "La plataforma puso fin a la regla de relleno de una de tus reservas."
       },
       "loanRef": "Préstamo #{{loanId}} · toca para ver",
       "unreadBadgeTitle_zero": "{{count}} notificaciones sin leer",
@@ -716,6 +717,7 @@
         "reserved": "En la reserva después: {{value}}",
         "nothingLeft": "Nada salió de tu bóveda.",
         "nextAt": "Podía volver a ejecutarse desde {{when}}.",
+        "endedNoMore": "No habrá más rellenos con esa regla.",
         "ruleNotYou": "Si no firmaste esta regla, termínala en la página del préstamo y revisa los ajustes de tu cuenta."
       }
     },
@@ -3472,7 +3474,8 @@
         "SharedTopUpMoved": "Garantía movida entre tus préstamos",
         "ReserveRefillRuleSet": "Regla de relleno de la reserva configurada",
         "ReserveRefillRun": "Reserva rellenada desde tu bóveda",
-        "ReserveRefillSkipped": "El relleno de la reserva no se ejecutó"
+        "ReserveRefillSkipped": "El relleno de la reserva no se ejecutó",
+        "RefillRuleEndedByPlatform": "La plataforma puso fin a la regla de relleno de la reserva"
       },
       "unavailableFallback": "Tus préstamos y alquileres actuales siempre están disponibles en",
       "positionsLink": "Mis posiciones"
@@ -5686,6 +5689,11 @@
         "otherAsset": "La reserva tenía un activo distinto del que nombra tu regla.",
         "nothingSpendable": "No se podía usar nada del saldo libre de tu bóveda en este activo.",
         "refused": "La bóveda rechazó el relleno.",
+        "other": "El contrato dio el motivo {{code}}, que esta app no nombra."
+      },
+      "endedWhy": {
+        "holderChanged": "Un préstamo de este grupo cambió de titular, y eso pone fin a la regla.",
+        "assetChanged": "Se indicó otro activo para esta reserva, y eso pone fin a la regla.",
         "other": "El contrato dio el motivo {{code}}, que esta app no nombra."
       },
       "bound": {

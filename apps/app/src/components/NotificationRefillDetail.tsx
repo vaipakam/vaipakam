@@ -1,7 +1,7 @@
 /**
  * #4534 step 3b — the detail under a reserve-refill inbox row: the rule a
- * signature recorded, what a refill set aside, or why a due refill did not
- * run. The figures are the event's, from the indexer's row; a figure the row
+ * signature recorded, what a refill set aside, why a due refill did not run,
+ * or why the platform ended the rule. The figures are the event's, from the indexer's row; a figure the row
  * does not carry is left out, never guessed. The row names a borrowing, not a
  * loan, so its loans are read live from the borrowing and linked: their pages
  * hold the rule as the chain has it now, and the control that ends it.
@@ -15,7 +15,7 @@ import { RESERVE_REFILL_NOTIF_MAP } from '@vaipakam/lib/reserveRefillNotificatio
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useTokenMeta } from '../contracts/erc20';
-import { boundText, skippedText } from '../data/reserveRefill';
+import { boundText, endedText, skippedText } from '../data/reserveRefill';
 import type { IndexedNotification } from '../data/indexer';
 import { formatDateTime } from '../lib/format';
 import { exactAmountText } from './AutoExtendCard';
@@ -60,6 +60,10 @@ export function refillLines(row: Pick<IndexedNotification, 'kind' | 'data'>, met
     const bound = boundText(num('binding') ?? 0);
     if (bound !== null) out.push(bound);
     out.push(n.nothingLeft);
+  } else if (row.kind === 'refill_rule_ended') {
+    const reason = num('reason');
+    if (reason !== null) out.push(endedText(reason));
+    out.push(n.endedNoMore);
   } else {
     const [reason, nextAt] = [num('reason'), num('nextAt')];
     if (reason !== null) out.push(skippedText(reason));
