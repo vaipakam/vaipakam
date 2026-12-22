@@ -12,7 +12,12 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {WeirdERC20Mock} from "./mocks/WeirdERC20Mock.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -347,6 +352,96 @@ contract VaultOwedFiguresTest is InstantMarketBase {
         DefaultedFacet(address(diamond)).triggerDefault(l.id, 0, defaultAdapterCalls());
         assertEq(uint8(_loan(l.id).status), uint8(LibVaipakam.LoanStatus.Defaulted));
         assertEq(_rent(l.id), 0);
+        // The lender side's rent comes first; what is missing is taken from
+        // the treasury's two shares, the buffer before the fee.
+        (,, uint256 owed,,,,,) = CollateralLienFacet(address(diamond)).getLoanReservations(l.id);
+        assertEq(owed, l.prepayAmount - l.prepayAmount / 10, "the lender side is whole");
+    }
+
+    // ─── A rental's default when the token refuses a move ────────────────
+
+    /// @dev Turns the prepayment's token into one that can refuse moves,
+    ///      keeping every balance and approval.
+    function _refusable() private returns (WeirdERC20Mock w) {
+        vm.etch(mockERC20, address(new WeirdERC20Mock("Weird", "WRD", 18)).code);
+        w = WeirdERC20Mock(mockERC20);
+    }
+
+    function _defaultRental(LibVaipakam.Loan memory l) private {
+        vm.warp(uint256(l.startTime) + 60 days);
+        DefaultedFacet(address(diamond)).triggerDefault(l.id, 0, defaultAdapterCalls());
+        assertEq(uint8(_loan(l.id).status), uint8(LibVaipakam.LoanStatus.Defaulted), "the default finished");
+        assertEq(_rent(l.id), 0, "the rental's reservation ended");
+    }
+
+    /// @dev The lender side's rent waits in the renter's vault, reserved and
+    ///      out of the renter's reach; once the token moves again the
+    ///      position's holder claims all of it.
+    function _assertRentWaitsThenIsClaimed(LibVaipakam.Loan memory l, WeirdERC20Mock w, address blocked) private {
+        uint256 due = l.prepayAmount - l.prepayAmount / 10;
+        LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(l.id);
+        assertEq(leg.payer, borrower, "it waits in the renter's vault");
+        assertEq(leg.amount, due, "the whole of the lender side's rent");
+        assertEq(_free(borrower, mockERC20), 0, "none of it is the renter's to use");
+
+        w.setPaused(false);
+        if (blocked != address(0)) w.setFrozen(blocked, false);
+        uint256 before = _own(lender, mockERC20);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(l.id);
+        assertEq(_own(lender, mockERC20) - before, due, "claimed in full");
+        assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(l.id).amount, 0, "nothing waits");
+        assertEq(_free(borrower, mockERC20), 0, "and nothing was left loose");
+    }
+
+    function test_rentalDefaultFinishesWhileTheTokenIsPaused() public {
+        LibVaipakam.Loan memory l = _open(true);
+        WeirdERC20Mock w = _refusable();
+        w.setPaused(true);
+        _defaultRental(l);
+        (uint256 waiting,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        assertEq(waiting, l.prepayAmount / 10 + l.bufferAmount, "the treasury's two shares wait too");
+        w.setPaused(false);
+        TreasuryParkFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
+        w.setPaused(true);
+        _assertRentWaitsThenIsClaimed(l, w, address(0));
+    }
+
+    function test_rentalDefaultFinishesWhileTheOwnersVaultIsBlocked() public {
+        LibVaipakam.Loan memory l = _open(true);
+        address v = _vaultOf(lender);
+        WeirdERC20Mock w = _refusable();
+        w.setFrozen(v, true);
+        _defaultRental(l);
+        (uint256 waiting,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        assertEq(waiting, 0, "the treasury was paid");
+        _assertRentWaitsThenIsClaimed(l, w, v);
+    }
+
+    function test_rentalDefaultFinishesWhileTheRentersVaultIsBlocked() public {
+        LibVaipakam.Loan memory l = _open(true);
+        address v = _vaultOf(borrower);
+        WeirdERC20Mock w = _refusable();
+        w.setFrozen(v, true);
+        _defaultRental(l);
+        w.setFrozen(v, false);
+        TreasuryParkFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
+        w.setFrozen(v, true);
+        _assertRentWaitsThenIsClaimed(l, w, v);
+    }
+
+    function test_rentalDefaultFinishesForARenterFlaggedAfterTheStart() public {
+        LibVaipakam.Loan memory l = _open(true);
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        _defaultRental(l);
+        uint256 before = _own(lender, mockERC20);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(l.id);
+        assertEq(_own(lender, mockERC20) - before, l.prepayAmount - l.prepayAmount / 10, "the lender side is whole");
+        assertEq(_free(borrower, mockERC20), 0);
     }
 
     function _vaultOf(address who) private returns (address) {

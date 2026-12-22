@@ -1909,20 +1909,23 @@ contract DefaultedFacetTest is Test {
         assertTrue(leg.collateralLien, "under the loan's lien");
     }
 
-    /// @dev Tests triggerDefault NFT rental cross-facet failure: buffer to treasury fails.
-    function testTriggerDefaultNFTBufferToTreasuryFails() public {
+    /// @dev A rental default never stops for a refused move: every payment out
+    ///      of the renter's vault waits there for whoever it is owed to.
+    function testTriggerDefaultNFTRefusedMovesWaitInTheRentersVault() public {
         uint256 loanId = createAndAcceptOffer(
             mockNft721, mockERC20, LibVaipakam.AssetType.ERC721,
             10 ether, 1500 ether, 30, 1, 1
         );
         vm.warp(block.timestamp + 33 days + 3);
 
-        // Mock vaultWithdrawERC20 to fail (for buffer to treasury step)
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectRevert();
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
+        DefaultedFacet(address(diamond)).triggerDefault(loanId, 0, defaultAdapterCalls());
         vm.clearMockedCalls();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(uint8(l.status), uint8(LibVaipakam.LoanStatus.Defaulted), "the default finished");
+        LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(loanId);
+        assertEq(leg.payer, l.borrower, "the rent waits in the renter's vault");
+        assertGt(leg.amount, 0);
     }
 
     /// @dev Tests triggerDefault NFT rental cross-facet failure: reset NFT user fails.
@@ -2008,62 +2011,6 @@ contract DefaultedFacetTest is Test {
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Defaulted));
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Tests triggerDefault NFT rental where getOrCreateUserVault for lender fails in NFT path.
-    ///      This covers CrossFacetCallFailed("Get lender vault failed") in the NFT section.
-    function testTriggerDefaultNFTGetLenderVaultFails() public {
-        uint256 loanId = createAndAcceptOffer(
-            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721,
-            10 ether, 1500 ether, 30, 1, 1
-        );
-        vm.warp(block.timestamp + 33 days + 3);
-
-        // Mock vaultSetRentalUser (reset renter) to succeed
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaultFactoryFacet.vaultSetRentalUser.selector), abi.encode(true));
-        // Mock vaultWithdrawERC20 to succeed (buffer + prepay withdrawal)
-        MockVaultWithdraw.deliversAll(address(diamond));
-        // Deal tokens to diamond so safeTransfer to treasury succeeds
-        // prepayAmount = 10 * 30 = 300 ether, treasuryFee = 300 * 100/10000 = 3 ether
-        deal(mockERC20, address(diamond), 300 ether);
-        deal(mockCollateralERC20, address(diamond), 300 ether);
-        // Mock getOrCreateUserVault to fail (for lender vault in NFT path)
-        vm.mockCallRevert(
-            address(diamond),
-            abi.encodeWithSelector(VaultFactoryFacet.getOrCreateUserVault.selector),
-            "vault fail"
-        );
-
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectRevert(bytes("vault fail"));
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Tests triggerDefault NFT path where prepay withdrawal (second vaultWithdrawERC20) fails.
-    ///      prepayAmount = 10 * 30 = 300 ether; buffer = 300 * 500/10000 = 15 ether.
-    ///      Buffer call: (borrower, mockERC20, treasury, 15 ether) — succeeds.
-    ///      Prepay call: (borrower, mockERC20, address(this), 300 ether) — fails.
-    function testTriggerDefaultNFTPrepayWithdrawalFails() public {
-        uint256 loanId = createAndAcceptOffer(
-            mockNft721, mockERC20, LibVaipakam.AssetType.ERC721,
-            10 ether, 1500 ether, 30, 1, 1
-        );
-        vm.warp(block.timestamp + 33 days + 3);
-
-        address treasuryAddr = address(diamond); // treasury = diamond in setUp
-
-        // Mock vaultSetRentalUser (reset renter) to succeed
-        vm.mockCall(address(diamond), abi.encodeWithSelector(VaultFactoryFacet.vaultSetRentalUser.selector), abi.encode(true));
-        // #3205 part 2 — the buffer leg (treasury class) is stubbed as
-        // delivered; the prepay leg (Diamond-transient class) fails.
-        MockVaultWithdraw.deliversAll(address(diamond));
-        MockVaultWithdraw.failsClass(address(diamond), VaultOutflowTypes.OutflowClass.DiamondTransient);
-
-        uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
-        DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
         vm.clearMockedCalls();
     }
 

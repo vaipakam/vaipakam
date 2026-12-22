@@ -649,6 +649,57 @@
   },
   {
     "type": "function",
+    "name": "payDefaultedRentOrPark",
+    "inputs": [
+      {
+        "name": "t",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.LegTerms",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "purpose",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LegPurpose"
+          },
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "principalPart",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "claim",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "payExtensionInterest",
     "inputs": [
       {
@@ -1177,7 +1228,13 @@
         "internalType": "uint8"
       }
     ],
-    "outputs": [],
+    "outputs": [
+      {
+        "name": "arrived",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
     "stateMutability": "nonpayable"
   }
 ]

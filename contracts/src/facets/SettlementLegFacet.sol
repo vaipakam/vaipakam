@@ -264,7 +264,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         if (t.amount == 0) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _checked(s, t);
-        parked = _fromVaultOrPark(s, t, fromUser, true, reason);
+        (parked, ) = _fromVaultOrPark(s, t, fromUser, true, reason, true);
         if (!parked) _bookHeld(t.loanId, t.asset, t.amount, 0, 0);
     }
 
@@ -520,22 +520,39 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibSanctionedLock.depositLockedInFull(s, s.loans[loanId].lender, loanId, asset, amount);
     }
 
+    /**
+     * @notice A rental default's rent: `t.amount` from the stored renter's
+     *         vault straight into the stored lender's, vault to vault, or,
+     *         when the token refuses that move, left in the renter's vault
+     *         under a lien for the lender side, as a rental's return leaves
+     *         it. A default is a forced close-out, so it acts on what
+     *         arrives: a delivery that lands short is booked as it landed
+     *         and never stops it.
+     * @return claim What the lender side's claim names: what arrived, or the
+     *         whole leg when it waits in the renter's vault.
+     */
+    function payDefaultedRentOrPark(LibVaipakam.LegTerms calldata t) external returns (uint256 claim) {
+        _onlySelf();
+        if (t.amount == 0) return 0;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = _checked(s, t);
+        (, claim) = _fromVaultOrPark(s, t, loan.borrower, false, OutflowReason.RENTAL, false);
+    }
+
     /// @notice #3396 — a loan party's vault leg into the stored lender's vault,
     ///         run as an attempt. Self-only. Out of `owner`'s vault under its
     ///         move-out exemption (a close-out or servicing step a flag on the
-    ///         payer must not stop), vault to vault, refused unless all of it
-    ///         arrives. `reason` is the caller's (#4211): the holder-step guard
-    ///         judges the move by it.
+    ///         payer must not stop), vault to vault. Returns what arrived;
+    ///         {_fromVaultOrPark} refuses a short arrival where the leg must
+    ///         land whole. `reason` is the caller's (#4211): the holder-step
+    ///         guard judges the move by it.
     function vaultLegToStoredLenderOut(uint256 loanId, address owner, address asset, uint256 amount, uint8 reason)
         external
+        returns (uint256 arrived)
     {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibDelivery.requireFull(
-            asset,
-            amount,
-            LibSanctionedLock.depositLockedFromVault(owner, s.loans[loanId].lender, loanId, asset, amount, reason)
-        );
+        return LibSanctionedLock.depositLockedFromVault(owner, s.loans[loanId].lender, loanId, asset, amount, reason);
     }
 
     // ─── An internal match's lender leg ────────────────────────────────
@@ -1064,7 +1081,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     {
         uint256 before = LibLienDraw.available(payer, t.asset);
         LibLienDraw.credit(payer, t.asset, t.amount);
-        parked = _fromVaultOrPark(s, t, payer, false, OutflowReason.REPAYMENT);
+        (parked, ) = _fromVaultOrPark(s, t, payer, false, OutflowReason.REPAYMENT, true);
         uint256 left = LibLienDraw.available(payer, t.asset);
         if (left > before) LibLienDraw.consume(payer, t.asset, left - before);
     }
@@ -1072,25 +1089,33 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     /// @dev #3396 — a lender leg from `fromUser`'s own vault into the stored
     ///      lender's vault under `fromUser`'s move-out exemption, or, refused,
     ///      left in that vault under the parked-leg lien: `held` for the
-    ///      open-loan record, else the loan's terminal record.
+    ///      open-loan record, else the loan's terminal record. `exact` refuses
+    ///      a delivery that lands short (a servicing step or a return); a
+    ///      forced close-out books what arrived instead.
+    /// @return parked  Whether the leg was parked.
+    /// @return arrived What reached the lender's vault, or `t.amount` when
+    ///                 it waits in `fromUser`'s.
     function _fromVaultOrPark(
         LibVaipakam.Storage storage s,
         LibVaipakam.LegTerms calldata t,
         address fromUser,
         bool held,
-        uint8 reason
-    ) private returns (bool parked) {
+        uint8 reason,
+        bool exact
+    ) private returns (bool parked, uint256 arrived) {
         address asset = t.asset;
         uint256 amount = t.amount;
         (bool ok, bytes memory ret) =
             LibLegAttempt.attempt(abi.encodeCall(this.vaultLegToStoredLenderOut, (t.loanId, fromUser, asset, amount, reason)));
-        _paid(t, fromUser, amount, !ok);
-        if (ok) return false;
+        arrived = ok ? abi.decode(ret, (uint256)) : amount;
+        if (exact) LibDelivery.requireFull(asset, amount, arrived);
+        _paid(t, fromUser, arrived, !ok);
+        if (ok) return (false, arrived);
         LibLegAttempt.requireTokenRefusedInVault(fromUser, asset, amount, ret, VaultDepositFailed.selector);
         LibEncumbrance.encumberParkedLeg(fromUser, asset, amount);
         if (held) _parkHeld(s, t, fromUser, amount, 0, 0);
         else _parkTerminal(s, t, fromUser, amount);
-        return true;
+        return (true, amount);
     }
 
     /// @dev Whether `vault` holds the loan's whole collateral.
