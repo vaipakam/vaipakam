@@ -1117,6 +1117,21 @@ The deploy follows the list in three places:
   a non-empty `flashReach`, or the launch list is refused (the deploy, the
   handover gate and the daily check all stop). A feature that has no row yet
   gets one, with that review, before its switch goes on.
+- **Basket loans also wait for the keeper** (#4537), on every network, the
+  test networks included. The launch list reads the chain, so it can say that
+  the contract steps work but not that anyone runs them. Do not turn on
+  `setBasketsEnabled` on a network, in its settings file or by hand, until all
+  three hold there:
+  1. no basket row in `contracts/permissionless-steps.json` is a `gap`;
+  2. the passes those rows name are armed on the keeper machine for that
+     network ([`KeeperMachine.md`](KeeperMachine.md) §5);
+  3. `/keeper/steps?chainId=<id>` shows each basket step as `running` on that
+     network's Diamond, with no named reason beside it. A basket step missing
+     from the answer is not running.
+
+  If the keeper later stops servicing baskets on a network, turn the switch
+  off there. That stops new basket loans only; the open ones still need the
+  passes, so bring those back first.
 - **After the last deploy step**, `RecordLaunchList.s.sol` (read-only)
   writes the chain's `notInstalled` declaration into its `addresses.json`:
   every row the list expects `not-installed`, each proved on the chain

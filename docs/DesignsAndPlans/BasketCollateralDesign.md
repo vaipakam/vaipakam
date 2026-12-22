@@ -88,7 +88,10 @@ This covers liquidation, the time-based default, the periodic interest sale, swa
 - Every step of an open basket loan stays open while it is off: repay, add collateral, partial withdrawal, the standing top-up, every sale, default, the in-kind close-out, claims and the lender's sale routes the first version carries.
 - `BasketsEnabledSet(enabled, by)` names who changed it and to what. The app and the keeper read it from the chain. The keeper's basket passes check it before any step that opens a loan.
 - **Off on every network, the test networks included, until every carried step in 3.9 that the switch waits for is built.** The Diamond states what it carries (`basketRoutesCarried()`, one bit per step), and a bit is set only by the change that builds its step, with a test that takes a basket loan through that step to the end. The launch check refuses a main network until all of them are set, and the testnet settings file keeps the switch off until then.
-- After that: on for the test networks. Mainnet at the fresh deploy: **recommended off**, turned on through the timelock once the keeper's basket passes are armed and the first week of single-asset loans has run clean.
+- **And off on each network until the keeper services basket loans there**, the test networks included. The Diamond's read turns on when the contract steps work. It cannot show whether anyone runs them. So before `setBasketsEnabled(true)` on a network: every basket row in `contracts/permissionless-steps.json` names its pass, with no recorded gap left; those passes are armed on that network; and the keeper's public step report (`/keeper/steps`) shows each one running on that network's Diamond. That report lists named steps only, so the change that builds a pass adds its basket step to it, with a staleness limit that fits the pass's own interval. The deployment runbook carries the same line.
+- The first of those is held by a check, not by memory (to build with the passes): a `gap` row names the switch it holds, and the ledger check refuses a network settings file that turns that switch on.
+- A pass that services an open basket loan never asks the switch. Only a pass that opens one does.
+- After that: on for the test networks. Mainnet at the fresh deploy: **recommended off**, turned on through the timelock once the above holds there and the first week of single-asset loans has run clean.
 
 **3.9 What the first version carries**
 
@@ -119,7 +122,29 @@ Carried. "Built" means in wave 9; the numbered parts are the front of wave 10.
 | The reads: network figures, wallet summary, the position token's picture and summary, the position's worth | anyone | part 1a |
 | Add a new leg, of an asset the lender's side accepts for adding (section 14, on its own switch) | the borrower's side's holder | part 4 |
 
-The basket switch waits for parts 1a, 1, 2 and 3. Part 4 has its own switch and does not hold it.
+The basket switch waits for parts 1a, 1, 2 and 3, and for the keeper's passes below. Part 4 has its own switch and does not hold it.
+
+**Who runs the steps anyone may call.** Without a caller such a step waits, and on a basket loan the waiting step is the one that protects the lender. Each has a keeper pass behind it (the ledger is `contracts/permissionless-steps.json`). "To build" is the keeper's part of wave 10.
+
+| Step anyone may call | Keeper pass | State |
+| --- | --- | --- |
+| Match two basket offers, fill a basket offer from a slot | the matcher | built |
+| Liquidation (`triggerBasketLiquidation`) | the liquidator, on `basketHealthFactor` | to build |
+| Default after grace (`triggerBasketDefault`) | the grace default pass | to build |
+| Periodic interest sale (`settleBasketPeriodicInterest`) | the periodic settlement pass | to build |
+| Exit instruction, close and reduce (`runBasketExit`, `runBasketReduce`) | the exit runner | to build |
+| Standing top-up (`runCollateralTopUp`) | the standing instructions pass | built |
+| Interest and due-date repayment from the reserve (`runPayments`) | the standing instructions pass | the pass is built; the step refuses a basket until part 1 |
+| Collecting a repaid loan's side for a holder who allowed it (`runClaim`) | the protocol upkeep pass | the pass is built; walked on a basket with part 1 |
+| Claims after an in-kind close-out | none: each holder's own claim, and nobody else waits on it | n/a |
+
+**The passes that walk every loan** handle a basket or skip it by name. In wave 9 they do neither:
+
+| Pass | On a basket loan today | Needed |
+| --- | --- | --- |
+| Health factor scan, and the alerts to holders that come from it | `calculateHealthFactor` refuses a basket, so each one counts as a failed read, no alert is sent, and the scan never reports itself complete | read `basketHealthFactor` for a basket |
+| Hourly price checkpoints, and the liquidity confidence readings | they read the one collateral field, which a basket leaves empty, so a leg's asset is read only if another loan, offer or Auto-lend slot names it | take every leg's asset (`getLoanCollateral`) |
+| Grace default, periodic settlement, exit runner | they quote or preview the single-asset step, which refuses | read the loan's kind first, then take the basket step |
 
 Refused in the first version, each by name (`BasketNotSupported(route)`) and stated in the app. Each can follow after launch on demand.
 

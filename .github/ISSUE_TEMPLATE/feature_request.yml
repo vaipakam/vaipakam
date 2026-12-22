@@ -48,10 +48,10 @@ body:
     id: action_table
     attributes:
       label: Action table
-      description: "Only for a new kind of position, or a new form of one (AGENTS.md, Every step has an answer). One row per step anyone can take on it and per public read that shows it, listed from the code. The feature's switch stays off until every carried row it covers is built and walked by a test. Otherwise write n/a."
+      description: "Only for a new kind of position, or a new form of one (AGENTS.md, Every step has an answer). One row per step anyone can take on it and per public read that shows it, listed from the code. For a step anyone may call, name the keeper pass that calls it, or why none is needed. The feature's switch stays off until every carried row it covers is built and walked by a test, and those passes are armed. Otherwise write n/a."
       placeholder: |
-        | Step or read | Carried / refused / does not apply | Built by (part and test), or why refused |
-        | --- | --- | --- |
+        | Step or read | Carried / refused / does not apply | Built by (part and test), or why refused | Keeper pass, or why none |
+        | --- | --- | --- | --- |
 
   - type: textarea
     id: alternatives
