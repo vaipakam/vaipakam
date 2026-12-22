@@ -389,6 +389,18 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // #4537 A4 — the standing top-up on a basket loan (reserve into one leg), and naming that leg.
   BasketLegTopUpRun: { label: 'Basket loan leg topped up from reserve', category: 'collateral', priority: 30 },
   ReserveLegSet: { label: 'Reserve leg set for a basket borrowing', category: 'loan-modify', priority: 40 },
+  // #4537 C4 — a basket closed out in kind after a leg found no sale route.
+  // The split is final; only the lender side's slices stay in the borrower's
+  // vault under the lien, owed to the lender's side until their claim. They
+  // are never labelled the borrower's collateral.
+  BasketInKindSplit: { label: 'Basket loan closed out in kind', category: 'loan-default', priority: 89 },
+  BasketLegUnsold: { label: 'Basket collateral asset could not be sold', category: 'loan-default', priority: 60 },
+  BasketLegSplit: { label: 'Basket collateral asset split in kind', category: 'loan-default', priority: 60 },
+  BasketTreasuryShareTaken: { label: 'Protocol share of a basket collateral asset taken', category: 'loan-default', priority: 40 },
+  BasketSliceHandedOver: { label: "Basket collateral owed to the lender's side handed over", category: 'loan-close', priority: 70 },
+  BasketSliceKept: { label: "Basket collateral owed to the lender's side, waiting for their claim", category: 'loan-close', priority: 60 },
+  BasketRestHeld: { label: "Basket collateral held for the borrower's side until their claim", category: 'loan-close', priority: 60 },
+  BasketRestReleased: { label: "Basket collateral held for the borrower's side claimed", category: 'loan-close', priority: 70 },
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },

@@ -170,7 +170,7 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
                 return;
             }
             _assertLiquidatorKyc(loan.principalAsset, c.keeperBonus);
-            _terminalize(loan, loanId, LibVaipakam.LoanPositionStatus.LoanLiquidated);
+            _terminalize(loan, loanId, _endStatus(c));
             emit BasketLiquidated(loanId, msg.sender, hf, line, c.proceeds, true);
             return;
         }
@@ -180,7 +180,7 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         // The caller's reward is checked against its KYC tier, as on the
         // single-asset liquidation; a refusal undoes the sale and its payments.
         _assertLiquidatorKyc(loan.principalAsset, out.keeperBonus);
-        _terminalize(loan, loanId, LibVaipakam.LoanPositionStatus.LoanLiquidated);
+        _terminalize(loan, loanId, _endStatus(out));
         emit BasketLiquidated(loanId, msg.sender, hf, line, out.proceeds, false);
     }
 
@@ -205,9 +205,10 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         if (block.timestamp <= LibLoanClock.graceEnd(loan)) revert NotDefaultedYet();
         _requireSequencer();
 
-        uint256 proceeds = _close(loanId, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault, quotes, adapterCalls).proceeds;
-        _terminalize(loan, loanId, LibVaipakam.LoanPositionStatus.LoanLiquidated);
-        emit BasketDefaulted(loanId, msg.sender, proceeds);
+        BasketSaleFacet.BasketSaleOutcome memory out =
+            _close(loanId, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault, quotes, adapterCalls);
+        _terminalize(loan, loanId, _endStatus(out));
+        emit BasketDefaulted(loanId, msg.sender, out.proceeds);
     }
 
     // ─── Setting ─────────────────────────────────────────────────────────
@@ -267,6 +268,18 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
             ),
             (BasketSaleFacet.BasketSaleOutcome)
         );
+    }
+
+    /// @dev The position tokens' end status: Loan Liquidated after a sale
+    ///      that closed the loan, Loan Defaulted after the in-kind close-out
+    ///      (#4537 C4), as a single-asset loan whose collateral could not be
+    ///      sold ends. The loan itself is Defaulted either way.
+    function _endStatus(BasketSaleFacet.BasketSaleOutcome memory out)
+        private
+        pure
+        returns (LibVaipakam.LoanPositionStatus)
+    {
+        return out.inKind ? LibVaipakam.LoanPositionStatus.LoanDefaulted : LibVaipakam.LoanPositionStatus.LoanLiquidated;
     }
 
     /// @dev Whether the lender clears the KYC tier for the loan's value: the

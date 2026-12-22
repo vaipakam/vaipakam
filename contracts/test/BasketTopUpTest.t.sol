@@ -42,7 +42,7 @@ contract BasketTopUpTest is SetupTest {
 
     address internal tokB;
 
-    event LegLienRaised(uint256 loanId, uint256 legIndex, uint256 amount);
+    event LegLienAdded(uint256 loanId, uint256 legIndex, uint256 amount);
 
     function setUp() public {
         setupHelper();
@@ -324,7 +324,7 @@ contract BasketTopUpTest is SetupTest {
 
         vm.recordLogs();
         vm.expectEmit(address(diamond));
-        emit LegLienRaised(LOAN, 1, planned);
+        emit LegLienAdded(LOAN, 1, planned);
         vm.prank(RUNNER);
         _si().runCollateralTopUp(b);
 

@@ -143,6 +143,13 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4537 C3b — the borrower position holder who ran their own swap-to-repay
   // on a basket loan (full or partial).
   ['BasketRepaySettled', ['holder']],
+  // #4537 C4 — the lender position holder whose vault received a lender
+  // slice of a basket closed out in kind.
+  ['BasketSliceHandedOver', ['to']],
+  // #4537 C4 r2 — the flagged borrower position holder a rest is held for,
+  // and the holder whose own claim released it.
+  ['BasketRestHeld', ['holder']],
+  ['BasketRestReleased', ['to']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
@@ -499,6 +506,9 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['BasketLegsOpened', { assets: "the basket's collateral assets" }],
   // #4537 — the assets a basket Auto-lend slot accepts as collateral.
   ['BasketSlotSet', { assets: 'the collateral assets the basket slot accepts' }],
+  // #4537 C4 — the leg no sale route would buy, which sent the basket to its
+  // in-kind close-out.
+  ['BasketInKindSplit', { failedAsset: 'the collateral asset no sale route would buy' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
   // #3808 — a waiting exit change cancelled at a lock is always cancelled by

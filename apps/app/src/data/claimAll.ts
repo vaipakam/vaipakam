@@ -13,6 +13,8 @@
  *
  * Scope (this slice): the four data-ready payout types —
  *   - `claimAsLender(loanId)`   — lender loan/rental proceeds
+ *   - `claimBasketSlices(loanId)` — basket collateral a token refused at
+ *     the lender's claim (#4537 C4)
  *   - `claimAsBorrower(loanId)` — borrower collateral/buffer + swap surplus
  *   - `claimInteractionRewards()` — pending interaction-reward VPFI
  *   - `withdrawVPFIFromVault(amount)` — free (unencumbered) vault VPFI
@@ -42,7 +44,12 @@ export interface ClaimAllItem {
   key: string;
   kind: ClaimAllKind;
   /** Diamond function this item calls in its delegatecall frame. */
-  functionName: 'claimAsLender' | 'claimAsBorrower' | 'claimInteractionRewards' | 'withdrawVPFIFromVault';
+  functionName:
+    | 'claimAsLender'
+    | 'claimBasketSlices'
+    | 'claimAsBorrower'
+    | 'claimInteractionRewards'
+    | 'withdrawVPFIFromVault';
   args: readonly unknown[];
   /** Short, self-contained preview label (no async token metadata). */
   label: string;
@@ -66,6 +73,9 @@ export interface ClaimAllLabels {
   itemLabel: (noun: string, id: number, what: string) => string;
   lenderProceeds: string;
   lenderRentalFeesNft: string;
+  /** #4537 C4 (Codex #4824 r7) — basket collateral a token refused at the
+   *  lender's claim, collected by the retry. */
+  lenderBasketSlices: string;
   borrowerBufferBack: string;
   borrowerSurplus: string;
   borrowerResidual: string;
@@ -104,7 +114,20 @@ export function buildClaimAllItems({
   for (const loan of loans) {
     const isRental = loan.assetType !== AssetType.ERC20;
     const noun = isRental ? labels.rentalNoun : labels.loanNoun;
-    if (loan.role === 'lender') {
+    if (loan.role === 'lender' && loan.claim.slicesOnly) {
+      // #4537 C4 (Codex #4824 r7) — the lender claim already ran; what is
+      // still recorded is basket collateral a token refused, and only the
+      // retry collects it (`claimAsLender` is refused once claimed).
+      items.push({
+        key: `loan-lender-slices-${loan.loanId}`,
+        kind: 'loan-lender',
+        functionName: 'claimBasketSlices',
+        args: [BigInt(loan.loanId)],
+        label: labels.itemLabel(noun, loan.loanId, labels.lenderBasketSlices),
+        loan,
+        defaultSelected: true,
+      });
+    } else if (loan.role === 'lender') {
       items.push({
         key: `loan-lender-${loan.loanId}`,
         kind: 'loan-lender',

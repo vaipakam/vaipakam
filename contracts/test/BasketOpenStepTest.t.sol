@@ -90,10 +90,11 @@ contract BasketOpenStepTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](3);
+        bytes4[] memory sel = new bytes4[](4);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
         sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
+        sel[3] = IBasketLienHost.incrementBasketLegLien.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel

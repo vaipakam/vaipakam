@@ -9,13 +9,18 @@
  *
  * A lender claim the close-out recorded at nothing still runs: it pays
  * nothing and closes the position, and the receipt says exactly that.
+ *
+ * #4537 C4 — a basket's lender shares a token refused at the claim are
+ * collected by the retry, whose receipt names only those shares (unknown when
+ * their amounts could not be read), says a share a token refuses again stays
+ * recorded, and that the position closes once none is left.
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { assetAmount } from '../positions/assetAmount';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { TokenMetaMap } from '../reads/tokens';
 import { routedDestination, routeNotes } from '../protection/payoutCopy';
-import { ASSET_ERC20, isFallback, sideClaimableStatus, type ClaimLane, type LaneKind } from './loanClaim';
+import { ASSET_ERC20, isFallback, sideClaimableStatus, slicesUnread, type ClaimLane, type LaneKind } from './loanClaim';
 import type { LoanClaimReview } from './loanClaimReview';
 
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -37,6 +42,10 @@ export function laneLabel(kind: LaneKind, side: LoanClaimReview['side'], copy: C
       return text('loanClaim.laneSurplus');
     case 'liened':
       return text('loanClaim.laneLiened');
+    case 'basketSlice':
+      return text('loanClaim.laneBasketSlice');
+    case 'basketRest':
+      return text('loanClaim.laneBasketRest');
   }
 }
 
@@ -58,31 +67,35 @@ export function loanClaimReceipt(r: LoanClaimReview, meta: TokenMetaMap | null, 
   const rows: ReceiptRow[] = r.lanes.map((l): ReceiptRow => ({ label: laneLabel(l.kind, r.side, copy), value: laneValue(l, meta, copy), binding: true }));
   // Zero is said only of a claim read open with nothing in it; a claim that
   // could not be read is unknown, never zero.
+  const retry = r.call === 'claimBasketSlices';
   if (r.claim === null) rows.push({ label: text('loanClaim.rowReceive'), value: unknown, binding: true });
+  else if (slicesUnread(r.side, r.claim)) rows.push({ label: text('loanClaim.laneBasketSlice'), value: { kind: 'unknown', why: text('loanClaim.slicesUnread') }, binding: true });
   else if (r.lanes.length === 0 && !r.claim.claimed) rows.push({ label: text('loanClaim.rowReceive'), value: { kind: 'text', text: text('loanClaim.zeroClaim') }, binding: true });
   // What past sellers take first is stated when it is owed, and stated as
   // unknown when it could not be read: never left out as if nothing were owed.
-  const sellersUnread = r.side === 'lender' && r.sellersShare === null && sideClaimableStatus(r.side, Number(r.loan.status));
-  if (r.side === 'lender' && r.sellersShare !== null && r.sellersShare > 0n && r.claim)
+  const sellersUnread = !retry && r.side === 'lender' && r.sellersShare === null && sideClaimableStatus(r.side, Number(r.loan.status));
+  if (!retry && r.side === 'lender' && r.sellersShare !== null && r.sellersShare > 0n && r.claim)
     rows.push({ label: text('loanClaim.rowSellers'), value: { kind: 'amount', asset: r.claim.asset, amount: r.sellersShare }, binding: false });
   if (sellersUnread) rows.push({ label: text('loanClaim.rowSellers'), value: unknown, binding: false });
-  if (r.side === 'lender' && Number(r.loan.status) === DEFAULTED && Number(r.loan.assetType) === ASSET_ERC20)
+  if (!retry && r.side === 'lender' && Number(r.loan.status) === DEFAULTED && Number(r.loan.assetType) === ASSET_ERC20)
     rows.push({ label: text('loanClaim.rowPrincipal'), value: { kind: 'amount', asset: r.loan.principalAsset, amount: r.loan.principal }, binding: false });
   const to = claimDestination(r, copy);
   rows.push({ label: text('takeBack.rowTo'), value: to === null ? unknown : { kind: 'text', text: to }, binding: true });
 
   const fallback = r.side === 'lender' && isFallback(Number(r.loan.status));
+  const slices = r.lanes.some((l) => l.kind === 'basketSlice') || (r.claim !== null && slicesUnread(r.side, r.claim));
   const consequences = [
-    text('loanClaim.closes'),
+    text(retry ? 'loanClaim.retryCloses' : 'loanClaim.closes'),
+    ...(slices ? [text('loanClaim.slicesKeptNote')] : []),
     ...(fallback ? [text('loanClaim.fallbackEnds')] : []),
-    ...(r.side === 'lender' && r.sellersShare !== null && r.sellersShare > 0n ? [text('loanClaim.sellersNote')] : []),
+    ...(!retry && r.side === 'lender' && r.sellersShare !== null && r.sellersShare > 0n ? [text('loanClaim.sellersNote')] : []),
     ...(sellersUnread ? [text('loanClaim.sellersUnreadNote')] : []),
     ...routeNotes(r.route, r.protection, copy),
     ...(r.route === 'queued' ? [text('loanClaim.queueFullNote')] : []),
     text('loanClaim.pauseHolds'),
   ];
   return {
-    title: format(r.side === 'lender' ? 'loanClaim.titleLender' : 'loanClaim.titleBorrower', { id: r.loanId.toString() }),
+    title: format(retry ? 'loanClaim.titleSlices' : r.side === 'lender' ? 'loanClaim.titleLender' : 'loanClaim.titleBorrower', { id: r.loanId.toString() }),
     rows,
     consequences,
     prompts: 1,

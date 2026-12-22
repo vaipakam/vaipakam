@@ -1710,6 +1710,31 @@
         "whenThisEnds": "Immédiatement à la confirmation de la transaction — le blocage est levé (chaque option est alors utilisable dans la limite de la durée restante du prêt) et le prêteur ne peut pas remettre ce prêt en vente pendant un jour."
       }
     },
+    "basketRest": {
+      "title": "Garantie panier retenue pour le côté emprunteur",
+      "body": "Ce prêt a été clôturé en partageant sa garantie de panier en nature. Les montants ci-dessous sont conservés pour le côté emprunteur. Votre réclamation d’emprunteur sur cette page les libère dans votre Vault comme solde libre.",
+      "unconfirmed": "La garantie panier retenue n’a pas pu être lue pour le moment. Rien n’a été envoyé ; elle est relue sous peu."
+    },
+    "basketSlices": {
+      "title": "Garantie de panier encore à récupérer",
+      "body": "Votre réclamation de prêteur sur ce prêt n’a pas pu déplacer chaque part de sa garantie de panier : le token de chaque part ci-dessous a refusé le transfert. Chaque part reste enregistrée pour le côté prêteur, et votre token de position de prêteur est conservé jusqu’à sa récupération. Réessayez pour déplacer ce que les tokens acceptent désormais.",
+      "unconfirmed": "Impossible de lire pour l’instant si une garantie de panier reste enregistrée pour le côté prêteur. Rien n’a été envoyé ; la lecture est refaite sous peu.",
+      "legsUnread": "Une garantie de panier reste enregistrée pour le côté prêteur, mais le montant de chaque part n’a pas pu être lu pour l’instant.",
+      "action": "Réessayer la récupération",
+      "confirmAction": "Confirmer — récupérer la garantie de panier",
+      "handedOverIntro": "Déplacé dans votre Vault, tel que mesuré à l’arrivée :",
+      "keptIntro": "Refusé à nouveau par son token, et toujours enregistré pour vous :",
+      "allCollected": "Toutes les parts sont récupérées. Plus rien n’est enregistré pour le côté prêteur de ce prêt.",
+      "keptAtClaim": "Une partie de la garantie de panier n’a pas pu être déplacée car son token l’a refusée. Elle reste enregistrée pour vous ; récupérez-la depuis la carte de cette page.",
+      "receipt": {
+        "youReceive": "Chaque part dont le token accepte désormais le transfert, dans votre Vault comme solde libre. Une part encore refusée reste enregistrée pour un nouvel essai.",
+        "youLock": "Rien.",
+        "youMayOwe": "Seulement le gas réseau de cette transaction.",
+        "youCanLose": "Rien. Si toutes les parts sont encore refusées, la transaction est refusée et rien ne bouge.",
+        "fees": "Aucuns.",
+        "whenThisEnds": "Quand la transaction est confirmée."
+      }
+    },
     "loanSale": {
       "receiptYouMayOwe": "Rien depuis votre portefeuille. Quand un acheteur accepte, le règlement est déduit de son paiement avant que le reste ne vous parvienne : l’écart de taux pour la durée restante, lorsque votre taux dépasse celui du prêt. Actuellement, ce serait ~{{amount}} {{sym}}.",
       "consentLabel": "Je comprends que déplacer mon NFT de position prêteur annule cette annonce, ainsi que le règlement déduit du paiement de l'acheteur, et je les accepte.",
@@ -2028,6 +2053,10 @@
         "heldFor": "{{amount}} conservé pour vous",
         "swapSurplus": "{{amount}} restants de l’échange qui a remboursé le prêt",
         "extraCollateral": "{{amount}} de garantie ajoutée",
+        "basketRestHeld": "{{amount}} de garantie de panier conservée pour vous",
+        "basketSlice": "{{amount}} de garantie de panier",
+        "basketSlicesUnread": "garantie de panier (les montants n’ont pas pu être lus)",
+        "whyBasketSlicesKept": "Votre réclamation a été exécutée, mais un token a refusé une partie de sa garantie de panier. Elle reste enregistrée pour vous ; récupérez-la depuis la page du prêt.",
         "provisionalAmount": "{{payout}} (peut changer au moment de la réclamation)",
         "fallbackMayChange": "Voici ce qui est enregistré pour vous en ce moment. Lorsque vous réclamez, la plateforme essaie d’abord d’associer ce prêt à un autre prêt ouvert. Si elle trouve une correspondance, vous recevez l’actif du prêt à la place, pour tout ou partie de ce montant ; le paiement final peut donc différer.",
         "recoveredFromDefault": "{{amount}}{{held}} récupéré après le défaut",
@@ -2844,6 +2873,7 @@
       "itemLabel": "{{noun}} n°{{id}} — {{what}}",
       "lenderProceeds": "votre produit",
       "lenderRentalFeesNft": "frais + votre NFT rendu",
+      "lenderBasketSlices": "garantie de panier encore à récupérer",
       "borrowerBufferBack": "votre buffer rendu",
       "borrowerSurplus": "surplus après liquidation, le cas échéant",
       "borrowerResidual": "résiduel après l'appariement interne",
@@ -3117,6 +3147,14 @@
         "BasketExitRun": "L'instruction de sortie du prêt panier a été exécutée",
         "BasketLegTopUpRun": "Garantie du prêt panier complétée depuis la réserve",
         "ReserveLegSet": "Garantie de réserve choisie pour un emprunt panier",
+        "BasketInKindSplit": "Prêt panier clôturé en nature",
+        "BasketLegUnsold": "Un actif de la garantie panier n'a pas pu être vendu",
+        "BasketLegSplit": "Actif de la garantie panier réparti en nature",
+        "BasketTreasuryShareTaken": "Part du protocole sur un actif de la garantie panier prélevée",
+        "BasketSliceHandedOver": "Garantie panier due au côté prêteur remise",
+        "BasketSliceKept": "Garantie panier due au côté prêteur, en attente de sa réclamation",
+        "BasketRestHeld": "Garantie panier retenue pour le côté emprunteur jusqu’à sa réclamation",
+        "BasketRestReleased": "Garantie panier retenue pour le côté emprunteur réclamée",
         "LoanSaleListingTornDown": "Annonce de vente du prêt retirée",
         "LoanStatusChanged": "Statut du prêt mis à jour",
         "NotificationFeeBilled": "Frais de notification prélevés",
@@ -5325,6 +5363,7 @@
     "InsufficientPartialAmount": "Le montant du remboursement partiel est trop petit (sous le seuil minimum).",
     "NotDailyYet": "La déduction quotidienne n'est pas encore due — attendez que 24 heures se soient écoulées.",
     "NotNFTRental": "Cette action ne s'applique qu'aux prêts de location NFT.",
+    "BasketSlicesNone": "Ce prêt n’a aucune part de garantie conservée pour son prêteur, il n’y a donc rien à réclamer ici.",
     "PartialRepayWorsensHealthFactor": "Ce remboursement partiel réduirait le facteur de santé du prêt au lieu de l'améliorer. Un remboursement partiel ne doit pas dégrader le HF — ajustez le montant et réessayez.",
     "PartialSwapWorsensHealthFactor": "Ce swap de garantie pour rembourser réduirait le facteur de santé du prêt au lieu de l'améliorer. Ajustez le swap pour qu'il ne dégrade pas le HF.",
     "BasketNotSupported": "Ce prêt, cette offre ou ce créneau Auto-lend détient un panier de plusieurs actifs en garantie, et cette étape ne fonctionne qu'avec un seul actif en garantie.",
@@ -5415,6 +5454,7 @@
     "UrgentApprovalForScheduledOperation": "Ce changement de gouvernance est déjà programmé, une approbation urgente ne peut donc plus s'y appliquer. Rien n'a été modifié.",
     "BorrowingPairMismatch": "Ce prêt ou cette demande porte sur un actif prêté ou une garantie différents de ceux du groupe d'emprunts. Un groupe d'emprunts ne contient que des prêts d'une même paire. Rien n'a été modifié.",
     "BorrowingLoanNotEligible": "Ce prêt ne peut pas rejoindre le groupe d'emprunts : il doit être un prêt actif d'un jeton, sur la même paire, et vous devez détenir sa position d'emprunteur. Rien n'a été modifié.",
+    "BasketSlicesRefused": "Chaque part de garantie conservée pour le prêteur a été refusée par son token, donc rien n’a bougé. Les parts restent enregistrées pour une réclamation ultérieure.",
     "ExitHealthUnreadable": "La santé du prêt n'a pas pu être lue pour le moment, généralement parce qu'un prix est indisponible, donc l'instruction de sortie ne s'est pas exécutée. Rien n'a été vendu ; elle pourra s'exécuter quand les prix seront revenus.",
     "ExitReductionTooFine": "Cette réduction est trop proche de ce qu'une vente à cette tolérance peut atteindre pour qu'une exécution la dimensionne. Choisissez une cible ou une tolérance plus basse, ou la forme de clôture. Rien n'a été modifié.",
     "ExitLevelAboveHealth": "La santé du prêt est déjà sous ce niveau, l'instruction s'exécuterait donc immédiatement. Utilisez plutôt une vente et un remboursement manuels, ou choisissez un niveau plus bas. Rien n'a été modifié.",
@@ -5495,6 +5535,7 @@
     "AdvanceExposureExceeded": "L'avance ferait dépasser à l'emplacement le maximum qu'il aura prêté en même temps. Demandez moins ou choisissez un autre emplacement.",
     "SaleInstructionEndedByLock": "L'instruction de vente de ce prêt a pris fin lorsque les positions ou le vault du détenteur ont été verrouillés. Définissez une nouvelle instruction si vous la voulez toujours.",
     "AdvanceLocksPosition": "Cette position a une avance ouverte, ou de l'argent mis de côté pour une avance qui n'a pas encore atteint le propriétaire de l'emplacement. Elle ne peut être ni déplacée, ni vendue, ni mise en vente, ni reprise, ni prêtée à nouveau tant que l'avance n'est pas remboursée et versée.",
+    "BasketExitTargetUnreachable": "Vendre la garantie du panier ne peut pas porter la santé de ce prêt à l’objectif de l’instruction, donc la réduction n’a pas eu lieu et rien n’a été vendu. Baissez l’objectif, choisissez la forme de clôture ou ajoutez de la garantie.",
     "AdvanceShareOutOfRange": "La part d'une position que l'emplacement avancera doit être comprise entre 0.01% et 85%.",
     "AdvanceNeedsInterestByTime": "Une avance exige un prêt dont les intérêts courent avec le temps. Ce n'est pas le cas de ce prêt, aucune avance ne peut donc être prise dessus.",
     "SequencerUnreadable": "L'état du séquenceur du réseau ne peut pas être lu, donc aucun prix n'est fiable pour le moment. Le remboursement et l'ajout de garantie restent ouverts ; les autres étapes attendent que l'état soit de nouveau lisible.",
@@ -5538,6 +5579,7 @@
     "CollateralSwapAllRoutesFailed": "Aucune route d’échange n’a pu vendre la garantie pour au moins votre minimum. Rien n’a changé. Réessayez, ou avec un minimum plus bas.",
     "BasketOfferNeedsBasketAccept": "Cette offre est garantie par un panier d'actifs, elle s'accepte donc sur l'écran du panier, où chaque actif est affiché et signé. Utilisez cet écran pour l'accepter.",
     "SwapInNotOffered": "Le prêteur n’a pas accepté les échanges de garantie vers cet actif. Il les accepte en activant le consentement d’échange sur son emplacement Auto-lend pour cette paire.",
+    "BasketLegPriceDistrusted": "Le prix de l’un des actifs de garantie du panier, ou de l’actif prêté, n’est pas fiable pour le moment, donc le panier n’a pas pu être partagé en nature et rien n’a bougé. Réessayez quand le prix sera fiable.",
     "SwapInLtvAboveSlot": "Après l’échange, le ratio prêt-valeur dépasserait ce que l’emplacement du prêteur pour le nouvel actif accepte. Ajoutez d’abord de la garantie, puis échangez.",
     "CollateralSwapPartialFill": "La route d’échange n’a vendu qu’une partie de la garantie, et un prêt ne détient qu’un seul actif de garantie, l’échange a donc été refusé. Rien n’a changé. Essayez une autre route.",
     "CollateralSwapLoanBusy": "Le prêt fait l’objet d’une autre étape ouverte (une offre de compensation, une mise en vente de la garantie, un engagement, une demande de refinancement ou une mise en vente par le prêteur). Clôturez d’abord cette étape, puis échangez la garantie.",
@@ -5634,7 +5676,6 @@
     "ReserveLegNotSet": "Indiquez quel actif de garantie la réserve de ce groupe d’emprunts à panier contient avant de régler la recharge de garantie.",
     "ReserveLegInvalid": "Cet actif n’est pas l’un des actifs de garantie du prêt de ce groupe à panier, ou le groupe n’est pas un groupe à panier.",
     "BasketBorrowingOneLoan": "Un groupe d’emprunts à panier avec recharge de garantie ne contient qu’un seul prêt : ce prêt se trouverait à côté d’un autre, ou le groupe ne contient aucun prêt dont nommer un actif.",
-    "ReserveLegInUse": "La réserve de garantie contient encore des fonds. Retirez-les avant de lui attribuer un autre actif de garantie.",
-    "BasketExitTargetUnreachable": "Vendre la garantie du panier ne peut pas porter la santé de ce prêt à la cible de l’instruction : la réduction n’a pas été exécutée et rien n’a été vendu. Baissez la cible, choisissez la clôture ou ajoutez de la garantie."
+    "ReserveLegInUse": "La réserve de garantie contient encore des fonds. Retirez-les avant de lui attribuer un autre actif de garantie."
   }
 }

@@ -1875,6 +1875,18 @@
     "ReserveLegNotSet": {
       "actor": "user",
       "message": "Name which collateral asset this basket borrowing's reserve holds before setting the collateral top-up."
+    },
+    "BasketLegPriceDistrusted": {
+      "actor": "nobody",
+      "message": "The price of one of the basket's collateral assets, or of the lending asset, is not trusted right now, so the basket could not be split in kind and nothing moved. Try again once the price is trusted."
+    },
+    "BasketSlicesNone": {
+      "actor": "user",
+      "message": "This loan has no collateral share kept for its lender, so there is nothing to claim here."
+    },
+    "BasketSlicesRefused": {
+      "actor": "nobody",
+      "message": "Every collateral share kept for the lender was refused by its token, so nothing moved. The shares stay recorded for a later claim."
     }
   }
 }

@@ -7211,6 +7211,48 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'BasketInKindSplit') {
+      // #4537 C4 — a basket loan closed out in kind: one leg found no sale
+      // route on a liquidation or a default, nothing more was sold, and the
+      // rest of the debt was split over what is left of every leg. The loan
+      // ends Defaulted, and the same transaction's BasketLiquidated or
+      // BasketDefaulted flips it too; this branch flips it on its own as well
+      // (guarded on `status = 'active'`, so whichever comes first wins and a
+      // re-scan is a no-op), so the close never rests on the companion alone.
+      //
+      // THE SPLIT IS NOT RECORDED HERE. Each leg's three parts are
+      // BasketLegSplit's arguments, recorded by the activity ledger; the
+      // treasury share and the borrower's rest left the leg record in the same
+      // call (BasketTreasuryShareTaken, BasketLegReturned). What stays in the
+      // leg record is the lender's side's slices, under the lien until the
+      // lender's claim. The row's last event moves to this block in any case,
+      // so the legs lane reads the leg record again: on a Defaulted basket loan
+      // a leg with an amount left is a slice owed to the lender's side, waiting
+      // for their claim, never the borrower's collateral.
+      const loanId = Number(a.loanId as bigint);
+      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
+      if (r) statusUpdates++;
+      else await touchLoanLastEvent(env, chainId, loanId, log);
+      await _clearClosedLoanSideTables(env, chainId, loanId);
+    } else if (log.eventName === 'BasketSliceHandedOver') {
+      // #4537 C4 — one lender slice of a basket closed in kind left the stored
+      // borrower's vault for the lender position holder's vault, at the
+      // lender's claim or a later `claimBasketSlices`. The loan is already
+      // Defaulted; only its leg record changed (that leg is now empty). The
+      // amounts are the event's own, recorded by the activity ledger. Moving
+      // the row's last event makes the legs lane read the leg record again, so
+      // the slice no longer shows as waiting for the claim.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRestHeld' || log.eventName === 'BasketRestReleased') {
+      // #4537 C4 round 2 — a borrower rest of a basket closed in kind, held
+      // under the lien because the borrower position's holder was flagged at
+      // the close-out (BasketRestHeld, in the split's transaction), then
+      // released at the holder's borrower claim, `claimAsBorrower` (BasketRestReleased). The
+      // loan is already Defaulted; only its leg record changed (a held rest
+      // stays in the leg record until it is claimed). The amounts are the
+      // events' own, recorded by the activity ledger. Moving the row's last
+      // event makes the legs lane read the leg record again.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
     } else if (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'close') {
       // #4537 C3b — the holder's full swap-to-repay on a basket loan
       // (`BasketHolderStepFacet.swapToRepayBasketFull`, kind 4), and (C3c) the
@@ -8709,6 +8751,23 @@ export function _loanSideTableStatements(
  */
 export function _resetQuarantineWriteProbe(): void {
   _resetQuarantineAvailability();
+}
+
+/**
+ * #4537 C4 — move a loan row's last event to `log` and change nothing else.
+ * For an event that changes only what a lane reads from the chain (a basket
+ * loan's leg record after its in-kind close-out or a slice hand-over): the
+ * legs lane reads a row again once its last event is past its last read.
+ * {@link LAST_EVENT_SET} keeps the later position, so a replay of an older
+ * event never moves the row backwards.
+ */
+async function touchLoanLastEvent(env: Env, chainId: number, loanId: number, log: DecodedLog): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+      WHERE chain_id = ? AND loan_id = ?`,
+  )
+    .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, loanId)
+    .run();
 }
 
 async function _clearClosedLoanSideTables(
