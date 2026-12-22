@@ -6,7 +6,7 @@ import {LibDiamond} from "@diamond-3/libraries/LibDiamond.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
+import {ISanctionsList, IPlatformSanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibVaultLedger} from "./LibVaultLedger.sol";
@@ -13787,10 +13787,9 @@ library LibVaipakam {
     function setSanctionsOracle(address oracle) internal {
         LibDiamond.enforceIsContractOwner();
         // #3929 — a non-zero screen must answer: code at the address, and a
-        // probe `isSanctioned(address(0))` that returns one well-formed bool.
-        // A `try` at the read sites does not catch a return it cannot decode,
-        // so a bad address here would hard-revert every screened step instead
-        // of following the outage rule. Zero still turns the screen off.
+        // probe of both questions ({_requireAnsweringScreen}). A bad address
+        // here would read as an outage on every screened step. Zero still
+        // turns the screen off.
         if (oracle != address(0)) _requireAnsweringScreen(oracle);
         Storage storage s = storageSlot();
         address prev = s.sanctionsOracle;
@@ -13799,13 +13798,20 @@ library LibVaipakam {
         emit SanctionsOracleSet(prev, oracle);
     }
 
-    /// @dev #3929 — refuse a screen address that cannot answer a read.
+    /// @dev #3929 — refuse a list that cannot answer both questions the
+    ///      Diamond asks it: the whole screen's, and the own list's alone.
     function _requireAnsweringScreen(address oracle) private view {
-        if (oracle.code.length == 0) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
-        (bool ok, bytes memory ret) =
-            oracle.staticcall(abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, address(0)));
-        if (!ok || ret.length != 32) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
-        if (abi.decode(ret, (uint256)) > 1) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
+        if (!_answersBool(oracle, ISanctionsList.isSanctioned.selector)
+                || !_answersBool(oracle, IPlatformSanctionsList.listedByOwnList.selector)) {
+            revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
+        }
+    }
+
+    /// @dev Whether `oracle` answers `question(address(0))` with one boolean
+    ///      within the gas every later read may spend ({_screenAnswer}).
+    function _answersBool(address oracle, bytes4 question) private view returns (bool) {
+        (bool ok, bytes memory ret) = oracle.staticcall{gas: SCREEN_READ_GAS}(abi.encodeWithSelector(question, address(0)));
+        return ok && ret.length == 32 && abi.decode(ret, (uint256)) < 2;
     }
 
     /// @notice #1222 M3 B2-b — TRUE when this chain is a reward-mesh
@@ -13912,14 +13918,13 @@ library LibVaipakam {
         }
     }
 
-    /// @notice Read-through helper: true iff the configured oracle
-    ///         reports `who` as currently sanctioned. Returns false
-    ///         when no oracle is configured (the gate is disabled)
-    ///         OR when the oracle call reverts (fail-open on
-    ///         infrastructure failure — the alternative would brick
-    ///         every interaction on the chain whenever the oracle has
-    ///         an outage, which would over-react to an availability
-    ///         issue).
+    /// @notice Whether a step that opens nothing refuses `who` as flagged:
+    ///         {isRecipientBarred}, under the name the older call sites use.
+    ///         The platform's own list decides (PLT-067). While it cannot be
+    ///         read, only a wallet confirmed flagged earlier is refused
+    ///         (PLT-065), so an outage never stops everybody. False when no
+    ///         list is configured. An OPENING step asks
+    ///         {assertMayOpenScreen} instead.
     ///
     /// ─── Sanctions enforcement policy (Phase 1, retail deploy) ───
     ///
@@ -14044,33 +14049,11 @@ library LibVaipakam {
     /// listed party, which it must not do.
     ///
     /// @param who The address to check.
+    /// @return Whether `who` is refused as flagged on a step that opens
+    ///         nothing: {isRecipientBarred}'s rule, the platform's own list and
+    ///         its confirmed flags.
     function isSanctionedAddress(address who) internal view returns (bool) {
-        address oracle = storageSlot().sanctionsOracle;
-        if (oracle == address(0)) return false;
-
-        // Recovery-induced ban (T-054 PR-3): if `who` previously
-        // declared a sanctioned source via the recovery flow, treat
-        // them as sanctioned for as long as that source IS still
-        // sanctioned. Source-tracked rather than persistent so the
-        // ban auto-unlocks if the underlying address is de-listed.
-        address bannedSource = storageSlot().vaultBannedSource[who];
-        if (bannedSource != address(0)) {
-            try ISanctionsList(oracle).isSanctioned(bannedSource) returns (bool sourceFlagged) {
-                if (sourceFlagged) return true;
-                // Else fall through: source de-listed → ban lifted →
-                // direct check on `who` decides.
-            } catch {
-                // Oracle call failed — fall through. Direct check on
-                // `who` retains the existing fail-open behaviour
-                // documented at the top of this block.
-            }
-        }
-
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            return flagged;
-        } catch {
-            return false;
-        }
+        return isRecipientBarred(who);
     }
 
     /// @notice True when an offer's GTT deadline has elapsed. Single
@@ -14117,8 +14100,9 @@ library LibVaipakam {
     /// @notice Tier-1 enforcement helper. Reverts with
     ///         `SanctionedAddress(who)` (selector identical to
     ///         `ProfileFacet.SanctionedAddress`) when `who` is
-    ///         flagged by the configured oracle. No-op when the
-    ///         oracle is unset or fails open. See the policy block
+    ///         flagged by the platform's own list, or was confirmed
+    ///         flagged and the list cannot be read. No-op when the
+    ///         oracle is unset. See the policy block
     ///         above for the full Tier-1 / Tier-2 split.
     /// @dev Plant this at every Tier-1 entry point. Co-located here
     ///      so a single edit point dedups the boilerplate.
@@ -14130,18 +14114,29 @@ library LibVaipakam {
 
     // ─── PLT-065 — the strict OPENING screen ─────────────────────────
     //
-    // Two named gates, one read rule ({sanctionsStatus}):
+    // Two named gates over one bounded reader ({_screenAnswer}):
     //  * {assertMayOpenScreen} — for a step that opens a position, takes a
     //    new commitment, brings new money into a vault (other than a cure of
     //    an open loan) or buys from the platform. While the screen is SET and
-    //    cannot be read, such a step is refused and nothing moves.
-    //  * {_assertNotSanctioned} (above, fail-open) — for a wallet's own
-    //    withdrawal and collection and every close-out, which stay open while
-    //    the screen cannot be read.
+    //    cannot be read, such a step is refused and nothing moves. It asks the
+    //    whole screen, a second one included ({openingSanctionsStatus}).
+    //  * {_assertNotSanctioned} / {assertRecipientNotBarred} — for every other
+    //    step: a wallet's own withdrawal and collection, a payment, a token
+    //    move and every close-out. It asks the platform's own list alone
+    //    ({sanctionsStatus}, PLT-067), so a second screen never holds one
+    //    back, and while the list cannot be read only a wallet confirmed
+    //    flagged earlier is refused (PLT-065).
     // An UNSET screen (address zero, the deploy window) passes both: a network
     // with no screen set checks nothing. `contracts/script/check-sanctions-
     // screens.mjs` (pre-deploy step 1d3s) holds the list of opening sites and
-    // refuses one that asks the fail-open gate.
+    // refuses one that asks the closing gate.
+
+    /// @notice Whether the opening screen reads `who` as flagged now. A
+    ///         preview of an opening step reports a flag by this; an unreadable
+    ///         screen is stated by the step's own refusal.
+    function openingScreenFlags(address who) internal view returns (bool) {
+        return openingSanctionsStatus(who) == SanctionsRead.Flagged;
+    }
 
     /// @notice Whether the opening screen refuses `who` now: the screen is set
     ///         and `who` is flagged (directly or through a vault's banned
@@ -14149,16 +14144,14 @@ library LibVaipakam {
     /// @dev    The bool twin of {assertMayOpenScreen} for a step that SKIPS a
     ///         refused party (a fill source, a slot) instead of reverting.
     function openingScreenBlocks(address who) internal view returns (bool) {
-        if (storageSlot().sanctionsOracle == address(0)) return false;
-        return sanctionsStatus(who) != SanctionsRead.Clean;
+        return openingSanctionsStatus(who) != SanctionsRead.Clean;
     }
 
     /// @notice {assertMayOpenScreen}'s refusal as encoded revert data (empty
     ///         when it passes), for a step that lists every refusal instead of
     ///         reverting on the first (a preview, a refusal list).
     function openingScreenRefusal(address who) internal view returns (bytes memory) {
-        if (storageSlot().sanctionsOracle == address(0)) return "";
-        SanctionsRead st = sanctionsStatus(who);
+        SanctionsRead st = openingSanctionsStatus(who);
         if (st == SanctionsRead.Flagged) return abi.encodeWithSelector(SanctionedAddress.selector, who);
         if (st == SanctionsRead.Unavailable) {
             return abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector);
@@ -14171,8 +14164,7 @@ library LibVaipakam {
     ///         screen is set but its read fails (either leg, the vault's banned
     ///         source included). No-op when the screen is unset.
     function assertMayOpenScreen(address who) internal view {
-        if (storageSlot().sanctionsOracle == address(0)) return;
-        SanctionsRead st = sanctionsStatus(who);
+        SanctionsRead st = openingSanctionsStatus(who);
         if (st == SanctionsRead.Flagged) revert SanctionedAddress(who);
         if (st == SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
     }
@@ -14180,7 +14172,7 @@ library LibVaipakam {
     /// @notice The screen for a SETTING (O* rows of the PLT-065 site list):
     ///         a change that widens what the wallet commits (turns a consent on,
     ///         raises a cap) asks the strict opening gate; one that narrows or
-    ///         turns off asks only the fail-open gate, so a wallet can always
+    ///         turns off asks only {_assertNotSanctioned}, so a wallet can always
     ///         step back while the screen cannot be read.
     function assertSettingScreen(address who, bool widening) internal view {
         if (widening) assertMayOpenScreen(who);
@@ -14205,45 +14197,24 @@ library LibVaipakam {
     ///         (#998 S10 / #1006). Reverts `SanctionedAddress(who)` when `who`
     ///         (or its recovery-declared source) is flagged, AND reverts
     ///         `SanctionsOracleUnavailable()` whenever the oracle is unset or its
-    ///         call reverts — i.e. every fail-OPEN `return false` / `catch { return
-    ///         false }` leg of {isSanctionedAddress} becomes a fail-CLOSED revert.
+    ///         call reverts — i.e. where {isSanctionedAddress} lets a wallet not
+    ///         confirmed flagged through, this refuses everyone.
     /// @dev    Used ONLY at the sanctioned-locked-proceeds release gate, applied to
     ///         the RECORDED frozen-claimant address (not `msg.sender`), so that
     ///         confirmed-at-close-out freezes cannot silently lift during a
     ///         sanctions-oracle outage. Ordinary (never-locked) claims keep using
-    ///         the fail-open {_assertNotSanctioned} on `msg.sender`, so an oracle
+    ///         {_assertNotSanctioned} on `msg.sender`, so an oracle
     ///         blip never bricks honest users. Mirrors the fail-closed pattern in
     ///         `VaultDepositoryFacet.adoptUntracked`. Reuses the shared
     ///         `IVaipakamErrors.SanctionsOracleUnavailable` + local
     ///         `SanctionedAddress` errors.
     function assertNotSanctionedFailClosed(address who) internal view {
-        address oracle = storageSlot().sanctionsOracle;
-        // Leg 1 — oracle unset ⇒ fail CLOSED (isSanctionedAddress returns false).
-        if (oracle == address(0)) revert IVaipakamErrors.SanctionsOracleUnavailable();
-
-        // Leg 2 — recovery-induced ban: a `who` whose declared recovery source is
-        // still flagged is treated as sanctioned. A screen that checked only
-        // `who`'s own EOA would let a recovery-banned owner withdraw locked funds
-        // once their EOA reads clean, so this leg is load-bearing. On an oracle
-        // revert here we must fail CLOSED (isSanctionedAddress falls through /
-        // catches to false).
-        address bannedSource = storageSlot().vaultBannedSource[who];
-        if (bannedSource != address(0)) {
-            try ISanctionsList(oracle).isSanctioned(bannedSource) returns (bool sourceFlagged) {
-                if (sourceFlagged) revert SanctionedAddress(who);
-                // Source de-listed → ban lifted → fall through to the direct check.
-            } catch {
-                revert IVaipakamErrors.SanctionsOracleUnavailable();
-            }
-        }
-
-        // Leg 3 — direct check on `who`. Flagged ⇒ SanctionedAddress; oracle
-        // revert ⇒ fail CLOSED; clean ⇒ proceed.
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            if (flagged) revert SanctionedAddress(who);
-        } catch {
-            revert IVaipakamErrors.SanctionsOracleUnavailable();
-        }
+        // The recovery-declared source is part of {sanctionsStatus}: a screen
+        // of `who` alone would let a recovery-banned owner withdraw locked
+        // funds once its own address reads clean.
+        SanctionsRead st = sanctionsStatus(who); // Unavailable when unset
+        if (st == SanctionsRead.Flagged) revert SanctionedAddress(who);
+        if (st == SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
     }
 
     /// @notice #1144 (S10 Invariant B) — registry-aware "is this recipient barred
@@ -14303,12 +14274,10 @@ library LibVaipakam {
     ///         `who`'s own listing, and is not read as `who`'s own.
     function assertOwnerOwnListingClear(address who, bool hard) internal view {
         Storage storage s = storageSlot();
-        address oracle = s.sanctionsOracle;
-        if (oracle == address(0)) return;
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            if (flagged) revert SanctionedAddress(who);
-            return;
-        } catch {}
+        if (s.sanctionsOracle == address(0)) return;
+        SanctionsRead own = ownListRead(who);
+        if (own == SanctionsRead.Flagged) revert SanctionedAddress(who);
+        if (own == SanctionsRead.Clean) return;
         if (hard) revert IVaipakamErrors.SanctionsOracleUnavailable();
         if (s.vaultBannedSource[who] == address(0) && s.sanctionsConfirmedFlagged[who]) {
             revert SanctionedAddress(who);
@@ -14392,48 +14361,91 @@ library LibVaipakam {
     // ─── #1123 — fail-closed position-movement restriction ─────────────
 
     /// @notice Authoritative tri-state sanctions read used ONLY to MUTATE the
-    ///         `sanctionsConfirmedFlagged` registry (#1123). Unlike the fail-open
+    ///         `sanctionsConfirmedFlagged` registry (#1123). Unlike
     ///         {isSanctionedAddress} (which returns `false` for both clean AND
     ///         outage), this NEVER conflates a clean read with an unavailable one:
     ///         a registry write must act only on a definitive `Clean`/`Flagged`,
     ///         so a mid-outage refresh can't wrongly clear a still-flagged wallet.
-    /// @dev    Folds in the recovery-ban leg (`vaultBannedSource`) exactly as
-    ///         {isSanctionedAddress}. `Unavailable` covers BOTH the oracle-unset
+    /// @dev    Asks the platform's own list alone, never a second screen
+    ///         (PLT-067), so only the own list's flag is ever confirmed.
+    ///         Folds in the recovery-ban leg (`vaultBannedSource`).
+    ///         `Unavailable` covers BOTH the oracle-unset
     ///         and oracle-reverts cases; callers that must distinguish "regime
     ///         disabled" from "outage" check `sanctionsOracle == address(0)`
     ///         themselves first (see {assertPositionMoveNotSanctioned}).
     enum SanctionsRead { Clean, Flagged, Unavailable }
 
     function sanctionsStatus(address who) internal view returns (SanctionsRead) {
+        return _accountRead(IPlatformSanctionsList.listedByOwnList.selector, who);
+    }
+
+    /// @notice {sanctionsStatus} asked of the whole screen: the platform's own
+    ///         list and, where a network sets one, its second screen. Only a
+    ///         step that opens a position, takes a new commitment, brings new
+    ///         money in or buys from the platform reads it (PLT-065, PLT-067),
+    ///         and nothing it answers is recorded as a confirmed flag.
+    /// @dev    Answers the opening rule itself: anything but `Clean` refuses.
+    ///         With no list set nothing is refused, so it reads `Clean` there,
+    ///         where {sanctionsStatus} reads `Unavailable`.
+    function openingSanctionsStatus(address who) internal view returns (SanctionsRead) {
+        if (storageSlot().sanctionsOracle == address(0)) return SanctionsRead.Clean;
+        return _accountRead(ISanctionsList.isSanctioned.selector, who);
+    }
+
+    /// @dev One read of an ACCOUNT: `who`, and the source its vault declared
+    ///      and is banned from (VLT-173). Flagged when either is. A source that
+    ///      cannot be read never hides a direct flag, and never lets `who`
+    ///      read clean: the ban can then be neither confirmed nor lifted.
+    function _accountRead(bytes4 question, address who) private view returns (SanctionsRead st) {
+        st = _screenAnswer(question, who);
+        if (st == SanctionsRead.Flagged) return st;
+        address src = storageSlot().vaultBannedSource[who];
+        if (src == address(0)) return st;
+        SanctionsRead ofSource = _screenAnswer(question, src);
+        if (ofSource != SanctionsRead.Clean) return ofSource;
+    }
+
+    /// @notice The one address-level read of the whole screen, with no
+    ///         declared-source leg: what an adoption asks of a source it is
+    ///         about to declare.
+    function openingListRead(address who) internal view returns (SanctionsRead) {
+        return _screenAnswer(ISanctionsList.isSanctioned.selector, who);
+    }
+
+    /// @notice The address-level read of the platform's own list alone.
+    function ownListRead(address who) internal view returns (SanctionsRead) {
+        return _screenAnswer(IPlatformSanctionsList.listedByOwnList.selector, who);
+    }
+
+    /// @dev Gas one sanctions read may spend. The own list answers in a few
+    ///      thousand; the bound keeps a list or second screen that burns gas
+    ///      from taking the step's. The launch check's probe allows as much
+    ///      (`LibLaunchReadiness.PROBE_GAS`).
+    uint256 private constant SCREEN_READ_GAS = 200_000;
+
+    /// @dev The ONE call to the sanctions list. An answer counts only when the
+    ///      call succeeds and returns exactly one word holding 0 or 1; an unset
+    ///      list, a revert, an answer that needs more than `SCREEN_READ_GAS`,
+    ///      and an empty, short, long or non-boolean answer all
+    ///      read Unavailable, so a broken list follows the outage rules above
+    ///      and never reverts the step that asked.
+    function _screenAnswer(bytes4 question, address who) private view returns (SanctionsRead) {
         address oracle = storageSlot().sanctionsOracle;
-        if (oracle == address(0)) return SanctionsRead.Unavailable;
-
-        // Recovery-ban leg: a `who` whose declared recovery source is still
-        // flagged is Flagged. A de-listed (clean) source falls through to the
-        // direct check below. A FAILED source read must NOT mask a direct flag
-        // (Codex #1126 r4 P2): still try the direct `who` read — a directly
-        // sanctioned wallet is authoritatively Flagged regardless of the source
-        // outage — but a clean/failed direct read stays Unavailable, because with
-        // the source unreadable we can neither confirm nor CLEAR the recovery-ban
-        // flag, so we must not downgrade `who` to Clean.
-        address bannedSource = storageSlot().vaultBannedSource[who];
-        if (bannedSource != address(0)) {
-            try ISanctionsList(oracle).isSanctioned(bannedSource) returns (bool srcFlagged) {
-                if (srcFlagged) return SanctionsRead.Flagged;
-            } catch {
-                try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-                    return flagged ? SanctionsRead.Flagged : SanctionsRead.Unavailable;
-                } catch {
-                    return SanctionsRead.Unavailable;
-                }
-            }
+        uint256 answer = 2;
+        uint256 cap = SCREEN_READ_GAS;
+        // Memory-safe: the 36-byte input and the one-word answer use only the
+        // scratch space (0x00-0x3f), and no returned data is copied past it.
+        // `who` is masked to its 160 bits, so the word sent is always an address.
+        // The call is bound first: Yul evaluates arguments right to left, so a
+        // `returndatasize()` beside it would read the size before the call.
+        assembly ("memory-safe") {
+            mstore(0x00, question)
+            mstore(0x04, and(who, 0xffffffffffffffffffffffffffffffffffffffff))
+            let ok := staticcall(cap, oracle, 0x00, 0x24, 0x00, 0x20)
+            if and(ok, eq(returndatasize(), 0x20)) { answer := mload(0x00) }
         }
-
-        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
-            return flagged ? SanctionsRead.Flagged : SanctionsRead.Clean;
-        } catch {
-            return SanctionsRead.Unavailable;
-        }
+        if (answer > 1) return SanctionsRead.Unavailable;
+        return answer == 1 ? SanctionsRead.Flagged : SanctionsRead.Clean;
     }
 
     /// @notice #1123 — FAIL-CLOSED position-movement gate. Replaces the fail-open
@@ -14470,11 +14482,7 @@ library LibVaipakam {
     ///         The gate itself also self-heals a stale registry entry on a clean
     ///         read, which a view cannot do and this does not try to.
     function positionMovePartyBlocked(address party) internal view returns (bool) {
-        if (party == address(0) || storageSlot().sanctionsOracle == address(0)) return false;
-        SanctionsRead st = sanctionsStatus(party);
-        if (st == SanctionsRead.Flagged) return true;
-        if (st == SanctionsRead.Clean) return false;
-        return confirmedFlagged(party);
+        return isRecipientBarred(party);
     }
 
     function _assertMovePartyNotSanctioned(address party) private {

@@ -1145,7 +1145,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](34);
+        selectors = new bytes4[](35);
         selectors[0] = ProfileFacet.updateKYCStatus.selector;
         selectors[1] = ProfileFacet.getUserCountry.selector;
         selectors[2] = ProfileFacet.isKYCVerified.selector;
@@ -1187,6 +1187,7 @@ contract HelperTest {
         // #3974 — the strict opening screen's marker.
         selectors[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
         selectors[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
+        selectors[34] = ProfileFacet.openingSanctionsStatus.selector;
         return selectors;
     }
 

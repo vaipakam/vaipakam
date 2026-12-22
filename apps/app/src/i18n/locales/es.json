@@ -5746,7 +5746,6 @@
     "OfferCreationFailed": "Falló la creación de la oferta — inténtalo de nuevo.",
     "OfferAcceptFailed": "Falló la aceptación de la oferta — inténtalo de nuevo.",
     "LenderResolutionFailed": "Falló la resolución del Vault del prestamista — inténtalo de nuevo.",
-    "GetUserVaultFailed": "No se pudo resolver tu Vault de usuario. Intenta reconectar tu billetera o contacta con soporte.",
     "InvalidRoyalty": "Configuración de regalías inválida.",
     "NotAuthorized": "No autorizado. Esta acción está restringida a un rol o llamador específico.",
     "FunctionDoesNotExist": "Función no disponible en este despliegue de contrato (puede que la faceta no esté integrada).",

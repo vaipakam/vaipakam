@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibOfferBounds} from "../libraries/LibOfferBounds.sol";
 import {LibOfferShape} from "../libraries/LibOfferShape.sol";
@@ -120,7 +121,9 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     );
 
     /// @notice #3719 — what an offer is about: its lending asset, its
-    ///         collateral asset and its term in days. No edit changes them.
+    ///         collateral asset and its term in days. No edit changes them;
+    ///         a due-by request's term is the whole days left to its date at
+    ///         the edit (#4734), the figure the edit was checked on.
     struct OfferSubject {
         address lendingAsset;
         address collateralAsset;
@@ -923,12 +926,13 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // only the threshold rows can change their answer while the switch
         // and the legs stand as they were; but the rule is read whole, so a
         // mutation can never admit what a create on the same terms would
-        // refuse.
+        // refuse. A due-by request is asked on the term a fill takes now
+        // (#4734), the figure its loan's own cadence check reads.
         CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(
             LibCadenceAdmission.Terms({
                 lendingAsset: offer.lendingAsset,
                 amount: newAmount,
-                durationDays: uint256(offer.durationDays),
+                durationDays: LibDueBy.term(offer.durationDays, offer.dueBy),
                 cadence: offer.periodicInterestCadence,
                 assetType: offer.assetType,
                 collateralAssetType: LibLoanCollateral.assetType(offer),
@@ -994,7 +998,9 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             offer.linkMarginBps,
             warnings,
             msg.sender,
-            OfferSubject(offer.lendingAsset, LibLoanCollateral.asset(offer), offer.durationDays)
+            OfferSubject(
+                offer.lendingAsset, LibLoanCollateral.asset(offer), LibDueBy.term(offer.durationDays, offer.dueBy)
+            )
         );
     }
 }

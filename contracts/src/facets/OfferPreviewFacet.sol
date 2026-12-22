@@ -357,11 +357,11 @@ contract OfferPreviewFacet {
             // discover it by burning gas.
             //
         }
-        if (LibVaipakam.isSanctionedAddress(acceptor)) {
+        if (LibVaipakam.openingScreenFlags(acceptor)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedAcceptor;
             return preview;
         }
-        if (LibVaipakam.isSanctionedAddress(offer.creator)) {
+        if (LibVaipakam.openingScreenFlags(offer.creator)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedCreator;
             return preview;
         }
@@ -371,7 +371,7 @@ contract OfferPreviewFacet {
         // holding the token, so its holder is its creator.
         address offerHolder =
             offerId == 0 ? offer.creator : LibOfferRefund.holder(LibVaipakam.storageSlot().offers[offerId]);
-        if (offerHolder != offer.creator && LibVaipakam.isSanctionedAddress(offerHolder)) {
+        if (offerHolder != offer.creator && LibVaipakam.openingScreenFlags(offerHolder)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedOfferHolder;
             return preview;
         }
@@ -641,9 +641,9 @@ contract OfferPreviewFacet {
      *
      *      What this does NOT check, stated so a clear answer is not read as
      *      more than it is: the creation checks the fill runs on the maker's
-     *      terms besides the shape, the signer's screen, the pauses and the
-     *      value floor (duration and amount bounds, including the governance
-     *      duration cap, the collateral floor, self-collateral, the maker's
+     *      terms besides the shape, the term or due-by date, the signer's
+     *      screen, the pauses and the value floor (amount bounds, the
+     *      collateral floor, self-collateral, the maker's
      *      risk-access standing and protected-account mode), which an order
      *      signed through the app meets when it is signed; the acceptor's risk-access
      *      gate, read separately as for any offer
@@ -734,6 +734,9 @@ contract OfferPreviewFacet {
             params.assetType != LibVaipakam.AssetType.ERC20
                 || params.collateralAssetType != LibVaipakam.AssetType.ERC20
                 || params.refinanceTargetLoanId != 0
+                // #4734 — the term, or the due-by date in its place, as
+                // creation admits it ({LibDueBy}).
+                || !LibDueBy.wouldCreate(params)
                 // #3621 — the lender's "either" marks: only a lender may carry
                 // them, and only the known bits. The fill refuses the rest at
                 // `OfferBookFacet.openOfferOnBook` (`LifecycleFlexNotAllowed` /
@@ -748,7 +751,7 @@ contract OfferPreviewFacet {
         // `OfferCreateFacet._createOfferSetup`'s live gates, at their place in
         // the fill: before the stake is read. Either can change after the
         // order was signed, and neither is cured by funding or resizing it.
-        if (LibVaipakam.isSanctionedAddress(o.signer)) return OfferAcceptFacet.AcceptError.SanctionedCreator;
+        if (LibVaipakam.openingScreenFlags(o.signer)) return OfferAcceptFacet.AcceptError.SanctionedCreator;
         if (LibFacet.isAssetPaused(params.lendingAsset) || LibFacet.isAssetPaused(params.collateralAsset)) {
             return OfferAcceptFacet.AcceptError.AssetPaused;
         }

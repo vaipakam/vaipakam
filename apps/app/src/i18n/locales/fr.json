@@ -5746,7 +5746,6 @@
     "OfferCreationFailed": "La création de l'offre a échoué — veuillez réessayer.",
     "OfferAcceptFailed": "L'acceptation de l'offre a échoué — veuillez réessayer.",
     "LenderResolutionFailed": "La résolution du vault du prêteur a échoué — veuillez réessayer.",
-    "GetUserVaultFailed": "Impossible de résoudre votre vault utilisateur. Essayez de reconnecter votre wallet ou contactez le support.",
     "InvalidRoyalty": "Configuration de redevance invalide.",
     "NotAuthorized": "Non autorisé. Cette action est réservée à un rôle ou appelant spécifique.",
     "FunctionDoesNotExist": "Fonction non disponible sur ce déploiement de contrat (la facette n'est peut-être pas intégrée).",

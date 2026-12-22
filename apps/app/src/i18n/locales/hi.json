@@ -5746,7 +5746,6 @@
     "OfferCreationFailed": "Offer creation विफल हुआ — कृपया फिर कोशिश करें।",
     "OfferAcceptFailed": "Offer acceptance विफल हुआ — कृपया फिर कोशिश करें।",
     "LenderResolutionFailed": "Lender vault resolution विफल हुआ — कृपया फिर कोशिश करें।",
-    "GetUserVaultFailed": "आपका user vault resolve नहीं हो सका। Wallet reconnect करें या support से संपर्क करें।",
     "InvalidRoyalty": "Royalty configuration अमान्य है।",
     "NotAuthorized": "Authorized नहीं। यह कार्रवाई specific role या caller तक restricted है।",
     "FunctionDoesNotExist": "यह function इस contract deployment पर उपलब्ध नहीं है (facet cut in नहीं हो सकता)।",

@@ -5746,7 +5746,6 @@
     "OfferCreationFailed": "报价创建失败 — 请重试。",
     "OfferAcceptFailed": "报价接受失败 — 请重试。",
     "LenderResolutionFailed": "贷方 vault 解析失败 — 请重试。",
-    "GetUserVaultFailed": "无法解析你的用户 vault。请尝试重新连接钱包或联系支持。",
     "InvalidRoyalty": "版税配置无效。",
     "NotAuthorized": "未授权。此操作仅限特定角色或调用者。",
     "FunctionDoesNotExist": "此合约部署上没有此函数（facet 可能未接入）。",

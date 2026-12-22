@@ -377,10 +377,6 @@
       "actor": "user",
       "message": "Function not available on this contract deployment (facet may not be cut in)."
     },
-    "GetUserVaultFailed": {
-      "actor": "user",
-      "message": "Could not resolve your user vault. Try reconnecting your wallet or contact support."
-    },
     "HealthFactorCalculationFailed": {
       "actor": "user",
       "message": "Health factor calculation failed — please retry."

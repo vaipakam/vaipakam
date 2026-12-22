@@ -25,7 +25,6 @@
     "0x035473bd": {"signature":"AskBelowPreLoanFloor(uint96,uint256,uint256)","name":"AskBelowPreLoanFloor","inputs":[{"name":"offerId","type":"uint96"},{"name":"askPrice","type":"uint256"},{"name":"minAsk","type":"uint256"}],"source":"platform"},
     "0x036552ae": {"signature":"KeepersPaused()","name":"KeepersPaused","inputs":[],"source":"platform"},
     "0x0371910a": {"signature":"ReportAfterFinalization()","name":"ReportAfterFinalization","inputs":[],"source":"platform"},
-    "0x03b8265d": {"signature":"GetUserVaultFailed(string)","name":"GetUserVaultFailed","inputs":[{"name":"reason","type":"string"}],"source":"platform","actor":"user","message":"Could not resolve your user vault. Try reconnecting your wallet or contact support."},
     "0x040591ac": {"signature":"CommitmentEntryMismatch(uint256)","name":"CommitmentEntryMismatch","inputs":[{"name":"entryId","type":"uint256"}],"source":"platform"},
     "0x04073b39": {"signature":"RemitDestinationReleaseFailed()","name":"RemitDestinationReleaseFailed","inputs":[],"source":"platform"},
     "0x04159aeb": {"signature":"SaleOfferCollateralMustBeERC20()","name":"SaleOfferCollateralMustBeERC20","inputs":[],"source":"platform","shownByName":true},
