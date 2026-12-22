@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { DraftRisk } from './DraftRisk.tsx'
 import { WalletAction } from './walletContext.ts'
 import { Help } from './help/Guide.tsx'
@@ -53,6 +54,7 @@ export function Ticket({initialPost,
   connect: () => void
   review: (trade: Trade) => void
 }) {
+  const txText = useTransactionText()
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
   const [find, mode] = useState(!draft&&!initialPost)
@@ -561,7 +563,7 @@ export function Ticket({initialPost,
                   </small>
                 </div>
                 <button className="primary" disabled={!!account && (!access.ready || !ok)}>
-                  {!account ? <WalletAction /> : lend ? 'Review offer' : 'Review request'}
+                  {!account ? <WalletAction /> : txText(lend ? 'Review offer' : 'Review request')}
                   <ArrowRight />
                 </button>
               </>

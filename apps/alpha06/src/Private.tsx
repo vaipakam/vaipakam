@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { PublicationChoice, PublicationStatus } from './PublicationControls.tsx'
@@ -312,6 +313,7 @@ export default function Private({
   fragment?: string
   payload?: string
 }) {
+  const txText = useTransactionText()
   const p = useWalletProvider()
   const [book, set] = useState<Book | undefined>(() => {
     try {
@@ -477,7 +479,7 @@ export default function Private({
       )}
       {message && (
         <p role="status" className="privStatus">
-          {message}
+          {txText(message)}
         </p>
       )}
       {incoming && !received && message === unavailable && (

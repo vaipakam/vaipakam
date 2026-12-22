@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -448,6 +449,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
   )
 }
 function Confirm({ data, action, close }: { data: Data; action: Action; close: () => void }) {
+  const txText = useTransactionText()
   const [preview, set] = useState<Awaited<ReturnType<typeof previewAuto>>>(),
     [message, status] = useState(''),
     [busy, wait] = useState(false),
@@ -585,11 +587,11 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
         </>
       )}
       <p className="destination" role="status">
-        {message}
+        {txText(message)}
       </p>
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </Dialog>

@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
@@ -153,6 +154,7 @@ function Editor({
   connect,
   refresh,
 }: User & { candidates: AssetOrder[]; rent: boolean; cashMaker: boolean; offer?: AssetOrder }) {
+  const txText = useTransactionText()
   const [address, choose] = useState(offer ? (rent ? offer.lendingAsset : offer.collateralAsset) : collections[0])
   const contract = collections.find((a) => a.toLowerCase() === address.toLowerCase())
   const [id, setId] = useState(offer ? (rent ? offer.tokenId : offer.collateralTokenId) : '')
@@ -413,10 +415,10 @@ function Editor({
                 : 'Post order'}
         </button>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{txText(message)}</p>
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </section>
@@ -468,6 +470,7 @@ export function CancelItem({ account, id }: { account: Address; id: number }) {
 
 import { itemBalance, withdrawItem, type ItemBalance } from './itemVault.ts'
 export function ItemVault({ account }: { account: Address }) {
+  const txText = useTransactionText()
   const provider = useWalletProvider()
   const [asset, choose] = useState(collections[0])
   const [token, type] = useState('')
@@ -566,10 +569,10 @@ export function ItemVault({ account }: { account: Address }) {
           ))}
         </>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{txText(message)}</p>
       {hash && (
         <a href={explorer + '/tx/' + hash} rel="noreferrer" target="_blank">
-          View receipt
+          {txText('View receipt')}
         </a>
       )}
     </details>

@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
 import { useState } from 'react'
@@ -14,6 +15,7 @@ function amounts(rows: Credit[]) {
   return rows.map((c) => exact(c.amount) + ' ' + c.coin).join(' + ')
 }
 export function Claims({ loans, first, close }: { loans: Holding[]; first?: Holding; close: () => void }) {
+  const txText = useTransactionText()
   // Freeze the selection while the portfolio polls. Simulate again before signing.
   const [all] = useState(loans)
   const options = all.filter(eligible)
@@ -202,18 +204,18 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
           {!!selected.length && (
             <dl>
               <div>
-                <dt>Estimated claim</dt>
+                <dt>{txText('Estimated claim')}</dt>
                 <dd>{amounts(credits)}</dd>
               </div>
               {(review || !first) && (
                 <div>
-                  <dt>Positions</dt>
+                  <dt>{txText('Positions')}</dt>
                   <dd>{selected.map((l) => '#' + l.id + (l.borrower ? ' borrower' : ' lender')).join(', ')}</dd>
                 </div>
               )}
               {mode === 'wallet' && (
                 <div>
-                  <dt>Requested wallet</dt>
+                  <dt>{txText('Requested wallet')}</dt>
                   <dd title={selected[0].account}>{selected[0].account}</dd>
                 </div>
               )}
@@ -231,7 +233,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
               )}
               {review?.transfers.map((t) => (
                 <div key={t.coin}>
-                  <dt>{t.id ? 'Queue withdrawal' : 'Withdraw now'}</dt>
+                  <dt>{txText(t.id ? 'Queue withdrawal' : 'Withdraw now')}</dt>
                   <dd>
                     {amounts([t])}
                     {!!t.id && (
@@ -258,7 +260,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                 : 'Funds stay in your vault. Withdraw later from Your funds.'}
           </p>
           {review && (
-              <FundFlow from="Selected positions" amount={selected.length+' selected'} to={mode==='add'?'Your vault and pledged collateral':mode==='wallet'?'Your vault, then withdrawal':'Your vault'}
+              <FundFlow from="Selected positions" caption="Selected" amount={String(selected.length)} to={mode==='add'?'Your vault and pledged collateral':mode==='wallet'?'Your vault, then withdrawal':'Your vault'}
                 effect="The claim settles the selected positions. Withdrawal limits apply separately."/>
           )}
           {review && (
@@ -276,7 +278,7 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
             </button>
           )}
           <button className="primary" disabled={invalid || busy} onClick={run}>
-            {!review
+            {txText(!review
               ? 'Review transaction'
               : mode === 'vault'
                 ? 'Claim to vault'
@@ -284,14 +286,14 @@ export function Claims({ loans, first, close }: { loans: Holding[]; first?: Hold
                   ? 'Claim and add collateral'
                   : review.transfers.some((t) => t.id)
                     ? 'Claim and queue withdrawal'
-                    : 'Claim and withdraw'}
+                    : 'Claim and withdraw')}
           </button>
         </>
       )}
-      {msg && <p role="status">{msg}</p>}
+      {msg && <p role="status">{txText(msg)}</p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction
+          {txText('View transaction')}
         </a>
       )}
       {hash && !busy && (

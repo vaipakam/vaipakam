@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
@@ -37,6 +38,7 @@ function explain(e: unknown) {
 }
 
 function useProgress() {
+  const txText = useTransactionText()
   const [busy, wait] = useState(false),
     [error, fail] = useState(''),
     [message, status] = useState(''),
@@ -61,10 +63,10 @@ function useProgress() {
   }
   const info = (
     <>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status">{txText(message)}</p>}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction ↗
+          {txText('View transaction')} ↗
         </a>
       )}
       {error && <p role="alert">{error}</p>}
@@ -252,6 +254,7 @@ function InstantReview({
   provider: AccessSnapshot['provider']
   close: () => void
 }) {
+  const txText = useTransactionText()
   const [openingHash, rememberOpening] = useState<Hex>()
   const [guide, guideGrouping] = useState(true)
   const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
@@ -333,11 +336,11 @@ function InstantReview({
               separate transaction.
             </p>
           )}
-          <dl>
+          <dl className="reviewFigures">
             {[
               ['Borrow', exact(amount) + coin],
               ['Maximum APR', pct(q.rate)],
-              ['Term', days + ' days'],
+              ['Term', days + ' ' + txText('days')],
               ['Due if funded today', utcDate(Date.now(), days) + ' UTC'],
               ['Collateral to lock', exact(collateral) + token],
               ['From vault', exact(q.vault) + token],
@@ -350,8 +353,8 @@ function InstantReview({
               ['Total cost', estimate(q.interest + q.fee) + coin],
             ].map(([k, v]) => (
               <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+                <dt>{txText(k)}</dt>
+                <dd><bdi dir="ltr">{v}</bdi></dd>
               </div>
             ))}
           </dl>
@@ -395,7 +398,7 @@ function InstantReview({
                   })
                 }
               >
-                Reset token allowance to zero
+                {txText('Reset token allowance to zero')}
               </button>
             ) : (
               <>

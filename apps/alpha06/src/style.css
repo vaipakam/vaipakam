@@ -2854,3 +2854,20 @@ html:not([lang=en]) .toolbar .tabs button { flex-basis:auto }
 html[dir="rtl"] #__CONNECTKIT__ {
   direction: ltr;
 }
+
+html[dir="rtl"] .flowArrow {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+.reviewFigures dd, .reviewFigures dt, dialog button {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.reviewFigures dd {
+  text-align: end;
+  flex-shrink: 0;
+  max-width: 58%;
+}
+.reviewFigures dt {
+  text-align: start;
+}

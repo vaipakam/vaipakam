@@ -1,3 +1,4 @@
+import { useTransactionText } from './displayContext.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -43,6 +44,7 @@ export function ReviewDialog({
   close: () => void
   refresh: () => void
 }) {
+  const txText = useTransactionText()
   const selectedProvider = useWalletProvider()
   const terms = useContext(TermsContext)
   const [data, set] = useState<Review>(),
@@ -138,8 +140,8 @@ export function ReviewDialog({
     <Dialog
       title={
         done
-          ? 'Confirmed'
-          : (data?.setup ?? (take ? 'Take order #' + take.id : 'Review ' + (lend ? 'offer' : 'request')))
+          ? txText('Confirmed')
+          : (data?.setup ? txText(data.setup) : (take ? txText('Take order') + ' #' + take.id : txText(lend ? 'Review offer' : 'Review request')))
       }
       close={busy ? undefined : close}
     >
@@ -162,8 +164,7 @@ export function ReviewDialog({
           )}
           {lend && (
             <p>
-              Estimated net interest at maturity · {exact(interest - (interest * data.share) / 10000n)} {pair.coin}{' '}
-              after protocol fees, assuming a full fill at this rate.
+              {txText('Estimated net interest at maturity · {amount} after protocol fees, assuming a full fill at this rate.', { amount: exact(interest - (interest * data.share) / 10000n) + ' ' + pair.coin })}
             </p>
           )}
           {data.stake > data.balance && (
@@ -174,8 +175,7 @@ export function ReviewDialog({
           )}
           {!lend && !trade.refinance && (
             <p>
-              Estimated for one full fill · Receive {approx(amount - fee)} {pair.coin} in your vault · Repay ≈{' '}
-              {exact(amount + interest)} {pair.coin} at maturity without early payments.
+              {txText('Estimated for one full fill · Receive {amount} in your vault · Repay ≈ {due} at maturity without early payments.', { amount: approx(amount - fee) + ' ' + pair.coin, due: exact(amount + interest) + ' ' + pair.coin })}
             </p>
           )}
         </>
@@ -214,18 +214,18 @@ export function ReviewDialog({
                   ' collateral, and close the order. Matched loans can use more collateral up to your posted total.'}
             </p>
           )}
-          <dl>
+          <dl className="reviewFigures">
             {[
               ...(trade.minimum ? [['Minimum per fill', exact(trade.minimum) + ' ' + pair.coin]] : []),
               [trade.minimum ? 'Maximum principal' : lend ? 'You lend' : 'You borrow', exact(amount) + ' ' + pair.coin],
               [trade.minimum ? 'Collateral at full size' : 'Collateral', exact(collateral) + ' ' + pair.pledge],
               [
                 'Loan-to-value / opening limit',
-                data.ltv === undefined ? 'Unavailable' : pct(Number(data.ltv)) + ' / ' + pct(Number(data.cap)),
+                data.ltv === undefined ? txText('Unavailable') : pct(Number(data.ltv)) + ' / ' + pct(Number(data.cap)),
               ],
               [
                 trade.limit ? (lend ? 'Minimum APR · max term' : 'Maximum APR · term') : 'Annual rate · term',
-                pct(rate) + ' · ' + days + ' days',
+                pct(rate) + ' · ' + days + ' ' + txText('days'),
               ],
               [
                 trade.schedule ? 'Scheduled due date (UTC)' : 'Due if funded today (UTC)',
@@ -238,26 +238,26 @@ export function ReviewDialog({
               ],
               ['Interest at maturity', approx(interest) + ' ' + pair.coin],
               ['Protocol share of interest', pct(Number(data.share))],
-              ['Shared collateral room', data.room === undefined ? 'Unknown' : approx(data.room) + ' ' + pair.pledge],
+              ['Shared collateral room', data.room === undefined ? txText('Unknown') : approx(data.room) + ' ' + pair.pledge],
               ['Your wallet', approx(data.balance) + ' ' + (lend ? pair.coin : pair.pledge)],
               ['Allowance', exact(data.allowance) + ' ' + (lend ? pair.coin : pair.pledge)],
             ].map(([k, v]) => (
               <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+                <dt>{txText(k)}</dt>
+                <dd><bdi dir="ltr">{v}</bdi></dd>
               </div>
             ))}
           </dl>
           {!data.gate && <GateNotice />}
           <p>
-            Estimates at current list fees, before discounts, delays and gas. Fees can change before funding.{' '}
-            {take?.pro === false ? 'Full interest applies even if repaid early.' : 'Early repayment reduces interest.'}{' '}
-            {take && !take.partial ? 'No partial repayments.' : 'Partial repayment allowed.'}
+            {txText('Estimates at current list fees, before discounts, delays and gas. Fees can change before funding.')}{' '}
+            {txText(take?.pro === false ? 'Full interest applies even if repaid early.' : 'Early repayment reduces interest.')}{' '}
+            {txText(take && !take.partial ? 'No partial repayments.' : 'Partial repayment allowed.')}
           </p>
           <details>
-            <summary>Exact estimates and contracts</summary>
+            <summary>{txText('Exact estimates and contracts')}</summary>
             <p>
-              Opening fee {exact(fee)} {pair.coin} · Net proceeds {exact(amount - fee)} {pair.coin} · Interest{' '}
+              {txText('Opening fee')} {exact(fee)} {pair.coin} · {txText('Net proceeds')} {exact(amount - fee)} {pair.coin} · {txText('Interest')}{' '}
               {exact(interest)} {pair.coin}
             </p>
             {[diamond, assets[pair.coin], assets[pair.pledge]].map((a, i) => (
@@ -304,28 +304,25 @@ export function ReviewDialog({
           ) : (
             <p>
               {take
-                ? 'Signing binds these terms for up to ten minutes.'
+                ? txText('Signing binds these terms for up to ten minutes.')
                 : trade.schedule
                   ? 'Funding must arrive before ' +
                     displayTime(trade.schedule.cutoff) +
                     '. Each fill is due on ' +
                     trade.schedule.due +
                     ' UTC at its funding time. Pauses and approved extensions can move repayment later. Cancel any unfilled balance to release collateral.'
-                  : 'This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. The term starts at funding. A later fill can move the due date past your target.'}{' '}
-              Approve exactly {exact(data.stake)} {lend ? pair.coin : pair.pledge} if needed, then confirm. A failed
-              transaction can leave an approval.
+                  : txText('This order locks funds now. It expires after seven days. Cancel an unfilled order in Portfolio to recover funds, even after expiry. The term starts at funding. A later fill can move the due date past your target.')}{' '}
+              {txText('Approve exactly {amount} if needed, then confirm. A failed transaction can leave an approval.', { amount: exact(data.stake) + ' ' + (lend ? pair.coin : pair.pledge) })}
             </p>
           )}
           <p className="risk">
-            Collateral can be liquidated. If a sale cannot proceed, the lender may get collateral instead of the loan token.
-            If pricing fails or liquidity disappears, all collateral may transfer regardless of its value. The lender
-            may recover much less than the amount lent. You can lose all your funds. Transactions cannot be reversed.
+            {txText('Collateral can be liquidated. If a sale cannot proceed, the lender may get collateral instead of the loan token. If pricing fails or liquidity disappears, all collateral may transfer regardless of its value. The lender may recover much less than the amount lent. You can lose all your funds. Transactions cannot be reversed.')}
           </p>
           {!data.setup && (
             <p>
               {data.band.available
                 ? 'Term average ' + pct(Number(data.band.termAverage1e18) / 1e14) + ' APR'
-                : 'No term average available for comparison.'}
+                : txText('No term average available for comparison.')}
             </p>
           )}
           {!data.stop && data.balance >= data.stake && data.setup !== 'Terms' && !error && !busy && (
@@ -339,11 +336,11 @@ export function ReviewDialog({
               )}
               <label className="check">
                 <input type="checkbox" checked={ok} onChange={(e) => agree(e.target.checked)} />
-                {data.setup === 'Risk level'
+                {txText(data.setup === 'Risk level'
                   ? 'I accept this account-wide risk level.'
                   : data.setup
                     ? 'I agree to this pair and its risks.'
-                    : 'I agree to these amounts, terms and risks.'}
+                    : 'I agree to these amounts, terms and risks.')}
               </label>
               <button
                 className="primary"
@@ -351,35 +348,35 @@ export function ReviewDialog({
                 onClick={() => run(false)}
               >
                 <ShieldCheck />
-                Confirm {data.setup ?? (take ? 'loan' : 'order')}
+                {data.setup ? txText('Confirm') + ' · ' + txText(data.setup) : txText(take ? 'Confirm loan' : 'Confirm order')}
               </button>
             </>
           )}
           {!busy && !error && data.allowance > 0n && (
-            <button onClick={() => run(true)}>Reset token allowance to zero</button>
+            <button onClick={() => run(true)}>{txText('Reset token allowance to zero')}</button>
           )}
         </>
       )}
       {message && (
         <p role="status">
-          {done && <CheckCircle2 />} {message}
+          {done && <CheckCircle2 />} {message === 'Checking on ' + network.name + '…' ? txText('Checking on') + ' ' + network.name + '…' : txText(message)}
         </p>
       )}
       {done && recordedUntil ? <UnlockTime at={recordedUntil} /> : null}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View transaction <ExternalLink />
+          {txText('View transaction')} <ExternalLink />
         </a>
       )}
       {opened && next && (
         <button className="primary" onClick={next}>
-          Review next loan
+          {txText('Review next loan')}
         </button>
       )}
       {error && <p role="alert">{error}</p>}
       {!busy && (error || data?.stop || done) && (
         <button onClick={done && !data?.setup && !resetNeeded ? close : reset}>
-          {done && !data?.setup && !resetNeeded ? 'Close' : 'Recheck'}
+          {done && !data?.setup && !resetNeeded ? txText('Close') : txText('Recheck')}
         </button>
       )}
     </Dialog>
