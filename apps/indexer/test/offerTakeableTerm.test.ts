@@ -14,7 +14,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CADENCE_INTERVAL_DAYS, cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
-import { minTermFromDetail } from '../src/chainIndexer';
+import { minTermFromDetail, sweepMarketSummaries } from '../src/chainIndexer';
 import type { Env } from '../src/env';
 import { refreshMarketPairSummaries, refreshMarketSummaries } from '../src/marketSummary';
 import { nearestOpposite } from '../src/nearestOpposite';
@@ -182,6 +182,22 @@ describe('upgrading a database that holds signed orders', () => {
     expect(await book(h, 30)).toEqual([]);
     expect(await book(h, 30, `&signer=${MAKER}`)).toEqual([]);
     await refreshMarketSummaries(h.d1 as D1Database, CHAIN, 0, EDGE, 0, 0);
+    expect(summary(h)).toEqual([]);
+  });
+
+  it('recounts every pair on its first sweep, so a figure the replaced release counted does not stand', async () => {
+    const h = fresh();
+    signed(h, 'old-writer', { json: '{"coSigner":"0x0"}' });
+    h.db.prepare('UPDATE signed_offers SET duration_days = 30').run();
+    // What the replaced release left: its own count, and a watermark far past
+    // the order. The order has no expiry, so no window would name its pair.
+    insert(h, 'market_summary', {
+      chain_id: CHAIN, lending_asset: LEND, collateral_asset: COLL, duration_days: 30,
+      lender_offers: 0, borrower_offers: 1, best_bid_bps: 500, total: 1, updated_at: 5000,
+    });
+    insert(h, 'indexer_cursor', { chain_id: CHAIN, kind: 'market_summary_sweep', last_block: 5000, updated_at: 5000 });
+    expect(summary(h)).toHaveLength(1);
+    await sweepMarketSummaries(env(h), CHAIN, 6000);
     expect(summary(h)).toEqual([]);
   });
 });

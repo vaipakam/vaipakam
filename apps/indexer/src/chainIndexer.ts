@@ -960,7 +960,7 @@ export async function sweepUnpublishedListings(
  * `now` stamp and the sweep's read) and advances ONLY after a
  * successful sweep, so a failed window is re-covered next scan.
  */
-async function sweepMarketSummaries(
+export async function sweepMarketSummaries(
   env: Env,
   chainId: number,
   nowSec: number,
@@ -984,15 +984,13 @@ async function sweepMarketSummaries(
     // CORRECTNESS backstop: a `since = 0` window's touched-set covers
     // EVERY market with any row regardless of age, so no matter how
     // the watermark came to be absent — chain empty at migration, or a
-    // best-effort seed that failed open — the first sweep provably
+    // release that changed the counting rules (the kind names their
+    // revision) — the first sweep provably
     // reflects reality and then persists the watermark. It is bounded
     // because the sweep is ONE atomic set-based batch (2 statements,
     // constant D1 cost) whatever the touched-set size (Codex #1288 r1);
     // the SQL compute is the same one-time recompute the 0037 backfill
-    // already does. The migration seed (existing chains) and the
-    // signed-POST seed (fresh signed-only chains) are OPTIMIZATIONS
-    // that skip this one-time full recompute in the common case — a
-    // failed seed is harmless because this fallback still corrects it.
+    // already does.
     const since = sweepMark === null ? 0 : Math.max(0, sweepMark - 60);
     // #4810 — the chain-time half: a held signed order joins its market when
     // the chain's indexed time reaches its open time. Missing watermark →

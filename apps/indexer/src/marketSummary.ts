@@ -62,32 +62,20 @@ export interface MarketPair {
 
 /** #1270 — the sweep watermark's `indexer_cursor.kind`. Unix seconds
  *  stored in `last_block` (the column name is block-shaped but the
- *  monotonic-watermark semantics are identical). Owned here so both
- *  the scan-tail sweep and the signed-POST seed reference one name. */
-export const MARKET_SWEEP_CURSOR_KIND = 'market_summary_sweep';
-
-/** Seed the sweep watermark at `nowSec` iff it is ABSENT (Codex #1288
- *  r5). A chain empty at migration 0037 gets no seed there; if a
- *  `POST /signed-offers` then creates the chain's first market before
- *  any ingest sweep, the absent-cursor `now - 1h` fallback could start
- *  AFTER this row (and after an already-passed expiry) if the first
- *  sweep is delayed. Seeding here persists a lower bound from the
- *  first write, so the first sweep's window reaches back to it. `OR
- *  IGNORE` keeps the EARLIEST seed — a later POST must not advance the
- *  bound forward and shrink the covering window. */
-export async function seedMarketSweepCursorIfAbsent(
-  db: D1Database,
-  chainId: number,
-  nowSec: number,
-): Promise<void> {
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO indexer_cursor (chain_id, kind, last_block, updated_at)
-       VALUES (?, ?, ?, ?)`,
-    )
-    .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec)
-    .run();
-}
+ *  monotonic-watermark semantics are identical).
+ *
+ *  The suffix is the REVISION of the counting rules below (which rows are
+ *  counted, and under which term). A summary row counted under earlier rules
+ *  is stale with no write to find it by, so a change to the rules bumps the
+ *  suffix: the new release then finds no watermark, and its first sweep runs
+ *  from 0 and recomputes every pair (`chainIndexer.sweepMarketSummaries`).
+ *  A migration cannot do this, because the release being replaced keeps
+ *  counting, and advancing its own watermark, until the new one is published.
+ *  Only a finished sweep writes the watermark, so nothing can stand in for
+ *  that first one.
+ *  r2: orders in an earlier shape and orders nobody can take are not counted
+ *  (#4734). */
+export const MARKET_SWEEP_CURSOR_KIND = 'market_summary_sweep:r2';
 
 /** The quotable-shape predicates of an `offers` row (a stub or vehicle
  *  never contributed a summary row). Alias `o.`. */

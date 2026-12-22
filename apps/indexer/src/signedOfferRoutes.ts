@@ -35,7 +35,6 @@ import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI } from './diamondAbi';
 import { chainNotServed, requestedChainId } from './servedChain';
 import {
   refreshMarketPairSummaries,
-  seedMarketSweepCursorIfAbsent,
 } from './marketSummary';
 import {
   SIGNED_OFFER_FIELD_NAMES,
@@ -1233,15 +1232,8 @@ export async function handleSignedOfferPost(
         { lendingAsset: order.lendingAsset, collateralAsset: order.collateralAsset },
         now,
       );
-      // #1270 (Codex #1288 r5) — best-effort OPTIMIZATION: on a chain
-      // empty at migration this POST is the first market write, so seed
-      // the sweep watermark now to spare the first ingest sweep a
-      // one-time `since = 0` full recompute. Not correctness-critical:
-      // if this seed fails (or is skipped), the sweep's absent-cursor
-      // fallback is `since = 0`, which still reflects this row exactly
-      // (Codex #1288 r6) — which is why it stays inside the same
-      // fail-open block as the refresh.
-      await seedMarketSweepCursorIfAbsent(env.DB, chainId, now);
+      // The sweep's watermark is not touched here: only a finished sweep
+      // writes it, so the first sweep always recomputes every pair.
     } catch (err) {
       console.error('[signedOfferRoutes] market_summary refresh failed', redactedError(err));
     }
