@@ -454,7 +454,7 @@ export async function maybeAutonomousLiquidate(
   // No gate at the end: each send's gas estimate runs the call on the latest
   // block, and the contract re-checks the health factor, the sizes and the
   // floor there and reverts, so an estimate that passes is the last check.
-  return withAttempt(ctx, { cutoffMs: readCutoffMs(notAfterMs), gated: false }, (on) => liquidateOn(env, chain, loanIdBig, hfRaw, on));
+  return withAttempt(ctx, { cutoffMs: readCutoffMs(notAfterMs) }, (on) => liquidateOn(env, chain, loanIdBig, hfRaw, on));
 }
 
 /** Whether `err`, from one route's send, ends the attempt instead of leaving

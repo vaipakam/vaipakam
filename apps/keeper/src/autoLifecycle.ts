@@ -261,7 +261,7 @@ async function processChain(env: Env, chain: ChainConfig, deadlineMs: number, ru
       // One provider for a loan's reads and its extension (#4921). The reads
       // only skip a loan: the contract checks every one of them again and
       // refuses, so the gas estimate is the last check.
-      const fired = await withAttempt(ctx, { cutoffMs: readCutoffMs(deadlineMs), gated: false }, (on) =>
+      const fired = await withAttempt(ctx, { cutoffMs: readCutoffMs(deadlineMs) }, (on) =>
         tryExtend(on.client, on.wallet, chain.diamond as Address, loanIdBig),
       );
       if (typeof fired === 'object') {

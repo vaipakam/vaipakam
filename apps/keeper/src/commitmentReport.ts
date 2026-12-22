@@ -511,7 +511,7 @@ async function sendReport(
   day: bigint,
 ): Promise<void> {
   // The fee quote sizes the send, on the send's own provider (#4921).
-  const { fee, hash } = await withAttempt(ctx, { cutoffMs: ctx.notAfterMs, gated: false }, async (on) => {
+  const { fee, hash } = await withAttempt(ctx, { cutoffMs: ctx.notAfterMs }, async (on) => {
     const quoted = (await on.client.readContract({
       address: diamond,
       abi: COMMIT_ABI,

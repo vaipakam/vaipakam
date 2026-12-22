@@ -46,7 +46,7 @@ import { reportSendError } from './submissionQueue';
 import { readCutoffMs, runIndex, RUN_DEADLINE_MARGIN_MS } from './runWindow';
 import { pagedWalk, rotate } from './rotate';
 import { getChainConfigs } from './env';
-import { gateOf, sendChecked, withAttempt, type Attemptable } from './attempt';
+import { gateOf, openingHead, sendChecked, withAttempt, type Attemptable } from './attempt';
 import { buildKeeperContext, describeFlagValue, isKeeperEnabled, type KeeperContext } from './keeper';
 import {
   orchestrateServerQuotes,
@@ -54,6 +54,7 @@ import {
   type RosterStanding,
 } from './serverQuotes';
 import { batchedRead } from './batchRead';
+import { boundedCall } from './passReader';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { describePostures, MARKET_DATA_SETTINGS, sourcePostures } from './marketDataSources';
 import {
@@ -794,7 +795,9 @@ async function runRelayForChain(
     let judged: HoldJudgement;
     try {
       const quotable = await standingOnce();
-      judged = await withAttempt(signer, { cutoffMs: readCutoffMs(deadlineMs), gated: true }, async (on): Promise<HoldJudgement> => {
+      const cutoffMs = readCutoffMs(deadlineMs);
+      judged = await withAttempt(signer, { cutoffMs }, async (on): Promise<HoldJudgement> => {
+        await boundedCall(cutoffMs, 'the opening head', () => openingHead(on.client));
         const routeTier = await aggregatorConfirmedTier(
           env,
           on.client,
