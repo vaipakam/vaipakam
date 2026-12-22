@@ -20,3 +20,5 @@ checks that they are. A switch the file leaves out stops the plan.
 
 > Caveat: eight switches are recorded as awaiting a decision for the testnets
 > and stay off as deployed until one is made; the readback shows them.
+
+The fork scenarios, which drive a deployed Diamond as a user would, now state every field of the offer and the acceptance they sign, and a test holds those fields to the checked-in contract interfaces. A deploy rehearsal can run them on its own forks before a deploy (`RH_FORK_SCENARIOS=1`); the result is a line of its report. The settings file's malformed read-backs are reported by name, and the check on collateral reads counts a value that is updated in place as read.

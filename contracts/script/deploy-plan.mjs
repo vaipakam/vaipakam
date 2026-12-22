@@ -149,6 +149,25 @@ export const settingReads = (s) => [
   ...(s.reads ?? []).map((r) => ({ getterArgs: r.getterArgs ?? [], expect: r.expect ?? [] })),
 ];
 
+/**
+ * What is wrong with the SHAPE of a setting's arguments and read-backs, or
+ * none. Everything that takes them apart (the checks below, the plan, the
+ * read-back) relies on it: `args`, `expect` and every `getterArgs` are lists,
+ * and `reads` is a list of { getterArgs, expect } with expected words.
+ */
+export function settingShapeProblems(s) {
+  const p = [];
+  for (const k of ['args', 'expect', 'getterArgs']) {
+    if (s[k] !== undefined && !Array.isArray(s[k])) p.push(`${k} must be a list`);
+  }
+  const okRead = (r) => r !== null && typeof r === 'object' && Array.isArray(r.expect) && r.expect.length > 0
+    && (r.getterArgs === undefined || Array.isArray(r.getterArgs));
+  if (s.reads !== undefined && (!Array.isArray(s.reads) || !s.reads.every(okRead))) {
+    p.push('reads must be a list of { getterArgs, expect } with expected words');
+  }
+  return p;
+}
+
 export const canonicalOf = (d) => Object.entries(d.chains).find(([, c]) => c.role === 'canonical')?.[0];
 export const settingChains = (s, d) => (s.chains === 'all' ? Object.keys(d.chains) : s.chains);
 
@@ -210,19 +229,19 @@ export function validate(d, { flags, terms, getters, switches }) {
     const where = `settings[${i}] ${s.setter ?? ''}`;
     if (!SIG_RE.test(s.setter ?? '')) p.push(`${where}: setter must be a signature like setX(bool)`);
     if (!GETTER_RE.test(s.getter ?? '')) p.push(`${where}: getter must be a signature with its return, like getX()(bool)`);
-    const listArgs = settingArgs(s).filter(Array.isArray);
-    if (listArgs.some((a) => !a.length || a.some((t) => Array.isArray(t) && (!t.length || t.some(Array.isArray))))) {
-      p.push(`${where}: a list argument needs items, each a plain word or a list of plain words`);
+    const shape = settingShapeProblems(s);
+    p.push(...shape.map((m) => `${where}: ${m}`));
+    if (!shape.length) {
+      const listArgs = settingArgs(s).filter(Array.isArray);
+      if (listArgs.some((a) => !a.length || a.some((t) => Array.isArray(t) && (!t.length || t.some(Array.isArray))))) {
+        p.push(`${where}: a list argument needs items, each a plain word or a list of plain words`);
+      }
+      const words = [...argWords(settingArgs(s)), ...settingReads(s).flatMap((r) => [...r.getterArgs, ...r.expect])];
+      if (!settingArgs(s).length || !settingExpect(s).length) p.push(`${where}: needs value, or args and expect`);
+      // An allow-list, not a deny-list: a word reaches the shell unquoted, so
+      // anything but letters, digits and . _ : - is refused (#4423).
+      if (words.some((w) => typeof w !== 'string' || !/^[A-Za-z0-9_.:-]+$/.test(w))) p.push(`${where}: each value must be one plain word`);
     }
-    if (s.reads !== undefined && (!Array.isArray(s.reads) || s.reads.some((r) => !Array.isArray(r?.expect) || !r.expect.length || (r.getterArgs !== undefined && !Array.isArray(r.getterArgs))))) {
-      p.push(`${where}: reads must be a list of { getterArgs, expect } with expected words`);
-    }
-    const reads = settingReads(s);
-    const words = [...argWords(settingArgs(s)), ...reads.flatMap((r) => [...(Array.isArray(r.getterArgs) ? r.getterArgs : [r.getterArgs]), ...(Array.isArray(r.expect) ? r.expect : [r.expect])])];
-    if (!settingArgs(s).length || !settingExpect(s).length) p.push(`${where}: needs value, or args and expect`);
-    // An allow-list, not a deny-list: a word reaches the shell unquoted, so
-    // anything but letters, digits and . _ : - is refused (#4423).
-    if (words.some((w) => typeof w !== 'string' || !/^[A-Za-z0-9_.:-]+$/.test(w))) p.push(`${where}: each value must be one plain word`);
     if (typeof s.source !== 'string' || s.source.length < 10) p.push(`${where}: source must say where the value comes from (an owner decision, or "${CARRIED}")`);
     else if (s.source === CARRIED && d.network === 'mainnet') p.push(`${where}: a mainnet value is the owner's to decide; a carried row is refused`);
     const on = s.chains === 'all' ? slugs : s.chains;
