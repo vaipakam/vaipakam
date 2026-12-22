@@ -55,7 +55,8 @@ it does not recognise would slip past it. Each pattern is in the script.
   Covered: `LibEncumbrance.createCollateralLien`, `releaseCollateralLien`,
   `decrementCollateralLien` and `incrementCollateralLien`, on either of two
   loans, with any amount. A change to one loan's lien never moves the other
-  loan's share.
+  loan's share, and the vault's own row for each loan always holds what the
+  loan's live lien says.
 - **Payout:** under that equality, any amount within
   `LibEncumbrance.vaultFree` (the one free-balance rule the outflow policy's
   lien guard applies) is within the vault's token balance and comes only out
@@ -66,11 +67,16 @@ it does not recognise would slip past it. Each pattern is in the script.
 - **Bounds:** two loans (any distinct ids), one borrower vault, one ERC-20
   collateral asset. The
   vault's record is modelled by `ProofLedgerVault`, which applies the real
-  ledger code's rule (a decrement past the figure is refused).
+  ledger code's rules: one row per lien moved together with the liened
+  figure, and a decrement past either is refused. A new lien also states its
+  loan's terms to the vault; that step moves no amount, is not modelled (an
+  empty entry stands in for it) and is held by `VaultLienRowsTest`.
 - **Not proven:** that every outflow path calls the lien guard (the routing
   inside `VaultOutflowFacet`, held by the outflow tests and
   `check-raw-payouts.mjs`); the consolidation re-key of a lien to another
-  vault; a lien backing a parked lender leg; NFT collateral.
+  vault; a lien backing a parked lender leg; NFT collateral; a lien opened
+  under the owner's signed commitment (the vault checks more there and books
+  the same amounts); a basket loan's lien.
 - **Mutations:** `rule1-free-ignores-liens.patch` makes the free balance
   ignore liened value (the payout check must fail);
   `rule1-release-keeps-figure.patch` leaves a released lien's amount in the
@@ -234,6 +240,22 @@ fee-order mutation's counterexample needs z3 to solve the real 256-bit
 multiply and divide, which took about 7 minutes and 4 GB locally. A proof that still passes
 under its mutation has stopped checking its rule. When the code a patch edits
 moves, regenerate the patch; a patch that no longer applies fails the run.
+
+## Reach: a proof must be able to succeed
+
+A proof asserts only over the paths that succeed. If every step it drives is
+refused, it passes having checked nothing. That happened once: the lien
+entries moved onto a vault call the stand-in vault did not answer, and both
+lien proofs stayed green until a mutation showed it.
+
+So a proof contract declares `reach_` functions beside its `check_` ones.
+Each drives one step with a non-zero amount and ends in `assert(false)`,
+placed after the step has returned and moved the figure it should.
+`run-proofs.sh` runs them with each proof and requires a counterexample from
+every one: a `reach_` function that passes means the step can no longer
+succeed, and the run fails. `VaultLienProof` and `BorrowerClaimLienProof`
+must declare them; add them to a new proof whose steps call out of the code
+under proof (a vault, a token, a self-call).
 
 ## Changing the checker
 
