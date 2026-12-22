@@ -5616,6 +5616,7 @@
     "TreasuryTransferFailed": "Treasury transfer failed — please retry.",
     "SequencerUnreadable": "The network's sequencer status cannot be read, so no price is trusted right now. Repaying and adding collateral stay open; other steps wait until the status reads again.",
     "PeriodicInterestDisabled": "Periodic interest payments are currently disabled on this deployment.",
+    "TopUpNotConsolidated": "This loan is recorded in another vault than the one that holds the reserve and cannot be moved there now, so the top-up was skipped. Nothing was changed.",
     "CrossCheckWaitNotAllowed": "A silence of this asset's cross-check source cannot be announced now: either no reading is needed, a fresh reading counts, an announced silence still stands, or the network's sequencer is in an outage.",
     "TakeoverOfferNotForLoan": "The handover named a request that was not posted to take over this loan. The new borrower agrees to a handover only by posting a request that names the loan. Nothing was sent.",
     "SaleBelowSellerFloor": "This listing can't be bought any more: the loan has changed since it was listed (for example, part of it was repaid), so the sale would pay the seller less than the minimum their listing guarantees. Nothing was taken. The seller can cancel it and list again.",
