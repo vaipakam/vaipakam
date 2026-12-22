@@ -40,13 +40,20 @@ library LibAssetKind {
     ///      below writes (an asset that answers proves it in the tests).
     uint256 private constant ASK = 0x01ffc9a7;
 
-    /// @notice Refuse `asset` unless it may be taken as `kind`.
+    /// @notice Refuse `asset` unless it may be taken as `kind`. No asset can
+    ///         be taken as two kinds.
+    /// @dev    An ERC-1155 must also say it is not an ERC-721. {requireFungible}
+    ///         stops at a first question left unanswered, so an asset silent
+    ///         there passes as a token; here the same silence refuses it as an
+    ///         NFT, and a token never pays for a second unanswered question.
     function requireKind(address asset, LibVaipakam.AssetType kind) internal view {
         if (kind == LibVaipakam.AssetType.ERC20) return requireFungible(asset);
-        // An answer of zero and no answer are both a refusal.
-        if (_ask(asset, kind == LibVaipakam.AssetType.ERC721 ? type(IERC721).interfaceId : type(IERC1155).interfaceId) < 2) {
-            revert AssetNotOfStatedKind(asset, uint8(kind));
-        }
+        uint256 is721 = _ask(asset, type(IERC721).interfaceId);
+        if (
+            kind == LibVaipakam.AssetType.ERC721
+                ? is721 != 2
+                : is721 != 1 || _ask(asset, type(IERC1155).interfaceId) != 2
+        ) revert AssetNotOfStatedKind(asset, uint8(kind));
     }
 
     /// @notice Refuse `asset` if it answers as an ERC-721 or an ERC-1155. One
@@ -60,20 +67,26 @@ library LibAssetKind {
         if (answer > 1) revert AssetNotOfStatedKind(asset, uint8(LibVaipakam.AssetType.ERC20));
     }
 
-    /// @notice Every asset an offer or a new loan counts in amounts is one:
-    ///         both sides of a token loan, except collateral stated as an NFT,
-    ///         or a rental's prepayment. An NFT side is asked its own kind
-    ///         where it is deposited.
-    function requireAmounts(
+    /// @notice Every asset an offer or a new loan names is the kind it is
+    ///         stated to be: what is lent and what is pledged, or what is
+    ///         rented out and the token its rent is prepaid in (a rental
+    ///         carries no collateral).
+    /// @dev    An NFT side is asked here as well as on its deposit: whoever
+    ///         pays in the other side may do so before any NFT arrives, and a
+    ///         refinance carries the pledged NFT over without a deposit.
+    function requireSides(
         LibVaipakam.AssetType lentKind,
         address lent,
         LibVaipakam.AssetType collateralKind,
         address collateral,
         address prepay
     ) internal view {
-        if (lentKind != LibVaipakam.AssetType.ERC20) return requireFungible(prepay);
-        requireFungible(lent);
-        if (collateralKind == LibVaipakam.AssetType.ERC20) requireFungible(collateral);
+        requireKind(lent, lentKind);
+        if (lentKind != LibVaipakam.AssetType.ERC20) {
+            collateralKind = LibVaipakam.AssetType.ERC20;
+            collateral = prepay;
+        }
+        requireKind(collateral, collateralKind);
     }
 
     /// @dev Ask `asset` whether it supports `id`: 0 no answer, 1 no, 2 yes

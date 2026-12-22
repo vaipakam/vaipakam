@@ -131,13 +131,12 @@ library LibOfferCreate {
         LibPositionNFT.requireNotPositionToken(params.collateralAsset);
         LibPositionNFT.requireNotPositionToken(params.lendingAsset);
 
-        // Every asset the offer counts in amounts must be one (PLT-110),
-        // asked here as well as on the deposit: the creator pays in only one
-        // side, and a stake may already be in the vault. An NFT side is asked
-        // where it is deposited. A lender-sale vehicle names an open loan's
+        // Every asset the offer names must be the kind it is stated to be
+        // (PLT-110), asked here as well as on the deposit: the creator pays in
+        // only one side, and a stake may already be in the vault. A lender-sale vehicle names an open loan's
         // assets and takes none in, so a lender's exit is never refused here.
         if (!LibVaipakam.storageSlot().saleVehicleCreate) {
-            LibAssetKind.requireAmounts(
+            LibAssetKind.requireSides(
                 params.assetType,
                 params.lendingAsset,
                 params.collateralAssetType,

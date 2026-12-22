@@ -9,6 +9,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPermit2} from "../src/libraries/LibPermit2.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
@@ -24,6 +25,7 @@ import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {MockPermit2} from "./mocks/MockPermit2.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibTestOfferPost, TestOfferPoster} from "./helpers/TestOfferPoster.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
@@ -302,7 +304,8 @@ contract VaultAssetKindTest is SetupTest {
             uint256 id = 9 + i;
             uint256 offerId = _post(ps[i]);
             assertEq(nft.ownerOf(id), vault, "in the vault");
-            vm.warp(block.timestamp + 1 days);
+            // Not `block.timestamp`: the compiler may reuse one read of it.
+            vm.warp(vm.getBlockTimestamp() + 1 days);
             vm.startPrank(acct);
             OfferCancelFacet(address(diamond)).cancelOffer(offerId);
             _depo().withdrawFromVault(acct, K721, address(nft), id, 1, acct);
@@ -369,6 +372,8 @@ contract VaultAssetKindTest is SetupTest {
 
     function test_deposits_refuseAnNftStatedAsTokens() public {
         nft.mint(acct, 1);
+        // Money goes straight to Ready only on a protected account.
+        LibTestProtection.enable(address(diamond), acct, 2 days);
         vm.startPrank(acct);
         vm.expectRevert(_notFungible(address(nft)));
         _depo().depositToVault(K20, address(nft), 0, 1);
@@ -465,8 +470,8 @@ contract VaultAssetKindTest is SetupTest {
         return _signAndAcceptOffer(borrower, borrowerPk, offerId);
     }
 
-    function acceptAs(address who, uint256 pk, uint256 offerId) external returns (uint256) {
-        return _signAndAcceptOffer(who, pk, offerId);
+    function buyListing(address who, uint256 pk, uint256 listing, uint256 loanId) external returns (uint256) {
+        return _signAndAcceptOffer(who, pk, listing, true, loanId);
     }
 
     /// @dev Every new loan asks about both its sides, whatever its offer said
@@ -530,7 +535,7 @@ contract VaultAssetKindTest is SetupTest {
         vm.prank(buyer);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.expectRevert(_notFungible(mockERC20));
-        this.acceptAs(buyer, buyerPk, listing);
+        this.buyListing(buyer, buyerPk, listing, loanId);
     }
 
     // ─── an asset stated as an NFT must answer as that standard ─────────
@@ -546,6 +551,135 @@ contract VaultAssetKindTest is SetupTest {
         _depo().depositToVault(K1155, address(nft), 5, 1);
         vm.expectRevert(abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", mute, K721));
         _depo().depositToVault(K721, mute, 1, 1);
+        vm.stopPrank();
+    }
+
+    /// @dev An asset silent, or short, on the ERC-721 question that says yes to
+    ///      ERC-1155 passes as a token, so it is refused as an NFT: no asset is
+    ///      taken as two kinds. One that says yes to both is an ERC-721 only.
+    function test_noAssetIsTakenAsTwoKinds() public {
+        multi.mint(acct, 7, 10);
+        bytes memory ask = abi.encodeWithSignature("supportsInterface(bytes4)", ID_721);
+        bytes memory refusal = abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", address(multi), K1155);
+        vm.mockCallRevert(address(multi), ask, "");
+        vm.prank(acct);
+        vm.expectRevert(refusal);
+        _depo().depositToVault(K1155, address(multi), 7, 1);
+        vm.mockCall(address(multi), ask, hex"01");
+        vm.prank(acct);
+        vm.expectRevert(refusal);
+        _depo().depositToVault(K1155, address(multi), 7, 1);
+        vm.mockCall(address(multi), ask, abi.encode(true));
+        vm.prank(acct);
+        vm.expectRevert(refusal);
+        _depo().depositToVault(K1155, address(multi), 7, 1);
+        vm.mockCall(address(multi), ask, abi.encode(false));
+        vm.prank(acct);
+        _depo().depositToVault(K1155, address(multi), 7, 1);
+        assertEq(_tracked(address(multi), 7), 1, "a plain ERC-1155 goes in");
+    }
+
+    // ─── a stated NFT side is asked, whoever pays in the other side ─────
+
+    /// @dev The creator brings no NFT here: a lender asks for one as
+    ///      collateral, a renter asks for one to rent. Their own money would
+    ///      wait on an offer nobody could fill.
+    function test_anOfferAskingForAnNft_isAskedItsKind() public {
+        LibVaipakam.CreateOfferParams memory p = _nftCollateral(5);
+        p.offerType = LibVaipakam.OfferType.Lender;
+        p.collateralAsset = address(multi);
+        _refusePostAs(p, address(multi), K721);
+        p.collateralAsset = mockCollateralERC20;
+        _refusePostAs(p, mockCollateralERC20, K721);
+
+        p = _rental(5);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        p.lendingAsset = address(multi);
+        _refusePostAs(p, address(multi), K721);
+        p.assetType = LibVaipakam.AssetType.ERC1155;
+        p.lendingAsset = address(nft);
+        p.quantity = 1;
+        _refusePostAs(p, address(nft), K1155);
+    }
+
+    function _refusePostAs(LibVaipakam.CreateOfferParams memory p, address asset, uint8 kind) internal {
+        TestOfferPoster poster = LibTestOfferPost.poster();
+        vm.prank(acct);
+        vm.expectRevert(abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", asset, kind));
+        poster.createOffer(address(diamond), _single(p), type(uint64).max);
+    }
+
+    /// @dev An NFT that stops answering between its deposit and the opening:
+    ///      the loan does not open, and the token still comes out.
+    function test_anNftThatStopsAnswering_opensNoLoan_andComesOut() public {
+        nft.mint(acct, 11);
+        uint256 offerId = _post(_rental(11));
+        bytes memory ask = abi.encodeWithSignature("supportsInterface(bytes4)", ID_721);
+        vm.mockCall(address(nft), ask, abi.encode(false));
+        vm.expectRevert(abi.encodeWithSignature("AssetNotOfStatedKind(address,uint8)", address(nft), K721));
+        this.acceptAsBorrower(offerId);
+        vm.warp(block.timestamp + 1 days);
+        vm.startPrank(acct);
+        OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+        _depo().withdrawFromVault(acct, K721, address(nft), 11, 1, acct);
+        vm.stopPrank();
+        assertEq(nft.ownerOf(11), acct, "back in the wallet");
+    }
+
+    // ─── raising an offer is the creator's own money, and is asked ──────
+
+    function _modify(uint256 amount, uint256 collateral, uint256 rate)
+        internal
+        pure
+        returns (LibVaipakam.OfferModifyParams memory m)
+    {
+        m.amount = amount;
+        m.amountMax = amount;
+        m.interestRateBps = rate;
+        m.interestRateBpsMax = rate;
+        m.collateralAmount = collateral;
+        m.collateralAmountMax = collateral;
+    }
+
+    function test_raisingAnOffer_isAsked_aCutIsNot() public {
+        OfferMutateFacet m = OfferMutateFacet(address(diamond));
+        TestOfferPoster poster = LibTestOfferPost.poster();
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.collateralAmount = 2000 ether;
+        vm.prank(lender);
+        uint256 lent = poster.createOffer(address(diamond), _single(p), type(uint64).max);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        vm.prank(borrower);
+        uint256 asked = poster.createOffer(address(diamond), _single(p), type(uint64).max);
+        p = _rental(5);
+        p.offerType = LibVaipakam.OfferType.Borrower;
+        vm.prank(borrower);
+        uint256 rent = poster.createOffer(address(diamond), _single(p), type(uint64).max);
+
+        bytes memory ask = abi.encodeWithSignature("supportsInterface(bytes4)", ID_721);
+        vm.mockCall(mockERC20, ask, abi.encode(true));
+        vm.mockCall(mockCollateralERC20, ask, abi.encode(true));
+
+        // Principal, alone and in a combined edit.
+        vm.startPrank(lender);
+        vm.expectRevert(_notFungible(mockERC20));
+        m.setOfferAmount(lent, 1010 ether, 1010 ether, type(uint64).max);
+        vm.expectRevert(_notFungible(mockERC20));
+        m.modifyOffer(lent, _modify(1010 ether, 2000 ether, 600), type(uint64).max);
+        m.setOfferAmount(lent, 990 ether, 990 ether, type(uint64).max);
+        vm.stopPrank();
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(lent).amount, 990 ether, "a cut goes through");
+
+        // Collateral, alone and in a combined edit; then a rental's prepayment.
+        vm.startPrank(borrower);
+        vm.expectRevert(_notFungible(mockCollateralERC20));
+        m.setOfferCollateral(asked, 2010 ether, 2010 ether, type(uint64).max);
+        vm.expectRevert(_notFungible(mockCollateralERC20));
+        m.modifyOffer(asked, _modify(990 ether, 2010 ether, 500), type(uint64).max);
+        m.setOfferCollateral(asked, 1990 ether, 1990 ether, type(uint64).max);
+        vm.expectRevert(_notFungible(mockERC20));
+        m.setOfferAmount(rent, 12, 12, type(uint64).max);
+        m.setOfferAmount(rent, 8, 8, type(uint64).max);
         vm.stopPrank();
     }
 }
