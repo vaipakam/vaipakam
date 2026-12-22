@@ -40,6 +40,7 @@ import { isRevert } from '../tx/simulate';
 import { formatUtc } from '../ui/format';
 import { buildRoute, quoteOrigin, readRouteStanding } from './route';
 import { overdueAt, type RunStep } from './steps';
+import { readSenderBar, senderBarText, type SenderBar } from './sender';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -118,6 +119,9 @@ export interface RunGate {
    *  and the call itself is not bound to a period, so a moved period ends
    *  the review. */
   periodEnd: bigint | null | 'unread';
+  /** Why the reader's own wallet may not send a default; null for a
+   *  settlement, which every wallet may send. */
+  senderBar: SenderBar;
 }
 
 export interface RunReview {
@@ -360,9 +364,10 @@ async function readRunGateThrough(own: OwnStateClient, diamond: Hex, quote: RunQ
       }
       const saleDue = plan === null ? 'unread' : planSells(quote.step, plan);
       const quoteAccepted = quote.sell === 0n ? true : plan === null ? 'unread' : forcedSaleQuoteAccepted(plan, quote.sell);
+      const bar = quote.step === 'default' ? await readSenderBar(c, diamond, account, block) : null;
       const sim = await simulate(c, diamond, account, quote, block);
       if (sim.kind === 'reverted') {
-        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, handlingFee: null, recovery: null, periodEnd };
+        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, handlingFee: null, recovery: null, periodEnd, senderBar: bar };
       }
       if (quote.step === 'default') {
         const detail = await previewCloseOutDetail({ client: c, diamond, account, loanId: quote.loanId, sellAmount: quote.sell, calls: quote.calls, blockNumber: block });
@@ -376,6 +381,7 @@ async function readRunGateThrough(own: OwnStateClient, diamond: Hex, quote: RunQ
           defaulted: detail.defaulted,
           ...saleFromLogs(logs, diamond, quote.loanId, account),
           periodEnd,
+          senderBar: bar,
         };
         if (detail.preview === 'unknown') throw new EndingUnreadAtSource(gate);
         return gate;
@@ -389,6 +395,7 @@ async function readRunGateThrough(own: OwnStateClient, diamond: Hex, quote: RunQ
         defaulted: false,
         ...saleFromLogs(sim.logs, diamond, quote.loanId, account),
         periodEnd,
+        senderBar: bar,
       };
     })
     .then((x) => x.value);
@@ -445,6 +452,8 @@ export function runBlockers(r: RunReview, copy: Copy): string[] {
   const { text, format } = copy;
   const q = r.quote;
   const g = r.gate;
+  // First: whatever else the review reads, this wallet cannot send it.
+  if (g.senderBar) return [senderBarText(g.senderBar, copy)];
   if (q.route === 'not-offered') return [text('runYourself.notOfferedRental')];
   if (q.route === 'not-found') return noRouteWords(q, text);
   if (q.route === 'not-swappable') return [text('runYourself.notSwappable')];

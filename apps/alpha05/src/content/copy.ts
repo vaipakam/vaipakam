@@ -2012,6 +2012,11 @@ export const copy = {
     overdueDefault: A(
       'The grace period ended and the platform’s automatic runner has not defaulted this loan yet. The step is open to anyone, so you can send it from your own wallet.',
     ),
+    overdueDefaultBarred: A('The grace period ended and the platform’s automatic runner has not defaulted this loan yet.'),
+    senderFlagged: A('The sanctions screen flags this wallet, so the protocol refuses this step from it. Anyone the screen does not flag can still send it.'),
+    senderOutage: A(
+      'The sanctions screen cannot be read right now, and this wallet was confirmed flagged before, so the protocol refuses this step from it. Anyone else not confirmed flagged can still send it.',
+    ),
     overdueSettle: A(
       'This interest period is past its grace and the platform’s automatic runner has not settled it yet. The step is open to anyone, so you can send it from your own wallet.',
     ),
