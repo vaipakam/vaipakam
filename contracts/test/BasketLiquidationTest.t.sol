@@ -94,10 +94,11 @@ contract BasketLiquidationTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](3);
+        bytes4[] memory sel = new bytes4[](4);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.restampLegs.selector;
         sel[2] = BasketSaleTestHost.unstampLegs.selector;
+        sel[3] = BasketSaleTestHost.stubBasketLien.selector;
         // #4537 part B — the lien host routes the seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
@@ -549,6 +550,8 @@ contract BasketLiquidationTest is SetupTest {
     ///      fallback gate (#3538): a first sale with no route leaves the loan
     ///      open and whole, and only one after the span closes it in kind.
     function test_reduce_noRoute_followsTheFallbackGate() public {
+        // The in-kind close marks the lien split and releases it.
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
         ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
         ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
         _realHealth(0.95e18);
