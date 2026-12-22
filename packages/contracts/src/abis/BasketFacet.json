@@ -198,6 +198,19 @@
   },
   {
     "type": "function",
+    "name": "basketRoutesCarried",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "pure"
+  },
+  {
+    "type": "function",
     "name": "basketValueOf",
     "inputs": [
       {

@@ -1564,8 +1564,9 @@ contract HelperTest {
 
     /// @dev #3667 part D — mirrors `DeployDiamond._getPositionWorthSelectors`.
     function getPositionWorthFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         selectors[0] = PositionWorthFacet.positionWorth.selector;
+        selectors[1] = PositionWorthFacet.getNFTPositionSummary.selector;
     }
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderCashOutSelectors`.
@@ -2583,7 +2584,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](51);
+        selectors = new bytes4[](50);
         selectors[0] = MetricsFacet.getProtocolTVL.selector;
         selectors[1] = MetricsFacet.getProtocolStats.selector;
         selectors[2] = MetricsFacet.getUserCount.selector;
@@ -2620,11 +2621,9 @@ contract HelperTest {
         selectors[30] = MetricsFacet.getLoansByStatusPaginated.selector;
         selectors[31] = MetricsFacet.getOffersByStatePaginated.selector;
         // Range Orders Phase 1 follow-ups: asset-agnostic active-offer
-        // pagination (consumed by the keeper-bot matching detector) +
-        // NFT position summary (consumed by tokenURI + frontend
-        // verifier UI).
+        // pagination (consumed by the keeper-bot matching detector).
         selectors[32] = MetricsFacet.getActiveOffersPaginated.selector;
-        selectors[33] = MetricsFacet.getNFTPositionSummary.selector;
+        selectors[33] = MetricsFacet.getLifetimeLendingAssets.selector; // #1832
         // AnalyticalGettersDesign §3.2 — rolling-window per-asset
         // treasury accrual. Overloaded with the legacy
         // `getRevenueStats(uint256)` (index 7); selector is computed
@@ -2661,7 +2660,6 @@ contract HelperTest {
         // position through it.
         selectors[48] = MetricsFacet.getUserPositionLoans.selector;
         selectors[49] = MetricsFacet.isSaleVehicleLoan.selector; // #1503 item 26
-        selectors[50] = MetricsFacet.getLifetimeLendingAssets.selector; // #1832
         return selectors;
     }
 

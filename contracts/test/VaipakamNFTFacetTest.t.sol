@@ -17,6 +17,7 @@ import {IERC721Metadata} from "@openzeppelin/contracts/token/ERC721/extensions/I
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {HelperTest} from "./HelperTest.sol";
@@ -53,14 +54,14 @@ contract VaipakamNFTFacetTest is Test {
         diamond = new VaipakamDiamond(owner, address(cutFacet));
         nftFacet = VaipakamNFTFacet(ArtifactDeploy.deploy(type(VaipakamNFTFacet).name));
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
-        // tokenURI cross-facet-calls MetricsFacet.getNFTPositionSummary
+        // tokenURI cross-facet-calls PositionWorthFacet.getNFTPositionSummary
         // for the live position read (Range Orders Phase 1 follow-up).
-        // Cut MetricsFacet so tokenURI tests can resolve that selector.
+        // Cut its host below so tokenURI tests can resolve that selector.
         metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
         profileFacet = ProfileFacet(ArtifactDeploy.deploy(type(ProfileFacet).name));
         helperTest = new HelperTest();
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](6);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](7);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(nftFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -95,6 +96,11 @@ contract VaipakamNFTFacetTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(VPFIDiscountAccumulatorFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
+        });
+        cuts[6] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getPositionWorthFacetSelectors()
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
@@ -204,8 +210,8 @@ contract VaipakamNFTFacetTest is Test {
         vm.prank(address(diamond));
         VaipakamNFTFacet(address(diamond)).retirePosition(TOKEN_ID_1);
 
-        MetricsFacet.NFTPositionSummary memory s =
-            MetricsFacet(address(diamond)).getNFTPositionSummary(TOKEN_ID_1);
+        PositionWorthFacet.NFTPositionSummary memory s =
+            PositionWorthFacet(address(diamond)).getNFTPositionSummary(TOKEN_ID_1);
         assertEq(uint256(s.nftStatus), uint256(LibVaipakam.LoanPositionStatus.LoanClosed), "a receipt reads closed");
         string memory uri = VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1);
         assertGt(bytes(uri).length, 0);

@@ -867,13 +867,8 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ) private view {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (LibLoanCollateral.isBasket(loan)) {
-            // #4537 C3c — the interest payment and the due-date repayment
-            // have no basket run, so neither is set on a basket loan.
-            if (ins.payInterest || ins.repayAtDue) revert LibLoanCollateral.BasketNotSupported(msg.sig);
             if (ins.topUpTriggerHf != 0) _requireBasketTopUpCarriable(s, b, loanId, loan);
-            return;
-        }
-        if (
+        } else if (
             ins.topUpTriggerHf != 0 &&
             (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
                 loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid ||

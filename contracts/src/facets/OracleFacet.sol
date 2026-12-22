@@ -1077,19 +1077,16 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256[] storage active = s.activeLoanIdsList;
         uint256 aLen = active.length;
-        address[] memory unique = new address[](aLen * 2);
+        address[] memory unique = new address[](aLen * (1 + LibVaipakam.BASKET_MAX_LEGS));
         uint256 n;
         for (uint256 i = 0; i < aLen; i++) {
             LibVaipakam.Loan storage l = s.loans[active[i]];
             if (l.assetType == LibVaipakam.AssetType.ERC20 && l.principalAsset != address(0)) {
                 n = _pushUniqueAddr(unique, n, l.principalAsset);
             }
-            if (
-                LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20 &&
-                LibLoanCollateral.asset(l) != address(0)
-            ) {
-                n = _pushUniqueAddr(unique, n, LibLoanCollateral.asset(l));
-            }
+            // Every ERC-20 leg: a basket's legs, or the one collateral (#4537).
+            LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(l);
+            for (uint256 j; j < legs.length; ++j) n = _pushUniqueAddr(unique, n, legs[j].asset);
         }
         address[] memory tmp = new address[](n);
         uint256 m;

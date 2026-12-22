@@ -280,18 +280,17 @@ contract BasketTopUpTest is SetupTest {
         _si().setStandingInstructions(b, 0, StandingInstructionFacet.InstructionInput(TRIGGER, TARGET, false, false, 0));
     }
 
-    /// @notice The interest payment and the due-date repayment stay refused
-    ///         on a basket by name.
-    function test_set_paymentsStayRefused() public {
+    /// @notice The due-date repayment is carried beside the top-up. The
+    ///         interest payment is refused here only because this loan has no
+    ///         payment periods, as on any loan ({BasketRepayTest} runs both).
+    function test_set_paymentsCarried() public {
         uint256 b = _open();
         _nameLeg(b, tokB);
-        vm.prank(borrower);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibLoanCollateral.BasketNotSupported.selector, StandingInstructionFacet.setStandingInstructions.selector
-            )
-        );
+        vm.startPrank(borrower);
+        _si().setStandingInstructions(b, 0, StandingInstructionFacet.InstructionInput(TRIGGER, TARGET, false, true, 0));
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.StandingInstructionNotOffered.selector, LOAN, uint8(2)));
         _si().setStandingInstructions(b, 0, StandingInstructionFacet.InstructionInput(TRIGGER, TARGET, true, false, 0));
+        vm.stopPrank();
     }
 
     /// @notice A basket borrowing with the top-up set holds one loan: a second

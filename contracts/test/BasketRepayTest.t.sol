@@ -19,6 +19,15 @@ import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {VaipakamNFTMetadataFacet} from "../src/facets/VaipakamNFTMetadataFacet.sol";
+import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
+import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
+import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
+import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -51,6 +60,9 @@ contract BasketRepayTest is SetupTest {
 
     function setUp() public {
         setupHelper();
+        // The loan has monthly interest periods.
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
+        ConfigFacet(address(diamond)).setMaxOfferDurationDays(2 * 365);
         mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
         adapter = new MockSwapAdapter("basket");
         ERC20Mock(mockERC20).mint(address(adapter), 1_000_000 ether);
@@ -127,7 +139,7 @@ contract BasketRepayTest is SetupTest {
                 amountMax: 1000 ether,
                 interestRateBpsMax: 500,
                 collateralAmountMax: PLEDGED_A,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.Monthly,
                 expiresAt: 0,
                 fillMode: LibVaipakam.FillMode.Partial,
                 refinanceTargetLoanId: 0,
@@ -250,24 +262,47 @@ contract BasketRepayTest is SetupTest {
         _assertClosedAndReturned(borrower, a0, b0);
     }
 
-    /// @notice Paid from the payment reserve on the due date.
-    function test_full_fromPaymentReserve_onTheDueDate() public {
+    /// @dev A borrowing opened on the loan with `fund` in its payment reserve
+    ///      and the two payment instructions set as given.
+    function _reserve(uint256 fund, bool payInterest, bool repayAtDue) internal returns (uint256 b) {
         vm.prank(borrower);
-        uint256 b = BorrowingFacet(address(diamond)).openBorrowing(LOAN);
-        uint256 fund = 1100 ether;
+        b = BorrowingFacet(address(diamond)).openBorrowing(LOAN);
         _walletMoney(borrower, fund);
         vm.startPrank(borrower);
         LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, PAYMENT, fund);
         StandingInstructionFacet(address(diamond)).setStandingInstructions(
-            b, 0, StandingInstructionFacet.InstructionInput(0, 0, false, true, 0)
+            b, 0, StandingInstructionFacet.InstructionInput(0, 0, payInterest, repayAtDue, 0)
         );
         vm.stopPrank();
+    }
+
+    /// @notice Paid from the payment reserve on the due date.
+    function test_full_fromPaymentReserve_onTheDueDate() public {
+        uint256 b = _reserve(1100 ether, false, true);
         _later(90 days);
         uint256 a0 = _own(borrower, tokA);
         uint256 b0 = _own(borrower, tokB);
         vm.prank(makeAddr("basket-repay-runner"));
         StandingInstructionFacet(address(diamond)).runPayments(b);
         _assertClosedAndReturned(borrower, a0, b0);
+    }
+
+    /// @notice The period's interest paid from the payment reserve: the period
+    ///         closes, no leg is touched and no principal moves.
+    function test_interest_fromPaymentReserve() public {
+        uint256 b = _reserve(50 ether, true, false);
+        uint64 t0 = _loan().lastPeriodicInterestSettledAt;
+        _later(30 days);
+        (,,,,, uint256 shortfall,) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
+        assertGt(shortfall, 0, "a period's interest is due");
+        vm.prank(makeAddr("basket-repay-runner"));
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+        LibVaipakam.Loan memory l = _loan();
+        assertEq(l.lastPeriodicInterestSettledAt, t0 + 30 days, "the period closed");
+        assertEq(l.interestSettled, shortfall, "the interest counts as settled");
+        assertEq(l.principal, 1000 ether, "no principal moved");
+        assertEq(_legs()[0].amount, PLEDGED_A, "leg A untouched");
+        assertEq(_legs()[1].amount, PLEDGED_B, "leg B untouched");
     }
 
     /// @notice Anyone may repay; the legs go to the borrower position's
@@ -414,5 +449,124 @@ contract BasketRepayTest is SetupTest {
     ///         repayment, part repayment, preclose.
     function test_routesCarried_reportsRepaymentAndPreclose() public view {
         assertEq(BasketFacet(address(diamond)).basketRoutesCarried(), (1 << 0) | (1 << 1) | (1 << 4));
+    }
+
+    // ─── Settings a basket can never run ──────────────────────────────────
+
+    /// @notice The extension limits of both sides and the lender's sale
+    ///         instruction are refused where they are set.
+    function test_settingsThatCannotRun_refused() public {
+        uint64 end = uint64(vm.getBlockTimestamp() + 300 days);
+        vm.prank(borrower);
+        vm.expectRevert(_refused(AutoLifecycleSettingsFacet.setAutoExtendBorrowerCaps.selector));
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(0, LOAN, true, 0, 900, end, 0);
+        vm.prank(lender);
+        vm.expectRevert(_refused(AutoLifecycleSettingsFacet.setAutoExtendLenderCaps.selector));
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(LOAN, true, 0, 900, end);
+        vm.prank(lender);
+        vm.expectRevert(_refused(LenderCashOutFacet.setSaleInstruction.selector));
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            LOAN, LibVaipakam.SaleInstructionKind.FaceValue, 0, 0, uint64(vm.getBlockTimestamp() + 1 days)
+        );
+        // Turning a limit off stays open.
+        vm.prank(lender);
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendLenderCaps(LOAN, false, 0, 0, 0);
+    }
+
+    function _refused(bytes4 entry) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, entry);
+    }
+
+    // ─── The reads ────────────────────────────────────────────────────────
+
+    function _value(address asset, uint256 amount) internal view returns (uint256) {
+        return NumeraireValueFacet(address(diamond)).getNumeraireValue(asset, amount, false);
+    }
+
+    /// @notice The network's and the wallet's figures count every leg.
+    function test_reads_networkAndWallet_countEveryLeg() public {
+        uint256 legs = _value(tokA, PLEDGED_A) + _value(tokB, PLEDGED_B);
+        MetricsFacet m = MetricsFacet(address(diamond));
+        (, uint256 tvl, uint256 nfts) = m.getProtocolTVL();
+        assertEq(tvl, legs, "TVL");
+        assertEq(nfts, 0, "a basket is no NFT");
+        (, uint256 coll,,) = m.getProtocolHealth();
+        assertEq(coll, legs, "health");
+        (,, uint256 ltv) = m.getLoanSummary();
+        (,, uint256 debt) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
+        assertEq(ltv, (debt * 10_000) / legs, "the average states the basket's ratio");
+        (uint256 inVault,,) = m.getVaultStats();
+        assertEq(inVault, 0, "no NFT held");
+        m.getTreasuryMetrics();
+        (uint256 mine,,, uint256 hf, uint256 n) = m.getUserSummary(borrower);
+        (uint256 want,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
+        assertEq(mine, legs, "the wallet's collateral");
+        assertEq(hf, want, "the wallet's lowest health");
+        assertEq(n, 1);
+        assertEq(m.getUserNFTsInVault(borrower).length, 0);
+    }
+
+    /// @notice An asset with no market is listed once, as a leg.
+    function test_reads_illiquidLegListed() public {
+        mockOracleLiquidity(tokB, LibVaipakam.LiquidityStatus.Illiquid);
+        address[] memory out = OracleFacet(address(diamond)).getIlliquidAssets();
+        bool found;
+        for (uint256 i; i < out.length; ++i) {
+            found = found || out[i] == tokB;
+        }
+        assertTrue(found, "the leg is listed");
+    }
+
+    /// @notice The position's worth states each leg, its value and its tier,
+    ///         and the whole basket's value and health.
+    function test_reads_positionWorth_statesEachLeg() public {
+        uint256 token = _loan().borrowerTokenId;
+        PositionWorthFacet.PositionWorth memory w = PositionWorthFacet(address(diamond)).positionWorth(token);
+        assertEq(uint8(w.collateralKind), uint8(LibVaipakam.CollateralKind.Basket));
+        assertEq(w.collateralAsset, address(0), "no single asset is named");
+        assertEq(w.collateralLegs.length, 2);
+        assertEq(w.collateralLegs[0].asset, tokA);
+        assertEq(w.collateralLegs[0].amount, PLEDGED_A);
+        assertEq(w.collateralLegs[0].value, _value(tokA, PLEDGED_A));
+        assertEq(w.collateralLegs[1].asset, tokB);
+        assertTrue(w.valueKnown && w.riskKnown);
+        assertEq(w.collateralValue, w.collateralLegs[0].value + w.collateralLegs[1].value);
+        (uint256 hf,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
+        assertEq(w.healthFactor, hf);
+
+        // One leg with no price: its value and the whole basket's are unknown.
+        _later(1 days);
+        _retireFeed(tokB);
+        w = PositionWorthFacet(address(diamond)).positionWorth(token);
+        assertTrue(w.collateralLegs[0].valueKnown, "leg A is known");
+        assertFalse(w.collateralLegs[1].valueKnown, "leg B is not");
+        assertFalse(w.valueKnown, "so the basket's value is not");
+        assertFalse(w.riskKnown, "nor its health");
+    }
+
+    /// @notice The position's summary and picture state each leg while the
+    ///         loan is open, and still render once it is repaid.
+    function test_reads_summaryAndTokenURI() public {
+        uint256 token = _loan().borrowerTokenId;
+        PositionWorthFacet.NFTPositionSummary memory v =
+            PositionWorthFacet(address(diamond)).getNFTPositionSummary(token);
+        assertEq(uint8(v.collateralKind), uint8(LibVaipakam.CollateralKind.Basket));
+        assertEq(v.collateralAsset, address(0), "no single asset is named");
+        assertEq(v.collateralLegs.length, 2);
+        assertEq(v.collateralLegs[0].asset, tokA);
+        assertEq(v.collateralLegs[0].amount, PLEDGED_A);
+        assertEq(v.collateralLegs[1].asset, tokB);
+        assertEq(v.collateralLegs[1].symbol, "BLB");
+        assertEq(v.collateralLegs[1].decimals, 18);
+        assertGt(bytes(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(token)).length, 0);
+
+        _later(1 days);
+        _walletMoney(borrower, _due());
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(LOAN);
+        v = PositionWorthFacet(address(diamond)).getNFTPositionSummary(token);
+        assertEq(v.collateralLegs.length, 2, "the assets stay stated");
+        assertEq(v.collateralLegs[0].amount, 0, "nothing is left on the loan");
+        assertGt(bytes(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(token)).length, 0);
     }
 }

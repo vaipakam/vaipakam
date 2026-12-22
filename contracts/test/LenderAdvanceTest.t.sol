@@ -39,7 +39,6 @@ import {MockRateReferenceLink} from "./mocks/MockRateReferenceLink.sol";
 import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
-import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -1406,7 +1405,7 @@ contract LenderAdvanceTest is InstantMarketBase {
             }
         }
         assertTrue(locked, "the advance lock is named");
-        MetricsFacet.NFTPositionSummary memory sm = MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+        PositionWorthFacet.NFTPositionSummary memory sm = PositionWorthFacet(address(diamond)).getNFTPositionSummary(tokenId);
         assertTrue(sm.advanceOpen, "summary open");
         assertEq(sm.advanceOwed, w.advanceOwed, "summary owed");
     }
@@ -1420,7 +1419,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         PositionWorthFacet.PositionWorth memory w = _worth(tokenId);
         assertFalse(w.claimKnown, "unknown until split");
         assertEq(w.claimableNow.amount, 0, "never the whole row");
-        MetricsFacet.NFTPositionSummary memory sm = MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+        PositionWorthFacet.NFTPositionSummary memory sm = PositionWorthFacet(address(diamond)).getNFTPositionSummary(tokenId);
         assertTrue(sm.claimSplitPending, "summary says why");
         assertEq(sm.claimableAmount, 0, "summary never the whole row");
     }
