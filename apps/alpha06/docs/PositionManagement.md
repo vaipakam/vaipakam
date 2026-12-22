@@ -11,14 +11,30 @@ Manage reads the current position owner, effective deadlines and payoff at one b
 | After maturity through grace end | Sales and new advances have closed. A held balance can still have its own collection restriction. | Show the current payoff including applicable charges. Full ordinary repayment must confirm by grace end. Other actions need their own checks. |
 | After grace | Default eligibility and completed settlement are different states. Read the outcome before presenting a claim. | Ordinary repayment closes. A pending fallback may allow full repayment before the lender claim. Read the fallback state again before confirmation. |
 
-These are conditional capabilities. Alpha06 does not expose every contract action. This change adds read-only lender options, the deadline display and separates the borrower payoff quote from lender balances. It does not enable new transfers.
+These are conditional capabilities. Manage reads eligibility before presenting the corresponding review. The holder supplies one buy offer number or one consenting slot owner and index per sale. Automated sale instructions and multi-buyer routing remain outside this screen.
 
-## Read-only checks and follow-up for execution
+## Early access checks and execution
 
 Use the deployed lender position token ID, account and requested amount with LenderCashOutFacet.cashOptions. Check deployment support and the holder first. Display a refusal per route. A missing read means availability unknown.
 
-- Sell now transfers the whole outstanding position. Show each eligible buy offer or slot, price, fees, held payment treatment, minimum proceeds, expiry and net vault credit. Check previewSellNow for the selected sources. Eligibility does not establish a buyer.
+- Sell now transfers the whole outstanding position. The review shows the specified offer or slot, held payment treatment and minimum net vault credit. Check previewSellNow for the selected sources. Eligibility does not establish a buyer.
 - List at a price uses EarlyWithdrawalFacet.createLoanSaleOffer. Show expiry, cancellation, minimum duration and conflicts with other instructions. Listing alone does not pay the holder.
 - An advance keeps the position and incurs debt. LenderAdvanceFacet.previewAdvance supplies the actual slot terms. Show the repayment obligation, interest through grace, proceeds applied to that obligation and sale restrictions. A ceiling is not a quote.
 
-SaleExitVerdictFacet and LenderAdvanceFacet close these new routes at maturity. LoanClockFacet.getLoanDeadlines incorporates pause credit and outage adjustments. AutoLifecycleFacet and LibAutoExtend define a renewal window starting up to three days before effective maturity, no earlier than one day after start, through grace end. Both consents, limits and execution checks apply. A deadline alone does not prove renewal. RepayFacet, RepayPeriodicFacet, RefinanceFacet and DefaultedFacet check their own time and status conditions. Check current deployment support, preview and simulate before adding any of these actions. Test boundary seconds, ownership changes, stale quotes, unavailable buyers and conflicting instructions on a local fork.
+SaleExitVerdictFacet and LenderAdvanceFacet close these new routes at maturity. LoanClockFacet.getLoanDeadlines incorporates pause credit and outage adjustments. AutoLifecycleFacet and LibAutoExtend define a renewal window starting up to three days before effective maturity, no earlier than one day after start, through grace end. Both consents, limits and execution checks apply. A deadline alone does not prove renewal. RepayFacet, RepayPeriodicFacet, RefinanceFacet and DefaultedFacet check their own time and status conditions. A missing deployment capability disables that action. Test boundary seconds, ownership changes, stale quotes, unavailable buyers and conflicting instructions on a local fork.
+
+## Implementation design for token loans
+
+Manage opens with one current position, the selected network and a block-stamped timeline. Re-read the position NFT holder and clock. A read failure is distinct from a refusal. Existing orders, grouped payments, automation, repayment by conversion and refinancing retain their own checks. No standing permission is created by Manage.
+
+| State | Borrower | Lender | Shared rules |
+| --- | --- | --- | --- |
+| Active before maturity | Full or permitted partial repayment, interest, add collateral, conversion, refinance and standing instructions | Sell to a specified offer or consenting slot, list and cancel, take or repay an advance, collect held funds | A sale is whole. Amounts and a consent to list are reviewed separately. A buyer or slot is never inferred from a rate. |
+| Renewal window and grace | Review payment and extension terms | Review renewal and held funds | Check extensionPlan for this caller. An extension executes both sides’ existing instructions and may charge the borrower. New sales and advances close at maturity. |
+| Active past effective grace | Ordinary repayments closed | No new sale | Read default eligibility separately. Forced swaps require an independently verified execution route. Use the registered test adapter for quoted sales. A zero plan follows the documented no-sale path only if simulation succeeds. |
+| Fallback pending | Full cure or add collateral if admitted. A top-up can remain pledged without curing. | Claim against the recorded split. A matching route can change settlement. | Read the live finish date. When finishable, either party can finish in kind. This ends cure and retry opportunities. Claims follow separately. |
+| Closed | Claim recorded collateral and surplus | Claim proceeds after earlier entitlements | Pay the current position holder’s vault. Distinguish an already settled loan from a pending claim. |
+
+Every new write uses an explicit review, wallet and chain guards, fresh holder and state checks, simulation, receipt and refresh. Show the user a changed quote before a new signature. Chain execution can still differ. Listing bounds and sale/advance minimums are contract arguments. Extension and fallback settlement use the protocol's live state at confirmation and cannot lock a preview.
+
+References in docs/FunctionalSpecs/ProjectDetailsREADME.md include Loan Closure & Repayment, Liquidation and Default, Dated fallback completion and Lender cash access and current position worth. See also BorrowingOperations.md and KeeperOperations.md. This scope covers the ERC-20 Manage dialog. NFT rental returns and NFT collateral auctions have separate settlement rules.

@@ -42,6 +42,14 @@ export async function visit(
         .first()
         .click()
     const ticket = page.locator('aside.ticket')
+    async function captureManagement(name){
+      for(const w of [1280,375]){
+        await page.setViewportSize({width:w,height:w===375?835:970})
+        await width()
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1))
+        if(process.env.ALPHA06_SCREENSHOTS) await page.screenshot({path:process.env.ALPHA06_SCREENSHOTS+'/'+name+'-'+w+'.png'})
+      }
+    }
     const width = async () =>
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -535,18 +543,76 @@ export async function visit(
         await see(/Confirmed. Close to refresh/)
         assert.equal(tx.length, 1)
       },
+      async sell(){
+        await click('Manage lending',loanRow())
+        await dialog.locator('summary').filter({hasText:'Sell now'}).click()
+        await dialog.getByLabel('Buy offer number').fill('0')
+        await click('Review sale')
+        await dialog.getByText(/Check the buy offer number/).waitFor()
+        assert.equal(tx.length,0)
+        await dialog.locator('details:not([open]) > summary').filter({hasText:'Sell now'}).click()
+        await dialog.getByLabel('Buy offer number').fill(proof)
+        await click('Review sale')
+        await dialog.getByText('Checking current terms…').waitFor({state:'hidden'})
+        assert.ok(await btn('Sell position').isVisible(),await dialog.innerText())
+        await captureManagement('sale')
+        await click('Sell position')
+        await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
+        assert.equal(tx.length,1)
+      },
+      async listing() {
+        await click('Manage lending',loanRow())
+        await dialog.getByText('List at a price',{exact:false}).first().waitFor()
+        await captureManagement('lender')
+        await dialog.locator('summary').filter({hasText:'List at a price'}).click()
+        await dialog.getByLabel('Sale APR').fill('5.5')
+        await dialog.getByLabel('Listing hours').fill('6')
+        assert.ok(await btn('Review listing').isDisabled())
+        await dialog.getByRole('checkbox').check()
+        await click('Review listing')
+        await btn('List position').or(dialog.getByRole('status')).first().waitFor()
+        await dialog.getByText('Checking current terms…').waitFor({state:'hidden'})
+        assert.ok(await btn('List position').isVisible(),await dialog.innerText())
+        await captureManagement('listing')
+        await click('List position')
+        await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
+        assert.equal(tx.length,1)
+      },
+      async grace(){
+        await click('Manage borrowing',loanRow())
+        await dialog.getByText(/In grace/).waitFor()
+        await captureManagement('borrower-grace')
+        await click('Review full repayment')
+        await btn('Approve and confirm').waitFor()
+        assert.equal(tx.length,0)
+      },
+      async overdue(){
+        await click('Manage borrowing',loanRow())
+        await dialog.getByText(/Adding collateral does not reopen/).waitFor()
+        assert.equal(await btn('Full repayment').count(),0)
+        assert.equal(await btn('Review add collateral').count(),1)
+        await captureManagement('borrower-after-grace')
+        assert.equal(tx.length,0)
+      },
+      async elapsed(){
+        await click('Manage lending',loanRow())
+        await dialog.getByText(/Ordinary repayment closed/).waitFor()
+        assert.equal(await btn('Review listing').count(),0)
+        await captureManagement('lender-after-grace')
+        await click('Review default settlement')
+        await dialog.getByText('Checking current terms…').waitFor({state:'hidden'})
+        assert.ok(await btn('Start default settlement').isVisible(),await dialog.innerText())
+        await captureManagement('settlement')
+        await click('Start default settlement')
+        await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor().catch(async()=>{throw Error(await dialog.innerText())})
+        assert.equal(tx.length,1)
+      },
       async lender() {
         const row = loanRow()
         await click('Manage lending', row)
         await click('Check current position')
         await see(/Payments held for you|outstanding|Principal/i, dialog)
         await dialog.getByText(/Grace ends/).first().waitFor()
-        await dialog.getByText(/Lender options · Read only|Early access checks unavailable/).waitFor()
-        if (await dialog.getByText(/Lender options · Read only/).isVisible()) {
-          await dialog.getByText(/Lender options · Read only/).click()
-          await dialog.getByText(/Sell now ·/).waitFor()
-          await dialog.getByText(/Advance ·/).waitFor()
-        }
         await close()
         await click('Renewal', row)
         await see('Renew with the same lender')
@@ -561,6 +627,8 @@ export async function visit(
       async payoff() {
         const row = loanRow()
         await btn('Manage borrowing', row).click({ timeout: 600000 })
+        await dialog.locator('.loanClock').waitFor()
+        await captureManagement('borrower')
         await click('Full repayment')
         await click('Review full repayment')
         await dialog.getByText(/Grace ends/).first().waitFor()

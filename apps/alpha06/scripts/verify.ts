@@ -1,6 +1,9 @@
+import deployments from '@vaipakam/contracts/deployments.json'
+import {networkId} from '../src/chains.ts'
+import type {Address} from 'viem'
 import {settings} from '../src/marketSettings.ts'
 import {collections} from '../src/collectibles.ts'
-import {erc721Abi} from 'viem'
+import {erc721Abi,parseAbi} from 'viem'
 import assert from 'node:assert/strict'
 import { isAddressEqual, parseEther as units } from 'viem'
 import { automatic } from '../src/automatic.ts'
@@ -95,6 +98,29 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       assert.ok(!config.payInterest && !config.repayAtDue)
       break
     }
+    case 'listing': {
+      const sale = await clients(provider,account).client.readContract({address:diamond,abi:parseAbi(['function getLoanSaleOffer(uint256) view returns(uint256)']),functionName:'getLoanSaleOffer',args:[BigInt(position.id)]})
+      assert.ok(sale>0n)
+      break
+    }
+    case 'sell': {
+      const loan=(await portfolio()).loans.find(x=>x.id===position.id)
+      assert.equal(loan,undefined)
+      const ownership=await clients(provider,account).client.readContract({address:diamond,abi:portfolioAbi,functionName:'getLoanDetails',args:[BigInt(position.id)]}) as {lenderTokenId:bigint;status:number}
+      assert.equal(ownership.status,0)
+      const owner=await clients(provider,account).client.readContract({address:deployments[networkId].positionNFT as Address,abi:erc721Abi,functionName:'ownerOf',args:[ownership.lenderTokenId]})
+      assert.ok(isAddressEqual(owner,fixture!.other!))
+      break
+    }
+    case 'elapsed': {
+      const current=(await portfolio()).loans.find(x=>x.id===position.id)
+      assert.ok(current&&[2,4,5].includes(current.status))
+      break
+    }
+    case 'overdue':
+    case 'grace':
+      assert.equal((await portfolio()).loans.find(l=>l.id===position.id)?.status,0)
+      break
     case 'lender': {
       const caps = (await snapshot(position)).loan!.lc
       assert.ok(caps.enabled)

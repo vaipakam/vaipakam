@@ -9,6 +9,8 @@ type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'fro
 }
 type Confirmation = { submission: string; opened: ReturnType<typeof openingTerms>; hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
 const names: Record<string, string> = {
+  createLoanSaleOffer: 'Position listed', sellNow:'Position sold', takeAdvance:'Advance taken', repayAdvance:'Advance repayment',
+  extendLoanInPlace:'Loan extended', triggerDefault:'Default check confirmed', finishFallbackInKind:'Fallback completed', claimAsLenderWithRetry:'Lender claim confirmed',
   acceptSignedOffer: 'Private offer accepted',
   cancelSignedOffer: 'Private offer cancelled',
   depositToVault: 'Vault funded',
@@ -79,7 +81,7 @@ export function confirmed(
       (method === 'gather'
         ? ' · Borrowing #' + String(id)
         : typeof id === 'bigint'
-          ? (order ? ' · Order #' : ' · Loan #') + id
+          ? (order ? ' · Order #' : ['sellNow','takeAdvance'].includes(method) ? ' · Position #' : ' · Loan #') + id
           : '')
     : 'Protocol transaction'
   const changes: Change[] =
