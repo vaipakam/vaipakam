@@ -3301,6 +3301,8 @@
         "BasketRepaySettled": "سداد قرض السلة من بيع الضمان",
         "BasketExitRun": "نُفّذت تعليمة الخروج لقرض السلة",
         "BasketLegMoved": "نُقلت ضمانات السلة إلى حامل الاقتراض",
+        "BasketCollateralAdded": "تمت إضافة ضمان إلى قرض السلة",
+        "BasketCollateralWithdrawn": "تم سحب جزء من ضمان قرض السلة",
         "BasketLegTopUpRun": "زِيدت إحدى ضمانات قرض السلة من الاحتياطي",
         "ReserveLegSet": "حُدّدت ضمانة الاحتياطي لاقتراض السلة",
         "BasketInKindSplit": "أُغلق قرض السلة عينيًا",

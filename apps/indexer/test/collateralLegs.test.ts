@@ -16,6 +16,7 @@ import {
 import { createBudget } from '../src/subrequestBudget';
 import { DIAMOND_BASKET_ABI } from '../src/diamondAbi';
 import { handleLoanById } from '../src/loanRoutes';
+import { handleOfferById } from '../src/offerRoutes';
 import { processLoanLogs, processOfferLogs } from '../src/chainIndexer';
 import type { Env } from '../src/env';
 
@@ -271,6 +272,35 @@ describe('what the routes serve', () => {
     expect(body1.collateralLegs).toEqual({ state: 'not-read' });
     const body2 = (await (await handleLoanById(new Request(`https://x/loans/2?chainId=${CHAIN}`), env, '2')).json()) as Record<string, unknown>;
     expect(body2.collateralLegs).toBeNull();
+  });
+});
+
+describe('a basket loan’s sale listing', () => {
+  const ENV = (h: H) => ({ DB: h.d1, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' }) as unknown as Env;
+  const served = async (h: H, id: number) =>
+    ((await (await handleOfferById(new Request(`https://x/offers/${id}?chainId=${CHAIN}`), ENV(h), String(id))).json()) as Record<string, unknown>).collateralLegs;
+
+  it('is served with the loan’s legs, never its own zero amounts', async () => {
+    const h = createSqliteD1(migrations());
+    seedLoan(h, 1);
+    seedLoan(h, 2, { collateral_asset: WETH, collateral_amount: '5' });
+    seedOffer(h, 9, { offer_type: 1, is_sale_vehicle: 1, vehicle_loan_id: 1 });
+    seedOffer(h, 10, { offer_type: 1, is_sale_vehicle: 1, vehicle_loan_id: null });
+    seedOffer(h, 11, { offer_type: 1, is_sale_vehicle: 1, vehicle_loan_id: 2, collateral_asset: WETH });
+    const [kind, legs] = legsAnswer();
+    const none = legs.map((l) => ({ ...l, amount: 0n }));
+    const client = (over = {}) => stubClient({ 'getLoanCollateral:1': [kind, legs], 'getOfferCollateral:9': [kind, none], 'getOfferCollateral:10': [kind, none], ...over });
+    // Before the loan's legs are read they are unknown, whatever the listing says.
+    expect(await served(h, 9)).toEqual({ state: 'not-read' });
+    await refreshCollateralLegs(client(), DIAMOND, CHAIN, ENV(h), createBudget(), 200n);
+    const amounts = ((await served(h, 9)) as { legs: { amount: string }[] }).legs.map((l) => l.amount);
+    expect(amounts).toEqual(legs.map((l) => l.amount.toString()));
+    // The loan is not known: unknown, not zero. Single collateral stays null.
+    expect(await served(h, 10)).toEqual({ state: 'not-read' });
+    expect(await served(h, 11)).toBeNull();
+    // A later change to the loan makes the listing's figures unknown too.
+    h.db.prepare('UPDATE loans SET last_event_block = 300 WHERE loan_id = 1').run();
+    expect(await served(h, 9)).toEqual({ state: 'not-read' });
   });
 });
 

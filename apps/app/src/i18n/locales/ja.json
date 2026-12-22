@@ -3301,6 +3301,8 @@
         "BasketRepaySettled": "担保の売却によるバスケットローンの返済",
         "BasketExitRun": "バスケットローンの退出指示を実行",
         "BasketLegMoved": "バスケット担保を借入の保有者へ移動",
+        "BasketCollateralAdded": "バスケットローンの担保を追加",
+        "BasketCollateralWithdrawn": "バスケットローンの担保を一部引き出し",
         "BasketLegTopUpRun": "リザーブからバスケットローンの担保を追加",
         "ReserveLegSet": "バスケット借入のリザーブ担保を設定",
         "BasketInKindSplit": "バスケットローンを現物で清算",

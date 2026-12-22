@@ -443,6 +443,19 @@ describe('collateral top-up (#2383 r1)', () => {
   });
 });
 
+describe('basket collateral moves (#4537)', () => {
+  it('states the amount moved, in the leg the event names, with no loan record needed', async () => {
+    const h = createSqliteD1(migrations());
+    const leg = { loanId: 5n, borrower: A2, asset: WETH, legIndex: 1n, amount: 25n, newLegAmount: 35n, newHf: 2n * 10n ** 18n };
+    const rows = await record(h, [
+      realLog('BasketCollateralAdded', { ...leg, fromVault: true }, 1, 0),
+      realLog('BasketCollateralWithdrawn', { ...leg, powerValue: 9n, debtValue: 8n }, 1, 1),
+    ]);
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(value(r)).toEqual({ asset: WETH, assetType: 0, amount: '25', amountMax: null, tokenId: null, quantity: null });
+  });
+});
+
 describe('collateral sale proceeds (#2876)', () => {
   const split = (loanId: bigint, asset: string, proceeds: bigint, logIndex = 0) =>
     realLog('CollateralSaleProceedsSplit', {

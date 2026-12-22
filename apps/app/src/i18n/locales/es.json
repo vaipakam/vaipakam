@@ -3301,6 +3301,8 @@
         "BasketRepaySettled": "Pago del préstamo de cesta con una venta de la garantía",
         "BasketExitRun": "Se ejecutó la instrucción de salida del préstamo de cesta",
         "BasketLegMoved": "Garantía de la cesta trasladada al titular del préstamo tomado",
+        "BasketCollateralAdded": "Garantía añadida al préstamo de cesta",
+        "BasketCollateralWithdrawn": "Garantía del préstamo de cesta retirada parcialmente",
         "BasketLegTopUpRun": "Garantía del préstamo de cesta reforzada desde la reserva",
         "ReserveLegSet": "Garantía de reserva fijada para un préstamo de cesta",
         "BasketInKindSplit": "Préstamo de cesta cerrado en especie",

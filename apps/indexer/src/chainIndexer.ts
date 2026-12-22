@@ -6952,14 +6952,20 @@ export async function processLoanLogs(
           .run();
         if ((moved.meta?.changes ?? 0) > 0) entitlementUpdates++;
       }
-    } else if (log.eventName === 'BasketLegTopUpRun') {
+    } else if (
+      log.eventName === 'BasketLegTopUpRun' ||
+      log.eventName === 'BasketCollateralAdded' ||
+      log.eventName === 'BasketCollateralWithdrawn'
+    ) {
       // #4537 A4 — the standing top-up on a basket loan moved collateral
       // from the borrowing's collateral reserve into one leg, in the same
-      // vault. A basket loan's single-collateral columns stay empty, and its
+      // vault; or the holder added to a leg, or released part of one into
+      // their vault. A basket loan's single-collateral columns stay empty, and its
       // legs are read from the chain by the legs lane (collateralLegs.ts),
       // which reads a loan again once its last event passes its last read.
-      // So the only write is the last event: the lane then reads the raised
-      // leg at a settled block. The amounts are the event's own and stay in
+      // So the only write is the last event: the lane then reads the changed
+      // leg at a settled block, and until it has the routes serve the legs as
+      // not read rather than an old figure. The amounts are the event's own and stay in
       // the activity ledger; nothing here guesses a leg figure.
       const legTouched = await env.DB.prepare(
         `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}

@@ -278,6 +278,11 @@ export function activityValue(
         r.collateralQuantity,
       );
     }
+    case 'BasketCollateralAdded':
+    case 'BasketCollateralWithdrawn':
+      // #4537 — the amount moved, in the leg the event names. A basket's
+      // legs are ERC-20 only.
+      return value(lower(args.asset), 0, big(args.amount), null, null, null);
     case 'CollateralSaleProceedsSplit':
       return saleProceedsValue(id(args.loanId), args, ctx);
     default:

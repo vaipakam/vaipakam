@@ -3301,6 +3301,8 @@
         "BasketRepaySettled": "संपार्श्विक की बिक्री से बास्केट ऋण का भुगतान",
         "BasketExitRun": "बास्केट ऋण का निकास निर्देश चला",
         "BasketLegMoved": "बास्केट संपार्श्विक उधारी के धारक को भेजा गया",
+        "BasketCollateralAdded": "बास्केट ऋण में collateral जोड़ा गया",
+        "BasketCollateralWithdrawn": "बास्केट ऋण का collateral आंशिक रूप से निकाला गया",
         "BasketLegTopUpRun": "रिज़र्व से बास्केट ऋण की एक collateral बढ़ाई गई",
         "ReserveLegSet": "बास्केट उधारी के लिए रिज़र्व collateral चुना गया",
         "BasketInKindSplit": "बास्केट ऋण वस्तु रूप में बंद हुआ",

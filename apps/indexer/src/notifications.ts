@@ -345,6 +345,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   OffsetOfferCreated: 'own action — offset offer creation',
   TakeoverOfferPosted: 'own action — the creator posted an offer for a named loan\'s handover (#3845)',
   LoanSaleOfferLinked: 'internal linkage breadcrumb — no user meaning',
+  BasketCollateralAdded: '#4537 — own action: the borrower added to one asset of their basket collateral',
+  BasketCollateralWithdrawn: '#4537 — own action: the borrower released part of one asset of their basket collateral',
   CollateralAdded: 'own action — the borrower topped up their own collateral',
   CollateralSwapped:
     '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',

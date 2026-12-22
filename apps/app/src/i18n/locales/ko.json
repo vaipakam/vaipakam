@@ -3301,6 +3301,8 @@
         "BasketRepaySettled": "담보 매도로 바스켓 대출 상환",
         "BasketExitRun": "바스켓 대출 출구 지시 실행됨",
         "BasketLegMoved": "바스켓 담보가 차입 보유자에게 이동됨",
+        "BasketCollateralAdded": "바스켓 대출 담보 추가됨",
+        "BasketCollateralWithdrawn": "바스켓 대출 담보 일부 인출됨",
         "BasketLegTopUpRun": "적립금에서 바스켓 대출 담보 보충됨",
         "ReserveLegSet": "바스켓 차입의 적립 담보 지정됨",
         "BasketInKindSplit": "바스켓 대출이 현물로 정산됨",

@@ -3301,6 +3301,8 @@
         "BasketRepaySettled": "以出售抵押品偿还篮子贷款",
         "BasketExitRun": "篮子贷款的退出指令已执行",
         "BasketLegMoved": "篮子抵押品已转移给借款持有人",
+        "BasketCollateralAdded": "篮子贷款抵押品已添加",
+        "BasketCollateralWithdrawn": "已部分提取篮子贷款抵押品",
         "BasketLegTopUpRun": "已从储备补充篮子贷款的一项抵押品",
         "ReserveLegSet": "已为篮子借款设定储备抵押品",
         "BasketInKindSplit": "篮子贷款以实物结清",

@@ -196,7 +196,7 @@ async function toJsonRows(
   chainId: number,
   rows: readonly OfferRow[],
 ): Promise<Record<string, unknown>[]> {
-  const [flows, terms, legs] = await Promise.all([
+  const [flows, terms, legs, saleLegs] = await Promise.all([
     offerPositionFlows(env, chainId, rows),
     offerMakerTerms(env, chainId, rows),
     collateralLegsJson(
@@ -211,10 +211,65 @@ async function toJsonRows(
         lastEventBlock: r.last_event_block ?? null,
       })),
     ),
+    saleListingLegs(env, chainId, rows),
   ]);
-  return rows.map((r) =>
-    toJson(r, flows.get(r.offer_id) ?? null, terms.get(r.offer_id) ?? null, legs.get(r.offer_id) ?? null),
+  return rows.map((r) => {
+    const own = legs.get(r.offer_id) ?? null;
+    // Single collateral stays null; only a basket listing takes the loan's legs.
+    const shown = own !== null && r.is_sale_vehicle === 1 ? saleLegs.get(r.offer_id) ?? { state: 'not-read' as const } : own;
+    return toJson(r, flows.get(r.offer_id) ?? null, terms.get(r.offer_id) ?? null, shown);
+  });
+}
+
+/**
+ * #4537 — the collateral a basket loan's sale listing is about. The listing
+ * is a basket offer naming the loan's assets with no amount on any leg: the
+ * loan holds them, and the buyer takes the loan with them. Serving the
+ * listing's own legs would state a collateral of zero, so these are the
+ * LOAN's legs as last read, by offer id. An offer whose loan is not known
+ * has no entry, which the caller serves as not read.
+ */
+async function saleListingLegs(
+  env: Env,
+  chainId: number,
+  rows: readonly OfferRow[],
+): Promise<Map<number, CollateralLegsJson>> {
+  const loanOf = new Map<number, number>();
+  for (const r of rows) {
+    if (r.is_sale_vehicle === 1 && r.vehicle_loan_id) loanOf.set(r.offer_id, r.vehicle_loan_id);
+  }
+  const out = new Map<number, CollateralLegsJson>();
+  if (loanOf.size === 0) return out;
+  const loans = await env.DB.prepare(
+    `SELECT loan_id, collateral_asset, asset_type, collateral_asset_type, last_event_block
+       FROM loans
+      WHERE chain_id = ? AND loan_id IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(chainId, JSON.stringify([...new Set(loanOf.values())]))
+    .all<{
+      loan_id: number;
+      collateral_asset: string | null;
+      asset_type: number;
+      collateral_asset_type: number;
+      last_event_block: number | null;
+    }>();
+  const legs = await collateralLegsJson(
+    env.DB,
+    chainId,
+    'loan',
+    (loans.results ?? []).map((l) => ({
+      id: l.loan_id,
+      collateralAsset: l.collateral_asset,
+      assetType: l.asset_type,
+      collateralAssetType: l.collateral_asset_type,
+      lastEventBlock: l.last_event_block,
+    })),
   );
+  for (const [offerId, loanId] of loanOf) {
+    const answer = legs.get(loanId);
+    if (answer) out.set(offerId, answer);
+  }
+  return out;
 }
 
 function toJson(
@@ -249,7 +304,8 @@ function toJson(
     // collateral, stated by the columns above. For a basket those columns are
     // empty (zero address, zero amount) and this is the whole collateral:
     // `state: 'not-read'` = the legs are UNKNOWN until the indexer reads them,
-    // never "no collateral". See collateralLegs.ts.
+    // never "no collateral". See collateralLegs.ts. On a basket loan's sale
+    // listing these are the loan's legs (`saleListingLegs`).
     collateralLegs,
     // #2382 — null means UNKNOWN (not read yet), never "same as the floor".
     collateralAmountMax: row.collateral_amount_max ?? null,
