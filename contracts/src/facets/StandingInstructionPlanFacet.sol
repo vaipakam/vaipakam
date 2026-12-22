@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
@@ -123,13 +124,13 @@ contract StandingInstructionPlanFacet {
     ///         `loanId` to `levelHf` or above: the one rule both exit planners
     ///         (single-asset and basket) ask before they sell, so a loan the
     ///         walk would mend is never sold first (SKIP_TOP_UP_FIRST).
-    /// @dev    The health factor rises linearly with the added collateral on
-    ///         both loan kinds (one asset: in proportion to its amount; a
-    ///         basket: the named leg's counted value), so the figure after an
-    ///         add of `amount` against the full need `want` to the target is
-    ///         `hf + (target - hf) * amount / want`, rounded down. The walk's
-    ///         own plan gives `amount` (capped by the reserve) and `hf`; its
-    ///         own need rule gives `want`. False when the walk adds nothing.
+    /// @dev    The figure after the add is the loan's own health rule run on
+    ///         the collateral it would hold, never an interpolation toward the
+    ///         target: the walk's need is rounded up, so interpolating over it
+    ///         understates a part add and would sell a loan the walk mends.
+    ///         The walk's own plan gives the add (capped by the reserve) and
+    ///         the health now; {_healthAfterAdd} gives the health after it.
+    ///         False when the walk adds nothing or the figure cannot be read.
     function topUpLiftsTo(uint256 borrowingId, uint256 loanId, uint256 levelHf) external view returns (bool) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
@@ -138,15 +139,47 @@ contract StandingInstructionPlanFacet {
         for (uint256 i; i < items.length; ++i) {
             if (items[i].loanId != loanId) continue;
             if (items[i].amount == 0) return false;
-            (bool ok, TopUpItem memory full) = _topUpNeed(br, loanId, s.loans[loanId]);
-            if (!ok || full.amount == 0) return false;
-            uint256 hf = items[i].healthFactor;
-            uint256 target = br.instructions.topUpTargetHf;
-            if (target <= hf) return hf >= levelHf;
-            uint256 amt = items[i].amount < full.amount ? items[i].amount : full.amount;
-            return hf + Math.mulDiv(target - hf, amt, full.amount) >= levelHf;
+            (bool ok, uint256 after_) =
+                _healthAfterAdd(br, loanId, s.loans[loanId], items[i].healthFactor, items[i].amount);
+            return ok && after_ >= levelHf;
         }
         return false;
+    }
+
+    /// @dev `loanId`'s health factor if `add` of the top-up asset joined its
+    ///      collateral now, by the health rule of its own kind. One asset: the
+    ///      health factor is proportional to the collateral amount (one asset,
+    ///      one price), so it is `hf * (collateral + add) / collateral`,
+    ///      floored. A basket: part A2's what-if read
+    ///      (`IBasketHealth.basketHealthFactorOf`) on the stored legs with
+    ///      `add` on the named leg and the debt now, the same valuation the
+    ///      basket health factor uses. `ok` false when it cannot be read.
+    function _healthAfterAdd(
+        LibVaipakam.Borrowing storage br,
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        uint256 hf,
+        uint256 add
+    ) private view returns (bool ok, uint256 after_) {
+        if (!LibLoanCollateral.isBasket(loan)) {
+            uint256 collateral = LibLoanCollateral.amount(loan);
+            if (collateral == 0) return (false, 0);
+            return (true, Math.mulDiv(hf, collateral + add, collateral));
+        }
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        (bool found, uint256 idx) = LibLoanCollateral.legIndexOf(loan, br.reserveLegAsset);
+        if (!found) return (false, 0);
+        uint256[] memory amounts = new uint256[](legs.length);
+        for (uint256 j; j < legs.length; ++j) amounts[j] = legs[j].amount;
+        amounts[idx] += add;
+        bytes memory ret;
+        (ok, ret) = LibPriceRead.trySelfRead(
+            abi.encodeCall(
+                IBasketHealth.basketHealthFactorOf, (loanId, amounts, LibEntitlement.currentBorrowBalanceOf(loan))
+            )
+        );
+        if (!ok || ret.length < 96) return (false, 0);
+        (after_,,) = abi.decode(ret, (uint256, uint256, uint256));
     }
 
     /// @notice What `StandingInstructionFacet.runPayments` would pay now, payment by payment, and the

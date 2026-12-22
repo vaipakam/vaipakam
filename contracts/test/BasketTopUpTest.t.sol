@@ -437,6 +437,22 @@ contract BasketTopUpTest is SetupTest {
         assertFalse(_lifts(b, 1.5e18), "a level the small add cannot reach");
     }
 
+    /// @notice The figure is the health the walk's add really gives, not an
+    ///         interpolation toward the target over the rounded-up need: run
+    ///         the walk, read the health it left, and the view (asked before
+    ///         the run) reaches exactly that level and not one above it.
+    function test_liftsTo_shortReserveMatchesWhatTheWalkLeaves() public {
+        uint256 b = _ready(1 ether);
+        _drop();
+        uint256 snap = vm.snapshotState();
+        vm.prank(RUNNER);
+        _si().runCollateralTopUp(b);
+        uint256 hfAfter = _hf();
+        vm.revertToState(snap);
+        assertTrue(_lifts(b, hfAfter), "the health the walk leaves is reached");
+        assertFalse(_lifts(b, hfAfter + 1), "and nothing above it");
+    }
+
     /// @notice No top-up set, or a loan above its trigger: the walk adds
     ///         nothing, so it acts first on no level.
     function test_liftsTo_falseWhenTheWalkAddsNothing() public {
