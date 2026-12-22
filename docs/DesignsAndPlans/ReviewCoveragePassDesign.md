@@ -107,6 +107,8 @@ Five details the rule leaves open are settled as the tool applies them:
 
 - **`super.f` and `this.f`** are folded in, as the function they reach in
   the carrying contract, because neither word says which contract that is.
+  `this.f` is an external call, so what answers it may be the getter of a
+  public variable that overrides the function: the variable is folded in.
 - **A bound function** (`x.f()` through a `using` binding) folds in the
   function it resolves to, and so does an operator a binding defines.
 - **A contract, interface or library used as a type, a base or in `new`**

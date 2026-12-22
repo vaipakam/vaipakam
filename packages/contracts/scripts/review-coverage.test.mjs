@@ -189,13 +189,13 @@ import { makeContext, reach, walk } from '../../../contracts/script/refactor-rep
 // The refactor-reports fixture is a FULL build AST (with references), which
 // the unit tool's call graph needs.
 const RR = join(HERE, 'fixtures', 'refactor-reports');
-const RR_UNITS = Object.values(JSON.parse(readFileSync(join(RR, 'ast.json'), 'utf8')).units);
-function graph() {
-  const ctx = makeContext(RR_UNITS, ['AFacet', 'BFacet']);
+function graph(root = RR, facets = ['AFacet', 'BFacet']) {
+  const units = Object.values(JSON.parse(readFileSync(join(root, 'ast.json'), 'utf8')).units);
+  const ctx = makeContext(units, facets);
   const pathOf = new Map();
-  for (const u of RR_UNITS) for (const n of u.nodes ?? []) if (n.nodeType === 'ContractDefinition') pathOf.set(n.id, u.absolutePath);
+  for (const u of units) for (const n of u.nodes ?? []) if (n.nodeType === 'ContractDefinition') pathOf.set(n.id, u.absolutePath);
   ctx.pathOf = (id) => pathOf.get(id);
-  const decls = buildDeclarations(RR_UNITS, (p) => readFileSync(join(RR, p)));
+  const decls = buildDeclarations(units, (p) => readFileSync(join(root, p)));
   return { ctx, reachFn: reach, walk, decls };
 }
 
@@ -543,6 +543,16 @@ test('hash: inherited code has one hash per contract whose override differs, and
   assert.deepEqual(rows.map((u) => [u.contracts[0], u.marks.reader]), [['One', true], ['Two', false]]);
 });
 
+test('hash: `this.f()` leads to what answers the call in each contract, a public variable\'s getter included (§2.1)', () => {
+  // `limit` is declared by the abstract contract, `cap` by an interface.
+  for (const f of ['twice', 'half']) {
+    const label = `Limited.${f}()`;
+    assert.deepEqual(at(BEFORE, label).hashes.map((h) => h.contracts), [['Large'], ['Small']], label);
+    assert.notEqual(hashIn(EDITED, label, 'Small'), hashIn(BEFORE, label, 'Small'), `${label}: Small's variable changed`);
+    assert.equal(hashIn(EDITED, label, 'Large'), hashIn(BEFORE, label, 'Large'), label);
+  }
+});
+
 test('hash: `LibX.f` folds in nothing; a library an import renamed folds in which library it is (§2.1)', () => {
   assert.notEqual(hashIn(EDITED, 'LibX.f(uint256)', 'LibX'), hashIn(BEFORE, 'LibX.f(uint256)', 'LibX'), 'the library function itself changed');
   assert.equal(hashIn(EDITED, 'Four.named(uint256)', 'Four'), hashIn(BEFORE, 'Four.named(uint256)', 'Four'));
@@ -574,6 +584,27 @@ test('entry check: each mark names a contract that carries the code at the commi
   assert.deepEqual(p(made('One', 'reader')), []);
   assert.match(p({})[0], /reader mark names no contract/);
   assert.match(p(made('Two', 'reader'))[0], /Two does not carry it/, 'the other meaning');
+});
+
+test('unit: a declaration with several meanings is listed for each, cut once, and read back as recorded (§2.1, §3.2)', () => {
+  const root = join(HERE, 'fixtures', 'declaration-hash', 'before');
+  const g = graph(root, []);
+  const files = { 'src/Code.sol': readFileSync(join(root, 'src/Code.sol')) };
+  const members = (name) => deriveUnit(name, { ...g, ledger: { entries: {} } }).slices[0].declarations;
+  const meanings = (list) => list.filter((d) => d.label === 'Guarded.isOpen()').map((d) => d.contracts);
+  const record = (name, list) => ({ unit: name, slice: 1, of: 1, limit: 1000, members: JSON.parse(JSON.stringify(list.map((d) => [d.path, d.label, d.contracts]))) });
+  for (const [name, expected] of [['Guarded', [['One'], ['Two']]], ['One', [['One']]]]) {
+    const list = members(name);
+    assert.deepEqual(meanings(list), expected);
+    const once = list.filter((d, i) => list.findIndex((x) => x.start === d.start && x.path === d.path) === i);
+    assert.equal(baseFiles(files, list)['src/Code.sol'].toString(), baseFiles(files, once)['src/Code.sol'].toString(), `${name}: each span cut once`);
+    const u = unitFromRecord(record(name, list), { unit: name, slice: 1 }, g.decls);
+    assert.deepEqual(u.slices[0].declarations.map((d) => [d.label, d.hash]), list.map((d) => [d.label, d.hash]));
+    for (const c of expected) assert.match(describeSlice(u, 0, g), new RegExp(`Guarded\\.isOpen\\(\\)\\n  - as it means in: ${c[0]}\\n`));
+  }
+  // The recorded contracts no longer share one meaning: derive the unit again.
+  const split = { ...record('One', []), members: [['src/Code.sol', 'Guarded.isOpen()', ['One', 'Two']]] };
+  assert.throws(() => unitFromRecord(split, { unit: 'One', slice: 1 }, g.decls), /Guarded\.isOpen\(\) \(not unique\)/);
 });
 
 const BIG = at(BEFORE, 'LibStore.Big');

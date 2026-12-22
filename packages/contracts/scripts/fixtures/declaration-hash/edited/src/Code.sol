@@ -74,3 +74,32 @@ contract Four {
         return LibLoop.even(x);
     }
 }
+
+interface ILimited {
+    function cap() external view returns (uint256);
+}
+
+abstract contract Limited is ILimited {
+    function limit() external view virtual returns (uint256);
+
+    function twice() external view returns (uint256) {
+        return this.limit() * 2;
+    }
+
+    function half() external view returns (uint256) {
+        return this.cap() / 2;
+    }
+}
+
+contract Small is Limited {
+    uint256 public constant override limit = 7;
+    uint256 public constant override cap = 7;
+}
+
+contract Large is Limited {
+    uint256 public constant override limit = 6;
+
+    function cap() external pure override returns (uint256) {
+        return 6;
+    }
+}

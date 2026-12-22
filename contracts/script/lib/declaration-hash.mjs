@@ -237,7 +237,14 @@ export function declarationHashes(units, read) {
   const lead = ({ id, how }, fromOwner, cid) => {
     const lineage = lineageOf(cid);
     let { node, owner } = decl.get(id);
-    if (owner && lineage?.includes(owner.id) && (node.nodeType === 'FunctionDefinition' || node.nodeType === 'ModifierDefinition')) {
+    if (how === 'this') {
+      // An external call goes by selector, so what answers it is the most
+      // derived function with a body or public variable (its getter) that has
+      // one. An interface's function is overridden without being marked virtual.
+      const answers = (lineage ?? []).flatMap((b) => ctx.byId.get(b)?.nodes ?? []).find((n) => n.functionSelector === node.functionSelector && (n.body || n.nodeType === 'VariableDeclaration'));
+      node = answers ?? node;
+      owner = decl.get(node.id).owner;
+    } else if (owner && lineage?.includes(owner.id) && (node.nodeType === 'FunctionDefinition' || node.nodeType === 'ModifierDefinition')) {
       const from = how === 'super' ? lineage.slice(lineage.indexOf(fromOwner.id) + 1) : lineage;
       // `super` skips the caller's own contract whether or not the base marks
       // the function virtual again further down the line.

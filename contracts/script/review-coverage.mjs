@@ -878,10 +878,15 @@ export function baseFiles(files, declarations) {
   for (const [path, list] of byPath) {
     const head = files[path];
     if (!head) throw new Error(`no head text for ${path}`);
-    const cuts = list.map((d) => [d.start, d.end]).sort((a, b) => b[0] - a[0]);
-    let buf = head;
-    for (const [from, to] of cuts) buf = Buffer.concat([buf.subarray(0, from), buf.subarray(to)]);
-    out[path] = buf;
+    // What stays is the text no span covers. Two entries may cover the same
+    // text (a declaration listed once for each meaning), and it goes once.
+    const kept = [];
+    let from = 0;
+    for (const d of [...list].sort((a, b) => a.start - b.start)) {
+      if (d.start > from) kept.push(head.subarray(from, d.start));
+      from = Math.max(from, d.end);
+    }
+    out[path] = Buffer.concat([...kept, head.subarray(from)]);
   }
   return out;
 }
@@ -1042,7 +1047,7 @@ export function makeReviewBranches({ clone, unit, slice, pinned, fix, fixBase, s
   // The head records the slice it was cut for, so `open` describes exactly
   // these declarations, never a slice derived again from the reviewed tree
   // (a fix that adds or removes declarations repartitions the unit).
-  commit(`Review head for ${unit.name} slice ${slice + 1}: the code as reviewed\n\n${sliceRecordLine({ unit: unit.name, slice: slice + 1, of: unit.slices.length, limit: unit.limit, members: decls.map((d) => [d.path, d.label]) })}`);
+  commit(`Review head for ${unit.name} slice ${slice + 1}: the code as reviewed\n\n${sliceRecordLine({ unit: unit.name, slice: slice + 1, of: unit.slices.length, limit: unit.limit, members: decls.map((d) => [d.path, d.label, ...(d.contracts ? [d.contracts] : [])]) })}`);
   git(['branch', '-q', '-D', work]);
   const problems = reviewPrProblems({
     base,
@@ -1111,15 +1116,21 @@ const named = (list, label, limit = DEFAULT_LIMIT) => (list ?? []).flatMap((d) =
 
 /**
  * The unit as a review head recorded it: the recorded slice's declarations,
- * found by path and label among `decls` (built from the head's own sources).
- * Throws when the record is for another unit or slice, or a member is
- * missing or not unique.
+ * found by path and label among `decls` (built from the head's own sources),
+ * each with the meaning it was listed for: the one its recorded contracts
+ * carry. Throws when the record is for another unit or slice, or a member is
+ * missing, not unique, or no longer has one meaning in those contracts.
  */
 export function unitFromRecord(record, { unit, slice }, decls) {
   if (record.unit !== unit || record.slice !== slice) throw new Error(`the head was cut for ${record.unit} slice ${record.slice}, not ${unit} slice ${slice}`);
   const problems = [];
-  const declarations = record.members.map(([path, label]) => {
-    const found = named(decls.byPath.get(path), label, record.limit);
+  const declarations = record.members.map(([path, label, contracts]) => {
+    const meant = (d) => {
+      if (!d.hashes) return [d];
+      const here = d.hashes.length === 1 && !contracts ? d.hashes : d.hashes.filter((h) => h.contracts.some((c) => contracts?.includes(c)));
+      return here.map((h) => ({ ...d, ...h }));
+    };
+    const found = named(decls.byPath.get(path)?.flatMap(meant), label, record.limit);
     if (found.length !== 1) problems.push(`${path}:${label} (${found.length ? 'not unique' : 'not found'})`);
     return found[0];
   });
