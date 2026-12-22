@@ -489,9 +489,10 @@ jobs:
           # whole value is that its hostile-input rejections actually
           # fire — so the suite runs in CI, not only on the operator's
           # machine.
-          # The converter reads the stored signed-offer rule from packages/lib
-          # (#1481), so a change to that module re-runs its suite too.
-          OFFCHAIN_ARCHIVE_RE='^(ops/offchain-data-warm/|packages/lib/src/signedOfferWire\.(mjs|d\.mts)$|\.github/workflows/ci\.yml$)'
+          # The converter reads its stored-row rules from plain modules in
+          # packages/lib (#1481, #4944 r4), and its suite builds its schemas
+          # from the indexer's migrations, so a change to either re-runs it.
+          OFFCHAIN_ARCHIVE_RE='^(ops/offchain-data-warm/|packages/lib/src/(signedOfferWire|accountSignatureShape|cadenceTerm|clock|loanOrphanRelated)\.(mjs|d\.mts)$|apps/indexer/migrations/|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$OFFCHAIN_ARCHIVE_RE"; then
             echo "offchain_archive=true" >> "$GITHUB_OUTPUT"
           else

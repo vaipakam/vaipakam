@@ -19,6 +19,10 @@
       "types": "./src/hashSignature.ts",
       "default": "./src/hashSignature.ts"
     },
+    "./loanOrphanRelated": {
+      "types": "./src/loanOrphanRelated.d.mts",
+      "default": "./src/loanOrphanRelated.mjs"
+    },
     "./address": {
       "types": "./src/address.ts",
       "default": "./src/address.ts"

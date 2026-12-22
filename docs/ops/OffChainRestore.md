@@ -1392,7 +1392,14 @@ For each table:
    `service_build_history` (absent from pre-#3921 archives), and
    `service_errors` and `service_error_hours` (absent from pre-#3922
    archives), and `signed_offer_withdrawals` (absent from pre-#4810
-   archives).
+   archives, and then left as it is, never cleared).
+
+   > **An archive states the migrations that had run** (`d1.migrations`, since
+   > #4944), so the converter can tell a table the archive predates from one
+   > that is missing. A table absent although its migration had run refuses the
+   > archive. The one exception is `support_tickets`, which the monthly and
+   > yearly archives leave out by design. An older archive states nothing, and
+   > its absent tables are only warned about.
 
    > **The failed transaction record is restored, not replayed** (#3918).
    > `failed_tx` holds each failed transaction with its error and the
@@ -1430,7 +1437,10 @@ For each table:
    >   converter re-admits a row only in the form the indexer's own route
    >   writes it: the order is the canonical serialization of a well-formed
    >   order, and every market column the book filters on is that order's
-   >   field (both writers read one rule, `packages/lib/src/signedOfferWire.mjs`).
+   >   field, its signature has a shape the route stores (a contract account's
+   >   may be any length, `0x` included), and the maker's consent to list is
+   >   there exactly when the order names who may take it first (both writers
+   >   read one rule, `packages/lib/src/signedOfferWire.mjs`).
    >   It does NOT re-verify signatures. A forged row cannot be filled,
    >   because the Diamond checks the signature at fill, but it would be
    >   listed in the book until it expires (#2899 tracks re-verifying at
@@ -1446,6 +1456,23 @@ For each table:
    > maker signed terms the contract no longer accepts, so nobody could take
    > it. Any other row the converter does not recognise still refuses the
    > archive.
+   >
+   > **A backup from before the #4810 upgrade** (migration 0161) is restored
+   > too. It is the only one there is if the database is lost between the
+   > upgrade and the first nightly after it. Every order in it is in an earlier
+   > format, so all are left out and counted, and every other table is imported
+   > as usual; their makers have to sign again. It carries no
+   > `signed_offer_withdrawals`, so the converter writes nothing to that table
+   > and any withdrawal the database holds stays in force. The converter
+   > recognises such a backup by all of these together, never by the missing
+   > table alone: the table and all three columns the upgrade added are absent,
+   > the archive does not say migration 0161 ran, and no order is in the current
+   > format. Anything short of that is refused as truncated.
+   >
+   > **A backup taken part-way through the upgrade is refused**: the new
+   > columns with no withdrawal table, which is what the older backup Worker
+   > writes once the migrations have run. Publish the backup Worker with the
+   > release and check that its first nightly completes.
    >
    > **What a restore cannot bring back.** After a total loss, anything since
    > the last nightly is gone. An order withdrawn after it can be listed again
