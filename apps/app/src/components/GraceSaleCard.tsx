@@ -136,7 +136,7 @@ export function ownOrderReceipt(
     youReceive: o.buyer === null ? r.youReceiveAnyone(end, start, min) : r.youReceiveNamed(o.buyer, end, start, min),
     youLock: r.youLock(exact(o.lot, collateralMeta)),
     youMayOwe: r.youMayOwe,
-    youCanLose: r.youCanLose,
+    youCanLose: `${r.youCanLose} ${copy.graceSale.atDefault}`,
     fees: r.fees,
     whenThisEnds: r.whenThisEnds(end),
   };
@@ -309,7 +309,10 @@ export function GraceSaleCard({
         <h3 style={{ margin: 0 }}>{copy.graceSale.title}</h3>
       </div>
       <p className="muted">{copy.graceSale.intro}</p>
-      <p className="muted" data-testid="grace-sale-not-sold">{copy.graceSale.notSold}</p>
+      <p className="muted" data-testid="grace-sale-not-sold">
+        {g.enabled && g.allowed ? `${copy.graceSale.notSold} ` : ''}
+        {copy.graceSale.atDefault}
+      </p>
       {!g.enabled ? <p className="muted">{copy.graceSale.off}</p> : null}
       {!g.allowed ? <p className="muted">{copy.graceSale.notAllowed}</p> : null}
       <p className="field-hint">
@@ -436,6 +439,9 @@ export function GraceSaleCard({
               <p className="muted">
                 {copy.graceSale.planRoute} {routeWord(plan.data.route)}
               </p>
+              {plan.data.route === 1 ? (
+                <p className="muted" data-testid="grace-sale-fallback">{copy.forcedClose.fallbackDivision}</p>
+              ) : null}
               <p className="muted">
                 {copy.graceSale.planLot(exact(plan.data.lot, collateralMeta), sizingWord(plan.data.sizing))}
               </p>

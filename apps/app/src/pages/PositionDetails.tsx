@@ -21,7 +21,7 @@ import { Link, useParams } from 'react-router-dom';
 import { CircleCheck, LoaderCircle, ShieldMinus, ShieldPlus, ShieldQuestion } from 'lucide-react';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BaseError, formatUnits, type Log } from 'viem';
+import { BaseError, formatUnits } from 'viem';
 import { copy } from '../content/copy';
 import { useScrollToFragment } from '../lib/useScrollToFragment';
 import { isPositiveDecimal, captureTxError } from '../lib/errors';
@@ -94,8 +94,8 @@ import {
 import { useForcedCloseReads } from '../data/useForcedClose';
 import { probeClaim, useLoanClaim } from '../data/claimables';
 import { receiptPayout, useClaimPayoutText } from '../data/useClaimPayout';
-import { payoutOutcomes, useOwnPayoutRoute, useProtectedAccount, vaultManagerLookup } from '../data/protectedAccount';
-import { payoutOutcomesText, payoutRouteText } from '../lib/payoutRouteText';
+import { useProtectedAccount, vaultManagerLookup } from '../data/protectedAccount';
+import { positionPayoutText } from '../lib/payoutRouteText';
 import { initiatedPrincipal, lockedCollateralLine } from '../lib/positionAmounts';
 import {
   classifyMaxWithdrawable,
@@ -248,22 +248,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // the wallet, and the result reads it from the receipt.
   const { address: payeeAddress } = useActiveChain();
   const ownProtection = useProtectedAccount(payeeAddress ?? undefined);
-  // A claim pays out of the RECORDED party's vault, which is not the
-  // claimant's own for a transferred position, so each route is read
-  // against its source.
-  const lenderPayoutRouteNote = payoutRouteText(useOwnPayoutRoute(loan.data?.lender));
-  const borrowerPayoutRouteNote = payoutRouteText(useOwnPayoutRoute(loan.data?.borrower));
-  // A collateral release first consolidates the position to its holder
-  // (the caller), so it pays out of the caller's own vault and its own gate.
-  const collateralPayoutRouteNote = payoutRouteText(useOwnPayoutRoute());
-  const withPayoutOutcome = (done: string, logs: readonly Log[], source: string | undefined) => {
-    const note = payoutOutcomesText(
-      payoutOutcomes(logs, payeeAddress, source),
-      payeeAddress,
-      vaultManagerLookup([{ address: payeeAddress, snap: ownProtection.data, readFailed: ownProtection.isError }], payeeAddress),
-    );
-    return note ? `${done} ${note}` : done;
-  };
+  // A claim and a collateral release both pay the vault of the position's
+  // holder, the wallet acting here; an account moved to a new wallet has
+  // another manager, who alone can withdraw from it.
+  const holderVaultManager = payeeAddress
+    ? vaultManagerLookup([{ address: payeeAddress, snap: ownProtection.data, readFailed: ownProtection.isError }], payeeAddress)(payeeAddress)
+    : null;
+  const claimPaysText = positionPayoutText(holderVaultManager);
+  const releaseManagedText = holderVaultManager ? ` ${claimPaysText}` : '';
   const queryClient = useQueryClient();
 
   const { isAdvanced, setMode } = useMode();
@@ -2272,11 +2264,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           }
         }
         setPhase('submitting');
-        const { receipt: claimReceipt } = await write(flow, 'claimAsBorrower', [BigInt(row.loanId)]);
+        await write(flow, 'claimAsBorrower', [BigInt(row.loanId)]);
         setClaimed((c) => ({ ...c, borrower: true }));
-        // Where the payment landed, read from the receipt (protection may
-        // have queued it or kept it in the vault), never assumed.
-        setDoneMessage(withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.borrower));
+        setDoneMessage(`${copy.claims.claimed} ${claimPaysText}`);
       } else {
         await assertWalletNotSanctionedLive(
           publicClient,
@@ -2290,7 +2280,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // recorded for the lender's side; the claim is not complete while
         // one remains, so the receipt's own record says so.
         const slices = sliceOutcome(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId));
-        const lenderDone = withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.lender);
+        const lenderDone = `${copy.claims.claimed} ${claimPaysText}`;
         setDoneMessage(
           slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
         );
@@ -2550,10 +2540,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         return;
       }
       setPhase('submitting');
-      const { receipt: releaseReceipt } = await write(flow, 'partialWithdrawCollateral', [BigInt(row.loanId), wei], {
+      await write(flow, 'partialWithdrawCollateral', [BigInt(row.loanId), wei], {
         loanStep: feeLoanStep,
       });
-      setDoneMessage(withPayoutOutcome(copy.positions.details.done.collateralWithdrawn, releaseReceipt.logs, undefined));
+      setDoneMessage(`${copy.positions.details.done.collateralWithdrawn}${releaseManagedText}`);
       setWithdrawInput('');
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -3027,7 +3017,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             youMayOwe: copy.positions.details.receipt.nothing,
             youCanLose: copy.positions.details.receipt.nothing,
             fees: copy.positions.details.receipt.feesNone,
-            whenThisEnds: borrowerPayoutRouteNote ?? copy.positions.details.receipt.endsClaim,
+            whenThisEnds: `${copy.positions.details.receipt.endsClaim} ${claimPaysText}`,
           }
         : action === 'claim-lender'
           ? {
@@ -3057,7 +3047,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                 : isRental
                   ? copy.positions.details.receipt.feesRental
                   : copy.positions.details.receipt.feesNone,
-              whenThisEnds: lenderPayoutRouteNote ?? copy.positions.details.receipt.endsClaim,
+              whenThisEnds: `${copy.positions.details.receipt.endsClaim} ${claimPaysText}`,
             }
           : null;
 
@@ -3913,7 +3903,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                       youMayOwe: copy.positions.details.withdrawCollateral.oweNothingMore,
                       youCanLose: copy.positions.details.withdrawCollateral.lose,
                       fees: copy.positions.details.receipt.feesNone,
-                      whenThisEnds: collateralPayoutRouteNote ?? copy.positions.details.withdrawCollateral.ends,
+                      whenThisEnds: `${copy.positions.details.withdrawCollateral.ends}${releaseManagedText}`,
                     }}
                   />
                 </div>

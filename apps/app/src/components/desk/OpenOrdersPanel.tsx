@@ -1421,10 +1421,12 @@ function SignedOrdersBlock({
   // a maker with >100 own orders on one side gets a clipped page and
   // must not read it as "all your signed orders".
   const ownTruncated = signedBook.data?.truncated === true;
+  // The read is scoped to this signer, so every row left out is theirs.
+  const ownUnreadable = (signedBook.data?.unreadable ?? 0) > 0;
 
   const lendingMeta = useTokenMeta(pair?.lendingAsset);
 
-  if (own.length === 0) return null;
+  if (own.length === 0 && !ownUnreadable) return null;
 
   async function cancel(row: IndexedSignedOffer) {
     const flow = beginFlow();
@@ -1462,6 +1464,11 @@ function SignedOrdersBlock({
         // 100; a clipped page must never read as "all your orders".
         <p className="muted" style={{ margin: '0 0 8px', fontSize: '0.8rem' }}>
           {text.signedTruncated}
+        </p>
+      ) : null}
+      {ownUnreadable ? (
+        <p className="muted" style={{ margin: '0 0 8px', fontSize: '0.8rem' }} data-testid="own-signed-unreadable">
+          {text.signedUnreadable}
         </p>
       ) : null}
       {/* #1247 PAG-005 — same window as the on-chain block (the

@@ -752,6 +752,7 @@ function readForcedCloseCopy() {
       need(fc.blockedSequencer, 'blockedSequencer'),
       need(fc.blockedNoConsent, 'blockedNoConsent'),
       need(fc.blockedPriceDistrusted, 'blockedPriceDistrusted'),
+      need(fc.valueUnread, 'valueUnread'),
       need(fc.readyNeedsRoute, 'readyNeedsRoute'),
       // #4537 — a ready loan, held by a wallet the contract refuses as
       // sender: said in place of the state's body, with no control.
@@ -783,6 +784,7 @@ function readForcedCloseCopy() {
       need(fc.blockedSequencer, 'blockedSequencer'),
       need(fc.blockedNoConsent, 'blockedNoConsent'),
       need(fc.blockedPriceDistrusted, 'blockedPriceDistrusted'),
+      need(fc.valueUnread, 'valueUnread'),
       need(fc.readyInKind, 'readyInKind'),
       need(fc.readyUnpricedFallback, 'readyUnpricedFallback'),
       need(fc.readyInternalMatch, 'readyInternalMatch'),
@@ -805,6 +807,7 @@ function readForcedCloseCopy() {
       'blocked-sequencer': need(fc.blockedSequencer, 'blockedSequencer'),
       'blocked-no-consent': need(fc.blockedNoConsent, 'blockedNoConsent'),
       'blocked-price-distrusted': need(fc.blockedPriceDistrusted, 'blockedPriceDistrusted'),
+      'value-unread': need(fc.valueUnread, 'valueUnread'),
       'ready-in-kind': need(fc.readyInKind, 'readyInKind'),
       'ready-unpriced-fallback': need(fc.readyUnpricedFallback, 'readyUnpricedFallback'),
       'ready-internal-match': need(fc.readyInternalMatch, 'readyInternalMatch'),
