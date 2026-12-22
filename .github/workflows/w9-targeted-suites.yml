@@ -8,16 +8,20 @@ permissions:
   contents: read
 jobs:
   suite:
-    name: ${{ matrix.suite }}
+    name: ${{ matrix.suites }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        suite: [VaultAssetKindTest, VaultCommitmentsTest, VaultFactoryFacetTest, OfferFacetTest]
+        suites:
+          - 'EarlyWithdrawalFacetTest,RateAuctionTest'
+          - 'RateAuctionHoldTest,LendingBalanceTest'
+          - 'LoanFacetTest,ReadyBalanceTest'
+          - 'ProtectedVaultTest,Permit2IntegrationTest'
     env:
       FOUNDRY_PROFILE: default
-      SUITE: ${{ matrix.suite }}
+      SUITES: ${{ matrix.suites }}
       TESTED: d23273040aafc47f33063524f9e3fd5aae90bc8e
     defaults:
       run:
@@ -31,9 +35,13 @@ jobs:
       - uses: ./.github/actions/setup-foundry
         with:
           version: v1.8.6
-      - name: Run the suite on the exact commit
+      - name: Run the suites on the exact commit
         run: |
           set -euo pipefail
           [ "$(git rev-parse HEAD)" = "$TESTED" ]
-          ls "test/$SUITE.t.sol"
-          forge test --match-path "test/$SUITE.t.sol"
+          IFS=, read -ra names <<< "$SUITES"
+          for n in "${names[@]}"; do ls "test/$n.t.sol"; done
+          glob="test/{$SUITES}.t.sol"
+          forge test --match-path "$glob" | tee run.log
+          ran=$(grep -c '^Ran [0-9]* tests\? for ' run.log)
+          [ "$ran" -ge "${#names[@]}" ]
