@@ -15,11 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {n: fwd, sha: e8319e3b1c386c58eb56cc9d4177fa74acb47830, glob: 'test/{SharedTopUpTest,StandingInstructionTest,BorrowingFacetTest,BorrowingWalkGasTest,BasketTopUpTest}.t.sol'}
-          - {n: fwd, sha: e8319e3b1c386c58eb56cc9d4177fa74acb47830, glob: 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest,RefreshScriptFacetParityTest,RedeploySelectorParityTest}.t.sol'}
-          - {n: 3b, sha: 52555ae9a1f88e8202ddd5fbb57906b6ed7f5b21, glob: 'test/{SharedTopUpTest,StandingInstructionTest,BorrowingFacetTest,BorrowingWalkGasTest,BasketTopUpTest}.t.sol'}
-          - {n: 3b, sha: 52555ae9a1f88e8202ddd5fbb57906b6ed7f5b21, glob: 'test/{ReserveRefillTest,VaultReserveRefillTest,ExitInstructionTest}.t.sol'}
-          - {n: 3b, sha: 52555ae9a1f88e8202ddd5fbb57906b6ed7f5b21, glob: 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest,RefreshScriptFacetParityTest,RedeploySelectorParityTest}.t.sol'}
+          - {n: w9, sha: 0049a753d188851cc920ff3c8e2683cb30ed4a77, glob: 'test/BasketInKindTest.t.sol'}
+          - {n: w9, sha: 0049a753d188851cc920ff3c8e2683cb30ed4a77, glob: 'test/{BasketLiquidationTest,BasketSaleTest}.t.sol'}
+          - {n: w9, sha: 0049a753d188851cc920ff3c8e2683cb30ed4a77, glob: 'test/{BasketOpenStepTest,BasketExitTest,BasketComposeTest,FallbackGateTest}.t.sol'}
+          - {n: w9, sha: 0049a753d188851cc920ff3c8e2683cb30ed4a77, glob: 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,DeployDiamondIntegrationTest}.t.sol'}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: {persist-credentials: false, submodules: recursive, ref: "${{ matrix.sha }}"}
