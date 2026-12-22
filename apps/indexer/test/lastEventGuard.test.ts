@@ -56,6 +56,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   loan_lifecycle_state: EVENT_ROW,
   rental_rights: EVENT_ROW,
   user_vaults: not('one row per account, written once from the Diamond\'s UserVaultCreated and never changed after'),
+  auction_holds: not('one row per rate auction hold, written once from its first AuctionFundsHeld and never changed after'),
   auto_lend_slot: EVENT_ROW,
   lending_balance: EVENT_ROW,
   basket_slot_assets: EVENT_ROW,

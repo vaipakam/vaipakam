@@ -78,6 +78,7 @@ import {
   recordAutoLendBook,
   seedAutoLendBook,
 } from './autoLendBook';
+import { recordAuctionHolds } from './auctionHolds';
 import {
   quarantineStatements,
   discloseQuarantineReleases,
@@ -3070,6 +3071,10 @@ async function runChainPass(
     // the market ledger's own events. Its two tables only; a later event
     // replaces a group of columns, an older one never.
     await recordAutoLendBook(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
+    // #4987 — which vault holds what for a rate auction, from
+    // AuctionFundsHeld alone. Its own table only; the first event of a hold
+    // is its record.
+    await recordAuctionHolds(env.DB, chainId, logs);
     // #1131 Rate Desk phase 3 — signed-offer book lifecycle. Reconciles the
     // off-chain `signed_offers` rows against the on-chain fill/cancel/nonce
     // events. Runs after the offer/loan passes; it touches only its own table.
