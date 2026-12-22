@@ -48,7 +48,7 @@
 //
 // Gated by KEEPER_ENABLED + REWARD_SANCTIONS_KEEPER_ENABLED.
 
-import { BaseError, ContractFunctionRevertedError, formatUnits, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { BaseError, ContractFunctionRevertedError, formatUnits, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { ownReceipt } from './ownReceipt';
 import {
   DIAMOND_ABI_VIEM,
@@ -345,7 +345,6 @@ const MAX_SETTLE_CALLS_PER_OWNER = 4;
 const ALERT_REPEAT_SEC = 6 * 3600;
 /** How long one send may take to be mined before this tick's sends stop. */
 const RECEIPT_TIMEOUT_MS = 30_000;
-const ORACLE_ABI = parseAbi(['function isSanctioned(address) view returns (bool)']);
 
 /** One candidate's classification, as `getRewardSanctionsStatus` returns it. */
 export interface OwnerSanctionsStatus {
@@ -1295,30 +1294,32 @@ async function runOwnerSettlement(
   return sentAny;
 }
 
-/** Whether the chain's sanctions oracle answers for `owner` right now — a view
- *  read off chain, so a no-chain held owner is observed only when an
- *  observation can record something. No oracle, or a failing read: false. */
-/** Whether the configured oracle answers that `owner` is NOT sanctioned — the
- *  authoritative Clean read an observation commits. False on any failure. */
-async function oracleSaysClean(client: PublicClient, diamond: Address, owner: Address): Promise<boolean> {
+/** `LibVaipakam.SanctionsRead`: what an observation of `owner` would read. */
+const SCREEN_CLEAN = 0;
+const SCREEN_FLAGGED = 1;
+
+/** `ProfileFacet.sanctionsStatus` for `owner`: the three-way read of the
+ *  platform's own list that an observation records from. Null when it did not
+ *  come back. It reads unavailable (2) when no list is set. */
+async function ownListStatus(client: PublicClient, diamond: Address, owner: Address): Promise<number | null> {
   try {
-    const oracle = (await client.readContract({ address: diamond, abi: ABI, functionName: 'getSanctionsOracle' })) as Address;
-    if (!oracle || /^0x0{40}$/i.test(oracle)) return false;
-    return (await client.readContract({ address: oracle, abi: ORACLE_ABI, functionName: 'isSanctioned', args: [owner] })) === false;
+    return Number(await client.readContract({ address: diamond, abi: ABI, functionName: 'sanctionsStatus', args: [owner] }));
   } catch {
-    return false;
+    return null;
   }
 }
 
+/** Whether an observation of `owner` would read clean, which is the read it
+ *  clears a chain on. */
+async function oracleSaysClean(client: PublicClient, diamond: Address, owner: Address): Promise<boolean> {
+  return (await ownListStatus(client, diamond, owner)) === SCREEN_CLEAN;
+}
+
+/** Whether an observation of `owner` can record something now: the list
+ *  answers clean or flagged for them. */
 async function oracleAnswers(client: PublicClient, diamond: Address, owner: Address): Promise<boolean> {
-  try {
-    const oracle = (await client.readContract({ address: diamond, abi: ABI, functionName: 'getSanctionsOracle' })) as Address;
-    if (!oracle || /^0x0{40}$/i.test(oracle)) return false;
-    await client.readContract({ address: oracle, abi: ORACLE_ABI, functionName: 'isSanctioned', args: [owner] });
-    return true;
-  } catch {
-    return false;
-  }
+  const st = await ownListStatus(client, diamond, owner);
+  return st === SCREEN_CLEAN || st === SCREEN_FLAGGED;
 }
 
 /** Resolve every Resolving staging record and domain of `owner`. The page pays
