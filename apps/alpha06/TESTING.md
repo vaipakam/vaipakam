@@ -185,6 +185,9 @@ In Alerts, verify that one borrowing reminder lists both loan numbers and their 
 
 ## Live market updates
 
+After building, run `npm run test:recovery` for an offline browser report of script bytes, DOM timing and requests. Simulate a failed secondary network. Retry that network alone and check that successful networks stay visible. Duplicate polling must share pending reads and changing selection must cancel queued reads.
+
+
 Run `npm run test:markets` and `npm run test:access`. Verify a Base Sepolia change requests a fresh snapshot and an unrelated or malformed frame does nothing. In a browser check refresh after hiding and reopening the tab and continued polling without push.
 
 ## Operator verification

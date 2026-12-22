@@ -1,0 +1,74 @@
+// Run after npm run build. No extension, real wallet, RPC or external requests.
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+const origin = 'https://alpha06.test'
+const output = process.env.RECOVERY_OUTPUT
+if (output) await mkdir(output, { recursive: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+try {
+  for (const theme of ['dark', 'light']) {
+    const page = await browser.newPage({ serviceWorkers: 'block', colorScheme: theme, locale: 'en-US' })
+    page.setDefaultTimeout(8000)
+    let recover=false
+    let calls={}
+    const errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.routeWebSocket('**/*', ws => ws.close())
+    await page.route('**/*', route => {
+      const {origin: host, pathname} = new URL(route.request().url())
+      if (host !== origin) return route.abort()
+      if (pathname === '/api/market') {
+        const id = new URL(route.request().url()).searchParams.get('network') || '84532'
+        calls[id]=(calls[id]||0)+1
+        if (id==='97' && !recover) return route.fulfill({status:503})
+        return route.fulfill({json:{time:Date.now(),offers:[],loans:[]}})
+      }
+      if (!/^\/(?:assets\/[\w.-]+\.(js|css)|[\w-]+\.svg)?$/.test(pathname)) return route.abort()
+      return route.fulfill({ path: 'dist' + (pathname === '/' ? '/index.html' : pathname) })
+    })
+    await page.addInitScript(value => {localStorage.theme = value}, theme)
+    for (const [route, selector] of [['markets','.pairs']]) {
+      await page.goto(origin+'/?network=84532#/'+route)
+      await page.locator(selector).first().waitFor()
+      await page.locator(theme === 'light' ? '.app.light' : '.app:not(.light)').waitFor()
+      for (const width of [390,1366]) {
+        await page.setViewportSize({width,height:844})
+        const id = [route,theme,width].join('-')
+        await page.evaluate(async () => {
+          await document.fonts.ready
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+        })
+        const retry=page.getByRole('button',{name:/Retry BNB/})
+        await retry.waitFor()
+        await page.getByText(/2 of 3 snapshots loaded/).waitFor()
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+        const before = {...calls}
+        recover=true
+        await retry.click()
+        await page.getByText(/3 of 3 snapshots loaded/).waitFor()
+        assert.deepEqual(calls,{...before,97:before[97]+1})
+        const timing = await page.evaluate(()=>({
+          domMs:Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd),
+          scriptBytes:performance.getEntriesByType('resource').filter(r=>r.name.endsWith('.js')).reduce((sum,r)=>sum+r.decodedBodySize,0)
+        }))
+        console.log(JSON.stringify({id,calls,...timing}))
+
+        if (output) await page.screenshot({path:join(output,id+'.png'),fullPage:true,animations:'disabled'})
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1), id+' overflow')
+        assert.deepEqual(errors,[],id)
+        if(width===390) {
+          calls={}
+          recover=false
+          await page.reload()
+        }
+      }
+      console.log(route,theme,'2 widths passed')
+    }
+    await page.close()
+  }
+} finally {
+  await browser.close()
+}
