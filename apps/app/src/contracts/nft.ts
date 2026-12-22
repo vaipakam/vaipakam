@@ -25,6 +25,7 @@ import {
   type ApprovalWhat,
 } from '../chainOnly/standingApprovals';
 import { holdApproval, type ApprovalFlow } from './approvalFlow';
+import { readNotBefore } from './readNotBefore';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 
@@ -405,15 +406,8 @@ async function nftApprovalInForceNotBefore(
   approval: NftApprovalAt,
   notBefore: bigint,
 ): Promise<boolean> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const head = await publicClient.getBlockNumber();
-      if (head >= notBefore) return await readNftApprovalInForce(publicClient, approval, head);
-    } catch {
-      /* ask again below */
-    }
-    await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
-  }
+  const read = await readNotBefore(publicClient, notBefore, (head) => readNftApprovalInForce(publicClient, approval, head));
+  if (read) return read.value;
   throw new Error('The NFT approval could not be read.');
 }
 
