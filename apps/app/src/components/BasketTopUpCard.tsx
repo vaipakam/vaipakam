@@ -36,6 +36,9 @@ import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamon
 import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
+import { creatorVaultAddress } from '../contracts/offerPostProof';
+import { readTxValidUntil } from '../contracts/txDeadline';
+import { signReserveProof } from '../contracts/vaultFundingProof';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { ownFundingVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { COLLATERAL_RESERVE } from '../data/autoExtend';
@@ -44,6 +47,7 @@ import {
   reserveLegSet,
   topUpCalls,
   topUpCleared,
+  topUpFund,
   topUpLevelsSet,
   useBasketTopUp,
   type BasketTopUpRead,
@@ -250,7 +254,15 @@ function BasketTopUpBody({
         await assertErc20BalanceLive({ publicClient, token: asset, owner, amount, symbol: meta?.symbol });
         approving = true;
         await ensureAllowance({ publicClient, walletClient, token: asset, owner, spender: diamond, amount, ...approval.hooks(asset) });
-        const call = topUpCalls.fund(facts.borrowingId, BigInt(loanId), amount);
+        // #3379 B3 part 2c-3a — the reserve is set aside only under the
+        // owner's own `Reserve` commitment, signed in its vault's domain with
+        // the transaction's deadline. One value is signed and sent; its asset
+        // is the reserve's named leg, as the loan names no single collateral.
+        const fund = topUpFund(facts.borrowingId, BigInt(loanId), asset, amount);
+        const validUntil = await readTxValidUntil(publicClient);
+        const vault = await creatorVaultAddress(publicClient, diamond, owner);
+        const proof = await signReserveProof({ walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil }, fund);
+        const call = topUpCalls.fund(fund, proof);
         const { receipt } = await write(call.functionName, call.args);
         approving = false;
         const funded = collateralFunded(receipt.logs as Log[], diamond, owner);

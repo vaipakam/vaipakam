@@ -23,6 +23,7 @@ export {
   reserveLegSet,
   topUpCalls,
   topUpCleared,
+  topUpFund,
   topUpLevelsSet,
   type BasketTopUpRead,
 } from '@vaipakam/lib/basketTopUpRead';

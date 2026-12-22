@@ -16,6 +16,8 @@
  */
 import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import type { VaultProof } from './offerPostCommitment';
+import { reserveArgs, type ReserveFund } from './vaultFundingCommitment';
 import { COLLATERAL_RESERVE_KIND, type BasketTopUpFacts, type TopUpBounds } from './basketTopUp';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -168,6 +170,18 @@ export function topUpTarget(borrowingId: bigint, loanId: bigint): readonly [bigi
   return loanId !== 0n ? [0n, loanId] : [borrowingId, 0n];
 }
 
+/**
+ * What adding `amount` to the collateral reserve sets aside, as the owner's
+ * `Reserve` commitment and the call both name it. The asset is the reserve's
+ * own leg (`facts.reserveLeg`), never the loan's `collateralAsset`, which is
+ * empty on a basket loan. Sign this value and hand the same one to
+ * {@link topUpCalls}.fund, so what is signed is what is sent.
+ */
+export function topUpFund(borrowingId: bigint, loanId: bigint, reserveLeg: Address, amount: bigint): ReserveFund {
+  const [b, l] = topUpTarget(borrowingId, loanId);
+  return { asset: reserveLeg, amount, borrowingId: b, loanId: l, kind: COLLATERAL_RESERVE_KIND };
+}
+
 /** The arguments of each step's call, one shape for both apps. The first
  *  three name the loan or the borrowing through {@link topUpTarget}, so a
  *  step on a loan with no borrowing yet opens one for it. */
@@ -176,9 +190,11 @@ export const topUpCalls = {
     functionName: 'setReserveLeg' as const,
     args: [...topUpTarget(borrowingId, loanId), asset] as const,
   }),
-  fund: (borrowingId: bigint, loanId: bigint, amount: bigint) => ({
+  /** `fund` from {@link topUpFund}, with the proof of the owner's `Reserve`
+   *  commitment to it (#3379 B3 part 2c-3a). */
+  fund: (fund: ReserveFund, proof: VaultProof) => ({
     functionName: 'fundBorrowingReserve' as const,
-    args: [...topUpTarget(borrowingId, loanId), COLLATERAL_RESERVE_KIND, amount] as const,
+    args: [...reserveArgs(fund), proof] as const,
   }),
   /** `setStandingInstructions` with the top-up levels; `instructions` is
    *  `topUpInstructionInput(trigger, target)`. */

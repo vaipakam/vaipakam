@@ -4,7 +4,7 @@
  * that acted, and says nothing when the receipt does not carry it.
  */
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, encodeEventTopics, type AbiEvent, type Address, type Hex, type Log } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, type AbiEvent, type Address, type Hex, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import {
   collateralFunded,
@@ -12,11 +12,14 @@ import {
   readBasketTopUp,
   reserveLegSet,
   topUpCalls,
+  topUpFund,
   topUpCleared,
   topUpLevelsSet,
   topUpRunMoved,
   topUpTarget,
 } from './basketTopUpRead';
+import { dryRunProof } from './offerPostCommitment';
+import { RESERVE_COLLATERAL, reserveCommitment } from './vaultFundingCommitment';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Address;
 const OTHER = '0x00000000000000000000000000000000000000e2' as Address;
@@ -126,6 +129,18 @@ describe('topUpCleared', () => {
 });
 
 describe('topUpTarget and topUpCalls', () => {
+  const PROOF = dryRunProof({ nonce: 1n, deadline: 2n });
+  it('sends exactly the reserve funding that is signed: the leg, the amount, the loan and the kind, then the proof', () => {
+    const fund = topUpFund(7n, 42n, WETH, 5n);
+    expect(fund).toEqual({ asset: WETH, amount: 5n, borrowingId: 0n, loanId: 42n, kind: RESERVE_COLLATERAL });
+    const call = topUpCalls.fund(fund, PROOF);
+    expect(call.args).toEqual([0n, 42n, RESERVE_COLLATERAL, 5n, PROOF]);
+    expect(reserveCommitment(fund, { nonce: 1n, deadline: 2n }).message).toMatchObject({
+      setAsideAsset: WETH, setAsideAmount: 5n, borrowingId: 0n, loanId: 42n, reserveKind: RESERVE_COLLATERAL,
+    });
+    // The arguments encode against the compiled Diamond's own signature.
+    expect(() => encodeFunctionData({ abi: DIAMOND_ABI_VIEM, functionName: call.functionName, args: call.args } as never)).not.toThrow();
+  });
   it('names the loan alone when it is known, so a borrowing already opened is never named beside it', () => {
     expect(topUpTarget(7n, 42n)).toEqual([0n, 42n]);
     expect(topUpTarget(0n, 42n)).toEqual([0n, 42n]);
@@ -134,7 +149,7 @@ describe('topUpTarget and topUpCalls', () => {
   it('builds every step that may open a borrowing with exactly one identifier', () => {
     const calls = [
       topUpCalls.setReserveLeg(7n, 42n, WETH).args,
-      topUpCalls.fund(7n, 42n, 5n).args,
+      topUpCalls.fund(topUpFund(7n, 42n, WETH, 5n), PROOF).args,
       topUpCalls.arm(7n, 42n, { any: 1 }).args,
     ];
     for (const a of calls) expect([a[0], a[1]]).toEqual([0n, 42n]);
