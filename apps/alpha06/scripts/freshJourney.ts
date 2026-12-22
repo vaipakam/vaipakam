@@ -103,8 +103,9 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       await call('evm_setNextBlockTimestamp',[Number(timestamp)])
       await call('evm_mine')
       await refresh()
-      await visit('freshDeadlines',borrowerSession,{id:loan.id})
-      await visit('freshDeadlines',lenderSession,{id:loan.id,other:borrower})
+      const step=timestamp>deadlines[3]?'freshAfterGrace':'freshDeadlines'
+      await visit(step,borrowerSession,{id:loan.id})
+      await visit(step,lenderSession,{id:loan.id,other:borrower})
     }finally{assert.ok(await call('evm_revert',[restore]))}
   }
   const state = await snapshot(loan)

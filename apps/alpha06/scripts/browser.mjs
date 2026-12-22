@@ -371,11 +371,13 @@ export async function visit(
         await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
         assert.equal(tx.length,1)
       },
-      async freshDeadlines(){
+      freshAfterGrace:()=>scenarios.freshDeadlines(true),
+      async freshDeadlines(after=false){
         await click(other?'Manage lending':'Manage borrowing',loanRow())
         await dialog.getByText(/Ordinary repayment closed|Late charges can accrue/).first().waitFor()
         assert.equal(await btn('Review listing').count(),0)
         const closed=await dialog.getByText(/Ordinary repayment closed/).count()
+        assert.equal(Boolean(closed),after)
         if(!other)assert.equal(await btn('Full repayment').count(),closed?0:1)
         await width()
         await captureFresh((other?'-lender':'-borrower')+(closed?'-after':'-grace'))
@@ -397,6 +399,7 @@ export async function visit(
           await captureFresh(option==='Add collateral'?'-risk-add':'-risk-pay')
         }
         await dialog.getByText(/Estimated debit/).first().waitFor()
+        await dialog.locator('.loanFacts[aria-label="Payment estimate"]').evaluate(el=>el.scrollIntoView({block:'center'}))
         await captureFresh("-estimate")
         await click('Review partial repayment',dialog)
         await dialog.getByText(/Estimated health after payment · [0-9]/).waitFor()

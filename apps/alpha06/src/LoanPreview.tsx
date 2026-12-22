@@ -62,27 +62,41 @@ export function PartialCost({ s, n }: { s: State; n: bigint }) {
     <section className="loanFacts draftRisk" aria-label="Payment estimate">
       <strong>Estimated debit · {coin(q.payerTotal)}</strong>
       <dl>
-        <dt>Principal payment</dt>
-        <dd>{coin(n)}</dd>
-        <dt>Interest</dt>
-        <dd>{coin(q.interestCharged - q.lateFee)}</dd>
-        <dt>Late fee</dt>
-        <dd>{coin(q.lateFee)}</dd>
-        <dt>Principal left</dt>
-        <dd>{coin(q.remainingAfter)}</dd>
-        <dt>Health · before → after</dt>
-        <dd>
-          {healthTextAtOpen(s.hf)} → {healthTextAtOpen(q.hf)}
-        </dd>
-        <dt>LTV · before → after</dt>
-        <dd>
-          {s.ltv === undefined ? 'Unavailable' : pct(Number(s.ltv))} →{' '}
-          {q.ltv === undefined ? 'Unavailable' : pct(Number(q.ltv))}
-        </dd>
-        <dt>Collateral unchanged</dt>
-        <dd>
-          {exact(collateralAmount)} {s.p.pair.pledge}
-        </dd>
+        <div>
+          <dt>Principal payment</dt>
+          <dd>{coin(n)}</dd>
+        </div>
+        <div>
+          <dt>Interest</dt>
+          <dd>{coin(q.interestCharged - q.lateFee)}</dd>
+        </div>
+        <div>
+          <dt>Late fee</dt>
+          <dd>{coin(q.lateFee)}</dd>
+        </div>
+        <div>
+          <dt>Principal left</dt>
+          <dd>{coin(q.remainingAfter)}</dd>
+        </div>
+        <div>
+          <dt>Health · before → after</dt>
+          <dd>
+            {healthTextAtOpen(s.hf)} → {healthTextAtOpen(q.hf)}
+          </dd>
+        </div>
+        <div>
+          <dt>LTV · before → after</dt>
+          <dd>
+            {s.ltv === undefined ? 'Unavailable' : pct(Number(s.ltv))} →{' '}
+            {q.ltv === undefined ? 'Unavailable' : pct(Number(q.ltv))}
+          </dd>
+        </div>
+        <div>
+          <dt>Collateral unchanged</dt>
+          <dd>
+            {exact(collateralAmount)} {s.p.pair.pledge}
+          </dd>
+        </div>
       </dl>
       <small>Block {String(s.block)} · Interest and discounts can change at confirmation.</small>
     </section>

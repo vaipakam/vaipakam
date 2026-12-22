@@ -16,37 +16,51 @@ export function LoanSummary({ s }: { s: State }) {
           {p.borrower ? 'Borrowing' : 'Lending'} · {pct(Number(loan.interestRateBps))} APR
         </strong>
         <dl>
-          <dt>Principal outstanding</dt>
-          <dd>{coin(loan.principal)}</dd>
+          <div>
+            <dt>Principal outstanding</dt>
+            <dd>{coin(loan.principal)}</dd>
+          </div>
           {p.borrower ? (
             current !== 2 && (
               <>
-                <dt>Full repayment</dt>
-                <dd>{coin(s.payoff || undefined)}</dd>
+                <div>
+                  <dt>Full repayment</dt>
+                  <dd>{coin(s.payoff || undefined)}</dd>
+                </div>
               </>
             )
           ) : (
             <>
-              <dt>
-                Holder interest <Help topic="lending/records" />
-              </dt>
-              <dd>{coin(s.earned)}</dd>
-              <dt>Held payments</dt>
-              <dd>{coin(s.held)}</dd>
+              <div>
+                <dt>
+                  Holder interest <Help topic="lending/records" />
+                </dt>
+                <dd>{coin(s.earned)}</dd>
+              </div>
+              <div>
+                <dt>Held payments</dt>
+                <dd>{coin(s.held)}</dd>
+              </div>
             </>
           )}
-          <dt>Collateral</dt>
-          <dd>
-            {exact(loan.collateralAmount)} {p.pair.pledge}
-          </dd>
-          <dt>
-            LTV · Health <Help topic="borrowing/loan-to-value" />
-          </dt>
-          <dd>
-            {s.ltv === undefined ? 'Unavailable' : pct(Number(s.ltv))} · {healthTextAtOpen(s.hf)}
-          </dd>
-          <dt>Liquidation threshold</dt>
-          <dd>{loan.liquidationLtvBpsAtInit ? pct(loan.liquidationLtvBpsAtInit) : 'Unavailable'}</dd>
+          <div>
+            <dt>Collateral</dt>
+            <dd>
+              {exact(loan.collateralAmount)} {p.pair.pledge}
+            </dd>
+          </div>
+          <div>
+            <dt>
+              LTV · Health <Help topic="borrowing/loan-to-value" />
+            </dt>
+            <dd>
+              {s.ltv === undefined ? 'Unavailable' : pct(Number(s.ltv))} · {healthTextAtOpen(s.hf)}
+            </dd>
+          </div>
+          <div>
+            <dt>Liquidation threshold</dt>
+            <dd>{loan.liquidationLtvBpsAtInit ? pct(loan.liquidationLtvBpsAtInit) : 'Unavailable'}</dd>
+          </div>
         </dl>
         {!p.borrower && <small>Interest and held payments are separate records. Final proceeds may differ.</small>}
       </div>
