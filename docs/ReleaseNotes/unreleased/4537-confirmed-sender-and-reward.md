@@ -1,4 +1,4 @@
-## Thread — A wallet confirmed on the sanctions list stays refused when the list can't be read (PR #<n>)
+## Thread — A wallet confirmed on the sanctions list stays refused when the list can't be read (PR #5012)
 
 Anyone may liquidate an unhealthy loan or settle an overdue interest period, and is paid a reward for it. A wallet on the sanctions list was already refused. When the list itself could not be read, though, these steps let everyone through, including a wallet already confirmed as listed. They now remember that confirmation, as the default and the exit runs do.
 
