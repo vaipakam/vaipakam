@@ -434,7 +434,8 @@ describe("POST /signed-offers — a lender's \"either\" marks (#3621, #4733, Cod
     }
     const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: '7', useFullTermInterest: true }));
     expect(res.status).toBe(201);
-  });
+    // Four accepted posts at about a second each, near the default five-second limit.
+  }, 60_000);
 
   it('refuses "this term or shorter" on an offer that owes interest by time (ShorterTermNeedsFullTermInterest)', async () => {
     const res = await post(makeEnv(null), makeOrder({ lifecycleFlex: '4', useFullTermInterest: false }));
