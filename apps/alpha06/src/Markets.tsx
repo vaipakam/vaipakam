@@ -1,5 +1,5 @@
 import './marketFilters.css'
-import { marketMatches, persistMarketPreference, readMarketPreference, recordMarket } from './marketPreferences.ts'
+import { assetMatch, marketMatches, persistMarketPreference, readMarketPreference, recordMarket } from './marketPreferences.ts'
 import { names } from './model.ts'
 import { WalletAction } from './walletContext.ts'
 import { recentLoans } from './discovery.ts'
@@ -93,7 +93,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
   const list = rows
     .filter(
       ({ pair, orders, loans, assets, key, id }) =>
-        (!loan || loan === pair.coin) && (!pledge || pledge === pair.pledge) &&
+        assetMatch(pair, loan, pledge) &&
         marketMatches(q, [pair.id, assets[pair.coin], assets[pair.pledge], chains.find(c=>c.id===id)?.name ?? '']) &&
         (tab === 'Active' ? orders.length || loans.length : tab === 'Watchlist' ? stars.includes(key) : true),
     )

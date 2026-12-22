@@ -26,3 +26,7 @@ export function recordMarket(key: string) {
   const previous = readMarketPreference('alpha06:opened')
   persistMarketPreference('alpha06:opened', [key, ...previous.filter(k => k !== key)].slice(0, 10))
 }
+
+export function assetMatch(pair: {coin:string; pledge:string}, loan:string, pledge:string) {
+  return (!loan || loan === pair.coin) && (!pledge || pledge === pair.pledge)
+}
