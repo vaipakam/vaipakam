@@ -122,3 +122,11 @@ test('the warning band is ten percentage points and over-cap drafts stay visible
   assert.equal(m.ltv, 6000n)
   assert.equal(riskBand(Number(m.target), 6000), 'over')
 })
+
+test('an opening at the cap also satisfies the separately rounded health floor', () => {
+  const p = { debt: [1n, 0], pledge: [1n, 0] } as const
+  const bounds = { line: 9000, required: (15n * scale) / 10n }
+  assert.equal(targetAmount(p, true, 1n, 6000n, bounds), 3n)
+  assert.equal(targetAmount(p, false, 2n, 6000n, bounds), undefined)
+  assert.equal(targetAmount(p, false, 3n, 6000n, bounds), 1n)
+})

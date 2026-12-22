@@ -63,7 +63,7 @@ export function DraftRisk({
   const minimum = find ? 0n : r.minimum
   const lower = p && !fixedLoan && minimum ? orderLower(p, minimum, c) : 1n
   const metrics = p && draftMetrics(p, a, c, line)
-  const limit = p && targetAmount(p, fixedLoan, fixed, upper)
+  const limit = p && targetAmount(p, fixedLoan, fixed, upper, r)
   return (
     <section className="draftRisk">
       <strong>
@@ -111,7 +111,7 @@ export function DraftRisk({
           ) : (
             <>
               <small>
-                {fixedLoan ? 'Min. collateral ' : 'Max. loan '}
+                {fixedLoan ? 'Collateral at cap ' : 'Loan at cap '}
                 {exact(limit)} {fixedLoan ? pair.pledge : pair.coin}
                 {lower > 1n ? ' · First step by order size ' + pct(Number(lower)) + ' LTV' : ''}
               </small>
@@ -122,7 +122,7 @@ export function DraftRisk({
                 metrics={metrics}
                 value={metrics && Number(metrics.target)}
                 change={(v) => {
-                  const n = targetAmount(p, fixedLoan, fixed, BigInt(v))
+                  const n = targetAmount(p, fixedLoan, fixed, BigInt(v), r)
                   if (n) (fixedLoan ? setPledge : setLoan)(exact(n))
                 }}
               />

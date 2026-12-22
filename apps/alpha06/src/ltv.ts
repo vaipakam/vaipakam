@@ -35,11 +35,35 @@ export function healthLabel(hf: bigint) {
     : String(hundredths / 100n) + '.' + String(hundredths % 100n).padStart(2, '0')
 }
 
-export function targetAmount(p: Prices, fixedLoan: boolean, fixed: bigint, bps: bigint) {
+// Apply both rounding steps in the health check as well as the LTV target.
+// Even at the same nominal percentage they can differ by a smallest unit.
+export function targetAmount(
+  p: Prices,
+  fixedLoan: boolean,
+  fixed: bigint,
+  bps: bigint,
+  bounds?: { required: bigint; line: number },
+) {
   if (!priced(p.debt) || !priced(p.pledge) || fixed <= 0n || bps < 1n || bps > 10000n) return
-  const n = fixedLoan
-    ? ceil(ceil(ceil(fixed * p.debt[0], unit(p.debt)) * 10000n, bps) * unit(p.pledge), p.pledge[0])
-    : (((((fixed * p.pledge[0]) / unit(p.pledge)) * bps) / 10000n) * unit(p.debt)) / p.debt[0]
+  if (bounds && (!bounds.required || !bounds.line)) return
+  let n: bigint
+  if (fixedLoan) {
+    const debt = ceil(fixed * p.debt[0], unit(p.debt))
+    let needed = ceil(debt * 10000n, bps)
+    if (bounds) {
+      const floor = ceil(ceil(debt * bounds.required, scale) * 10000n, BigInt(bounds.line))
+      if (needed < floor) needed = floor
+    }
+    n = ceil(needed * unit(p.pledge), p.pledge[0])
+  } else {
+    const value = (fixed * p.pledge[0]) / unit(p.pledge)
+    let allowed = (value * bps) / 10000n
+    if (bounds) {
+      const maximum = (((value * BigInt(bounds.line)) / 10000n) * scale) / bounds.required
+      if (allowed > maximum) allowed = maximum
+    }
+    n = (allowed * unit(p.debt)) / p.debt[0]
+  }
   if (n > 0n && n < 10n ** 54n) return n
 }
 export function orderLower(p: Prices, minimum: bigint, c: bigint) {
