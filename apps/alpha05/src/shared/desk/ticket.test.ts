@@ -17,7 +17,7 @@ const filled: TicketInput = { ...DEFAULT_TICKET, amount: '1.5', collateral: '300
 
 describe('checkTicket (OFF-74)', () => {
   it('parses every figure exactly when nothing is in the way', () => {
-    expect(checkTicket(filled, ready)).toEqual({ ok: true, amount: 15n * 10n ** 17n, minFill: 15n * 10n ** 17n, collateral: 3_000_000_000n, rateBps: 725n, taker: null });
+    expect(checkTicket(filled, ready)).toEqual({ ok: true, amount: 15n * 10n ** 17n, minFill: 15n * 10n ** 17n, collateral: 3_000_000_000n, rateBps: 725n, taker: null, listed: [] });
   });
 
   it('reports only the first blocker, in the fixed order', () => {

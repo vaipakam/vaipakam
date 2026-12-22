@@ -52,6 +52,9 @@ export interface BookSignedOrder extends MySignedOrder {
    *  this one signature (the other orders' hashes and its index), which the
    *  fill sends with it; null when it was signed alone. */
   set: SignedOfferPlacement | null;
+  /** #4811 — the taker's own proof that it is on the order's list, from the
+   *  private link it was sent; absent for an order that needs none. */
+  takerProof?: Hex[];
 }
 
 export interface MarketSignedBook {

@@ -2,16 +2,16 @@ import { Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { useAccount, usePublicClient } from 'wagmi';
-import { signedTakerStage } from '@vaipakam/lib/signedOfferWire';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { useContacts } from '../../shared/contacts/contacts';
 import { withNickname } from '../../shared/contacts/contactText';
-import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
+import { useCopy, type CopyAccess, type CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence } from '../../shared/desk/cancelSigned';
-import { bookOrderFromLink, checkMakerSignature, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
+import { bookOrderFromLink, checkMakerSignature, linkWallet, namesList, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
 import { openToAllTime, opensToAll } from '../../shared/desk/signNew';
+import { stageFor } from '../../shared/desk/takerStages';
 import { SIGNED_LENDER } from '../../shared/desk/signedOrder';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
@@ -53,7 +53,9 @@ interface Slot {
  * other wallet is told the offer is for another wallet, and the protocol
  * would refuse its fill anyway. An order that opens to any wallet (#4810)
  * says from when, and from that time on the chain's clock any wallet but
- * the signer is offered the same review.
+ * the signer is offered the same review. A link to one of several wallets
+ * (#4811) carries that wallet's proof: the page says when that wallet may
+ * take it and that others may too, and names none of them.
  */
 export function PrivatePage() {
   const copy = useCopy();
@@ -98,6 +100,14 @@ export function PrivatePage() {
     );
   }
   return <PrivateOffer offer={read.data} chain={chain} />;
+}
+
+/** #4811 — when the wallet a list order's link is for may take it, as the
+ *  order signs it, and that others may too, without saying who. */
+function whenText(offer: PrivateLinkOffer, { text, format }: Pick<CopyAccess, 'text' | 'format'>): string {
+  const at = offer.order.listOpenAt;
+  if (offer.proof === undefined) return format('privateLink.whenFirst', { at: formatUtc(BigInt(at)) });
+  return at === '0' ? text('privateLink.whenList') : format('privateLink.whenListFrom', { at: formatUtc(BigInt(at)) });
 }
 
 function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: SupportedChain }) {
@@ -152,12 +162,18 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
     retry: 1,
   });
   const openNow = opens && chainNow.data !== undefined && chainNow.data >= opensAt;
+  // #4811 — the wallet this link is for: the one the order names, or the one
+  // listed wallet whose proof the link carries. The page never says who else
+  // the order is for.
+  const forWallet = linkWallet(offer);
+  const list = namesList(o);
   // #4810 (Codex #4884 r3) — who may take it, by the one off-chain copy of
-  // the contract's taker rule (`signedTakerStage`), at the chain's clock.
+  // the contract's taker rule (`stageFor` reads it), at the chain's clock.
   // Before that read answers, no stated time counts as reached (clock 0), so
-  // only the named wallet passes. This app sends no list proof, so a listed
-  // wallet that is not the named one waits for the open time.
-  const mayTake = viewer !== null && signedTakerStage(o, viewer, chainNow.data ?? 0n) === null;
+  // a wallet whose turn needs a time to pass is not offered the review.
+  const onList = offer.proof !== undefined && viewer !== null && viewer.toLowerCase() === offer.proof.wallet;
+  const stage = viewer === null ? null : stageFor(o, viewer, onList, chainNow.data ?? 0n);
+  const mayTake = stage?.kind === 'openNow';
   // #4811: the maker under the reader's own nickname for them, only once the
   // signature proves the link came from that wallet; an unproven link names
   // a maker it may not be from, and a familiar name would lend it trust.
@@ -176,7 +192,8 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   const rows: { label: CopyKey; value: string; testId: string }[] = [
     { label: 'privateLink.rowNetwork', value: chainName, testId: 'private-network' },
     { label: signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed', value: maker, testId: 'private-maker' },
-    { label: opens ? 'privateLink.rowTakerUntil' : 'privateLink.rowTaker', value: o.allowedTaker, testId: 'private-taker' },
+    { label: list ? 'privateLink.rowLinkFor' : opens ? 'privateLink.rowTakerUntil' : 'privateLink.rowTaker', value: forWallet, testId: 'private-taker' },
+    ...(list ? [{ label: 'privateLink.rowWhen' as CopyKey, value: whenText(offer, copy), testId: 'private-when' }] : []),
     ...(opens
       ? [{ label: 'privateLink.rowOpensToAll' as CopyKey, value: format(openNow ? 'privateLink.openedToAll' : 'privateLink.opensToAllAt', { at: formatUtc(opensAt) }), testId: 'private-opens' }]
       : []),
@@ -196,7 +213,7 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
       <h1>{text('privateLink.pageTitle')}</h1>
       {signature === 'valid' && (
         <p className="tier-a" data-testid="private-lead">
-          {format(lender ? 'privateLink.leadLend' : 'privateLink.leadBorrow', { maker, taker: o.allowedTaker })}
+          {format(lender ? 'privateLink.leadLend' : 'privateLink.leadBorrow', { maker, taker: forWallet })}
         </p>
       )}
       {signature === 'checking' && (
@@ -226,7 +243,7 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
           </Fragment>
         ))}
       </dl>
-      {!connected && <p className="tier-a" data-testid="private-connect">{text('privateLink.connect')}</p>}
+      {!connected && <p className="tier-a" data-testid="private-connect">{text(list ? 'privateLink.connectList' : 'privateLink.connect')}</p>}
       {connected && !onNetwork && (
         <div data-testid="private-other-network">
           <Notice tone="warn" tier="A">
@@ -236,15 +253,30 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
       )}
       {onNetwork && signerIsYou && (
         <p className="tier-a" data-testid="private-yours">
-          {format('privateLink.signerIsYou', { taker: o.allowedTaker })}
+          {format(list ? 'privateLink.signerIsYouList' : 'privateLink.signerIsYou', { taker: forWallet })}
         </p>
       )}
-      {onNetwork && !signerIsYou && !mayTake && (
+      {onNetwork && !signerIsYou && stage?.kind === 'from' && chainNow.data !== undefined && (
+        <p className="tier-a" data-testid="private-stage" data-kind="from">
+          {format('privateLink.stageFrom', { at: formatUtc(stage.at) })}
+        </p>
+      )}
+      {onNetwork && !signerIsYou && stage?.kind === 'from' && chainNow.data === undefined && (
+        <p className="tier-a" data-testid="private-stage" data-kind="unread">
+          {text(chainNow.isError ? 'privateLink.stageUnread' : 'privateLink.stageReading')}
+        </p>
+      )}
+      {onNetwork && !signerIsYou && stage?.kind === 'openNow' && (list || stage.onlyUntil !== null) && (
+        <p className="tier-a" data-testid="private-stage" data-kind={stage.onlyUntil === null ? 'open' : 'only-you'}>
+          {stage.onlyUntil === null ? text('privateLink.stageOpenNow') : format('privateLink.stageOnlyYou', { at: formatUtc(stage.onlyUntil) })}
+        </p>
+      )}
+      {onNetwork && !signerIsYou && stage?.kind === 'notThisWallet' && (
         <div data-testid="private-other-wallet">
           <Notice tone="danger" tier="A">
             {opens
-              ? format('privateLink.otherWalletUntil', { taker: o.allowedTaker, viewer: viewer ?? '', at: formatUtc(opensAt) })
-              : format('privateLink.otherWallet', { taker: o.allowedTaker, viewer: viewer ?? '' })}
+              ? format(list ? 'privateLink.otherWalletListUntil' : 'privateLink.otherWalletUntil', { taker: forWallet, viewer: viewer ?? '', at: formatUtc(opensAt) })
+              : format(list ? 'privateLink.otherWalletList' : 'privateLink.otherWallet', { taker: forWallet, viewer: viewer ?? '' })}
           </Notice>
         </div>
       )}

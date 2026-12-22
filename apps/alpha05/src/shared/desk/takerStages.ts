@@ -6,8 +6,8 @@
  *
  *   anyone · W · L · W then L · W then anyone · L then anyone · W, L, anyone
  *
- * `stagePlan` refuses a form the protocol refuses (the static half of
- * `LibSignedOffer.takerRule`, the same refusals the book's intake makes) and
+ * `stagePlan` refuses a form the protocol refuses (the static half of its
+ * taker rule, read from the one off-chain copy in `@vaipakam/lib`) and
  * the forms this app never signs: a stage time not after the review's clock,
  * or not before the order ends (a stage that never opens). `stageFor` reads
  * the rule for one wallet at one time, the way a fill would, for the page a
@@ -16,6 +16,8 @@
  * Pure. The sentences that state a plan live with the copy; this module only
  * says what each stage is.
  */
+import { signedTakerFormProblem, signedTakerStage, type SignedTakerFormProblem } from '@vaipakam/lib/signedOfferWire';
+
 type Hex = `0x${string}`;
 
 const ZERO_ADDRESS = /^0x0{40}$/i;
@@ -65,23 +67,27 @@ export interface StagePlan {
 const big = (v: string | bigint): bigint => (typeof v === 'bigint' ? v : BigInt(v));
 
 /** The protocol's static refusal of the fields, or null when the form is one
- *  it takes. */
+ *  it takes: the shared copy of the contract's rule (`signedTakerFormProblem`,
+ *  the one the book's intake reads), in this module's words. */
 export function stageFormProblem(f: TakerFields): StageProblem | null {
-  const named = !ZERO_ADDRESS.test(f.allowedTaker);
-  const listed = !ZERO_ROOT.test(f.takerRoot);
-  const listOpenAt = big(f.listOpenAt);
-  const openToAllAt = big(f.openToAllAt);
-  if (listOpenAt !== 0n) {
-    if (!(named && listed)) return 'listTimeWithoutBoth';
-  } else if (named && listed) {
-    return 'listAndTakerWithoutListTime';
-  }
-  if (openToAllAt !== 0n) {
-    if (!named && !listed) return 'openTimeWithoutTaker';
-    if (listOpenAt !== 0n && openToAllAt <= listOpenAt) return 'openTimeNotAfterListTime';
-  }
-  return null;
+  const problem = signedTakerFormProblem(wire(f));
+  return problem === null ? null : FORM_PROBLEM[problem];
 }
+
+const FORM_PROBLEM: Readonly<Record<SignedTakerFormProblem, StageProblem>> = {
+  ListTimeWithoutBoth: 'listTimeWithoutBoth',
+  TakerListAndTaker: 'listAndTakerWithoutListTime',
+  OpenTimeWithoutTaker: 'openTimeWithoutTaker',
+  OpenTimeNotAfterListTime: 'openTimeNotAfterListTime',
+};
+
+/** The fields as the shared rule reads them (lower case, decimal text). */
+const wire = (f: TakerFields) => ({
+  allowedTaker: f.allowedTaker.toLowerCase(),
+  takerRoot: f.takerRoot.toLowerCase(),
+  listOpenAt: String(f.listOpenAt),
+  openToAllAt: String(f.openToAllAt),
+});
 
 /**
  * The stages an order would be signed with, or why it is not signed: every
@@ -120,27 +126,17 @@ export type StageForWallet =
 
 /**
  * The rule as a fill at `now` would apply it to `wallet` (`onList`: the
- * wallet holds a proof that checks against the order's root). An open-to-all
- * time already reached lets anyone; the named wallet may always take; a
- * listed wallet from the list's time; anyone where no rule is set. The
- * open-to-all time is stated separately by the page, from the order.
+ * wallet holds a proof that checks against the order's root). Whether the
+ * wallet may take it is the shared rule's answer (`signedTakerStage`); this
+ * only adds the time a page states beside it. The open-to-all time is stated
+ * separately by the page, from the order.
  */
 export function stageFor(f: TakerFields, wallet: Hex, onList: boolean, now: bigint): StageForWallet {
-  if (stageFormProblem(f) !== null) return { kind: 'notThisWallet' };
-  const named = !ZERO_ADDRESS.test(f.allowedTaker);
-  const listed = !ZERO_ROOT.test(f.takerRoot);
-  const listOpenAt = big(f.listOpenAt);
-  const openToAllAt = big(f.openToAllAt);
-  if (!named && !listed) return { kind: 'openNow', onlyUntil: null };
-  if (openToAllAt !== 0n && now >= openToAllAt) return { kind: 'openNow', onlyUntil: null };
-  if (named && f.allowedTaker.toLowerCase() === wallet.toLowerCase()) {
-    // The named wallet's turn is its own until the list or anyone joins it.
-    const next = listed ? listOpenAt : openToAllAt;
-    return { kind: 'openNow', onlyUntil: next !== 0n && now < next ? next : null };
-  }
-  if (listed && onList) {
-    if (listOpenAt !== 0n && now < listOpenAt) return { kind: 'from', at: listOpenAt };
-    return { kind: 'openNow', onlyUntil: null };
-  }
-  return { kind: 'notThisWallet' };
+  const refusal = signedTakerStage(wire(f), wallet, now, onList);
+  if (refusal === 'ListNotYetOpen') return { kind: 'from', at: big(f.listOpenAt) };
+  if (refusal !== null) return { kind: 'notThisWallet' };
+  // The named wallet's turn is its own until the list or anyone joins it.
+  const named = f.allowedTaker.toLowerCase() === wallet.toLowerCase();
+  const next = !named ? 0n : ZERO_ROOT.test(f.takerRoot) ? big(f.openToAllAt) : big(f.listOpenAt);
+  return { kind: 'openNow', onlyUntil: next !== 0n && now < next ? next : null };
 }

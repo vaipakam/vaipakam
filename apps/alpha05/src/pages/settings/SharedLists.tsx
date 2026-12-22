@@ -21,6 +21,7 @@ import {
   type SignedList,
 } from '../../shared/contacts/sharedList';
 import { useCopy } from '../../shared/copy/useCopy';
+import { OrdersStillLetting } from '../../shared/desk/OrdersStillLetting';
 import { LinkShare } from '../../shared/link/LinkShare';
 import { signTypedDataFor } from '../../shared/tx/walletGuard';
 import { FormField } from '../../shared/ui/FormField';
@@ -69,6 +70,9 @@ export function SharedLists() {
   const draft = held !== null && own !== null && sameWallet(held.owner, own.account) ? held : null;
   const setDraft = (d: { base: KeptList | null; name: string; chosen: string[] } | null) =>
     setHeld(d === null || own === null ? null : { ...d, owner: own.account });
+  // The wallets the last signed version left out, for the orders that still
+  // let them take: a signed order keeps the wallets it was signed for.
+  const [removed, setRemoved] = useState<{ owner: string; wallets: string[] } | null>(null);
   const [tried, setTried] = useState(false);
   const [signing, setSigning] = useState<'busy' | 'failed' | 'conflict' | null>(null);
 
@@ -116,6 +120,8 @@ export function SharedLists() {
         setSigning('conflict');
         return;
       }
+      const gone = (draft?.base?.list.wallets ?? []).map((w) => w.wallet).filter((w) => !issued.wallets.some((i) => sameWallet(i.wallet, w)));
+      setRemoved(gone.length === 0 ? null : { owner: own.account, wallets: gone });
       setDraft(null);
       setTried(false);
       setSigning(null);
@@ -177,6 +183,9 @@ export function SharedLists() {
             );
           })}
         </ul>
+      )}
+      {own !== null && removed !== null && sameWallet(removed.owner, own.account) && (
+        <OrdersStillLetting chainId={own.chainId} account={own.account} wallets={removed.wallets} copy={copy} />
       )}
       {own === null ? (
         <p className="tier-b" data-testid="shared-lists-connect">{text('sharedList.yoursConnect')}</p>
