@@ -3,8 +3,8 @@ import { createElement } from 'react';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
 import { renderMarkup } from '../components/analytics/staticMarkup';
-import { graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceSaleOrder } from './graceSale';
-import { LiveOrder, checkOwnOrder, localDateTimeToSeconds, ownOrderReceipt, reviewStands } from '../components/GraceSaleCard';
+import { graceOrderSending, graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceOrderSending, type GraceSaleOrder } from './graceSale';
+import { LiveOrder, relayBlockLine, checkOwnOrder, localDateTimeToSeconds, ownOrderReceipt, reviewStands } from '../components/GraceSaleCard';
 
 const HASH = '0x' + 'ab'.repeat(32);
 
@@ -103,22 +103,44 @@ describe('grace sale relay posture (#3334)', () => {
   const ok = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
 
   it('reads a well-formed posture and refuses anything else', async () => {
-    const p = { retryPassArmed: true, relayKey: true, servedChainIds: [8453] };
+    const p = { retryPassArmed: true, chains: [{ chainId: 8453, blocks: [] }] };
     expect(await readGraceRelayPosture('https://agent', ok(p))).toEqual(p);
-    expect(await readGraceRelayPosture('https://agent', ok({ relayKey: true }))).toBe('unread');
+    expect(await readGraceRelayPosture('https://agent', ok({ retryPassArmed: true }))).toBe('unread');
     expect(await readGraceRelayPosture(null, ok(p))).toBe('absent');
     const failing = (async () => new Response('x', { status: 500 })) as unknown as typeof fetch;
     expect(await readGraceRelayPosture('https://agent', failing)).toBe('unread');
   });
 
+  const base = { retryPassArmed: true, chains: [{ chainId: 8453, blocks: [] }, { chainId: 1, blocks: ['rpc_missing' as const] }] };
   it('names what stops the sending, and unknown when the posture is unread', () => {
-    const base = { retryPassArmed: true, relayKey: true, servedChainIds: [8453] };
     expect(graceRelayBlock(base, 8453)).toBeNull();
-    expect(graceRelayBlock(base, 84532)).toBe('notServed');
-    expect(graceRelayBlock({ ...base, relayKey: false }, 8453)).toBe('noKey');
-    expect(graceRelayBlock({ ...base, retryPassArmed: false }, 8453)).toBe('retryOff');
+    expect(graceRelayBlock(base, 1)).toBe('rpc_missing');
+    expect(graceRelayBlock(base, 84532)).toBe('network_not_served');
+    expect(graceRelayBlock({ ...base, retryPassArmed: false }, 8453)).toBe('retry_off');
     expect(graceRelayBlock('unread', 8453)).toBe('unknown');
     expect(graceRelayBlock(undefined, 8453)).toBe('unknown');
+  });
+
+  it('gives every reason its own line, and none when nothing stops it', () => {
+    expect(relayBlockLine(null)).toBeNull();
+    for (const b of ['network_not_served', 'deployment_missing', 'rpc_missing', 'relay_key_missing', 'limiter_missing', 'retry_off', 'unknown'] as const) {
+      expect(relayBlockLine(b), b).toBeTruthy();
+    }
+  });
+
+  it('promises another try only while one will come', () => {
+    const row = (status: string) => ({
+      orderHash: HASH, poster: '0x1', byAnyone: false, endTime: 1,
+      relay: { status, attempts: 1, lastAttemptAt: 1, acknowledgedAt: null, lastError: 'relay_budget' },
+    });
+    const of = (status: string, posture: Parameters<typeof graceOrderSending>[2] = base) =>
+      graceOrderSending(row(status), HASH, posture, 8453);
+    expect(of('failed')).toEqual({ shown: 'failed', lastError: 'relay_budget', block: null, retried: true });
+    expect(of('failed', { ...base, retryPassArmed: false })).toMatchObject({ block: 'retry_off', retried: false });
+    expect(of('sent', 'unread')).toMatchObject({ block: 'unknown', retried: false });
+    expect(of('acknowledged', 'unread')).toMatchObject({ shown: 'yes', block: null, retried: false });
+    expect(of('ended')).toMatchObject({ block: null, retried: false });
+    expect(graceOrderSending(null, HASH, base, 8453)).toMatchObject({ shown: 'unknown', retried: true });
   });
 });
 
@@ -193,11 +215,12 @@ describe('LiveOrder: what the card says about a locked holder’s order', () => 
     fill: { blocks, unknownChecks: [] },
   });
   const meta = { decimals: 0, symbol: 'T' } as never;
-  const card = (blocks: GraceFillBlock[]) =>
+  const confirmed: GraceOrderSending = { shown: 'yes', lastError: null, block: null, retried: false };
+  const card = (blocks: GraceFillBlock[], sending = confirmed) =>
     renderMarkup(
       createElement(LiveOrder, {
-        order: order(blocks), mine: true, poster: null, viewer: null, relayShown: { shown: 'yes', lastError: null },
-        relayBlock: null, now: 10, principalMeta: meta, collateralMeta: meta,
+        order: order(blocks), mine: true, poster: null, viewer: null, sending,
+        now: 10, principalMeta: meta, collateralMeta: meta,
       }),
     );
 
@@ -213,5 +236,13 @@ describe('LiveOrder: what the card says about a locked holder’s order', () => 
     const r = card([]);
     expect(r.text).toContain(copy.graceSale.liveTitle);
     expect(r.text).toContain(copy.graceSale.anyBuyerLine);
+  });
+
+  it('says beside a failed sending whether it is tried again', () => {
+    const failed: GraceOrderSending = { shown: 'failed', lastError: 'relay_budget', block: null, retried: true };
+    expect(card([], failed).textOf('grace-sale-relay-block')).toBe(copy.graceSale.shownRetried);
+    const off = card([], { ...failed, block: 'retry_off', retried: false });
+    expect(off.textOf('grace-sale-relay-block')).toBe(copy.graceSale.relayRetryOff);
+    expect(off.text).not.toContain(copy.graceSale.shownRetried);
   });
 });
