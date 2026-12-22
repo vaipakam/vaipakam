@@ -4352,6 +4352,10 @@ export const copy = {
       'activity-history',
     ),
     kinds: {
+      ReserveRefillRuleSet: B('A rule was set that lets free vault tokens refill a borrowing’s collateral reserve.'),
+      ReserveRefillRun: B('Free tokens in a vault were moved into a borrowing’s collateral reserve under its owner’s rule.'),
+      ReserveRefillSkipped: B('A due refill of a borrowing’s collateral reserve did not run.'),
+      RefillRuleEndedByPlatform: B('The platform ended the refill rule for a borrowing’s collateral reserve.'),
       AcceptNonceVoided: B('A signed acceptance was voided, so it can no longer be used.'),
       AccountClawedBack: B('A locked account’s funds were moved to its recovery address.'),
       AdoptionNonceVoided: B('A signed approval to add tokens to the vault was voided, so it can no longer be used.'),
