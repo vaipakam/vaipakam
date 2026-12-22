@@ -161,8 +161,9 @@ fi
 
 # shellcheck source=lib/forge-chunks.sh
 source "$SCRIPT_DIR/lib/forge-chunks.sh"
+DEPLOY_SUITES_PER_CHUNK="${DEPLOY_CHUNK_SIZE:-16}"
 if (( LIST_DEPLOY_CHUNKS )); then
-  deploy_sanity_globs
+  deploy_sanity_globs "$DEPLOY_SUITES_PER_CHUNK"
   exit
 fi
 
@@ -799,7 +800,7 @@ else
   # tests below `-vv`. Without this the report is invisible in exactly the
   # green run it exists to inform, which is the whole point of it.
   DEPLOY_OK=1
-  if ! DEPLOY_GLOBS_OUT=$(deploy_sanity_globs); then
+  if ! DEPLOY_GLOBS_OUT=$(deploy_sanity_globs "$DEPLOY_SUITES_PER_CHUNK"); then
     DEPLOY_OK=0
   else
     mapfile -t DEPLOY_GLOBS <<<"$DEPLOY_GLOBS_OUT"

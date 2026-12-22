@@ -58,9 +58,9 @@ _forge_chunk_glob() {
   fi
 }
 
-# deploy_sanity_globs
+# deploy_sanity_globs <size>
 #   Print one glob per chunk of the deploy-sanity suite (test/deploy/*), at
-#   most DEPLOY_CHUNK_SIZE suites each (default 16). predeploy-check.sh step 2
+#   most <size> suites each. predeploy-check.sh step 2
 #   runs them in a row; CI runs each on its own runner. Both read this list,
 #   so they cannot run different suites. Run from contracts/. Fails, printing
 #   no glob, when the list would leave a suite out:
@@ -81,5 +81,5 @@ deploy_sanity_globs() {
     echo "  ✗ no deploy-sanity suites found in test/deploy/ — refusing to pass having run nothing" >&2
     return 1
   fi
-  forge_chunk_globs test/deploy "${DEPLOY_CHUNK_SIZE:-16}" "${stems[@]}"
+  forge_chunk_globs test/deploy "$1" "${stems[@]}"
 }

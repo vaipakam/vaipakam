@@ -185,7 +185,7 @@ if [ -s "$WORK/deploy.files" ] && cmp -s "$WORK/deploy.listed" "$WORK/deploy.fil
 mkdir -p "$WORK/nest/test/deploy/sub" "$WORK/none/test/deploy"
 touch "$WORK/nest/test/deploy/A.t.sol" "$WORK/nest/test/deploy/sub/B.t.sol"
 for t in nest none; do
-  (cd "$WORK/$t" && source "$HERE/lib/forge-chunks.sh" && deploy_sanity_globs) > "$WORK/out" 2>/dev/null; rc=$?
+  (cd "$WORK/$t" && source "$HERE/lib/forge-chunks.sh" && deploy_sanity_globs 16) > "$WORK/out" 2>/dev/null; rc=$?
   expect "the deploy chunk list refuses the '$t' tree" 1 $rc
   if [ ! -s "$WORK/out" ]; then ok "and prints no chunk for it"; else bad "a refused list still printed a chunk"; fi
 done
