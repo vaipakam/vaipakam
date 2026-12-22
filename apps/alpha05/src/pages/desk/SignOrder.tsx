@@ -34,9 +34,11 @@ import { ServiceReference } from '../../shared/ui/ServiceReference';
 import { shortAddress } from '../../shared/ui/format';
 import { useNow } from '../../shared/ui/useNow';
 import { useMode } from '../../app/ModeContext';
-import { namesTaker } from '../../shared/desk/privateLink';
+import { isPrivateOrder, namesList } from '../../shared/desk/privateLink';
 import { keepPrivateOffer } from '../../shared/desk/privateOffers';
-import { PrivateLinkShare } from '../../shared/desk/PrivateLinkShare';
+import { PrivateLinks } from '../../shared/desk/PrivateLinks';
+import { useContacts } from '../../shared/contacts/contacts';
+import { withNickname } from '../../shared/contacts/contactText';
 import { scheduleOnBook, type ScheduleAnswer } from '../../shared/desk/publication';
 import { formatUtc } from '../../shared/ui/format';
 
@@ -66,6 +68,7 @@ const BLOCKER_TEXT: Readonly<Record<SignBlocker, Parameters<CopyAccess['text']>[
   identity: 'signNew.identityMoved',
   lapsed: 'signNew.lapsed',
   opened: 'signNew.opened',
+  'list-opened': 'signNew.listOpened',
 };
 
 /**
@@ -118,8 +121,10 @@ export function SignOrder({
   const review = read.data;
   const blockers = signBlockers(sign, review, { identity, bookConfigured: world.indexer.origin !== null });
   const consented = consentFor === sign.orderHash;
-  /** #4204 — an order naming its one taker travels by link, not the book. */
-  const privately = namesTaker(sign.order);
+  /** #4204/#4811 — an order reserved for one wallet or a list travels by
+   *  link, not the book. */
+  const privately = isPrivateOrder(sign.order);
+  const contacts = useContacts();
 
   const amount = (asset: Hex, v: bigint, exact = false) => tokenAmount(v, asset, meta, format, exact);
   const describeAsset = (a: Hex) => {
@@ -157,7 +162,7 @@ export function SignOrder({
     }
     if (privately) {
       const offer = { chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature };
-      const kept = keepPrivateOffer(offer);
+      const kept = keepPrivateOffer(sign.listed.length === 0 ? offer : { ...offer, listed: sign.listed });
       if (!sign.publish) {
         setStep({ orderHash: sign.orderHash, step: 'linked', signature, kept });
         return;
@@ -202,12 +207,12 @@ export function SignOrder({
     return (
       <div className="repay-loan" data-testid="desk-private-made" data-kept={String(step.kept)}>
         <h3 ref={firstFocus} tabIndex={-1}>
-          {text('privateLink.madeTitle')}
+          {text(namesList(sign.order) ? 'privateLink.madeTitleList' : 'privateLink.madeTitle')}
         </h3>
         <Notice tone="ok" tier="A">
-          {text('privateLink.made')}
+          {text(namesList(sign.order) ? 'privateLink.madeList' : 'privateLink.made')}
         </Notice>
-        <PrivateLinkShare offer={{ chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature: step.signature }} copy={copy} />
+        <PrivateLinks offer={{ chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature: step.signature }} listed={sign.listed} copy={copy} />
         <Notice tone={step.kept ? 'info' : 'warn'} tier={step.kept ? 'B' : 'A'}>
           {text(step.kept ? 'privateLink.keptHere' : 'privateLink.notKeptHere')}
         </Notice>
@@ -281,7 +286,7 @@ export function SignOrder({
           {format('flow.unreadable', { reason: read.error ?? 'no answer' })}
         </Notice>
       )}
-      {review != null && <Receipt receipt={signNewReceipt(sign, review, amount, copy)} describeAsset={describeAsset} nowMs={nowMs} />}
+      {review != null && <Receipt receipt={signNewReceipt(sign, review, amount, copy, (w) => withNickname(w, contacts, copy))} describeAsset={describeAsset} nowMs={nowMs} />}
       {blockers.map((b) => (
         <Notice key={b} tone="danger" tier="A">
           {text(BLOCKER_TEXT[b])}
@@ -330,7 +335,7 @@ export function SignOrder({
             onClick={() => void signAndList()}
             data-testid="desk-sign-submit"
           >
-            {text(privately ? 'privateLink.submit' : 'signNew.submit')}
+            {text(privately ? (namesList(sign.order) ? 'privateLink.submitList' : 'privateLink.submit') : 'signNew.submit')}
           </button>
           <button
             type="button"
