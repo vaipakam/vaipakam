@@ -15,26 +15,25 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - 'ForcedSaleTerminalTest,ForcedSalePeriodicTest'
-          - 'BasketLiquidationTest,BasketOpenStepTest,BasketFlaggedBorrowerTest'
-          - 'BasketExitTest,BasketSaleTest'
-          - 'InternalMatchAutoDispatch,IntegratorShareTest,ReferralShareTest,NFTPrepayAutoListFacetTest'
-          - 'SanctionsOracle,RiskFacetTest,FeeSlicesTest'
-          - 'PeriodicInterestCadenceTest,PeriodicInterestSettleTest,SanctionsGateGuardrailTest'
-          - 'deploy/FacetSizeLimitTest,deploy/SelectorCoverageTest,deploy/ExportedFacetParityTest'
-          - 'FallbackCustodyTest,FallbackDatedEndTest,FallbackPartialLegCureTest,CloseOutCrossCheckTest,FlashLoanLiquidatorTest'
-          - 'InternalMatchExecution,InternalMatchLiquidationGates,InternalMatchOwedRecord,InternalMatchPriorityWindow,InternalMatchTopUpUnwind,InternalMatchConfig'
+          - 'VaultAssetKindTest,EarlyWithdrawalFacetTest'
+          - 'OfferModificationTest,OfferFacetTest,LoanFacetTest'
+          - 'VaultFactoryFacetTest,RefinanceFacetTest,CollectionOfferTest'
+          - 'SignedCollectionOfferTest,RentalBufferSnapshotTest,RepayFacetTest,DefaultedFacetTest'
+          - 'NFTPrepayListingFacetTest,OfferFillHolderTest,MeasuredDeliveryTest,WorkflowComplianceAndRejection'
+          - 'GlobalPauseLoanClockTest,RetiredAccountAuthorityTest,FeeEntitlementFacetTest,VaultAssetRepayTest'
+          - 'VPFIDiscountFacetTest,PrecloseFacetTest,LenderSlotSaleTest'
+          - 'scenarios/Scenario2_NFTRentalLending,scenarios/Scenario2b_ERC1155RentalLending,deploy/FacetSizeLimitTest'
     env:
       FOUNDRY_PROFILE: default
       SUITES: ${{ matrix.suites }}
-      TESTED: 080dd562522d50595ca4aa7b336466cfc2a20f38
+      TESTED: 7692ac5e33c557b27795e8675ca0fd6253398a12
     defaults:
       run:
         working-directory: contracts
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: 080dd562522d50595ca4aa7b336466cfc2a20f38
+          ref: 7692ac5e33c557b27795e8675ca0fd6253398a12
           persist-credentials: false
           submodules: recursive
       - uses: ./.github/actions/setup-foundry
