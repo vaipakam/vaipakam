@@ -124,6 +124,7 @@ import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
 import { BasketTopUpCard } from '../components/BasketTopUpCard';
+import { amountTokens, useLoanTokens, withLoanTokens } from '../data/loanTokens';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -234,7 +235,16 @@ function feeModeWord(mode: number): string {
 
 function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined }) {
   const loanId = Number(loanIdParam);
-  const loan = useLoan(Number.isFinite(loanId) ? loanId : undefined);
+  const loanRead = useLoan(Number.isFinite(loanId) ? loanId : undefined);
+  // The loan's tokens come from its own record on chain, and every amount on
+  // this page, shown or typed, is in those tokens' units. Until that read
+  // answers no token details are asked for, so no amount can be typed.
+  const loanTokens = useLoanTokens(loanRead.data ? loanRead.data.loanId : undefined);
+  const loanData = useMemo(
+    () => withLoanTokens(loanRead.data, loanTokens.data),
+    [loanRead.data, loanTokens.data],
+  );
+  const loan = { ...loanRead, data: loanData };
   // #1355 — the loan's stamped fee-entitlement record (per-party VPFI
   // fee modes + absorbed tariffs). Zero-default for a loan that never
   // touched the tariff path; the display keys off the Full stamps.
@@ -311,17 +321,23 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     loan.data !== null &&
     loan.data !== undefined &&
     loan.data.assetType !== AssetType.ERC20;
-  const principalMeta = useTokenMeta(
-    loanIsRental ? undefined : loan.data?.lendingAsset,
-  );
   // NFT collateral (ERC-721/1155) has no ERC-20 metadata to read.
   const collateralIsNft =
     loan.data !== null &&
     loan.data !== undefined &&
     loan.data.collateralAssetType !== AssetType.ERC20;
-  const collateralMeta = useTokenMeta(
-    collateralIsNft ? undefined : (loan.data?.collateralAsset ?? undefined),
-  );
+  const amountToken = amountTokens(loanTokens.data);
+  const principalDetails = useTokenMeta(amountToken.principal);
+  const collateralDetails = useTokenMeta(amountToken.collateral);
+  // Unread tokens are unread details: a card that waits for them says so.
+  const principalMeta = {
+    data: principalDetails.data,
+    isError: principalDetails.isError || loanTokens.isError,
+  };
+  const collateralMeta = {
+    data: collateralDetails.data,
+    isError: collateralDetails.isError || loanTokens.isError,
+  };
 
   // Claim rights and role permissions travel with the POSITION NFTs,
   // not the original addresses — a wallet that bought/received a
@@ -4611,7 +4627,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           // for read.
           saleToolsSettled={[
             feeEnt,
-            principalMeta,
+            loanTokens,
+            principalDetails,
             loanLive,
             liveStatus,
             bannerTerms,
@@ -4917,7 +4934,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           active={row.status === 'active' && !closedThisSession}
           isRental={isRental}
           cadence={pageCadence}
-          principalAsset={row.lendingAsset as `0x${string}`}
+          principalAsset={amountToken.principal}
+          tokensUnread={loanTokens.isError}
           busy={busy}
           setBusy={setBusy}
         />

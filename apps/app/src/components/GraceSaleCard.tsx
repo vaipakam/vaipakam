@@ -143,6 +143,36 @@ export function ownOrderReceipt(
   };
 }
 
+/** Who reviews the order anyone may post: the borrower position's holder,
+ *  whose collateral it offers, another wallet, or one whose holding could not
+ *  be read. */
+export type AnyoneViewer = 'holder' | 'other' | 'unknown';
+
+/** The review of the order anyone may post, by who reviews it. Only a wallet
+ *  known not to hold the borrower position is told that nothing of its own is
+ *  offered. */
+export function anyoneOrderReceipt(
+  viewer: AnyoneViewer,
+  plan: { lot: bigint; startPrice: bigint },
+  deadline: number,
+  principalMeta: Meta,
+  collateralMeta: Meta,
+): ReceiptData {
+  const g = copy.graceSale;
+  if (viewer === 'other') return g.anyoneReceipt;
+  const lot = exact(plan.lot, collateralMeta);
+  const price = `${plan.startPrice > 0n ? g.planStart(exact(plan.startPrice, principalMeta)) : g.planStartFloor} ${g.planEnd(formatDateTime(deadline))}`;
+  const r = viewer === 'holder' ? g.anyoneReceiptHolder : g.anyoneReceiptUnknown;
+  return {
+    youReceive: r.youReceive,
+    youLock: r.youLock(lot),
+    youMayOwe: g.anyoneReceipt.youMayOwe,
+    youCanLose: `${r.youCanLose} ${price} ${g.atDefault}`,
+    fees: g.postReceipt.fees,
+    whenThisEnds: viewer === 'holder' ? g.anyoneReceiptHolder.whenThisEnds : g.anyoneReceipt.whenThisEnds,
+  };
+}
+
 function routeWord(route: number): string {
   if (route === 0) return copy.graceSale.routeSale;
   if (route === 1) return copy.graceSale.routeUnpricedFallback;
@@ -465,7 +495,11 @@ export function GraceSaleCard({
                   </button>
                 ) : (
                   <ConfirmReceipt busy={busy} disabled={!ready} confirmLabel={copy.graceSale.confirmAnyone}
-                    onBack={() => setConfirm(null)} onConfirm={() => void postAnyone()} data={copy.graceSale.anyoneReceipt} />
+                    onBack={() => setConfirm(null)} onConfirm={() => void postAnyone()}
+                    data={anyoneOrderReceipt(
+                      !ownershipKnown ? 'unknown' : holdsBorrower ? 'holder' : 'other',
+                      plan.data, g.anyoneDeadline, principalMeta, collateralMeta,
+                    )} />
                 )
               ) : null}
             </>
@@ -546,8 +580,13 @@ export function LiveOrder({
           : copy.graceSale.shownUnknown;
   const nextText = sending.retried ? copy.graceSale.shownRetried : relayBlockLine(sending.block);
   const atFloor = order.startPrice === 0n;
-  // The commit outlives its end time until someone takes it down, so the
-  // contract still reads it live; past the end no buyer can fill it.
+  // What the recorded order means for a repayment or a cure. It holds for as
+  // long as the order is recorded, not only while a buyer can fill it.
+  const cureLine = (
+    <p className="muted" data-testid="grace-sale-cure">
+      {order.byAnyone ? copy.graceSale.clearedByRepay : copy.graceSale.repayHeld}
+    </p>
+  );
   // The commit outlives its end time until someone takes it down, so the
   // contract still reads it live; past the end, or with the position moved,
   // no buyer can ever fill it.
@@ -560,6 +599,7 @@ export function LiveOrder({
         <p className="muted">
           {order.endTime <= now ? copy.graceSale.expiredLine(formatDateTime(order.endTime)) : copy.graceSale.movedLine}
         </p>
+        {cureLine}
       </div>
     );
   }
@@ -589,8 +629,7 @@ export function LiveOrder({
         <p className="muted">{copy.graceSale.anyBuyerLine}</p>
       )}
       {order.namedTakerRefused ? <p className="muted">{copy.graceSale.namedBuyerRefused}</p> : null}
-      {!order.byAnyone && mine ? <p className="muted">{copy.graceSale.repayHeld}</p> : null}
-      {order.byAnyone ? <p className="muted">{copy.graceSale.clearedByRepay}</p> : null}
+      {cureLine}
       <p className="muted" data-testid="grace-sale-shown">
         {copy.graceSale.shownLabel} {shownText}
       </p>

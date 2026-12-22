@@ -5250,7 +5250,7 @@
       "namedBuyerLine": "Seul {{buyer}} peut acheter.",
       "anyBuyerLine": "Tout acheteur peut acheter.",
       "namedBuyerRefused": "L’acheteur désigné ne peut pas acheter maintenant, donc cet ordre ne peut pas être exécuté. Annulez-le et publiez-en un autre.",
-      "repayHeld": "Tant que votre propre ordre est ouvert, le remboursement de ce prêt est refusé. Annulez d’abord l’ordre pour rembourser.",
+      "repayHeld": "Jusqu’au retrait de cet ordre, même après sa fin, le remboursement total ou partiel de ce prêt, le paiement de ses intérêts et l’ajout de garantie sont refusés. Le détenteur de la position d’emprunteur peut le retirer à tout moment.",
       "clearedByRepay": "Un remboursement, un paiement d’intérêts ou un ajout de garantie retire cet ordre.",
       "shownLabel": "Montré aux acheteurs :",
       "shownYes": "oui, le relais d’ordres l’a confirmé.",
@@ -5299,11 +5299,11 @@
       "postReceipt": {
         "youReceiveAnyone": "N’importe qui peut acheter. Si quelqu’un l’exécute avant le {{end}}, son paiement rembourse le prêt ; ce qui reste après le prêteur et les frais est conservé pour votre position. Pour le tout, le prix commence à {{start}} et baisse jusqu’à {{min}}, sans jamais passer sous le minimum accepté par tout ordre à ce moment-là.",
         "youReceiveNamed": "Seul {{buyer}} peut acheter. S’il l’exécute avant le {{end}}, son paiement rembourse le prêt ; ce qui reste après le prêteur et les frais est conservé pour votre position. Pour le tout, le prix commence à {{start}} et baisse jusqu’à {{min}}, sans jamais passer sous le minimum accepté par tout ordre à ce moment-là.",
-        "youLock": "{{lot}} de votre garantie, proposée jusqu’à la fin de l’ordre ou son annulation. Le remboursement est refusé tant qu’il est ouvert.",
+        "youLock": "{{lot}} de votre garantie, proposée jusqu’à la fin de l’ordre ou son annulation. Jusqu’à ce que vous retiriez l’ordre, même après sa fin, le remboursement, le paiement d’intérêts et l’ajout de garantie sont refusés.",
         "youMayOwe": "Seulement les frais de réseau de cette transaction.",
         "youCanLose": "La garantie vendue, au prix payé par un acheteur. Si rien n’est vendu à la fin du délai de grâce, le prêt peut être clôturé en défaut.",
         "fees": "Les frais de la plateforme sur les intérêts, pris sur le paiement de l’acheteur comme lors d’un remboursement.",
-        "whenThisEnds": "Quand un acheteur l’exécute, quand vous l’annulez, ou le {{end}}."
+        "whenThisEnds": "Quand un acheteur l’exécute ou quand vous l’annulez. Aucun acheteur ne peut l’exécuter après le {{end}}, et il reste enregistré jusqu’à ce que vous le retiriez."
       },
       "anyoneTitle": "Publier l’ordre que tout le monde peut publier",
       "anyoneIntro": "Pendant le délai de grâce, tout le monde peut publier un ordre pour ce prêt, sauf si son détenteur s’est exclu ou a un ordre ouvert. Sa quantité et son prix suivent le défaut que prendrait le prêt, tels que le réseau les lit maintenant. La publication n’est pas rémunérée.",
@@ -5331,6 +5331,17 @@
         "youCanLose": "Seulement les frais de réseau.",
         "fees": "Aucuns.",
         "whenThisEnds": "Quand un acheteur l’exécute, quand le prêt est remboursé ou régularisé, ou juste avant la fin du délai de grâce."
+      },
+      "anyoneReceiptHolder": {
+        "youReceive": "La publication n’est pas rémunérée. Le paiement d’un acheteur rembourse le prêt, et ce qui reste après le prêteur et les frais est conservé pour votre position.",
+        "youLock": "{{lot}} de votre garantie, proposée depuis votre coffre. Le réseau fixe à nouveau la quantité quand l’ordre est publié.",
+        "youCanLose": "La garantie vendue, au prix payé par un acheteur.",
+        "whenThisEnds": "Quand un acheteur l’exécute, quand vous l’annulez, quand le prêt est remboursé ou régularisé, ou juste avant la fin du délai de grâce."
+      },
+      "anyoneReceiptUnknown": {
+        "youReceive": "La publication n’est pas rémunérée. Le paiement d’un acheteur rembourse le prêt, et ce qui reste après le prêteur et les frais est conservé pour la position d’emprunteur.",
+        "youLock": "{{lot}} de la garantie de l’emprunteur, proposée depuis le coffre de l’emprunteur. Le réseau fixe à nouveau la quantité quand l’ordre est publié. Impossible de lire si vous détenez la position d’emprunteur ; si c’est le cas, il s’agit de votre garantie.",
+        "youCanLose": "Les frais de réseau et, si vous détenez la position d’emprunteur, la garantie vendue, au prix payé par un acheteur."
       },
       "posted": "Ordre publié sur le réseau. L’ordre ci-dessus indique s’il est montré aux acheteurs.",
       "cancelled": "Ordre annulé.",

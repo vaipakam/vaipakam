@@ -6729,7 +6729,9 @@ export async function processLoanLogs(
       // #3334 — a grace-period sale order: the holder's own, or the one
       // anyone may post inside grace. Nothing about the loan changes until a
       // fill, which closes it through SwapToRepayIntentFilled. One row per
-      // order hash, replaced whole (a reorg replay writes the same row).
+      // order hash, written whole from its posting. An ended order stays
+      // ended when an earlier posting is read again: only a posting later
+      // than the row's last event opens it. A rebuild clears the rows first.
       const namedTaker = (a.namedTaker as string).toLowerCase();
       await env.DB.prepare(
         `INSERT OR REPLACE INTO grace_sale_orders
@@ -6738,8 +6740,12 @@ export async function processLoanLogs(
             sizing, posted_tx_hash, posted_block, posted_log_index,
             ended_at, end_reason, ended_by, ended_tx_hash,
             last_event_block, last_event_tx_index, last_event_log_index)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 NULL, NULL, NULL, NULL, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                NULL, NULL, NULL, NULL, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM grace_sale_orders g
+             WHERE g.chain_id = ? AND g.order_hash = ? AND g.ended_at IS NOT NULL
+               AND (g.last_event_block, g.last_event_log_index) >= (?, ?))`,
       )
         .bind(
           chainId,
@@ -6759,6 +6765,10 @@ export async function processLoanLogs(
           Number(log.blockNumber),
           Number(log.logIndex),
           ...lastEventBinds(eventPosition(log)),
+          chainId,
+          (a.orderHash as string).toLowerCase(),
+          Number(log.blockNumber),
+          Number(log.logIndex),
         )
         .run();
     } else if (log.eventName === 'GraceSaleOrderEnded') {
@@ -8796,7 +8806,8 @@ async function _deletePrepayListing(
 ///      that ended it. Keyed by ORDER HASH, never by loan: an intent event
 ///      for a swap-to-repay commit carries a hash no grace row has, so it
 ///      touches nothing here. A row already ended keeps its first end (a
-///      replay of the same events writes the same one).
+///      replay of the same events writes the same one), and an ending read
+///      again never ends a later posting of the same hash.
 async function _endGraceSaleOrder(
   env: Env,
   chainId: number,
@@ -8813,7 +8824,8 @@ async function _endGraceSaleOrder(
     `UPDATE grace_sale_orders
         SET ended_at = ?, end_reason = ?, ended_by = ?, ended_tx_hash = ?,
             ${LAST_EVENT_SET}
-      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL`,
+      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL
+        AND (posted_block, posted_log_index) <= (?, ?)`,
   )
     .bind(
       chainTimeOf(blockTimestamps, log.blockNumber),
@@ -8823,6 +8835,8 @@ async function _endGraceSaleOrder(
       ...lastEventBinds(eventPosition(log)),
       chainId,
       orderHash.toLowerCase(),
+      Number(log.blockNumber),
+      Number(log.logIndex),
     )
     .run();
 }

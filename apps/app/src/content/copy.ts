@@ -5051,7 +5051,10 @@ const copySource = {
     namedBuyerLine: tmpl('Only {{buyer}} may buy.', ['buyer']),
     anyBuyerLine: 'Any buyer may buy.',
     namedBuyerRefused: 'The named buyer cannot buy now, so this order cannot fill. Cancel it and post another.',
-    repayHeld: 'While your own order is open, repaying this loan is refused. Cancel the order first to repay.',
+    // The holder's own order holds back every repayment and cure for as long
+    // as it is recorded, whether or not a buyer can still fill it.
+    repayHeld:
+      'Until this order is taken down, also after it ends, repaying this loan in full or in part, paying its interest and adding collateral are refused. The borrower position’s holder can take it down at any time.',
     clearedByRepay: 'A repayment, an interest payment or added collateral takes this order down.',
     shownLabel: 'Shown to buyers:',
     shownYes: 'yes, the order relay confirmed it.',
@@ -5115,11 +5118,11 @@ const copySource = {
     postReceipt: {
       youReceiveAnyone: tmpl('Anyone may buy. If someone fills it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['end', 'start', 'min']),
       youReceiveNamed: tmpl('Only {{buyer}} may buy. If they fill it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['buyer', 'end', 'start', 'min']),
-      youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Repaying is refused while it is open.', ['lot']),
+      youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Until you take the order down, also after it ends, repaying, paying interest and adding collateral are refused.', ['lot']),
       youMayOwe: 'Only network gas for this one transaction.',
       youCanLose: 'The collateral sold, at the price a buyer pays. If nothing sells by the end of the grace period, the loan can be closed out as a default.',
       fees: 'The platform fee on interest, taken from the buyer’s payment as at a repayment.',
-      whenThisEnds: tmpl('When a buyer fills it, when you cancel it, or at {{end}}.', ['end']),
+      whenThisEnds: tmpl('When a buyer fills it or when you cancel it. No buyer can fill it after {{end}}, and it stays recorded until you take it down.', ['end']),
     },
     // The order anyone may post.
     anyoneTitle: 'Post the order anyone may post',
@@ -5150,6 +5153,19 @@ const copySource = {
       youCanLose: 'Only the gas.',
       fees: 'None.',
       whenThisEnds: 'When a buyer fills it, when the loan is repaid or cured, or just before the grace period ends.',
+    },
+    // The same order reviewed by the borrower position's holder, whose
+    // collateral it offers, and by a wallet whose holding was not read.
+    anyoneReceiptHolder: {
+      youReceive: 'Posting is unpaid. A buyer’s payment repays the loan, and what is left after the lender and the fee is held for your position.',
+      youLock: tmpl('{{lot}} of your collateral, offered from your vault. The network sets the amount again when the order is posted.', ['lot']),
+      youCanLose: 'The collateral sold, at the price a buyer pays.',
+      whenThisEnds: 'When a buyer fills it, when you cancel it, when the loan is repaid or cured, or just before the grace period ends.',
+    },
+    anyoneReceiptUnknown: {
+      youReceive: 'Posting is unpaid. A buyer’s payment repays the loan, and what is left after the lender and the fee is held for the borrower position.',
+      youLock: tmpl('{{lot}} of the borrower’s collateral, offered from the borrower’s vault. The network sets the amount again when the order is posted. Whether you hold the borrower position could not be read; if you do, this is your collateral.', ['lot']),
+      youCanLose: 'The gas and, if you hold the borrower position, the collateral sold, at the price a buyer pays.',
     },
     posted: 'Order posted on the network. The order above says whether buyers are shown it.',
     cancelled: 'Order cancelled.',

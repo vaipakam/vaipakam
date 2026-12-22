@@ -5250,7 +5250,7 @@
       "namedBuyerLine": "Solo {{buyer}} puede comprar.",
       "anyBuyerLine": "Cualquier comprador puede comprar.",
       "namedBuyerRefused": "El comprador indicado no puede comprar ahora, así que esta orden no puede ejecutarse. Cancélala y publica otra.",
-      "repayHeld": "Mientras tu propia orden esté abierta, se rechaza el reembolso de este préstamo. Cancela primero la orden para reembolsar.",
+      "repayHeld": "Hasta que se retire esta orden, también después de que termine, se rechazan el reembolso total o parcial de este préstamo, el pago de sus intereses y la garantía añadida. El titular de la posición del prestatario puede retirarla en cualquier momento.",
       "clearedByRepay": "Un reembolso, un pago de intereses o garantía añadida retiran esta orden.",
       "shownLabel": "Mostrada a los compradores:",
       "shownYes": "sí, el relé de órdenes la confirmó.",
@@ -5299,11 +5299,11 @@
       "postReceipt": {
         "youReceiveAnyone": "Cualquiera puede comprar. Si alguien la ejecuta antes del {{end}}, su pago reembolsa el préstamo; lo que quede tras el prestamista y la comisión se guarda para tu posición. Por toda la garantía, el precio empieza en {{start}} y baja hasta {{min}}, y nunca es inferior al mínimo que acepta cualquier orden en ese momento.",
         "youReceiveNamed": "Solo {{buyer}} puede comprar. Si la ejecuta antes del {{end}}, su pago reembolsa el préstamo; lo que quede tras el prestamista y la comisión se guarda para tu posición. Por toda la garantía, el precio empieza en {{start}} y baja hasta {{min}}, y nunca es inferior al mínimo que acepta cualquier orden en ese momento.",
-        "youLock": "{{lot}} de tu garantía, ofrecida hasta que la orden termine o la canceles. El reembolso se rechaza mientras esté abierta.",
+        "youLock": "{{lot}} de tu garantía, ofrecida hasta que la orden termine o la canceles. Hasta que retires la orden, también después de que termine, se rechazan el reembolso, el pago de intereses y la garantía añadida.",
         "youMayOwe": "Solo el gas de red de esta transacción.",
         "youCanLose": "La garantía vendida, al precio que pague un comprador. Si nada se vende antes del fin del periodo de gracia, el préstamo se puede cerrar como impago.",
         "fees": "La comisión de la plataforma sobre los intereses, tomada del pago del comprador como en un reembolso.",
-        "whenThisEnds": "Cuando un comprador la ejecute, cuando la canceles o el {{end}}."
+        "whenThisEnds": "Cuando un comprador la ejecute o cuando la canceles. Ningún comprador puede ejecutarla después del {{end}}, y queda registrada hasta que la retires."
       },
       "anyoneTitle": "Publicar la orden que cualquiera puede publicar",
       "anyoneIntro": "Dentro del periodo de gracia cualquiera puede publicar una orden para este préstamo, salvo que su titular se haya excluido o tenga una orden abierta. Su cantidad y su precio siguen el impago que tomaría el préstamo, tal como la red los lee ahora. Publicarla no se paga.",
@@ -5331,6 +5331,17 @@
         "youCanLose": "Solo el gas.",
         "fees": "Ninguna.",
         "whenThisEnds": "Cuando un comprador la ejecute, cuando el préstamo se reembolse o se corrija, o justo antes de que termine el periodo de gracia."
+      },
+      "anyoneReceiptHolder": {
+        "youReceive": "Publicarla no se paga. El pago de un comprador reembolsa el préstamo, y lo que quede tras el prestamista y la comisión se guarda para tu posición.",
+        "youLock": "{{lot}} de tu garantía, ofrecida desde tu bóveda. La red fija de nuevo la cantidad cuando se publica la orden.",
+        "youCanLose": "La garantía vendida, al precio que pague un comprador.",
+        "whenThisEnds": "Cuando un comprador la ejecute, cuando la canceles, cuando el préstamo se reembolse o se corrija, o justo antes de que termine el periodo de gracia."
+      },
+      "anyoneReceiptUnknown": {
+        "youReceive": "Publicarla no se paga. El pago de un comprador reembolsa el préstamo, y lo que quede tras el prestamista y la comisión se guarda para la posición del prestatario.",
+        "youLock": "{{lot}} de la garantía del prestatario, ofrecida desde la bóveda del prestatario. La red fija de nuevo la cantidad cuando se publica la orden. No se pudo leer si tienes la posición del prestatario; si la tienes, esta es tu garantía.",
+        "youCanLose": "El gas y, si tienes la posición del prestatario, la garantía vendida, al precio que pague un comprador."
       },
       "posted": "Orden publicada en la red. La orden de arriba indica si se muestra a los compradores.",
       "cancelled": "Orden cancelada.",

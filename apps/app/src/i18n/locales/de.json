@@ -5250,7 +5250,7 @@
       "namedBuyerLine": "Nur {{buyer}} darf kaufen.",
       "anyBuyerLine": "Jeder Käufer darf kaufen.",
       "namedBuyerRefused": "Der benannte Käufer kann jetzt nicht kaufen, daher kann diese Order nicht ausgeführt werden. Stornieren Sie sie und erstellen Sie eine neue.",
-      "repayHeld": "Solange Ihre eigene Order offen ist, wird die Rückzahlung dieses Kredits abgelehnt. Stornieren Sie zuerst die Order, um zurückzuzahlen.",
+      "repayHeld": "Bis diese Order entfernt wird, auch nach ihrem Ende, werden die volle oder teilweise Rückzahlung dieses Kredits, die Zahlung seiner Zinsen und zusätzliche Sicherheit abgelehnt. Der Inhaber der Kreditnehmerposition kann sie jederzeit entfernen.",
       "clearedByRepay": "Eine Rückzahlung, eine Zinszahlung oder zusätzliche Sicherheit nimmt diese Order herunter.",
       "shownLabel": "Käufern angezeigt:",
       "shownYes": "ja, das Order-Relay hat sie bestätigt.",
@@ -5299,11 +5299,11 @@
       "postReceipt": {
         "youReceiveAnyone": "Jeder darf kaufen. Führt jemand die Order vor {{end}} aus, zahlt der Kaufpreis den Kredit zurück; was nach Kreditgeber und Gebühr übrig bleibt, wird für Ihre Position gehalten. Für alles zusammen beginnt der Preis bei {{start}} und fällt auf {{min}}, nie jedoch unter das Minimum, das jede Order in diesem Moment akzeptiert.",
         "youReceiveNamed": "Nur {{buyer}} darf kaufen. Wird die Order von dort vor {{end}} ausgeführt, zahlt der Kaufpreis den Kredit zurück; was nach Kreditgeber und Gebühr übrig bleibt, wird für Ihre Position gehalten. Für alles zusammen beginnt der Preis bei {{start}} und fällt auf {{min}}, nie jedoch unter das Minimum, das jede Order in diesem Moment akzeptiert.",
-        "youLock": "{{lot}} Ihrer Sicherheit, angeboten bis die Order endet oder Sie sie stornieren. Die Rückzahlung wird abgelehnt, solange sie offen ist.",
+        "youLock": "{{lot}} Ihrer Sicherheit, angeboten bis die Order endet oder Sie sie stornieren. Bis Sie die Order entfernen, auch nach ihrem Ende, werden Rückzahlung, Zinszahlung und zusätzliche Sicherheit abgelehnt.",
         "youMayOwe": "Nur die Netzwerkgebühr für diese eine Transaktion.",
         "youCanLose": "Die verkaufte Sicherheit, zu dem Preis, den ein Käufer zahlt. Wird bis zum Ende der Kulanzfrist nichts verkauft, kann der Kredit als Ausfall abgeschlossen werden.",
         "fees": "Die Plattformgebühr auf Zinsen, aus der Zahlung des Käufers wie bei einer Rückzahlung.",
-        "whenThisEnds": "Wenn ein Käufer sie ausführt, wenn Sie sie stornieren oder am {{end}}."
+        "whenThisEnds": "Wenn ein Käufer sie ausführt oder wenn Sie sie stornieren. Nach dem {{end}} kann kein Käufer sie mehr ausführen; sie bleibt eingetragen, bis Sie sie entfernen."
       },
       "anyoneTitle": "Die Order erstellen, die jeder erstellen darf",
       "anyoneIntro": "Innerhalb der Kulanzfrist darf jeder eine Order für diesen Kredit erstellen, außer sein Inhaber hat ihn ausgenommen oder eine Order offen. Menge und Preis folgen dem Ausfall, den der Kredit nehmen würde, wie das Netzwerk sie jetzt liest. Das Erstellen wird nicht vergütet.",
@@ -5331,6 +5331,17 @@
         "youCanLose": "Nur die Netzwerkgebühr.",
         "fees": "Keine.",
         "whenThisEnds": "Wenn ein Käufer sie ausführt, wenn der Kredit zurückgezahlt oder geheilt wird, oder kurz vor dem Ende der Kulanzfrist."
+      },
+      "anyoneReceiptHolder": {
+        "youReceive": "Das Erstellen wird nicht vergütet. Die Zahlung eines Käufers zahlt den Kredit zurück; was nach Kreditgeber und Gebühr übrig bleibt, wird für Ihre Position gehalten.",
+        "youLock": "{{lot}} Ihrer Sicherheit, angeboten aus Ihrem Vault. Das Netzwerk setzt die Menge beim Erstellen der Order neu fest.",
+        "youCanLose": "Die verkaufte Sicherheit, zu dem Preis, den ein Käufer zahlt.",
+        "whenThisEnds": "Wenn ein Käufer sie ausführt, wenn Sie sie stornieren, wenn der Kredit zurückgezahlt oder geheilt wird, oder kurz vor dem Ende der Kulanzfrist."
+      },
+      "anyoneReceiptUnknown": {
+        "youReceive": "Das Erstellen wird nicht vergütet. Die Zahlung eines Käufers zahlt den Kredit zurück; was nach Kreditgeber und Gebühr übrig bleibt, wird für die Kreditnehmerposition gehalten.",
+        "youLock": "{{lot}} der Sicherheit des Kreditnehmers, angeboten aus dessen Vault. Das Netzwerk setzt die Menge beim Erstellen der Order neu fest. Ob Sie die Kreditnehmerposition halten, konnte nicht gelesen werden; falls ja, ist dies Ihre Sicherheit.",
+        "youCanLose": "Die Netzwerkgebühr und, falls Sie die Kreditnehmerposition halten, die verkaufte Sicherheit, zu dem Preis, den ein Käufer zahlt."
       },
       "posted": "Order im Netzwerk erstellt. Bei der Order oben steht, ob sie Käufern gezeigt wird.",
       "cancelled": "Order storniert.",
