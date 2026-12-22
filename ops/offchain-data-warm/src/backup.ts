@@ -189,7 +189,9 @@ const ARCHIVE_TABLES_OPTIONAL = [
  *     restore refuses (its foreign key would fail);
  *   - a legal hold without its audit entry, which the restore refuses too;
  *   - a failed-transaction cursor past failures the archive does not have, so
- *     a restored pass would never look for them again.
+ *     a restored pass would never look for them again;
+ *   - a recorded service error and the count of its hour, which one write
+ *     stores together.
  * A table that relates to none is read alone.
  *
  * At most FIVE tables in a group: their columns are read by one statement that
@@ -200,6 +202,7 @@ const SNAPSHOT_GROUPS: readonly (readonly string[])[] = [
   ['user_thresholds', 'notify_state', 'pre_grace_notify_state'],
   ['diag_legal_holds', 'diag_legal_hold_audit'],
   ['failed_tx', 'failed_tx_cursor', 'failed_tx_range'],
+  ['service_errors', 'service_error_hours'],
 ];
 
 // #1440 — the lz-watcher D1 export was removed. `vaipakam-lz-watcher` was

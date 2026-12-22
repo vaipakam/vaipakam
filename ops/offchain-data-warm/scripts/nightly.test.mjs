@@ -19,6 +19,7 @@ import { register } from 'node:module';
 import { PK_SCHEME, parseArchiveHeader } from '../src/archiveFormat.ts';
 import { runWatcher } from './backup-ledger.mjs';
 import { fakeB2 } from './test-helpers/fake-b2.mjs';
+import { primaryKeyTypes } from '../src/archiveRules.mjs';
 import { MIGRATIONS, asD1, insert, migrate, migrated } from './test-helpers/indexer-schema.mjs';
 
 register('./test-helpers/worker-source-hooks.mjs', import.meta.url);
@@ -80,7 +81,7 @@ function fakeD1(tables, { applied = MIGRATIONS, betweenReads = () => {}, fail = 
     if (fail(table)) throw new Error('D1_ERROR: storage fault');
     if (!Object.hasOwn(tables, table)) throw new Error(`D1_ERROR: no such table: ${table}`);
     if (table === 'd1_migrations') return { results: structuredClone(tables[table]) };
-    return { results: tables[table].map((row) => Object.fromEntries(columnsOf(table, applied).map((c) => [c.name, row[c.name] ?? null]))) };
+    return { results: tables[table].map((row) => Object.fromEntries(columnsOf(table, applied).map((c) => [c.name, row[c.name] ?? keyDefault(table, c.name)]))) };
   };
   const trip = (sqls) => {
     reads.push([...new Set(sqls.flatMap((s) => (describedBy(s).length > 0 ? describedBy(s) : [/FROM (\w+)/.exec(s)[1]])))]);
@@ -98,6 +99,8 @@ function fakeD1(tables, { applied = MIGRATIONS, betweenReads = () => {}, fail = 
     batch: async (stmts) => trip(stmts.map((s) => s.sql)),
   };
 }
+/** A key the row does not give, in the key's own type, so a restore takes it. */
+const keyDefault = (table, column) => ({ INTEGER: 1, TEXT: 'k' })[primaryKeyTypes(table)?.[column]] ?? null;
 /** One row in each table the nightly asks for, support_tickets included. */
 const oneRowEach = () => Object.fromEntries(LIVE_TABLES.map((t) => [t, [{ id: `${t}-1` }]]));
 const r2 = { list: async () => ({ objects: [], truncated: false }), get: async () => null };
@@ -208,6 +211,22 @@ test('a withdrawal that lands during the nightly never leaves its order and its 
   }
 });
 
+test('a service error that lands during the nightly is archived with its hour’s count, or neither is', async () => {
+  const trips = (await (async () => { const d = fakeD1(oneRowEach()); await nightlyAt(NIGHT, d); return d; })()).reads.length;
+  for (let at = 0; at < trips; at++) {
+    let trip = 0;
+    const d1 = fakeD1({ ...oneRowEach(), service_errors: [], service_error_hours: [] }, {
+      betweenReads: (t) => {
+        if (trip++ !== at) return;
+        t.service_errors = [{ id: 1 }];
+        t.service_error_hours = [{ failures: 1 }];
+      },
+    });
+    const n = manifestCounts((await nightlyAt(NIGHT, d1)).puts);
+    assert.equal(n.service_errors, n.service_error_hours, `after read ${at}`);
+  }
+});
+
 test('tables whose rows depend on each other are read together, and every table once', async () => {
   const d1 = fakeD1(oneRowEach());
   const { puts } = await nightlyAt(NIGHT, d1);
@@ -216,6 +235,7 @@ test('tables whose rows depend on each other are read together, and every table 
     'diag_legal_hold_audit,diag_legal_holds',
     'failed_tx,failed_tx_cursor,failed_tx_range',
     'notify_state,pre_grace_notify_state,user_thresholds',
+    'service_error_hours,service_errors',
     'signed_offer_withdrawals,signed_offers',
   ]);
   assert.deepEqual(Object.keys(manifestCounts(puts)).sort(), [...LIVE_TABLES].sort());
@@ -363,7 +383,7 @@ test('the whole night, with every table there and all three tiers due, stays ins
   const tickets = [{ id: '1', status: 'open' }, { id: '2', status: 'closed' }, { id: '3', status: 'open' }];
   const { d1, sent, report } = await wholeNight({ ...oneRowEach(), support_tickets: tickets }, JAN1);
   assert.match(report, /open support tickets: 2\n/);
-  assert.equal(d1.statements.length, 44, 'each statement of a batch counts');
+  assert.equal(d1.statements.length, 43, 'each statement of a batch counts');
   assert.ok(sent.length <= 50, `${sent.length} requests`);
 });
 

@@ -1056,7 +1056,7 @@ test('re-derivable batches carry the skip-by-default tier, never the apply tier'
   const entries = convertD1(
     {
       version: 1,
-      d1: { archive: [...baselineArchive(), tableFixture('offers', ['id'], [{ id: 1 }])] },
+      d1: { archive: [...baselineArchive(), tableFixture('offers', ['chain_id', 'offer_id'], [{ chain_id: 1, offer_id: 1 }])] },
     },
     dir,
   );
@@ -1083,7 +1083,7 @@ test('a child row whose FK key is absent from the archived parent is fatal', () 
   const tables = baselineArchive();
   tables
     .find((t) => t.name === 'notify_state')
-    .rows.push({ wallet: '0xORPHAN', chain_id: 1 });
+    .rows.push({ wallet: '0xORPHAN', chain_id: 1, loan_id: 1 });
   tables.find((t) => t.name === 'notify_state').rowCount = 2;
   assert.throws(() => convertD1({ version: 1, d1: { archive: tables } }, dir), /inconsistent/);
 });
@@ -1161,7 +1161,7 @@ test('a parent without its archived cascade child is dependency-incomplete', () 
   // fatal stays as defense in depth should the baseline set change.
   const incomplete = {
     version: 1,
-    d1: { archive: [tableFixture('user_thresholds', ['a'], [{ a: 1 }])] },
+    d1: { archive: [tableFixture('user_thresholds', ['wallet', 'chain_id'], [{ wallet: '0xa', chain_id: 1 }])] },
   };
   assert.throws(() => convertD1(incomplete, dir), /baseline|notify_state/);
 });
@@ -1284,20 +1284,17 @@ test('content-addressed but non-PDF bytes are rejected (ingestion parity)', () =
   );
 });
 
-test('FK preflight uses collision-free tuple encoding', () => {
+test('the parent of a child row is looked up on its whole key, each part in its own type', () => {
   const dir = outDir();
-  const tables = baselineArchive();
-  // Codex #1484 r3's example: with naive concatenation these two
-  // tuples collide; the orphan must still be detected.
-  tables.find((t) => t.name === 'user_thresholds').rows = [
-    { wallet: 'a\u001f1', chain_id: 2 },
-  ];
-  tables.find((t) => t.name === 'user_thresholds').rowCount = 1;
-  tables.find((t) => t.name === 'notify_state').rows = [
-    { wallet: 'a', chain_id: '1\u001f2' },
-  ];
-  tables.find((t) => t.name === 'notify_state').rowCount = 1;
-  assert.throws(() => convertD1({ version: 1, d1: { archive: tables } }, dir), /inconsistent/);
+  const convert = (parent, child) => {
+    const tables = baselineArchive();
+    tables.find((t) => t.name === 'user_thresholds').rows = [utRow(parent)];
+    tables.find((t) => t.name === 'notify_state').rows = [{ loan_id: 1, last_band: 'healthy', last_hf_milli: 0, last_sent_ts: 0, ...child }];
+    return () => convertD1({ version: 1, d1: { archive: tables } }, dir);
+  };
+  convert({ wallet: 'a', chain_id: 12 }, { wallet: 'a', chain_id: 12 })();
+  assert.throws(convert({ wallet: 'a1', chain_id: 2 }, { wallet: 'a', chain_id: 12 }), /inconsistent/);
+  assert.throws(convert({ wallet: 'a', chain_id: 12 }, { wallet: 'a', chain_id: '12' }), /key column chain_id is not a whole number/);
 });
 
 test('a row over D1\'s statement limit is imported in pieces that each fit, and arrives whole (#3918)', async () => {
