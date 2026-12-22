@@ -12,6 +12,8 @@ The rule for widening a row without a fresh owner proof is one shared helper in 
 
 The launch list's row for this rule now reads on, and every network expects it.
 
+The Auto-lend form and its review now say so: the vault applies the signed limit, the interest choice and the end date, a limit of 0 stops re-lending even with the re-lend setting on, and interest left out stays the owner's.
+
 Advances #3379.
 
 > Caveat: the interest part of a renewal is bounded by the owner's ceiling and the vault's free balance, not by the loan's rate. The lender's vault does not record the rate.

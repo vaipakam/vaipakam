@@ -120,8 +120,8 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(receipt).toContainText('Lending pauses while the collateral price is moving fast');
   await expect(receipt).toContainText('fills start after two hourly price checks');
   // The renewal terms signed with the money added.
-  await expect(receipt).toContainText('None signed (0)');
-  await expect(receipt).toContainText('does not apply them yet');
+  await expect(receipt).toContainText('None signed (0): repaid money is not lent again');
+  await expect(receipt).toContainText('Your vault applies them each time repaid money is lent again');
   // The approval, the commitment's signature, the setup.
   await expect(receipt).toContainText('Wallet prompts: 3');
   await fitsWidth(page);
@@ -268,7 +268,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await expect(add.locator('.receipt')).toContainText('Add money to Auto-lend', { timeout: 60_000 });
   await expect(add.locator('.receipt')).toContainText('Your Auto-lend balance after this');
   await expect(add.locator('.receipt')).toContainText('does not promise a fill');
-  await expect(add.locator('.receipt')).toContainText('None signed (0)');
+  await expect(add.locator('.receipt')).toContainText('None signed (0): repaid money is not lent again');
   await fitsWidth(page);
   let sent = flags.sentTransactions;
   await add.getByRole('button', { name: 'Confirm in wallet' }).click();
