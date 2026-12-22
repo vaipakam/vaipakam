@@ -16,6 +16,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -464,6 +465,10 @@ contract VaultAssetKindTest is SetupTest {
         return _signAndAcceptOffer(borrower, borrowerPk, offerId);
     }
 
+    function acceptAs(address who, uint256 pk, uint256 offerId) external returns (uint256) {
+        return _signAndAcceptOffer(who, pk, offerId);
+    }
+
     /// @dev Every new loan asks about both its sides, whatever its offer said
     ///      when it was posted; an open loan is never asked again. The answer
     ///      changes between the post and the accept, then while the loan runs.
@@ -498,6 +503,34 @@ contract VaultAssetKindTest is SetupTest {
         );
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(loanId);
+    }
+
+    /// @dev A lender can still list their loan for sale after its asset changes
+    ///      its answer: the listing takes no asset in. The buyer pays with their
+    ///      own money, so the buyer's payment is asked and refused.
+    function test_aSaleListingIsNeverAsked_theBuyersPaymentIs() public {
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.collateralAmount = 2000 ether;
+        TestOfferPoster poster = LibTestOfferPost.poster();
+        vm.prank(lender);
+        uint256 offerId = poster.createOffer(address(diamond), _single(p), type(uint64).max);
+        uint256 loanId = this.acceptAsBorrower(offerId);
+
+        bytes memory ask = abi.encodeWithSignature("supportsInterface(bytes4)", ID_721);
+        vm.mockCall(mockERC20, ask, abi.encode(true));
+        vm.mockCall(mockCollateralERC20, ask, abi.encode(true));
+        vm.prank(lender);
+        EarlyWithdrawalFacet(address(diamond))
+            .createLoanSaleOffer(loanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max);
+        uint256 listing = offerId + 1;
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(listing).creator, lender, "listed");
+
+        (address buyer, uint256 buyerPk) = makeAddrAndKey("sale buyer");
+        ERC20Mock(mockERC20).mint(buyer, 2000 ether);
+        vm.prank(buyer);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.expectRevert(_notFungible(mockERC20));
+        this.acceptAs(buyer, buyerPk, listing);
     }
 
     // ─── an asset stated as an NFT must answer as that standard ─────────
