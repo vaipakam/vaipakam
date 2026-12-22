@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibGraceSale} from "../libraries/LibGraceSale.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
@@ -611,6 +612,9 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // An order anyone posted in the grace period gives way to a step that
+        // pays or cures the loan, as it does when the holder makes it.
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address holder = s.borrowings[borrowingId].owner;
         if (loan.borrower != holder) {
@@ -716,6 +720,9 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         nonReentrant
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        // An order anyone posted in the grace period gives way to a step that
+        // pays or cures the loan, as it does when the holder makes it.
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         _drawPayment(borrowingId, loanId, holder, loan.principalAsset, amount);
         // The one interest booking, shared with the periodic forced sale.
