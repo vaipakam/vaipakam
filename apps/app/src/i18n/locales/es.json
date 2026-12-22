@@ -5405,7 +5405,6 @@
       "legBlockedAccess": "Las reglas de acceso de riesgo bloquean {{symbol}} para tu cuenta ahora: necesita una confirmación permanente que esta pantalla no puede recoger.",
       "accessClear": "La comprobación de acceso de cada activo pasó para el creador de la oferta y para ti, tal como está la red ahora.",
       "accessGateOff": "Esta red tiene desactivada la comprobación de acceso por riesgo, así que ningún activo se comprobó frente al nivel de riesgo del creador de la oferta ni frente al suyo.",
-      "approvalsNote": "Tu cartera te pide firmar las condiciones, después aprobar cada token que el préstamo toma de tu cartera y, por último, enviar la transacción.",
       "submit": "Firmar y aceptar",
       "waiting": "Comprobando antes de abrir tu cartera…",
       "back": "Volver al Libro de ofertas",
@@ -5417,7 +5416,8 @@
       "rateFarAbove": "Esta tasa, {{pct}} al año, está muy por encima de la media para este plazo ({{average}}). El préstamo solo se abre si lo aceptas.",
       "rateFarBelow": "Esta tasa, {{pct}} al año, está muy por debajo de la media para este plazo ({{average}}). El préstamo solo se abre si lo aceptas.",
       "rateFarAck": "Acepto esta tasa tal como es.",
-      "tokenDetailsFailed": "No se pudo leer el nombre o los decimales de un token, así que no se puede mostrar un importe de esta pantalla. Inténtalo de nuevo antes de firmar."
+      "tokenDetailsFailed": "No se pudo leer el nombre o los decimales de un token, así que no se puede mostrar un importe de esta pantalla. Inténtalo de nuevo antes de firmar.",
+      "receiveNet": "Al menos {{net}} ahora: {{principal}} menos una comisión de apertura de {{fee}} como máximo."
     },
     "basketTopUp": {
       "title": "Recarga automática para este préstamo con cesta",

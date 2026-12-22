@@ -38,7 +38,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
 import { translateContractError } from '../lib/errors';
 import { formatBpsAsPercent } from '../lib/format';
-import { isAssetIlliquidLive } from './preflights';
+import { isAssetIlliquidLive, readGraceSecondsLive } from './preflights';
 import {
   assertAcceptorCeilingLive,
   assertCreatorFullCanComplete,
@@ -56,12 +56,15 @@ import {
   COLLATERAL_KIND_BASKET,
   acceptRateFor,
   legsBelowOfferBound,
+  basketDisclosureMismatches,
   basketReviewMismatches,
   borrowerPickRefusal,
   borrowerSignedLegs,
   lenderCapFor,
   lenderSignedLegs,
+  type BasketAcceptPreviewRead,
   type BasketAcceptTerms,
+  type BasketLegBlock,
   type BorrowerPick,
   type OfferBasketLeg,
   type ReviewedBasketAccept,
@@ -177,32 +180,7 @@ export function refusalText(data: Hex): string {
   }
 }
 
-/** One leg the risk-access gate would block, with each party's block code:
- *  0 = clear, 1 = tier too low, 2 = illiquid pair needs a standing consent,
- *  3 = strict-mode mid-tier pair needs a fresh acknowledgement. */
-export interface BasketLegBlock {
-  asset: Address;
-  holder: number;
-  acceptor: number;
-}
-
-/**
- * What `previewBasketAccept` answered for exactly the legs being signed:
- *
- * - `verdict`: the opening verdict (`refusal` null when the loan would open,
- *   else the first reason it would not, including the first leg below the
- *   borrower's line bound), every leg the risk-access gate would block, and
- *   whether that gate is switched on at the same block (`gateEnabled`; off,
- *   no leg's access was checked).
- * - `refused`: the preview itself refused by name (not a basket offer, a leg
- *   the offer does not allow), so no verdict exists.
- * - `retry`: a price read ran short of gas (`PriceReadOutOfGas`), so nothing
- *   was decided. It is never shown as a verdict; read again.
- */
-export type BasketAcceptPreviewRead =
-  | { kind: 'verdict'; powerValue: bigint; healthFactor: bigint; refusal: string | null; blocked: BasketLegBlock[]; gateEnabled: boolean }
-  | { kind: 'refused'; refusal: string }
-  | { kind: 'retry' };
+export type { BasketAcceptPreviewRead, BasketLegBlock } from './basketAccept';
 
 /** The name of the error a reverted read raised, or null when it did not
  *  revert (a transport failure) or the error is not in the ABI. */
@@ -534,7 +512,8 @@ export function useBasketAcceptSigning() {
       };
 
       // The signature is the acknowledgement: terms the review did not show
-      // never receive one.
+      // never receive one. What the review stated beside them is compared
+      // below, last.
       if (
         basketReviewMismatches(input.expected, {
           terms,
@@ -556,13 +535,6 @@ export function useBasketAcceptSigning() {
         queryClient,
       });
 
-      // The chain's own preview of this accept, by the accept's own code:
-      // the opening verdict and line bounds for exactly these legs at this
-      // principal, and each leg's risk-access block for both parties.
-      const preview = await readBasketAcceptPreview(publicClient, diamond, input.offerId, address, legs);
-      const blocker = basketPreviewBlocker(preview);
-      if (blocker !== null) throw new Error(blocker);
-
       await assertAcceptorCeilingLive({
         publicClient,
         diamondAddress: diamond,
@@ -575,6 +547,32 @@ export function useBasketAcceptSigning() {
         queryClient,
         chainId: walletChain.chainId,
       });
+
+      // The chain's own preview of this accept, by the accept's own code:
+      // the opening verdict and line bounds for exactly these legs at this
+      // principal, and each leg's risk-access block for both parties. With
+      // the grace window for this term and the rate's warning, it is what the
+      // review stated beside the terms, so each must still be the answer the
+      // user consented to.
+      const [preview, graceSeconds] = await Promise.all([
+        readBasketAcceptPreview(publicClient, diamond, input.offerId, address, legs),
+        readGraceSecondsLive({
+          publicClient,
+          diamondAddress: diamond,
+          durationDays: Number(term),
+        }),
+      ]);
+      const blocker = basketPreviewBlocker(preview);
+      if (blocker !== null) throw new Error(blocker);
+      if (
+        basketDisclosureMismatches(input.expected.disclosures, {
+          graceSeconds,
+          rateWarning,
+          preview,
+        }).length > 0
+      ) {
+        throw new Error(copy.match.termsChanged);
+      }
 
       const basket: BasketAcceptTerms = { terms, legs };
       // #4537 part B: the acceptor proves the accept to its OWN vault (the

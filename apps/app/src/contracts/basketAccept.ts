@@ -30,6 +30,7 @@
  * figures in.
  */
 import type { Address } from 'viem';
+import { consentFingerprint } from '../hooks/useReviewConsent';
 import type { AcceptTerms } from './useAcceptTerms';
 
 /** One leg as the acceptor signs it (`LibBasketAcceptTerms.CollateralLeg`). */
@@ -174,12 +175,62 @@ export function lenderCapFor(
   return acceptorLends ? (acceptorCaps[i] ?? 0) : offerLegs[i]!.lenderCapBps;
 }
 
+/** One leg the risk-access gate would block, with each party's block code:
+ *  0 = clear, 1 = tier too low, 2 = illiquid pair needs a standing consent,
+ *  3 = strict-mode mid-tier pair needs a fresh acknowledgement. */
+export interface BasketLegBlock {
+  asset: Address;
+  holder: number;
+  acceptor: number;
+}
+
 /**
- * Everything the review showed that the signature binds, beyond what the
- * signer reads from the chain itself. The signer compares the canonical
- * terms and legs against it before the wallet prompt and refuses on any
- * difference: the signature is the acknowledgement, so terms the user did
- * not review never receive one.
+ * What `previewBasketAccept` answered for exactly the legs being signed:
+ *
+ * - `verdict`: the opening verdict (`refusal` null when the loan would open,
+ *   else the first reason it would not, including the first leg below the
+ *   borrower's line bound), every leg the risk-access gate would block, and
+ *   whether that gate is switched on at the same block (`gateEnabled`; off,
+ *   no leg's access was checked).
+ * - `refused`: the preview itself refused by name (not a basket offer, a leg
+ *   the offer does not allow), so no verdict exists.
+ * - `retry`: a price read ran short of gas (`PriceReadOutOfGas`), so nothing
+ *   was decided. It is never shown as a verdict; read again.
+ */
+export type BasketAcceptPreviewRead =
+  | { kind: 'verdict'; powerValue: bigint; healthFactor: bigint; refusal: string | null; blocked: BasketLegBlock[]; gateEnabled: boolean }
+  | { kind: 'refused'; refusal: string }
+  | { kind: 'retry' };
+
+/** What the review states beside the signed terms: facts the message does
+ *  not carry, but that the user consents to by signing it. */
+export interface BasketAcceptDisclosures {
+  /** The grace window repayment is judged against for this term. */
+  graceSeconds: bigint;
+  /** The rate's place against the term average's warning band, or null when
+   *  it is inside. */
+  rateWarning: { above: boolean; averageBps: number } | null;
+  /** The chain's preview of this accept: borrowing power, opening health
+   *  factor, and each leg's access. */
+  preview: BasketAcceptPreviewRead;
+}
+
+/** The names of the disclosures that differ from what the review showed
+ *  (empty when nothing moved). */
+export function basketDisclosureMismatches(
+  reviewed: BasketAcceptDisclosures,
+  live: BasketAcceptDisclosures,
+): (keyof BasketAcceptDisclosures)[] {
+  const names = ['graceSeconds', 'rateWarning', 'preview'] as const;
+  return names.filter((n) => consentFingerprint(reviewed[n]) !== consentFingerprint(live[n]));
+}
+
+/**
+ * Everything the review showed that the user consents to by signing: the
+ * terms and legs the signature binds, and the disclosures beside them. The
+ * signer compares all of it with what it reads from the chain before the
+ * wallet prompt and refuses on any difference: the signature is the
+ * acknowledgement, so terms the user did not review never receive one.
  */
 export interface ReviewedBasketAccept {
   offerId: bigint;
@@ -200,12 +251,15 @@ export interface ReviewedBasketAccept {
   offerLegs: OfferBasketLeg[];
   /** The legs the review showed the acceptor signing, bounds included. */
   legs: SignedBasketLeg[];
+  /** What the review stated beside those terms. */
+  disclosures: BasketAcceptDisclosures;
 }
 
 const legKey = (l: { asset: string; amount: bigint }) => `${l.asset.toLowerCase()}:${l.amount}`;
 
-/** The names of the reviewed fields that differ from the canonical ones
- *  (empty when nothing moved). */
+/** The names of the reviewed terms and legs that differ from the canonical
+ *  ones (empty when nothing moved). The disclosures beside them are compared
+ *  by `basketDisclosureMismatches`. */
 export function basketReviewMismatches(
   reviewed: ReviewedBasketAccept,
   canonical: {

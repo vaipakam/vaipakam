@@ -35,20 +35,30 @@ import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { checkOpeningStep } from '../contracts/openingChecks';
 import { readLiveProtocolFees, useProtocolFees } from '../data/fees';
-import { formatLifRate, sameLifTerms } from '../lib/initiationFee';
+import { useGraceLabel } from '../data/protocol';
+import { formatLifRate, lifFeeOf, sameLifTerms } from '../lib/initiationFee';
+import { interestModeNote } from '../lib/interestModeNote';
 import {
-  exactUnitsOrNull,
   formatBpsAsPercent,
   formatDurationDays,
-  formatTokenAmount,
   formatTokenAmountExact,
+  fullTermInterest,
+  parseExactUnits,
 } from '../lib/format';
 import { captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
-import { makeStepper, readAllowance, plannedApprovePrompts, type SubmitProgress } from '../lib/submitProgress';
+import {
+  makeStepper,
+  planPulls,
+  readAllowance,
+  useAllowanceForPlan,
+  type SubmitProgress,
+} from '../lib/submitProgress';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { copy } from '../content/copy';
+import { AmountPrecisionHint } from '../components/AmountPrecisionHint';
 import { FlowDoneCard, ReviewFooter } from '../components/FlowFinish';
+import { ReviewReceipt, type ReceiptData } from '../components/ReviewReceipt';
 import { LifecycleTermsList } from '../components/LifecycleTermsList';
 import { TokenScreenBanner } from '../components/TokenScreenBanner';
 import { cadenceText, lifecycleFromOffer } from '../contracts/acceptReview';
@@ -118,28 +128,29 @@ export function BasketAccept() {
   const [progress, setProgress] = useState<SubmitProgress | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | null>(null);
-  // The rate acknowledgement holds only for the rate and band it was given
-  // on: a moved rate or average voids it.
-  const [rateAckOn, setRateAckOn] = useState<string | null>(null);
   const submitLock = useRef(false);
 
   const parsedCaps = legs.map((_, i) => parseCapPercent(caps[i] ?? ''));
   const capsValid = parsedCaps.every((c) => c !== undefined);
   const capsBps = parsedCaps.map((c) => (c === undefined ? null : c));
 
-  // A borrower's picks: each picked leg with a parsed amount.
+  // A borrower's picks: each picked leg with a parsed amount. A leg without
+  // one says which problem it has: no amount, or more decimals than its token
+  // has (its own input names that one).
   const picks: BorrowerPick[] = [];
-  let amountsValid = true;
-  legs.forEach((l, i) => {
-    if (!picked[i]) return;
+  let amountProblem: 'noAmount' | 'tooPrecise' | null = null;
+  for (const [i, l] of legs.entries()) {
+    if (!picked[i]) continue;
     const decimals = legMeta[i]?.data?.decimals;
-    const raw = decimals === undefined ? null : exactUnitsOrNull(amounts[i] ?? '', decimals);
-    if (raw === null || raw <= 0n) {
-      amountsValid = false;
-      return;
+    const raw = decimals === undefined ? 'invalid' : parseExactUnits(amounts[i] ?? '', decimals);
+    if (raw === 'too-precise') {
+      amountProblem ??= 'tooPrecise';
+    } else if (raw === 'invalid' || raw <= 0n) {
+      amountProblem = 'noAmount';
+    } else {
+      picks.push({ asset: l.asset, amount: raw });
     }
-    picks.push({ asset: l.asset, amount: raw });
-  });
+  }
   const pickedCount = picked.filter((p, i) => p && i < legs.length).length;
   const pickRefusal = acceptorLends
     ? null
@@ -147,9 +158,7 @@ export function BasketAccept() {
       ? 'tooFew'
       : pickedCount > BASKET_MAX_LEGS
         ? 'tooMany'
-        : !amountsValid
-          ? 'noAmount'
-          : borrowerPickRefusal(legs, picks);
+        : (amountProblem ?? borrowerPickRefusal(legs, picks));
 
   // Each offer leg's figures now, at the lender cap the opening reads.
   const figures = useLegOpeningFigures(
@@ -192,8 +201,13 @@ export function BasketAccept() {
     o ? basketScreenTargets(o.lendingAsset, (signedLegs ?? legs).map((l) => l.asset)) : [],
   );
 
+  const termDays = o ? Number(o.durationDays) : 0;
+  const grace = useGraceLabel(termDays);
+
+  // Complete only once every statement on the screen has been read: the
+  // terms, the legs' figures, the chain's preview and the grace window.
   const reviewed: ReviewedBasketAccept | null =
-    o && signedLegs && offerId !== undefined
+    o && signedLegs && offerId !== undefined && verdict.data && grace.seconds !== undefined
       ? {
           offerId: BigInt(offerId),
           offerType: o.offerType,
@@ -209,29 +223,124 @@ export function BasketAccept() {
           periodicInterestCadence: o.periodicInterestCadence,
           offerLegs: legs,
           legs: signedLegs,
+          disclosures: {
+            graceSeconds: grace.seconds,
+            rateWarning: o.rateWarning,
+            preview: verdict.data,
+          },
         }
       : null;
 
-  const termDays = o ? Number(o.durationDays) : 0;
   const lifPct = fees.lifTerms && o ? formatLifRate(fees.lifTerms, termDays) : '…';
   const feeLine = acceptorLends
     ? copy.fees.lenderYieldFee(formatBpsAsPercent(fees.treasuryFeeBps))
     : copy.fees.borrowerLIF(lifPct);
+
+  // Exactly what the loan takes from this wallet: the borrower's legs, or the
+  // lender's principal. The receipt, the list of wallet prompts and the
+  // submit all read this one list.
+  const metaOf = (asset: Address) =>
+    legMeta[legs.findIndex((x) => sameAddress(x.asset, asset))]?.data;
+  const pulls = (() => {
+    if (!o || !signedLegs || !lendingMeta.data) return null;
+    const out: { token: Address; amount: bigint; symbol: string; text: string }[] = [];
+    if (acceptorLends) {
+      const m = lendingMeta.data;
+      out.push({
+        token: o.lendingAsset,
+        amount: o.amount,
+        symbol: m.symbol,
+        text: `${formatTokenAmountExact(o.amount, m.decimals)} ${m.symbol}`,
+      });
+      return out;
+    }
+    for (const l of signedLegs) {
+      const m = metaOf(l.asset);
+      if (!m) return null;
+      out.push({
+        token: l.asset,
+        amount: l.amount,
+        symbol: m.symbol,
+        text: `${formatTokenAmountExact(l.amount, m.decimals)} ${m.symbol}`,
+      });
+    }
+    return out;
+  })();
+  const planArgs = (i: number) => ({
+    chainId: walletChain?.chainId,
+    token: pulls?.[i]?.token,
+    owner: address,
+    spender: walletChain?.diamondAddress,
+  });
+  const allowances = [
+    useAllowanceForPlan(planArgs(0)),
+    useAllowanceForPlan(planArgs(1)),
+    useAllowanceForPlan(planArgs(2)),
+  ];
+  const plan = pulls
+    ? planPulls(
+        pulls,
+        allowances.map((a) => (a.isError ? undefined : a.data)),
+      )
+    : null;
+  // The terms signature, each approval, and the transaction.
+  const planTotal = plan ? plan.prompts + 2 : null;
+
+  const receipt = ((): ReceiptData | null => {
+    if (!o || !signedLegs || !pulls || !lendingMeta.data || grace.seconds === undefined) return null;
+    if (o.rateRefusal !== null || !fees.lifTerms) return null;
+    const m = lendingMeta.data;
+    const amount = (raw: bigint) => `${formatTokenAmountExact(raw, m.decimals)} ${m.symbol}`;
+    const legTexts = signedLegs.map((l) => {
+      const lm = metaOf(l.asset);
+      return lm ? `${formatTokenAmountExact(l.amount, lm.decimals)} ${lm.symbol}` : null;
+    });
+    if (legTexts.some((x) => x === null)) return null;
+    const basketText = legTexts.join(' + ');
+    const principal = amount(o.amount);
+    const interest = amount(fullTermInterest(o.amount, Number(o.interestRateBps), termDays));
+    const note = interestModeNote(o.useFullTermInterest, acceptorLends ? 'lender' : 'borrower');
+    const r = copy.offerFlow.receipts;
+    if (acceptorLends) {
+      return {
+        youReceive: `${r.lenderYouReceive(interest, principal)} ${note}`,
+        youLock: r.lenderYouLockAccept(principal),
+        youMayOwe: copy.offerFlow.receiptOweNothing,
+        youCanLose: `${copy.lend.defaultOutcome} ${r.lenderCollateralLock(basketText)}`,
+        fees: feeLine,
+        whenThisEnds: r.lenderWhenEndsAccept(formatDurationDays(termDays), grace.label),
+      };
+    }
+    const fee = lifFeeOf(o.amount, fees.lifTerms, termDays);
+    return {
+      youReceive: copy.basketAccept.receiveNet(amount(o.amount - fee), principal, amount(fee)),
+      youLock: r.borrowerYouLockNow(basketText),
+      youMayOwe: `${r.borrowerYouMayOwe(principal, interest)} ${note}`,
+      youCanLose: `${r.borrowerYouCanLose(basketText)} ${copy.borrow.collateralWarning}`,
+      fees: feeLine,
+      whenThisEnds: r.borrowerWhenEndsAccept(formatDurationDays(termDays), grace.label),
+    };
+  })();
 
   const consent = useReviewConsent([
     // The consent belongs to one wallet on one network: a switch of either
     // clears it (the acceptor the signature binds is the wallet).
     address ? address.toLowerCase() : null,
     walletChain?.chainId ?? null,
-    reviewed
-      ? JSON.stringify(reviewed, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
-      : null,
-    verdict.data
-      ? JSON.stringify(verdict.data, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
-      : null,
+    reviewed,
     screen.fingerprint,
-    o?.rateWarning ? JSON.stringify(o.rateWarning) : null,
-    feeLine,
+    fees.lifTerms,
+    fees.treasuryFeeBps,
+    // A tick given before the receipt could be shown doesn't cover it.
+    receipt !== null,
+  ]);
+  // The rate acknowledgement holds only for the rate and average it was given
+  // on, by the same rule: a value that moves and returns does not restore it.
+  const rateAck = useReviewConsent([
+    address ? address.toLowerCase() : null,
+    walletChain?.chainId ?? null,
+    o?.interestRateBps,
+    o?.rateWarning,
   ]);
 
   const own = Boolean(address && o && sameAddress(o.creator, address));
@@ -240,10 +349,6 @@ export function BasketAccept() {
   // Every amount the user signs must be readable: the loan asset and each
   // asset in the basket being signed. A token whose name or decimals
   // cannot be read blocks the signature, never a "…" amount signed.
-  const rateAckKey = o?.rateWarning
-    ? `${address?.toLowerCase() ?? ''}:${walletChain?.chainId ?? ''}:${o.interestRateBps}:${o.rateWarning.above}:${o.rateWarning.averageBps}`
-    : null;
-  const rateAck = rateAckKey !== null && rateAckOn === rateAckKey;
   const metaReady =
     lendingMeta.data !== undefined &&
     (signedLegs ?? []).every(
@@ -257,7 +362,7 @@ export function BasketAccept() {
   const canSign =
     !killed &&
     metaReady &&
-    (o?.rateWarning == null || rateAck) &&
+    (o?.rateWarning == null || rateAck.given) &&
     !busy &&
     isConnected &&
     walletChain?.chainId === readChain.chainId &&
@@ -267,6 +372,7 @@ export function BasketAccept() {
     o.basketsEnabled &&
     !own &&
     reviewed !== null &&
+    receipt !== null &&
     o.rateRefusal === null &&
     belowBound.length === 0 &&
     verdictClear &&
@@ -288,7 +394,7 @@ export function BasketAccept() {
   }
 
   async function submitSteps(flow: ApprovalFlow) {
-    if (submitLock.current || !reviewed || !o || offerId === undefined) return;
+    if (submitLock.current || !reviewed || !o || !pulls || offerId === undefined) return;
     if (!address || !walletChain || !walletClient || !publicClient) {
       setSubmitError(copy.wallet.connectFirst);
       return;
@@ -297,25 +403,17 @@ export function BasketAccept() {
     setSubmitError(null);
     setProgress({ kind: 'sign', current: 0, total: 0 });
     try {
-      // What the loan takes from this wallet: the borrower's legs, or the
-      // lender's principal.
-      const pulls: { token: Address; amount: bigint; symbol: string | undefined }[] = acceptorLends
-        ? [{ token: o.lendingAsset, amount: o.amount, symbol: lendingMeta.data?.symbol }]
-        : reviewed.legs.map((l) => ({
-            token: l.asset,
-            amount: l.amount,
-            symbol: legMeta[legs.findIndex((x) => sameAddress(x.asset, l.asset))]?.data?.symbol,
-          }));
-      let total = 2; // the terms signature and the transaction
-      for (const p of pulls) {
-        const cur = await readAllowance({
-          publicClient,
-          token: p.token,
-          owner: address,
-          spender: walletChain.diamondAddress,
-        });
-        total += plannedApprovePrompts(cur, p.amount);
-      }
+      const live = await Promise.all(
+        pulls.map((p) =>
+          readAllowance({
+            publicClient,
+            token: p.token,
+            owner: address,
+            spender: walletChain.diamondAddress,
+          }),
+        ),
+      );
+      const total = planPulls(pulls, live).prompts + 2;
       const stepper = makeStepper(total, setProgress);
       setProgress({ kind: 'sign', current: 0, total });
 
@@ -349,10 +447,15 @@ export function BasketAccept() {
           capsBps: acceptorLends ? capsBps : undefined,
           expected: reviewed,
           screen: screen.reviewed,
-          rateFarAck: rateAck,
+          rateFarAck: rateAck.given,
         });
       } catch (err) {
         if (err instanceof Error && err.message === copy.match.termsChanged) {
+          // What the user consented to is no longer the answer: both ticks go,
+          // and the screen reads everything again.
+          consent.clear();
+          rateAck.clear();
+          void queryClient.invalidateQueries({ queryKey: ['graceSeconds'] });
           void queryClient.invalidateQueries({ queryKey: ['basketOfferLive'] });
           void queryClient.invalidateQueries({ queryKey: ['basketLegOpeningCap'] });
           void queryClient.invalidateQueries({ queryKey: ['basketAcceptPreview'] });
@@ -388,6 +491,9 @@ export function BasketAccept() {
     } finally {
       setProgress(null);
       submitLock.current = false;
+      // An approval may have landed: the list of prompts counts from what the
+      // wallet allows now.
+      allowances.forEach((a) => void a.refetch());
     }
   }
 
@@ -464,7 +570,7 @@ export function BasketAccept() {
 
   const lendingSymbol = lendingMeta.data?.symbol ?? '';
   const principalText = lendingMeta.data
-    ? `${formatTokenAmount(o.amount, lendingMeta.data.decimals)} ${lendingSymbol}`
+    ? `${formatTokenAmountExact(o.amount, lendingMeta.data.decimals)} ${lendingSymbol}`
     : '…';
 
   return (
@@ -552,6 +658,11 @@ export function BasketAccept() {
                           setAmounts((a) => a.map((v, j) => (j === i ? e.target.value.trim() : v)))
                         }
                       />
+                      <AmountPrecisionHint
+                        value={amounts[i]}
+                        decimals={meta?.decimals}
+                        symbol={symbol}
+                      />
                     </>
                   ) : null}
                 </>
@@ -574,7 +685,7 @@ export function BasketAccept() {
             </div>
           );
         })}
-        {pickRefusal !== null && pickedCount > 0 ? (
+        {pickRefusal !== null && pickRefusal !== 'tooPrecise' && pickedCount > 0 ? (
           <p className="field-hint" role="alert">
             {pickRefusal === 'tooFew'
               ? t.pickTooFew
@@ -640,7 +751,7 @@ export function BasketAccept() {
               formatBpsAsPercent(o.rateWarning.averageBps),
             )}
             <label className="cluster" style={{ alignItems: 'center', marginTop: 8 }}>
-              <input type="checkbox" checked={rateAck} onChange={(e) => setRateAckOn(e.target.checked ? rateAckKey : null)} />
+              <input type="checkbox" checked={rateAck.given} onChange={(e) => rateAck.set(e.target.checked)} />
               {t.rateFarAck}
             </label>
           </span>
@@ -657,7 +768,44 @@ export function BasketAccept() {
           <span className="banner-body">{copy.killSwitch.disabled}</span>
         </div>
       ) : null}
-      <p className="muted">{t.approvalsNote}</p>
+      {grace.seconds === undefined ? (
+        grace.isError ? (
+          <div className="banner banner-warn" role="alert" style={{ marginBottom: 16 }}>
+            <span className="banner-body">{copy.match.graceCheckFailed}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => grace.refetch()}>
+              {copy.offerFlow.retry}
+            </button>
+          </div>
+        ) : (
+          <p className="muted">{copy.match.graceChecking}</p>
+        )
+      ) : null}
+      {receipt ? (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <ReviewReceipt data={receipt} />
+        </div>
+      ) : null}
+      {plan && planTotal !== null ? (
+        <div className="banner banner-info" role="note" style={{ marginBottom: 16 }}>
+          <span className="banner-body">
+            {plan.known ? copy.signing.intro(planTotal) : copy.signing.introUpTo(planTotal)}
+            <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
+              <li>{copy.signing.sign}</li>
+              {plan.approvals.map((a) => (
+                <li key={a.token}>
+                  <strong>{a.text}</strong>:{' '}
+                  {!a.known
+                    ? copy.signing.approveUnknown
+                    : a.prompts === 2
+                      ? copy.signing.approveReset
+                      : copy.signing.approve}
+                </li>
+              ))}
+              <li>{copy.signing.accept}</li>
+            </ol>
+          </span>
+        </div>
+      ) : null}
       <ReviewFooter
         consent={consent}
         error={submitError}

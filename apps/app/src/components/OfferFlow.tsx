@@ -26,6 +26,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { offerBasketShape } from '../data/basketLegs';
 import { offerAcceptPath } from '../data/offerLinks';
+import { interestModeNote } from '../lib/interestModeNote';
+import { useBasketCollateralText } from '../data/basketCollateralWords';
 import { Search } from 'lucide-react';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -281,20 +283,6 @@ function offerRateBps(offer: IndexedOffer): number {
   return offer.offerType === 0 ? offer.interestRateBps : offer.interestRateBpsMax;
 }
 
-/** One source for the interest-mode consent line (accept + post).
- *  The pro-rata phrasing is audience-specific: "repaying early costs
- *  less" is the borrower's frame; the lender's is "early repayment
- *  earns less". */
-function interestModeNote(
-  useFullTermInterest: boolean,
-  audience: 'borrower' | 'lender',
-): string {
-  if (useFullTermInterest) return copy.match.interestModeFullTerm;
-  return audience === 'borrower'
-    ? copy.match.interestModeProRata
-    : copy.match.interestModeProRataLender;
-}
-
 function MatchOfferRow({
   offer,
   side,
@@ -311,7 +299,9 @@ function MatchOfferRow({
   onChoose: () => void;
 }) {
   const lendingMeta = useTokenMeta(offer.lendingAsset);
-  const collateralMeta = useTokenMeta(offer.collateralAsset);
+  const collateralMeta = useTokenMeta(
+    offerBasketShape(offer).kind === 'basket' ? undefined : offer.collateralAsset,
+  );
   const principal = offerPrincipal(offer);
   const amountStr = lendingMeta.data
     ? `${formatTokenAmount(principal, lendingMeta.data.decimals)} ${lendingMeta.data.symbol}`
@@ -319,6 +309,8 @@ function MatchOfferRow({
   const collateralStr = collateralMeta.data
     ? `${formatTokenAmount(offer.collateralAmount, collateralMeta.data.decimals)} ${collateralMeta.data.symbol}`
     : '…';
+  // A basket's collateral is its legs, never the empty single columns.
+  const basketText = useBasketCollateralText(offer);
 
   return (
     <div className="item-row">
@@ -342,9 +334,11 @@ function MatchOfferRow({
         <br />
         <span className="row-sub">
           {formatDurationDays(offerTermNow(offer))} ·{' '}
-          {side === 'borrower'
-            ? copy.offerFlow.receipts.youLockCollateral(collateralStr)
-            : copy.offerFlow.receipts.theyLockCollateral(collateralStr)}{' '}
+          {basketText !== null
+            ? `${copy.offers.collateralLabel} ${basketText}`
+            : side === 'borrower'
+              ? copy.offerFlow.receipts.youLockCollateral(collateralStr)
+              : copy.offerFlow.receipts.theyLockCollateral(collateralStr)}{' '}
           · {copy.offerFlow.offerNumber(offer.offerId)}
           {/* #2421 — a refinance request is named in the list too, only on a
               positive tag (an unread tag is unknown, never "not one"); the
@@ -2772,6 +2766,11 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                           risk={risk}
                           checking={checking}
                           onChoose={() => {
+                            // A basket offer is taken on its own screen.
+                            if (offerBasketShape(o).kind === 'basket') {
+                              navigate(offerAcceptPath(o));
+                              return;
+                            }
                             setSelected(o);
                             setMode('accept');
                             // A DIFFERENT deal needs a fresh acknowledgement

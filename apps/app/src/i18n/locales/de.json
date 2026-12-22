@@ -5405,7 +5405,6 @@
       "legBlockedAccess": "Die Risikozugangsregeln sperren {{symbol}} derzeit für Ihr Konto: Es ist eine dauerhafte Bestätigung nötig, die dieser Bildschirm nicht einholen kann.",
       "accessClear": "Die Zugangsprüfung für jedes Asset war für den Angebotsersteller und für Sie erfolgreich, nach dem aktuellen Stand des Netzwerks.",
       "accessGateOff": "In diesem Netzwerk ist die Risikozugangsprüfung ausgeschaltet, daher wurde kein Asset mit der Risikostufe des Angebotserstellers oder Ihrer verglichen.",
-      "approvalsNote": "Ihre Wallet bittet Sie, die Bedingungen zu signieren, dann jeden Token freizugeben, den der Kredit aus Ihrer Wallet nimmt, und dann die Transaktion zu senden.",
       "submit": "Signieren und annehmen",
       "waiting": "Prüfung, bevor sich Ihre Wallet öffnet…",
       "back": "Zurück zum Angebotsbuch",
@@ -5417,7 +5416,8 @@
       "rateFarAbove": "Dieser Zinssatz, {{pct}} pro Jahr, liegt weit über dem Durchschnitt für diese Laufzeit ({{average}}). Der Kredit wird nur eröffnet, wenn Sie das akzeptieren.",
       "rateFarBelow": "Dieser Zinssatz, {{pct}} pro Jahr, liegt weit unter dem Durchschnitt für diese Laufzeit ({{average}}). Der Kredit wird nur eröffnet, wenn Sie das akzeptieren.",
       "rateFarAck": "Ich akzeptiere diesen Zinssatz so, wie er ist.",
-      "tokenDetailsFailed": "Name oder Dezimalstellen eines Tokens konnten nicht gelesen werden, daher kann ein Betrag auf dieser Seite nicht angezeigt werden. Versuchen Sie es vor dem Unterschreiben erneut."
+      "tokenDetailsFailed": "Name oder Dezimalstellen eines Tokens konnten nicht gelesen werden, daher kann ein Betrag auf dieser Seite nicht angezeigt werden. Versuchen Sie es vor dem Unterschreiben erneut.",
+      "receiveNet": "Mindestens {{net}} jetzt: {{principal}} abzüglich einer Initialisierungsgebühr von höchstens {{fee}}."
     },
     "basketTopUp": {
       "title": "Automatisches Nachschießen für diesen Korbkredit",
