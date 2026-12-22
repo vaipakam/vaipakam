@@ -14,7 +14,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {WeirdERC20Mock} from "./mocks/WeirdERC20Mock.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
-import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -143,8 +143,9 @@ contract VaultRenewalTest is SetupTest {
         assertEq(_row(), row + principal);
     }
 
+    /// @dev What the lender may withdraw or spend from their own vault.
     function _free() internal view returns (uint256) {
-        return MetricsFacet(address(diamond)).getFreeBalance(lender, mockERC20, 0);
+        return VaultDepositoryFacet(address(diamond)).getDepositoryHolding(lender, mockERC20, 0);
     }
 
     function _lendingBalance() internal view returns (uint256) {
@@ -278,7 +279,10 @@ contract VaultRenewalTest is SetupTest {
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
         assertEq(_row(), row + PRINCIPAL, "only the principal is set aside again");
         assertEq(_lendingBalance(), row + PRINCIPAL, "the platform's figure agrees");
-        assertEq(_free(), free - PRINCIPAL, "the interest is free in the vault");
+        assertEq(_free(), free + interest, "the interest is the lender's to withdraw");
+        vm.prank(lender);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, interest, lender);
+        assertEq(_free(), free, "and it withdraws");
         assertEq(_owedOut(), 0);
         assertEq(_funded(loanId).key, bytes32(0), "record closed");
     }
@@ -298,7 +302,7 @@ contract VaultRenewalTest is SetupTest {
         LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
         assertEq(_row(), row + 100 ether);
         assertEq(_lendingBalance(), row + 100 ether);
-        assertGt(_free(), free, "the held interest is released, free");
+        assertGt(_free(), free, "the interest held beside it is the lender's to withdraw");
         assertEq(_funded(loanId).renewed, 100 ether);
     }
 

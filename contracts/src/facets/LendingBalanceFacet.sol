@@ -376,17 +376,21 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
     ///         (`VaultLedger.lienRenew`); a refusal reverts with the vault's
     ///         reason. Returns what was set aside: `amount`, or only its
     ///         principal where the owner's terms do not renew interest; the
-    ///         interest then stays free in the owner's vault. The one host of a renewal, so the facets that run one
+    ///         interest then stays in the owner's vault, credited to them as
+    ///         theirs to withdraw. The one host of a renewal, so the facets that run one
     ///         carry a self-call, not the body.
     /// @dev    Diamond-internal: `LenderIntentFacet.rollIntentLoan` and
     ///         `recommitHeldToIntent`, which check the loan, the slot and the
     ///         runner first and reconcile the ledger after.
     function renewFromLoan(address owner, address lendingAsset, uint256 loanId, uint256 amount, bool closes)
         external
-        returns (uint256)
+        returns (uint256 setAside)
     {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
-        return LibEncumbrance.lienLendingBalance(owner, lendingAsset, amount, loanId, closes);
+        setAside = LibEncumbrance.lienLendingBalance(owner, lendingAsset, amount, loanId, closes);
+        // What the owner's terms leave out of the renewal is theirs outright,
+        // as a claim of it would be: theirs to withdraw or spend.
+        LibDepositoryLedger.credit(owner, lendingAsset, 0, amount - setAside);
     }
 
     /// @notice A Diamond-internal entry reached from outside the Diamond.
