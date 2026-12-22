@@ -5736,7 +5736,6 @@
     "OfferCreationFailed": "فشل إنشاء العرض — حاول مرة أخرى.",
     "OfferAcceptFailed": "فشل قبول العرض — حاول مرة أخرى.",
     "LenderResolutionFailed": "فشل حل lender vault — حاول مرة أخرى.",
-    "GetUserVaultFailed": "تعذر حل user vault الخاص بك. أعد توصيل المحفظة أو تواصل مع الدعم.",
     "InvalidRoyalty": "إعداد royalty غير صالح.",
     "NotAuthorized": "غير مخول. هذا الإجراء مقيد بدور أو caller محدد.",
     "FunctionDoesNotExist": "الدالة غير متاحة في نشر العقد هذا (قد لا تكون facet مضافة).",

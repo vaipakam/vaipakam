@@ -15,7 +15,6 @@ import {LibOfferBounds} from "./LibOfferBounds.sol";
 import {LibOfferShape} from "./LibOfferShape.sol";
 import {LibCadenceAdmission} from "./LibCadenceAdmission.sol";
 import {LibOfferAdmission} from "./LibOfferAdmission.sol";
-import {LibUserVault} from "./LibUserVault.sol";
 import {LibAutoRefinanceCheck} from "./LibAutoRefinanceCheck.sol";
 import {LibRiskAccess} from "./LibRiskAccess.sol";
 import {LibRefinanceRequest} from "./LibRefinanceRequest.sol";
@@ -54,7 +53,7 @@ library LibOfferCreate {
     ) internal returns (uint256 offerId, address vault) {
         LibVaipakam.Offer memory offer = build(creator, params);
         offerId = rest(creator, offer);
-        vault = LibUserVault.getOrCreate(creator);
+        vault = LibFacet.getOrCreateVault(creator);
     }
 
     /// @notice Store a built offer as a new offer record (#3851 stage 1),

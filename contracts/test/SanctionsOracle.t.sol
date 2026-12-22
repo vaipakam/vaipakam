@@ -181,6 +181,51 @@ contract SanctionsOracleTest is RiskFacetTest {
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
     }
 
+    /// @dev Post a clean lender offer, then accept it as `who` with the list
+    ///      flagging `who` (or unreadable), expecting exactly `refusal`.
+    function _acceptRefused(address who, uint256 pk, bool unreadable, bytes memory refusal) internal {
+        vm.prank(lender);
+        uint256 offerId =
+            LibTestOfferPost.poster().createOffer(address(diamond), _buildLenderOfferParams(), type(uint64).max);
+        LibAcceptTerms.AcceptTerms memory t = LibAcceptTestSigner.buildTerms(address(diamond), who, offerId, true, 0);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, pk);
+        MockSanctionsList m = _installSanctions();
+        if (unreadable) m.setRevertOnRead(true);
+        else m.setFlagged(who, true);
+        vm.expectRevert(refusal);
+        vm.prank(who);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+    }
+
+    function _vaultOf(address who) internal view returns (address) {
+        return VaultFactoryFacet(address(diamond)).getUserVaultAddress(who);
+    }
+
+    /// @notice A listed acceptor that already has a vault is refused by name.
+    function test_acceptOffer_listedAcceptorWithAVault_refusedByName() public {
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
+        assertTrue(_vaultOf(borrower) != address(0), "the case needs a vault");
+        _acceptRefused(
+            borrower, borrowerPk, false, abi.encodeWithSelector(ProfileFacet.SanctionedAddress.selector, borrower)
+        );
+    }
+
+    /// @notice A listed acceptor with no vault gets the same refusal, and no
+    ///         vault is created for it.
+    function test_acceptOffer_listedAcceptorWithoutAVault_refusedByName() public {
+        (address fresh, uint256 pk) = makeAddrAndKey("listed-acceptor-no-vault");
+        assertEq(_vaultOf(fresh), address(0), "the case needs no vault");
+        _acceptRefused(fresh, pk, false, abi.encodeWithSelector(ProfileFacet.SanctionedAddress.selector, fresh));
+        assertEq(_vaultOf(fresh), address(0), "no vault for a listed wallet");
+    }
+
+    /// @notice While the list cannot be read, an accept is refused as such.
+    function test_acceptOffer_listUnreadable_refusedAsUnavailable() public {
+        _acceptRefused(
+            borrower, borrowerPk, true, abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector)
+        );
+    }
+
     function test_acceptOffer_RevertsWhenCreatorSanctionedAfterPosting() public {
         // Edge case: creator was clean at `createOffer` time but is flagged
         // before anyone accepts. The accept call must still revert so the

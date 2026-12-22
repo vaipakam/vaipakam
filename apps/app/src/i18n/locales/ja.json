@@ -5736,7 +5736,6 @@
     "OfferCreationFailed": "オファー作成に失敗しました — 再試行してください。",
     "OfferAcceptFailed": "オファーの承諾に失敗しました — 再試行してください。",
     "LenderResolutionFailed": "貸し手 vault の解決に失敗しました — 再試行してください。",
-    "GetUserVaultFailed": "ユーザー vault を解決できませんでした。ウォレットを再接続するか、サポートへ連絡してください。",
     "InvalidRoyalty": "ロイヤリティ設定が無効です。",
     "NotAuthorized": "権限がありません。この操作は特定のロールまたは呼び出し元に制限されています。",
     "FunctionDoesNotExist": "このコントラクトデプロイでは関数を利用できません（facet が組み込まれていない可能性があります）。",
