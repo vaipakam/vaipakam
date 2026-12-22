@@ -7,8 +7,8 @@
  * call. This pass, every minute, for each asset it covers, in this order: the
  * assets named in `CONFIDENCE_EXTRA_ASSETS`, those an active loan lends or
  * holds as collateral, then those only an open offer or a funded Auto-lend
- * slot names (at most MAX_BOOK_ASSETS_PER_HOUR an hour, by turns). For each it
- * does what `tierEvidence.ts` sets out:
+ * slot names (at most MAX_BOOK_ASSETS at once, by turns long enough to earn a
+ * step). For each it does what `tierEvidence.ts` sets out:
  *   - records two readings an hour, at minutes drawn at random for that
  *     hour, the second at least the confirmation gap after the first landed
  *     (PRC-528, PRM-116), and calls any step the chain says is due
@@ -137,11 +137,11 @@ const DETAIL_CHUNK = MAX_ASSETS_PER_TICK;
 /** Hard cap on submissions (readings, steps, holds) per chain per tick. */
 const MAX_SUBMITS_PER_TICK = 8;
 
-/** The most assets an hour, per chain, that are covered only because an open
+/** The most assets at once, per chain, that are covered only because an open
  *  offer or a funded Auto-lend slot names them. Anyone can put an asset there
  *  at little cost, so their number bounds what the pass spends on them, and
  *  they come after the named assets and the loans' (see {@link bookTurn}). */
-export const MAX_BOOK_ASSETS_PER_HOUR = 12;
+export const MAX_BOOK_ASSETS = 12;
 
 /** `LibVaipakam.AssetType.ERC20` / `LoanStatus.Active`. */
 const ASSET_TYPE_ERC20 = 0;
@@ -635,7 +635,8 @@ export function resetHourReadings(): void {
   hourReadings.clear();
   noVerdictSettled.clear();
   privateRouteAlertCleared.clear();
-  bookHours.clear();
+  bookTurns.clear();
+  firstStepSeen.clear();
 }
 
 /** Each (chain, asset)'s last hour whose no-verdict alert is settled: the
@@ -731,28 +732,57 @@ export async function bookAssets(env: Env, chainId: number): Promise<Address[]> 
   return out.filter(realAsset);
 }
 
-/** Each chain's book assets this hour (lower-case keys). */
-const bookHours = new Map<number, { hour: number; taken: Set<string> }>();
+/** The time at depth of a first step when the chain's setting did not read
+ *  (PRM-064's default). */
+const DEFAULT_FIRST_STEP_HOURS = 24;
+
+/** How long one turn of the book's assets lasts: twice the time at depth, the
+ *  window a step's clearing hours must all fall in (PRC-521). A shorter turn
+ *  would spread an asset's readings too thin for it ever to earn a step. */
+export function bookTurnHours(chainId: number, firstStepHours: number | null): number {
+  if (firstStepHours !== null && firstStepHours > 0) firstStepSeen.set(chainId, firstStepHours);
+  return 2 * (firstStepSeen.get(chainId) ?? DEFAULT_FIRST_STEP_HOURS);
+}
+
+/** Each chain's time at depth as last read, so a run that cannot read it does
+ *  not start another turn. */
+const firstStepSeen = new Map<number, number>();
+
+/** Each chain's book assets of this turn (lower-case keys), and the hour they
+ *  were last checked against the book. */
+const bookTurns = new Map<number, { turn: number; hour: number; taken: Set<string> }>();
 
 /**
- * Which of `candidates`, the assets only the book names, this hour covers: at
- * most MAX_BOOK_ASSETS_PER_HOUR distinct ones, the next ones along the list
- * each hour. Held for the whole hour, because an hour's verdict needs both its
- * readings, and so that a book that changes minute by minute cannot widen what
- * an hour spends. An asset that leaves the book keeps its place until the hour
- * ends; one that arrives takes a free place if there is one.
+ * Which of `candidates`, the assets only the book names, are covered now: at
+ * most MAX_BOOK_ASSETS distinct ones, each for a whole turn of `turnHours`
+ * ({@link bookTurnHours}), then the next ones along the list. An asset that
+ * leaves the book keeps its place until the hour ends, so that a book that
+ * changes minute by minute cannot widen what an hour spends; one that arrives
+ * takes a free place if there is one.
  */
-export function bookTurn(chainId: number, candidates: readonly Address[], nowMs: number): { covered: Address[]; waiting: number } {
+export function bookTurn(
+  chainId: number,
+  candidates: readonly Address[],
+  nowMs: number,
+  turnHours: number,
+): { covered: Address[]; waiting: number } {
   const hour = Math.floor(nowMs / 3_600_000);
-  let h = bookHours.get(chainId);
-  if (h === undefined || h.hour !== hour) bookHours.set(chainId, (h = { hour, taken: new Set() }));
+  const turn = Math.floor(hour / turnHours);
   const sorted = [...candidates].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1));
-  const { picked, deferred } = pickBatch(sorted, hour, MAX_BOOK_ASSETS_PER_HOUR);
-  for (const a of [...picked, ...deferred]) {
-    if (h.taken.size >= MAX_BOOK_ASSETS_PER_HOUR) break;
-    h.taken.add(a.toLowerCase());
+  let t = bookTurns.get(chainId);
+  if (t === undefined || t.turn !== turn) {
+    bookTurns.set(chainId, (t = { turn, hour, taken: new Set() }));
+  } else if (t.hour !== hour) {
+    const onBook = new Set(sorted.map((a) => a.toLowerCase()));
+    for (const k of t.taken) if (!onBook.has(k)) t.taken.delete(k);
+    t.hour = hour;
   }
-  const covered = sorted.filter((a) => h.taken.has(a.toLowerCase()));
+  const { picked, deferred } = pickBatch(sorted, turn, MAX_BOOK_ASSETS);
+  for (const a of [...picked, ...deferred]) {
+    if (t.taken.size >= MAX_BOOK_ASSETS) break;
+    t.taken.add(a.toLowerCase());
+  }
+  const covered = sorted.filter((a) => t.taken.has(a.toLowerCase()));
   return { covered, waiting: sorted.length - covered.length };
 }
 
@@ -861,10 +891,26 @@ async function runRelayForChain(
     });
   const named = fresh(namedAssets(env, chain.id));
   const loans = fresh(loanAssets);
-  const book = bookTurn(chain.id, fresh(await bookAssets(env, chain.id)), Date.now());
+  // The chain's confidence settings, asked once a run; null when unread.
+  let tierConfig: Promise<{ firstStepHours: number; lossHours: number } | null> | undefined;
+  const tierConfigOnce = () =>
+    (tierConfig ??= client
+      .readContract({ address: diamond, abi: RELAY_ABI, functionName: 'getConfidenceTierConfig' })
+      .then(
+        (c) => {
+          const { firstStepHours, lossHours } = c as { firstStepHours: number; lossHours: number };
+          return { firstStepHours: Number(firstStepHours), lossHours: Number(lossHours) };
+        },
+        () => null,
+      ));
+  const bookList = fresh(await bookAssets(env, chain.id));
+  // The turn's length matters only when the book has more than one turn holds.
+  const firstStepHours = bookList.length > MAX_BOOK_ASSETS ? ((await tierConfigOnce())?.firstStepHours ?? null) : null;
+  const turnHours = bookTurnHours(chain.id, firstStepHours);
+  const book = bookTurn(chain.id, bookList, Date.now(), turnHours);
   if (book.waiting > 0) {
     console.log(
-      `[keeper] liq-confidence chain=${chain.name} ${book.waiting} asset(s) named only by an offer or a slot wait for a later hour (${MAX_BOOK_ASSETS_PER_HOUR} an hour)`,
+      `[keeper] liq-confidence chain=${chain.name} ${book.waiting} asset(s) named only by an offer or a slot wait for a later turn (${MAX_BOOK_ASSETS} at once, ${turnHours} hours a turn)`,
     );
   }
   const assets = [named, loans, book.covered].flatMap((group) => rotate(group, run));
@@ -909,11 +955,6 @@ async function runRelayForChain(
 
   // #4450: the no-verdict alert, beside the asset loop in the alert queue.
   const noVerdictArmed = flagOn(env.CONFIDENCE_NO_VERDICT_ALERT_ENABLED);
-  let lossHours: Promise<number | null> | undefined;
-  const lossHoursOnce = () =>
-    (lossHours ??= client
-      .readContract({ address: diamond, abi: RELAY_ABI, functionName: 'getConfidenceTierConfig' })
-      .then((c) => Number((c as { lossHours: number | bigint }).lossHours), () => null));
   const noVerdict = (asset: Address, held: number, heldClearedUntil: number, nowSec: number): void => {
     const settledKey = `${chain.id}:${asset.toLowerCase()}`;
     const lastEnded = Math.floor(nowSec / 3600) - 1;
@@ -923,7 +964,7 @@ async function runRelayForChain(
         alertsLeft += 1;
         return;
       }
-      const loss = await settleBy(lossHoursOnce(), alertStopMs(deadlineMs), () => null);
+      const loss = await settleBy(tierConfigOnce().then((c) => c?.lossHours ?? null), alertStopMs(deadlineMs), () => null);
       if (loss === null) {
         console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} no-verdict alert: the loss hours could not be read; next run`);
         return;

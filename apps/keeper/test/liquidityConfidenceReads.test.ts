@@ -627,31 +627,58 @@ describe('which assets the confidence pass covers', () => {
     expect(extraConfidenceAssets(undefined, CHAIN)).toEqual({ assets: [], refused: [] });
   });
 
-  it('covers a bounded number of book assets an hour, holds them for the hour, and reaches all by turns', async () => {
-    const { bookTurn, MAX_BOOK_ASSETS_PER_HOUR: MAX, resetHourReadings } = await import('../src/liquidityConfidence');
+  it('covers a bounded number of book assets, each for a whole turn, and reaches all by turns', async () => {
+    const { bookTurn, MAX_BOOK_ASSETS: MAX, resetHourReadings } = await import('../src/liquidityConfidence');
     resetHourReadings();
     const HOUR = 3_600_000;
+    const TURN = 48;
     const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => asset(from + i) as `0x${string}`);
     const book = many(100, 5 * MAX);
-    const t0 = 1000 * HOUR;
-    const first = bookTurn(CHAIN, book, t0);
+    const t0 = 1000 * TURN * HOUR;
+    const at = (chain: number, list: `0x${string}`[], ms: number) => bookTurn(chain, list, ms, TURN);
+    const first = at(CHAIN, book, t0);
     expect(first.covered).toHaveLength(MAX);
     expect(first.waiting).toBe(4 * MAX);
-    // More assets put on the book inside the hour change nothing.
-    const flooded = bookTurn(CHAIN, [...many(1, 90), ...book], t0 + HOUR - 1);
-    expect(flooded.covered).toEqual(first.covered);
+    // More assets put on the book change nothing, in this hour or later in the turn.
+    expect(at(CHAIN, [...many(1, 90), ...book], t0 + HOUR - 1).covered).toEqual(first.covered);
     // Swapping the whole book inside the hour does not buy a wider hour.
-    expect(bookTurn(CHAIN, many(5000, 50), t0 + HOUR - 1).covered).toEqual([]);
-    // Another chain has its own hour.
-    expect(bookTurn(97, many(5000, 3), t0).covered).toHaveLength(3);
+    expect(at(CHAIN, many(5000, 50), t0 + HOUR - 1).covered).toEqual([]);
+    for (let h = 1; h < TURN; h++) expect(at(CHAIN, [...many(1, 90), ...book], t0 + h * HOUR).covered).toEqual(first.covered);
+    // Another chain has its own turn.
+    expect(at(97, many(5000, 3), t0).covered).toHaveLength(3);
     const reached = new Set(first.covered);
-    for (let h = 1; h < 5; h++) for (const a of bookTurn(CHAIN, book, t0 + h * HOUR).covered) reached.add(a);
+    for (let t = 1; t < 5; t++) for (const a of at(CHAIN, book, t0 + t * TURN * HOUR).covered) reached.add(a);
     expect(reached.size).toBe(book.length);
-    // A free place is taken by an asset that arrives inside the hour.
-    const quiet = t0 + 10 * HOUR;
-    expect(bookTurn(CHAIN, many(1, 2), quiet).covered).toHaveLength(2);
-    expect(bookTurn(CHAIN, many(1, 3), quiet + 60_000).covered).toHaveLength(3);
+    // A free place is taken by an asset that arrives inside the turn.
+    const quiet = t0 + 10 * TURN * HOUR;
+    expect(at(CHAIN, many(1, 2), quiet).covered).toHaveLength(2);
+    expect(at(CHAIN, many(1, 3), quiet + 60_000).covered).toHaveLength(3);
+    // A place whose asset left the book is free again from the next hour.
+    expect(at(CHAIN, many(50, 40), quiet + 2 * 60_000).covered).toHaveLength(MAX - 3);
+    expect(at(CHAIN, many(50, 40), quiet + HOUR).covered).toHaveLength(MAX);
     resetHourReadings();
+  });
+
+  it('gives each of many book assets the hours a first step needs, inside its window', async () => {
+    const { bookTurn, bookTurnHours, resetHourReadings } = await import('../src/liquidityConfidence');
+    resetHourReadings();
+    const HOUR = 3_600_000;
+    const book = Array.from({ length: 36 }, (_, i) => asset(100 + i) as `0x${string}`);
+    for (const need of [24, 30]) {
+      const turn = bookTurnHours(CHAIN, need);
+      // A run that cannot read the setting keeps the turn's length.
+      expect(bookTurnHours(CHAIN, null)).toBe(turn);
+      const hours = new Map<string, number[]>();
+      for (let h = 0; h < 3 * turn; h++) {
+        for (const a of bookTurn(CHAIN, book, h * HOUR, turn).covered) hours.set(a, [...(hours.get(a) ?? []), h]);
+      }
+      expect(hours.size).toBe(book.length);
+      for (const hs of hours.values()) {
+        expect(hs.some((h) => hs.filter((x) => x >= h && x < h + 2 * need).length >= need)).toBe(true);
+      }
+      resetHourReadings();
+    }
+    expect(bookTurnHours(CHAIN, null)).toBe(48);
   });
 
   it('reads the named assets first, then the loans, then the book, on every run', async () => {
