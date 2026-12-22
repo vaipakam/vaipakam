@@ -55,7 +55,7 @@ interface RunItYourselfCardProps {
 export function RunItYourselfCard({ loan, due, chain, own, meta, frozen }: RunItYourselfCardProps) {
   const copy = useCopy();
   const { text, format } = copy;
-  const bar = senderBar(due.step === 'default' ? 'default' : 'settle', frozen);
+  const bar = senderBar(frozen);
   const overdue = due.step === 'default' ? (bar === null ? 'runYourself.overdueDefault' : 'runYourself.overdueDefaultBarred') : bar === null ? 'runYourself.overdueSettle' : 'runYourself.overdueSettleBarred';
   const [open, setOpen] = useStoredValue<DueRun>(`${runKey(loan.id)}:open`);
   return (

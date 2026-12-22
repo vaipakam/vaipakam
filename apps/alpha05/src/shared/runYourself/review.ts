@@ -363,7 +363,7 @@ async function readRunGateThrough(own: OwnStateClient, diamond: Hex, quote: RunQ
       }
       const saleDue = plan === null ? 'unread' : planSells(quote.step, plan);
       const quoteAccepted = quote.sell === 0n ? true : plan === null ? 'unread' : forcedSaleQuoteAccepted(plan, quote.sell);
-      const bar = await readSenderBar(c, quote.step, diamond, account, block);
+      const bar = await readSenderBar(c, diamond, account, block);
       const sim = await simulate(c, diamond, account, quote, block);
       if (sim.kind === 'reverted') {
         return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, handlingFee: null, recovery: null, periodEnd, senderBar: bar };
