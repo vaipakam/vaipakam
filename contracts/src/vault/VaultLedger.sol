@@ -286,7 +286,7 @@ contract VaultLedger {
      * @notice #3379 B3 part 2c-3b — record that this vault's lending balance
      *         in `asset` funded the loan `loanId`: what the row gave up for
      *         it in THIS transaction, at most `amount`. The vault takes the
-     *         figure from its own note of the row's draws, so a record never
+     *         figure from its own note of the row's latest draw, so a record never
      *         claims more than left the row, and each draw backs one record.
      *         A loan already recorded, or no draw, records nothing more. Only
      *         the vault's Diamond, at the step that puts a loan in a slot.

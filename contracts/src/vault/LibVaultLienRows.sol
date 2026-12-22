@@ -114,9 +114,9 @@ library LibVaultLienRows {
     ///      and each leg's asset and amount from word 8.
     ///      keccak256("vaipakam.vault.commitments.held").
     bytes32 private constant HELD_SLOT = keccak256("vaipakam.vault.commitments.held");
-    /// @dev #3379 B3 part 2c-3b — the transient base of what each lending
-    ///      balance row gave up in this transaction (word = keccak256(key,
-    ///      base)), which a funding record may take.
+    /// @dev #3379 B3 part 2c-3b — the transient base of each lending
+    ///      balance row's latest draw in this transaction (word =
+    ///      keccak256(key, base)), which a funding record may take.
     ///      keccak256("vaipakam.vault.lending.drawn").
     bytes32 private constant DRAWN_SLOT = keccak256("vaipakam.vault.lending.drawn");
 
@@ -425,18 +425,22 @@ library LibVaultLienRows {
         emit LienRenewed(k, ref, amount, rowAfter, st.renewCeiling - exposure);
     }
 
-    /// @dev Note `amount` given up by the lending balance row `k` in this
-    ///      transaction, for a funding record to take ({takeDrawn}).
+    /// @dev Note `amount`, the lending balance row `k`'s latest draw in this
+    ///      transaction, for a funding record to take ({takeDrawn}). Each
+    ///      draw replaces the last: a funding step draws once and then
+    ///      records it, so what left the row before that step (the owner's
+    ///      own withdrawal, another funding) is never part of its record.
     function _noteDrawn(bytes32 k, uint256 amount) private {
         bytes32 w = keccak256(abi.encode(k, DRAWN_SLOT));
         assembly {
-            tstore(w, add(tload(w), amount))
+            tstore(w, amount)
         }
     }
 
-    /// @notice Take up to `amount` of what the lending balance row `k` gave
-    ///         up in this transaction: what a funding record may claim. Never
-    ///         more than the row gave up, and each part taken once.
+    /// @notice Take the lending balance row `k`'s latest draw in this
+    ///         transaction, at most `amount`: what a funding record may
+    ///         claim. Never more than that draw gave up, and each draw backs
+    ///         one record.
     function takeDrawn(bytes32 k, uint256 amount) internal returns (uint256 taken) {
         bytes32 w = keccak256(abi.encode(k, DRAWN_SLOT));
         uint256 drawn;
@@ -445,7 +449,7 @@ library LibVaultLienRows {
         }
         taken = amount < drawn ? amount : drawn;
         assembly {
-            tstore(w, sub(drawn, taken))
+            tstore(w, 0)
         }
     }
 

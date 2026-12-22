@@ -473,7 +473,8 @@ contract VaultRenewalTest is SetupTest {
         uint256 owedBefore = _owedOut();
         uint256 row = _row();
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
+        uint256 setAside = LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
+        assertEq(setAside, 10 ether, "the call returns what was set aside");
         assertEq(_row(), row + 10 ether);
         assertEq(_funded(loanId).renewed, 10 ether);
         assertEq(_owedOut(), owedBefore - 10 ether);
@@ -583,6 +584,34 @@ contract VaultRenewalTest is SetupTest {
         assertEq(f.back, 0, "nothing has arrived for it yet");
         assertTrue(f.position != first, "named by its own position");
         assertEq(_owedOut(), 900 ether);
+    }
+
+    /// @dev Codex #4900: the owner takes 100 out of the lending balance, then
+    ///      the slot buys 1,000 of principal for 900 in the same transaction.
+    ///      The record is the purchase's 900 alone, so a repayment of 100
+    ///      returns 90 of principal and the 10 of discount stays interest.
+    function test_purchaseAfterAWithdrawal_recordsOnlyItsOwnDraw() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        this.withdrawThenBuy(100 ether, 900 ether, PRINCIPAL);
+        assertEq(_funded(777).drew, 900 ether);
+        assertEq(_owedOut(), 900 ether);
+        _arrive(777, 100 ether);
+        _renewSplit(777, 100 ether, 0, false, 90 ether);
+    }
+
+    function withdrawThenBuy(uint256 withdrawn, uint256 paid, uint256 face) external {
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, withdrawn);
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.startPrank(address(diamond));
+        v.ledger(
+            abi.encodeCall(
+                VaultLedger.lienAdjust, (LT.LENDING_MANDATE, uint256(uint160(mockERC20)), mockERC20, 0, paid, false)
+            )
+        );
+        // The Diamond states the principal bought, not the price.
+        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, 1, face, face)));
+        vm.stopPrank();
     }
 
     /// @dev What a sale of the slot's loan and a purchase back leave: the

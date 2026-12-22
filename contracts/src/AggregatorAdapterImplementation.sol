@@ -96,9 +96,9 @@ interface IVaipakamIntentSurface {
         uint256 fillAmount
     ) external returns (uint256 loanId);
 
-    function rollIntentLoan(uint256 loanId) external;
+    function rollIntentLoan(uint256 loanId) external returns (uint256 setAside);
 
-    function recommitHeldToIntent(uint256 loanId) external;
+    function recommitHeldToIntent(uint256 loanId) external returns (uint256 setAside);
 
     function getLenderIntent(
         address owner,
@@ -779,12 +779,14 @@ contract AggregatorAdapterImplementation is
     ///         proceeds into the intent). Same principal-screen as `matchLoan` —
     ///         re-committing proceeds is new lending, so a sanctioned aggregator
     ///         cannot keep compounding through the clean adapter.
-    function rollLoan(uint256 loanId) external {
+    /// @return setAside What went into the lending balance (the Diamond's
+    ///         figure); the rest stays free in the adapter's vault.
+    function rollLoan(uint256 loanId) external returns (uint256 setAside) {
         _onlyKeeperOrPrincipal();
         _screenCaller(); // #626 round-6 P2 — screen the keeper, not just the principal
         _screenPrincipal();
         _requireUpToDate();
-        IVaipakamIntentSurface(diamond).rollIntentLoan(loanId);
+        return IVaipakamIntentSurface(diamond).rollIntentLoan(loanId);
     }
 
     /// @notice Keeper/principal: re-commit what is held for an OPEN adapter
@@ -793,12 +795,13 @@ contract AggregatorAdapterImplementation is
     ///         loan runs on. Same gates as {rollLoan}: re-committing is new
     ///         lending. Moves nothing out of the adapter's vault, so NAV is
     ///         unchanged (the held part is counted at face before and after).
-    function recommitHeld(uint256 loanId) external {
+    /// @return setAside What went into the lending balance, as {rollLoan}.
+    function recommitHeld(uint256 loanId) external returns (uint256 setAside) {
         _onlyKeeperOrPrincipal();
         _screenCaller();
         _screenPrincipal();
         _requireUpToDate();
-        IVaipakamIntentSurface(diamond).recommitHeldToIntent(loanId);
+        return IVaipakamIntentSurface(diamond).recommitHeldToIntent(loanId);
     }
 
     // ─── Principal wind-down + recovery (#626 Codex P1/P2) ──────────────────

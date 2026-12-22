@@ -658,7 +658,15 @@ contract LenderIntentFacet is
     ///         the loan settles exactly as a normal lender claim would
     ///         (coordinating with the borrower's claim).
     /// @param  loanId The repaid intent loan to roll.
-    function rollIntentLoan(uint256 loanId) external nonReentrant whenNotPaused {
+    /// @return setAside What went into the owner's lending balance; the rest
+    ///         of the proceeds is interest left free in their vault. A
+    ///         simulated call so reads the split before anyone pays for it.
+    function rollIntentLoan(uint256 loanId)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 setAside)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #3864 — the roll re-commits the proceeds as the owner's lending
         // balance, a commitment to a new position, so a closing network
@@ -813,9 +821,7 @@ contract LenderIntentFacet is
         // unencumbered), so the lien just encumbers them and grows the balance
         // every slot of the owner on the asset lends from, with no wallet
         // round-trip.
-        uint256 leftFree = rolledAmount;
-        rolledAmount = _renew(io.owner, io.lendingAsset, loanId, rolledAmount, true);
-        leftFree -= rolledAmount;
+        setAside = _renew(io.owner, io.lendingAsset, loanId, rolledAmount, true);
 
         // The loan leaves its slot (the same release `releaseIntentExposure`
         // performs; a repaid loan has no outstanding principal left) and the
@@ -851,8 +857,8 @@ contract LenderIntentFacet is
             io.lendingAsset,
             io.collateralAsset,
             io.slot,
-            rolledAmount,
-            leftFree,
+            setAside,
+            rolledAmount - setAside,
             s.lendingBalance[io.owner][io.lendingAsset]
         );
 
@@ -883,7 +889,14 @@ contract LenderIntentFacet is
     ///         the lien re-commits them. The loan's live-principal exposure is
     ///         unchanged: it is released when the loan ends.
     /// @param  loanId The open intent loan whose held payments to re-commit.
-    function recommitHeldToIntent(uint256 loanId) external nonReentrant whenNotPaused {
+    /// @return setAside What went into the owner's lending balance; the rest
+    ///         of what was held is interest left free in their vault.
+    function recommitHeldToIntent(uint256 loanId)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 setAside)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #3864 — re-committing held payments commits them to the owner's
         // future lending, so a closing network refuses it (the payments stay
@@ -923,9 +936,7 @@ contract LenderIntentFacet is
                 io.owner, asset, 0, LibVaipakam.trackedHolding(io.owner, asset, 0)
             ) < amount
         ) revert LenderIntentLoanNotRollable();
-        uint256 leftFree = amount;
-        amount = _renew(io.owner, asset, loanId, amount, false); // #3811
-        leftFree -= amount;
+        setAside = _renew(io.owner, asset, loanId, amount, false); // #3811
         _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // the ledger
         emit HeldRecommittedToIntent(
             io.owner,
@@ -933,8 +944,8 @@ contract LenderIntentFacet is
             loanId,
             io.collateralAsset,
             io.slot,
-            amount,
-            leftFree,
+            setAside,
+            amount - setAside,
             s.lendingBalance[io.owner][asset]
         );
     }

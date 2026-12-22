@@ -622,8 +622,9 @@ contract CollateralSwapTest is InstantMarketBase {
         }
         VaipakamVaultImplementation v =
             VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(lender));
+        uint256 position = _loan(loanId).lenderTokenId;
         vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, loanId, _loan(loanId).lenderTokenId, 7 ether)));
+        v.ledger(abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, loanId, position, 7 ether)));
         LT.Funded memory before = abi.decode(v.ledger(abi.encodeCall(VaultLedger.fundedOf, (loanId))), (LT.Funded));
         uint256 owedBefore = abi.decode(v.ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256));
         assertEq(before.drew, PRINCIPAL, "the fill recorded its draw");
