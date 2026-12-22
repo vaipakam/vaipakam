@@ -247,8 +247,15 @@ test('a mainnet names its launch assets before confidence readings are armed', (
   assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': [A, A.toUpperCase().replace('0X', '0x')] } })).join(), /listed twice/);
   assert.match(about(at('mainnet', { launchAssets: { mars: [A] } })).join(), /mars is not one of/);
 
-  const text = plan(at('testnet', { launchAssets: { 'base-sepolia': [A] } }));
-  assert.match(text, new RegExp(`CONFIDENCE_EXTRA_ASSETS before[^\\n]*\\n#\\s+base-sepolia \\(84532\\): ${A}`));
+  // One keeper setting serves every chain: the plan prints it whole, and the
+  // keeper's own reading of it (split on commas, exact addresses) finds each
+  // asset, one on two chains named once.
+  const [B, C] = ['b2', 'c3'].map((x) => `0x${x.repeat(20)}`);
+  const text = plan(at('testnet', { launchAssets: { 'base-sepolia': [A, B], 'arb-sepolia': [B, C] } }));
+  assert.match(text, new RegExp(`base-sepolia \\(84532\\): ${A},${B}\\n`));
+  const values = [...text.matchAll(/CONFIDENCE_EXTRA_ASSETS=(.*)/g)].map((m) => m[1]);
+  assert.equal(values.length, 1);
+  assert.deepEqual(values[0].split(',').map((a) => a.trim()).filter((a) => /^0x[0-9a-fA-F]{40}$/.test(a)).sort(), [A, B, C]);
   assert.doesNotMatch(plan(), /CONFIDENCE_EXTRA_ASSETS/);
 });
 

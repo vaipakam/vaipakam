@@ -486,8 +486,15 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   say('Keeper passes to arm on each chain after the deploy (applied on the keeper machine, not here):');
   for (const s of ordered) say(`  ${s}: ${(d.keeper.armed[s] ?? []).join(' ')}`);
   const named = ordered.filter((s) => d.keeper.launchAssets?.[s]);
-  if (named.length) say('Launch assets to name in the keeper setting CONFIDENCE_EXTRA_ASSETS before CONFIDENCE_READING_ENABLED is switched on:');
-  for (const s of named) say(`  ${s} (${CHAINS[s].chainId}): ${d.keeper.launchAssets[s].join(' ')}`);
+  if (named.length) {
+    say('Launch assets, which the keeper must be told before CONFIDENCE_READING_ENABLED is switched on:');
+    for (const s of named) say(`  ${s} (${CHAINS[s].chainId}): ${d.keeper.launchAssets[s].join(',')}`);
+    // One keeper serves every chain from ONE setting, so what is copied is
+    // the whole value in the keeper's own format (a comma list), never a
+    // chain's share of it.
+    const all = new Map(named.flatMap((s) => d.keeper.launchAssets[s]).map((a) => [a.toLowerCase(), a]));
+    say(`  the keeper setting, whole: CONFIDENCE_EXTRA_ASSETS=${[...all.values()].join(',')}`);
+  }
   return `${L.join('\n')}\n`;
 }
 

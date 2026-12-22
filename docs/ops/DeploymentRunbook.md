@@ -423,7 +423,7 @@ window before anyone is invited.
    offer for the pass to find them from. A mainnet's desired-state file lists
    them under `keeper.launchAssets`, and `script/deploy-plan.mjs` refuses the
    file when it arms the readings on a network without that list; the plan
-   prints the assets to set. `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
+   prints the whole setting to copy. `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
    only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` and
    `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (read-only ops alerts) may be armed with it.
    On a network whose pending transactions are public (every network but Base,
