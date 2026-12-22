@@ -466,6 +466,8 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         }
         if (LibRateAuction.ended(a)) revert RateAuctionEnded(auctionId, LibRateAuction.endAt(a));
         if (amount == 0) revert IVaipakamErrors.InvalidAmount();
+        // Collateral added backs only loans not yet opened: a new commitment.
+        RateAuctionSettleFacet(address(this)).requireMayFundAuction(msg.sender);
         LibFacet.requireAssetNotPaused(a.collateralAsset);
         a.collateralPosted += amount;
         emit RateAuctionCollateralAdded(auctionId, amount, a.collateralPosted);
@@ -931,14 +933,13 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     ///      vault first (the depository ledger and a protected account's Ready
     ///      balance drawn for it, as an instant borrow draws its collateral),
     ///      then a measured deposit of the rest from the owner's wallet.
+    ///      Every caller asks `RateAuctionSettleFacet.requireMayFundAuction`
+    ///      first (open, bid and improve through `requireAuctionParty`), so
+    ///      what the vault already holds is judged as a wallet pull is.
     function _draw(address owner, address asset, uint256 amount)
         private
         returns (uint256 fromVault, uint256 fromWallet)
     {
-        // Every step that funds an auction (open, add collateral, bid, improve)
-        // passes here, so the opening screen is asked here, before a source is
-        // chosen: what the vault already holds is screened as a wallet pull is.
-        LibVaipakam.assertMayOpenScreen(owner);
         uint256 free = LibEncumbrance.freeBalance(owner, asset, 0, LibVaipakam.trackedHolding(owner, asset, 0));
         uint256 usable = LibReadyBalance.spendableViaHost(owner, asset);
         if (usable > free) usable = free;

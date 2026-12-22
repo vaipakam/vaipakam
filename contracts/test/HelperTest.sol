@@ -3722,7 +3722,7 @@ contract HelperTest {
     }
 
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
         s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
         s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
@@ -3731,6 +3731,7 @@ contract HelperTest {
         s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
         s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
         s[7] = RateAuctionSettleFacet.requireAuctionParty.selector;
+        s[8] = RateAuctionSettleFacet.requireMayFundAuction.selector;
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors

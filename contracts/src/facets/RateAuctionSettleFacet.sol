@@ -694,10 +694,7 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         // asset lent (#3683): every loan the auction would open is refused
         // at settle, so the open and each bid refuse it now.
         LibPriceGuard.requireNotRatePricedLending(lendingAsset);
-        // An opening step: the strict screen, refused while it cannot be
-        // read (PLT-065).
-        LibVaipakam.assertMayOpenScreen(party);
-        LibProtectedAccount.requireCanOpen(party);
+        _requireMayFund(party);
         LibTerms.requireMayOpen(party);
         LibFacet.requireAssetNotPaused(lendingAsset);
         LibFacet.requireAssetNotPaused(collateralAsset);
@@ -715,5 +712,26 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
                 })
             );
         }
+    }
+
+    /// @notice What every wallet setting money aside for an auction must pass,
+    ///         whatever pays for it (AUC-013, PLT-065): the opening sanctions
+    ///         screen (refused while a list cannot be read), an account that
+    ///         is not locked or retired, and a network that is not closing.
+    ///         Returns when `party` may; reverts with the first refusal.
+    /// @dev    The Terms are not asked here: a borrower adding collateral is
+    ///         bound by its opening already, and {requireAuctionParty} asks
+    ///         them of a party that commits. A view: it holds nothing.
+    /// @param party The borrower opening or adding collateral, or the lender
+    ///              bidding or improving.
+    function requireMayFundAuction(address party) external view {
+        _requireMayFund(party);
+    }
+
+    /// @dev The one copy of the funding rule, for both entries above.
+    function _requireMayFund(address party) private view {
+        LibVaipakam.assertMayOpenScreen(party);
+        LibProtectedAccount.requireCanOpen(party);
+        LibTerms.requireNetworkOpen(LibVaipakam.storageSlot());
     }
 }

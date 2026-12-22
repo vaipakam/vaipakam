@@ -14,6 +14,7 @@ import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
+import {LibTerms} from "../src/libraries/LibTerms.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -425,6 +426,42 @@ contract RateAuctionTest is SetupTest {
         RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
 
         m.setRevertOnRead(false);
+        vm.prank(taker);
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+        assertEq(_view(id).auction.collateralPosted, posted + 1 ether);
+    }
+
+    /// AUC-013, VLT-410: adding collateral is refused from a locked account and
+    /// on a closing network, from the wallet too, and nothing held changes.
+    function test_addCollateral_lockedOrClosing_refused() public {
+        uint256 id = _open(_req());
+        uint256 posted = _view(id).auction.collateralPosted;
+        uint256 wallet = ERC20Mock(mockCollateralERC20).balanceOf(taker);
+        vm.prank(owner);
+        LegalFacet(address(diamond)).setNetworkClosing(true);
+        vm.prank(taker);
+        vm.expectPartialRevert(LibTerms.NetworkClosing.selector);
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+        vm.prank(owner);
+        LegalFacet(address(diamond)).setNetworkClosing(false);
+
+        LibTestProtection.enableWithNfts(address(diamond), taker, 2 days);
+        LibTestProtection.lock(address(diamond), taker, taker);
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, taker));
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+        assertEq(_view(id).auction.collateralPosted, posted, "nothing more is held");
+        assertEq(ERC20Mock(mockCollateralERC20).balanceOf(taker), wallet, "nothing left the wallet");
+    }
+
+    /// AUC-065: a borrower adds collateral on the Terms version it opened
+    /// under, after a newer one comes into force.
+    function test_addCollateral_onTheTermsOfTheOpening() public {
+        uint256 id = _open(_req());
+        uint256 posted = _view(id).auction.collateralPosted;
+        vm.prank(owner);
+        LegalFacet(address(diamond)).announceTos(1, keccak256("v1"), uint64(vm.getBlockTimestamp()));
+        assertFalse(LegalFacet(address(diamond)).isTermsCurrent(taker), "fixture-live: not on the version in force");
         vm.prank(taker);
         RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
         assertEq(_view(id).auction.collateralPosted, posted + 1 ether);

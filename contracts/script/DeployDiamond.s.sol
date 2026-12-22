@@ -4459,7 +4459,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = RateAuctionSettleFacet.closeRateAuction.selector;
         s[1] = RateAuctionSettleFacet.releaseAuctionBid.selector;
         s[2] = RateAuctionSettleFacet.releaseRateAuctionCollateral.selector;
@@ -4468,6 +4468,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = RateAuctionSettleFacet.setRateAuctionSettleBatch.selector;
         s[6] = RateAuctionSettleFacet.getRateAuctionSettleBatch.selector;
         s[7] = RateAuctionSettleFacet.requireAuctionParty.selector;
+        s[8] = RateAuctionSettleFacet.requireMayFundAuction.selector;
     }
 
     /// @dev #3902 — the listed sale's settlement, split off
