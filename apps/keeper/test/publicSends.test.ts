@@ -8,9 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWalletClient, keccak256, parseTransaction, toHex, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { armHeldFence } from './helpers/epochFence';
-import { FAULT_REST_MS, parseProviderList, resetProviderHealth, sendTransport } from '../src/providers';
-import { broadcastPublic, FLOOR_TTL_MS, nextPublicNonce, reofferPublic, resetPublicSends } from '../src/publicSends';
-import { sendInSubmissionSlot } from '../src/keeperSend';
+import { FAULT_REST_MS, parseProviderList, resetProviderHealth, sendSessionOf, sendTransport } from '../src/providers';
+import { broadcastPublic, FLOOR_TTL_MS, nextPublicNonce, reofferPublic } from '../src/publicSends';
+import { ALREADY_KNOWN, EarlierSendHandedOver, isDefinitiveRejection } from '../src/sendErrors';
+import { SubrequestBudgetExhausted } from '../src/subrequestBudget';
+import { keeperTxPending, sendInSubmissionSlot } from '../src/keeperSend';
 import { heldUnminedNonces, resetSubmissionQueues } from '../src/submissionQueue';
 import { safetyRelayerChain } from '../host/safetyRelayerChain';
 
@@ -179,8 +181,11 @@ describe('a nonce after a switch', () => {
     clock += FLOOR_TTL_MS * 5;
     s.down.add('A');
     await expect(queued(wallet, 3n)).rejects.toThrow();
+    // B is given both earlier sends, as the same bytes, and nothing is signed
+    // behind them in that slot.
+    await expect(queued(wallet, 3n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    expect(s.sends).toHaveLength(4);
     await queued(wallet, 3n);
-    // B is given both earlier sends first, as the same bytes, then nonce 2.
     const [first, second] = s.sends;
     expect(s.sends.slice(2)).toEqual([
       { ...first, at: 'B' },
@@ -208,6 +213,7 @@ describe('a nonce after a switch', () => {
     s.down.add('A');
     await expect(queued(wallet, 2n)).rejects.toThrow();
     s.refuse = 0;
+    await expect(queued(wallet, 2n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
     await queued(wallet, 2n);
     expect(s.sends.at(-1)).toMatchObject({ at: 'B', nonce: 1 });
   });
@@ -237,6 +243,84 @@ describe('a nonce after a switch', () => {
     expect(s.sends.at(-1)!.nonce).toBe(0);
   });
 
+  it('waits for an earlier send no provider answered for, with one provider served', async () => {
+    const s = providers();
+    const wallet = walletOver(s, 1);
+    s.say = (_at, m) => (m === 'eth_sendRawTransaction' ? { status: 503 } : null);
+    expect(await queued(wallet, 1n)).toMatchObject({ kind: 'unconfirmed' });
+    expect(s.sends).toHaveLength(0);
+    s.say = () => null;
+    await queued(wallet, 2n);
+    // The same nonce-0 bytes go again before nonce 1 is signed.
+    expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['A', 1]]);
+  });
+
+  it('defers every send decided before a late handover, and the next run sees it held', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    await queued(wallet, 7n);
+    clock += FLOOR_TTL_MS;
+    s.down.add('A');
+    await expect(queued(wallet, 7n)).rejects.toThrow();
+    const client = { getTransactionCount: async () => 0 } as never;
+    // Provider B shows nothing and the window has ended: the pass decides again.
+    expect(await keeperTxPending(client, account.address, CHAIN)).toBeNull();
+    const [one, two] = await Promise.allSettled([queued(wallet, 7n), queued(wallet, 8n)]);
+    for (const r of [one, two]) expect(r).toMatchObject({ status: 'rejected', reason: expect.any(EarlierSendHandedOver) });
+    expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['B', 0]]);
+    expect(await keeperTxPending(client, account.address, CHAIN)).toMatch(/keeper-tx-pending \(1/);
+  });
+
+  it('defers when a later earlier send faults after a late handover', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    await queued(wallet, 1n);
+    await queued(wallet, 2n);
+    clock += FLOOR_TTL_MS;
+    s.down.add('A');
+    await expect(queued(wallet, 3n)).rejects.toThrow();
+    s.say = (at, m, p) => (at === 'B' && m === 'eth_sendRawTransaction' && parseTransaction(p[0] as Hex).nonce === 1 ? { status: 503 } : null);
+    await expect(queued(wallet, 3n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['A', 1], ['B', 0]]);
+  });
+
+  it('keeps a handed-over send held when the rest of its batch faults', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    await queued(wallet, 1n);
+    await queued(wallet, 2n);
+    clock += FLOOR_TTL_MS;
+    s.down.add('A');
+    await expect(queued(wallet, 3n)).rejects.toThrow();
+    // Provider B refuses nonce 0, then does not answer for nonce 1.
+    s.refuse = 0;
+    s.say = (at, m, p) => (at === 'B' && m === 'eth_sendRawTransaction' && parseTransaction(p[0] as Hex).nonce === 1 ? { status: 503 } : null);
+    await expect(queued(wallet, 3n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    s.say = () => null;
+    // Within the window: provider A is asked first again, and is still down.
+    resetProviderHealth();
+    await expect(queued(wallet, 3n)).rejects.toThrow();
+    await expect(queued(wallet, 3n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    await queued(wallet, 3n);
+    expect(s.sends.filter((x) => x.at === 'B').map((x) => x.nonce)).toEqual([1, 2]);
+  });
+
+  it('offers a send again when the budget refused the request', async () => {
+    const s = providers();
+    await queued(walletOver(s), 1n);
+    s.down.add('A');
+    await expect(queued(walletOver(s), 2n)).rejects.toThrow();
+    let spent = true;
+    const budgeted = ((...a: Parameters<typeof fetch>) => (spent ? Promise.reject(new SubrequestBudgetExhausted(1)) : s.fetchFn(...a))) as typeof fetch;
+    // Provider A rests, so this client asks provider B, which has not had it.
+    const client = createWalletClient({ account, transport: sendTransport(list(), { fetchFn: budgeted, retryCount: 0 }) });
+    const at = { client, chainId: CHAIN, address: account.address, pending: 0, guard: free };
+    await expect(reofferPublic(at)).rejects.toThrow();
+    spent = false;
+    await reofferPublic(at);
+    expect(s.sends.map((x) => x.at)).toEqual(['A', 'B']);
+  });
+
   it('forgets a send whose nonce is mined', async () => {
     const s = providers();
     const wallet = walletOver(s);
@@ -245,7 +329,7 @@ describe('a nonce after a switch', () => {
     clock += FAULT_REST_MS;
     const at = { client: wallet, chainId: CHAIN, address: account.address, guard: free };
     // Each provider counts it, so it is offered to nobody.
-    expect(await reofferPublic({ ...at, pending: 1 })).toEqual([]);
+    await reofferPublic({ ...at, pending: 1 });
     expect(s.sends).toHaveLength(1);
     // Kept until enough gather, then dropped by the mined count.
     s.mined = 40;
@@ -264,6 +348,34 @@ describe('a nonce after a switch', () => {
     expect(await held()).toBe(1);
     clock += FLOOR_TTL_MS;
     expect(await held()).toBe(0);
+  });
+});
+
+describe('holds on a provider', () => {
+  it('leave none in force once all are released, in any order', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    const session = sendSessionOf(wallet);
+    const first = session.hold();
+    const second = session.hold();
+    first.release();
+    second.release();
+    s.down.add('A');
+    await expect(wallet.request({ method: 'eth_chainId' })).rejects.toThrow();
+    // A hold still in force would refuse this as spent.
+    expect(await wallet.request({ method: 'eth_chainId' })).toBe(`0x${CHAIN.toString(16)}`);
+    expect(s.asked.at(-1)!.at).toBe('B');
+  });
+});
+
+describe('the "already known" answer', () => {
+  it('is whole words, so an unknown transaction type is a refusal', () => {
+    const said = (message: string) => Object.assign(new Error(message), { code: -32000 });
+    expect(ALREADY_KNOWN.test('already known')).toBe(true);
+    expect(ALREADY_KNOWN.test('known transaction: 0xab')).toBe(true);
+    expect(isDefinitiveRejection(said('known transaction: 0xab'))).toBe(false);
+    expect(ALREADY_KNOWN.test('unknown transaction type')).toBe(false);
+    expect(isDefinitiveRejection(said('unknown transaction type'))).toBe(true);
   });
 });
 
@@ -286,6 +398,20 @@ describe('the fee relayer', () => {
     await expect(second.sign({} as never, 21_000n, 2n)).rejects.toThrow();
     expect((await second.sign({} as never, 21_000n, 2n)).nonce).toBe(1);
     expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['B', 0]]);
+  });
+
+  it('gives an unanswered send to the same provider again before the next one', async () => {
+    const s = providers();
+    vi.stubGlobal('fetch', s.fetchFn);
+    const c = safetyRelayerChain({ chainId: CHAIN, providers: list(1), diamond: TO, privateKey: `0x${'11'.repeat(32)}`, calls, holdLease: async () => true });
+    s.say = (_at, m) => (m === 'eth_sendRawTransaction' ? { status: 503 } : null);
+    const one = await c.sign({} as never, 21_000n, 2n);
+    await expect(c.broadcast(one.raw)).rejects.toThrow();
+    s.say = () => null;
+    const two = await c.sign({} as never, 21_000n, 2n);
+    expect(two.nonce).toBe(1);
+    await c.broadcast(two.raw);
+    expect(s.sends.map((x) => x.raw)).toEqual([one.raw, two.raw]);
   });
 
   it('never reads "no receipt" beside a finalized nonce from another provider', async () => {

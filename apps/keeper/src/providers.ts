@@ -316,12 +316,15 @@ class Binding {
   /** Binds every request to the provider held now until released. */
   span(): { readonly position: number; release(): void } {
     const before = this.#span;
-    const mine: Span = { index: before?.index ?? this.hold(), spent: null };
+    const mine: Span = { index: before?.index ?? this.hold(), spent: null, before, released: false };
     this.#span = mine;
     return {
       position: mine.index,
       release: () => {
-        if (this.#span === mine) this.#span = before;
+        mine.released = true;
+        // Holds may be let go in any order: one already released is never put
+        // back in force.
+        while (this.#span?.released) this.#span = this.#span.before;
       },
     };
   }
@@ -388,7 +391,7 @@ class Binding {
 }
 
 /** One provider for a run of requests; `spent` once it faulted. */
-type Span = { readonly index: number; spent: { by: unknown } | null };
+type Span = { readonly index: number; spent: { by: unknown } | null; readonly before: Span | null; released: boolean };
 
 function spentFault(chainId: number, index: number, by: unknown): ProviderFault {
   return new ProviderFault(chainId, index, 'spent', 'faulted earlier in this decision', by);

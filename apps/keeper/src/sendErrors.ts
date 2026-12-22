@@ -8,18 +8,45 @@ import { HttpRequestError, TimeoutError } from 'viem';
 import { LeaseLapsedBeforeBroadcast } from './signingGuard';
 import { SubrequestBudgetExhausted } from './subrequestBudget';
 
+/** A send the submission slot put off to the next run: nothing was broadcast
+ *  and no nonce is spent. Each kind says why, once, for every line and skip
+ *  reason that reports it. */
+export abstract class SendDeferred extends Error {
+  /** The reason inside a skip reason, as a slug. */
+  abstract readonly slug: string;
+  /** The reason inside a sentence. */
+  abstract readonly because: string;
+}
+
 /** A send refused because its pass's run deadline had passed (#2571 r1,
  *  #2572). Raised at its turn in the queue, before the nonce is read, or at
  *  the last moment before broadcast. Either way no nonce is spent and nothing
  *  reaches the network. The second check comes AFTER signing, so the bytes
  *  may have been signed locally and discarded: the guarantee is "not sent",
  *  never "not signed" (#2572 r4). */
-export class SendPastDeadline extends Error {}
+export class SendPastDeadline extends SendDeferred {
+  readonly slug = 'run-deadline-passed';
+  readonly because = 'the run deadline passed before broadcast';
+}
+
+/** A send refused because an earlier one, whose window had ended, was handed
+ *  to a provider at this send's turn or while it waited for it (#4921). The
+ *  sending pass decided while that earlier send counted for nothing, so it may
+ *  have decided the very same step. The next run sees it held and decides
+ *  again. */
+export class EarlierSendHandedOver extends SendDeferred {
+  readonly slug = 'earlier-send-handed-over';
+  readonly because = 'an earlier send was handed to a provider again first';
+}
 
 /** A send refused because the keeper's submission settings could not be read
  *  (#3240, `submissionRoute.ts`). Raised at the send's turn, before the nonce
  *  is read, so nothing is signed or sent. */
 export class SubmissionRouteUnread extends Error {}
+
+/** The answer of a node that already holds these very bytes. Whole words:
+ *  "unknown transaction type" is a refusal. */
+export const ALREADY_KNOWN = /\balready known\b|\bknown transaction\b/i;
 
 /**
  * Answers that say the nonce IS taken: the node already holds a
@@ -27,7 +54,7 @@ export class SubmissionRouteUnread extends Error {}
  * whose answer was lost, and the retry is refused this way). These must
  * keep the floor, or the next send reuses the nonce and replaces it.
  */
-const NONCE_TAKEN = /nonce too low|already known|known transaction|replacement transaction/i;
+const NONCE_TAKEN = new RegExp(`${ALREADY_KNOWN.source}|nonce too low|replacement transaction`, 'i');
 
 /**
  * Whether `err` is the node's own answer refusing the transaction, as
@@ -46,9 +73,9 @@ export function isDefinitiveRejection(err: unknown): boolean {
     chain.push(e);
   }
   if (chain.some((e) => e instanceof SubrequestBudgetExhausted)) return true;
-  // Refused by the slot before any broadcast (#2572): nothing reached the
+  // Put off by the slot before any broadcast (#2572, #4921): nothing reached the
   // network, like the subrequest budget's refusal above.
-  if (chain.some((e) => e instanceof SendPastDeadline)) return true;
+  if (chain.some((e) => e instanceof SendDeferred)) return true;
   // Refused before the nonce read, settings or the nonce record unreadable,
   // or the record not written before broadcast (#3240): nothing sent.
   if (chain.some((e) => e instanceof SubmissionRouteUnread)) return true;

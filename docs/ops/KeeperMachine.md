@@ -374,8 +374,12 @@ a commit. The template documents each line. In short:
   A signed transaction a provider does not answer goes on to the next one as
   the same bytes, never signed again. Before the keeper picks a nonce, a
   provider that lacks one of its earlier sends is handed that send first, so
-  its lower count is never taken as a free nonce. If a send never lands, its
-  nonce is held for a minute from the last provider given it, then reused.
+  its lower count is never taken as a free nonce. That includes a provider
+  that did not answer when it was first given the send. If a send never lands,
+  its nonce is held for a minute from the last provider that answered for it,
+  then reused. When a send older than that minute has to be handed over, the
+  sends waiting behind it are put off to the next run and logged as
+  "deferred".
 - **Owner Telegram (#1722):** `AGENT_ORIGIN` (the agent's https origin) and
   `KEEPER_AGENT_TOKEN`, the bearer of the agent's keeper routes. The keeper
   holds no user bot token and no chat id: every owner Telegram alert and

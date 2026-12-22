@@ -11,24 +11,25 @@
  *    answer that refuses the transaction ends it: the next provider is not
  *    asked for a different opinion.
  *  - {@link reofferPublic}: before a nonce is chosen, every earlier send the
- *    serving provider does not count and was never handed is handed to it, as
- *    the same bytes. From then the send's nonce is held for
- *    {@link FLOOR_TTL_MS}, so it is given up only when a provider that was
- *    handed the send has not counted it for that long.
+ *    serving provider does not count and has not answered for is handed to
+ *    it, as the same bytes. From then the send's nonce is held for
+ *    {@link FLOOR_TTL_MS}, so it is given up only when a provider that
+ *    answered for the send has not counted it for that long.
  *
  * Public sends only. A private send's bytes are never recorded here, so they
  * are never handed to a public provider by these rules; `privateRebroadcast.ts`
  * decides that.
  *
  * The record lives in this process, like the queue's floor. With one provider
- * served, every send has been handed to it, nothing is offered again, and a
- * broadcast is one request.
+ * served, a broadcast is one request, and only a send it did not answer is
+ * offered to it again.
  */
 import { keccak256, parseTransaction, type Address, type Client, type Hex } from 'viem';
 import { getTransactionCount, sendRawTransaction } from 'viem/actions';
 import { getAction } from 'viem/utils';
 import { classifyProviderError, sendSessionOf } from './providers';
-import { isDefinitiveRejection } from './sendErrors';
+import { ALREADY_KNOWN, isDefinitiveRejection } from './sendErrors';
+import { SubrequestBudgetExhausted } from './subrequestBudget';
 
 /** How long a remembered nonce outranks the RPC's pending count. */
 export const FLOOR_TTL_MS = 60_000;
@@ -50,13 +51,11 @@ export function chooseNonce(pending: number, held: ReadonlySet<number>): number 
 /** Kept sends per account before the mined ones are looked for and dropped. */
 const PRUNE_AT = 32;
 
-/** The answer of a node that already holds these very bytes. */
-const ALREADY_KNOWN = /already known|known transaction/i;
-
 type PublicSend = {
   readonly serialized: Hex;
-  /** Providers handed the bytes, whatever they answered. */
-  readonly offered: Set<number>;
+  /** Providers that answered for the bytes: taken, already held, or refused.
+   *  One that did not answer may never have had them, so it is not here. */
+  readonly answered: Set<number>;
   /** When a provider last took them, or may have. */
   atMs: number;
 };
@@ -67,6 +66,8 @@ type PublicSend = {
  * it, so with more than one served it stays here until it is mined.
  */
 const sends = new Map<string, Map<number, PublicSend>>();
+/** Per `chain:account`: how many sends were handed over after their window. */
+const late = new Map<string, number>();
 
 function keyOf(chainId: number, address: Address): string {
   return `${chainId}:${address.toLowerCase()}`;
@@ -75,11 +76,22 @@ function keyOf(chainId: number, address: Address): string {
 /** Test seam: forget every send. */
 export function resetPublicSends(): void {
   sends.clear();
+  late.clear();
 }
 
 /** Drop a send whose nonce is given up, or taken on chain. */
 export function forgetPublicSend(chainId: number, address: Address, nonce: number): void {
   sends.get(keyOf(chainId, address))?.delete(nonce);
+}
+
+/**
+ * How many sends of `address` were handed over after their window had ended.
+ * Until such a send is handed over it counts as held by nobody, so whoever
+ * decided before then may be about to repeat it: a sender compares this count
+ * from when it asked with the count when it is about to sign.
+ */
+export function lateHandovers(chainId: number, address: Address): number {
+  return late.get(keyOf(chainId, address)) ?? 0;
 }
 
 /** The nonces of `address` at or above `mined` that a provider was handed within the window. */
@@ -107,13 +119,28 @@ const messageHas = (err: unknown, re: RegExp): boolean => {
   return false;
 };
 
-/** One broadcast, on the provider the session serves next. */
-async function hand(client: PublicSender['client'], serialized: Hex, offered: Set<number>): Promise<Hex> {
+/** Whether `err` is a provider's own answer about the bytes. A request the
+ *  budget refused never left, so no provider has answered for them. */
+function isAnswer(err: unknown): boolean {
+  for (let e: unknown = err, i = 0; e && i < 8; e = (e as { cause?: unknown }).cause, i += 1) {
+    if (e instanceof SubrequestBudgetExhausted) return false;
+  }
+  return classifyProviderError(err).kind === 'answer';
+}
+
+/** One broadcast, on the provider the session serves next, noted in `asked`
+ *  before its answer and in the send's `answered` once it gives one. */
+async function hand(client: PublicSender['client'], { serialized, answered }: PublicSend, asked: Set<number>): Promise<Hex> {
   const span = sendSessionOf(client).hold();
-  offered.add(span.position);
+  asked.add(span.position);
   try {
     // The client's own method when it carries one, as viem's actions do.
-    return await getAction(client as Client, sendRawTransaction, 'sendRawTransaction')({ serializedTransaction: serialized });
+    const hash = await getAction(client as Client, sendRawTransaction, 'sendRawTransaction')({ serializedTransaction: serialized });
+    answered.add(span.position);
+    return hash;
+  } catch (err) {
+    if (isAnswer(err)) answered.add(span.position);
+    throw err;
   } finally {
     span.release();
   }
@@ -134,7 +161,8 @@ export async function broadcastPublic(
 ): Promise<Hex> {
   const { client, chainId, address, serialized, guard, now = Date.now } = opts;
   const nonce = address === undefined ? undefined : nonceOf(serialized);
-  const send: PublicSend = { serialized, offered: new Set(), atMs: now() };
+  const send: PublicSend = { serialized, answered: new Set(), atMs: now() };
+  const asked = new Set<number>();
   let settle = (_taken: boolean): void => {};
   if (address !== undefined && nonce !== undefined) {
     const key = keyOf(chainId, address);
@@ -158,7 +186,7 @@ export async function broadcastPublic(
   for (;;) {
     let err: unknown;
     try {
-      const hash = await hand(client, serialized, send.offered);
+      const hash = await hand(client, send, asked);
       settle(true);
       return hash;
     } catch (e) {
@@ -169,7 +197,7 @@ export async function broadcastPublic(
       return keccak256(serialized);
     }
     if (mayHaveRelayed === undefined && !isDefinitiveRejection(err)) mayHaveRelayed = err;
-    let another = classifyProviderError(err).kind !== 'answer' && !send.offered.has(sendSessionOf(client).position());
+    let another = classifyProviderError(err).kind !== 'answer' && !asked.has(sendSessionOf(client).position());
     if (another) {
       try {
         await guard();
@@ -195,39 +223,34 @@ function nonceOf(serialized: Hex): number | undefined {
 
 /**
  * Hand every send of `address` at or above `pending` to the provider now
- * serving, unless it has had it, lowest nonce first, and return the nonces
- * handed over, whose window starts now. `pending` is that provider's own count.
+ * serving, unless it has answered for it, lowest nonce first. Its window starts
+ * then ({@link recentPublicNonces}); one whose window had already ended is
+ * counted in {@link lateHandovers}. `pending` is that provider's own count.
  *
  * A refusal starts the window too: another provider may still hold the send,
  * and a refusal can mean it is already mined and this count lags. A provider
  * that does not answer throws, and the caller signs nothing: its count cannot
  * be trusted.
  */
-export async function reofferPublic(opts: PublicSender & { address: Address; pending: number }): Promise<number[]> {
+export async function reofferPublic(opts: PublicSender & { address: Address; pending: number }): Promise<void> {
   const { client, chainId, address, pending, guard, now = Date.now } = opts;
-  const mine = sends.get(keyOf(chainId, address));
-  if (!mine) return [];
+  const key = keyOf(chainId, address);
+  const mine = sends.get(key);
+  if (!mine) return;
   await dropMined(opts, mine);
-  const handed: number[] = [];
   for (const nonce of [...mine.keys()].sort((a, b) => a - b)) {
     const send = mine.get(nonce)!;
-    if (nonce < pending || send.offered.has(sendSessionOf(client).position())) continue;
+    if (nonce < pending || send.answered.has(sendSessionOf(client).position())) continue;
     await guard();
-    const before = new Set(send.offered);
     try {
-      await hand(client, send.serialized, send.offered);
+      await hand(client, send, new Set());
     } catch (err) {
-      if (classifyProviderError(err).kind !== 'answer') {
-        // It may not have the send, so the next slot offers it again.
-        send.offered.clear();
-        for (const p of before) send.offered.add(p);
-        throw err;
-      }
+      // It may not have the send, so the next sender offers it again.
+      if (!isAnswer(err)) throw err;
     }
+    if (now() - send.atMs >= FLOOR_TTL_MS) late.set(key, (late.get(key) ?? 0) + 1);
     send.atMs = now();
-    handed.push(nonce);
   }
-  return handed;
 }
 
 /**
@@ -247,7 +270,9 @@ async function dropMined({ client, address, pending }: PublicSender & { address:
 /**
  * The next nonce for an account whose sends all go through
  * {@link broadcastPublic} and outside the submission queue (the fee relayer):
- * the serving provider's pending count, past every send still held.
+ * the serving provider's pending count, past every send still held. A late
+ * handover does not stop it: its caller's own ledger lets each step be sent
+ * once, so the next one is never a repeat.
  */
 export async function nextPublicNonce(opts: PublicSender & { address: Address; pending: number }): Promise<number> {
   const { chainId, address, pending, now = Date.now } = opts;

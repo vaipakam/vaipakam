@@ -85,9 +85,9 @@ import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { assertEpochsHold } from './epochFence';
 import { requireLeaseForBroadcast, signGuarded } from './signingGuard';
 import { noteSend } from './decisionRecord';
-import { broadcastPublic, chooseNonce, FLOOR_TTL_MS, forgetPublicSend, recentPublicNonces, reofferPublic, resetPublicSends } from './publicSends';
+import { broadcastPublic, chooseNonce, FLOOR_TTL_MS, forgetPublicSend, lateHandovers, recentPublicNonces, reofferPublic, resetPublicSends } from './publicSends';
 import { sendSessionOf } from './providers';
-import { isDefinitiveRejection, SendPastDeadline, SubmissionRouteUnread } from './sendErrors';
+import { EarlierSendHandedOver, isDefinitiveRejection, SendDeferred, SendPastDeadline, SubmissionRouteUnread } from './sendErrors';
 import {
   armedNonceReservations,
   armedRouteEvents,
@@ -157,25 +157,31 @@ export function resetSubmissionQueues(): void {
   resetPublicSends();
 }
 
-/** Whether `err` is, or wraps, a {@link SendPastDeadline}. viem wraps an
+/** The {@link SendDeferred} `err` is or wraps, or null. viem wraps an
  *  error raised inside `writeContract` (`ContractFunctionExecutionError`,
  *  with the original as `cause`), so a top-level `instanceof` misses it; the
  *  cause chain is walked the way {@link isDefinitiveRejection} walks it. */
-export function isSendPastDeadline(err: unknown): boolean {
+export function sendDeferral(err: unknown): SendDeferred | null {
   let depth = 0;
   for (let e: unknown = err; e && depth < 8; e = (e as { cause?: unknown }).cause, depth++) {
-    if (e instanceof SendPastDeadline) return true;
+    if (e instanceof SendDeferred) return e;
   }
-  return false;
+  return null;
 }
 
-/** How a deadline refusal reads in a log line, wherever a send reports one. */
-export const SEND_DEFERRED_WORDING =
-  'deferred to the next run: the run deadline passed before broadcast, so nothing was sent';
+/** Whether the slot put this send off ({@link sendDeferral}). */
+export function isSendDeferred(err: unknown): boolean {
+  return sendDeferral(err) !== null;
+}
+
+/** How a deferral reads in a log line, wherever a send reports one. */
+export function deferredWording(deferral: SendDeferred): string {
+  return `deferred to the next run: ${deferral.because}, so nothing was sent`;
+}
 
 /** The one way a send site reports a send that did not go out (#2572 r3).
- *  A deadline refusal is a deferral, logged as such, never as a failure: the
- *  slot refused it before anything was signed, so there is nothing to chase
+ *  A send the slot put off is logged as such, never as a failure: the slot
+ *  refused it before anything was broadcast, so there is nothing to chase
  *  and the next run retries. Anything else is logged with `failure`, through
  *  `logFailure` (the site's own level). Returns whether it was a deferral. */
 export function reportSendError(
@@ -184,8 +190,9 @@ export function reportSendError(
   failure: string,
   logFailure: (line: string) => void = console.error,
 ): boolean {
-  if (isSendPastDeadline(err)) {
-    console.log(`${prefix} ${SEND_DEFERRED_WORDING}`);
+  const deferral = sendDeferral(err);
+  if (deferral) {
+    console.log(`${prefix} ${deferredWording(deferral)}`);
     return true;
   }
   logFailure(`${prefix} ${failure}`);
@@ -221,7 +228,9 @@ function assertFiniteDeadline(notAfterMs: unknown, where: string): asserts notAf
  *    leaves the process. Refused there, the signed bytes are discarded unsent
  *    and the nonce is released.
  *
- * Either refusal is a {@link SendPastDeadline}.
+ * Either refusal is a {@link SendPastDeadline}. A send whose slot, or whose
+ * wait for it, saw an earlier send handed over after its window is refused
+ * with {@link EarlierSendHandedOver}: its pass decided without seeing that one.
  *
  * The nonce is read through `wallet`'s own transport, so a pass that caps
  * its requests counts the read.
@@ -236,6 +245,7 @@ export async function withSubmissionSlot<T>(
 ): Promise<T> {
   assertFiniteDeadline(notAfterMs, 'withSubmissionSlot');
   const key = keyOf(chainId, address);
+  const lateWhenAsked = lateHandovers(chainId, address);
   const previous = tails.get(key) ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((resolve) => {
@@ -286,12 +296,25 @@ export async function withSubmissionSlot<T>(
     // A provider this process did not hand an earlier public send to says
     // nothing about it, so it is given the same bytes before its count is
     // believed (#4921), and the send's window starts then.
-    const handed = await reofferPublic({ client: wallet, chainId, address, pending, now, guard: () => mayBroadcast(chainId, notAfterMs, now) });
-    for (const n of handed) mine.set(n, now());
+    const handedLate = () => lateHandovers(chainId, address) !== lateWhenAsked;
+    try {
+      await reofferPublic({ client: wallet, chainId, address, pending, now, guard: () => mayBroadcast(chainId, notAfterMs, now) });
+    } catch (err) {
+      // A late handover outranks a fault after it: the fault would let the
+      // caller try its next route in this run.
+      if (!handedLate()) throw err;
+    }
+    if (handedLate()) {
+      throw new EarlierSendHandedOver('send refused at its turn: an earlier send was handed to a provider after its window had ended — next run');
+    }
+    // The send record's own window counts beside the floor's, so a send handed
+    // over is held whatever its floor says.
+    const recent = new Set(recentPublicNonces(chainId, address, pending, now));
+    for (const n of recent) held.add(n);
     // ...and a remembered nonce is trusted for longer on a private route.
     const ttl = route.kind === 'private' ? PRIVATE_ROUTE_FLOOR_TTL_MS : FLOOR_TTL_MS;
     for (const [n, at] of mine) {
-      if (n >= pending && now() - at < ttl) {
+      if (n >= pending && (recent.has(n) || now() - at < ttl)) {
         held.add(n);
         continue;
       }
