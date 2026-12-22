@@ -92,14 +92,9 @@ import {
 } from './db';
 import { batchedRead } from './batchRead';
 import { AlertDelivery, worthRetrying } from './alertDelivery';
-// #1722 — the warning's wording lives once, in the catalogue the agent
-// renders Telegram from, so the Push body and the chat message match.
-import {
-  formatPreGraceBorrowingWarning,
-  formatPreGraceWarning,
-  PRE_GRACE_BORROWING_TITLE,
-  type TelegramAlert,
-} from '@vaipakam/lib/telegramAlerts/message';
+// #1722, #4889 — the warning's wording lives once, in the shared renderer
+// the agent (chat) and the alert seam (Push) both use.
+import type { TelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
 import { planPreGraceNotices, type DueLoan, type PreGraceNotice } from './preGraceGroups';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { loanMaturity, pauseInForceAt, readPauseLog, type PauseLog } from '@vaipakam/lib/loanClock';
@@ -526,45 +521,20 @@ async function notify(
   }
   if (!fresh) return;
 
-  // Format + dispatch.
-  const frontendOrigin = env.FRONTEND_ORIGIN ?? '';
+  // As data (#1722, #4889): the agent renders the chat message and the alert
+  // seam renders Push from the same message, with its one link.
   let alert: TelegramAlert;
-  let text: string;
-  let pushTitle: string;
-  let deepLinkUrl: string;
   if (notice.kind === 'loan') {
-    const hoursToEnd = hoursTo(notice.endTime, nowSec);
-    alert = { kind: 'preGrace', loanId: Number(notice.loanId), hoursToEnd };
-    text = formatPreGraceWarning(chain.name, Number(notice.loanId), hoursToEnd, frontendOrigin);
-    pushTitle = 'Auto-refinance: no match found yet';
-    deepLinkUrl = `${frontendOrigin}/loans/${notice.loanId}`;
+    alert = { kind: 'preGrace', loanId: Number(notice.loanId), hoursToEnd: hoursTo(notice.endTime, nowSec) };
   } else {
     const parts = notice.parts.map((p) => ({ loanId: Number(p.loanId), hoursToEnd: hoursTo(p.endTime, nowSec) }));
     alert = { kind: 'preGraceBorrowing', borrowingId: Number(notice.borrowingId), parts, pastDue: notice.pastDue, more: notice.more };
-    text = formatPreGraceBorrowingWarning(
-      chain.name,
-      Number(notice.borrowingId),
-      parts,
-      notice.pastDue,
-      notice.more,
-      frontendOrigin,
-    );
-    pushTitle = PRE_GRACE_BORROWING_TITLE;
-    // The earliest part: the apps have no borrowing page yet, and the text
-    // links every part.
-    deepLinkUrl = `${frontendOrigin}/loans/${notice.parts[0].loanId}`;
   }
 
   const outcome = await alerts.deliver({
-    // #1722 — as data, for the chat the owner linked through the agent.
-    telegram: {
-      diamond: chain.diamond,
-      message: { chainId: chain.id, wallet: sub.wallet, alert },
-    },
-    pushSubscriber: sub.push_channel ? sub.wallet : null,
-    text,
-    pushTitle,
-    deepLinkUrl,
+    diamond: chain.diamond,
+    message: { chainId: chain.id, wallet: sub.wallet, alert },
+    push: sub.push_channel ? { subscriber: sub.wallet, locale: sub.locale ?? null, chainName: chain.name } : null,
   });
   // No channel took it and one may next run (the agent or the Push rail was
   // unreachable): leave the throttle unstamped so the warning goes again.

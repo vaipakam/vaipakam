@@ -30,7 +30,6 @@ import {
   putNotifyState,
 } from './db';
 import { AlertDelivery, publishRailStatus, worthRetrying, type DeliveryOutcome } from './alertDelivery';
-import { formatAlert, pushTitle } from './i18n';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
 // Diamond ABIs sourced from `@vaipakam/contracts/abis` — same per-facet
@@ -183,7 +182,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
           // built-in: recovering to healthy updates last_band but does
           // NOT alert, so toggling around a threshold doesn't storm.
           if (BAND_RANK[band] > BAND_RANK[prev.last_band]) {
-            const outcome = await dispatchAlert(env, alerts, user, chain, loanId, hf, band);
+            const outcome = await dispatchAlert(alerts, user, chain, loanId, hf, band);
             // No channel took the warning and one may on the next run (the
             // agent or the Push rail was unreachable): keep the old band, so
             // the next run sees the same transition and sends it again.
@@ -214,7 +213,6 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
 
 
 async function dispatchAlert(
-  env: Env,
   alerts: AlertDelivery,
   user: UserThresholds,
   chain: ChainConfig,
@@ -224,30 +222,11 @@ async function dispatchAlert(
 ): Promise<DeliveryOutcome | null> {
   if (band === 'healthy') return null;
 
-  // Stage 4 PR3 flattened the connected-app routes to root, so
-  // notification deep links use `/loans/{id}` (no `/app/` prefix).
-  // FRONTEND_ORIGIN is optional in this slim env — default to empty
-  // when unset so the alert text still renders (same fallback the
-  // ops/hf-watcher monolith used implicitly via its `string` typing).
-  const frontendOrigin = env.FRONTEND_ORIGIN ?? '';
-
-  const text = formatAlert(band, user.locale, {
-    chainName: chain.name,
-    loanId,
-    hf,
-    frontendOrigin,
-  });
-
+  // #1722, #4889 — the band as data: the agent renders the chat message and
+  // the alert seam renders Push from the same message, with its one link.
   return alerts.deliver({
-    // #1722 — the same band, as data: the agent renders it from the same
-    // catalogue for the chat the owner linked, if any.
-    telegram: {
-      diamond: chain.diamond,
-      message: { chainId: chain.id, wallet: user.wallet, alert: { kind: 'hf', band, loanId, hf } },
-    },
-    pushSubscriber: user.push_channel ? user.wallet : null,
-    text,
-    pushTitle: pushTitle(band, user.locale),
-    deepLinkUrl: `${frontendOrigin}/loans/${loanId}`,
+    diamond: chain.diamond,
+    message: { chainId: chain.id, wallet: user.wallet, alert: { kind: 'hf', band, loanId, hf } },
+    push: user.push_channel ? { subscriber: user.wallet, locale: user.locale ?? null, chainName: chain.name } : null,
   });
 }
