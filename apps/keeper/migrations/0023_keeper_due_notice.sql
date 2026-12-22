@@ -12,7 +12,7 @@
 -- due date the contract reported (`due_at`: an extension moves it, so a loan
 -- extended and coming due again is told again) and by the holder (a position
 -- token that changes hands tells its new holder). A row is written only once a
--- channel took the notice or none can on another try.
+-- channel took the notice.
 CREATE TABLE IF NOT EXISTS keeper_due_notice (
   chain_id   INTEGER NOT NULL,
   diamond    TEXT    NOT NULL,  -- lowercase
