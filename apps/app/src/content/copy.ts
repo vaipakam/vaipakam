@@ -9382,6 +9382,9 @@ const copySource = {
     baskets: 'Basket collateral',
     basketsHint:
       'Whether an offer may name a basket: two or three collateral tokens in place of one. Off refuses new basket offers and the opening of a loan from one already posted; basket loans already open keep every step.',
+    basketLowestTier: 'Lowest tier in a basket',
+    basketLowestTierHint:
+      'The lowest liquidity tier an asset may have to be named in a basket, from 1 (thinnest) to 3 (deepest). It is checked when a basket offer or slot is posted and at every fill; basket loans already open keep every step.',
     rewardsHeading: 'VPFI fee tariff and rewards',
     fullTariff: 'Full VPFI fee tariff',
     fullTariffHint:

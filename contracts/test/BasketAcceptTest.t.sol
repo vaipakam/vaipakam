@@ -43,6 +43,7 @@ contract BasketAcceptTest is SetupTest {
         vm.stopPrank();
         vm.prank(owner);
         BasketFacet(address(diamond)).setBasketsEnabled(true);
+        admitBasketTiers();
     }
 
     function _priced(address asset) internal {
@@ -137,7 +138,9 @@ contract BasketAcceptTest is SetupTest {
     function test_riskAccessAskedPerLegBeforeTheLien() public {
         _mockTier(mockERC20, 3);
         _mockTier(mockCollateralERC20, 3);
-        _mockTier(legC, 0); // the second leg's pair needs the top risk level
+        // The second leg's pair needs more than the default access. A tier 0
+        // asset is refused earlier, by the lowest tier allowed (VLT-179).
+        _mockTier(legC, 1);
         uint256 offerId = _postLender();
         vm.prank(owner);
         ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
@@ -148,7 +151,7 @@ contract BasketAcceptTest is SetupTest {
             abi.encodeWithSelector(
                 LibRiskAccess.RiskTierTooLow.selector,
                 lender,
-                uint8(LibVaipakam.RiskAccessLevel.IlliquidCustom),
+                uint8(LibVaipakam.RiskAccessLevel.BroadLiquid),
                 uint8(LibVaipakam.RiskAccessLevel.BlueChipOnly)
             )
         );
@@ -376,7 +379,7 @@ contract BasketAcceptTest is SetupTest {
     function test_previewNamesTheBlockedLeg() public {
         _mockTier(mockERC20, 3);
         _mockTier(mockCollateralERC20, 3);
-        _mockTier(legC, 0);
+        _mockTier(legC, 1);
         uint256 offerId = _postLender();
         vm.prank(owner);
         ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);

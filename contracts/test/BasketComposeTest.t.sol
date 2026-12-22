@@ -65,6 +65,7 @@ contract BasketComposeTest is SetupTest {
         _priced(legC);
         vm.prank(owner);
         BasketFacet(address(diamond)).setBasketsEnabled(true);
+        admitBasketTiers();
 
         BasketComposeTestHost host = new BasketComposeTestHost();
         bytes4[] memory sel = new bytes4[](4);

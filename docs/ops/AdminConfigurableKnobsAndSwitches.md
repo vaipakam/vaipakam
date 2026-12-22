@@ -2080,6 +2080,30 @@ The switch for loans that carry two or three ERC-20 collateral legs
   open (repayment, top-ups, liquidation, default, claims). Those keep
   running so both parties can be made whole.
 
+### Lowest tier allowed in a basket (`basketLowestTier`)
+
+The lowest liquidity tier an asset may have to be named in a basket
+(#4829, VLT-179, PRM-133), from 1 (thinnest) to 3 (deepest). Unset reads
+**3**. Launch values (`basket-lowest-tier` in
+`contracts/script/launch/launch-settings.json`): **3** on every production
+chain (no write at deploy), **1** on test networks (written by the deploy).
+
+- **Getter:** `BasketFacet.getBasketLowestTier() -> uint8`
+- **Setter:** `BasketFacet.setBasketLowestTier(uint8 tier)`. Widening (a
+  thinner tier, a lower number) is `ADMIN_ROLE` only, so on a handed-over
+  chain it waits the timelock delay. Narrowing, or setting the same value,
+  is `ADMIN_ROLE` or `PAUSER_ROLE` and takes effect at once. 0 and anything
+  above 3 are refused (`BasketLowestTierOutOfRange`). Emits
+  `BasketLowestTierSet(previous, tier, by)` on every call.
+- **What it blocks:** naming an asset whose effective tier is below the
+  setting in a new basket offer, a basket slot, and every basket fill
+  (`BasketLegTierBelowLowest(asset, tier, lowest)`). An asset that has
+  earned no tier (0) is below every setting. A narrowing refuses a later
+  fill of an offer or slot posted before it.
+- **What it does NOT block:** anything on a basket loan already open
+  (repayment, top-ups, partial withdrawal, liquidation, default, exit,
+  claims). A leg whose tier falls after opening stays.
+
 ### Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)
 
 - **`prepayListingEnabled`** — whether a borrower may post or update a
