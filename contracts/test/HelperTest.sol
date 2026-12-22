@@ -1173,7 +1173,7 @@ contract HelperTest {
     }
 
     function getBorrowingFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](13);
+        selectors = new bytes4[](14);
         selectors[0] = BorrowingFacet.openBorrowing.selector;
         selectors[1] = BorrowingFacet.gather.selector;
         selectors[2] = BorrowingFacet.completeGather.selector;
@@ -1187,6 +1187,7 @@ contract HelperTest {
         selectors[10] = BorrowingFacet.borrowingOf.selector;
         selectors[11] = BorrowingFacet.borrowingDropReason.selector;
         selectors[12] = BorrowingFacet.getPendingGather.selector;
+        selectors[13] = BorrowingFacet.groupOpenedLoans.selector;
     }
 
     /// @dev #3811 — mirrors `DeployDiamond._getLendingBalanceSelectors`.

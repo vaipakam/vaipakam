@@ -17,7 +17,7 @@ import {
   replayFills,
   BEST_RATE,
   estimateFills,
-  sourceChoice,
+  learnFrom,
   parseBorrowNow,
   planFrom,
   previewFrom,
@@ -29,6 +29,7 @@ import {
   type Candidate,
   type SourceOrder,
 } from './borrowNow';
+import { planBorrow, planChoice } from './borrowPlan';
 
 type Hex = `0x${string}`;
 const USDC: Hex = '0x00000000000000000000000000000000000000a1';
@@ -92,6 +93,13 @@ const slotCandidates = (xs: IntentSummary[], l: Hex, c: Hex, at: bigint, b: Hex,
 // the chosen order up to `amount`. Only the slot and amount matter here.
 const handed = (cs: Candidate[], order: SourceOrder = BEST_RATE, amount = 1000n) =>
   replayFills(orderSources(cs, order, ALL), amount).map((f) => ({ slot: f.candidate.source.slot, room: f.amount }));
+
+/** The chosen order beside the other, with no signed order in play. */
+const sourceChoice = (cs: readonly Candidate[], amount: bigint, order: SourceOrder, spread: bigint, limit: { maxFills: number; maxSources: number }) => {
+  const t: BorrowNowTerms = { lending: USDC, collateral: WETH, amount, collateralOffered: 1n, termDays: 30, maxRateBps: 10_000n, allowsPartialRepay: true, order };
+  const planIn = (x: BorrowNowTerms) => planBorrow(x, { kind: 'off' }, cs, { enabled: true, ...limit });
+  return planChoice(planIn(t), t, spread, planIn);
+};
 
 describe('eligibleSlots + allocateSlots', () => {
   it('keeps a slot that fits, with its room the lower of exposure room and capital', () => {
@@ -224,7 +232,7 @@ describe('replayFills walks the list as the protocol does (#4096 r25)', () => {
   it('takes an all-or-nothing offer only while its whole amount is still wanted, as the protocol does', () => {
     const aon = offerCandidate(7n, offer({ fillMode: FILL_AON, amount: 80n, amountMax: 80n }), USDC, WETH, ME, 800n, WANT);
     expect(aon).toMatchObject({ room: 80n, whole: true });
-    const partial = offerCandidate(8n, offer({ interestRateBps: 700n, amount: 100n, amountMax: 100n }), USDC, WETH, ME, 800n, WANT);
+    const partial = offerCandidate(8n, offer({ interestRateBps: 700n, amount: 10n, amountMax: 100n }), USDC, WETH, ME, 800n, WANT);
     // X lends 50 first, so 50 is still wanted: the 80 all-or-nothing offer
     // is refused and skipped, and the dearer partial offer lends the rest.
     const list = orderSources([...allocateSlots([x], balances, 100n), aon!, partial!], BEST_RATE, ALL);
@@ -247,6 +255,7 @@ describe('offerCandidate', () => {
       source: { kind: 1, owner: '0x0000000000000000000000000000000000000000', slot: 0, offerId: 7n },
       rateBps: 600n,
       room: 300n,
+      least: 300n,
     });
   });
   it('refuses a full-term, accepted, own, dearer or borrower offer', () => {
@@ -270,6 +279,21 @@ describe('offerCandidate', () => {
   });
 });
 
+describe('offerCandidate leaves out an offer that cannot fill (#4886 review)', () => {
+  const at = (o: Partial<StoredOffer>, now?: bigint) => offerCandidate(7n, offer(o), USDC, WETH, ME, 800n, WANT, now);
+  it('an offer past its own expiry, from the second it expires', () => {
+    expect(at({ expiresAt: 100n }, 99n)).not.toBeNull();
+    expect(at({ expiresAt: 100n }, 100n)).toBeNull();
+    expect(at({ expiresAt: 0n }, 100n)).not.toBeNull();
+  });
+  it('one with less left than the least it lends in one fill', () => {
+    expect(at({ amount: 50n, amountMax: 100n, amountFilled: 60n })).toBeNull();
+    const c = at({ amount: 50n, amountMax: 100n, amountFilled: 0n })!;
+    expect(replayFills([c], 40n)).toEqual([]);
+    expect(replayFills([c], 60n)).toHaveLength(1);
+  });
+});
+
 describe('orderSources', () => {
   it('orders by rate, then by room, and caps at the protocol’s limit', () => {
     const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
@@ -280,11 +304,38 @@ describe('orderSources', () => {
     expect(orderSources(many, BEST_RATE, 4)).toHaveLength(4);
     expect(orderSources(many, { kind: 'fewest-lenders', spreadBps: 50n }, 2)).toHaveLength(2);
   });
+  it('for fewest lenders, among sources that each cover the amount takes the cheaper', () => {
+    const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
+    expect(orderSources([mk(540n, 5000n, 1), mk(500n, 300n, 2)], { kind: 'fewest-lenders', spreadBps: 50n }, ALL, 300n).map((c) => c.source.slot)).toEqual([2, 1]);
+  });
   it('for fewest lenders, takes the largest within the accepted difference first, then the rest cheapest first', () => {
     const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
     const cands = [mk(500n, 100n, 1), mk(520n, 100n, 2), mk(540n, 1000n, 3), mk(600n, 5000n, 4)];
     expect(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }, ALL).map((c) => c.source.slot)).toEqual([3, 1, 2, 4]);
     expect(orderSources(cands, BEST_RATE, ALL).map((c) => c.source.slot)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('learnFrom: the read corrected by the protocol’s answer (#4886 review)', () => {
+  const mk = (rate: bigint, room: bigint, slot: number, more: Partial<Candidate> = {}): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room, ...more });
+  const fill = (c: Candidate, amount: bigint, rateBps = c.rateBps) => ({ source: c.source, amount, rateBps, collateral: 0n });
+  const a = mk(400n, 100n, 1);
+  const b = mk(500n, 100n, 2);
+  it('takes out a source passed over though it had something to lend', () => {
+    expect(learnFrom([a, b], [a, b], [fill(b, 100n)], 150n, 8)).toEqual([b]);
+  });
+  it('learns nothing from an answer that agrees, nor about a source the walk never reached', () => {
+    const cands = [a, b];
+    expect(learnFrom(cands, cands, [fill(a, 100n)], 100n, 8)).toBe(cands);
+    expect(learnFrom(cands, cands, [fill(a, 100n)], 200n, 1)).toBe(cands);
+  });
+  it('keeps a source passed over because it could not fit, as the walk expected', () => {
+    const whole = mk(450n, 80n, 3, { whole: true });
+    const cands = [a, whole, b];
+    expect(learnFrom(cands, cands, [fill(a, 100n), fill(b, 50n)], 150n, 8)).toBe(cands);
+  });
+  it('carries the rate and the amount it really filled at', () => {
+    expect(learnFrom([a, b], [a, b], [fill(a, 60n, 550n), fill(b, 90n)], 150n, 8)).toEqual([{ ...a, rateBps: 550n, room: 60n }, b]);
   });
 });
 

@@ -45,13 +45,20 @@ pnpm --filter @vaipakam/alpha05 deploy     # build + stamped wrangler deploy
 
 Environment (`.env.local`, never committed): `VITE_INDEXER_ORIGIN`,
 `VITE_AGENT_ORIGIN`, `VITE_RPC_PROXY_ORIGIN`, `VITE_WALLETCONNECT_PROJECT_ID`,
-`VITE_DEFAULT_CHAIN_ID`, `VITE_LEND_CONSENT_FORM`. A per-chain RPC URL is
+`VITE_DEFAULT_CHAIN_ID`, `VITE_LEND_CONSENT_FORM`, `VITE_GROUPED_BORROW`. A per-chain RPC URL is
 refused by the build: it would ship a provider key (#1724).
 
 `VITE_LEND_CONSENT_FORM=choose` (#3761, `DefaultPathsDesign.md` §3.3) makes
 the Lend form show "Lend continuously (recommended)" and "Lend once" with
 neither selected, for a place that requires the lender's own tap. Unset, the
 form opens on Auto-lend pre-selected. Both end in the same review and batch.
+
+`VITE_GROUPED_BORROW=on` (#4786, off by default) lets "Borrow now" take
+signed lender orders as sources: each order's fill, the instant borrow and
+the grouping step go as one transaction, so every loan it opens lands in one
+borrowing. On a network whose Diamond does not route the grouping step, the
+review says so and the loans the orders open stay outside the borrowing
+until the separate gather step the receipt offers.
 
 ## Indexing and the deploy-lag check
 

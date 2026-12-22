@@ -6,6 +6,7 @@ import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibIntegrator} from "../libraries/LibIntegrator.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibTxOpened} from "../libraries/LibTxOpened.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LoanFacet} from "./LoanFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
@@ -47,6 +48,10 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
     function recordLoanOpened(uint256 loanId, LibCarried.OpenRecord calldata r) external {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        address borrowerHolder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        // #4786 (VLT-169): the loans this transaction opened, per borrower
+        // position holder, for `BorrowingFacet.groupOpenedLoans`.
+        LibTxOpened.noteLoan(borrowerHolder, loanId);
 
         emit LoanFacet.LoanInitiated(
             loanId,
@@ -56,7 +61,7 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
             loan.principal,
             loan.collateralAmount,
             LibPositionNFT.ownerOf(loan.lenderTokenId),
-            LibPositionNFT.ownerOf(loan.borrowerTokenId)
+            borrowerHolder
         );
 
         // §3.6 — companion event with the full loan row.

@@ -5,6 +5,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibRateAuction} from "./LibRateAuction.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
+import {LibTxOpened} from "./LibTxOpened.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
@@ -154,6 +155,8 @@ library LibBorrowing {
         br.owner = owner;
         br.lendingAsset = lendingAsset;
         br.collateralAsset = collateralAsset;
+        // #4786 (VLT-169): what this transaction opened for `owner`.
+        LibTxOpened.noteBorrowing(owner, b);
         emit BorrowingOpened(b, owner, lendingAsset, collateralAsset);
     }
 

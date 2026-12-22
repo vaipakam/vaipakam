@@ -88,6 +88,7 @@ export function storedOfferFromSigned(o: SignedOrderWire): StoredOffer {
     expiresAt: BigInt(o.expiresAt),
     accepted: false,
     creatorFull: o.creatorFull,
+    rateLinked: Number(o.linkKind) !== 0,
   };
 }
 
