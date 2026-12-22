@@ -87,6 +87,11 @@ contract VaultLedger {
     ///         to `principalOwed`; `interestBound` is the bound stamped then.
     event LienPrincipalOwed(bytes32 indexed key, uint256 principalOwed, uint256 interestBound);
 
+    /// @notice Of what the loan `loanId` returned, `interest` was not set aside
+    ///         again: the terms the owner of the lending balance row `key`
+    ///         signed do not renew interest. It is free in this vault.
+    event LienInterestLeft(bytes32 indexed key, uint256 indexed loanId, uint256 interest);
+
     constructor() {
         SELF = address(this);
     }
@@ -319,14 +324,17 @@ contract VaultLedger {
      *         the principal the loan's final repayment paid), less
      *         the principal already accounted for (renewed, paid out by
      *         {lienReturnPaid}, or received as an advance, {lienAdvance});
-     *         the rest is interest, which the owner's
-     *         terms must allow. The row
-     *         widens only within its standing terms
+     *         the rest is interest. Where the owner's terms do not renew
+     *         interest, only the principal is set aside and the interest
+     *         stays free in this vault ({LienInterestLeft}); a return with no
+     *         principal in it is then refused. `setAside` is what the row
+     *         took. The row widens only within its standing terms
      *         (`LibVaultLienRows.widenStanding`). `closes`: the loan's last
      *         return, which ends its record. Only the vault's Diamond.
      */
     function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
         external
+        returns (uint256 setAside)
     {
         _write();
         L.Layout storage l = L.layout();
@@ -343,7 +351,12 @@ contract VaultLedger {
             emit LienFundingClosed(k, loanId, left - principal);
         }
         l.owedOut[k] = owed;
-        R.widenStanding(l, LT.LENDING_MANDATE, uint256(uint160(asset)), loanId, asset, amount, amount > principal);
+        setAside = amount;
+        if (principal != 0 && amount > principal && !l.standing[k].renewInterest) {
+            setAside = principal;
+            emit LienInterestLeft(k, loanId, amount - principal);
+        }
+        R.widenStanding(l, LT.LENDING_MANDATE, uint256(uint160(asset)), loanId, asset, setAside, setAside > principal);
     }
 
     /**

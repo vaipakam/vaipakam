@@ -13,6 +13,10 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {WeirdERC20Mock} from "./mocks/WeirdERC20Mock.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
+import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
+import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -113,6 +117,38 @@ contract VaultRenewalTest is SetupTest {
             _vault(lender).ledger(abi.encodeCall(VaultLedger.lienOf, (LT.LENDING_MANDATE, uint256(uint160(mockERC20))))),
             (LT.Lien)
         ).amount;
+    }
+
+    /// @dev Renews `amount` of what `loanId` returned under terms that do not
+    ///      renew interest: exactly `principal` is set aside, and the rest is
+    ///      stated as interest left free.
+    function _renewSplit(uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes, uint256 principal)
+        internal
+    {
+        VaipakamVaultImplementation v = _vault(lender);
+        // What the loan returned, free in the vault.
+        ERC20Mock(mockERC20).mint(lender, amount);
+        vm.prank(lender);
+        ERC20(mockERC20).approve(address(diamond), amount);
+        vm.prank(address(diamond));
+        VaultFactoryFacet(address(diamond)).vaultDepositERC20(lender, mockERC20, amount);
+        uint256 row = _row();
+        vm.expectEmit(true, true, false, true, address(v));
+        emit VaultLedger.LienInterestLeft(_key(), loanId, amount - principal);
+        vm.prank(address(diamond));
+        bytes memory set = v.ledger(
+            abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, amount, finalPrincipal, closes))
+        );
+        assertEq(abi.decode(set, (uint256)), principal, "only the principal is set aside");
+        assertEq(_row(), row + principal);
+    }
+
+    function _free() internal view returns (uint256) {
+        return MetricsFacet(address(diamond)).getFreeBalance(lender, mockERC20, 0);
+    }
+
+    function _lendingBalance() internal view returns (uint256) {
+        return LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20);
     }
 
     function _key() internal view returns (bytes32) {
@@ -226,11 +262,44 @@ contract VaultRenewalTest is SetupTest {
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
     }
 
-    function test_roll_refusesInterestTheTermsDoNotRenew() public {
+    /// @dev With interest not renewed, the roll lends the principal again and
+    ///      leaves the interest free in the lender's own vault, stated once by
+    ///      the vault and once by the Diamond's roll event.
+    function test_roll_withoutInterest_lendsThePrincipalAndLeavesTheInterestFree() public {
         uint256 loanId = _fillAndRepay(type(uint256).max, false, type(uint64).max);
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(8)));
+        uint256 row = _row();
+        (, uint256 paid,) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
+        uint256 free = _free();
+        uint256 interest = paid - PRINCIPAL;
+        assertGt(interest, 0);
+        vm.expectEmit(true, true, false, true, address(_vault(lender)));
+        emit VaultLedger.LienInterestLeft(_key(), loanId, interest);
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+        assertEq(_row(), row + PRINCIPAL, "only the principal is set aside again");
+        assertEq(_lendingBalance(), row + PRINCIPAL, "the platform's figure agrees");
+        assertEq(_free(), free - PRINCIPAL, "the interest is free in the vault");
+        assertEq(_owedOut(), 0);
+        assertEq(_funded(loanId).key, bytes32(0), "record closed");
+    }
+
+    /// @dev The same split on a payment put back while the loan runs, then
+    ///      the ceiling counts only what was set aside.
+    function test_recommit_withoutInterest_lendsThePrincipalOnly() public {
+        partialRepay = true;
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId, address b) = _fill();
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        vm.prank(b);
+        RepayFacet(address(diamond)).repayPartial(loanId, 100 ether);
+        uint256 row = _row();
+        uint256 free = _free();
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
+        assertEq(_row(), row + 100 ether);
+        assertEq(_lendingBalance(), row + 100 ether);
+        assertGt(_free(), free, "the held interest is released, free");
+        assertEq(_funded(loanId).renewed, 100 ether);
     }
 
     function test_roll_refusedPastTheEndDate() public {
@@ -266,18 +335,12 @@ contract VaultRenewalTest is SetupTest {
     }
 
     /// @dev After half the principal is repaid, only that half counts as
-    ///      principal; one unit more is interest.
+    ///      principal; one unit more is interest, left free.
     function test_renew_principalBoundedByWhatWasRepaid() public {
         _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
         (uint256 loanId,) = _fill();
-        VaipakamVaultImplementation v = _vault(lender);
-        bytes32 k = _key();
         _arrive(loanId, PRINCIPAL / 2);
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
-        vm.prank(address(diamond));
-        v.ledger(
-            abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, PRINCIPAL / 2 + 1, 0, false))
-        );
+        _renewSplit(loanId, PRINCIPAL / 2 + 1, 0, false, PRINCIPAL / 2);
     }
 
     // ─── Principal paid out is not principal again ─────────────────────
@@ -301,9 +364,7 @@ contract VaultRenewalTest is SetupTest {
         assertEq(_funded(loanId).renewed, 100 ether, "the repaid principal is accounted for");
         assertEq(_owedOut(), owedBefore - 100 ether, "and no longer owed to the row");
 
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, PRINCIPAL - 100 ether + 1, PRINCIPAL - 100 ether, true)));
+        _renewSplit(loanId, PRINCIPAL - 100 ether + 1, PRINCIPAL - 100 ether, true, PRINCIPAL - 100 ether);
     }
 
     /// @dev A return with no principal in it (interest only) books nothing.
@@ -330,7 +391,7 @@ contract VaultRenewalTest is SetupTest {
     /// @dev End to end: the lender claims a partial repayment mid-loan; the
     ///      vault counts its principal as back, so the final roll cannot
     ///      renew that principal a second time, and a row whose terms do not
-    ///      renew interest refuses the roll.
+    ///      renew interest leaves the interest free.
     function test_claimMidLoan_thenRollCannotRenewTheClaimedPrincipal() public {
         partialRepay = true;
         _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
@@ -348,9 +409,11 @@ contract VaultRenewalTest is SetupTest {
         vm.warp(vm.getBlockTimestamp() + 5 days);
         vm.prank(b);
         RepayFacet(address(diamond)).repayLoan(loanId);
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(8)));
+        uint256 row = _row();
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
+        assertEq(_row(), row + PRINCIPAL - 400 ether, "the claimed principal is not lent again");
+        assertEq(_owedOut(), 0);
     }
 
     // ─── Principal is counted when it arrives, not when the debt falls ─
@@ -379,7 +442,7 @@ contract VaultRenewalTest is SetupTest {
     ///      the lender's vault, so it waits with the payer; a second payment
     ///      of 10 principal and its interest arrives. Only the 10 is
     ///      principal back, so a row whose terms do not renew interest
-    ///      refuses the re-commit. Once released, the 100 counts too.
+    ///      sets aside the 10 and no more. Once released, the 100 counts too.
     function test_parkedRepayment_countsOnlyWhenReleased() public {
         partialRepay = true;
         _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
@@ -399,14 +462,13 @@ contract VaultRenewalTest is SetupTest {
         RepayFacet(address(diamond)).repayPartial(loanId, 10 ether);
         assertEq(_funded(loanId).back, 10 ether, "only the delivered principal");
 
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(8)));
+        // The re-commit sets aside the 10 only, never the parked 100: the
+        // interest beside it stays free, as the owner's terms say.
+        uint256 owedBefore = _owedOut();
+        uint256 row = _row();
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
-
-        // A claim books the 10, never the parked 100.
-        uint256 owedBefore = _owedOut();
-        vm.prank(lender);
-        ClaimFacet(address(diamond)).claimHeldForLender(loanId);
+        assertEq(_row(), row + 10 ether);
         assertEq(_funded(loanId).renewed, 10 ether);
         assertEq(_owedOut(), owedBefore - 10 ether);
 
@@ -515,17 +577,10 @@ contract VaultRenewalTest is SetupTest {
         LT.Funded memory f = _funded(777);
         assertEq(f.drew, 900 ether);
         assertEq(f.face, PRINCIPAL);
-        VaipakamVaultImplementation v = _vault(lender);
-        bytes32 k = _key();
         uint256 owedBefore = _owedOut();
         _arrive(777, 100 ether);
 
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 90 ether + 1, 0, false)));
-
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 90 ether, 0, false)));
+        _renewSplit(777, 90 ether + 1, 0, false, 90 ether);
         assertEq(_funded(777).renewed, 90 ether, "its share of what was paid");
         assertEq(_owedOut(), owedBefore - 90 ether);
     }
@@ -561,9 +616,7 @@ contract VaultRenewalTest is SetupTest {
         assertEq(_funded(loanId).advanced, 100 ether);
         assertEq(_owedOut(), owedBefore - 100 ether);
 
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, 910 ether, PRINCIPAL, true)));
+        _renewSplit(loanId, 910 ether, PRINCIPAL, true, 900 ether);
     }
 
     /// @dev The holder's own repayment of the advance gives the principal

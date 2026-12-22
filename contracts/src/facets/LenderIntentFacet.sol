@@ -133,6 +133,8 @@ contract LenderIntentFacet is
     /// @param collateralAsset The intent's collateral asset (the lending asset is the loan's principal asset).
     /// @param slot            The intent's slot on the pair.
     /// @param amount          What was re-committed.
+    /// @param leftFree        The interest left free in the owner's vault,
+    ///                        where their signed terms do not lend it again.
     /// @param newBalance      The owner's lending balance in the asset afterwards (#3811).
     /// @custom:event-category state-change/loan-mutation
     event HeldRecommittedToIntent(
@@ -142,12 +144,16 @@ contract LenderIntentFacet is
         address collateralAsset,
         uint8 slot,
         uint256 amount,
+        uint256 leftFree,
         uint256 newBalance
     );
 
     /// @notice A repaid intent loan was AUTO-ROLLED (#393 v1-d.2): its proceeds
     ///         (principal + interest) were re-liened into the owner's lending
-    ///         balance in the asset (#3811) instead of paid to a wallet.
+    ///         balance in the asset (#3811) instead of paid to a wallet:
+    ///         `rolledAmount` of them. `leftFree` is the interest left free
+    ///         in the owner's vault, where their signed terms do not lend it
+    ///         again.
     ///         `roller` is the caller (the owner or an authorized keeper);
     ///         `newBalance` is the lending balance after the roll.
     event IntentLoanRolled(
@@ -158,6 +164,7 @@ contract LenderIntentFacet is
         address collateralAsset,
         uint8 slot,
         uint256 rolledAmount,
+        uint256 leftFree,
         uint256 newBalance
     );
 
@@ -806,7 +813,9 @@ contract LenderIntentFacet is
         // unencumbered), so the lien just encumbers them and grows the balance
         // every slot of the owner on the asset lends from, with no wallet
         // round-trip.
-        _renew(io.owner, io.lendingAsset, loanId, rolledAmount, true);
+        uint256 leftFree = rolledAmount;
+        rolledAmount = _renew(io.owner, io.lendingAsset, loanId, rolledAmount, true);
+        leftFree -= rolledAmount;
 
         // The loan leaves its slot (the same release `releaseIntentExposure`
         // performs; a repaid loan has no outstanding principal left) and the
@@ -843,6 +852,7 @@ contract LenderIntentFacet is
             io.collateralAsset,
             io.slot,
             rolledAmount,
+            leftFree,
             s.lendingBalance[io.owner][io.lendingAsset]
         );
 
@@ -913,7 +923,9 @@ contract LenderIntentFacet is
                 io.owner, asset, 0, LibVaipakam.trackedHolding(io.owner, asset, 0)
             ) < amount
         ) revert LenderIntentLoanNotRollable();
-        _renew(io.owner, asset, loanId, amount, false); // #3811
+        uint256 leftFree = amount;
+        amount = _renew(io.owner, asset, loanId, amount, false); // #3811
+        leftFree -= amount;
         _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // the ledger
         emit HeldRecommittedToIntent(
             io.owner,
@@ -922,6 +934,7 @@ contract LenderIntentFacet is
             io.collateralAsset,
             io.slot,
             amount,
+            leftFree,
             s.lendingBalance[io.owner][asset]
         );
     }
@@ -945,11 +958,18 @@ contract LenderIntentFacet is
 
     /// @dev #3379 B3 part 2c-3b — renew what `loanId` returned into the
     ///      owner's lending balance, on its one host
-    ///      (`LendingBalanceFacet.renewFromLoan`): the owner's vault decides it.
-    function _renew(address owner, address asset, uint256 loanId, uint256 amount, bool closes) private {
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(LendingBalanceFacet.renewFromLoan.selector, owner, asset, loanId, amount, closes),
-            IVaipakamErrors.CrossFacetCallFailed.selector
+    ///      (`LendingBalanceFacet.renewFromLoan`): the owner's vault decides
+    ///      it, and how much of `amount` it sets aside, which is returned.
+    function _renew(address owner, address asset, uint256 loanId, uint256 amount, bool closes)
+        private
+        returns (uint256)
+    {
+        return abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(LendingBalanceFacet.renewFromLoan.selector, owner, asset, loanId, amount, closes),
+                IVaipakamErrors.CrossFacetCallFailed.selector
+            ),
+            (uint256)
         );
     }
 

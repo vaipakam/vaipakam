@@ -27,7 +27,8 @@ interface IVaultLedgerCode {
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
     function lienFunded(address asset, uint256 loanId, uint256 amount, uint256 face) external;
     function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
-        external;
+        external
+        returns (uint256 setAside);
     function lienFundingClosed(uint256 loanId) external;
     function lienReturnPaid(address asset, uint256 loanId, uint256 amount) external;
     function lienPrincipalBack(address asset, uint256 loanId, uint256 amount) external;
@@ -117,11 +118,18 @@ library LibVaultLedger {
     ///         only what it recorded as arrived ({lienPrincipalBack}); the
     ///         rest is interest. `closes` ends the loan's record, with
     ///         `finalPrincipal` the principal its final repayment paid.
+    ///         `setAside` is what the vault set aside: the whole amount, or
+    ///         only its principal where the owner's terms do not renew
+    ///         interest (the interest then stays free in the vault).
     function lienRenew(address user, address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
         internal
+        returns (uint256 setAside)
     {
-        IVaultLedgerWrite(vaultOf(user)).ledger(
-            abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, finalPrincipal, closes))
+        return abi.decode(
+            IVaultLedgerEntry(vaultOf(user)).ledger(
+                abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, finalPrincipal, closes))
+            ),
+            (uint256)
         );
     }
 
