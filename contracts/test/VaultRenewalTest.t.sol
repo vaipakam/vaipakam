@@ -345,6 +345,58 @@ contract VaultRenewalTest is SetupTest {
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
     }
 
+    // ─── A loan bought below par ───────────────────────────────────────
+
+    /// @dev Records loan 777 as bought for `paid` against `face` of
+    ///      principal: the row gives up `paid` and the vault records it, in
+    ///      one call (the draw note is transient).
+    function buyBelowPar(uint256 paid, uint256 face) external {
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.startPrank(address(diamond));
+        v.ledger(
+            abi.encodeCall(
+                VaultLedger.lienAdjust, (LT.LENDING_MANDATE, uint256(uint160(mockERC20)), mockERC20, 0, paid, false)
+            )
+        );
+        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, paid, face)));
+        vm.stopPrank();
+    }
+
+    /// @dev Bought 1,000 of principal for 900: a repayment of 100 principal
+    ///      returns 90 of what the row paid; the other 10 is the discount,
+    ///      interest the owner's terms must allow.
+    function test_belowPar_repaidPrincipalReturnsItsShareOfWhatWasPaid() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        this.buyBelowPar(900 ether, PRINCIPAL);
+        LT.Funded memory f = _funded(777);
+        assertEq(f.drew, 900 ether);
+        assertEq(f.face, PRINCIPAL);
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+        uint256 owedBefore = _owedOut();
+
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 90 ether + 1, PRINCIPAL - 100 ether, false)));
+
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 90 ether, PRINCIPAL - 100 ether, false)));
+        assertEq(_funded(777).renewed, 90 ether, "its share of what was paid");
+        assertEq(_owedOut(), owedBefore - 90 ether);
+    }
+
+    /// @dev The same share when the return is claimed instead of renewed.
+    function test_belowPar_claimBooksItsShareOfWhatWasPaid() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        this.buyBelowPar(900 ether, PRINCIPAL);
+        VaipakamVaultImplementation v = _vault(lender);
+        uint256 owedBefore = _owedOut();
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienReturnPaid, (mockERC20, 777, 100 ether, PRINCIPAL - 100 ether)));
+        assertEq(_funded(777).renewed, 90 ether);
+        assertEq(_owedOut(), owedBefore - 90 ether, "the funding exposure falls by what was paid back");
+    }
+
     // ─── Only the Diamond, only a recorded loan ─────────────────────────
 
     function test_renew_refusedForALoanTheRowDidNotFund() public {
@@ -360,7 +412,7 @@ contract VaultRenewalTest is SetupTest {
         _fund(PRINCIPAL, type(uint256).max, true, type(uint64).max);
         VaipakamVaultImplementation v = _vault(lender);
         vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, PRINCIPAL)));
+        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, PRINCIPAL, PRINCIPAL)));
         assertEq(_funded(777).key, bytes32(0), "no draw in this transaction, no record");
         assertEq(_owedOut(), 0);
     }

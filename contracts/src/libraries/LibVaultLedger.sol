@@ -25,7 +25,7 @@ interface IVaultLedgerCode {
     function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
     function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
-    function lienFunded(address asset, uint256 loanId, uint256 amount) external;
+    function lienFunded(address asset, uint256 loanId, uint256 amount, uint256 face) external;
     function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
         external;
     function lienFundingClosed(uint256 loanId) external;
@@ -100,9 +100,12 @@ library LibVaultLedger {
 
     /// @notice #3379 B3 part 2c-3b — `user`'s lending balance in `asset`
     ///         funded the loan `loanId`: the vault records what the row gave
-    ///         up for it in this transaction, at most `amount`.
-    function lienFunded(address user, address asset, uint256 loanId, uint256 amount) internal {
-        IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.lienFunded, (asset, loanId, amount)));
+    ///         up for it in this transaction, at most `amount`, against the
+    ///         loan's outstanding principal `face`.
+    function lienFunded(address user, address asset, uint256 loanId, uint256 amount, uint256 face) internal {
+        IVaultLedgerWrite(vaultOf(user)).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienFunded, (asset, loanId, amount, face))
+        );
     }
 
     /// @notice #3379 B3 part 2c-3b — renew `amount` the loan `loanId`

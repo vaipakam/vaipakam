@@ -132,8 +132,10 @@ contract MarketLedgerFacet {
         s.lenderIntentLivePrincipal[io.owner][io.lendingAsset][io.collateralAsset][io.slot] += amount;
         // #3379 B3 part 2c-3b — the owner's vault records the loan its
         // lending balance funded, from what the row gave up for it in this
-        // transaction: what a later renewal of the loan's returns may draw on.
-        LibVaultLedger.lienFunded(io.owner, io.lendingAsset, loanId, io.amount);
+        // transaction, against the loan's outstanding principal (a purchase
+        // below par pays less than that): what a later renewal of the loan's
+        // returns may draw on.
+        LibVaultLedger.lienFunded(io.owner, io.lendingAsset, loanId, io.amount, s.loans[loanId].principal);
         _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot, loanId);
     }
 

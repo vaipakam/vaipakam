@@ -122,11 +122,16 @@ library LibVaultLienTypes {
     ///         funded, as this vault recorded it: `drew` is what left the row
     ///         for the loan in the transaction that opened or took it (never
     ///         more than the row actually gave up then), `renewed` how much of
-    ///         that principal a renewal has already set aside again.
+    ///         that principal a renewal has already set aside again or a
+    ///         claim has paid out, and `face` the loan's outstanding principal
+    ///         when the record opened. `drew` may be less than `face` (a loan
+    ///         bought below par): each unit of `face` the loan repays returns
+    ///         `drew / face` of what the row gave up.
     struct Funded {
         bytes32 key;
         uint256 drew;
         uint256 renewed;
+        uint256 face;
     }
 
     /// @notice The loan terms an owner's commitment signs for the collateral

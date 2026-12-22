@@ -2472,6 +2472,7 @@
     "L|vault-ledger@6[uint256]|0|0|bytes32|funded[].key",
     "L|vault-ledger@6[uint256]|1|0|uint256|funded[].drew",
     "L|vault-ledger@6[uint256]|2|0|uint256|funded[].renewed",
+    "L|vault-ledger@6[uint256]|3|0|uint256|funded[].face",
     "L|vault-ledger@7[bytes32]|0|0|uint256|owedOut[]",
     "L|vault-protection@10[address]@0[uint8]|0|0|uint256|nonces[][]",
     "L|vault-protection@11[uint64]@0[]|0|0|address|pendingAllow[][]",
