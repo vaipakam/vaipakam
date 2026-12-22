@@ -87,24 +87,61 @@ This covers liquidation, the time-based default, the periodic interest sale, swa
 - Off stops only new basket offers, new basket slots and new basket loans. An open basket offer or slot is refused at fill, never cancelled.
 - Every step of an open basket loan stays open while it is off: repay, add collateral, partial withdrawal, the standing top-up, every sale, default, the in-kind close-out, claims and the lender's sale routes the first version carries.
 - `BasketsEnabledSet(enabled, by)` names who changed it and to what. The app and the keeper read it from the chain. The keeper's basket passes check it before any step that opens a loan.
-- Testnets: on. Mainnet at the fresh deploy: **recommended off**, turned on through the timelock once the keeper's basket passes are armed and the first week of single-asset loans has run clean.
+- **Off on every network, the test networks included, until every carried step in 3.9 that the switch waits for is built.** The Diamond states what it carries (`basketRoutesCarried()`, one bit per step), and a bit is set only by the change that builds its step, with a test that takes a basket loan through that step to the end. The launch check refuses a main network until all of them are set, and the testnet settings file keeps the switch off until then.
+- After that: on for the test networks. Mainnet at the fresh deploy: **recommended off**, turned on through the timelock once the keeper's basket passes are armed and the first week of single-asset loans has run clean.
 
 **3.9 What the first version carries**
 
-Carried:
+Corrected 2026-12-22. The first form of this section was two lists written from memory. The reviews of the parts looked for steps that were unsafe. A step that only refuses is safe, so seven missing steps reached the wave review unseen. The tables below come from the code: `packages/contracts/src/errorRaisers.json` lists every entry that can raise `BasketNotSupported`, and each open step and read on it is carried, refused or does not apply. The builder's comments on #4537 hold the state of each part.
 
-- Opening by offer accept, match, signed offer and basket slot fill.
-- Full and partial repayment.
-- Adding collateral to a leg. Partial withdrawal from a named leg, the whole loan read again.
-- Adding a new leg, by the borrower's side's holder, of an asset the lender's side accepts for adding (section 14). A later part of the branch.
-- The standing top-up: a basket loan is a borrowing of its own, and its collateral reserve names one of its legs' assets.
-- The exit instruction and swap-to-repay, in the chain's order.
-- The periodic interest sale, liquidation and the time-based default.
-- The in-kind close-out and claims.
-- Preclose.
-- The lender's sale by listing, and by direct sale into a buy offer that names the basket's assets.
+Carried. "Built" means in wave 9; the numbered parts are the front of wave 10.
 
-Refused in the first version, each by name (`BasketNotSupported(route)`) and stated in the app: the instant market, classes (#4163), the rate reference series, the advance (#3760), the takeover and the sale to a buying slot, the internal match, offset, obligation handover, refinance, the in-place extension, consolidation, the shared top-up between loans (#4534), the collateral swap (#4191) and repayment by selling a vault token (#4210). Each can follow after launch on demand.
+| Step | Who | Built by |
+| --- | --- | --- |
+| Open by offer accept, match, signed offer and basket slot fill | either side | built (A3) |
+| Cancel a basket offer or a basket slot | its owner | built (A3) |
+| Repay in full, from the wallet or the vault | anyone not on the lender's side from their wallet, the borrower's side's holder from their vault | part 1 |
+| Repay in part, from the wallet or the vault | the same | part 1 |
+| Pay interest by hand | anyone not on the lender's side | built |
+| Pay interest and repay on the due date from the payment reserve | the borrower's standing instruction | part 1 |
+| Preclose | the borrower's side's holder | part 1 |
+| Add collateral to a named leg, by hand | the borrower's side's holder | part 2 |
+| Withdraw from a named leg, the whole loan read again, with a preview | the borrower's side's holder | part 2 |
+| Gather basket loans that borrow the same asset into one borrowing | the borrower's side's holder | built (C) |
+| Standing top-up: the borrowing then holds this loan alone, and its collateral reserve names one of its legs' assets | the borrower's standing instruction | built (A4) |
+| Swap-to-repay in full and in part, in the chain's order | the borrower's side's holder | built (C) |
+| Exit instruction, close and reduce, in the chain's order | the borrower's standing instruction | built (C) |
+| Periodic interest sale, liquidation, time-based default | anyone | built (C) |
+| In-kind close-out and claims | anyone, then each holder | built (C) |
+| Consolidation: when a position has changed hands, every leg and its lien move to the current holder's vault. Other steps run it first. It does not join loans | any step on the loan, or the holder | built (B) |
+| The lender's direct sale into a buy offer that names the basket's assets | the lender's side's holder | part 3 |
+| The lender's sale by listing, and its cancel | the lender's side's holder | part 3 |
+| The reads: network figures, wallet summary, the position token's picture and summary, the position's worth | anyone | part 1a |
+| Add a new leg, of an asset the lender's side accepts for adding (section 14, on its own switch) | the borrower's side's holder | part 4 |
+
+The basket switch waits for parts 1a, 1, 2 and 3. Part 4 has its own switch and does not hold it.
+
+Refused in the first version, each by name (`BasketNotSupported(route)`) and stated in the app. Each can follow after launch on demand.
+
+| Step | Why |
+| --- | --- |
+| The instant market, classes (#4163), the rate reference series, the rate auction, collection offers | each prices or fills one pair, or lends against one token |
+| The advance (#3760), the takeover and new takeover offers, the sale to a buying slot, the lender's sale instruction | the slot on the other side names one collateral asset |
+| Internal match, offset, obligation handover, refinance and its automatic limits, the in-place extension and both sides' automatic limits | each carries one collateral asset from one loan or term to the next |
+| The shared top-up and refill between loans (#4534). One borrowing for a basket loan and a loan with one collateral asset | a reserve holds one asset, and the two do not share one |
+| The collateral swap (#4191), repayment by selling a vault token (#4210) | later, on demand |
+| Changing a posted basket offer, and the price-move guard on one | the offer is cancelled and posted again; the guard measures one pair |
+| On a basket slot: renewing a loan or lending a returned amount again by itself, its place in the order, its integrator name, and turning its calm check off | the slot is filled again by its owner's own step; the calm check is always on for each leg |
+| The signed limit-order form of swap-to-repay | it sells one asset for one order |
+| The single-asset entries for liquidation, default, the exit instruction, swap-to-repay and the periodic sale | the basket has its own entry for each |
+
+Does not apply: rentals and NFT collateral steps (a leg is an ERC-20), and the grace-period sale (every leg is priced and liquid when the loan opens; a leg that has no price at the close goes in kind, 3.5).
+
+Three rules hold the tables:
+
+- **A setting that can never run is refused when it is set**, not when it would act.
+- **A read over many loans never fails on one basket.** It adds up each leg (`LibLoanCollateral.legs`), or its row states the kind and the assets are read from `getLoanCollateral`. A total that cannot count a loan says so. A read that answers whether a step is open (`cashOptions`, `saleExitVerdict`) gives the refusal as its answer.
+- **No step is left out in silence.** One committed register names each open entry on the raisers list as carried, its own basket entry, refused with its reason, or does not apply. A predeploy check compares the two, so a new step that refuses a basket fails until someone decides what it should do.
 
 ## 4. The root of it: one read rule
 
