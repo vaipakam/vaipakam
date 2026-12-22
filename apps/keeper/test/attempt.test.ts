@@ -2,12 +2,15 @@
  * #4921 — an attempt: one judgement and the send it leads to, on one provider,
  * from the first read to the signature.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWalletClient, parseAbi, type Hex, type PublicClient, type WalletClient } from 'viem';
+import { createWalletClient, encodeFunctionResult, parseAbi, type Hex, type PublicClient, type WalletClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { decisionOf, gateOf, openingHead, sendChecked, sendSimulated, withAttempt, type Attemptable } from '../src/attempt';
 import { deadlineClient, PastRunDeadline } from '../src/batchRead';
 import { READS_PAST_CUTOFF, readsBy } from '../src/closeOut';
+import { matchBundleChainIO } from '../src/matchBundle';
+import type { KeeperContext } from '../src/keeper';
 import { queuedWallet } from '../src/submissionQueue';
 import { parseProviderList, readClient, resetProviderHealth, sendSessionOf, sendTransport, setProviderAlertSink } from '../src/providers';
 
@@ -275,5 +278,42 @@ describe('a client the builder did not make', () => {
       }),
     ).rejects.toThrow('no');
     expect(runs).toBe(1);
+  });
+});
+
+describe('a bundled match', () => {
+  it('is judged and sent again from its final simulation, on the next provider, when its first meets a fault', async () => {
+    const landed = encodeFunctionResult({
+      abi: parseAbi(['function multicall((bytes callData, bool allowFailure)[] calls) returns ((bool success, bytes returnData)[])']),
+      functionName: 'multicall',
+      result: [{ success: true, returnData: '0x' }],
+    });
+    const w = world((c) => {
+      if (c.method === 'eth_estimateGas' && c.at === 'A') return DOWN;
+      return c.method === 'eth_call' ? { result: landed } : undefined;
+    });
+    const ctx = { ...w.ctx, chainId: CHAIN, diamond: DIAMOND } as unknown as KeeperContext;
+    const io = matchBundleChainIO(ctx, { maxItems: 5, gasCap: 15_600_000n });
+    // Sent, and its receipt never came: uncertain, never sent a second time.
+    expect(await io.send([{ lenderId: 1n, borrowerId: 2n }], T0 + 50)).toEqual(['uncertain']);
+    expect(w.at('eth_sendRawTransaction')).toEqual(['B']);
+    expect(w.at('eth_call').filter((at) => at === 'B').length).toBeGreaterThan(0);
+  });
+});
+
+describe('every send', () => {
+  it('goes through an attempt, or is named here with its reason', () => {
+    const own = new Set([
+      'submissionQueue.ts', // the wallet every send ends in
+      'dailyOracleSnapshot.ts', // nothing is read before it
+    ]);
+    const src = new URL('../src/', import.meta.url);
+    const outside = readdirSync(src)
+      .filter((f) => f.endsWith('.ts') && !own.has(f))
+      .filter((f) => {
+        const code = readFileSync(new URL(f, src), 'utf8');
+        return /\.writeContract\(\{/.test(code) && !/withAttempt\(/.test(code);
+      });
+    expect(outside).toEqual([]);
   });
 });

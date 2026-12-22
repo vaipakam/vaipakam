@@ -40,6 +40,7 @@
  */
 import type { Abi, Address, Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { sendChecked } from './attempt';
 import { settledRead } from './batchRead';
 import type { FairUnit } from './fairPairs';
 import { fairPairs } from './fairPairs';
@@ -450,13 +451,11 @@ export async function submitBasketSlotFill(
   }
   let hash: Hex;
   try {
-    hash = await ctx.wallet.writeContract({
+    hash = await sendChecked(ctx, {
       address: ctx.diamond,
       abi: BASKET_SLOT_ABI,
       functionName: 'matchBasketSlot',
       args,
-      account,
-      chain: ctx.wallet.chain,
     });
   } catch (err) {
     if (reportSendError(label, err, `broadcast failed: ${summarizeFailure(err)}`, console.log)) {
