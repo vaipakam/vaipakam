@@ -71,6 +71,10 @@ contract VaultLedger {
     ///         alone. 2 (a later #3379 B3 step) will mean every collateral lien is bound to
     ///         the owner's signed terms. A main network needs 2.
     uint8 public constant COLLATERAL_TERMS_RULE = 1;
+    /// @notice The renewal terms rule this code applies, read by the launch
+    ///         check: 1 = every renewal of a lending balance is made here,
+    ///         within the terms its owner signed ({lienRenew}).
+    uint8 public constant RENEWAL_TERMS_RULE = 1;
 
     /// @notice The collateral lien `key` records these signed terms.
     event CollateralLienTerms(

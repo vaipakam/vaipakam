@@ -59,10 +59,10 @@
       "phase": "1",
       "launch": {
         "mainnet": "on",
-        "testnet": "off"
+        "testnet": "on"
       },
       "flashReach": "Not a feature switch: a rule of the vault code, which only refuses. No flash loan step renews a lending balance, and the rule adds no route.",
-      "proof": "The vault code's renewal terms rule, VaultLedger.RENEWAL_TERMS_RULE() on the LEDGER of the vault beacon's current implementation (getVaultBeacon()). 1 or more is on: the vault itself puts repaid money back into a lending balance, only within the limit, the interest choice and the end date its owner signed. Vault code that states no rule records those terms without applying them and reads off. A main network needs on, so the launch check refuses mainnet until the vault applies them (#3379 B3 part 2c-3b)."
+      "proof": "The vault code's renewal terms rule, VaultLedger.RENEWAL_TERMS_RULE() on the LEDGER of the vault beacon's current implementation (getVaultBeacon()). 1 or more is on: the vault itself puts repaid money back into a lending balance, only within the limit, the interest choice and the end date its owner signed. Vault code that states no rule records those terms without applying them and reads off. Every network expects on."
     }
   ]
 }

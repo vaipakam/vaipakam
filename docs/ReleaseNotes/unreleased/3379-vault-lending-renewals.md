@@ -10,6 +10,8 @@ The renewal now runs on one Diamond host on the lending-balance facet, and the r
 
 The rule for widening a row without a fresh owner proof is one shared helper in the vault. The borrowing reserve's refill rule will use it next.
 
+The launch list's row for this rule now reads on, and every network expects it.
+
 Advances #3379.
 
 > Caveat: the interest part of a renewal is bounded by the owner's ceiling and the vault's free balance, not by the loan's rate. The lender's vault does not record the rate.

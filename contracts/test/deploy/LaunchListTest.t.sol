@@ -227,7 +227,7 @@ contract LaunchListTest is Test {
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.Off);
-        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.Off);
+        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.On);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -439,9 +439,8 @@ contract LaunchListTest is Test {
         assertTrue(r[4].compared && r[4].agrees, "rule 1 expected on a test network");
     }
 
-    /// @notice #3379 B3 part 2c-3b — a main network is refused while the
-    ///         vault code does not apply the owner's renewal terms; a test
-    ///         network expects that and agrees.
+    /// @notice #3379 B3 part 2c-3b — every network is refused while the
+    ///         vault code does not apply the owner's renewal terms.
     function test_Compare_VaultSignedRenewals() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
@@ -451,9 +450,11 @@ contract LaunchListTest is Test {
         r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[5].compared && r[5].agrees, "bound renewals agree");
         vm.chainId(TESTNET);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[5].compared && r[5].agrees, "bound renewals agree on a test network");
         vaultCode.setRenewalRule(0);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[5].compared && r[5].agrees, "expected off on a test network");
+        assertTrue(r[5].compared && !r[5].agrees, "refused on a test network");
         diamond.setVaultBeacon(address(0xBEEF));
         (LaunchRows.Observed o,) = h.read(LaunchRows.VAULT_SIGNED_RENEWALS, address(diamond));
         assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "an unreadable beacon is unknown");
