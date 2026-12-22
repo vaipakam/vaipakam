@@ -93,7 +93,22 @@ import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription'
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
-import { previewBasketMatch, readBasketLegs, runBasketMatchWalk, submitBasketMatch } from './basketMatch';
+import {
+  basketReadCutoffMs,
+  borrowersWithAdmittedLegs,
+  previewBasketMatch,
+  readBasketLegs,
+  runBasketMatchWalk,
+  submitBasketMatch,
+  type BasketLegs,
+} from './basketMatch';
+import {
+  isBasketSlot,
+  previewBasketSlot,
+  readBasketSlotLegs,
+  runBasketSlotWalk,
+  submitBasketSlotFill,
+} from './basketSlotFill';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -1550,6 +1565,11 @@ export async function runIntentFillPass(
   // The end of this chain's pass (its wall-time budget), which bounds the
   // registry reads with the run's own read cutoff ({@link registryReadWindow}).
   passEndMs = Number.POSITIVE_INFINITY,
+  // #4537 part D (A3d-2) — the basket slot fill step: the borrower basket
+  // offers and their legs, walked against the basket slots this pass lists,
+  // after the pair walk and under the same limits. Absent or unarmed, basket
+  // slots are listed and passed over, as before.
+  basketSlots?: BasketSlotStepInput,
   // #625 WI-2c part 2b — returns the cumulative submit count so the tick can
   // thread the SHARED per-tick budget on into the roll pass.
 ): Promise<number> {
@@ -1581,8 +1601,14 @@ export async function runIntentFillPass(
     return submitsUsed;
   }
 
-  const intents = await listActiveIntents(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
-  if (intents.length === 0 || borrowers.length === 0) return submitsUsed;
+  const listed = await listActiveIntents(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
+  // #4537 A3d-2 — a basket slot (collateral key zero) is filled only by
+  // `matchBasketSlot`, never by `matchIntent`, so it leaves the pair walk.
+  const intents = listed.filter((i) => !isBasketSlot(i));
+  const basketSlotList = listed.filter(isBasketSlot);
+  const basketStep =
+    basketSlots !== undefined && basketSlots.armed && basketSlots.borrowers.length > 0 && basketSlotList.length > 0;
+  if ((intents.length === 0 || borrowers.length === 0) && !basketStep) return submitsUsed;
 
   // Codex #748 r1 — CONTINUE the outer tick's RPC/gas budget rather than
   // resetting it: the intent pass shares `MAX_PREVIEW_CALLS_PER_TICK` /
@@ -1803,7 +1829,67 @@ export async function runIntentFillPass(
       `[matcher] chain=${ctx.chainId} intent-fill pass: ${intentFills} fill(s) across ${intents.length} active intent(s)${creditFills > 0 ? `, ${creditFills} on a priority credit while capacity was spent` : ''}`,
     );
   }
+
+  // #4537 A3d-2 — the basket slot fill step, after the pair walk and under the
+  // same per-run limits, drawing on the same owner balances. A fill only a
+  // priority credit would cover is not tried, so the step does not start once
+  // the capacity is spent.
+  if (
+    basketStep &&
+    basketSlots !== undefined &&
+    !capacitySpent &&
+    previews < MAX_PREVIEW_CALLS_PER_TICK &&
+    submits < MAX_SUBMITS_PER_TICK &&
+    !overBudget()
+  ) {
+    const passEnd = Math.min(passEndMs, ctx.notAfterMs);
+    const slotLegs = await readBasketSlotLegs(ctx, basketSlotList, basketReadCutoffMs(Date.now(), ctx.notAfterMs, passEnd));
+    const bs = await runBasketSlotWalk({
+      units: intentFillUnits(rotate(basketSlotList, Math.floor(Date.now() / 60_000)), basketSlots.borrowers, run),
+      slotLegs,
+      offerLegs: basketSlots.legs,
+      fits: borrowerFitsIntent,
+      size: sizeFor,
+      // The owner's balance as this run has drawn it; for an owner the pair
+      // walk did not draw from, what the slot could fill stands in for it
+      // (never more than the balance, so the run plans low, never high).
+      draw: (i, amount) => {
+        const key = ownerBalanceKey(i);
+        const before = balanceLeft.get(key) ?? i.couldFill;
+        balanceLeft.set(key, before > amount ? before - amount : 0n);
+      },
+      uncertainBorrowers,
+      notCurrent,
+      passEndMs: passEnd,
+      previewsLeft: MAX_PREVIEW_CALLS_PER_TICK - previews,
+      submitsLeft: MAX_SUBMITS_PER_TICK - submits,
+      io: {
+        preview: (i, B, deadlineMs) => beforeDeadline(previewBasketSlot(ctx, i, B.id), deadlineMs, null),
+        keepersPaused: () => keepersPaused(ctx),
+        submit: (i, B, amount, deadlineMs) => submitBasketSlotFill(ctx, i, B.id, amount, deadlineMs),
+        termsSide: (i, B, deadlineMs) =>
+          beforeDeadline(termsSideOf(ctx.client, ctx.diamond, i.owner, B.creator), deadlineMs, null),
+      },
+      log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
+    });
+    previews += bs.previews;
+    submits += bs.attempts;
+    for (const b of bs.uncertainBorrowers) uncertainBorrowers.add(b);
+    console.log(
+      `[matcher] chain=${ctx.chainId} basket slot fill: ${basketSlotList.length} basket slot(s), ${basketSlots.borrowers.length} borrower basket offer(s), ${bs.previews} preview(s), ${bs.submits} fill(s) of ${bs.attempts} sent, ${bs.refused} refused in simulation`,
+    );
+  }
   return submits;
+}
+
+/** #4537 A3d-2 — what the intent pass needs for its basket slot fill step. */
+export interface BasketSlotStepInput {
+  /** `BASKET_SLOT_FILL_ENABLED`. */
+  armed: boolean;
+  /** The borrower basket offers of this run's book. */
+  borrowers: readonly OfferLite[];
+  /** Each basket offer's pledged assets. */
+  legs: BasketLegs;
 }
 
 // ─── #625 WI-2c part 2b roll-pass helpers ───────────────────────────────────
@@ -2504,6 +2590,7 @@ async function runOfferMatcherTickForChain(
   share: number,
   recommitArmed = false,
   basketArmed = false,
+  basketSlotArmed = false,
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2541,7 +2628,7 @@ async function runOfferMatcherTickForChain(
   const basketLegs = await readBasketLegs(
     ctx,
     offers,
-    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+    basketReadCutoffMs(Date.now(), ctx.notAfterMs, tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
   );
   const basketOffers = offers.filter((o) => basketLegs.has(o.id));
   const { lenders, borrowers } = partitionByBucket(
@@ -2606,6 +2693,32 @@ async function runOfferMatcherTickForChain(
     );
   }
 
+  // #4829 — both basket steps take their borrower offers through one filter:
+  // an offer pledging an asset below the lowest basket tier is refused at
+  // every fill, and neither preview says so. Without the bound neither step
+  // runs this run.
+  const basket = partitionByBucket(basketOffers);
+  const allBasketBorrowers = [...basket.borrowers.values()].flat();
+  let basketBorrowers: OfferLite[] = [];
+  if ((basketArmed || basketSlotArmed) && allBasketBorrowers.length > 0 && !capacitySpent && !overBudget()) {
+    const admitted = await borrowersWithAdmittedLegs(
+      ctx,
+      allBasketBorrowers,
+      basketLegs,
+      basketReadCutoffMs(Date.now(), ctx.notAfterMs, passEnd),
+    );
+    if (admitted === null) {
+      console.log(`[matcher] chain=${ctx.chainId} basket steps skipped this run: the lowest basket tier could not be read`);
+    } else {
+      basketBorrowers = admitted;
+      if (admitted.length < allBasketBorrowers.length) {
+        console.log(
+          `[matcher] chain=${ctx.chainId} basket steps: ${allBasketBorrowers.length - admitted.length} of ${allBasketBorrowers.length} borrower basket offer(s) passed over, an asset is below the lowest basket tier or its tier was not read`,
+        );
+      }
+    }
+  }
+
   // #4537 part D — the basket match step, disarmed unless BASKET_MATCH_ENABLED.
   // It shares the matcher's per-run limits: what the ordinary walk spent is
   // not available to it, and it does not start when either is used up.
@@ -2613,15 +2726,14 @@ async function runOfferMatcherTickForChain(
   const basketSubmitsLeft = MAX_SUBMITS_PER_TICK - submits;
   if (
     basketArmed &&
-    basketOffers.length > 0 &&
+    basketBorrowers.length > 0 &&
     basketPreviewsLeft > 0 &&
     basketSubmitsLeft > 0 &&
     !capacitySpent &&
     !overBudget()
   ) {
-    const basket = partitionByBucket(basketOffers);
     const bw = await runBasketMatchWalk({
-      units: offerMatchUnits(basket.lenders, basket.borrowers, run),
+      units: offerMatchUnits(basket.lenders, partitionByBucket(basketBorrowers).borrowers, run),
       legs: basketLegs,
       termsFit,
       uncertainBorrowers,
@@ -2650,7 +2762,9 @@ async function runOfferMatcherTickForChain(
   // + the same per-chain wall-time budget. Runs AFTER the Range-Orders
   // matchOffers loop so an explicit lender-offer match is preferred when both
   // an offer and an intent could fill the same borrower.
-  if (!overBudget() && borrowers.size > 0) {
+  // #4537 A3d-2 — basket borrower offers the basket match step left open go
+  // to the basket slot fill step inside the intent pass (disarmed by default).
+  if (!overBudget() && (borrowers.size > 0 || (basketSlotArmed && basketBorrowers.length > 0))) {
     const allBorrowers: OfferLite[] = [];
     for (const list of borrowers.values()) {
       for (const b of list) allBorrowers.push(b);
@@ -2670,6 +2784,7 @@ async function runOfferMatcherTickForChain(
       run,
       notCurrent,
       chainEnd,
+      { armed: basketSlotArmed, borrowers: basketBorrowers, legs: basketLegs },
     );
   }
   const termsLine = notCurrent.summary();
@@ -2713,6 +2828,8 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
   const recommitArmed = subStepArmed(env, 'matcher', 'held-payment re-commit', 'HELD_RECOMMIT_ENABLED');
   // #4537 part D — the basket match step ships disarmed.
   const basketArmed = subStepArmed(env, 'matcher', 'basket match', 'BASKET_MATCH_ENABLED');
+  // #4537 A3d-2 — the basket slot fill step ships disarmed.
+  const basketSlotArmed = subStepArmed(env, 'matcher', 'basket slot fill', 'BASKET_SLOT_FILL_ENABLED');
   // Chains side by side (#2572 r5, `runWindow.ts` rule 1): one deadline covers
   // the pass, so in series a slow chain would spend every later chain's window.
   await Promise.all(
@@ -2721,7 +2838,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, basketArmed);
+        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, basketArmed, basketSlotArmed);
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,
