@@ -38,6 +38,8 @@ import {
 /** `LibVaultCommitmentTypes.KIND_LENDING_BALANCE` / `KIND_RESERVE`. */
 export const KIND_LENDING_BALANCE = 5;
 export const KIND_RESERVE = 6;
+/** `LibVaultCommitmentTypes.KIND_RESERVE_REFILL` (#4534 step 3b). */
+export const KIND_RESERVE_REFILL = 8;
 
 /** The reserve kinds (`StandingInstructionFacet`): the payment reserve (the
  *  lending asset) and the collateral reserve (the collateral asset). */
@@ -61,6 +63,21 @@ export const RESERVE_TYPES = {
     { name: 'borrowingId', type: 'uint256' },
     { name: 'loanId', type: 'uint256' },
     { name: 'reserveKind', type: 'uint8' },
+  ],
+} as const;
+
+/** EIP-712 types of the reserve refill rule (#4534 step 3b). */
+export const RESERVE_REFILL_TYPES = {
+  ReserveRefill: [
+    ...VAULT_COMMITMENT_HEADER_FIELDS,
+    { name: 'borrowingId', type: 'uint256' },
+    { name: 'asset', type: 'address' },
+    { name: 'triggerHf', type: 'uint256' },
+    { name: 'targetHf', type: 'uint256' },
+    { name: 'floor', type: 'uint256' },
+    { name: 'maxPerRefill', type: 'uint256' },
+    { name: 'maxPerWindow', type: 'uint256' },
+    { name: 'endsAt', type: 'uint64' },
   ],
 } as const;
 
@@ -142,4 +159,62 @@ export function reserveCommitment(fund: ReserveFund, window: CommitmentWindow): 
 /** The `fundBorrowingReserve` arguments before the proof, in the call's order. */
 export function reserveArgs(fund: ReserveFund) {
   return [fund.borrowingId, fund.loanId, fund.kind, fund.amount] as const;
+}
+
+/** The rule `setRefillRule` records (`ReserveRefillFacet.RefillRuleInput`).
+ *  Health factors are 1e18-scaled, amounts in the reserve asset's units. */
+export interface RefillRule {
+  /** A refill is due for loans below this health factor. */
+  triggerHf: bigint;
+  /** It sets aside what brings them to this one. */
+  targetHf: bigint;
+  /** The free balance of the asset the owner keeps. */
+  floor: bigint;
+  maxPerRefill: bigint;
+  /** The most over 24 hours, for the asset, across the vault's borrowings. */
+  maxPerWindow: bigint;
+  /** Unix seconds; the rule ends after it. */
+  endsAt: bigint;
+}
+
+/** What `setRefillRule` covers. `asset` is the borrowing's collateral-reserve
+ *  asset as the protocol reads it: the pair's collateral, or on a basket
+ *  borrowing the leg its owner named. */
+export interface ReserveRefillSet {
+  borrowingId: bigint;
+  asset: Address;
+  rule: RefillRule;
+}
+
+const NO_ASSET = '0x0000000000000000000000000000000000000000' as const;
+
+/** The commitment for `setRefillRule(borrowingId, rule, proof)`. It sets
+ *  nothing aside, so its header is empty; a signature proves it (the call
+ *  refuses a Permit2 proof, which would pull from the wallet). */
+export function reserveRefillCommitment(set: ReserveRefillSet, window: CommitmentWindow): VaultCommitment {
+  return {
+    primaryType: 'ReserveRefill',
+    types: RESERVE_REFILL_TYPES,
+    message: {
+      nonce: window.nonce,
+      deadline: window.deadline,
+      setAsideAsset: NO_ASSET,
+      setAsideTokenId: 0n,
+      setAsideAmount: 0n,
+      borrowingId: set.borrowingId,
+      asset: set.asset,
+      triggerHf: set.rule.triggerHf,
+      targetHf: set.rule.targetHf,
+      floor: set.rule.floor,
+      maxPerRefill: set.rule.maxPerRefill,
+      maxPerWindow: set.rule.maxPerWindow,
+      endsAt: set.rule.endsAt,
+    },
+    stake: { asset: NO_ASSET, tokenId: 0n, amount: 0n },
+  };
+}
+
+/** The `setRefillRule` arguments before the proof, in the call's order. */
+export function reserveRefillArgs(set: ReserveRefillSet) {
+  return [set.borrowingId, set.rule] as const;
 }
