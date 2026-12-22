@@ -16,7 +16,7 @@ export function Facts({ title, id, lead, foot, testId, children }: { title: stri
 }
 
 /** One fact; `null` is an unread figure, stated as unknown, never left blank. */
-export function Fact({ label, value, unknown, binding = false }: { label: string; value: string | null; unknown: string; binding?: boolean }) {
+export function Fact({ label, value, unknown, binding = false }: { label: string; value: ReactNode; unknown: string; binding?: boolean }) {
   return (
     <>
       <dt className={binding ? 'tier-a' : 'tier-b'}>{label}</dt>

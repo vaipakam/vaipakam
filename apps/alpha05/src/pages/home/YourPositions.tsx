@@ -13,6 +13,10 @@ import { ReadyToClaim } from '../../shared/claims/ReadyToClaim';
 import { useLoanClaims } from '../../shared/claims/useLoanClaims';
 import { useFrozenState } from '../../shared/sanctions/FrozenNotice';
 
+/** How many loan entries Home lists, most urgent first, before pointing at
+ *  Positions (#4521). */
+const LOANS_SHOWN = 5;
+
 /** How many open offers Home lists before pointing at Offers. */
 const OFFERS_SHOWN = 3;
 
@@ -42,7 +46,7 @@ export function YourPositions({ book }: { book: HomeBook }) {
         <>
           <HomeReadyToClaim loanClaims={loanClaims} />
           <PayoutsSection read={payouts} />
-          <LoansSection read={loans} meta={meta} unit={numeraire.data ?? text('home.exposureUnit')} />
+          <LoansSection read={loans} meta={meta} unit={numeraire.data ?? text('home.exposureUnit')} limit={LOANS_SHOWN} />
           <OffersSection read={offers} meta={meta} />
         </>
       )}

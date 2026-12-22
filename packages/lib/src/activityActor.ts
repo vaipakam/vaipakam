@@ -203,6 +203,8 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   ['InterestPaidFromWallet', arg('payer')],
   ['DueRepaymentRun', arg('holder')],
   ['CollateralTopUpRun', arg('holder')],
+  // #4537 A4 — the basket form: the reserve's holder, as CollateralTopUpRun.
+  ['BasketLegTopUpRun', arg('holder')],
   ['ExtendChargeDrawn', arg('holder')],
   ['RepayPartialPeriodAdvanced', arg('advancedBy')],
   ['VPFIDepositedToVault', arg('user')],

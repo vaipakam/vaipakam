@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { readTermAverage, type TermAverageView } from '../offers/termAverage';
@@ -17,18 +18,20 @@ type Hex = `0x${string}`;
  */
 export function TermAverageLine({ diamond, lending, durationDays }: { diamond: Hex; lending: Hex; durationDays: bigint | null }) {
   const { text, format } = useCopy();
+  const explanation = useId();
   const read = useOwnRead(['termAverage', diamond.toLowerCase(), lending.toLowerCase(), String(durationDays)], (c) => readTermAverage(c, diamond, lending, durationDays ?? 0n), {
     enabled: durationDays !== null && durationDays > 0n,
   });
   if (durationDays === null || durationDays <= 0n) return null;
-  const why = <WhyLink summaryKey="termAverage.whySummary" detailKey="termAverage.why" />;
   // A refresh that failed behind a figure already read leaves that figure
   // unconfirmed (the reference may be held or stale now): none is shown.
   if (read.state === 'failed' || read.error !== null) {
     return (
       <div data-testid="term-average" data-state="failed">
-        <p className="tier-b">{format('termAverage.failed', { reason: read.error ?? '' })}</p>
-        {why}
+        <p className="tier-b">
+          <span id={explanation}>{text('termAverage.failed')}</span>{' '}
+          <WhyLink summaryKey="termAverage.failed" detailKey="termAverage.failedWhy" vars={{ reason: read.error ?? '' }} contextId={explanation} />
+        </p>
       </div>
     );
   }
@@ -39,14 +42,13 @@ export function TermAverageLine({ diamond, lending, durationDays }: { diamond: H
       </p>
     );
   }
+  const [summary, calculation] = termAverageLines(read.data, text, format);
   return (
     <div data-testid="term-average" data-state={read.data.kind}>
-      {termAverageLines(read.data, text, format).map((line) => (
-        <p key={line} className="tier-b">
-          {line}
-        </p>
-      ))}
-      {why}
+      <p className="tier-b">
+        <span id={explanation}>{summary}</span>{' '}
+        <WhyLink summaryKey="termAverage.whySummary" detailKey="termAverage.why" vars={{ calculation: calculation ?? '' }} contextId={explanation} />
+      </p>
     </div>
   );
 }

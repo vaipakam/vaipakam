@@ -174,7 +174,7 @@ const FAQS: FaqEntry[] = [
     id: "basics-custody",
     category: "basics",
     searchText:
-      "custody non-custodial vault holding safe safety smart contract audited trust open source uups isolated",
+      "custody non-custodial vault holding safe safety smart contract audited trust source code public uups isolated",
     renderA: () => (
       <>
         <p>

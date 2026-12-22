@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { getDefaultAutoSelectFamilyAttemptTimeout, setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeFunctionData } from 'viem';
@@ -30,6 +31,7 @@ import {
   createXmlScanner,
   createHexRunCollector,
   downloadToFile,
+  DOWNLOAD_CONNECT_ATTEMPT_MS,
 } from './ofac-sanctions-diff.mjs';
 import { toEventSelector, getAddress } from 'viem';
 
@@ -652,6 +654,25 @@ test('stream: a construct is not judged until it is complete', () => {
   for (const piece of ['<Sanc', 'tions><!', '[CDA', 'TA[a]]', '>b<!-', '- c --', '><A x="1', '>2"/></Sanctions>']) s.write(piece);
   s.end();
   assert.deepEqual(seen, ['<Sanctions', 'a', 'b', '<A']);
+});
+
+test('downloadToFile: gives each server address at least the download connect time, never less than set', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ofac-dl-'));
+  const ok = async () => new Response('x');
+  const before = getDefaultAutoSelectFamilyAttemptTimeout();
+  try {
+    // Node's own 250 ms default is raised before the request is made.
+    setDefaultAutoSelectFamilyAttemptTimeout(250);
+    let seen = 0;
+    await downloadToFile('u', join(dir, 'a.xml'), { fetchImpl: async () => { seen = getDefaultAutoSelectFamilyAttemptTimeout(); return ok(); } });
+    assert.equal(seen, DOWNLOAD_CONNECT_ATTEMPT_MS);
+    // A longer time an operator chose (a --network-family-autoselection-attempt-timeout flag) is kept.
+    setDefaultAutoSelectFamilyAttemptTimeout(DOWNLOAD_CONNECT_ATTEMPT_MS * 3);
+    await downloadToFile('u', join(dir, 'b.xml'), { fetchImpl: ok });
+    assert.equal(getDefaultAutoSelectFamilyAttemptTimeout(), DOWNLOAD_CONNECT_ATTEMPT_MS * 3);
+  } finally {
+    setDefaultAutoSelectFamilyAttemptTimeout(before);
+  }
 });
 
 test('downloadToFile: streams to disk, renames only when complete, refuses an oversized body', async () => {

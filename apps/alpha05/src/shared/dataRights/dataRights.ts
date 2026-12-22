@@ -337,6 +337,14 @@ export function clearCookie(name: string, host: string = window.location.hostnam
   for (const d of domains) document.cookie = `${name}=; expires=${past}; path=/${d}`;
 }
 
+export function readBrowserEraseReport(): EraseReport | null {
+  try {
+    return parseReport(window.sessionStorage.getItem(REPORT_KEY));
+  } catch {
+    return null;
+  }
+}
+
 export function parseReport(raw: string | null): EraseReport | null {
   if (!raw) return null;
   try {

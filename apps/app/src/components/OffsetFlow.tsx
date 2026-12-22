@@ -58,6 +58,7 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import type { TokenMeta } from '../contracts/erc20';
 import { readPositionRouteOn } from '../contracts/positionNft';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** Headroom reserved between the offset's replacement maturity and the
  *  original loan's maturity when sizing the DEFAULT/max term. The
@@ -235,6 +236,7 @@ export function OffsetFlow({
   ]);
 
   async function submit() {
+    const flow = beginFlow();
     // The offset IS a createOffer — same kill switch as the direct
     // post path during an OfferFacet incident.
     if (flowDisabled('post-offer')) {
@@ -260,7 +262,7 @@ export function OffsetFlow({
     // with no offset offer to use or cancel (`trackApproval`).
     const approval = trackApproval();
     const unwindApproval = async () => {
-      const ok = await approval.unwind({
+      const ok = await approval.unwind({ flow,
         publicClient,
         walletClient,
         owner: address,
@@ -426,7 +428,7 @@ export function OffsetFlow({
             : copy.errors.termsNotAccepted,
         );
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token: liveLoan.principalAsset,
@@ -468,7 +470,7 @@ export function OffsetFlow({
       // an offset that waits in a queue past it is refused, never posted
       // late on a market the user no longer agreed to.
       const validUntil = await readTxValidUntil(publicClient);
-      const { receipt } = await write('offsetWithNewOffer', [
+      const { receipt } = await write(flow, 'offsetWithNewOffer', [
         BigInt(row.loanId),
         BigInt(rateBps),
         BigInt(durationDays),

@@ -52,7 +52,9 @@ import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFac
  *         the first after an unlock waits an hour, a recovery, an escape or
  *         a change of the vault's owner or signers ends it for good (all the
  *         vault's), and a loan of the borrowing changing borrower holder
- *         ends it (the platform's, at the borrowing's prune, `LibBorrowing`).
+ *         ends it (the platform's, at the borrowing's prune, `LibBorrowing`),
+ *         as does naming another leg for a basket borrowing's reserve
+ *         (`setReserveLeg`: the rule was signed for the leg it names).
  * @dev    Its own facet: `StandingInstructionFacet` has no EIP-170 room for
  *         it. Off by default behind its ADMIN switch. **Refreshed together
  *         with StandingInstructionFacet** (the walk self-calls {refillStep}),
@@ -150,8 +152,9 @@ contract ReserveRefillFacet is DiamondReentrancyGuard, DiamondAccessControl {
     /// @notice The borrowing has no collateral top-up set, which a refill
     ///         serves.
     error ReserveRefillNeedsTopUp(uint256 borrowingId);
-    /// @notice The borrowing's collateral has no price, so no health factor
-    ///         can ever call for a refill.
+    /// @notice The reserve's asset has no price, so no health factor can
+    ///         ever call for a refill, or a basket borrowing's owner has not
+    ///         named the leg its reserve holds yet.
     error ReserveRefillNotOffered(uint256 borrowingId);
     /// @notice The rule's target is above the governed top-up target bound.
     error ReserveRefillTargetTooHigh(uint256 targetHf, uint256 maxHf);
@@ -191,8 +194,10 @@ contract ReserveRefillFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibTerms.requireCurrentTerms(msg.sender);
         LibProtectedAccount.requirePositionNotHeld(msg.sender);
         if (br.instructions.topUpTriggerHf == 0) revert ReserveRefillNeedsTopUp(borrowingId);
-        address asset = br.collateralAsset;
-        if (!_priced(asset)) revert ReserveRefillNotOffered(borrowingId);
+        // A basket borrowing's reserve holds the leg its owner named; until
+        // one is named there is nothing to refill.
+        address asset = LibBorrowing.collateralReserveAsset(br);
+        if (asset == address(0) || !_priced(asset)) revert ReserveRefillNotOffered(borrowingId);
         uint256 maxHf = LibStandingInstructions.cfgTargetMax(s);
         if (rule.targetHf > maxHf) revert ReserveRefillTargetTooHigh(rule.targetHf, maxHf);
         LibBorrowing.prune(s, borrowingId);
@@ -293,7 +298,7 @@ contract ReserveRefillFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
         address owner = br.owner;
-        address asset = br.collateralAsset;
+        address asset = LibBorrowing.collateralReserveAsset(br);
         LibReserveFromVault.spend(s, borrowingId, owner, asset, amount);
         LibVaultLedger.refillReserve(owner, borrowingId, amount);
         uint256 reserved = LibEncumbrance.lienBorrowingReserve(borrowingId, owner, RESERVE_COLLATERAL, amount);

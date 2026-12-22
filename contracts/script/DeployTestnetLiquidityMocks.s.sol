@@ -13,6 +13,7 @@ import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {TestnetFeedRegistration} from "./lib/TestnetFeedRegistration.sol";
 import {MockUniswapV3Factory} from "./mocks/MockUniswapV3.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {TestnetMockNames} from "./lib/TestnetMockNames.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 
 /**
@@ -193,13 +194,13 @@ contract DeployTestnetLiquidityMocks is Script {
         // Anvil-only: when ANVIL_WETH is unset, mint a mock WETH inline
         // so the rest of the wiring is identical to the testnet flow.
         if (cid == 31337 && weth == address(0)) {
-            ERC20Mock mockWeth = new ERC20Mock("Wrapped ETH", "WETH", 18);
+            ERC20Mock mockWeth = new ERC20Mock(TestnetMockNames.named("Wrapped ETH", cid), "WETH", 18);
             weth = address(mockWeth);
             console.log("Deployed mock WETH for anvil:", weth);
         }
 
-        ERC20Mock mUsdc = new ERC20Mock("Mock USDC", "mUSDC", 6);
-        ERC20Mock mWbtc = new ERC20Mock("Mock WBTC", "mWBTC", 8);
+        ERC20Mock mUsdc = new ERC20Mock(TestnetMockNames.named("Mock USDC", cid), "mUSDC", 6);
+        ERC20Mock mWbtc = new ERC20Mock(TestnetMockNames.named("Mock WBTC", cid), "mWBTC", 8);
         // Mint initial supply to the deployer; seeders later transfer
         // sub-balances to lender / borrower / treasury accounts.
         mUsdc.mint(deployerSigner.addr, MUSDC_INITIAL_SUPPLY);

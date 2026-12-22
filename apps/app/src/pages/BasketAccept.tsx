@@ -73,6 +73,7 @@ import {
 } from '../data/basketAcceptReview';
 import { hfText } from '../components/RefinanceCarryCard';
 import { acceptLoanStep } from '../data/networkFeeConfirm';
+import { beginFlow } from '../chainOnly/walletReads';
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -274,6 +275,7 @@ export function BasketAccept() {
     fees.ready &&
     consent.given;
 
+    const flow = beginFlow();
   async function submit() {
     if (submitLock.current || !reviewed || !o || offerId === undefined) return;
     if (!address || !walletChain || !walletClient || !publicClient) {
@@ -328,7 +330,7 @@ export function BasketAccept() {
       stepper.next('sign');
       let signed;
       try {
-        signed = await sign({
+        signed = await sign(flow, {
           offerId: BigInt(offerId),
           consent: consent.given,
           picks: acceptorLends ? undefined : picks,
@@ -373,6 +375,7 @@ export function BasketAccept() {
       ]);
       for (const p of pulls) {
         await ensureAllowance({
+          flow,
           publicClient,
           walletClient,
           token: p.token,
@@ -383,7 +386,7 @@ export function BasketAccept() {
         });
       }
       stepper.next('send');
-      const { hash } = await write('acceptBasketOffer', [
+      const { hash } = await write(flow, 'acceptBasketOffer', [
         BigInt(offerId),
         signed.basket,
         signed.signature,

@@ -1,0 +1,350 @@
+/**
+ * The matcher's bundled send (#4540).
+ *
+ * With `MATCH_BUNDLE_ENABLED` armed, the offer match walk does not send one
+ * `matchOffers` transaction per cleared pair. It queues the pair and sends
+ * several in one `multicall` transaction, each item with `allowFailure = true`
+ * so one item the chain refuses never undoes the others. The chain stays the
+ * authority at every step:
+ *
+ *  1. Each pair is previewed AFTER the items already queued: one `eth_call` of
+ *     `multicall([queued matchOffers..., previewMatch(L, B)])` from the keeper,
+ *     so the preview reads the book as it will be when this item runs.
+ *  2. Before a pair joins a non-empty bundle, the bundle with it is estimated;
+ *     past the gas cap (`MATCH_BUNDLE_GAS_CAP`) the bundle is sent first and
+ *     the pair is previewed again on its own.
+ *  3. Before sending, the whole bundle is simulated once more. An item the
+ *     simulation refuses is left out (the book moved since its preview).
+ *     What is left is sent with an explicit gas limit, sized so that every
+ *     item can run (`@vaipakam/lib/bestEffortGas`): the node's own estimate
+ *     for a best-effort batch succeeds even when its items run out of gas.
+ *     With no such figure nothing is sent, and the next pass tries again.
+ *  4. After mining, the receipt's `OfferMatched` events, from the Diamond and
+ *     naming this keeper as matcher, say which items landed and what each
+ *     filled: an item can fill a different amount than its preview said when
+ *     an earlier item failed. A failed item emits nothing, so it is recorded as "state moved" and the next pass
+ *     previews the pair again for the real refusal.
+ *
+ * What is not known is said as such: a broadcast failure or a receipt wait
+ * that ends without a receipt leaves every item uncertain, and the walk then
+ * backs off each lender and holds each borrower in flight, exactly as it does
+ * for a single uncertain match.
+ *
+ * Moves no funds of its own: every item is the ordinary permissionless
+ * `matchOffers` the keeper already sends, under the same keeper key.
+ */
+
+import {
+  decodeEventLog,
+  decodeFunctionResult,
+  encodeFunctionData,
+  zeroAddress,
+  type Abi,
+  type Address,
+  type Hex,
+} from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { bestEffortGasEstimate, bestEffortGasLimit, type BestEffortGasNode } from '@vaipakam/lib/bestEffortGas';
+import { settleBy } from './batchRead';
+import { ownReceipt } from './ownReceipt';
+import { reportSendError } from './submissionQueue';
+import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import type { KeeperContext } from './keeper';
+
+/** The contract's own bound on one `multicall` (`MAX_MULTICALL_CALLS`). */
+export const MULTICALL_MAX_CALLS = 30;
+/** Items per bundle when `MATCH_BUNDLE_MAX_ITEMS` is unset or unreadable. */
+export const DEFAULT_MATCH_BUNDLE_MAX_ITEMS = 5;
+/** The bundle's gas ceiling when `MATCH_BUNDLE_GAS_CAP` is unset or unreadable. */
+export const DEFAULT_MATCH_BUNDLE_GAS_CAP = 12_000_000n;
+/** Time the walk keeps in hand before its deadline so the last bundle can
+ *  still be sent and its receipt waited on. A wait that still runs out leaves
+ *  the bundle uncertain, which the walk handles. */
+export const MATCH_BUNDLE_RESERVE_MS = 12_000;
+/** The longest one bundle's receipt wait may run. */
+const BUNDLE_RECEIPT_TIMEOUT_MS = 30_000;
+
+/** One queued pair, by offer ids. */
+export interface MatchPair {
+  lenderId: bigint;
+  borrowerId: bigint;
+}
+
+/** The two offers after a landed item, from its own `OfferMatched` event. */
+export interface LandedFill {
+  /** The borrower offer's whole filled amount after the item. */
+  borrowerFilled: bigint;
+  /** The borrower offer is consumed: nothing more fills it. */
+  borrowerClosed: boolean;
+  lenderRemaining: bigint;
+}
+
+/** What became of one item of a sent bundle. */
+export type BundleItemOutcome =
+  /** Its `OfferMatched` event is in the receipt: what the event says. */
+  | LandedFill
+  /** Known not to have landed: refused by the final simulation, or the
+   *  transaction mined without its event (or reverted as a whole). */
+  | 'moved'
+  /** Not known: the broadcast failed or no receipt came by the deadline. */
+  | 'uncertain';
+
+export interface MatchBundleConfig {
+  maxItems: number;
+  gasCap: bigint;
+}
+
+/**
+ * The bundle's limits from the plain vars `MATCH_BUNDLE_MAX_ITEMS` (a whole
+ * number from 1 to {@link MULTICALL_MAX_CALLS}; outside the range it is
+ * clamped into it) and `MATCH_BUNDLE_GAS_CAP` (a positive whole number of
+ * gas). Unset or unreadable values take the defaults.
+ */
+export function matchBundleConfig(raw: {
+  MATCH_BUNDLE_MAX_ITEMS?: string;
+  MATCH_BUNDLE_GAS_CAP?: string;
+}): MatchBundleConfig {
+  let maxItems = DEFAULT_MATCH_BUNDLE_MAX_ITEMS;
+  const m = raw.MATCH_BUNDLE_MAX_ITEMS?.trim();
+  if (m !== undefined && /^\d+$/.test(m)) {
+    maxItems = Math.min(MULTICALL_MAX_CALLS, Math.max(1, Number(m)));
+  }
+  let gasCap = DEFAULT_MATCH_BUNDLE_GAS_CAP;
+  const g = raw.MATCH_BUNDLE_GAS_CAP?.trim();
+  if (g !== undefined && /^\d+$/.test(g) && BigInt(g) > 0n) gasCap = BigInt(g);
+  return { maxItems, gasCap };
+}
+
+/** The functions a bundle calls, taken by name from the combined Diamond ABI
+ *  rather than from the facets that host them: a function that moves to
+ *  another facet (as `previewMatch` did) stays here. Its errors come with it,
+ *  so a refused item's reason decodes. */
+const BUNDLE_FUNCTIONS = ['multicall', 'matchOffers', 'previewMatch'];
+const BUNDLE_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
+  (x) => x.type === 'error' || (x.type === 'function' && BUNDLE_FUNCTIONS.includes(x.name)),
+);
+const OFFER_MATCHED_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
+  (x) => x.type === 'event' && x.name === 'OfferMatched',
+);
+
+interface MulticallResult {
+  success: boolean;
+  returnData: Hex;
+}
+
+/** The `multicall` items for `pairs`, each a `matchOffers` with
+ *  `allowFailure = true`. */
+export function bundleCalls(pairs: readonly MatchPair[]): { callData: Hex; allowFailure: boolean }[] {
+  return pairs.map((p) => ({
+    callData: encodeFunctionData({
+      abi: BUNDLE_ABI,
+      functionName: 'matchOffers',
+      args: [p.lenderId, p.borrowerId],
+    }),
+    allowFailure: true,
+  }));
+}
+
+/**
+ * What each item filled, from a mined bundle's logs: an item landed when the
+ * Diamond emitted `OfferMatched` for its two offers naming `matcher`; null
+ * when it did not.
+ */
+export function landedFromLogs(
+  diamond: Address,
+  matcher: Address,
+  pairs: readonly MatchPair[],
+  logs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[],
+): (LandedFill | null)[] {
+  const seen = new Map<string, LandedFill>();
+  for (const log of logs) {
+    if (log.address.toLowerCase() !== diamond.toLowerCase()) continue;
+    try {
+      const ev = decodeEventLog({
+        abi: OFFER_MATCHED_ABI,
+        data: log.data,
+        topics: log.topics as [Hex, ...Hex[]],
+      });
+      if (ev.eventName !== 'OfferMatched') continue;
+      const a = ev.args as unknown as {
+        lenderOfferId: bigint;
+        borrowerOfferId: bigint;
+        matcher: Address;
+        lenderRemainingPostMatch: bigint;
+        borrowerAmountFilled: bigint;
+        borrowerAccepted: boolean;
+      };
+      if (a.matcher.toLowerCase() !== matcher.toLowerCase()) continue;
+      seen.set(`${a.lenderOfferId}:${a.borrowerOfferId}`, {
+        borrowerFilled: a.borrowerAmountFilled,
+        borrowerClosed: a.borrowerAccepted,
+        lenderRemaining: a.lenderRemainingPostMatch,
+      });
+    } catch {
+      // not OfferMatched
+    }
+  }
+  return pairs.map((p) => seen.get(`${p.lenderId}:${p.borrowerId}`) ?? null);
+}
+
+/** The chain calls of the bundled send, for one chain's keeper context. */
+export interface MatchBundleChainIO {
+  /** `previewMatch(L, B)` read after `queued` has run, as the raw result
+   *  struct; null when it cannot be read. */
+  previewAfter(queued: readonly MatchPair[], next: MatchPair): Promise<Record<string, unknown> | null>;
+  /** Whether `queued` with `next` appended stays inside the gas cap. */
+  fits(queued: readonly MatchPair[], next: MatchPair): Promise<boolean>;
+  /** Sends `pairs` as one bundle; one outcome per pair, in order. Nothing is
+   *  sent after `deadlineMs`, and the receipt wait ends there. */
+  send(pairs: readonly MatchPair[], deadlineMs: number): Promise<BundleItemOutcome[]>;
+}
+
+export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): MatchBundleChainIO {
+  const self: Address = ctx.wallet.account?.address ?? zeroAddress;
+  const tag = `[matcher] chain=${ctx.chainId} bundle`;
+
+  const simulate = async (calls: ReturnType<typeof bundleCalls>): Promise<MulticallResult[]> => {
+    const { result } = await ctx.client.simulateContract({
+      address: ctx.diamond,
+      abi: BUNDLE_ABI,
+      functionName: 'multicall',
+      args: [calls],
+      account: self,
+    });
+    return result as unknown as MulticallResult[];
+  };
+
+  /** The reads the best-effort gas rule sizes a bundle with. */
+  const gasNode: BestEffortGasNode = {
+    estimate: (calls) =>
+      ctx.client.estimateContractGas({
+        address: ctx.diamond,
+        abi: BUNDLE_ABI,
+        functionName: 'multicall',
+        args: [calls],
+        account: self,
+      }),
+    simulate,
+  };
+
+  return {
+    async previewAfter(queued, next) {
+      try {
+        const calls = [
+          ...bundleCalls(queued),
+          {
+            callData: encodeFunctionData({
+              abi: BUNDLE_ABI,
+              functionName: 'previewMatch',
+              args: [next.lenderId, next.borrowerId, self, self],
+            }),
+            allowFailure: true,
+          },
+        ];
+        const results = await simulate(calls);
+        const last = results[results.length - 1];
+        if (!last || !last.success) return null;
+        return decodeFunctionResult({
+          abi: BUNDLE_ABI,
+          functionName: 'previewMatch',
+          data: last.returnData,
+        }) as unknown as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    },
+
+    async fits(queued, next) {
+      if (queued.length === 0) return true;
+      // No figure means not known to fit: the queued bundle goes first.
+      const gas = await bestEffortGasEstimate(bundleCalls([...queued, next]), gasNode);
+      return gas !== undefined && gas <= cfg.gasCap;
+    },
+
+    async send(pairs, deadlineMs) {
+      const outcomes: BundleItemOutcome[] = pairs.map(() => 'moved');
+      const account = ctx.wallet.account;
+      if (!account || pairs.length === 0) return outcomes;
+
+      // 3. The final simulation: an item it refuses is left out.
+      let results: MulticallResult[];
+      try {
+        results = await settleBy(simulate(bundleCalls(pairs)), deadlineMs, () => {
+          throw new Error('still in flight at the deadline');
+        });
+      } catch (err) {
+        console.log(`${tag}: final simulation failed, nothing sent: ${summarizeFailure(err, 200)}`);
+        return outcomes;
+      }
+      const kept: number[] = [];
+      results.forEach((r, i) => {
+        if (r?.success) kept.push(i);
+      });
+      const dropped = pairs.length - kept.length;
+      if (kept.length === 0) {
+        console.log(`${tag}: every item refused by the final simulation (${pairs.length}); nothing sent`);
+        return outcomes;
+      }
+      const keptPairs = kept.map((i) => pairs[i]!);
+      const calls = bundleCalls(keptPairs);
+      const gas = await settleBy(bestEffortGasLimit(calls, gasNode), deadlineMs, () => undefined);
+      if (gas === undefined) {
+        console.log(`${tag}: no gas figure under which its ${keptPairs.length} item(s) run; nothing sent`);
+        return outcomes;
+      }
+      if (Date.now() >= deadlineMs) {
+        console.log(`${tag}: out of time after the final checks; nothing sent`);
+        return outcomes;
+      }
+
+      let hash: Hex;
+      try {
+        hash = await ctx.wallet.writeContract({
+          address: ctx.diamond,
+          abi: BUNDLE_ABI,
+          functionName: 'multicall',
+          args: [calls],
+          gas,
+          account,
+          chain: ctx.wallet.chain,
+        });
+      } catch (err) {
+        reportSendError(
+          `${tag} items=${keptPairs.length}`,
+          err,
+          `broadcast failed: ${summarizeFailure(err)}`,
+          console.log,
+        );
+        for (const i of kept) outcomes[i] = 'uncertain';
+        return outcomes;
+      }
+
+      try {
+        const receipt = await ownReceipt(ctx.client, {
+          hash,
+          timeout: Math.max(1, Math.min(BUNDLE_RECEIPT_TIMEOUT_MS, deadlineMs - Date.now())),
+        });
+        if (receipt.status !== 'success') {
+          console.log(`${tag}: transaction reverted as a whole tx=${hash}; no item landed`);
+          return outcomes;
+        }
+        const landed = landedFromLogs(ctx.diamond, self, keptPairs, receipt.logs);
+        let n = 0;
+        kept.forEach((i, k) => {
+          const fill = landed[k];
+          if (fill) {
+            outcomes[i] = fill;
+            n += 1;
+          }
+        });
+        console.log(
+          `${tag}: ${n} of ${pairs.length} item(s) landed tx=${hash} (${dropped} left out by the final simulation, ${keptPairs.length - n} sent without landing)`,
+        );
+      } catch (err) {
+        console.log(`${tag}: receipt wait failed tx=${hash}: ${summarizeFailure(err, 200)}; every sent item is uncertain`);
+        for (const i of kept) outcomes[i] = 'uncertain';
+      }
+      return outcomes;
+    },
+  };
+}

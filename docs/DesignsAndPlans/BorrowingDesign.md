@@ -327,9 +327,11 @@ Owner approval 2026-12-14 (rebalancing between a borrower's own loans, Addition 
 
 **The order (VLT-167).** Refill, then the reserve's one pass, then the shared draw. The reserve pass is sized from the reserve as it stands (`previewReserveTopUp`), so a refused refill never leaves it promising money that is not there. `previewCollateralTopUp`, `topUpNowFor` and `getBorrowingReserve` count a refill that would run, so an exit sale still yields to a top-up the refill makes possible.
 
+**Basket borrowings.** A basket borrowing refills the one leg its owner named for the reserve (`setReserveLeg`). The loan's need comes from the basket's own health rule, the same sizing the walk uses, run to the lower of the two targets. The rule is signed for that asset, so naming another leg ends it. The shared draw does not apply: a basket borrowing holds one loan, and `setSharedTopUp` refuses it by name.
+
 **When it does not run.** Nothing due says nothing. A refill that is due and cannot run emits `ReserveRefillSkipped` with the reason, the gap and, for a wait, when it lifts. The walk goes on with what the reserve holds. An attempt short of gas reverts the run instead of reading as a refusal.
 
-**How a rule ends.** The owner ends it at the vault, which works whatever the switch says. It passes its end date. The vault ends it on a recovery, an escape or a change of owner or signers. The platform ends it when a loan of the borrowing changes borrower holder, at the one place such a loan is dropped (`LibBorrowing.prune`), which both `setRefillRule` and `refillStep` run first.
+**How a rule ends.** The owner ends it at the vault, which works whatever the switch says. It passes its end date. The vault ends it on a recovery, an escape or a change of owner or signers. The platform ends it when a loan of the borrowing changes borrower holder, at the one place such a loan is dropped (`LibBorrowing.prune`), which both `setRefillRule` and `refillStep` run first. It also ends when the owner of a basket borrowing names another leg.
 
 **Funding by hand and by rule are one rule.** `LibReserveFromVault` holds VLT-166 (an open account, every counted loan's collateral in the owner's own vault, the owner's spendable balance) for both.
 

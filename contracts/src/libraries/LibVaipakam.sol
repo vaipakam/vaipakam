@@ -1061,6 +1061,12 @@ library LibVaipakam {
     ///         default (owner decision 2026-12-14), bounded 25% to 75%,
     ///         changed by ADMIN_ROLE (behind the timelock).
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT = 5000;
+    /// @dev #4829 (PRM-133) — the lowest tier allowed in a basket: unset
+    ///      reads the deepest tier; the setting runs from the thinnest (1) to
+    ///      the deepest (3).
+    uint8 constant BASKET_LOWEST_TIER_DEFAULT = 3;
+    uint8 constant BASKET_LOWEST_TIER_MIN = 1;
+    uint8 constant BASKET_LOWEST_TIER_MAX = 3;
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MIN = 2500;
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MAX = 7500;
 
@@ -9897,6 +9903,11 @@ library LibVaipakam {
         ///      default; gates recording a refill rule and every refill,
         ///      never the owner ending a rule.
         bool cfgReserveRefillEnabled;
+        /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
+        ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
+        ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketLowestTier`.
+        uint8 basketLowestTier;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in
@@ -10262,6 +10273,12 @@ library LibVaipakam {
         ///      (`LibProtectedAccount.lockGeneration`) when the shared top-up
         ///      was last set. Any later lock ends both settings for good.
         uint256 sharedLockGeneration;
+        /// @dev #4537 A4 — on a basket borrowing (zero `collateralAsset`),
+        ///      the one leg asset its collateral reserve holds and its top-up
+        ///      adds to; zero until the owner names it
+        ///      (`StandingInstructionFacet.setReserveLeg`). Unused on a
+        ///      single-asset borrowing, whose reserve holds `collateralAsset`.
+        address reserveLegAsset;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
@@ -12340,6 +12357,13 @@ library LibVaipakam {
     function cfgLifMatcherFeeBps() internal view returns (uint256) {
         FeeShareConfig storage c = storageSlot().feeShareCfg;
         return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
+    }
+
+    /// @dev #4829 (PRM-133) — the lowest liquidity tier allowed in a basket
+    ///      now, 1 (thinnest) to 3 (deepest); unset reads the deepest.
+    function cfgBasketLowestTier() internal view returns (uint8) {
+        uint8 v = storageSlot().basketLowestTier;
+        return v == 0 ? BASKET_LOWEST_TIER_DEFAULT : v;
     }
 
     /// @dev #4537 A2 — the weakest-leg share in force, basis points.

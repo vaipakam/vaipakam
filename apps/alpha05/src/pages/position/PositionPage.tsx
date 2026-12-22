@@ -32,6 +32,9 @@ import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
 import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
 import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
 import { ExitRunCard, useExitHeld } from './ExitRunCard';
+import { BasketTopUpCard } from './BasketTopUpCard';
+import { StandingReserveCard } from './StandingReserveCard';
+import { RepayAllCard, useRepayAllHeld } from './RepayAllCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
 import { LoanClaims } from './LoanClaims';
@@ -189,6 +192,10 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   const standingHeld = useStandingHeld(loanId);
   // #4428 part 3 — the borrower's own exit instruction; a run under way stays.
   const exitHeld = useExitHeld(loanId);
+  const repayAllHeld = useRepayAllHeld(loanId);
+  // #4537 A4 — a basket loan's collateral top-up: name the token, add to its
+  // reserve, set the levels. The card reads whether the loan is a basket and
+  // shows nothing for a single-collateral loan.
   // What a running loan already paid that waits for the lender's claim, in
   // the loan's payment token (the principal token, or a rental's prepay
   // token).
@@ -204,19 +211,10 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
 
   return (
     <>
-      <StatusLine status={l.status} />
-      <RoleLine role={role} />
-      {holder && <FrozenNotice state={frozen} />}
-      {(['lender', 'borrower'] as const).map((side) => {
-        const current = v.approved[side];
-        // Said to the side's holder, the one wallet that can remove it; a
-        // removal already under way stays through its outcome (approvalHeld).
-        const mine = v.holders[side]?.toLowerCase() === account.toLowerCase();
-        const to = approvalHeld[side] ?? (current !== null && current !== 'none' && mine ? current : null);
-        return to !== null ? <TokenApprovalCard key={side} side={side} tokenId={side === 'lender' ? l.lenderTokenId : l.borrowerTokenId} to={to} chain={chain} own={own} /> : null;
-      })}
-      {obligations && (
-        <div className="position-now">
+      <div className="position-overview">
+        <StatusLine status={l.status} />
+        <RoleLine role={role} />
+        {obligations && <div className="position-now">
           <StageLine stage={obligations.stage} borrowerSide={borrowerSide} rental={!erc20} defaultable={v.defaultable} />
           {obligations.interest && <InterestLine stage={obligations.interest} borrowerSide={borrowerSide} amountOf={(x) => tokenAmount(x, l.principalAsset, meta, format)} />}
           {v.deadlines?.periodic && !v.deadlines.periodic.enforced && (
@@ -230,8 +228,16 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
               {text(DEFAULT_REFUSAL_KEY[v.defaultRefusal])}
             </p>
           )}
-        </div>
-      )}
+        </div>}
+      </div>
+      {holder && <FrozenNotice state={frozen} />}
+      {(['lender', 'borrower'] as const).map((side) => {
+        const current = v.approved[side];
+        // A removal already under way stays through its outcome.
+        const mine = v.holders[side]?.toLowerCase() === account.toLowerCase();
+        const to = approvalHeld[side] ?? (current !== null && current !== 'none' && mine ? current : null);
+        return to !== null ? <TokenApprovalCard key={side} side={side} tokenId={side === 'lender' ? l.lenderTokenId : l.borrowerTokenId} to={to} chain={chain} own={own} /> : null;
+      })}
       {/* An NFT rental has no collateral leg (its collateral liquidity is
           recorded as illiquid regardless), so it states its own default
           consequence instead of the in-kind hand-over. */}
@@ -251,6 +257,8 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       )}
 
       <LoanActions loanId={loanId} view={v} role={role} own={own} chain={chain} meta={meta} />
+      {erc20 && (role?.borrower === true || repayAllHeld) && <RepayAllCard loanId={loanId} chain={chain} own={own} meta={meta} />}
+      {(canCashOut || (erc20 && cashHeld)) && <GetCash loanId={loanId} view={v} own={own} chain={chain} meta={meta} canOpen={canCashOut} />}
       {runDue !== null && (
         <RunItYourselfCard
           loan={{ id: loanId, principalAsset: l.principalAsset, collateralAsset: l.collateralAsset, assetType: l.assetType, collateralAssetType: l.collateralAssetType }}
@@ -260,10 +268,24 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           meta={meta}
         />
       )}
+      {holder && <StandingReserveCard loanId={loanId} chain={chain} meta={meta} />}
       {(holder || standingHeld !== null) && (
         <StandingStepsCard loanId={loanId} chain={chain} own={own} meta={meta} party={holder} borrowerHolder={v.holders.borrower} />
       )}
       {(holder || exitHeld !== null) && <ExitRunCard loanId={loanId} chain={chain} own={own} meta={meta} borrowerHolder={v.holders.borrower} />}
+      {/* Any viewer: a former holder may still own a reserve to take back,
+          and the card shows nothing to a wallet with no step and nothing reserved. */}
+      {erc20 && (
+
+        <BasketTopUpCard
+          loanId={loanId}
+          chain={chain}
+          own={own}
+          borrowerHolder={v.holders.borrower}
+          active={l.status === LOAN_STATUS_ACTIVE}
+          lendingAsset={l.principalAsset}
+        />
+      )}
       {/* #3865 — a loan in fallback: its dated end, read from the protocol only
           (the date moves with pauses and outages), and the finish anyone may
           take once the protocol allows it. */}
@@ -308,7 +330,6 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {live && erc20 && role !== null && (role.lender || role.borrower) && (
         <LoanStatement role={role} durationDays={l.durationDays} fullTermInterest={l.useFullTermInterest} chain={chain} loan={cashLoanOf(loanId, v)} />
       )}
-      {(canCashOut || (erc20 && cashHeld)) && <GetCash loanId={loanId} view={v} own={own} chain={chain} meta={meta} canOpen={canCashOut} />}
 
       {live && (
         <Facts title={text('position.datesTitle')} id="position-dates" lead={v.deadlines === null ? <p className="tier-a">{text('position.datesUnknown')}</p> : null}>
@@ -453,11 +474,6 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
         )}
       </Facts>
 
-      {!live && (
-        <p className="tier-b" data-testid="position-actions-later">
-          {text('position.actionsLater')}
-        </p>
-      )}
     </>
   );
 }

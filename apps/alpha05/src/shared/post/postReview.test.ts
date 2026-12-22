@@ -27,6 +27,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     durationDays: 30,
     expiry: '7d' as const,
     fullTerm: true,
+    shorterTerm: false,
     allowsPartialRepay: false,
     tariff: null,
     guardBps: null,

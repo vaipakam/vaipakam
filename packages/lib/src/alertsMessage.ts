@@ -328,29 +328,88 @@ export function alertPhraseProblem(phrase: string): 'too-short' | 'too-long' | '
   return null;
 }
 
-/** The fixed tag the fingerprint starts with, so it can never equal a hash
- *  made for anything else from the same key. */
-export const ALERT_PHRASE_FINGERPRINT_TAG = 'Vaipakam alert phrase v1';
+// ─── #4888 — the recognition marker ─────────────────────────────────────
+
+/** One recognition marker: a fixed emoji an owner may pick to show beside
+ *  the alert phrase, so a real alert is quicker to recognise at a glance.
+ *  It is a recognition aid, never proof that a message is genuine. */
+export interface AlertMarker {
+  /** Permanent id, 1 and up. 0 is "no marker". Never reused. */
+  readonly id: number;
+  /** The emoji shown. One code point each, so every chat app draws it. */
+  readonly emoji: string;
+  /** Its English name, for tests and logs that must not show the emoji. */
+  readonly name: string;
+}
+
+/** The id that means no marker. */
+export const ALERT_MARKER_NONE = 0;
 
 /**
- * The phrase's fingerprint, which the signed text names in place of the
- * phrase: the keccak-256 of the fixed tag, the request key's 32 bytes and the
- * phrase's UTF-8 bytes (the phrase already NFC). The phrase itself never goes
- * in the signed text, because a contract wallet's approval of that text is
- * public (#3836). A plain hash of a short phrase could be guessed by trying
- * phrases; the request key, fresh and random for each request and held only
- * by the requesting browser, stops that.
+ * The one list of markers (#4888). Ids are permanent: the list only grows by
+ * appending, and an id is never reused or moved to another emoji, because a
+ * chat was told the marker by its id. Nothing here reads as a badge or a
+ * status (no check marks, locks, shields, stars or warning signs), so a
+ * marker can never look like a "verified" sign.
  */
-export function alertPhraseFingerprint(requestKey: `0x${string}`, phrase: string): `0x${string}` {
+export const ALERT_MARKERS: readonly AlertMarker[] = Object.freeze([
+  { id: 1, emoji: '\u{1F989}', name: 'owl' },
+  { id: 2, emoji: '\u{1F98A}', name: 'fox' },
+  { id: 3, emoji: '\u{1F422}', name: 'turtle' },
+  { id: 4, emoji: '\u{1F419}', name: 'octopus' },
+  { id: 5, emoji: '\u{1F98B}', name: 'butterfly' },
+  { id: 6, emoji: '\u{1F41D}', name: 'bee' },
+  { id: 7, emoji: '\u{1F335}', name: 'cactus' },
+  { id: 8, emoji: '\u{1F33B}', name: 'sunflower' },
+  { id: 9, emoji: '\u{1F344}', name: 'mushroom' },
+  { id: 10, emoji: '\u{1F34B}', name: 'lemon' },
+  { id: 11, emoji: '\u{1F349}', name: 'watermelon' },
+  { id: 12, emoji: '\u{1F388}', name: 'balloon' },
+  { id: 13, emoji: '\u{1F6B2}', name: 'bicycle' },
+  { id: 14, emoji: '\u{2693}', name: 'anchor' },
+  { id: 15, emoji: '\u{1F319}', name: 'crescent moon' },
+  { id: 16, emoji: '\u{1F3B8}', name: 'guitar' },
+].map((m) => Object.freeze(m)));
+
+/** Whether `v` is a marker id a request may carry: 0 (none) or an id on
+ *  the list. */
+export function isAlertMarkerId(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && (v === ALERT_MARKER_NONE || ALERT_MARKERS.some((m) => m.id === v));
+}
+
+/** The emoji of marker `id`, or null for none or an id not on the list. */
+export function alertMarkerEmoji(id: number): string | null {
+  return ALERT_MARKERS.find((m) => m.id === id)?.emoji ?? null;
+}
+
+/** The fixed tag the fingerprint starts with, so it can never equal a hash
+ *  made for anything else from the same key. v2 (#4888) covers the marker. */
+export const ALERT_PHRASE_FINGERPRINT_TAG = 'Vaipakam alert phrase v2';
+
+/**
+ * The fingerprint of the phrase and its marker, which the signed text names
+ * in place of both: the keccak-256 of the fixed tag, the request key's 32
+ * bytes, the marker id as two bytes (big-endian; 0 for none) and the
+ * phrase's UTF-8 bytes (the phrase already NFC). Neither goes in the signed
+ * text, because a contract wallet's approval of that text is public (#3836).
+ * A plain hash of a short phrase could be guessed by trying phrases; the
+ * request key, fresh and random for each request and held only by the
+ * requesting browser, stops that. One signature covers both, so neither can
+ * change without the other being signed (#4888).
+ */
+export function alertPhraseFingerprint(requestKey: `0x${string}`, phrase: string, marker: number): `0x${string}` {
+  if (!isAlertMarkerId(marker)) throw new Error('alert marker id is not on the list');
   const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
   const enc = new TextEncoder();
-  return keccak256(`0x${hex(enc.encode(ALERT_PHRASE_FINGERPRINT_TAG))}${requestKey.slice(2)}${hex(enc.encode(phrase))}`);
+  const markerHex = marker.toString(16).padStart(4, '0');
+  return keccak256(`0x${hex(enc.encode(ALERT_PHRASE_FINGERPRINT_TAG))}${requestKey.slice(2)}${markerHex}${hex(enc.encode(phrase))}`);
 }
 
 /**
- * Set or change the wallet's alert phrase (#3346): the words every alert the
- * bot sends to the wallet's private Telegram chat leads with, so a message
- * without them is not ours. The text names only the phrase's fingerprint
+ * Set or change the wallet's alert phrase (#3346) and its recognition marker
+ * (#4888): the words, and the emoji beside them, that every alert the bot
+ * sends to the wallet's private Telegram chat leads with, so a message
+ * without them is not ours. The text names only their fingerprint
  * (`alertPhraseFingerprint`); the agent recomputes it from the request.
  */
 export function buildAlertPhraseMessage(
@@ -363,9 +422,9 @@ export function buildAlertPhraseMessage(
   return [
     'Vaipakam — Set the alert phrase',
     '',
-    "I request that this wallet's alert phrase be set. The phrase is",
-    'not in this message; the line below is its fingerprint. Signing',
-    'this message proves ownership of the wallet. It is not a',
+    "I request that this wallet's alert phrase and its marker be set.",
+    'Neither is in this message; the line below is their fingerprint.',
+    'Signing this message proves ownership of the wallet. It is not a',
     'transaction and costs no gas.',
     '',
     `Phrase fingerprint: ${fingerprint.toLowerCase()}`,
@@ -385,9 +444,9 @@ export function buildAlertPhraseClearMessage(
   return [
     'Vaipakam — Remove the alert phrase',
     '',
-    "I request that this wallet's alert phrase be removed, so alerts no",
-    'longer lead with it. Signing this message proves ownership of the',
-    'wallet. It is not a transaction and costs no gas.',
+    "I request that this wallet's alert phrase and its marker be removed,",
+    'so alerts no longer lead with them. Signing this message proves',
+    'ownership of the wallet. It is not a transaction and costs no gas.',
     '',
     ...trailer(wallet, chainId, issuedAt, keyHash),
   ].join('\n');

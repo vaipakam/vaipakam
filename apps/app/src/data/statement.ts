@@ -17,6 +17,7 @@ import {
   type StatementQuery,
   type StatementRefusal,
 } from '../lib/statement';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 const TIMEOUT_MS = 20_000;
 /** A whole statement is at most this many pages (500 events each). */
@@ -39,7 +40,7 @@ export async function fetchStatementPage(q: StatementQuery, after?: string): Pro
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(root + statementPath(q, { after }), {
+    const res = await offChainFetch(root + statementPath(q, { after }), {
       headers: { Accept: 'application/json' },
       signal: ac.signal,
     });

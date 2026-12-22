@@ -33,6 +33,7 @@ import {
   readPeriodicView,
   usePeriodicInterest,
 } from '../data/usePeriodicInterest';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** `LibVaipakam.PeriodicInterestCadence` as a schedule name. An ordinal
  *  this app does not know reads as unknown, never as a known schedule. */
@@ -138,6 +139,7 @@ export function PeriodicInterestCard({
   const walletReady = onSupportedChain && Boolean(walletClient) && Boolean(address);
 
   async function record(periodEndAt: number) {
+    const flow = beginFlow();
     if (!publicClient || !address) return;
     setBusy(true);
     setRecording(true);
@@ -160,7 +162,7 @@ export function PeriodicInterestCard({
       await assertWalletNotSanctionedLive(publicClient, readChain.diamondAddress, address);
       // No sale: a zero sale size and an empty route list, which the
       // contract ignores on a fully paid period.
-      await write('settlePeriodicInterest', [BigInt(loanId), 0n, []], { loanStep: feeLoanStep });
+      await write(flow, 'settlePeriodicInterest', [BigInt(loanId), 0n, []], { loanStep: feeLoanStep });
       setDone(t.recorded);
       setRecordedFor(periodEndAt);
       await queryClient.invalidateQueries({

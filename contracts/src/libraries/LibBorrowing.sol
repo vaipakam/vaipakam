@@ -405,6 +405,14 @@ library LibBorrowing {
         }
     }
 
+    /// @notice The asset `br`'s collateral reserve holds: the pair's
+    ///         collateral asset, or on a basket borrowing the leg its owner
+    ///         named (`setReserveLeg`), zero until one is named. The one
+    ///         reader of that rule.
+    function collateralReserveAsset(LibVaipakam.Borrowing storage br) internal view returns (address) {
+        return br.collateralAsset != address(0) ? br.collateralAsset : br.reserveLegAsset;
+    }
+
     /// @notice Raise the settings version (on every settings change).
     function bumpVersion(LibVaipakam.Borrowing storage br) internal returns (uint64) {
         return ++br.settingsVersion;

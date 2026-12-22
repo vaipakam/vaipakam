@@ -10,6 +10,7 @@ import {CcipMessenger} from "../src/crosschain/CcipMessenger.sol";
 import {VaipakamRewardMessenger} from "../src/crosschain/VaipakamRewardMessenger.sol";
 import {ICrossChainMessenger} from "../src/crosschain/ICrossChainMessenger.sol";
 import {MockCcipRouter} from "./mocks/MockCcipRouter.sol";
+import {CcipGas} from "../script/lib/CcipGas.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {
     IRewardMessenger,
@@ -155,6 +156,12 @@ contract MockRevertingRewardDiamond {
     }
 }
 
+/// @dev A Diamond stand-in whose every ingress does nothing, so a delivery
+///      into it costs only the two messenger hops (the transport).
+contract NoopRewardSink {
+    fallback() external payable {}
+}
+
 /**
  * @title VaipakamRewardFlowTest
  * @notice T-068 Phase 4 — end-to-end tests for the CCIP reward flow.
@@ -168,7 +175,8 @@ contract VaipakamRewardFlowTest is Test {
     uint64 internal constant SEL_BASE = 15971525489660198786;
     bytes32 internal constant CHANNEL =
         keccak256("vaipakam.ccip.channel.vpfi-reward");
-    uint256 internal constant GAS = 400_000;
+    // The limit every reward messenger is deployed with (DeployCrosschain).
+    uint256 internal constant GAS = CcipGas.DEST_GAS_LIMIT;
 
     // Payload msgType tags (internal constants on the contract).
     uint8 internal constant REPORT = 1;
@@ -1145,5 +1153,65 @@ contract VaipakamRewardFlowTest is Test {
     function test_QuoteSendVersionBumpedTo_ReturnsNonZero() public view {
         uint256 quoted = rewardBase.quoteSendVersionBumpedTo(MIRROR, uint16(1));
         assertEq(quoted, fee, "quote covers the one lane");
+    }
+
+    // ─── Receive gas: the transport share of the limit ─────────────────────
+
+    /// @dev Send the message under `CcipGas.TRANSPORT_RESERVE` and deliver
+    ///      it into a do-nothing Diamond: the router gives the receiver
+    ///      exactly the message's gas, as CCIP does, so this passes only if
+    ///      `CcipMessenger.ccipReceive` plus the reward messenger's decode and
+    ///      dispatch fit the reserve the receive-gas budget sets aside.
+    function _reserveOnly(VaipakamRewardMessenger sender, MockRewardDiamond destDiamond) internal {
+        vm.prank(owner);
+        sender.setDestGasLimit(CcipGas.TRANSPORT_RESERVE);
+        vm.etch(address(destDiamond), address(new NoopRewardSink()).code);
+    }
+
+    /// Every kind a mirror sends to Base fits the transport reserve.
+    function test_ReceiveGas_TransportFitsReserve_MirrorToBase() public {
+        _reserveOnly(rewardMirror, diamondBase);
+        vm.startPrank(address(diamondMirror));
+        rewardMirror.sendChainReport{value: fee}(BASE, _report(42), payable(address(diamondMirror)));
+        rewardMirror.sendCommitmentReport{value: fee}(42, 3 ether, 4 ether, payable(address(diamondMirror)));
+        rewardMirror.sendRemitAck{value: fee}(7, 5 ether, address(0xB0B), 1, payable(address(diamondMirror)));
+        rewardMirror.sendCompQuote{value: fee}(42, 1 ether, 2 ether, payable(address(diamondMirror)));
+        vm.stopPrank();
+        uint256 n = router.pendingCount();
+        assertEq(n, 4, "four mirror-to-Base kinds");
+        for (uint256 i; i < n; ++i) router.deliver(i, SEL_MIRROR);
+    }
+
+    /// Every kind Base sends to a mirror fits the transport reserve.
+    function test_ReceiveGas_TransportFitsReserve_BaseToMirror() public {
+        _reserveOnly(rewardBase, diamondMirror);
+        IRewardMessenger.BroadcastV3PerDest[] memory dests =
+            new IRewardMessenger.BroadcastV3PerDest[](1);
+        dests[0] = _v3Dest(MIRROR, false);
+        vm.startPrank(address(diamondBase));
+        rewardBase.broadcastDayV3{value: fee}(_v2Shared(), _v3Extras(), dests, payable(address(diamondBase)));
+        rewardBase.sendTierUpdateTo{value: fee}(MIRROR, address(0xA11CE), 3, 1500, 1_700_000_000, 1, 1_800_000_000, 2, payable(address(diamondBase)));
+        rewardBase.sendVersionBumpedTo{value: fee}(MIRROR, 3, payable(address(diamondBase)));
+        rewardBase.sendRepatriationInstruction{value: fee}(MIRROR, 7, 5 ether, payable(address(diamondBase)));
+        rewardBase.sendRepatriationCancel{value: fee}(MIRROR, 7, payable(address(diamondBase)));
+        vm.stopPrank();
+        uint256 n = router.pendingCount();
+        assertEq(n, 5, "five Base-to-mirror kinds");
+        for (uint256 i; i < n; ++i) router.deliver(i, SEL_BASE);
+    }
+
+    /// The router really holds a receive to the message's own limit: the
+    /// same broadcast under a limit below its transport cost fails, as an
+    /// out-of-gas receive does on a live lane.
+    function test_ReceiveGas_RouterEnforcesTheMessageLimit() public {
+        vm.prank(owner);
+        rewardBase.setDestGasLimit(20_000);
+        IRewardMessenger.BroadcastV3PerDest[] memory dests =
+            new IRewardMessenger.BroadcastV3PerDest[](1);
+        dests[0] = _v3Dest(MIRROR, false);
+        vm.prank(address(diamondBase));
+        rewardBase.broadcastDayV3{value: fee}(_v2Shared(), _v3Extras(), dests, payable(address(diamondBase)));
+        vm.expectRevert();
+        router.deliver(0, SEL_BASE);
     }
 }

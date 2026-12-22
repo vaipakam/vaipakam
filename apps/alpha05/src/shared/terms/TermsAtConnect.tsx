@@ -8,6 +8,7 @@ import { useCopy } from '../copy/useCopy';
 import { useOwnRead } from '../reads/useOwnRead';
 import { useStoredValue } from '../tx/txStore';
 import { formatFigureText, formatUtcDate } from '../ui/format';
+import { reviewIdentity } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { acceptTermsCall, updateTerms, type TermsState } from './terms';
 import { TermsPrompt } from './TermsPrompt';
@@ -60,7 +61,10 @@ function useConnectTerms(): ConnectTerms {
   const own = useOwnStateClient();
   const chain = getSupportedChain(own?.chainId);
   const terms = useTerms();
-  const gate = useTermsGate(CONNECT_TERMS_KEY, chain, own);
+  // An open review belongs to one wallet and network. Switching accounts
+  // must never carry it into a wallet that has already accepted.
+  const gateKey = own ? `${CONNECT_TERMS_KEY}:${reviewIdentity(own)}` : CONNECT_TERMS_KEY;
+  const gate = useTermsGate(gateKey, chain, own);
   const [exits, setExits] = useStoredValue<string>(`${CONNECT_TERMS_KEY}:exits`);
   const [dismissed, setDismissed] = useStoredValue<string>(`${CONNECT_TERMS_KEY}:dismissed`);
   const [updateSeen, setUpdateSeen] = useStoredValue<string>(`${CONNECT_TERMS_KEY}:update-seen`);
@@ -155,6 +159,7 @@ export function TermsAtConnect() {
     const short = fee.data && fee.data.balance < fee.data.need ? fee.data : null;
     return (
       <TermsPrompt
+        connecting
         asker={text('connectTerms.asker')}
         gate={gate}
         session={gate.session}

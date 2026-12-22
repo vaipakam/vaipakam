@@ -163,6 +163,17 @@ on:
     # end-of-step per CLAUDE.md policy.
     - cron: '17 6 * * 1'   # Mondays 06:17 UTC (inherited slot)
   workflow_dispatch:
+    inputs:
+      diff_against_main:
+        # The bot pull requests (translations, release notes) are opened
+        # with the workflow token, which starts no pull_request run, so
+        # their workflows dispatch this one on the bot branch. With this
+        # set, the run judges the branch's changes against its merge base
+        # with main, as a pull request's run would, instead of running the
+        # whole graph. Ignored on main.
+        description: 'Judge the branch against its merge base with main (as a PR run would)'
+        type: boolean
+        default: false
 
 concurrency:
   # Per-ref serialisation — a new push to the same branch cancels the previous
@@ -260,6 +271,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          DISPATCH_DIFF_AGAINST_MAIN: ${{ inputs.diff_against_main }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
@@ -299,8 +311,16 @@ jobs:
           # safety-net behaviour (catches submodule drift, dep-bump-
           # triggered failures, new CodeQL-pack rules); manual dispatch
           # is the operator saying "run the full thing now anyway".
+          # A dispatch asked to diff against main on a branch other than
+          # main falls through to the branch comparison below instead.
+          DISPATCH_DIFF=false
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] \
+              && [ "${DISPATCH_DIFF_AGAINST_MAIN:-false}" = "true" ] \
+              && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            DISPATCH_DIFF=true
+          fi
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ] \
-              || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              || { [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "$DISPATCH_DIFF" = "false" ]; }; then
             echo "Schedule/manual trigger — treating everything as changed"
             # Every output the jobs below gate on must be set here, or the
             # weekly safety net silently skips that job while reporting
@@ -1330,6 +1350,17 @@ jobs:
             echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
           fi
 
+      # The spend-capped Claude API jobs (translations, release-note intros)
+      # and the translation scripts' pure parts. No network, no key.
+      - name: Typecheck — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs typecheck
+
+      - name: Unit tests — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs test
+
+      - name: Unit tests — packages/i18n (translation scripts)
+        run: pnpm --filter @vaipakam/i18n test
+
       - name: Typecheck — packages/push
         run: pnpm --filter @vaipakam/push typecheck
 
@@ -1347,6 +1378,19 @@ jobs:
 
       - name: Typecheck — apps/app (tsc -b --noEmit + lint + i18n guards)
         run: pnpm --filter @vaipakam/app typecheck
+
+      - name: Alpha06 regression tests and production build
+        run: |
+          pnpm --filter @vaipakam/alpha06 test
+          pnpm --filter @vaipakam/alpha06 build
+
+      # The shared wallet-list format both alpha05 and alpha06 import (#4811,
+      # #4834): its own typecheck and tests, so a change to it is checked
+      # where it is made, whichever app consumes it.
+      - name: Typecheck and tests — packages/wallet-lists
+        run: |
+          pnpm --filter @vaipakam/wallet-lists typecheck
+          pnpm --filter @vaipakam/wallet-lists test
 
       - name: Typecheck — apps/alpha05 (tsc -b --noEmit + lint + word-budget guard)
         run: pnpm --filter @vaipakam/alpha05 typecheck
@@ -1663,6 +1707,42 @@ jobs:
         run: node packages/lib/scripts/check-public-docs-wording.mjs
 
   # -------------------------------------------------------------------
+  # licenses — every file and package against the one license map,
+  # licensing.json (#4447). Un-path-gated and fast: a header can change in any
+  # file, and the grants list may only widen against the base branch.
+  licenses:
+    name: licenses (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
+        with:
+          node-version: '22'
+
+      # The grants list is compared with the base branch (the pull request's
+      # base, else main). The checker refuses a base it cannot read, so a
+      # failed fetch is a red check, never a skipped comparison.
+      - name: Fetch the base branch
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+        run: git fetch --no-tags --depth=1 origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
+
+      - name: Licenses match licensing.json
+        env:
+          LICENSE_BASE_REF: origin/${{ github.base_ref || 'main' }}
+        run: |
+          node --test licensing/check-licenses.test.mjs
+          node licensing/check-licenses.mjs
+
+  # -------------------------------------------------------------------
   # workflow-lint — the workflows themselves (#3548). Un-path-gated: a
   # workflow change is exactly what it checks, and it is fast.
   #
@@ -1864,6 +1944,25 @@ jobs:
 
       - name: Certificate watch tests
         run: node --test ops/cert-watch/test/*.test.mjs
+
+  # The machine cross-watch (#4429, ops/cross-watch): the silence and
+  # recovery rule, the SSH greeting probe against local servers, and that no
+  # host or token reaches a log. No dependencies and seconds to run, so not
+  # path-gated.
+  cross-watch:
+    name: machine cross-watch (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Cross-watch tests
+        run: node --test ops/cross-watch/test/*.test.mjs
 
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract

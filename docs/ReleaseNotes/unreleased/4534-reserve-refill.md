@@ -6,6 +6,6 @@ No money leaves the vault. The amount stops being free and becomes part of the r
 
 Each refill is stated once by the platform with the amount, the reserve after it and which limit set the amount. A refill that was due and could not run says why, and when a wait ends. The shared top-up between a borrower's own loans now waits while a refill is due.
 
-The rule ends when the owner ends it, at its end date, when the vault changes hands or is recovered, and when any loan of that borrowing moves to another holder. The feature ships switched off.
+The rule ends when the owner ends it, at its end date, when the vault changes hands or is recovered, and when any loan of that borrowing moves to another holder. A loan backed by several assets refills the one asset its owner chose for the reserve, and choosing another ends the rule. The feature ships switched off.
 
 Advances #4534.

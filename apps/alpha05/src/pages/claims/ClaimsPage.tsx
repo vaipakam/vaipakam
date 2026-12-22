@@ -1,3 +1,4 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
@@ -75,7 +76,7 @@ export function ClaimsPage() {
 
   return (
     <main className="page claims" aria-labelledby="claims-title">
-      <h1 id="claims-title">{text('claims.title')}</h1>
+      <h1 id="claims-title"><PlaceIcon place="/claims" size={27} />{text('claims.title')}</h1>
       {!connected && <p className="tier-b">{text('claims.connectPrompt')}</p>}
       {connected && !served && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {served && book.chain && own && (

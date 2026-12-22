@@ -2,6 +2,7 @@
   "name": "@vaipakam/user-guide",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The Basic and Advanced user guides in every language (#4518): the guide text, each section's anchor, its short summary and the canonical statements it describes, read by the site, the app's info icons and the help desk. Checked by bin/check.mjs.",
   "exports": {

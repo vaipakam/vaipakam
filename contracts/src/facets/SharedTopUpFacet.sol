@@ -202,8 +202,9 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
     ///         `keepHf` (1e18). The caller manages the borrowing's owner.
     /// @dev    Refused while the switch is off, without a collateral top-up
     ///         set, for a keep level below the top-up target plus the
-    ///         margin, for a flagged caller or owner, and while the owner's
-    ///         vault is locked. On a protected account, turning it on or
+    ///         margin, for a flagged caller or owner, on a basket borrowing
+    ///         (one loan, so nothing to share), and while the owner's vault
+    ///         is locked. On a protected account, turning it on or
     ///         lowering the keep level waits the delay; raising it applies
     ///         now and drops any waiting change.
     function setSharedTopUp(uint256 borrowingId, uint64 keepHf) external nonReentrant {
@@ -211,6 +212,9 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.cfgSharedTopUpEnabled) revert SharedTopUpDisabled();
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, borrowingId);
+        // A basket borrowing holds one loan, so it has no other loan to draw
+        // from: refused by name, never stored as a setting that cannot act.
+        if (br.collateralAsset == address(0)) revert LibLoanCollateral.BasketNotSupported(msg.sig);
         LibTerms.requireCurrentTerms(msg.sender);
         address owner = br.owner;
         LibVaipakam._assertNotSanctioned(msg.sender);

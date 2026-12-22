@@ -8,7 +8,7 @@
 import { useCallback, useState } from 'react';
 import { ListChecks, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { copy } from '../content/copy';
@@ -39,6 +39,7 @@ import {
 } from '../data/batchCloseOut';
 import type { PositionLoan } from '../data/hooks';
 import { useMayCancelOffer } from '../data/offerHolder';
+import { beginFlow } from '../chainOnly/walletReads';
 
 function OfferRow({ offer }: { offer: IndexedOffer }) {
   const isRental = offer.assetType !== AssetType.ERC20;
@@ -65,6 +66,7 @@ function OfferRow({ offer }: { offer: IndexedOffer }) {
     : `${isLending ? copy.positions.offerRow.yourLendingOffer : copy.positions.offerRow.yourBorrowRequest} · ${amount} ${meta.data?.symbol ?? ''}`;
 
   async function cancel() {
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     try {
@@ -81,7 +83,7 @@ function OfferRow({ offer }: { offer: IndexedOffer }) {
           args: [BigInt(offer.offerId)],
         });
       }
-      await write('cancelOffer', [BigInt(offer.offerId)]);
+      await write(flow, 'cancelOffer', [BigInt(offer.offerId)]);
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
     } catch (err) {
@@ -194,7 +196,7 @@ export function Positions() {
   const heldGroups: ReadonlyMap<string, OfferGroup<PositionLoan>> =
     heldBatches.key === listKey ? heldBatches.groups : new Map();
   const { isAdvanced } = useMode();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const loans = useMyLoansFull();
   const offers = useMyOffersFull();
   // UX-024 — chain-confirmed unclaimed payouts (same query the Claim

@@ -85,7 +85,7 @@ The slug suffix is the chain's upper-cased registry slug
   canonical Base (`8453` mainnet, `84532` Base Sepolia).
 - `CCIP_LANE_CHAIN_IDS` — **for the wiring pass** — comma-separated EVM
   chain ids of every *remote* chain to wire a lane to.
-- Optional: `CCIP_DEST_GAS_LIMIT` (default 400000), `CCIP_GUARDIAN`,
+- Optional: `CCIP_DEST_GAS_LIMIT` (default 1000000, `CcipGas.DEST_GAS_LIMIT`; the heaviest receive, the mirror broadcast, needs about 490k on testnet), `CCIP_GUARDIAN`,
   `CCIP_RATE_CAPACITY` / `CCIP_RATE_REFILL` (default the design §10
   starting values — see §4).
 

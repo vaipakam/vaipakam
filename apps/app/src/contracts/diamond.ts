@@ -18,6 +18,7 @@ import { assertSettled } from './ownReceipt';
 import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { isExitWrite } from './tosWriteGate';
+import { openingRefusal } from './openingRule';
 import { tosQueryKey, isVerdictStale, type TosVerdictData } from './tosGate';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import {
@@ -25,6 +26,9 @@ import {
   requestNetworkFeeConfirm,
 } from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
+import { assertFiguresReadThroughWallet, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
+import { assertCopyCarriesTerms } from '../chainOnly/copyTerms';
+import { flowSettled } from '../chainOnly/standingApprovals';
 
 export { DIAMOND_ABI_VIEM };
 
@@ -219,6 +223,8 @@ export function useDiamondWrite() {
 
   const write = useCallback(
     async (
+      /** The read-again generation the user's step started in (`beginFlow`, #4431). */
+      flow: ReadGeneration,
       functionName: string,
       args: readonly unknown[],
       /** `onSubmitted` fires the moment the transaction has a hash,
@@ -247,11 +253,31 @@ export function useDiamondWrite() {
           loanCount?: number;
         };
       },
-    ): Promise<DiamondWriteResult> => {
+    ): Promise<DiamondWriteResult> =>
+      // The send runs inside its step's flow (Codex #4636 r13): a step that
+      // starts after a read-again is refused before any preflight. Its open
+      // approvals were recorded by the read-again itself (r14).
+      runInFlow(flow, async () => {
       if (!onSupportedChain || !walletChain || !walletClient || !address) {
         throw new Error(copy.errors.walletConnectFirst);
       }
       if (!publicClient) throw new Error(copy.errors.noRpcClient);
+      // #4431 rule C — the opening rule, before anything else asks the user
+      // for a step: in a build that runs no token check, a call that opens
+      // a position (or a multicall holding one) is refused unless every
+      // ERC-20 leg it opens is curated, read from the call or the chain.
+      // A call to another contract (`target`) opens nothing.
+      if (!opts?.target) {
+        const refusal = await openingRefusal({
+          chainId: walletChain.chainId,
+          diamond: walletChain.diamondAddress,
+          functionName,
+          args,
+          reader: publicClient,
+          account: address,
+        });
+        if (refusal !== null) throw new Error(refusal);
+      }
       // #1961 review round 2 P1 — the Terms gate ENFORCES here, not at
       // the route. Exempting a route exempts every control on it, and
       // `/vpfi` and `/positions/:loanId` carry deposits and a refinance
@@ -290,6 +316,10 @@ export function useDiamondWrite() {
           );
         }
       }
+      // #4431 ruling C — the chain-only copy records acceptance only of
+      // Terms it carries and showed, byte for byte. Both accept controls
+      // (the gate and the notice) send through here.
+      if (functionName === 'acceptTerms') assertCopyCarriesTerms(args);
       // #4321 — after approvals and signatures (the caller's steps before
       // this call) and the Terms gate, so the card estimates the exact
       // transaction the wallet is about to be asked for.
@@ -360,6 +390,7 @@ export function useDiamondWrite() {
                 ).result as readonly MulticallResult[],
             })
           : await singleWriteGasLimit();
+      assertFiguresReadThroughWallet(walletClient, flow);
       const hash = await walletClient.writeContract({
         address: opts?.target?.address ?? walletChain.diamondAddress,
         abi: opts?.target?.abi ?? DIAMOND_ABI_VIEM,
@@ -396,6 +427,9 @@ export function useDiamondWrite() {
       // ADDITIVE: flows keep their surface-specific invalidations on
       // top of this — the floor is what no future flow can forget.
       publishReceiptInvalidation(queryClient);
+      // The step's approvals did what they were for (Codex #4636 r14): a
+      // later read-again has nothing of this step's to record.
+      flowSettled(flow);
       // The MINED hash, not the submitted one. On a Speed Up they differ,
       // and callers put this straight into an explorer link on the
       // success panel — the submitted hash never mined, so the link goes
@@ -404,7 +438,7 @@ export function useDiamondWrite() {
       // might exist after a failure) take it from `onSubmitted`, which is
       // exactly why that callback exists.
       return { hash: receipt.transactionHash, receipt };
-    },
+      }),
     [
       onSupportedChain,
       walletChain,
@@ -415,5 +449,28 @@ export function useDiamondWrite() {
     ],
   );
 
-  return { write, ready: onSupportedChain && Boolean(walletClient) };
+  /**
+   * #4431 rule C — the same opening rule, asked by a step BEFORE its first
+   * wallet prompt (a token or NFT approval, a permit signature), so the
+   * copy never asks for an approval on behalf of an opening it will refuse.
+   * The write asks again at send time; this adds no second rule.
+   */
+  const checkOpening = useCallback(
+    async (functionName: string, args: readonly unknown[]): Promise<void> => {
+      if (!walletChain || !address) throw new Error(copy.errors.walletConnectFirst);
+      if (!publicClient) throw new Error(copy.errors.noRpcClient);
+      const refusal = await openingRefusal({
+        chainId: walletChain.chainId,
+        diamond: walletChain.diamondAddress,
+        functionName,
+        args,
+        reader: publicClient,
+        account: address,
+      });
+      if (refusal !== null) throw new Error(refusal);
+    },
+    [walletChain, publicClient, address],
+  );
+
+  return { write, checkOpening, ready: onSupportedChain && Boolean(walletClient) };
 }

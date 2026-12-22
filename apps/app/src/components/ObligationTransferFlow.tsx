@@ -65,6 +65,7 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import type { TokenMeta } from '../contracts/erc20';
 import { FailedReadNote } from './ServiceReference';
 import { offerTermNow } from '../lib/dueBy';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** Mirror of the contract's candidate admission — exported for the
  *  submit-time re-check (same predicate, live values). */
@@ -260,6 +261,7 @@ export function ObligationTransferFlow({
   const collateralQuotable = collateralIsNft || collateralMeta !== undefined;
 
   async function submit() {
+    const flow = beginFlow();
     // Page-supplied settlement gate (Codex #1511 r5 P1) — a LIVE
     // accepted-sale re-check immediately before any write that would
     // settle or rewrite the loan under a funded acceptance.
@@ -516,7 +518,7 @@ export function ObligationTransferFlow({
       // on the allowlist now, so a preflight here would refuse a write
       // `useDiamondWrite` goes on to permit — a gate contradicting
       // itself, and in the direction that strands a held borrower.
-        await ensureAllowance({
+        await ensureAllowance({ flow,
           publicClient,
           walletClient,
           token: liveLoan.principalAsset,
@@ -548,7 +550,7 @@ export function ObligationTransferFlow({
       // a handover that waits in a queue past it is refused, never made
       // late against a replacement offer the user no longer reviewed.
       const validUntil = await readTxValidUntil(publicClient);
-      await write('transferObligationViaOffer', [
+      await write(flow, 'transferObligationViaOffer', [
         BigInt(row.loanId),
         BigInt(picked.offerId),
         validUntil,
@@ -588,7 +590,7 @@ export function ObligationTransferFlow({
       wroteAllowance = null;
       wroteAllowanceTx = null;
       try {
-        await restoreAllowance({
+        await restoreAllowance({ flow,
           publicClient,
           walletClient,
           token: approvalToken,

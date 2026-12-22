@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { formatUnits } from 'viem';
@@ -122,7 +123,14 @@ export function DeskPage() {
   const marketsReason = noIndex ? text('offerBook.noIndex') : indexReason(markets.error, text);
   const ladderFailed = noIndex || book.status === 'error';
   const ladderReason = noIndex ? text('offerBook.noIndex') : indexReason(book.error, text);
-  const choose = (m: Market) => setParams({ market: marketKey(m) });
+  const ladderHeading = useRef<HTMLHeadingElement>(null);
+  const choose = (m: Market) => {
+    setParams({ market: marketKey(m) });
+    requestAnimationFrame(() => {
+      ladderHeading.current?.focus({ preventScroll: true });
+      ladderHeading.current?.scrollIntoView({ block: 'start' });
+    });
+  };
   const viewer = own?.account ?? null;
 
   return (
@@ -132,16 +140,23 @@ export function DeskPage() {
       {connected && !served && <p className="tier-b">{text('desk.unsupportedChain')}</p>}
       {served && (
         <>
-          <p className="tier-a" data-testid="desk-completeness">
-            {text('desk.completeness')}
-          </p>
+          <div className="desk-source-status">
+            <p id="desk-source-note" className="tier-a" data-testid="desk-completeness">{text('desk.completeness')}</p>
+            <WhyLink summaryKey="desk.whySummary" detailKey="desk.why" contextId="desk-source-note" />
+          </div>
           <section className="home-section" aria-labelledby="desk-markets-title" data-testid="desk-markets">
             <h2 id="desk-markets-title">{text('desk.marketsTitle')}</h2>
             <p className="tier-b">{format('desk.marketsLead', { chain: chain.name })}</p>
             {marketsFailed && (
-              <p className="tier-a" data-testid="desk-markets-failed">
-                {format(markets.data ? 'desk.marketsFailedCached' : 'desk.marketsFailed', { reason: marketsReason })}
-              </p>
+              <>
+                <p className="tier-a" data-testid="desk-markets-failed">
+                  {format(markets.data ? 'desk.marketsFailedCached' : 'desk.marketsFailed', { reason: marketsReason })}
+                </p>
+                <div className="form-actions">
+                  <Link className="btn" to="/borrow">{text('home.intentBorrow')}</Link>
+                  <Link className="btn" to="/lend">{text('home.intentLend')}</Link>
+                </div>
+              </>
             )}
             {!marketsFailed && markets.data === undefined && <p className="tier-b">{text('desk.marketsReading')}</p>}
             {markets.data !== undefined && (
@@ -172,7 +187,7 @@ export function DeskPage() {
                             {m.bestBidBps === null ? text('desk.noBid') : format('desk.bestBid', { rate: formatBps(m.bestBidBps) })}
                           </p>
                           {shown ? (
-                            <p className="tier-b">{text('desk.shownLadder')}</p>
+                            <a className="btn" href="#desk-ladder-title">{text('desk.shownLadder')}</a>
                           ) : (
                             <button type="button" className="btn" onClick={() => choose(m)} data-testid="desk-market-open">
                               {text('desk.openLadder')}
@@ -189,7 +204,7 @@ export function DeskPage() {
 
           {(selected !== null || asked !== null) && (
             <section className="home-section" aria-labelledby="desk-ladder-title" data-testid="desk-ladder" data-market={selectedKey ?? ''}>
-              <h2 id="desk-ladder-title">{text('desk.ladderTitle')}</h2>
+              <h2 id="desk-ladder-title" tabIndex={-1} ref={ladderHeading}>{text('desk.ladderTitle')}</h2>
               {asked !== null && parsed === null && (
                 <p className="tier-a" data-testid="desk-bad-market">
                   {text('desk.badMarket')}
@@ -201,7 +216,6 @@ export function DeskPage() {
                     {format('desk.ladderMarket', { market: marketName(selected, meta, format), chain: chain.name })}
                   </p>
                   {markets.data !== undefined && listed === undefined && <p className="tier-b">{text('desk.notListed')}</p>}
-                  <p className="tier-b">{text('desk.ladderLead')}</p>
                   <p className="tier-a">{text('desk.depth')}</p>
                   {ladderFailed && (
                     <p className="tier-a" data-testid="desk-ladder-failed">
@@ -260,7 +274,6 @@ export function DeskPage() {
           )}
           {selected !== null && <MarketLoans key={`loans-${selectedKey}`} market={selected} meta={meta} copy={copy} />}
           {viewer !== null && <DeskHistory viewer={viewer} copy={copy} />}
-          <WhyLink summaryKey="desk.whySummary" detailKey="desk.why" />
         </>
       )}
     </main>
@@ -344,7 +357,6 @@ function LadderSide({
   return (
     <section aria-labelledby={id} data-testid={`desk-${side}s`}>
       <h3 id={id}>{text(ask ? 'desk.asksTitle' : 'desk.bidsTitle')}</h3>
-      <p className="tier-b">{text(ask ? 'desk.asksLead' : 'desk.bidsLead')}</p>
       {steps.length === 0 ? (
         <p className="tier-b">{text(ask ? 'desk.noAsks' : 'desk.noBids')}</p>
       ) : (

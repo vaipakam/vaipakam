@@ -14,6 +14,7 @@
  * Lookup falls back to English when the user's stored locale isn't in
  * SUPPORTED_LOCALES — never throws, never blocks an alert.
  */
+import { appLink } from './contentRules';
 
 export const SUPPORTED_LOCALES = [
   'en', 'es', 'fr', 'de', 'ja', 'zh', 'ko', 'hi', 'ta', 'ar',
@@ -181,7 +182,8 @@ const CAT: Record<Locale, Catalogue> = {
   },
 };
 
-/** Format the full Telegram message body (also used as Push body). */
+/** Format the full Telegram message body (also used as Push body). Its one
+ *  link is the loan's page on the configured origin (`appLink`, #4889). */
 export function formatAlert(
   band: 'warn' | 'alert' | 'critical',
   locale: string | null | undefined,
@@ -199,8 +201,7 @@ export function formatAlert(
       : band === 'alert'
         ? c.bandTagAlert
         : c.bandTagWarn;
-  const link = `${opts.frontendOrigin}/loans/${opts.loanId}`;
-  return `${tag}: ${c.alertBody(opts.chainName, opts.loanId, opts.hf.toFixed(3), link)}`;
+  return `${tag}: ${c.alertBody(opts.chainName, opts.loanId, opts.hf.toFixed(3), appLink(opts.frontendOrigin, `/loans/${opts.loanId}`))}`;
 }
 
 export function pushTitle(

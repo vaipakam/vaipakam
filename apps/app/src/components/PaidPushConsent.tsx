@@ -54,6 +54,7 @@ import {
 import { useVpfi, VPFI_DECIMALS } from '../data/vpfi';
 import { captureTxError } from '../lib/errors';
 import { formatTokenAmountExact } from '../lib/format';
+import { beginFlow } from '../chainOnly/walletReads';
 
 const vpfi = (raw: bigint) => formatTokenAmountExact(raw, VPFI_DECIMALS);
 
@@ -100,6 +101,7 @@ function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
   const chainName = chainDisplayName(chainId) ?? String(chainId);
 
   async function setCap(next: bigint) {
+    const flow = beginFlow();
     if (!address) return;
     // Captured at the click: the mined write is reported against the network
     // it was sent on, even if the wallet switches while it is pending.
@@ -109,7 +111,7 @@ function PaidPushConsentFor({ billing }: PaidPushConsentProps) {
     setError(null);
     setNotice(null);
     try {
-      const { receipt } = await write('setNotificationFeeConsent', [next]);
+      const { receipt } = await write(flow, 'setNotificationFeeConsent', [next]);
       // The write is MINED, so `next` is the chain's record from its block
       // on. It is held beside the read rather than patched into it: a patch
       // would mark the cached fee as freshly read when only the cap was

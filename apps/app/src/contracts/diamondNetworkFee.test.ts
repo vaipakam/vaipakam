@@ -43,6 +43,7 @@ vi.mock('../chain/receiptSync', () => ({ publishReceiptInvalidation: vi.fn() }))
 
 import { useDiamondWrite } from './diamond';
 import { getNetworkFeeConfirm, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
+import { beginFlow } from '../chainOnly/walletReads';
 
 const loanStep = { loan: { asset: ASSET, amount: 10n ** 18n } };
 
@@ -64,8 +65,9 @@ afterEach(() => {
 
 describe('network fee pause in the write path', () => {
   it('on chain 1 waits for the card, then sends on Continue', async () => {
+    const flow = beginFlow();
     const hook = await mount();
-    const sent = hook.result.current.write('repayLoan', [7n], { loanStep });
+    const sent = hook.result.current.write(flow, 'repayLoan', [7n], { loanStep });
     await flush();
     const pending = getNetworkFeeConfirm();
     expect(pending?.step).toMatchObject({ functionName: 'repayLoan', args: [7n], loan: loanStep.loan });
@@ -77,8 +79,9 @@ describe('network fee pause in the write path', () => {
   });
 
   it('on chain 1 sends nothing when the user cancels on the card', async () => {
+    const flow = beginFlow();
     const hook = await mount();
-    const sent = hook.result.current.write('repayLoan', [7n], { loanStep });
+    const sent = hook.result.current.write(flow, 'repayLoan', [7n], { loanStep });
     await flush();
     getNetworkFeeConfirm()!.answer(false);
     await expect(sent).rejects.toBeInstanceOf(NetworkFeeCancelledError);
@@ -87,9 +90,10 @@ describe('network fee pause in the write path', () => {
   });
 
   it('with the setting off shows no card and adds no step', async () => {
+    const flow = beginFlow();
     chainSetting = false;
     const hook = await mount();
-    const sent = hook.result.current.write('repayLoan', [7n], { loanStep });
+    const sent = hook.result.current.write(flow, 'repayLoan', [7n], { loanStep });
     await expect(sent).resolves.toMatchObject({ hash: HASH });
     expect(getNetworkFeeConfirm()).toBeNull();
     expect(writeContract).toHaveBeenCalledTimes(1);
@@ -97,8 +101,9 @@ describe('network fee pause in the write path', () => {
   });
 
   it('never pauses a step that does not open or change a loan', async () => {
+    const flow = beginFlow();
     const hook = await mount();
-    await expect(hook.result.current.write('repayLoan', [7n])).resolves.toMatchObject({ hash: HASH });
+    await expect(hook.result.current.write(flow, 'repayLoan', [7n])).resolves.toMatchObject({ hash: HASH });
     expect(getNetworkFeeConfirm()).toBeNull();
     await hook.unmount();
   });

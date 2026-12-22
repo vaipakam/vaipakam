@@ -557,6 +557,10 @@
   //                                calls the next time this Worker is
   //                                deployed. Retire an origin only after
   //                                the surface behind it is actually gone.
+  //   - PARTNER_ORIGINS          — CSV of another team's app origins,
+  //                                allowed the alert-preference routes
+  //                                only, and only on a testnet build
+  //                                (#4891, src/originGate.ts).
   //   - DIAG_SAMPLE_RATE         — 0.0–1.0; default 1.0.
   //   - DIAG_RETENTION_DAYS      — int days; default 90.
   // Dashboard-only var, deliberately NOT in `vars` (keep_vars keeps it;
@@ -604,6 +608,17 @@
     // it is withdrawn rather than acted on. Retire this entry only if
     // the review target itself stops being the workers.dev URL.
     "FRONTEND_ORIGIN": "https://app.vaipakam.com,https://defi.vaipakam.com,https://labs.vaipakam.com,https://www.vaipakam.com,https://vaipakam.com,https://alpha02.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
+    // #4891 — another team's app, allowed ONLY the alert-preference routes
+    // (the chat link, test alert, alert phrase, link status, thresholds and
+    // Push readiness; the table is `ROUTE_CLASSES` in src/originGate.ts).
+    // Every other route stays FRONTEND_ORIGIN only. https://alpha06.vaipakam.com
+    // is an EXTERNAL team's app on our subdomain, listed for the testnets
+    // only: the gate ignores this list on a build that serves any chain other
+    // than a test network, and test/originGate.test.ts refuses this config
+    // when the deployments bundle carries one. On mainnet the agent allows
+    // only apps we deploy and control, so alpha06 stays off unless we have
+    // taken it over.
+    "PARTNER_ORIGINS": "https://alpha06.vaipakam.com",
     "DIAG_SAMPLE_RATE": "1.0",
     "DIAG_RETENTION_DAYS": "90",
   },

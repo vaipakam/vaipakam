@@ -37,7 +37,7 @@
     "terms": "条款",
     "privacy": "隐私",
     "cookieSettings": "Cookie 设置",
-    "license": "BUSL 1.1 许可证",
+    "license": "许可证",
     "tagline": "非托管的vault-to-vault借贷与 NFT 租赁，利率和期限由双方约定并保持固定。透明、链上。",
     "comingSoon": "即将推出",
     "supportedNetworks": "支持的网络",
@@ -51,7 +51,9 @@
     "discord": "Discord",
     "disclaimer": "Vaipakam 是一个去中心化的非托管协议。用户需自行负责其合规事宜。",
     "protocolConsole": "协议控制台",
-    "forProjects": "面向项目"
+    "forProjects": "面向项目",
+    "support": "支持",
+    "incidents": "事件"
   },
   "languagePicker": {
     "ariaLabel": "显示语言"
@@ -77,7 +79,8 @@
     "toggleMenu": "切换菜单",
     "switchNetwork": "切换网络",
     "switchNetworkAria": "切换网络",
-    "wrongNetwork": "网络错误"
+    "wrongNetwork": "网络错误",
+    "vpfiBuy": "VPFI"
   },
   "settings": {
     "title": "设置",
@@ -99,7 +102,8 @@
     "keepers": "Keeper",
     "governanceGroupLabel": "治理",
     "protocolConsole": "协议控制台",
-    "vault": "您的 Vaipakam Vault"
+    "vault": "您的 Vaipakam Vault",
+    "buyVpfi": "VPFI"
   },
   "dataRights": {
     "title": "您的数据权利 (GDPR / UK GDPR / CCPA)",
@@ -135,8 +139,16 @@
       "discountBullet2": "借款方：贷款发起费的折扣——在 loan 被接受时直接从你支付的费用中减免，而不是事后返还。",
       "howTitle": "如何运作",
       "analyticsHint": "想查看协议整体统计和流通供应量？请查看",
-      "analyticsLink": "数据分析页面"
-    }
+      "analyticsLink": "数据分析页面",
+      "tagline": "把 VPFI 添加到你自己的 Vault,每笔借贷都能享受更低的费用。",
+      "whatBody1": "VPFI 是 Vaipakam 的协议代币——你可以在公开市场获取,或通过跨链桥转入,存放在你自己的 Vaipakam Vault 中,并在整个平台使用。没有锁定期,可自由转账。",
+      "whatBody2": "在你的 Vault 中持有 VPFI,可以降低 Vaipakam 向你收取的费用(这样出借时你能留住更多收益,借款时支付更少费用——具体条件见下方的折扣卡片)。另外,你参与的每一笔借贷都会获得 VPFI 使用返还奖励,奖励额度按你自己借贷所产生的利息计算。",
+      "whatBody3": "下方两张权益卡片会清楚展示持有 VPFI 能带来什么。",
+      "howBody": "在公开市场获取 VPFI 或通过跨链桥转入,然后添加到你自己的 Vault,即可开始享受费用折扣。跨链路由由系统为你处理——VPFI 会到达你所桥接的那条链。档位本身以你在主链(canonical chain)上的 Vault 为准,所以想让它计入档位,请添加到那里。",
+      "launchAppCta": "打开 Vaipakam 进行添加/提取",
+      "launchAppHint": "会在新标签页中打开应用。连接钱包后,添加和提取的操作就在那里。"
+    },
+    "title": "VPFI"
   },
   "hero": {
     "brand": "Vaipakam",
@@ -160,7 +172,8 @@
     "demoRentStatus": "已匹配",
     "demoRepayTitle": "贷款已偿还",
     "demoRepayMeta": "1,004.11 USDC 已结算 · 抵押品已释放",
-    "demoRepayStatus": "已关闭"
+    "demoRepayStatus": "已关闭",
+    "buyVpfi": "VPFI 权益"
   },
   "features": {
     "sectionLabel": "功能",
@@ -293,11 +306,12 @@
       "basics-custody": {
         "q": "贷款生效期间，资金到底在谁手里？",
         "a1": "除了您没有别人。您的资产存放在您自己的 vault 中，它是属于您钱包的智能合约，绝不会与其他用户的资金混合。只有您可以从中提取。平台仅按照您同意的贷款和报价移动其中的资产，且 vault 代码的任何变更都会在生效前至少 7 天公布。",
-        "a2": "合约开源，主网部署前须经过第三方审计。紧急情况下，团队可以暂停协议入口，阻止新的状态变更，直至恢复正常运行。暂停、账户保护或提款限额可能会延迟提款。"
+        "a2": "合约源代码公开，主网部署前须经过第三方审计。紧急情况下，团队可以暂停协议入口，阻止新的状态变更，直至恢复正常运行。暂停、账户保护或提款限额可能会延迟提款。"
       },
       "basics-vpfi-intro": {
         "q": "VPFI 是什么？使用应用必须持有它吗？",
-        "a1": "VPFI 是 Vaipakam 的原生平台代币。出借或借入<s>不需要</s>持有 VPFI——应用完全可以在没有它的情况下运行，所有核心功能对每个人开放。"
+        "a1": "VPFI 是 Vaipakam 的原生平台代币。出借或借入<s>不需要</s>持有 VPFI——应用完全可以在没有它的情况下运行，所有核心功能对每个人开放。",
+        "a2": "VPFI 对普通用户的用处在于:把它放在你的 Vault 中可以降低平台费用——需满足下方 VPFI 折扣条目中的条件。另外,活跃参与者会获得 VPFI 使用返还奖励,额度按其自身的借贷活动计算。可以把它看作一个可选的忠诚度层,而不是门槛。"
       },
       "assets": {
         "q": "可以出借或借入哪些资产？",
@@ -330,7 +344,7 @@
         "tableLoanTerm": "贷款期限",
         "tableGracePeriod": "宽限期",
         "row1Term": "不足 1 周",
-        "row1Grace": "1 小时",
+        "row1Grace": "6 小时",
         "row2Term": "1 周 – 1 个月",
         "row2Grace": "1 天",
         "row3Term": "1 – 3 个月",
@@ -342,7 +356,8 @@
       },
       "chains": {
         "q": "支持哪些区块链？",
-        "a2": "目前的线上部署是 <s>Sepolia</s>，更多链正在陆续上线。同一笔贷款的所有环节必须在同一网络上完成。"
+        "a2": "目前的线上部署是 <s>Sepolia</s>，更多链正在陆续上线。同一笔贷款的所有环节必须在同一网络上完成。",
+        "a1": "第一阶段支持 <s>Base</s>、<s>Polygon</s>、<s>Arbitrum</s>、<s>Optimism</s> 和 <s>Ethereum 主网</s>。Base 是 VPFI 的主链(代币在此铸造),VPFI 通过官方 Chainlink CCIP 跨链桥转移到每条受支持的链,因此用户无需为了在自己选择的链上持有 VPFI 而切换网络。"
       },
       "sequencer": {
         "q": "如果 L2 排序器宕机会怎么样？",
@@ -389,7 +404,8 @@
       },
       "vpfi-rewards": {
         "q": "如何获得 VPFI 奖励？",
-        "li2": "<s>交互奖励：</s>按支付或收取的贷款利息向用户发放 VPFI，每位用户上限为<s2>每 0.001 ETH 利息 0.5 VPFI</s2>，从 30% 的交互奖励额度（6900 万 VPFI）支取。该上限可防止刷单式贷款挖矿。"
+        "li2": "<s>交互奖励：</s>按支付或收取的贷款利息向用户发放 VPFI，每位用户上限为<s2>每 0.001 ETH 利息 0.5 VPFI</s2>，从 30% 的交互奖励额度（6900 万 VPFI）支取。该上限可防止刷单式贷款挖矿。",
+        "a1": "奖励来自一个基于使用情况的渠道,与你的参与程度挂钩:"
       },
       "tokenomics": {
         "q": "VPFI 的代币经济是什么？",
@@ -402,7 +418,10 @@
         "row6Bucket": "早期贡献者",
         "row7Bucket": "平台管理员",
         "row8Bucket": "安全审计方",
-        "row9Bucket": "漏洞赏金"
+        "row9Bucket": "漏洞赏金",
+        "a1": "硬顶为 <s>2.3 亿 VPFI</s>。创世铸造为 <s2>2300 万(10%)</s2>,在 Base 上完成;其余供应量随使用情况和分配额度的消耗而解锁。",
+        "a2": "分配:",
+        "row10Bucket": "储备(待重新分配)"
       },
       "nft-positions": {
         "q": "Vaipakam 的仓位 NFT 是什么？",
@@ -421,6 +440,15 @@
         "li3": "<c>LoanRepaid</c> — 贷款已全额偿还(部分还款发出 <c>PartialRepaid</c>)",
         "li4": "<c>LoanDefaulted</c> — 贷款以违约结束",
         "li5": "<c>LiquidationFallback</c> — 所有兑换路径均未成功;抵押品留在借款人的金库中,为出借人的索赔锁定,借款人仍可补救该贷款"
+      },
+      "fallback-mechanics": {
+        "q": "清算转为实物结算时,协议如何决定各方分得什么?",
+        "a1": "合约按顺序评估四种情形,第一个匹配的情形决定分配方式:",
+        "li1": "<s>预言机可用,抵押品 ≥ 应付金额:</s>出借人按预言机价格获得价值相当于(本金 + 应计利息 + 3% 备用奖励)的抵押资产,国库获得本金 2% 的抵押品,其余部分作为实际退款归还借款人。",
+        "li2": "<s>预言机可用,抵押品 &lt; 应付金额:</s>出借人获得全部被扣押的抵押品;国库和借款人不获得任何东西。差额由出借人承担。",
+        "li3": "<s>预言机法定人数不可用:</s>无论计算出的价值是多少,出借人都获得全部抵押品(因为没有可信的价值)。支付结果与资不抵债的情形相同,但会发出一个不同的事件,以便事后分析能区分这两条路径。",
+        "li4": "<s>任一方为非流动性资产:</s>全部抵押品以实物形式转给出借人,不论市场价值。双方在创建报价时已通过风险披露同意这一点。",
+        "a2": "在进行任何外部兑换之前,协议会先检查是否存在方向相反的借贷,可以完全不经过 DEX 就结清这一笔——内部撮合,按预言机定价,零滑点。这会在 HF 清算、基于时间的违约以及领取时自动运行。因临时兑换失败而卡在 FallbackPending 的借贷是最适合被救回的对象,而且可撮合借贷的范围在不断扩大——所以清算首次失败时不存在的对手方,到你领取时也许已经出现。如果不存在相反方向的借贷,协议会转入基于 4 个 DEX 故障切换(0x → 1inch → Uniswap V3 → Balancer V2)的第二次重试。高级用户指南中的“清算实际如何运作”一节为每种情形提供了示例。"
       }
     }
   },
@@ -539,6 +567,14 @@
     "notFound": {
       "title": "页面未找到 — Vaipakam",
       "description": "此地址不是 vaipakam.com 上的页面。"
+    },
+    "support": {
+      "title": "支持与官方联系方式 — Vaipakam",
+      "description": "如何获得 Vaipakam 的帮助、支持能做什么和不能做什么、在哪里报告安全问题,以及 Vaipakam 唯一的官方联系方式。"
+    },
+    "incidents": {
+      "title": "事件 — Vaipakam",
+      "description": "事件发生时 Vaipakam 上会发生什么:更新在哪里发布、暂停会停止什么又保持开放什么、暂停如何结束,以及如何确认一条消息是官方发布的。"
     }
   },
   "notFound": {

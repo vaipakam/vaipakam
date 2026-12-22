@@ -280,7 +280,7 @@ export function balanceText(balance: bigint, decimals: number): string {
  *  fill to the whole (one amount for all or none), one collateral (no
  *  collateral range), the market's term, the guided flows' lifecycle
  *  defaults, and an expiry fixed from the chain's own clock now. */
-export function ticketDraft(input: TicketInput, checked: Extract<TicketCheck, { ok: true }>, market: TicketMarket, chainNow: bigint): PostDraft {
+export function ticketDraft(input: TicketInput, checked: Extract<TicketCheck, { ok: true }>, market: TicketMarket, chainNow: bigint, flexible = false): PostDraft {
   return {
     side: input.side,
     parsed: {
@@ -295,8 +295,9 @@ export function ticketDraft(input: TicketInput, checked: Extract<TicketCheck, { 
       rateBps: checked.rateBps,
       durationDays: market.durationDays,
       expiry: input.expiry,
-      fullTerm: DEFAULT_INPUT.fullTerm,
-      allowsPartialRepay: DEFAULT_INPUT.allowsPartialRepay,
+      fullTerm: flexible ? false : DEFAULT_INPUT.fullTerm,
+      shorterTerm: false,
+      allowsPartialRepay: flexible || DEFAULT_INPUT.allowsPartialRepay,
     },
     pair: { lending: market.lending, collateral: market.collateral, leg: { kind: 'erc20' } },
     expiresAt: expiresAt(input.expiry, chainNow),

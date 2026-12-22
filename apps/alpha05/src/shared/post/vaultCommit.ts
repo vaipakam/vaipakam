@@ -195,24 +195,26 @@ export function assumeSignedOverride(account: Hex): StateOverride {
   return [{ address: account, code: ASSUME_VALID_SIGNER }];
 }
 
-/** How a send step proves the commitment: it reads the vault, names the
+/** How a send step proves a commitment: it reads the vault, names the
  *  prompt, then asks the wallet to sign. */
-export interface ProveIo {
+export interface CommitIo<T> {
   chainId: number;
   readVault: () => Promise<Hex>;
   say: () => void;
-  sign: (typed: ReturnType<typeof offerPostTypedData>) => Promise<Hex>;
+  sign: (typed: T) => Promise<Hex>;
 }
+
+export type ProveIo = CommitIo<ReturnType<typeof offerPostTypedData>>;
 
 export type Proved = { kind: 'proved'; proof: VaultProof } | { kind: 'no-vault'; error: unknown } | { kind: 'not-signed'; error: unknown };
 
 /**
- * The send step's proof of the commitment for `p`, good until `deadline`
- * (the transaction's own deadline, so the commitment lapses with it). The
- * vault is read before any prompt, so an unread vault stops with nothing
- * signed; a fresh nonce makes the commitment this post's alone.
+ * The one way a send step proves any vault commitment, good until
+ * `deadline`. The vault is read before any prompt, so an unread vault stops
+ * with nothing signed; a fresh nonce makes the commitment this step's alone.
+ * `typedFor` builds what is signed in that vault's domain.
  */
-export async function proveOfferPost(io: ProveIo, p: UndatedCreateOfferParams, rentalBufferBps: bigint, deadline: bigint): Promise<Proved> {
+export async function proveCommitment<T>(io: CommitIo<T>, typedFor: (vault: Hex, nonce: bigint, deadline: bigint) => T, deadline: bigint): Promise<Proved> {
   let vault: Hex;
   try {
     vault = await io.readVault();
@@ -222,9 +224,14 @@ export async function proveOfferPost(io: ProveIo, p: UndatedCreateOfferParams, r
   const nonce = freshNonce();
   io.say();
   try {
-    const sig = await io.sign(offerPostTypedData(io.chainId, vault, p, offerSetAside(p, rentalBufferBps), nonce, deadline));
-    return { kind: 'proved', proof: signedProof(nonce, deadline, sig) };
+    return { kind: 'proved', proof: signedProof(nonce, deadline, await io.sign(typedFor(vault, nonce, deadline))) };
   } catch (error) {
     return { kind: 'not-signed', error };
   }
+}
+
+/** The send step's proof of the commitment for `p`, good until `deadline`
+ *  (the transaction's own deadline, so the commitment lapses with it). */
+export function proveOfferPost(io: ProveIo, p: UndatedCreateOfferParams, rentalBufferBps: bigint, deadline: bigint): Promise<Proved> {
+  return proveCommitment(io, (vault, nonce, until) => offerPostTypedData(io.chainId, vault, p, offerSetAside(p, rentalBufferBps), nonce, until), deadline);
 }

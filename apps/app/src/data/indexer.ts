@@ -17,6 +17,7 @@ import { referenceOf, serviceFetch } from '../lib/serviceRequest';
 import { readRequestReference } from '@vaipakam/lib/requestReference';
 import type { IndexerFailureSink } from '../lib/failedRead';
 import type { CollateralLegsJson } from './basketLegs';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 const TIMEOUT_MS = 4_000;
 
@@ -98,7 +99,7 @@ async function fetchIndexerJson<T>(path: string): Promise<IndexerReadOutcome<T>>
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(root + path, {
+    res = await offChainFetch(root + path, {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: ac.signal,
@@ -1284,6 +1285,9 @@ export interface ProtocolKnobValues {
   prepayListingEnabled?: boolean;
   /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
   basketsEnabled?: boolean;
+  /** #4829 — the lowest liquidity tier an asset may have to be named in a
+   *  basket, `'1'` (thinnest) to `'3'` (deepest); unset reads `'3'`. */
+  basketLowestTier?: string;
   prepayListingBufferBps?: string;
   /** #4736 — whether a side's collection may be run by another. */
   claimRunEnabled?: boolean;

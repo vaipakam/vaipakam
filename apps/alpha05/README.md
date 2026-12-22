@@ -59,3 +59,13 @@ Every response carries `X-Robots-Tag: noindex` and `robots.txt` disallows all
 until the cutover. The Worker is listed in `deploy-lag.yml`'s
 `DEPLOY_LAG_HELD` until a Cloudflare Workers Build exists for it; remove the
 hold with the build.
+
+### Developer panel
+
+The footer shows Developer only while a connected account matches one of
+`LENDER_ADDRESS`, `BORROWER_ADDRESS`, `NEW_LENDER_ADDRESS` or
+`NEW_BORROWER_ADDRESS` in the build environment. Set public addresses only,
+then restart Vite or rebuild. Missing or invalid addresses enable nothing.
+The client compares hashes of lowercase addresses. This is a display
+preference for public diagnostics, never authentication or access control.
+Do not put private keys or credentialed RPC URLs into client configuration.

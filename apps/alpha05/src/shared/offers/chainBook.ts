@@ -72,6 +72,8 @@ export function chainBookRow(o: StoredOffer): BookRow {
     // #4734 — the term a fill now binds, and the date it is read from.
     durationDays: BigInt(offerTermNow(o)),
     dueBy: o.dueBy,
+    useFullTermInterest: o.useFullTermInterest,
+    fillMode: o.fillMode,
     tokenId: o.tokenId,
     quantity: o.quantity,
     collateralTokenId: o.collateralTokenId,

@@ -31,6 +31,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { sliceOutcome, useBasketSlices } from '../data/basketSlices';
 import { ConfirmReceipt } from './ConfirmReceipt';
+import { beginFlow } from '../chainOnly/walletReads';
 
 function SliceLine({ asset, amount }: { asset: `0x${string}`; amount: bigint }) {
   const meta = useTokenMeta(asset);
@@ -85,6 +86,7 @@ export function BasketSlicesCard({
   const showControls = stillRecorded && !(outcome && slices.isFetching);
 
   async function retry() {
+    const flow = beginFlow();
     if (!publicClient || !address) return;
     setError(null);
     setBusy(true);
@@ -92,7 +94,7 @@ export function BasketSlicesCard({
       // The retry screens its caller; asking first turns a refusal into a
       // sentence before the wallet prompt.
       await assertWalletNotSanctionedLive(publicClient, readChain.diamondAddress, address);
-      const { receipt } = await write('claimBasketSlices', [BigInt(loanId)]);
+      const { receipt } = await write(flow, 'claimBasketSlices', [BigInt(loanId)]);
       setOutcome(sliceOutcome(receipt.logs, readChain.diamondAddress, BigInt(loanId)));
       onCloseConfirm();
       void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });

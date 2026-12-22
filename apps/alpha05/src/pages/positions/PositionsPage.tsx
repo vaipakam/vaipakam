@@ -1,5 +1,6 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
@@ -35,7 +36,10 @@ export function PositionsPage() {
   const connected = status === 'connected';
   const served = connected && getSupportedChain(chainId) !== null;
   const book = usePositionBook();
-  const [side, setSide] = useState<Side>('all');
+  // #4521: Home's money glance links here already narrowed to one side.
+  const [params] = useSearchParams();
+  const asked = params.get('side');
+  const [side, setSide] = useState<Side>(asked === 'lent' || asked === 'borrowed' ? asked : 'all');
   const keep = (borrowerSide: boolean) => side === 'all' || (side === 'borrowed') === borrowerSide;
 
   const loans = part(book.loans, (d) => ({ ...d, rows: d.rows.filter((r) => keep(r.borrowerSide)) }));
@@ -67,7 +71,7 @@ export function PositionsPage() {
 
   return (
     <main className="page positions" aria-labelledby="positions-title">
-      <h1 id="positions-title">{text('positions.title')}</h1>
+      <h1 id="positions-title"><PlaceIcon place="/positions" size={27} />{text('positions.title')}</h1>
       {!connected && <p className="tier-b">{text('positions.connectPrompt')}</p>}
       {connected && !served && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {served && book.chain && (
@@ -76,9 +80,6 @@ export function PositionsPage() {
           {emptyAll ? (
             <>
               <p className="tier-b home-empty">{format('positions.empty', { chain: book.chain.name })}</p>
-              {/* Goals are the wallet's own records, kept whether or not it
-                  holds a loan, so an empty loan list never hides them. */}
-              {address && <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />}
             </>
           ) : (
             <>
@@ -91,8 +92,6 @@ export function PositionsPage() {
               </div>
               {emptyFiltered && <p className="tier-b">{format('positions.emptyFiltered', { chain: book.chain.name })}</p>}
               <PositionsSummary read={loans} meta={meta} />
-              {side !== 'borrowed' && <LadderSection read={book.loans} meta={meta} />}
-              {side !== 'borrowed' && address && <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />}
               <PayoutsSection read={payouts} />
               <LoansSection read={loans} meta={meta} unit={book.numeraire.data ?? text('home.exposureUnit')} />
               <EndedSection read={ended} meta={meta} payoutKeys={payoutKeys} />
@@ -101,6 +100,12 @@ export function PositionsPage() {
           {/* #3624: shown with or without loans, since a funded Auto-lend
               that has lent nothing yet is still money of the wallet's. */}
           <AutoLendSection />
+          {(emptyAll || side !== 'borrowed') && address && (
+            <section className="position-tools" aria-label={text('positions.lendingTools')}>
+              <LadderSection read={book.loans} meta={meta} />
+              <GoalsSection read={book.loans} meta={meta} chainId={book.chain.chainId} wallet={address} />
+            </section>
+          )}
           <p>
             <Link to="/activity" data-testid="positions-activity-link">
               {text('activity.fromHere')}

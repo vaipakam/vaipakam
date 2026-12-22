@@ -60,6 +60,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // Loan lifecycle
   LoanInitiated: { label: 'Loan started', category: 'loan-open', priority: 90 },
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
+  // #4734 — the term worked out from the request's date, beside LoanInitiated.
+  LoanTermFromDueBy: { label: 'Loan term set by the repay-by date', category: 'loan-open', priority: 10 },
   // #4537 — a basket loan's collateral tokens, stated with its LoanInitiated.
   BasketLegsOpened: { label: 'Loan collateral basket set', category: 'loan-open', priority: 10 },
   // #4537 — each basket leg's tier and liquidation line, recorded at opening.
@@ -409,6 +411,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // #4537 C3c — the exit instruction ran on a basket loan; its BasketRepaySettled row states the amounts.
   BasketExitRun: { label: 'Basket loan exit instruction ran', category: 'loan-repay', priority: 85 },
   BasketLegMoved: { label: 'Basket collateral moved to the borrowing’s holder', category: 'collateral', priority: 30 },
+  // #4537 A4 — the standing top-up on a basket loan (reserve into one leg), and naming that leg.
+  BasketLegTopUpRun: { label: 'Basket loan leg topped up from reserve', category: 'collateral', priority: 30 },
+  ReserveLegSet: { label: 'Reserve leg set for a basket borrowing', category: 'loan-modify', priority: 40 },
   // #4537 C4 — a basket closed out in kind after a leg found no sale route.
   // The split is final; only the lender side's slices stay in the borrower's
   // vault under the lien, owed to the lender's side until their claim. They

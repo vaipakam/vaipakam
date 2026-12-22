@@ -55,6 +55,15 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     /// @custom:event-category informational/config
     event BasketWeakestLegShareSet(uint256 shareBps, address indexed by);
 
+    /// @notice The lowest liquidity tier allowed in a basket changed
+    ///         (VLT-179, PRM-133). Emitted on every call, the same value
+    ///         included.
+    /// @param previous The tier in force before (3 when it was unset).
+    /// @param tier     The tier in force now, 1 (thinnest) to 3 (deepest).
+    /// @param by       The wallet that changed it.
+    /// @custom:event-category informational/config
+    event BasketLowestTierSet(uint8 previous, uint8 tier, address indexed by);
+
     /// @notice Basket loan `loanId`'s legs were stamped at opening: each
     ///         leg's liquidity tier and that tier's liquidation line, in the
     ///         leg record's order. The health factor reads these lines for
@@ -100,6 +109,15 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     /// @notice `shareBps` is outside the weakest-leg share's bounds (25% to 75%).
     error BasketWeakestLegShareOutOfRange(uint256 shareBps);
 
+    /// @notice `tier` is not a tier the basket setting may take: 1
+    ///         (thinnest) to 3 (deepest).
+    error BasketLowestTierOutOfRange(uint8 tier);
+
+    /// @notice `asset`'s liquidity tier now (`tier`, 0 when it has earned
+    ///         none) is below the lowest tier allowed in a basket
+    ///         (`lowest`, VLT-179), so it cannot be named in one.
+    error BasketLegTierBelowLowest(address asset, uint8 tier, uint8 lowest);
+
     /// @notice Leg `asset` has no price the price guard vouches for now
     ///         (`status` is the guard's reading: 1 no price, 2 a price the
     ///         quorum distrusts), so it cannot back a basket.
@@ -135,14 +153,54 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         emit BasketsEnabledSet(enabled, msg.sender);
     }
 
-    /// @notice Whether new basket offers and loans are admitted now.
+    /**
+     * @notice Set the lowest liquidity tier an asset may have to be named in
+     *         a basket (VLT-179, PRM-133): 1 (thinnest) to 3 (deepest).
+     * @dev Widening (a lower tier than in force) is ADMIN_ROLE only, so after
+     *      handover it waits the timelock. Narrowing or the same value is
+     *      ADMIN_ROLE or PAUSER_ROLE, at once. It is asked only when assets
+     *      are named for a basket (posting, every fill): it never changes an
+     *      open loan. Every call emits, the same value included.
+     * @param tier The lowest tier allowed, 1 to 3.
+     * @custom:emits BasketLowestTierSet
+     * @custom:refusals AccessControlUnauthorizedAccount BasketLowestTierOutOfRange
+     * @custom:preview getBasketLowestTier
+     */
+    function setBasketLowestTier(uint8 tier) external {
+        if (tier < LibVaipakam.BASKET_LOWEST_TIER_MIN || tier > LibVaipakam.BASKET_LOWEST_TIER_MAX) {
+            revert BasketLowestTierOutOfRange(tier);
+        }
+        uint8 previous = LibVaipakam.cfgBasketLowestTier();
+        bool widens = tier < previous;
+        if (
+            !LibAccessControl.hasRole(LibAccessControl.ADMIN_ROLE, msg.sender)
+                && (widens || !LibAccessControl.hasRole(LibAccessControl.PAUSER_ROLE, msg.sender))
+        ) {
+            revert LibAccessControl.AccessControlUnauthorizedAccount(
+                msg.sender, widens ? LibAccessControl.ADMIN_ROLE : LibAccessControl.PAUSER_ROLE
+            );
+        }
+        LibVaipakam.storageSlot().basketLowestTier = tier;
+        emit BasketLowestTierSet(previous, tier, msg.sender);
+    }
+
+    /// @notice The lowest liquidity tier allowed in a basket now, 1
+    ///         (thinnest) to 3 (deepest); 3 when it was never set.
+    function getBasketLowestTier() external view returns (uint8) {
+        return LibVaipakam.cfgBasketLowestTier();
+    }
+
     /**
      * @notice The one admission rule for a basket's legs, asked at offer
      *         creation and again at every fill: the switch is on, the legs
      *         have the basket shape (two or three, distinct, none the lending
      *         asset), each leg is an ERC-20 that is not paused, not a platform
-     *         position token, liquid and priced by the guard now, and each leg's terms
-     *         fit its side.
+     *         position token, liquid and priced by the guard now, at or
+     *         above the lowest tier allowed in a basket (VLT-179; a tier of
+     *         0 is below every setting), and each leg's terms fit its side.
+     *         Asked only where assets are named for a basket, never on an
+     *         open loan, so a narrowing refuses a later fill and leaves open
+     *         loans as they are.
      * @dev Diamond-only self-call (`address(this)`), so the offer and fill
      *      hosts near EIP-170 carry one call instead of the rule. A leg is an
      *      ERC-20 by construction: `BasketLeg` carries no token id or type.
@@ -161,6 +219,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         if (!LibVaipakam.storageSlot().basketsEnabled) revert BasketsDisabled();
         LibLoanCollateral.requireBasketShape(legs, lendingAsset);
+        uint8 lowest = LibVaipakam.cfgBasketLowestTier();
         for (uint256 i; i < legs.length; ++i) {
             address a = legs[i].asset;
             if (
@@ -178,9 +237,12 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
             if (OracleFacet(address(this)).checkLiquidity(a) != LibVaipakam.LiquidityStatus.Liquid) {
                 revert BasketLegNotLiquid(a);
             }
+            uint8 tier = LibCollateralStamp.effectiveTier(a);
+            if (tier < lowest) revert BasketLegTierBelowLowest(a, tier, lowest);
         }
     }
 
+    /// @notice Whether new basket offers and loans are admitted now.
     function basketsEnabled() external view returns (bool) {
         return LibVaipakam.storageSlot().basketsEnabled;
     }

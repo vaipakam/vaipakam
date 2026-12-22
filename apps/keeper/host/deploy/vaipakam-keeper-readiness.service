@@ -1,0 +1,40 @@
+# The standby's readiness check (#4795): could this machine take over the
+# keeper now? Runs `keeper-host.mjs --readiness` once, with the keeper's own
+# env file, and records ready or not ready, with every reason, in the
+# keeper's private database. It reads the one-runner lease but never claims
+# it, and it signs and sends nothing. When no machine holds the lease it
+# raises an ops alert: the keeper is running nowhere. It never starts the
+# keeper; a failover is the operator's step (docs/ops/KeeperMachine.md).
+#
+# Started by vaipakam-keeper-readiness.timer, which install.sh and update.sh
+# install but never enable. Enable the timer on the STANDBY only:
+#   systemctl enable --now vaipakam-keeper-readiness.timer
+# and arm it with STANDBY_READINESS_ENABLED=true in /etc/vaipakam/keeper.env.
+
+[Unit]
+Description=Vaipakam keeper: standby readiness check
+Documentation=https://github.com/vaipakam/vaipakam/blob/main/docs/ops/KeeperMachine.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+LoadCredential=keeper.env:/etc/vaipakam/keeper.env
+ExecStart=/usr/bin/env -i /usr/local/bin/node --env-file=%d/keeper.env /opt/vaipakam-keeper/current/keeper-host.mjs --readiness
+TimeoutStartSec=120
+Slice=vaipakam.slice
+Nice=10
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native

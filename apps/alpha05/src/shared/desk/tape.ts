@@ -183,8 +183,8 @@ export function candleFrom(o: Json): Candle {
 
 /** The market's executed rates over the period. Throws the index's own
  *  failure. */
-export async function readCandles(indexer: IndexerClient, chainId: number, m: MarketTerms, period: ChartPeriod): Promise<Candles> {
-  const step = PERIOD_STEP[period];
+export async function readCandles(indexer: IndexerClient, chainId: number, m: MarketTerms, period: ChartPeriod, daily = false): Promise<Candles> {
+  const step = PERIOD_STEP[daily ? '90d' : period];
   const q = new URLSearchParams({
     chainId: String(chainId),
     lendingAsset: m.lending.toLowerCase(),

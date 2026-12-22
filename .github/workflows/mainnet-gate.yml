@@ -98,16 +98,21 @@ jobs:
     # Measured. Run 40055515200 (#2714) timed every chunk unsharded. Run
     # 40072735019 then ran FOUR shards: 60, 81, 100 and 102 min, of which
     # about 24 min is the build and guards every shard repeats. 102 against
-    # 120 was too thin, so there are five: by the same chunk times a shard's
-    # chunks drop from 65-77 to about 56-66 min, about 90 min a shard. Add a
-    # matrix entry before raising this.
+    # 120 was too thin, so there were five: by the same chunk times a shard's
+    # chunks drop from 65-77 to about 56-66 min, about 90 min a shard. Run
+    # 49475642566 (2026-12-15, main e09834a81b) then timed out on all five:
+    # the build and guards before the first chunk had grown to 30-47 min,
+    # and every shard was still running chunks at 120 min (73-90 min of
+    # chunks each, not finished). Twelve shards give each about 2-3 chunks
+    # (35-40 min) after the same 30-47 min of build, about 85 min a shard.
+    # Add a matrix entry before raising this.
     timeout-minutes: 120
     strategy:
       # Every shard runs to completion even when one fails, so one red run
       # names every failing chunk.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     defaults:
       run:
         working-directory: contracts
@@ -279,6 +284,22 @@ jobs:
         run: |
           echo "regression-shard: $SHARDS"
           [ "$SHARDS" = success ]
+
+      # The license map holds on every release ref (#4447). On a v* tag the
+      # root LICENSE's Change Date must also be the tagged commit's UTC day
+      # plus four years: each released version carries its own date.
+      - name: Licenses (Change Date = release day + 4 years on a tag)
+        working-directory: .
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [[ "$REF" == refs/tags/v* ]]; then
+            day="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d HEAD)"
+            echo "release day (tagged commit, UTC): $day"
+            node licensing/check-licenses.mjs --base HEAD --release-day "$day"
+          else
+            node licensing/check-licenses.mjs --base HEAD
+          fi
 
       # Skipped only on a pull request, which cannot reach the release-gate
       # environment (#3541); every other run must pass it.

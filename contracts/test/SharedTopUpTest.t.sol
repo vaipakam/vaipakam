@@ -303,9 +303,13 @@ contract SharedTopUpTest is SetupTest {
         _mockHf(WEAK, 1.2e18);
         _mockHf(STRONG, 4e18);
         assertEq(plan.topUpNowFor(B, WEAK), 0, "shared off: nothing");
+        assertFalse(plan.topUpLiftsTo(B, WEAK, TARGET), "shared off: a sale need not wait");
         _turnOn(KEEP);
         uint256 need = _need(1.2e18);
         assertEq(plan.topUpNowFor(B, WEAK), need, "reserve empty: the shared draw");
+        // Both exit planners ask this read: the draw alone mends the loan, so
+        // no sale runs before it.
+        assertTrue(plan.topUpLiftsTo(B, WEAK, TARGET), "the draw alone reaches the target");
         _fundReserve(500 ether);
         assertEq(plan.topUpNowFor(B, WEAK), need, "both: capped at the need");
         assertEq(plan.topUpNowFor(B, STRONG), 0, "a source is not topped up");

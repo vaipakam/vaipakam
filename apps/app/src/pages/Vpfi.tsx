@@ -14,9 +14,10 @@
  * the platform-level consent toggle, and deposit/withdraw with the
  * standard review receipt before signing.
  */
+import { useLocation } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, Coins, LoaderCircle } from 'lucide-react';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData } from 'viem';
@@ -52,10 +53,15 @@ import {
 import { isPositiveDecimal, captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
 import { ReviewReceipt, type ReceiptData } from '../components/ReviewReceipt';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type VaultAction = 'deposit' | 'withdraw';
 
 export function Vpfi() {
+  // The section fragment from the router's location: in the chain-only
+  // copy the browser's hash is the route itself (#/help#risks), so
+  // window.location.hash would name the route, not the section (#4431).
+  const { hash: routeHash } = useLocation();
   const {
     readChain,
     address,
@@ -63,7 +69,7 @@ export function Vpfi() {
     onSupportedChain,
     walletChain,
   } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const vpfi = useVpfi();
   const { write } = useDiamondWrite();
   // Protected account mode decides what a withdrawal does: paid now, or
@@ -214,6 +220,7 @@ export function Vpfi() {
   }
 
   async function runVaultAction() {
+    const flow = beginFlow();
     // #1028 — kill switch: deposits only (opening exposure). The
     // withdraw path is a close-out and is structurally unkillable.
     if (action === 'deposit' && flowDisabled('vpfi-deposit')) {
@@ -293,7 +300,7 @@ export function Vpfi() {
             setPhase('permitting');
             let signed: Awaited<ReturnType<typeof permit2.sign>> | null = null;
             try {
-              signed = await permit2.sign({
+              signed = await permit2.sign(flow, {
                 token: snapshot.token,
                 amount: amountWei,
                 spender: walletChain.diamondAddress,
@@ -311,7 +318,7 @@ export function Vpfi() {
               // routes classic.
               setPhase('submitting');
               try {
-                await write('depositVPFIToVaultWithPermit', [
+                await write(flow, 'depositVPFIToVaultWithPermit', [
                   amountWei,
                   signed.permit,
                   signed.signature,
@@ -328,7 +335,7 @@ export function Vpfi() {
           // #4242 — no Terms check before the approval: PLT-071 never asks
           // for the Terms on a deposit, and the write gate lists both VPFI
           // deposits as exits.
-          await ensureAllowance({
+          await ensureAllowance({ flow,
             onPrompt: () => setPhase('approving'),
             publicClient,
             walletClient,
@@ -338,13 +345,13 @@ export function Vpfi() {
             amount: amountWei,
           });
           setPhase('submitting');
-          await write('depositVPFIToVault', [amountWei]);
+          await write(flow, 'depositVPFIToVault', [amountWei]);
         }
         setDone(copy.vpfi.depositDone);
       } else {
         setPhase('submitting');
         if (!withdrawReady) throw new Error(withdrawRefusal ?? copy.vpfi.withdrawProtectionUnknown);
-        const { receipt: txReceipt } = await write('withdrawVPFIFromVault', [amountWei]);
+        const { receipt: txReceipt } = await write(flow, 'withdrawVPFIFromVault', [amountWei]);
         // The receipt says what happened: paid now, queued behind the delay,
         // or held in the vault; never assume the wallet was paid.
         const outcome = payoutOutcome(txReceipt.logs, address).kind;
@@ -367,6 +374,7 @@ export function Vpfi() {
   }
 
   async function toggleConsent() {
+    const flow = beginFlow();
     if (!snapshot) return;
     setPhase('pending');
     setError(null);
@@ -382,7 +390,7 @@ export function Vpfi() {
       }
       const turningOff = snapshot.consent;
       const next = !snapshot.consent;
-      await write('setVPFIDiscountConsent', [next]);
+      await write(flow, 'setVPFIDiscountConsent', [next]);
       // Read-after-write honesty: the tx is MINED, so `next` IS the
       // chain state — but public testnet RPCs can serve pre-tx state
       // for several seconds, and an immediate invalidate would refetch
@@ -402,7 +410,7 @@ export function Vpfi() {
         // just opted out of. Best-effort: the opt-out itself already
         // succeeded, and any later balance mutation also pushes.
         try {
-          await write('pokeMyTier', []);
+          await write(flow, 'pokeMyTier', []);
         } catch {
           setError(copy.vpfi.optOutSyncFailed);
         }
@@ -470,7 +478,7 @@ export function Vpfi() {
   // mirrors.
   useEffect(() => {
     if (vpfi.isLoading) return;
-    const hash = window.location.hash;
+    const hash = routeHash;
     if (!hash) return;
     let id = hash.slice(1);
     try {
@@ -484,7 +492,7 @@ export function Vpfi() {
       document.getElementById(id)?.scrollIntoView();
     });
     return () => cancelAnimationFrame(raf);
-  }, [vpfi.isLoading, isConnected]);
+  }, [vpfi.isLoading, isConnected, routeHash]);
 
   // ---- Page states -------------------------------------------------
   // #3824 — the chain's own "not installed" declaration, written by the

@@ -56,7 +56,6 @@
 import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
 import { LegalFacetABI } from '@vaipakam/contracts/abis';
 import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
-import { formatTermsAnnounced } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env, KeeperD1 } from './env';
 import { getChainConfigs } from './env';
 import { passIsArmed } from './keeper';
@@ -112,7 +111,6 @@ export interface ChainDeps {
   nowSec: number;
   run: number;
   budget: number;
-  appOrigin: string;
 }
 
 export interface ChainReport {
@@ -257,11 +255,9 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
     };
     // eslint-disable-next-line no-await-in-loop
     const outcome = await deps.deliver({
-      telegram: { diamond, message },
-      pushSubscriber: sub.push_channel ? sub.wallet : null,
-      text: formatTermsAnnounced(chain.name, { version: a.version, effectiveAt: a.effectiveAt, ...c }, deps.appOrigin),
-      pushTitle: 'New Terms of use announced',
-      deepLinkUrl: deps.appOrigin,
+      diamond,
+      message,
+      push: sub.push_channel ? { subscriber: sub.wallet, locale: sub.locale ?? null, chainName: chain.name } : null,
     });
     if (worthRetrying(outcome)) {
       rep.retry += 1;
@@ -445,7 +441,6 @@ export async function runTermsAnnouncementAlert(env: Env, tick: PassTick): Promi
           nowSec,
           run,
           budget: budget.value,
-          appOrigin: env.FRONTEND_ORIGIN ?? '',
         });
         console.log(describeReport(rep));
         return rep;

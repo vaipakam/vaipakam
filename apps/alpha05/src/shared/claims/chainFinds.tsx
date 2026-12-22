@@ -16,6 +16,7 @@ import type { PublicClient } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
+import { WhyLink } from '../help/WhyLink';
 import { ownKey } from '../reads/identityKey';
 import { mapLimit } from '../reads/mapLimit';
 import { borrowedLoanIds, soldLoanIds, walkComplete, walkPositionTokens, type PositionWalk } from '../reads/positionWalk';
@@ -147,7 +148,11 @@ export function ChainFindsNote({ finds, prefix, testId }: { finds: ChainFindsNot
   const walk = finds.walk;
   return (
     <div data-testid={testId}>
-      <p className="tier-a">{format(`${prefix}.chainFound`, { read: String(walk.read), remembered: String(finds.remembered) })}</p>
+      <WhyLink
+        summaryKey={`${prefix}.chainFound`}
+        detailKey={`${prefix}.chainFoundWhy`}
+        vars={{ read: String(walk.read), remembered: String(finds.remembered) }}
+      />
       {walk.partial && <p className="tier-a">{format(`${prefix}.chainPartial`, { held: String(walk.held), read: String(walk.read), unanswered: String(walk.unanswered) })}</p>}
     </div>
   );

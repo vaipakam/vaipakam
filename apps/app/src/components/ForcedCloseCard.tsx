@@ -72,6 +72,7 @@ import {
   readRouteStanding,
   routeMissingAnswers,
 } from '../data/closeOutRoute';
+import { beginFlow } from '../chainOnly/walletReads';
 
 
 export function ForcedCloseCard({
@@ -349,6 +350,7 @@ export function ForcedCloseCard({
   }
 
   async function closeOut() {
+    const flow = beginFlow();
     // Belt and braces on a money path: no render path may reach a
     // second submit while the first is unreconciled. The `disabled`
     // props above are the UI half; this is the half that survives a
@@ -539,7 +541,7 @@ export function ForcedCloseCard({
         return;
       }
 
-      await write('triggerDefault', [BigInt(loanId), quotedAmount ?? 0n, adapterCalls], {
+      await write(flow, 'triggerDefault', [BigInt(loanId), quotedAmount ?? 0n, adapterCalls], {
         onSubmitted,
         loanStep: feeLoanStep,
       });

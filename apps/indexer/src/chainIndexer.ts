@@ -191,6 +191,11 @@ import {
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { POSITION_NFT_EVENTS, positionNftForDiamond, readPositionHolder, scannedAddresses } from './positionNft';
 import { recordVaultScanState, scanVaultEventLogs, type VaultEventLog } from './vaultEventScan';
+import { PROTECTION_STEP_ROW_EVENTS } from '@vaipakam/lib/termsAlertNotifications';
+
+/** The vault-emitted events the inbox reads (#3719, #4890): the bare role
+ *  change and every protection step the one classifier names. */
+const INBOX_VAULT_EVENTS: ReadonlySet<string> = new Set(['ProtectionRoleChanged', ...PROTECTION_STEP_ROW_EVENTS]);
 import {
   USER_VAULT_SEED_CURSOR_KIND,
   USER_VAULT_SEED_PASS_COST,
@@ -3348,9 +3353,10 @@ async function runChainPass(
       now,
     );
   }
-  // #3719 — the kept manager and recovery changes of the blocks this pass
-  // finished reach the inbox; every finished block's time is already read.
-  const finishedProtectionLogs = keptVaultLogs.filter((l) => l.eventName === 'ProtectionRoleChanged');
+  // #3719 / #4890 — the kept protection steps of the blocks this pass
+  // finished reach the inbox (the role change and every vault step the one
+  // classifier reads); every finished block's time is already read.
+  const finishedProtectionLogs = keptVaultLogs.filter((l) => INBOX_VAULT_EVENTS.has(l.eventName));
   try {
     await materializeNotifications(env.DB, chainId, [...scannedLogs, ...finishedProtectionLogs], blockTimestamps, now);
   } catch (err) {
@@ -6946,6 +6952,22 @@ export async function processLoanLogs(
           .run();
         if ((moved.meta?.changes ?? 0) > 0) entitlementUpdates++;
       }
+    } else if (log.eventName === 'BasketLegTopUpRun') {
+      // #4537 A4 — the standing top-up on a basket loan moved collateral
+      // from the borrowing's collateral reserve into one leg, in the same
+      // vault. A basket loan's single-collateral columns stay empty, and its
+      // legs are read from the chain by the legs lane (collateralLegs.ts),
+      // which reads a loan again once its last event passes its last read.
+      // So the only write is the last event: the lane then reads the raised
+      // leg at a settled block. The amounts are the event's own and stay in
+      // the activity ledger; nothing here guesses a leg figure.
+      const legTouched = await env.DB.prepare(
+        `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+         WHERE chain_id = ? AND loan_id = ?`,
+      )
+        .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, Number(a.loanId as bigint))
+        .run();
+      if ((legTouched.meta?.changes ?? 0) > 0) entitlementUpdates++;
     } else if (log.eventName === 'CollateralSwapped') {
       // #4191 — the loan's whole collateral was swapped for another asset;
       // the loan stays Active on the same record. The event carries the new
