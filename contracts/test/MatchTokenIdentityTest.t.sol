@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -62,7 +63,7 @@ contract MatchTokenIdentityTest is SetupTest {
     }
 
     function _code(uint256 lenderOfferId, uint256 borrowerOfferId) internal view returns (LibOfferMatch.MatchError) {
-        return OfferMatchFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this))
+        return MatchPreviewFacet(address(diamond)).previewMatch(lenderOfferId, borrowerOfferId, address(this), address(this))
             .errorCode;
     }
 

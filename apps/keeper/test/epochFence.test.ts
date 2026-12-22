@@ -167,7 +167,9 @@ describe('the write seam — the guard inside the statement', () => {
     // (The LOCK tables left this list with #1722: the agent owns them now,
     // and its route refuses a request naming another Diamond instead.)
     // (#4201: the fee relayer's display copy and its queue marks join them.)
+    // (#4584: the pass posture the app reads joins them.)
     expect([...written].sort()).toEqual([
+      'keeper_pass_posture',
       'notifications',
       'notify_state',
       'oracle_snapshot_state',

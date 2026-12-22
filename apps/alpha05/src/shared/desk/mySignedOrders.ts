@@ -25,6 +25,7 @@
 import type { Abi, PublicClient } from 'viem';
 import { SignedOfferFacetABI } from '@vaipakam/contracts/abis';
 import { parseStoredOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { nowSeconds, offerTermNow } from '@vaipakam/lib/dueBy';
 import { answerOrNull } from '../reads/answer';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import { lapsesAt, orderHashOf, signedCeiling, type SignedOrderWire } from './signedOrder';
@@ -77,7 +78,12 @@ export function mySignedOrderFrom(row: unknown, signer: Hex, market: SignedMarke
 
 /** One book row as an order on `market`, or null: of `signer`'s only, or
  *  of any maker's when `signer` is null. */
-export function signedOrderRowFrom(row: unknown, market: SignedMarket, signer: Hex | null): MySignedOrder | null {
+export function signedOrderRowFrom(
+  row: unknown,
+  market: SignedMarket,
+  signer: Hex | null,
+  nowSec: bigint = nowSeconds(),
+): MySignedOrder | null {
   if (row === null || typeof row !== 'object') return null;
   const r = row as Record<string, unknown>;
   if (typeof r.orderHash !== 'string' || !HASH.test(r.orderHash)) return null;
@@ -89,7 +95,9 @@ export function signedOrderRowFrom(row: unknown, market: SignedMarket, signer: H
   if (orderHashOf(order) !== r.orderHash) return null;
   if (signer !== null && order.signer !== signer.toLowerCase()) return null;
   if (order.lendingAsset !== market.lending.toLowerCase() || order.collateralAsset !== market.collateral.toLowerCase()) return null;
-  if (order.durationDays !== String(market.durationDays)) return null;
+  // #4734 (Codex #4884 r3) — the order's market is the term a fill now binds,
+  // read through the one rule: an order due by a date signs no term (0).
+  if (offerTermNow(order, nowSec) !== market.durationDays) return null;
   return { orderHash: r.orderHash as Hex, order, replayPending: r.replayPending === true };
 }
 

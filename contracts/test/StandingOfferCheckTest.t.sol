@@ -8,6 +8,7 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -69,7 +70,8 @@ contract StandingOfferCheckTest is SetupTest {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -220,7 +222,7 @@ contract StandingOfferCheckTest is SetupTest {
         StandingOfferCheckFacet.Check memory c = check.checkAgainstRequest(id, req, 950);
         _assertVerdict(c, StandingOfferCheckFacet.Verdict.Refused);
         assertEq(uint8(c.refusedBy), uint8(StandingOfferCheckFacet.RefusedBy.Match));
-        LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(diamond)).previewMatch(id, req, borrower, borrower);
+        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(diamond)).previewMatch(id, req, borrower, borrower);
         assertEq(c.code, uint8(r.errorCode), "the same refusal the match preview names");
         assertTrue(c.code != 0);
     }

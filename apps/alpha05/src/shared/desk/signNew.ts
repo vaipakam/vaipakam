@@ -26,7 +26,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import { readTreasuryFeeBps } from '../offers/reads';
 import { lifRateBpsUp, readLifTerms, type LifTerms } from '../offers/initiationFee';
 import { isContractAnswer } from '../reads/answer';
-import { formatBps } from '../ui/format';
+import { formatBps, formatUtc } from '../ui/format';
 import type { CopyAccess } from '../copy/useCopy';
 import { ASSET_TYPE } from '../nft/nft';
 import { createParams } from '../post/postModel';
@@ -36,10 +36,12 @@ import { figured, textValue } from '../receipt/types';
 import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerClient';
 import { lapseText, orderSentence, type AmountWords } from './cancelSigned';
 import { bookAnswer, nonceAboveFloor, orderHashOf, signedStake, type BookAnswer, type SignedOrderWire } from './signedOrder';
-import { NO_COLLECTION, NO_RATE_LINK } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { boundFromStamp, readStampBasis, stampRows, type StampBasis } from '../risk/openingStamp';
 import { loanRiskKey } from '../risk/keyRisks';
 import { namesTaker } from './privateLink';
+import { selectorOf } from '../capability/routes';
+import type { SignedFormat } from './ticket';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -104,6 +106,10 @@ export interface SignDraft {
   draft: PostDraft;
   order: SignedOrderWire;
   orderHash: Hex;
+  /** #4810 — the maker lets the offer book keep this private order and list
+   *  it from its open time: a second signature, a consent, follows the
+   *  order's. Only an order that opens to any wallet can be published. */
+  publish: boolean;
   /** #4475 — what the borrower's signed bound was read on (see
    *  `SignTerms.stampBasis`); null for a lender's order. */
   stampBasis: StampBasis | null;
@@ -136,11 +142,23 @@ export function identityOf(chainId: number, account: Hex): string {
  * only an on-chain cancel would ever stop it. Each refusal throws: the
  * ticket never builds such a draft in sign mode.
  */
-export function signedOrderFrom(draft: PostDraft, signer: Hex, nonce: bigint, terms: SignTerms, taker: Hex | null = null): SignedOrderWire {
+export function signedOrderFrom(
+  draft: PostDraft,
+  signer: Hex,
+  nonce: bigint,
+  terms: SignTerms,
+  taker: Hex | null = null,
+  openToAllAt: bigint = 0n,
+): SignedOrderWire {
   const { parsed, pair } = draft;
   if (taker !== null && (!ADDRESS.test(taker) || taker.toLowerCase() === ZERO || taker.toLowerCase() === signer.toLowerCase())) {
     throw new Error('a private order names one other wallet as its taker');
   }
+  // #4810 — an open time widens who may take a private order; on an order
+  // open to everyone it has no meaning, and the protocol refuses it. One at
+  // or after the lapse would never open, so the app never signs one.
+  if (openToAllAt !== 0n && taker === null) throw new Error('only a private order opens to any wallet later');
+  if (openToAllAt !== 0n && openToAllAt >= draft.expiresAt) throw new Error('a private order opens to any wallet before it lapses');
   if (pair.leg.kind !== 'erc20') throw new Error('a signed order takes token collateral only');
   if (draft.expiresAt === 0n) throw new Error('a signed order needs an expiry');
   if (parsed.fillMode !== 'aon' || parsed.amount !== parsed.amountMax || parsed.collateralFloor !== parsed.collateral) {
@@ -202,6 +220,11 @@ export function signedOrderFrom(draft: PostDraft, signer: Hex, nonce: bigint, te
     ...NO_RATE_LINK,
     minLiquidationLtvBps: String(p.minLiquidationLtvBps),
     maxLiqDiscountBps: String(p.maxLiqDiscountBps),
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
+    // #4810 — when the named wallet's turn ends and any wallet may take it;
+    // this app signs no taker list yet (#4811).
+    openToAllAt: String(openToAllAt),
   };
 }
 
@@ -214,10 +237,28 @@ export function signDraftFrom(
   chainId: number,
   account: Hex,
   terms: SignTerms,
-  opts: { nonce?: bigint; taker?: Hex | null } = {},
+  opts: { nonce?: bigint; taker?: Hex | null; openToAllAt?: bigint; publish?: boolean } = {},
 ): SignDraft {
-  const order = signedOrderFrom(draft, account, opts.nonce ?? nonceAboveFloor(terms.cancelFloor), terms, opts.taker ?? null);
-  return { identity: identityOf(chainId, account), chainId, draft, order, orderHash: orderHashOf(order), stampBasis: terms.stampBasis };
+  const order = signedOrderFrom(draft, account, opts.nonce ?? nonceAboveFloor(terms.cancelFloor), terms, opts.taker ?? null, opts.openToAllAt ?? 0n);
+  return {
+    identity: identityOf(chainId, account),
+    chainId,
+    draft,
+    order,
+    orderHash: orderHashOf(order),
+    publish: opensToAll(order) && opts.publish !== false,
+    stampBasis: terms.stampBasis,
+  };
+}
+
+/** #4810 — the time an order opens to any wallet; 0 when it never does. */
+export function openToAllTime(o: Pick<SignedOrderWire, 'openToAllAt'>): bigint {
+  return BigInt(o.openToAllAt);
+}
+
+/** #4810 — whether a private order opens to any wallet before it lapses. */
+export function opensToAll(o: Pick<SignedOrderWire, 'openToAllAt'>): boolean {
+  return openToAllTime(o) > 0n;
 }
 
 /** What the review reads from the chain: its clock, and what the signer's
@@ -248,15 +289,34 @@ export async function readSignReview(c: PublicClient, diamond: Hex, order: Signe
   return { chainNow: block.timestamp, free, readAt: Date.now() };
 }
 
+/**
+ * #4810 — the fill this app signs for. Every function taking a signed order
+ * got a new selector with the order's current type, so a Diamond that routes
+ * this one takes what this app signs; one that does not still takes an
+ * earlier type, and nothing signed here could fill there.
+ */
+export const SIGNED_FILL_SELECTOR: Hex = selectorOf(SIGNED_OFFER, 'acceptSignedOffer');
+
+/** The format the protocol here takes, from the routed functions read off
+ *  its loupe (null while unread, with the read's failure when it failed). */
+export function signedFormatOf(routed: ReadonlySet<string> | null | undefined, readError: string | null): SignedFormat {
+  if (routed === null || routed === undefined) return readError !== null ? { unread: readError } : 'reading';
+  return routed.has(SIGNED_FILL_SELECTOR) ? 'current' : 'earlier';
+}
+
 /** What stops the signature, first first; empty when it may be signed. */
-export type SignBlocker = 'no-book' | 'identity' | 'lapsed';
+export type SignBlocker = 'no-book' | 'identity' | 'lapsed' | 'opened';
 
 export function signBlockers(d: SignDraft, r: SignReview | null, ctx: { identity: string | null; bookConfigured: boolean }): SignBlocker[] {
   const out: SignBlocker[] = [];
-  // A private order (#4204) travels by link and never reaches the book.
-  if (!ctx.bookConfigured && !namesTaker(d.order)) out.push('no-book');
+  // A private order (#4204) travels by link and reaches the book only when
+  // its maker schedules it there (#4810).
+  if (!ctx.bookConfigured && (!namesTaker(d.order) || d.publish)) out.push('no-book');
   if (ctx.identity !== d.identity) out.push('identity');
   if (r !== null && r.chainNow >= BigInt(d.order.expiresAt)) out.push('lapsed');
+  // #4810 — a named wallet's turn already over on the chain's clock: the
+  // order would be open to any wallet from the moment it is signed.
+  else if (r !== null && opensToAll(d.order) && r.chainNow >= openToAllTime(d.order)) out.push('opened');
   return out;
 }
 
@@ -276,6 +336,14 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
     { label: text('signNew.rowOrder'), value: textValue(figured((exact) => orderSentence(d.order, amount, copy, exact))), binding: true },
     ...(namesTaker(d.order)
       ? [{ label: text('signNew.rowTaker'), value: { kind: 'text' as const, text: format('signNew.takerOnly', { wallet: d.order.allowedTaker }) }, binding: true }]
+      : []),
+    // #4810 — the named wallet's turn, then any wallet's: signed, so binding.
+    ...(opensToAll(d.order)
+      ? [{ label: text('signNew.rowOpensToAll'), value: { kind: 'text' as const, text: format('signNew.opensToAll', { at: formatUtc(openToAllTime(d.order)) }) }, binding: true }]
+      : []),
+    // The book's keeping is the maker's separate consent, not the order's.
+    ...(opensToAll(d.order)
+      ? [{ label: text('signNew.rowPublication'), value: { kind: 'text' as const, text: text(d.publish ? 'signNew.publishScheduled' : 'signNew.publishPrivate') }, binding: false }]
       : []),
     { label: text('signNew.rowLapses'), value: { kind: 'text', text: lapseText(d.order, copy) }, binding: true },
     { label: text('signNew.rowFills'), value: { kind: 'text', text: text('signNew.fillsWhole') }, binding: true },
@@ -307,13 +375,18 @@ export function signNewReceipt(d: SignDraft, r: SignReview, amount: AmountWords,
     text('signNew.feeCapsNote'),
     text('signedOrders.onlyWay'),
     text('signNew.network'),
-    ...(namesTaker(d.order) ? [text('privateLink.notListed'), text('privateLink.vouch')] : []),
+    ...(namesTaker(d.order)
+      ? [
+          text(!opensToAll(d.order) ? 'privateLink.notListed' : d.publish ? 'signNew.publishNote' : 'signNew.privateOpensNote'),
+          text('privateLink.vouch'),
+        ]
+      : []),
   ];
   const short = stakeShortfall(d, r);
   if (short !== null && short > 0n) {
     consequences.push(figured((exact) => format('signNew.short', { missing: amount(stake.asset, short, exact) })));
   }
-  return { title: text(namesTaker(d.order) ? 'privateLink.reviewTitle' : 'signNew.title'), rows, consequences, ifWrong: text(loanRiskKey(d.draft.side, 'unknown')), prompts: 1, readAt: r.readAt };
+  return { title: text(namesTaker(d.order) ? 'privateLink.reviewTitle' : 'signNew.title'), rows, consequences, ifWrong: text(loanRiskKey(d.draft.side, 'unknown')), prompts: d.publish ? 2 : 1, readAt: r.readAt };
 }
 
 /** The book's answer with the request reference (#3922) of the send that
@@ -323,9 +396,14 @@ export type ListAnswer = BookAnswer & { reference: string | null };
 
 /** Send a signed order to the offer book. A refusal is an answer; no
  *  answer at all leaves whether it was listed unknown. */
-export async function listSignedOrder(indexer: IndexerPoster, rec: SignedRecord): Promise<ListAnswer> {
+export async function listSignedOrder(indexer: IndexerPoster, rec: SignedRecord, publication: Hex | null = null): Promise<ListAnswer> {
   try {
-    const res = await indexer.postJson('/signed-offers', { chainId: rec.chainId, order: rec.order, signature: rec.signature });
+    // #4810 — a private order reaches the book only with the maker's own
+    // consent to list it from its open time, sent beside the order.
+    const body = publication === null
+      ? { chainId: rec.chainId, order: rec.order, signature: rec.signature }
+      : { chainId: rec.chainId, order: rec.order, signature: rec.signature, publication };
+    const res = await indexer.postJson('/signed-offers', body);
     return { ...bookAnswer(res.status, res.body, rec.orderHash), reference: res.reference };
   } catch (e) {
     return e instanceof IndexerUnavailable
@@ -348,6 +426,12 @@ export function refusalSentence(code: string, copy: Copy): string {
       return copy.text('signNew.refusedUsed');
     case 'below-cancel-floor':
       return copy.text('signNew.refusedCancelFloor');
+    case 'publication-withdrawn':
+      return copy.text('signNew.refusedWithdrawn');
+    case 'publication-consent-missing':
+    case 'bad-publication-signature':
+    case 'invalid-publication-signature-shape':
+      return copy.text('signNew.refusedConsent');
     case 'expired':
     case 'deadline-passed':
     case 'invalid-expiresAt':

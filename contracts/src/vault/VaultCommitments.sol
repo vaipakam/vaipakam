@@ -190,7 +190,12 @@ contract VaultCommitments {
             // under it later in this transaction (`LibVaultLienRows`), with
             // the loan terms it signs (#3379 B3 part 2c-3c).
             uint8 held = T.heldClass(kind);
-            if (held != LT.NONE && amount != 0) {
+            if (kind == T.KIND_BASKET_ACCEPT) {
+                // A basket acceptance holds its legs, each checked free
+                // when the basket lien opens under it (#4537 part B).
+                LT.Leg[] memory legs = T.basketStakeOf(terms);
+                if (legs.length != 0) R.holdBasket(h, held, legs, T.obligationOf(kind, terms));
+            } else if (held != LT.NONE && amount != 0) {
                 R.hold(h, held, asset, tokenId, amount, T.obligationOf(kind, terms));
             }
         } else {
@@ -325,7 +330,7 @@ contract VaultCommitments {
                 // call; an owner without code never passes), and the proof
                 // recorded is the signature. Every other kind's call proof
                 // stays this transaction's authorization only.
-                if (kind != T.KIND_ACCEPT || !SignatureChecker.isValidERC1271SignatureNow(_owner(), _digest(h), "")) {
+                if (!T.isAccept(kind) || !SignatureChecker.isValidERC1271SignatureNow(_owner(), _digest(h), "")) {
                     revert CommitmentNotProven(h, proof);
                 }
                 used = T.PROOF_SIG;

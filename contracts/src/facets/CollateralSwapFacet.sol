@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
@@ -127,14 +128,16 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         LibSwap.AdapterCall[] calldata adapterCalls,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        // #4537 — the new asset names a pair slot; a basket key is refused.
+        LibBasketSlot.requirePairKey(newAsset);
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         // Who may swap is the first of the shared checks
         // ({CollateralSwapCheckFacet.requireSwapOpen}), which the preview runs too.
         (address lender, uint256 slotMaxLtvBps) = _openFor(loanId, msg.sender, newAsset, slot);
 
-        address oldAsset = loan.collateralAsset;
-        uint256 oldAmount = loan.collateralAmount;
+        address oldAsset = LibLoanCollateral.asset(loan);
+        uint256 oldAmount = LibLoanCollateral.amount(loan);
         (, uint256 floor) = CollateralSwapCheckFacet(address(this)).expectedSwapOut(oldAsset, newAsset, oldAmount);
         if (minOut > floor) floor = minOut;
 

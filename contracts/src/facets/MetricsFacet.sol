@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
@@ -97,8 +98,8 @@ contract MetricsFacet {
             if (l.assetType == LibVaipakam.AssetType.ERC20) {
                 principalNumeraire += _priceAmount(l.principalAsset, l.principal);
             }
-            if (l.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-                erc20CollateralTvl += _priceAmount(l.collateralAsset, l.collateralAmount);
+            if (LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20) {
+                erc20CollateralTvl += _priceAmount(LibLoanCollateral.asset(l), LibLoanCollateral.amount(l));
             } else {
                 nftCount += 1;
             }
@@ -285,7 +286,7 @@ contract MetricsFacet {
         for (uint256 i = 0; i < aLen; i++) {
             LibVaipakam.Loan storage l = s.loans[active[i]];
             if (l.principalAsset != address(0)) n = _pushUnique(assets, n, l.principalAsset);
-            if (l.collateralAsset != address(0)) n = _pushUnique(assets, n, l.collateralAsset);
+            if (LibLoanCollateral.asset(l) != address(0)) n = _pushUnique(assets, n, LibLoanCollateral.asset(l));
             if (l.prepayAsset != address(0)) n = _pushUnique(assets, n, l.prepayAsset);
         }
         for (uint256 k = 0; k < n; k++) {
@@ -512,7 +513,7 @@ contract MetricsFacet {
         if (LibVaipakam.internalMatchableCollateral(loanId) == 0) return (false, 0);
 
         uint256[] storage candidates = s.assetPairActiveLoanIds[
-            loan.collateralAsset
+            LibLoanCollateral.asset(loan)
         ][loan.principalAsset];
         uint256 n = candidates.length;
         for (uint256 i = 0; i < n; ++i) {
@@ -544,7 +545,7 @@ contract MetricsFacet {
             // Oracle gate — internal match settles at oracle price, so
             // both of the candidate's assets need a fresh reading.
             (bool ok, uint256 price, ) = OracleFacet(address(this))
-                .tryGetAssetPrice(cand.collateralAsset);
+                .tryGetAssetPrice(LibLoanCollateral.asset(cand));
             if (!ok || price == 0) continue;
             (ok, price, ) = OracleFacet(address(this))
                 .tryGetAssetPrice(cand.principalAsset);
@@ -755,7 +756,7 @@ contract MetricsFacet {
             }
             if (
                 l.assetType == LibVaipakam.AssetType.ERC20 &&
-                l.collateralAssetType == LibVaipakam.AssetType.ERC20
+                LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20
             ) {
                 try RiskFacet(address(this)).calculateLTV(l.id) returns (uint256 ltv) {
                     ltvSum += ltv;
@@ -798,7 +799,7 @@ contract MetricsFacet {
                 }
                 totalNftsInVault += 1;
             }
-            if (l.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+            if (LibLoanCollateral.assetType(l) != LibVaipakam.AssetType.ERC20) {
                 totalNftsInVault += 1;
             }
         }
@@ -873,12 +874,12 @@ contract MetricsFacet {
                 if (l.assetType == LibVaipakam.AssetType.ERC20) {
                     totalBorrowedNumeraire += _priceAmount(l.principalAsset, l.principal);
                 }
-                if (l.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-                    totalCollateralNumeraire += _priceAmount(l.collateralAsset, l.collateralAmount);
+                if (LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20) {
+                    totalCollateralNumeraire += _priceAmount(LibLoanCollateral.asset(l), LibLoanCollateral.amount(l));
                 }
                 if (
                     l.assetType == LibVaipakam.AssetType.ERC20 &&
-                    l.collateralAssetType == LibVaipakam.AssetType.ERC20
+                    LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20
                 ) {
                     try RiskFacet(address(this)).calculateHealthFactor(l.id) returns (uint256 hf) {
                         anyBorrow = true;
@@ -953,7 +954,7 @@ contract MetricsFacet {
             LibVaipakam.Loan storage l = s.loans[userLoans[i]];
             if (l.status != LibVaipakam.LoanStatus.Active) continue;
             bool isNftLoan = l.assetType != LibVaipakam.AssetType.ERC20 ||
-                l.collateralAssetType != LibVaipakam.AssetType.ERC20;
+                LibLoanCollateral.assetType(l) != LibVaipakam.AssetType.ERC20;
             if (!isNftLoan) continue;
             if (l.lender == user) { buf[n] = l.lenderTokenId; n += 1; }
             if (l.borrower == user) { buf[n] = l.borrowerTokenId; n += 1; }
@@ -989,8 +990,8 @@ contract MetricsFacet {
             if (l.assetType == LibVaipakam.AssetType.ERC20) {
                 totalDebtNumeraire += _priceAmount(l.principalAsset, l.principal);
             }
-            if (l.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-                totalCollateralNumeraire += _priceAmount(l.collateralAsset, l.collateralAmount);
+            if (LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20) {
+                totalCollateralNumeraire += _priceAmount(LibLoanCollateral.asset(l), LibLoanCollateral.amount(l));
             }
         }
         utilizationRateBps = totalCollateralNumeraire == 0
@@ -1829,9 +1830,9 @@ contract MetricsFacet {
             s.bufferAmount = loan.bufferAmount;
             s.interestRateBps = loan.interestRateBps;
             s.durationDays = loan.durationDays;
-            s.collateralAsset = loan.collateralAsset;
-            s.collateralAmount = loan.collateralAmount;
-            s.collateralAssetType = loan.collateralAssetType;
+            s.collateralAsset = LibLoanCollateral.asset(loan);
+            s.collateralAmount = LibLoanCollateral.amount(loan);
+            s.collateralAssetType = LibLoanCollateral.assetType(loan);
         } else {
             s.principalAsset = offer.lendingAsset;
             s.principalAssetType = offer.assetType;
@@ -1841,9 +1842,9 @@ contract MetricsFacet {
             s.prepayAsset = offer.prepayAsset;
             s.interestRateBps = offer.interestRateBps;
             s.durationDays = offer.durationDays;
-            s.collateralAsset = offer.collateralAsset;
-            s.collateralAmount = offer.collateralAmount;
-            s.collateralAssetType = offer.collateralAssetType;
+            s.collateralAsset = LibLoanCollateral.asset(offer);
+            s.collateralAmount = LibLoanCollateral.amount(offer);
+            s.collateralAssetType = LibLoanCollateral.assetType(offer);
         }
 
         // Symbol + decimals — try/catch each so any non-standard token
@@ -1956,14 +1957,14 @@ contract MetricsFacet {
             s.loanStatus = loan.status;
             s.principalAsset = loan.principalAsset;
             s.principalAssetType = loan.assetType;
-            s.collateralAsset = loan.collateralAsset;
-            s.collateralAssetType = loan.collateralAssetType;
+            s.collateralAsset = LibLoanCollateral.asset(loan);
+            s.collateralAssetType = LibLoanCollateral.assetType(loan);
             s.prepayAsset = loan.prepayAsset;
         } else {
             s.principalAsset = offer.lendingAsset;
             s.principalAssetType = offer.assetType;
-            s.collateralAsset = offer.collateralAsset;
-            s.collateralAssetType = offer.collateralAssetType;
+            s.collateralAsset = LibLoanCollateral.asset(offer);
+            s.collateralAssetType = LibLoanCollateral.assetType(offer);
             s.prepayAsset = offer.prepayAsset;
         }
         (s.principalSymbol, s.principalDecimals) = _assetMeta(s.principalAsset, s.principalAssetType);

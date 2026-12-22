@@ -246,6 +246,10 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       // Post-receipt re-derivation surfaces per-item outcome: claimed
       // items disappear from these lists; skipped items remain.
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
+      // #4537 C4 — a borrower claim also releases a basket's held rest.
+      void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
+      // A lender claim or its retry also moves basket slices (Codex #4824 r7).
+      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
       void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
     } catch (err) {

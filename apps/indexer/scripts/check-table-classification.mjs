@@ -114,6 +114,12 @@ export const CLASSIFICATION = {
     class: 'born-off-chain',
     reason: 'which build of each service ran from when (#3921): seen as it ran, so no replay recreates it',
   },
+  signed_offer_withdrawals: {
+    class: 'born-off-chain',
+    reason:
+      'orders their makers withdrew from the book (#4810): final, so a restore must keep them, ' +
+      'or the old consent could list a withdrawn order again; no replay recreates them',
+  },
   failed_tx_range: {
     class: 'born-off-chain',
     reason: 'the failed-tx pass\'s checkpoints, gaps, audit windows and replaced ranges (#3918), kept with the records they describe',
@@ -159,6 +165,9 @@ export const CLASSIFICATION = {
   activity_participants: { class: 'replay-derived', reason: 'per-event participants, derived from activity_events (#3677)' },
   activity_participants_state: { class: 'replay-derived', reason: 'backfill watermark over activity_events (#3677)' },
   rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
+  collateral_legs: { class: 'replay-derived', reason: 'basket loan and offer legs, read from the Diamond at a settled block (#4537)' },
+  collateral_leg_reads: { class: 'replay-derived', reason: 'the block each basket holder was last read at (#4537)' },
+  basket_leg_stamps: { class: 'replay-derived', reason: 'each basket loan leg\'s tier and line at opening, from BasketLegsStamped (#4537)' },
   lender_pair_wait_daily: { class: 'replay-derived', reason: 'daily time-to-fill figures per pair, a pure function of offers, signed offers, loans and events (#4145)' },
   loan_principal_at_match: { class: 'replay-derived', reason: 'a loan\'s principal read pinned to each internal-match event\'s block (#4145 part 2b); written by the match handler from the same read #760 makes, so a replay rewrites it' },
   offer_position_token: { class: 'replay-derived', reason: 'each offer\'s position token id, fixed at creation, written by the offer insert and the stub heal and never pruned (#4145 part 2b); a replay rewrites it' },
@@ -166,6 +175,7 @@ export const CLASSIFICATION = {
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
+  basket_slot_assets: { class: 'replay-derived', reason: 'the assets each basket Auto-lend slot accepts with the owner\'s cap, folded from BasketSlotSet / BasketSlotCancelled alone (#4537)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
   user_vaults: {
     class: 'replay-derived',
@@ -319,6 +329,7 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason: "the fee relayer's display copy (#4201), rewritten by the relayer on every run; its real limits and spend ledger are in the keeper's private database",
   },
+  keeper_pass_posture: { class: 'replay-derived', reason: "whether each keeper pass judged its switch on (#4584), rewritten by the keeper on every run of the pass; a restored copy would vouch for a stale posture, and a cleared table reads as unknown until the next run" },
   push_rail_status: { class: 'replay-derived', reason: "the keeper's Push rail readiness, republished every watcher run; a restored copy would vouch for a stale configuration" },
   recycle_backing_snapshot: { class: 'replay-derived', reason: 'periodic snapshot of live contract state; re-captured by the scheduled pass, and a restored copy would republish a stale backing verdict' },
   recycle_series_state: { class: 'replay-derived', reason: 'one-time activity_events backfill marker; meaningless without the projection it guards' },

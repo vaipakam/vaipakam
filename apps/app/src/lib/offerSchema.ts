@@ -71,7 +71,9 @@ export const OFFER_DURATION_DEFAULT_DAYS = 30;
 export type OfferSide = 'lender' | 'borrower';
 export type OfferAssetKind = 'erc20' | 'erc721' | 'erc1155';
 
-/** Raw form state — every field is the string the user typed. */
+/** Raw form state — every field is the string the user typed.
+ *  stored-term: the app's own post form; it posts undated offers only, so
+ *  the term typed here is the term posted. */
 export interface OfferFormState {
   offerType: OfferSide;
   assetType: OfferAssetKind;
@@ -291,6 +293,11 @@ export interface CreateOfferPayload {
    *  points (no bound = 0 and 10000). Read only on a borrower offer. */
   minLiquidationLtvBps: number;
   maxLiqDiscountBps: number;
+  /** #4734 — a borrower request's due date (unix seconds) in place of a
+   *  term, or 0 for an offer that names a term. This app posts terms only,
+   *  so it is always 0, and its type says so: the term this payload names
+   *  is its stored term. */
+  dueBy: 0n;
 }
 
 /**
@@ -713,6 +720,8 @@ export function toCreateOfferPayload(
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: stampBound.minLiquidationLtvBps,
     maxLiqDiscountBps: stampBound.maxLiqDiscountBps,
+    // #4734 — a term, never a due-by date.
+    dueBy: 0n,
   };
 }
 
@@ -806,6 +815,8 @@ export function toRefinanceOfferPayload(
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: terms.stampBound.minLiquidationLtvBps,
     maxLiqDiscountBps: terms.stampBound.maxLiqDiscountBps,
+    // #4734 — a term, never a due-by date.
+    dueBy: 0n,
   };
 }
 

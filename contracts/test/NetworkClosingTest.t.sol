@@ -15,6 +15,7 @@ import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -145,7 +146,8 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -357,7 +359,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
         uint64 since = _close();
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.NetworkClosing), "the match preview says why");
         _expectClosing(since);
         OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
@@ -672,7 +674,8 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -859,7 +862,8 @@ contract NetworkClosingFallbackTest is CustodyInvariantBase {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(l);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);

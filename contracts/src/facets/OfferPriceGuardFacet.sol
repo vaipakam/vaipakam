@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -287,7 +290,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (held != OriginationRefusal.None) return held;
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
         LibVaipakam.Offer storage o = s.offers[offerId];
-        OriginationRefusal ex = _exposureRefusal(offerId, o.collateralAssetType, o.lendingAsset, o.collateralAsset, collateralAmount);
+        OriginationRefusal ex = _exposureRefusal(offerId, LibLoanCollateral.assetType(o), o.lendingAsset, LibLoanCollateral.asset(o), collateralAmount);
         if (ex != OriginationRefusal.None) return ex;
         try CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(o, principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
@@ -360,12 +363,16 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         view
         returns (LibCarried.CadenceTerms memory)
     {
+        // #4734 — a due-by request's cadence is admitted on the term a fill
+        // takes now; where none can be taken the caller's preview reports
+        // that first, and the stored term stands in.
+        (uint256 termDays, bool ok) = LibDueBy.tryTerm(o.durationDays, o.dueBy);
         return LibCarried.CadenceTerms({
             lendingAsset: o.lendingAsset,
             assetType: o.assetType,
-            collateralAsset: o.collateralAsset,
-            collateralAssetType: o.collateralAssetType,
-            durationDays: o.durationDays,
+            collateralAsset: LibLoanCollateral.asset(o),
+            collateralAssetType: LibLoanCollateral.assetType(o),
+            durationDays: ok ? termDays : o.durationDays,
             cadence: o.periodicInterestCadence,
             principal: principal
         });
@@ -436,6 +443,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         a new intent in the slot starts with the check on.
      */
     function setIntentCalmCheck(address lendingAsset, address collateralAsset, uint8 slot, bool on) external {
+        LibBasketSlot.requirePairKey(collateralAsset);
         if (slot >= LibVaipakam.MAX_INTENT_SLOTS) revert IntentSlotOutOfRange(slot);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!on && (s.isAggregatorAdapter[msg.sender])) {

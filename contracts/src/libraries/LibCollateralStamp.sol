@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPriceRead} from "./LibPriceRead.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {CollateralConcentrationFacet} from "../facets/CollateralConcentrationFacet.sol";
@@ -86,7 +87,7 @@ library LibCollateralStamp {
             if (!fresh) _clear(loan);
             return;
         }
-        uint8 effTier = effectiveTier(loan.collateralAsset);
+        uint8 effTier = effectiveTier(LibLoanCollateral.asset(loan));
         loan.liquidationLtvBpsAtInit = uint16(LibVaipakam.cfgTierLiquidationLtvBps(effTier));
         // #3685 — the cap and the concentration level from the one host the
         // admission gate reads, so the stamp and the gate cannot differ. At
@@ -97,7 +98,7 @@ library LibCollateralStamp {
         // has moved the pledge onto the new asset.
         (uint256 assetCap,, uint8 level,) = fresh
             ? CollateralConcentrationFacet(address(this)).openingCap(loan.id)
-            : CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(loan.collateralAsset);
+            : CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(LibLoanCollateral.asset(loan));
         loan.initLtvCapBpsAtInit = uint16(assetCap);
         if (level != 0 || !fresh) LibVaipakam.storageSlot().loanConcentrationAtInit[loan.id] = level;
         _stampLiqDiscount(loan, effTier, fresh);
@@ -138,7 +139,7 @@ library LibCollateralStamp {
     function _stampLiqDiscount(LibVaipakam.Loan storage loan, uint8 openingTier, bool fresh) private {
         bool closedForLife = !fresh && loan.liqDiscountTierAtInit == 0;
         // #4083 — the close-out tier under the asset's confidence tier.
-        uint8 tier = closedForLife ? 0 : _liqDiscountTierFrom(loan.collateralAsset, openingTier);
+        uint8 tier = closedForLife ? 0 : _liqDiscountTierFrom(LibLoanCollateral.asset(loan), openingTier);
         if (tier == 0) {
             if (!fresh) {
                 loan.liqDiscountTierAtInit = 0;

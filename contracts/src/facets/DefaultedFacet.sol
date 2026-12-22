@@ -326,8 +326,8 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 LibLoanCollateral.set(loan, LibSanctionedLock.pullToDiamond(
                     s,
                     loan.borrower,
-                    loan.collateralAsset,
-                    loan.collateralAmount,
+                    LibLoanCollateral.asset(loan),
+                    LibLoanCollateral.amount(loan),
                     loanId,
                     OutflowReason.LIQUIDATION
                 ));
@@ -411,18 +411,18 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                         ),
                         (bool, uint256)
                     );
-                    if (loan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
+                    if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20) {
                         LibLoanCollateral.set(loan, arrived);
                     }
                 }
 
                 // Record collateral claim for the lender
                 uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
-                    asset: loan.collateralAsset,
-                    amount: loan.collateralAmount,
-                    assetType: loan.collateralAssetType,
-                    tokenId: loan.collateralTokenId,
-                    quantity: loan.collateralQuantity,
+                    asset: LibLoanCollateral.asset(loan),
+                    amount: LibLoanCollateral.amount(loan),
+                    assetType: LibLoanCollateral.assetType(loan),
+                    tokenId: LibLoanCollateral.tokenId(loan),
+                    quantity: LibLoanCollateral.quantity(loan),
                     claimed: false
                 }));
                 // #592 (ReservationV2 §4.1) — in-kind/illiquid default: the
@@ -434,11 +434,11 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 // collateral can't be VPFI and has no fungible unstake door.
                 if (
                     !parked &&
-                    loan.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
-                    loan.collateralAsset == s.vpfiToken
+                    LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20 &&
+                    LibLoanCollateral.asset(loan) == s.vpfiToken
                 ) {
                     LibEncumbrance.encumberLenderProceeds(
-                        loanId, loan.lender, loan.collateralAsset, lenderKept
+                        loanId, loan.lender, LibLoanCollateral.asset(loan), lenderKept
                     );
                 }
 

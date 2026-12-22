@@ -65,6 +65,8 @@ export const ACCEPT_COMMITMENT_FIELDS = [
   { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
   { name: 'minLiquidationLtvBps', type: 'uint16' },
   { name: 'maxLiqDiscountBps', type: 'uint16' },
+  // #4734 — the offer's due-by date (unix seconds, 0 = none).
+  { name: 'dueBy', type: 'uint64' },
 ] as const;
 
 /** EIP-712 types of the accept commitment. */
@@ -76,8 +78,8 @@ export const ACCEPT_COMMITMENT_TYPES = {
  *  including `nonce` and `deadline`. Numeric fields may be numbers or
  *  bigints, as viem accepts them. */
 export type AcceptTermsLike = {
-  [K in (typeof ACCEPT_COMMITMENT_FIELDS)[number]['name']]: unknown;
-} & { nonce: bigint; deadline: bigint; acceptor?: Address };
+  [K in Exclude<(typeof ACCEPT_COMMITMENT_FIELDS)[number]['name'], 'dueBy'>]: unknown;
+} & { nonce: bigint; deadline: bigint; acceptor?: Address; /** #4734 — absent reads as 0 (none). */ dueBy?: number | bigint };
 
 /** What an accept sets aside in the acceptor's vault. */
 export interface AcceptStake {
@@ -117,7 +119,7 @@ export function acceptCommitmentMessage(terms: AcceptTermsLike): Record<string, 
     deadline: terms.deadline,
     ...acceptStake(terms),
   };
-  for (const { name } of ACCEPT_COMMITMENT_FIELDS) message[name] = terms[name];
+  for (const { name } of ACCEPT_COMMITMENT_FIELDS) message[name] = name === 'dueBy' ? (terms.dueBy ?? 0n) : terms[name];
   return message;
 }
 

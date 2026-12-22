@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ProfileFacet} from "../facets/ProfileFacet.sol";
 import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
@@ -99,10 +100,10 @@ library LibCompliance {
     function loanValueNumeraire(address diamond, LibVaipakam.Loan storage loan) internal view returns (uint256) {
         return loan.assetType == LibVaipakam.AssetType.ERC20
             ? calculateValueNumeraire(
-                diamond, loan.principalAsset, loan.principal, loan.collateralAsset, loan.collateralAmount
+                diamond, loan.principalAsset, loan.principal, LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan)
             )
             : calculateValueNumeraire(
-                diamond, loan.prepayAsset, loan.prepayAmount, loan.collateralAsset, loan.collateralAmount
+                diamond, loan.prepayAsset, loan.prepayAmount, LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan)
             );
     }
 

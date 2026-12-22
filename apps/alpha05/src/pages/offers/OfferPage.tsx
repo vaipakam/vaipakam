@@ -34,6 +34,7 @@ import { formatBps, formatScaled, formatUtc, shortAddress } from '../../shared/u
 import { Notice } from '../../shared/ui/Notice';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { Fact, Facts } from '../position/Facts';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -243,7 +244,7 @@ function OfferBody({
         {!lend && erc20Collateral && o.collateralAmountFilled > 0n && (
           <Fact label={text('offerPage.factCollateralFilled')} value={tokenAmount(o.collateralAmountFilled, o.collateralAsset, meta, format)} unknown={unknown} />
         )}
-        <Fact label={text('offerPage.factDuration')} value={format('offerPage.days', { days: o.durationDays.toString() })} unknown={unknown} />
+        <Fact label={text('offerPage.factDuration')} value={format('offerPage.days', { days: BigInt(offerTermNow(o)).toString() })} unknown={unknown} />
         <Fact label={text('offerPage.factExpires')} value={o.expiresAt > 0n ? formatUtc(Number(o.expiresAt)) : text('offerPage.never')} unknown={unknown} />
         {wouldBorrow && walletChain && <AllInFact offer={o} diamond={walletChain.diamondAddress as Hex} meta={meta} />}
       </Facts>

@@ -266,6 +266,40 @@ else
   FAIL=1
 fi
 
+# ── 1d2b. Collateral read guard ───────────────────────────────────────
+# A loan or offer may carry a basket of collateral legs (#4537), for which the
+# single-collateral fields describe nothing. Every read of those fields goes
+# through LibLoanCollateral, which answers for one collateral and refuses a
+# basket. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d2b/4] collateral read guard (#4537)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-collateral-reads.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ collateral read guard failed — read a loan's or offer's collateral" >&2
+  echo "    through LibLoanCollateral (see above)" >&2
+  FAIL=1
+fi
+
+# The slot lists hold pair slots and basket slots (#4537 A3d); a walk reads a
+# slot's terms only through LibVaipakam.intentAt, and a pair entry refuses the
+# basket key by name before it reads a pair slot. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d2c/4] slot terms read guard (#4537)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-intent-reads.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ slot terms read guard failed — read a slot's terms through" >&2
+  echo "    LibVaipakam.intentAt, or refuse the basket key first (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d4. Loan start/term writer guard ─────────────────────────────────
 # A new loan term is a new position, so a loan's start and term are written
 # only by the steps that ask the Terms rule for every wallet taking the term
@@ -624,6 +658,20 @@ elif node "$SCRIPT_DIR/check-test-proxy-deploy.mjs"; then
 else
   echo "  ✗ test proxy deploy guard failed — deploy the proxy with" >&2
   echo "    ArtifactDeploy.deploy(type(X).name, abi.encode(...)) (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1g4. Licenses (#4447) ───────────────────────────────────────────────
+# Every file's SPDX header, every package.json license field, the group
+# LICENSE and NOTICE files and the root LICENSE's parameters agree with the
+# one map, licensing.json. No compile needed.
+echo
+echo "[predeploy 1g4/4] licenses (#4447)"
+if node "$SCRIPT_DIR/../../licensing/check-licenses.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ licenses out of step with licensing.json — run" >&2
+  echo "    node licensing/apply-headers.mjs, then check again (see above)" >&2
   FAIL=1
 fi
 

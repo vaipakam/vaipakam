@@ -265,6 +265,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -484,6 +504,11 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -506,6 +531,11 @@ export default [
             "name": "coSignature",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "takerProof",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
           }
         ]
       }
@@ -782,6 +812,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -1018,6 +1068,11 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -1040,6 +1095,11 @@ export default [
             "name": "coSignature",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "takerProof",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
           }
         ]
       }
@@ -1316,6 +1376,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -1599,6 +1679,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -1914,6 +2014,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -1963,6 +2083,51 @@ export default [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "revertSignedTakerFailure",
+    "inputs": [
+      {
+        "name": "r",
+        "type": "tuple",
+        "internalType": "struct LibSignedOffer.TakerRule",
+        "components": [
+          {
+            "name": "allowedTaker",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      },
+      {
+        "name": "taker",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "f",
+        "type": "uint8",
+        "internalType": "enum LibSignedOffer.VetFailure"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "pure"
   },
   {
     "type": "function",
@@ -2265,6 +2430,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -2277,6 +2462,57 @@ export default [
       }
     ],
     "stateMutability": "pure"
+  },
+  {
+    "type": "function",
+    "name": "signedTakerVerdict",
+    "inputs": [
+      {
+        "name": "r",
+        "type": "tuple",
+        "internalType": "struct LibSignedOffer.TakerRule",
+        "components": [
+          {
+            "name": "allowedTaker",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      },
+      {
+        "name": "taker",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "proof",
+        "type": "bytes32[]",
+        "internalType": "bytes32[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum LibSignedOffer.VetFailure"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -2541,6 +2777,26 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "takerRoot",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "listOpenAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openToAllAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -2590,6 +2846,11 @@ export default [
             "name": "coSignature",
             "type": "bytes",
             "internalType": "bytes"
+          },
+          {
+            "name": "takerProof",
+            "type": "bytes32[]",
+            "internalType": "bytes32[]"
           }
         ]
       }

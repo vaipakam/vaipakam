@@ -88,10 +88,12 @@ import {
 } from './keeper';
 import { reportSendError } from './submissionQueue';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
+import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
+import { previewBasketMatch, readBasketLegs, runBasketMatchWalk, submitBasketMatch } from './basketMatch';
 import {
   MATCH_BUNDLE_RESERVE_MS,
   matchBundleChainIO,
@@ -116,6 +118,9 @@ import {
 // ABI that no longer carries it left the intent-fill confirmation unable to
 // encode the call at runtime, hidden by the `as Abi` casts.
 export const PREVIEW_INTENT_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewIntent');
+// #4734 — `previewMatch` moved off OfferMatchFacet (to MatchPreviewFacet), so
+// it is taken from the combined Diamond ABI for the same reason.
+export const PREVIEW_MATCH_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewMatch');
 const MATCHER_ABI: Abi = [
   ...(MetricsFacetABI as Abi),
   ...(OfferCreateFacetABI as Abi),
@@ -125,6 +130,7 @@ const MATCHER_ABI: Abi = [
   ...(OfferMatchIntentFacetABI as Abi), // matchIntent — its own host since #1219
   ...(RiskAccessFacetABI as Abi),
   ...PREVIEW_INTENT_ABI,
+  ...PREVIEW_MATCH_ABI,
   ...(AdminFacetABI as Abi), // keepersPaused() self-gate (Codex #748 r3)
   ...(LenderIntentFacetABI as Abi), // rollIntentLoan — #625 WI-2c part 2b
   ...(LenderIntentViewFacetABI as Abi), // the intent feeds + priority snapshot
@@ -212,7 +218,22 @@ export interface OfferLite {
   // accepts. Read only on a borrower's offer ({@link stampMissesBound}).
   minLiquidationLtvBps: number;
   maxLiqDiscountBps: number;
+  // #4734 — a borrower request's due-by date (block timestamp, seconds; 0 or
+  // absent = none). A fill of such a request takes the whole days left to the
+  // date as its term, so `durationDays` is only its term at creation; the
+  // terms a fill could take around the read are in `termWindow`.
+  dueBy?: bigint;
+  termWindow?: { lo: bigint; hi: bigint };
+  /** #3621 / #4733 — the lender offer's "either" bits
+   *  (`LibVaipakam.LIFECYCLE_FLEX_*`). Read only on a lender's offer
+   *  ({@link termsFit}); 0 on an offer read from a Diamond that predates it. */
+  lifecycleFlex: number;
 }
+
+/** #4733 — `LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM`: a full-term-interest
+ *  lender offer takes a full-term borrower offer of the same or a shorter
+ *  term. */
+export const LIFECYCLE_FLEX_SHORTER_TERM = 4;
 
 /** #4475 — what a loan on one collateral would stamp at opening now
  *  (`getOpeningStamp`), and whether the collateral is liquid: collateral
@@ -265,7 +286,8 @@ const FILL_MODE_AON = 1;
 //  AggregatorPaused, Inactive, RetiredVpfiLending, KeeperUnauthorized,
 //  BelowMinFill, ExposureExceeded, DurationTooLong, FullTermRequired,
 //  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …,
-//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30):
+//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30,
+//  DueByTooClose = 31 (#4734)):
 
 /** GLOBAL codes — identical for every intent + borrower this tick, so the whole
  *  pass stops (Codex #748 r2/r3). 3/4 (the master kill-switches) additionally
@@ -314,6 +336,13 @@ const INTENT_ERR_INTENT_DISABLED = 4;
  *  borrower. Named here so the scope is pinned by a test rather than left to
  *  the default. */
 export const INTENT_ERR_TAKEOVER_OFFER = 30;
+
+/** `IntentError.DueByTooClose` (31, #4734): the borrower request names a
+ *  due-by date with less than one whole day left, so no loan opens from it
+ *  any more. Like {@link INTENT_ERR_TAKEOVER_OFFER} it is the BORROWER
+ *  request's verdict, so it stays in the borrower scope: this pairing is
+ *  skipped and the slot goes on to its next borrower. */
+export const INTENT_ERR_DUE_BY_TOO_CLOSE = 31;
 
 /** INTENT-level codes — identical for every BORROWER of this intent, so abandon
  *  the intent (not just the one borrower) rather than burning a preview per
@@ -516,20 +545,48 @@ function bucketKey(o: OfferLite): string {
 }
 
 /**
- * The match core's term rule (`LibOfferMatch`, #3615), checked before a
- * preview is spent on a pair: equal terms always fit, and when both offers
- * chose pro-rata interest a borrower term below the lender's fits too (the
- * loan runs the borrower's term). A full-term pair still needs equal terms.
- * The preview stays the authority; this only keeps pairs it would refuse
- * from using the budget.
+ * The match core's term rule (`LibOfferMatch._durationsAgree`, #3615,
+ * #4733), checked before a preview is spent on a pair: equal terms always
+ * fit. A borrower term below the lender's fits when both offers use the same
+ * interest mode and either that mode is pro-rata, or it is full-term and the
+ * lender offer is marked "this term or shorter" ({@link
+ * LIFECYCLE_FLEX_SHORTER_TERM}); the loan runs the borrower's term. The
+ * preview stays the authority; this only keeps pairs it would refuse from
+ * using the budget.
  */
 export function termsFit(lender: OfferLite, borrower: OfferLite): boolean {
-  if (lender.durationDays === borrower.durationDays) return true;
-  return !lender.useFullTermInterest && !borrower.useFullTermInterest && borrower.durationDays < lender.durationDays;
+  const l = fillTerms(lender);
+  const b = fillTerms(borrower);
+  if (l === null || b === null) return false;
+  // Some term each side could take is equal (a fixed-term offer's window is
+  // its one term).
+  if (l.lo <= b.hi && b.lo <= l.hi) return true;
+  // Otherwise only a borrower term below the lender's can fit, with the same
+  // interest mode on both sides: pro-rata, or full-term with the lender's
+  // "this term or shorter" mark (#4733).
+  if (!(b.lo < l.hi)) return false;
+  if (lender.useFullTermInterest !== borrower.useFullTermInterest) return false;
+  return !lender.useFullTermInterest || (lender.lifecycleFlex & LIFECYCLE_FLEX_SHORTER_TERM) !== 0;
 }
 
-function liftOffer(raw: Record<string, unknown>): OfferLite {
+/** #4734 — the terms a fill of `o` could take, as an inclusive window with its
+ *  low end raised to the shortest term a fill may take; null when no fill can
+ *  be taken (a due-by request with less than one whole day left,
+ *  `DueByTooClose`). An offer read without a window, or with no due-by date,
+ *  has its own term at both ends. Pure. */
+export function fillTerms(o: Pick<OfferLite, 'durationDays' | 'termWindow'>): { lo: bigint; hi: bigint } | null {
+  const w = o.termWindow ?? { lo: o.durationDays, hi: o.durationDays };
+  if (o.termWindow === undefined) return w;
+  if (w.hi < DUE_BY_MIN_TERM_DAYS) return null;
+  return { lo: w.lo < DUE_BY_MIN_TERM_DAYS ? DUE_BY_MIN_TERM_DAYS : w.lo, hi: w.hi };
+}
+
+export function liftOffer(raw: Record<string, unknown>, nowSec: bigint = BigInt(Math.floor(Date.now() / 1000))): OfferLite {
+  const durationDays = BigInt(raw['durationDays'] as bigint | number);
+  // An offer read from a Diamond that predates #4734 carries no due-by date.
+  const dueBy = BigInt((raw['dueBy'] as bigint | number | undefined) ?? 0);
   return {
+    ...(dueBy === 0n ? {} : { dueBy, termWindow: termWindow({ durationDays, dueBy }, nowSec) }),
     id: BigInt(raw['id'] as bigint | number),
     creator: raw['creator'] as Address,
     offerType: Number(raw['offerType']),
@@ -538,7 +595,7 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     collateralAssetType: Number(raw['collateralAssetType']),
     lendingAsset: raw['lendingAsset'] as Address,
     collateralAsset: raw['collateralAsset'] as Address,
-    durationDays: BigInt(raw['durationDays'] as bigint | number),
+    durationDays,
     amount: BigInt(raw['amount'] as bigint | number),
     amountMax: BigInt(raw['amountMax'] as bigint | number),
     amountFilled: BigInt(raw['amountFilled'] as bigint | number),
@@ -552,6 +609,7 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     // read it as none, so nothing is skipped on its account.
     minLiquidationLtvBps: Number((raw['minLiquidationLtvBps'] as number | undefined) ?? 0),
     maxLiqDiscountBps: Number((raw['maxLiqDiscountBps'] as number | undefined) ?? 10_000),
+    lifecycleFlex: Number((raw['lifecycleFlex'] as number | undefined) ?? 0),
   };
 }
 
@@ -1387,11 +1445,16 @@ export async function priorityState(
  *  the borrower scan and by the post-capacity gate (#2564 r1), so an intent no
  *  borrower could fill never spends a priority read. Pure. */
 export function borrowerFitsIntent(intent: LenderIntentSummary, b: OfferLite): boolean {
+  const terms = fillTerms(b);
   return !(
     b.lendingAsset.toLowerCase() !== intent.lendingAsset.toLowerCase() ||
     b.collateralAsset.toLowerCase() !== intent.collateralAsset.toLowerCase() ||
     b.creator.toLowerCase() === intent.owner.toLowerCase() || // self-trade
-    Number(b.durationDays) > intent.maxDurationDays ||
+    // #4734 — a due-by request's term is the days left now; the shortest
+    // term a fill of it could take must be within the slot's longest, and
+    // a request too close to its date fills no more.
+    terms === null ||
+    Number(terms.lo) > intent.maxDurationDays ||
     // The protocol's lifecycle rule (#3619, `LibIntentTerms.lifecycleVerdict`):
     // pro-rata interest only from an intent that opted in, and partial
     // repayment only on pro-rata interest.
@@ -2609,6 +2672,7 @@ async function runOfferMatcherTickForChain(
   run: number,
   share: number,
   recommitArmed = false,
+  basketArmed = false,
   bundleCfg: MatchBundleConfig | null = null,
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
@@ -2640,8 +2704,20 @@ async function runOfferMatcherTickForChain(
     offers,
     Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
   );
+  // #4537 part D — basket offers (a zero single collateral that reads as a
+  // basket) leave the ordinary walk, whose single match refuses them, and
+  // are walked by the basket step when it is armed. An offer whose kind was
+  // not read stays in the ordinary walk, as before.
+  const basketLegs = await readBasketLegs(
+    ctx,
+    offers,
+    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+  );
+  const basketOffers = offers.filter((o) => basketLegs.has(o.id));
   const { lenders, borrowers } = partitionByBucket(
-    offers.filter((o) => !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase()))),
+    offers.filter(
+      (o) => !basketLegs.has(o.id) && !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase())),
+    ),
   );
 
   // #3622 B2 — the fresh lane's offers and caps for this pass.
@@ -2686,15 +2762,56 @@ async function runOfferMatcherTickForChain(
     io: matchWalkChainIO(ctx, bundleCfg),
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
   });
-  const previewCalls = walk.previews;
+  let previewCalls = walk.previews;
   let submits = walk.submits;
-  const { uncertainBorrowers, capacitySpent, notCurrent } = walk;
+  const { uncertainBorrowers, notCurrent } = walk;
+  let capacitySpent = walk.capacitySpent;
   if (walk.bundles > 0) {
     console.log(`[matcher] chain=${ctx.chainId} bundled: ${walk.bundles} bundle(s), ${walk.submits} match(es) landed`);
   }
   if (walk.lanePreviews > 0) {
     console.log(
       `[matcher] chain=${ctx.chainId} fresh lane: ${fresh.size} new or re-priced offer(s), ${walk.lanePreviews} preview(s), ${walk.laneSubmits} match(es) of ${walk.laneAttempts} sent (caps ${lane.previews} / ${lane.submits})`,
+    );
+  }
+
+  // #4537 part D — the basket match step, disarmed unless BASKET_MATCH_ENABLED.
+  // It shares the matcher's per-run limits: what the ordinary walk spent is
+  // not available to it, and it does not start when either is used up.
+  const basketPreviewsLeft = MAX_PREVIEW_CALLS_PER_TICK - previewCalls;
+  const basketSubmitsLeft = MAX_SUBMITS_PER_TICK - submits;
+  if (
+    basketArmed &&
+    basketOffers.length > 0 &&
+    basketPreviewsLeft > 0 &&
+    basketSubmitsLeft > 0 &&
+    !capacitySpent &&
+    !overBudget()
+  ) {
+    const basket = partitionByBucket(basketOffers);
+    const bw = await runBasketMatchWalk({
+      units: offerMatchUnits(basket.lenders, basket.borrowers, run),
+      legs: basketLegs,
+      termsFit,
+      uncertainBorrowers,
+      notCurrent,
+      passEndMs: passEnd,
+      previewsLeft: basketPreviewsLeft,
+      submitsLeft: basketSubmitsLeft,
+      io: {
+        preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
+        submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),
+        termsSide: (L, B, deadlineMs) =>
+          beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
+      },
+      log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
+    });
+    previewCalls += bw.previews;
+    submits += bw.submits;
+    capacitySpent ||= bw.capacitySpent;
+    for (const b of bw.uncertainBorrowers) uncertainBorrowers.add(b);
+    console.log(
+      `[matcher] chain=${ctx.chainId} basket match: ${basketOffers.length} basket offer(s), ${bw.previews} preview(s), ${bw.submits} match(es) of ${bw.attempts} sent, ${bw.refused} refused in simulation`,
     );
   }
 
@@ -2759,12 +2876,14 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
   const chains: ChainConfig[] = getChainConfigs(env);
   const run = runIndex(tick, 60_000);
   const share = freshLaneShare(env.MATCHER_FRESH_LANE_SHARE);
-  // #3629 — the roll pass's held-payment re-commit step ships disarmed.
-  const recommitArmed = passIsArmed(env, 'matcher.heldRecommit', 'HELD_RECOMMIT_ENABLED');
+  // #3629 — the roll pass's held-payment re-commit step ships disarmed. A
+  // sub-step of the armed matcher pass: `subStepArmed`, never `passIsArmed`,
+  // which records a runner of its own (#4584).
+  const recommitArmed = subStepArmed(env, 'matcher', 'held-payment re-commit', 'HELD_RECOMMIT_ENABLED');
+  // #4537 part D — the basket match step ships disarmed.
+  const basketArmed = subStepArmed(env, 'matcher', 'basket match', 'BASKET_MATCH_ENABLED');
   // #4540 — the bundled send ships disarmed; unarmed, every match is its own
   // transaction as before.
-  // A step of the armed matcher pass, so `subStepArmed` (it records nothing
-  // about the pass's own switch).
   const bundleCfg = subStepArmed(env, 'matcher', 'bundled send', 'MATCH_BUNDLE_ENABLED') ? matchBundleConfig(env) : null;
   // Chains side by side (#2572 r5, `runWindow.ts` rule 1): one deadline covers
   // the pass, so in series a slow chain would spend every later chain's window.
@@ -2774,7 +2893,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, bundleCfg);
+        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, basketArmed, bundleCfg);
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,

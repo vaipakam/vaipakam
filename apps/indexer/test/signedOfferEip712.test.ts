@@ -29,7 +29,7 @@ import {
   type Hex,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import {
   SIGNED_OFFER_TYPES,
   SIGNED_OFFER_FIELD_NAMES,
@@ -134,6 +134,8 @@ function makeOrder(overrides: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...overrides,
   };
 }
@@ -148,7 +150,7 @@ describe('signedOfferEip712 — hash agreement with LibSignedOffer.sol', () => {
       SIGNED_OFFER_TYPES.SignedOffer.map((f) => `${f.type} ${f.name}`).join(',') +
       ')';
     expect(derived).toBe(CONTRACT_TYPE_STRING);
-    expect(SIGNED_OFFER_FIELD_NAMES.length).toBe(51);
+    expect(SIGNED_OFFER_FIELD_NAMES.length).toBe(55);
   });
 
   it('orderHashOf equals a manually-assembled keccak256(abi.encode(typehash, ...fields))', () => {
@@ -313,6 +315,9 @@ describe('validateOrder — the POST shape gate', () => {
         maxLoanInitiationFeeBps: '65535',
         allowedTaker: '0xCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
         coSigner: '0xDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD',
+        // #4810: the book holds only orders that become public, so a named
+        // taker carries a time to open to everyone within the order's life.
+        openToAllAt: String(NOW + 3600),
       }),
       NOW,
     );
@@ -339,7 +344,7 @@ describe('validateOrder — the POST shape gate', () => {
     expect(orderHashOf(makeOrder({ startTime: '1' }))).not.toBe(base);
   });
 
-  it('rejects a missing / extra field (exact 51-key contract)', () => {
+  it('rejects a missing / extra field (exact 52-key contract)', () => {
     const missing = makeOrder() as unknown as Record<string, unknown>;
     delete missing.nonce;
     expectError(missing, 'order-field-count');

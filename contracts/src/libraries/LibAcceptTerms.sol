@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultCommitmentTypes as T} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibVaipakam} from "./LibVaipakam.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
  * @title LibAcceptTerms
@@ -82,6 +84,7 @@ library LibAcceptTerms {
         bool rateFarFromAverageAcknowledged; // #3713 §6.4 — the acceptor confirmed taking a rate outside the warning band around the term average. Needed only when the loan's actual rate is outside it; a rate inside when signed and outside when the transaction lands is refused.
         uint16 minLiquidationLtvBps; // #4475 — a BORROWER acceptor's bound on the loan's opening stamp: the lowest liquidation line accepted. Read only when the acceptor is the borrower (a lender's offer); a lender acceptor's value is ignored (the borrower's offer carries it).
         uint16 maxLiqDiscountBps; // #4475 — with the above: the largest liquidation discount accepted (none = 10000).
+        uint64 dueBy; // #4734 — the offer's due-by date (unix seconds, 0 = none): a borrower request's latest due date, each fill's term the whole days left to it. EQUALITY vs the offer.
     }
 
     /// @notice The acceptor's commitment terms for `a` (#3379 B3 part 2c-2):
@@ -143,7 +146,8 @@ library LibAcceptTerms {
                 a.rateFarFromAverageAcknowledged,
                 a.minLiquidationLtvBps,
                 a.maxLiqDiscountBps
-            )
+            ),
+            abi.encode(a.dueBy)
         );
     }
 
@@ -181,5 +185,15 @@ library LibAcceptTerms {
             )
         );
         return keccak256(abi.encodePacked("\x19\x01", ds, commitmentHash(a)));
+    }
+
+    /// @notice Spend `acceptor`'s acceptance nonce `nonce`, refusing one
+    ///         already spent. The one nonce space every acceptance shares,
+    ///         single or basket (#4537): a nonce spent by either can never be
+    ///         spent by the other.
+    function consumeNonce(address acceptor, uint256 nonce) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (s.acceptNonceUsed[acceptor][nonce]) revert IVaipakamErrors.AcceptNonceUsed();
+        s.acceptNonceUsed[acceptor][nonce] = true;
     }
 }

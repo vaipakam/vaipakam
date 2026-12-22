@@ -26,7 +26,7 @@ import {
   RepayPeriodicFacetABI,
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
-import { sideClaimableStatus, type SideClaim } from '../claims/loanClaim';
+import { sideClaimableStatus, sideReadStatus, type SideClaim } from '../claims/loanClaim';
 import { readSideClaim } from '../claims/loanClaimReview';
 import { isLiveStatus, LOAN_STATUS_ACTIVE, type Deadlines, type LoanSummary } from './model';
 import { positionRouteCallFor, readLiveHolderOrNull, readTokenApprovalOrNull } from './positionNft';
@@ -297,6 +297,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
   const scheduled = live && cadence !== 0;
   /** A running ERC-20 loan: one a top-up could apply to. */
   const liveErc20 = live && loan.assetType === 0;
+  const claimShape = { status: Number(loan.status), assetType: Number(loan.assetType) };
   const [
     lender,
     borrower,
@@ -340,8 +341,10 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     liveErc20 ? answerOrNull(read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset])) : null,
     liveErc20 ? answerOrNull(read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then(Number)) : null,
     liveErc20 ? answerOrNull(read<bigint>(PARTIAL_WITHDRAWAL, 'calculateMaxWithdrawable', [loanId])) : null,
-    sideClaimableStatus('lender', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'lender', at) : null,
-    sideClaimableStatus('borrower', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'borrower', at) : null,
+    // #4537 C4 — read with the loan's state, so a basket close-out in kind
+    // is read with the claim (a settled loan may still record lender shares).
+    sideReadStatus('lender', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'lender', at, claimShape) : null,
+    sideClaimableStatus('borrower', Number(loan.status)) ? readSideClaim(client, diamond, loanId, 'borrower', at, claimShape) : null,
     loan.status === LOAN_STATUS_ACTIVE ? readSideClaim(client, diamond, loanId, 'lender', at) : null,
   ]);
 

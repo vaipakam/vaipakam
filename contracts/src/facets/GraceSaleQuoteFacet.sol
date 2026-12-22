@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibGraceSale} from "../libraries/LibGraceSale.sol";
 import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
@@ -85,14 +86,14 @@ contract GraceSaleQuoteFacet is IAmountGetter {
         // The borrower's recovery time after a sequencer outage is theirs: no
         // order by anyone is posted inside it (the fill refuses it too).
         if (LibLoanClock.inOutageWindow()) revert GraceSaleSequencerRecovering(loanId);
-        uint256 pledged = loan.collateralAmount;
+        uint256 pledged = LibLoanCollateral.amount(loan);
         (bool readable, LibDefaultRoute.Route route) = LibGraceSale.routeNow(loan);
         if (!readable) revert GraceSalePriceDistrusted(loanId);
         if (route == LibDefaultRoute.Route.Refused) revert GraceSaleDefaultRefused(loanId);
         plan.route = uint8(route);
         plan.lot = pledged;
         (bool priced, LibFallback.Rate memory rate) =
-            LibFallback.tryOracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+            LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
         if (!priced) {
             plan.sizing = uint8(LibGraceSale.LotSizing.WholeLotAtFloor);
             return plan;
@@ -119,17 +120,18 @@ contract GraceSaleQuoteFacet is IAmountGetter {
         view
         returns (uint256 cAt, uint256 pAt)
     {
-        (, uint256 cNow) = LibPairCalm.price1e18(loan.collateralAsset);
+        address cAsset = LibLoanCollateral.asset(loan);
+        (, uint256 cNow) = LibPairCalm.price1e18(cAsset);
         (, uint256 pNow) = LibPairCalm.price1e18(loan.principalAsset);
         LibPairCalm.Calm calm = (cNow == 0 || pNow == 0)
             ? LibPairCalm.Calm.NoCheckpoint
             : LibPairCalm.calmNow(
-                loan.collateralAsset, loan.principalAsset, cNow, pNow, LibVaipakam.cfgSaleFloor().calmMoveBps
+                cAsset, loan.principalAsset, cNow, pNow, LibVaipakam.cfgSaleFloor().calmMoveBps
             );
         if (calm != LibPairCalm.Calm.Calm) revert GraceSalePairNotCalm(loanId, uint8(calm));
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 hour = block.timestamp / 1 hours - 1;
-        cAt = s.hourlyPriceCheckpoint[loan.collateralAsset][hour].price1e18;
+        cAt = s.hourlyPriceCheckpoint[cAsset][hour].price1e18;
         pAt = s.hourlyPriceCheckpoint[loan.principalAsset][hour].price1e18;
     }
 
@@ -140,7 +142,7 @@ contract GraceSaleQuoteFacet is IAmountGetter {
         view
         returns (uint256)
     {
-        uint8 dC = LibNumeraireValue.tokenDecimals(loan.collateralAsset);
+        uint8 dC = LibNumeraireValue.tokenDecimals(LibLoanCollateral.asset(loan));
         uint8 dP = LibNumeraireValue.tokenDecimals(loan.principalAsset);
         // One division, after the decimal scaling, so the rounding happens in
         // principal base units (a low-decimal collateral loses nothing).

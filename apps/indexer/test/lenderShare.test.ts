@@ -490,6 +490,26 @@ describe('lender own share: the route', () => {
     ]);
   });
 
+  it('leaves out a signed order still held for named takers, and counts it once anyone may take it (Codex #4884 r5)', async () => {
+    const { env, insert } = setup();
+    // The index has read to T0 + 2 days + 100 s. Order A is open to anyone;
+    // order B opens to anyone only after that, so its amount stays private.
+    const order = (hash: string, amount: string, publicFrom: number) =>
+      insert('signed_offers', {
+        chain_id: CHAIN, order_hash: hash, signer: ME, order_json: '{}', signature: '0xsig',
+        offer_type: 0, lending_asset: USDC, collateral_asset: WETH, duration_days: 30,
+        asset_type: 0, collateral_asset_type: 0, interest_rate_bps: 500, interest_rate_bps_max: 500,
+        amount, amount_max: '0', collateral_amount: '1', collateral_amount_max: '1',
+        fill_mode: 0, expires_at: 0, deadline: 0, nonce: '1', status: 'active', filled_amount: '0',
+        created_at: T0 - DAY, updated_at: T0 - DAY, public_from: publicFrom,
+      });
+    order('0x' + '31'.repeat(32), '500', 0);
+    order('0x' + '32'.repeat(32), '700', T0 + 3 * DAY);
+    const q = `chainId=${CHAIN}&from=${T0}&to=${T0 + 2 * DAY}`;
+    const held = parseLenderOwnShareAnswer(await (await get(env, q)).json(), { chainId: CHAIN, wallet: ME, from: T0, to: T0 + 2 * DAY });
+    expect(held.assets).toEqual([{ lendingAsset: USDC, daysCounted: 2, lentSum: '0', waitingSum: '1000', shareBps: 0, daysLeftOut: [] }]);
+  });
+
   it('finds an offer the wallet received by its token, and counts it only from the transfer', async () => {
     const { env, event, insert } = setup();
     // OTHER's offer 5 of 300 DAI (token 55), sent to ME after day 1's moment.

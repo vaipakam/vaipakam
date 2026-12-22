@@ -193,6 +193,7 @@ const copySource = {
     // title only; SeoMeta marks all of these noindex.
     positions: { title: 'My positions — Vaipakam' },
     claims: { title: 'Claims — Vaipakam' },
+    basketAccept: { title: 'Accept a basket offer — Vaipakam' },
     vault: { title: 'My vault — Vaipakam' },
     activity: { title: 'Activity — Vaipakam' },
     // #1960 — noindex like the other per-user surfaces. Without a row
@@ -4875,6 +4876,40 @@ const copySource = {
     optChanged: 'Setting changed.',
   },
 
+  // #4537 C4 round 2 — a basket loan closed out in kind holds the borrower
+  // side's rest when the borrower position's holder was flagged at the
+  // close-out. The card names only what the chain holds; the flag's reason
+  // stays in the flagged wallet's own banner.
+  basketRest: {
+    title: 'Basket collateral held for the borrower’s side',
+    body: 'This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. Your borrower claim on this page releases them into your vault as free balance.',
+    unconfirmed: 'The held basket collateral could not be read just now. Nothing was sent; it is read again shortly.',
+  },
+
+  // #4537 C4 (Codex #4824 r5) — basket collateral still recorded for the
+  // lender's side because a leg's token refused the move at the lender's
+  // claim; collected later with `claimBasketSlices`.
+  basketSlices: {
+    title: 'Basket collateral still to collect',
+    body: 'Your lender claim on this loan could not move every share of its basket collateral: the token of each share below refused the move. Each share stays recorded for the lender’s side, and your lender position token is kept until it is collected. Try again to move what the tokens now accept.',
+    unconfirmed: 'Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.',
+    legsUnread: 'Basket collateral is still recorded for the lender’s side, but the amount of each share could not be read just now.',
+    action: 'Try again to collect',
+    confirmAction: 'Confirm — collect basket collateral',
+    handedOverIntro: 'Moved into your vault, as measured on arrival:',
+    keptIntro: 'Refused again by its token, and still recorded for you:',
+    allCollected: 'Every share is collected. Nothing more is recorded for the lender’s side of this loan.',
+    keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for you; collect it from the card on this page.',
+    receipt: {
+      youReceive: 'Each share whose token now accepts the move, into your vault as free balance. A share still refused stays recorded for a later try.',
+      youLock: 'Nothing.',
+      youMayOwe: 'Only network gas for this one transaction.',
+      youCanLose: 'Nothing. If every share is still refused, the transaction is refused and nothing moves.',
+      fees: 'None.',
+      whenThisEnds: 'When the transaction confirms.',
+    },
+  },
+
   loanSale: {
     // Review-receipt / hint lines (extracted from LoanSaleFlow.tsx +
     // LoanSalePendingCard.tsx inline templates).
@@ -5779,6 +5814,17 @@ const copySource = {
       // asset from the rest of the claim (a top-up made while the loan was
       // in a failed-liquidation state).
       extraCollateral: tmpl('{{amount}} of added collateral', ['amount']),
+      // #4537 C4 — basket collateral an in-kind close-out held for the
+      // borrower's side, released by the same claim.
+      basketRestHeld: tmpl('{{amount}} of basket collateral held for you', ['amount']),
+      // #4537 C4 (Codex #4824 r6) — a lender's basket slice an in-kind
+      // close-out recorded, moved to the lender's vault by the same claim.
+      basketSlice: tmpl('{{amount}} of basket collateral', ['amount']),
+      basketSlicesUnread: 'basket collateral (the amounts could not be read)',
+      // #4537 C4 (Codex #4824 r7) — why a lender whose claim already ran is
+      // still listed: a token refused its slice, which stays recorded.
+      whyBasketSlicesKept:
+        'Your claim ran, but a token refused part of its basket collateral. It stays recorded for you; collect it from the loan page.',
       // #2373 r3 — a payout the claim itself can still change.
       provisionalAmount: tmpl('{{payout}} (may change when you claim)', ['payout']),
       fallbackMayChange:
@@ -5919,6 +5965,99 @@ const copySource = {
     allWorking: 'Waiting for wallet…',
   },
 
+  basketAccept: {
+    // #4537 part F — the basket accept screen.
+    title: 'Accept a basket offer',
+    ledeBorrow:
+      'This lender accepts a basket as collateral: two or three of the assets below, pledged together for one loan.',
+    ledeLend:
+      'This borrower pledges a basket as collateral: the assets below together back one loan.',
+    loading: 'Reading the offer from the chain…',
+    readFailed: 'The offer could not be read. Try again before deciding.',
+    notFound: 'This offer is not open any more.',
+    notBasket: 'This offer is not a basket offer. Open it from the Offer Book.',
+    switchedOff: 'Basket loans are switched off on this network, so this offer cannot be accepted now.',
+    lendingNotPriced: 'The loan asset has no usable price now, so a basket loan cannot open.',
+    loanHeading: 'The loan',
+    principal: tmpl('Loan amount: {{amount}}', ['amount']),
+    rate: tmpl('Interest: {{pct}} a year', ['pct']),
+    term: tmpl('Term: {{term}}', ['term']),
+    cadence: tmpl('Interest payments: {{cadence}}', ['cadence']),
+    legsHeadingBorrow: 'Choose two or three assets to pledge',
+    legsHeadingLend: 'The basket',
+    pledge: tmpl('Pledge {{symbol}}', ['symbol']),
+    amountLabel: tmpl('Amount of {{symbol}}', ['symbol']),
+    legAmount: tmpl('Pledged: {{amount}}', ['amount']),
+    capLabel: tmpl('Your cap for {{symbol}}, as % of its value (optional)', ['symbol']),
+    capHint: 'Empty: the asset counts at its tier’s cap alone.',
+    capInvalid: 'Enter a percentage above 0 and at most 100, with at most two decimals.',
+    lenderCap: tmpl('The lender’s cap for it: {{pct}} of its value', ['pct']),
+    counts: tmpl('Counts at up to {{pct}} of its value if the loan opens now', ['pct']),
+    line: tmpl('Liquidation line: {{pct}}', ['pct']),
+    boundBorrow: tmpl(
+      'Your lowest accepted liquidation line for it: {{pct}}, the line it opens at now. If the line falls before the loan opens, the loan does not open.',
+      ['pct'],
+    ),
+    boundOffer: tmpl('The borrower’s lowest accepted liquidation line for it: {{pct}}', ['pct']),
+    boundAny: 'The borrower accepts any liquidation line for it.',
+    lineBelowBound: tmpl(
+      'The liquidation line for {{symbol}} is {{line}} now, below the borrower’s lowest accepted line of {{bound}}, so the loan would not open now.',
+      ['symbol', 'line', 'bound'],
+    ),
+    rateFarAbove: tmpl(
+      'This rate, {{pct}} a year, is far above the average for this term ({{average}}). The loan opens only if you accept that.',
+      ['pct', 'average'],
+    ),
+    rateFarBelow: tmpl(
+      'This rate, {{pct}} a year, is far below the average for this term ({{average}}). The loan opens only if you accept that.',
+      ['pct', 'average'],
+    ),
+    rateFarAck: 'I accept this rate as it is.',
+    tokenDetailsFailed:
+      'A token’s name or decimals could not be read, so an amount on this screen cannot be shown. Try again before signing.',
+    rateLinked:
+      'This offer’s rate follows the market reference, so the rate shown is the one it would open at now. You sign it as your limit: if the reference moves against you before the loan opens, the loan does not open.',
+    legFiguresPending: 'Reading this asset’s figures…',
+    legFiguresFailed: 'This asset’s figures could not be read. Try again before signing.',
+    pickTooFew: 'Choose at least two assets.',
+    pickTooMany: 'Choose at most three assets.',
+    pickNoAmount: 'Enter an amount for each asset you pledge.',
+    verdictHeading: 'If the loan opened now',
+    verdictPending: 'Checking whether the loan would open…',
+    verdictFailed: 'The opening check could not be read. Try again before signing.',
+    power: tmpl('Borrowing power: {{value}}', ['value']),
+    health: tmpl('Opening health factor: {{hf}}', ['hf']),
+    refused: tmpl('The loan would not open now: {{reason}}', ['reason']),
+    verdictNeedsWallet: 'Connect your wallet to check whether the loan would open for you: the check includes your account’s risk access.',
+    priceReadRetry:
+      'The price check ran out of room before it finished, so nothing was decided. Read it again before signing.',
+    readAgain: 'Read again',
+    legBlockedHolder: tmpl(
+      'The offer creator’s risk settings do not cover {{symbol}} now, so this basket cannot be accepted with it.',
+      ['symbol'],
+    ),
+    legBlockedTier: tmpl(
+      '{{symbol}} needs a higher risk level than your vault allows now. You can raise it under Settings → Risk access, then come back.',
+      ['symbol'],
+    ),
+    legBlockedAccess: tmpl(
+      'The risk-access rules block {{symbol}} for your account now: it needs a standing acknowledgement this screen cannot collect.',
+      ['symbol'],
+    ),
+    accessClear: 'The access check for each asset passed for the offer creator and for you, as the network stands now.',
+    accessGateOff:
+      'This network has the risk-access check switched off, so no asset was checked against the offer creator’s or your risk level.',
+    approvalsNote:
+      'Your wallet asks you to sign the terms, then to approve each token the loan takes from your wallet, then to send the transaction.',
+    submit: 'Sign and accept',
+    waiting: 'Checking before your wallet opens…',
+    back: 'Back to the Offer Book',
+    doneTitle: 'Basket loan opened',
+    doneBody:
+      'The loan is open. Its collateral assets are in the borrower’s own vault, locked to this loan until it ends.',
+    donePositions: 'See your positions',
+  },
+
   offers: {
     rentalListing: 'NFT rental',
     dailyFeeLoading: 'daily fee loading…',
@@ -5927,6 +6066,12 @@ const copySource = {
     yearly: 'yearly',
     collateralLabel: 'collateral',
     collateralNone: 'none',
+    // #4537 — a basket offer's collateral is two or three assets, never
+    // "none". A lender's basket offer names the assets it accepts; a
+    // borrower's names what it pledges.
+    collateralBasketAccepts: tmpl('a basket of two or three of {{assets}}', ['assets']),
+    collateralBasketPledges: tmpl('a basket of {{legs}}', ['legs']),
+    collateralBasketNotRead: 'a basket (its assets are not read yet)',
     // UX3-007 — shown only when the record positively flags the collateral
     // illiquid; absence is never presented as "liquid".
     // #2378 r2 — the flag is the offer's creation-time record; acceptance
@@ -6284,9 +6429,20 @@ const copySource = {
       // #3327 — a signed offer whose maker limited who may take it, or
       // that needs a co-signer this app cannot ask yet: depth, no Fill.
       restrictedBadgeTooltip:
-        'A signed offer its maker has limited: it is reserved for one wallet, or each fill needs approval from the maker’s co-signer, which this app can’t request yet. It counts as depth but has no Fill button here.',
+        'A signed offer its maker has limited: it is reserved for wallets its maker chose, or each fill needs approval from the maker’s co-signer, which this app can’t request yet. It counts as depth but has no Fill button here.',
       reservedForOtherTaker:
         'This offer is reserved for another wallet, so it can’t be taken from this one.',
+      // #4810 — an order whose maker chose who may take it first: a named
+      // wallet, then a list, then everyone from a set time. This app sends
+      // no list proof, so a listed wallet waits for the open time too.
+      reservedForChosenTakers:
+        'This offer is open only to wallets its maker chose, and this app can’t yet show that a wallet is one of them, so it can’t be taken here.',
+      opensToAllAt: tmpl(
+        `This offer is open only to wallets its maker chose until {{when}}. From then, any wallet can take it.`,
+        ['when'],
+      ),
+      takerRuleMalformed:
+        'This offer’s rule for who may take it is not one the protocol accepts, so no wallet can take it.',
       needsCoSigner:
         'This offer needs its maker’s co-signer to approve each fill, and this app can’t request that approval yet, so it can’t be taken here.',
       feeAboveCap:
@@ -7340,6 +7496,7 @@ const copySource = {
     itemLabel: tmpl(`{{noun}} #{{id}} — {{what}}`, ['noun', 'id', 'what']),
     lenderProceeds: 'your proceeds',
     lenderRentalFeesNft: 'fees + your NFT back',
+    lenderBasketSlices: 'basket collateral still to collect',
     borrowerBufferBack: 'your buffer back',
     borrowerSurplus: 'surplus after liquidation, if any',
     borrowerResidual: 'residual after the internal match',
@@ -7681,6 +7838,25 @@ const copySource = {
       LoanFallbackPending: 'Settlement pending after a failed sale',
       LoanKeeperEnabled: 'Keeper permission updated',
       LoanPartiallyLiquidated: 'Loan partly liquidated',
+      BasketSaleSettled: 'Basket collateral sale settled',
+      BasketPeriodicInterestSettled: 'Interest paid from a basket collateral sale',
+      BasketLegSold: 'Basket collateral asset sold',
+      BasketLegReturned: 'Basket collateral asset returned to the vault',
+      BasketLiquidated: 'Basket loan liquidated',
+      BasketDefaulted: 'Basket loan defaulted',
+      BasketReduced: 'Basket loan reduced by a liquidation',
+      BasketReduceSettled: 'Basket loan reduce settled',
+      BasketRepaySettled: 'Basket loan repayment from a collateral sale',
+      BasketExitRun: 'Basket loan exit instruction ran',
+      BasketLegMoved: 'Basket collateral moved to the borrowing’s holder',
+      BasketInKindSplit: 'Basket loan closed out in kind',
+      BasketLegUnsold: 'Basket collateral asset could not be sold',
+      BasketLegSplit: 'Basket collateral asset split in kind',
+      BasketTreasuryShareTaken: 'Protocol share of a basket collateral asset taken',
+      BasketSliceHandedOver: "Basket collateral owed to the lender's side handed over",
+      BasketSliceKept: "Basket collateral owed to the lender's side, waiting for their claim",
+      BasketRestHeld: "Basket collateral held for the borrower's side until their claim",
+      BasketRestReleased: "Basket collateral held for the borrower's side claimed",
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',
@@ -7708,6 +7884,9 @@ const copySource = {
       ApprovalForAll: 'Approval for all position NFTs',
       NFTMinted: 'Position NFT minted',
       OfferCreatedDetails: 'Offer created',
+      BasketLegsOffered: 'Offer collateral basket set',
+      BasketLegsOpened: 'Loan collateral basket set',
+      BasketLegsStamped: 'Basket collateral lines recorded',
       OfferCanceledDetails: 'Offer cancelled',
       OfferPriceGuardSet: 'Offer price guard updated',
       UserVaultCreated: 'Vault created',
@@ -7791,6 +7970,8 @@ const copySource = {
       NotificationFeeConsentSet: 'Paid notification billing consent updated',
       LenderIntentSet: 'Standing lending intent set',
       LenderIntentCancelled: 'Standing lending intent cancelled',
+      BasketSlotSet: 'Basket Auto-lend slot set',
+      BasketSlotCancelled: 'Basket Auto-lend slot cancelled',
       LenderIntentPrioritySet: 'Priority routing setting updated',
       LendingBalanceAdded: 'Added to Auto-lend balance',
       LendingBalanceSet: 'Auto-lend balance updated',
@@ -8224,6 +8405,7 @@ const copySource = {
     // tokenSecurity.gate*(leg): "The loan asset …" / "The collateral …".
     securityLegLoanAsset: 'loan asset',
     securityLegCollateral: 'collateral',
+    securityLegBasket: tmpl('collateral asset {{n}}', ['n']),
     counterAssetBorrowed: 'Borrowed asset',
     counterAssetCollateral: 'Collateral asset',
     liveFeesLoaded: 'Live fee terms loaded',
@@ -8440,6 +8622,10 @@ const copySource = {
     leftOut: tmpl(
       'Left out: {{oneAddress}} offers whose first fill was taken by the wallet that posted them, offers made at the moment they filled, and sale, offset and refinance offers.',
       ['oneAddress'],
+    ),
+    leftOutHeld: tmpl(
+      'Also left out: {{count}} signed offers reserved for named wallets that filled, were cancelled or ended before they opened to everyone. A reserved offer counts from when it opens.',
+      ['count'],
     ),
     rule: tmpl('Counted from offers posted in the window, at least {{min}} of them; times read as nearest rank.', ['min']),
     asOf: tmpl('Computed {{when}}.', ['when']),
@@ -9262,6 +9448,9 @@ const copySource = {
     claimRun: 'Collection run by another',
     claimRunHint:
       'Whether a holder may allow anyone to run their side’s collection into the holder’s own vault after repayment. Off refuses new allowances and every such run; the holder’s own collection stays open.',
+    baskets: 'Basket collateral',
+    basketsHint:
+      'Whether an offer may name a basket: two or three collateral tokens in place of one. Off refuses new basket offers and the opening of a loan from one already posted; basket loans already open keep every step.',
     rewardsHeading: 'VPFI fee tariff and rewards',
     fullTariff: 'Full VPFI fee tariff',
     fullTariffHint:

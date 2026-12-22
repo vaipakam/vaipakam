@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibCarried} from "./LibCarried.sol";
 import {LibPairCalm} from "./LibPairCalm.sol";
 
@@ -116,9 +117,9 @@ library LibOfferPriceGuard {
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (
             o.assetType != LibVaipakam.AssetType.ERC20
-                || o.collateralAssetType != LibVaipakam.AssetType.ERC20
+                || LibLoanCollateral.assetType(o) != LibVaipakam.AssetType.ERC20
         ) revert OfferPriceGuardUnpriced(offerId);
-        (bool okC, uint256 pC) = LibPairCalm.price1e18(o.collateralAsset);
+        (bool okC, uint256 pC) = LibPairCalm.price1e18(LibLoanCollateral.asset(o));
         (bool okP, uint256 pP) = LibPairCalm.price1e18(o.lendingAsset);
         if (!okC || !okP) revert OfferPriceGuardUnpriced(offerId);
         s.offerPriceGuard[offerId] = LibVaipakam.OfferPriceGuard({
@@ -166,12 +167,28 @@ library LibOfferPriceGuard {
         address collateralAsset,
         uint8 slot
     ) internal view returns (Status) {
-        if (s.intentCalmCheckOff[owner][lendingAsset][collateralAsset][slot]) return Status.Off;
-        (bool okC, uint256 pC) = LibPairCalm.price1e18(collateralAsset);
+        return intentLegStatus(s, owner, lendingAsset, collateralAsset, slot, collateralAsset);
+    }
+
+    /// @notice Where the calm check of the slot keyed `(owner, lendingAsset,
+    ///         keyCollateral, slot)` stands for the pair of `lendingAsset`
+    ///         and `asset`. A pair slot asks its own collateral
+    ///         (`asset == keyCollateral`); a basket slot (`keyCollateral`
+    ///         zero) asks each leg's asset, under its one switch.
+    function intentLegStatus(
+        LibVaipakam.Storage storage s,
+        address owner,
+        address lendingAsset,
+        address keyCollateral,
+        uint8 slot,
+        address asset
+    ) internal view returns (Status) {
+        if (s.intentCalmCheckOff[owner][lendingAsset][keyCollateral][slot]) return Status.Off;
+        (bool okC, uint256 pC) = LibPairCalm.price1e18(asset);
         (bool okP, uint256 pP) = LibPairCalm.price1e18(lendingAsset);
         if (!okC || !okP) return Status.Unpriced;
         LibPairCalm.Calm calm = LibPairCalm.calmNow(
-            collateralAsset, lendingAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
+            asset, lendingAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
         );
         if (calm == LibPairCalm.Calm.NoCheckpoint) return Status.NoCheckpoint;
         if (calm == LibPairCalm.Calm.Moving) return Status.NotCalm;
@@ -200,13 +217,14 @@ library LibOfferPriceGuard {
         if (g.maxMoveBps == 0) return (Status.Off, 0);
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (o.creator == address(0)) return (Status.NoOffer, 0);
-        (bool okC, uint256 pC) = LibPairCalm.price1e18(o.collateralAsset);
+        address cAsset = LibLoanCollateral.asset(o);
+        (bool okC, uint256 pC) = LibPairCalm.price1e18(cAsset);
         (bool okP, uint256 pP) = LibPairCalm.price1e18(o.lendingAsset);
         if (!okC || !okP) return (Status.Unpriced, 0);
         moveBps = LibPairCalm.moveBps(pC, pP, g.refCollateralPrice1e18, g.refPrincipalPrice1e18);
         if (moveBps > g.maxMoveBps) return (Status.Moved, moveBps);
         LibPairCalm.Calm calm = LibPairCalm.calmNow(
-            o.collateralAsset, o.lendingAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
+            cAsset, o.lendingAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
         );
         if (calm == LibPairCalm.Calm.NoCheckpoint) return (Status.NoCheckpoint, moveBps);
         if (calm == LibPairCalm.Calm.Moving) return (Status.NotCalm, moveBps);

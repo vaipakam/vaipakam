@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -18,6 +20,7 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
+import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LegalFacet} from "./LegalFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
@@ -45,11 +48,8 @@ import {ReferralFacet} from "./ReferralFacet.sol";
  *      `AcceptError` enum stay defined on `OfferAcceptFacet` (their ABI home is
  *      unchanged, so consumers keep referencing `OfferAcceptFacet.AcceptPreview`
  *      / `.AcceptError`); this facet returns and populates those qualified
- *      types. The KYC numeraire value is read via the PUBLIC
- *      `OfferAcceptFacet.calculateTransactionValueNumeraire` cross-facet view
- *      (the same one `RiskAccessFacet`/the aggregator adapter use) rather than
- *      the private `_calculateTransactionValueNumeraire`, which stays on
- *      OfferAcceptFacet next to `_acceptOffer`.
+ *      types. The KYC numeraire value is the accept's own rule,
+ *      {LibTransactionValue.ofOffer}, on the same offer value (#4734).
  */
 contract OfferPreviewFacet {
     /// @notice The offer does not exist (zero creator).
@@ -138,6 +138,11 @@ contract OfferPreviewFacet {
         OfferAcceptFacet.AcceptError preBlock
     ) private view returns (OfferAcceptFacet.AcceptPreview memory preview) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // #4734 — a due-by request is quoted on the term a fill takes now
+        // ({LibDueBy}). None can be taken only once the request has expired
+        // (its end is at least a day before its date), which the chain below
+        // reports as `OfferExpired`.
+        LibDueBy.tryResolve(offer);
 
         // ─── Happy-path projections (populated unconditionally) ─────
         bool _isErc20 = offer.assetType == LibVaipakam.AssetType.ERC20;
@@ -152,7 +157,7 @@ contract OfferPreviewFacet {
         preview.interestRateBps = _isErc20
             ? (_isLender ? offer.interestRateBps : offer.interestRateBpsMax)
             : offer.interestRateBps;
-        preview.collateralAmount = offer.collateralAmount;
+        preview.collateralAmount = LibLoanCollateral.amountMem(offer);
 
         // #3635 A — a rate-linked offer opens at its EFFECTIVE endpoint for
         // its term (`RateLinkFacet.originationRate`), so the preview quotes
@@ -183,7 +188,7 @@ contract OfferPreviewFacet {
         if (_saleLoanId != 0) {
             LibVaipakam.Loan storage _saleLoan = s.loans[_saleLoanId];
             preview.effectivePrincipal = _saleLoan.principal;
-            preview.collateralAmount = _saleLoan.collateralAmount;
+            preview.collateralAmount = LibLoanCollateral.amount(_saleLoan);
         }
 
         // Collateral residual refund — only fires for borrower offers
@@ -199,11 +204,11 @@ contract OfferPreviewFacet {
         if (
             !_isLender
                 && _isErc20
-                && offer.collateralAssetType == LibVaipakam.AssetType.ERC20
-                && offer.collateralAmountMax > offer.collateralAmount
+                && LibLoanCollateral.assetTypeMem(offer) == LibVaipakam.AssetType.ERC20
+                && offer.collateralAmountMax > LibLoanCollateral.amountMem(offer)
         ) {
             preview.collateralResidualRefund =
-                offer.collateralAmountMax - offer.collateralAmount;
+                offer.collateralAmountMax - LibLoanCollateral.amountMem(offer);
         }
 
         // LIF estimate. ERC-20 path only — NFT rental offers don't
@@ -374,7 +379,7 @@ contract OfferPreviewFacet {
         // re-enter the reverting helper (`LibFacet.requireAssetNotPaused`).
         if (
             s.assetPaused[offer.lendingAsset]
-                || s.assetPaused[offer.collateralAsset]
+                || s.assetPaused[LibLoanCollateral.assetMem(offer)]
         ) {
             preview.errorCode = OfferAcceptFacet.AcceptError.AssetPaused;
             return preview;
@@ -407,15 +412,11 @@ contract OfferPreviewFacet {
             return preview;
         }
         // KYC threshold — both sides must clear the tier gate at the projected
-        // transaction value. Reads the numeraire via the PUBLIC cross-facet view
-        // (the private impl stays on OfferAcceptFacet next to `_acceptOffer`).
+        // transaction value.
         {
-            uint256 _valueNumeraire = offerId != 0
-                ? OfferAcceptFacet(address(this)).calculateTransactionValueNumeraire(
-                    offerId,
-                    preview.effectivePrincipal
-                )
-                : _unstoredTransactionValue(offer, preview.effectivePrincipal);
+            // #4734 — the accept's own rule on the same offer value, stored
+            // or not ({LibTransactionValue.ofOffer}).
+            uint256 _valueNumeraire = LibTransactionValue.ofOffer(offer, preview.effectivePrincipal);
             // #3744 — the accept's own rule: creator, the offer token's
             // holder and the acceptor.
             if (!LibCompliance.offerPartiesMeetKYC(offer.creator, offerHolder, acceptor, _valueNumeraire)) {
@@ -537,7 +538,7 @@ contract OfferPreviewFacet {
                     holder: offerHolder,
                     acceptor: acceptor,
                     cadence: LibCadenceAdmission.originationTermsFromMemory(offer, preview.effectivePrincipal),
-                    collateralAsset: offer.collateralAsset,
+                    collateralAsset: LibLoanCollateral.assetMem(offer),
                     collateralAmount: preview.collateralAmount,
                     borrowerOffer: offer.offerType == LibVaipakam.OfferType.Borrower,
                     minLiquidationLtvBps: offer.minLiquidationLtvBps,
@@ -706,6 +707,22 @@ contract OfferPreviewFacet {
             return OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap;
         }
         if (f == LibSignedOffer.VetFailure.TakerNotAllowed) return OfferAcceptFacet.AcceptError.SignedOfferTakerNotAllowed;
+        // #4810 — the taker rule's refusals, one code each, matching the
+        // fill's named reverts.
+        if (f == LibSignedOffer.VetFailure.TakerNotListed) return OfferAcceptFacet.AcceptError.SignedOfferTakerNotListed;
+        if (f == LibSignedOffer.VetFailure.TakerListAndTaker) {
+            return OfferAcceptFacet.AcceptError.SignedOfferTakerListAndTaker;
+        }
+        if (f == LibSignedOffer.VetFailure.OpenTimeWithoutTaker) {
+            return OfferAcceptFacet.AcceptError.SignedOfferOpenTimeWithoutTaker;
+        }
+        if (f == LibSignedOffer.VetFailure.ListTimeWithoutBoth) {
+            return OfferAcceptFacet.AcceptError.SignedOfferListTimeWithoutBoth;
+        }
+        if (f == LibSignedOffer.VetFailure.OpenTimeNotAfterListTime) {
+            return OfferAcceptFacet.AcceptError.SignedOfferOpenTimeNotAfterListTime;
+        }
+        if (f == LibSignedOffer.VetFailure.ListNotYetOpen) return OfferAcceptFacet.AcceptError.SignedOfferListNotYetOpen;
         if (f == LibSignedOffer.VetFailure.CoSignatureInvalid) {
             return OfferAcceptFacet.AcceptError.SignedOfferCoSignatureInvalid;
         }
@@ -724,6 +741,9 @@ contract OfferPreviewFacet {
                 // the signed path cannot take.
                 || (params.lifecycleFlex != 0 && params.offerType != LibVaipakam.OfferType.Lender)
                 || (params.lifecycleFlex & ~LibVaipakam.LIFECYCLE_FLEX_MASK) != 0
+                // "This term or shorter" only on a full-term-interest offer
+                // (`ShorterTermNeedsFullTermInterest` at the fill).
+                || (params.lifecycleFlex & LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM != 0 && !params.useFullTermInterest)
         ) return OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape;
         // `OfferCreateFacet._createOfferSetup`'s live gates, at their place in
         // the fill: before the stake is read. Either can change after the
@@ -760,6 +780,7 @@ contract OfferPreviewFacet {
         offer.collateralAmount = params.collateralAmount;
         offer.collateralAmountMax = params.collateralAmountMax;
         offer.durationDays = params.durationDays;
+        offer.dueBy = params.dueBy; // #4734
         offer.assetType = params.assetType;
         offer.collateralAssetType = params.collateralAssetType;
         offer.expiresAt = params.expiresAt;
@@ -779,136 +800,7 @@ contract OfferPreviewFacet {
         if (h == address(0)) h = offer.creator;
     }
 
-    /// @dev The KYC transaction value of an offer that is not stored yet:
-    ///      the one rule {LibCompliance.offerValueNumeraire} (#3044) that
-    ///      `OfferAcceptFacet._calculateTransactionValueNumeraire` applies. A
-    ///      signed order is never a lender-sale vehicle, so the collateral is
-    ///      the offer's own and the vehicle substitution there does not arise.
-    function _unstoredTransactionValue(LibVaipakam.Offer memory offer, uint256 principal)
-        private
-        view
-        returns (uint256)
-    {
-        return LibCompliance.offerValueNumeraire(
-            address(this),
-            offer.assetType,
-            offer.lendingAsset,
-            offer.prepayAsset,
-            principal,
-            offer.durationDays,
-            offer.collateralAsset,
-            offer.collateralAmount
-        );
-    }
 
-    // ─── #3009 — periodic-interest cadence admission ─────────────────────
-
-    /// @notice One cadence's admission verdict.
-    /// @param cadence  The cadence.
-    /// @param admitted Offer creation admits the cadence on these terms.
-    /// @param refusal  When not admitted, the exact revert data creation
-    ///                 raises (`PeriodicInterestDisabled`,
-    ///                 `CadenceNotAllowedForIlliquid` or `CadenceNotAllowed`),
-    ///                 decodable with the Diamond ABI. Empty with `admitted`
-    ///                 false means the rule could not be evaluated (the check
-    ///                 reverted without data), which is not an admission.
-    struct CadenceAdmission {
-        LibVaipakam.PeriodicInterestCadence cadence;
-        bool admitted;
-        bytes refusal;
-    }
-
-    /// @notice What the cadence rule reads for a set of offer terms, and its
-    ///         verdict for every cadence.
-    /// @param periodicInterestEnabled The protocol switch. While off only
-    ///                                `None` is admitted.
-    /// @param principalLiquidity      The lending asset's class, as creation
-    ///                                records it.
-    /// @param collateralLiquidity     The collateral's class, as creation
-    ///                                records it (Illiquid for a rental, which
-    ///                                carries no collateral leg).
-    /// @param bothLegsQualify         Both legs liquid AND ERC-20, which
-    ///                                periodic interest needs.
-    /// @param annualFloorApplies      The loan is longer than 365 days, the
-    ///                                switch is on and both legs qualify, so
-    ///                                `None` is refused and at least `Annual`
-    ///                                is required.
-    /// @param principalNumeraire      The principal's value the threshold is
-    ///                                compared with (1e18 numeraire units,
-    ///                                rounded down; 0 when it cannot be
-    ///                                valued, which reads as below the
-    ///                                threshold).
-    /// @param threshold               The finer-cadence threshold in effect.
-    /// @param cadences                One verdict per cadence, `None` first.
-    struct CadenceAdmissionPreview {
-        bool periodicInterestEnabled;
-        LibVaipakam.LiquidityStatus principalLiquidity;
-        LibVaipakam.LiquidityStatus collateralLiquidity;
-        bool bothLegsQualify;
-        bool annualFloorApplies;
-        uint256 principalNumeraire;
-        uint256 threshold;
-        CadenceAdmission[] cadences;
-    }
-
-    // #4475 — `requireCadenceAdmitted` and `requireOriginationCadenceAdmitted`
-    // moved to `CadenceAdmissionFacet` (selectors unchanged) for EIP-170 room.
-
-    /**
-     * @notice The periodic-interest cadences an offer on these terms may
-     *         carry, with the reason for each one it may not, so a create form
-     *         offers only what creation will accept and says why the rest are
-     *         closed.
-     * @dev Liquidity is classified live, exactly as creation classifies it,
-     *      so the answer can change with the oracle, the switch or the
-     *      threshold before the offer is sent. It covers the cadence rule
-     *      only: an offer refused for another reason (its duration, its
-     *      amounts) is refused by creation whatever this says. A lender-sale
-     *      vehicle is created by the protocol and is exempt from the rule, so
-     *      this does not describe one.
-     * @param lendingAsset        The principal asset.
-     * @param amount              The offer's `amount` (the lower bound under a
-     *                            range), which the threshold rows value.
-     * @param assetType           The lending asset's type.
-     * @param collateralAsset     The collateral asset.
-     * @param collateralAssetType The collateral asset's type.
-     * @param durationDays        The loan duration in days.
-     */
-    function previewCadenceAdmission(
-        address lendingAsset,
-        uint256 amount,
-        LibVaipakam.AssetType assetType,
-        address collateralAsset,
-        LibVaipakam.AssetType collateralAssetType,
-        uint256 durationDays
-    ) external view returns (CadenceAdmissionPreview memory preview) {
-        LibCadenceAdmission.Terms memory terms;
-        terms.lendingAsset = lendingAsset;
-        terms.amount = amount;
-        terms.durationDays = durationDays;
-        terms.assetType = assetType;
-        terms.collateralAssetType = collateralAssetType;
-        (terms.principalLiquidity, terms.collateralLiquidity) =
-            LibCadenceAdmission.legLiquidity(lendingAsset, assetType, collateralAsset);
-
-        preview.periodicInterestEnabled = LibVaipakam.storageSlot().protocolCfg.periodicInterestEnabled;
-        preview.principalLiquidity = terms.principalLiquidity;
-        preview.collateralLiquidity = terms.collateralLiquidity;
-        preview.bothLegsQualify = LibCadenceAdmission.bothLiquid(terms);
-        preview.annualFloorApplies = LibCadenceAdmission.annualFloorApplies(terms);
-        preview.principalNumeraire = LibNumeraireValueRead.valueOrZero(lendingAsset, amount);
-        preview.threshold = LibCadenceAdmission.threshold();
-
-        uint256 count = uint256(type(LibVaipakam.PeriodicInterestCadence).max) + 1;
-        preview.cadences = new CadenceAdmission[](count);
-        for (uint256 i; i < count; ++i) {
-            terms.cadence = LibVaipakam.PeriodicInterestCadence(i);
-            preview.cadences[i].cadence = terms.cadence;
-            try CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(terms) {
-                preview.cadences[i].admitted = true;
-            } catch (bytes memory reason) {
-                preview.cadences[i].refusal = reason;
-            }
-        }
-    }
+    // #4734 — `previewCadenceAdmission` (with its two structs) moved to
+    // `CadenceAdmissionFacet`, beside the rule it reports, for EIP-170 room.
 }

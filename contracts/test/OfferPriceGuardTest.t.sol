@@ -9,6 +9,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -87,7 +88,8 @@ contract OfferPriceGuardTest is SetupTest {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -410,7 +412,7 @@ contract OfferPriceGuardTest is SetupTest {
     }
 
     function _previewMatch(uint256 lo, uint256 bo) internal view returns (LibOfferMatch.MatchError) {
-        return OfferMatchFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode;
+        return MatchPreviewFacet(address(diamond)).previewMatch(lo, bo, address(this), address(this)).errorCode;
     }
 
     function test_Match_TheLenderOffersGuard_RefusesIt() public {

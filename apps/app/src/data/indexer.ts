@@ -16,6 +16,7 @@ import { probeIndexerRead, type IndexerReadOutcome } from '../lib/readProbe';
 import { referenceOf, serviceFetch } from '../lib/serviceRequest';
 import { readRequestReference } from '@vaipakam/lib/requestReference';
 import type { IndexerFailureSink } from '../lib/failedRead';
+import type { CollateralLegsJson } from './basketLegs';
 
 const TIMEOUT_MS = 4_000;
 
@@ -156,6 +157,10 @@ export interface IndexedOffer {
    *  as the floor". */
   collateralAmountMax?: string | null;
   collateralAmountFilled?: string | null;
+  /** #4537 — a basket offer's collateral legs. `null` = single collateral
+   *  (the columns above state it); absent = an older indexer build or a
+   *  chain-read row. See `data/basketLegs.ts`. */
+  collateralLegs?: CollateralLegsJson;
   durationDays: number;
   positionTokenId: string;
   prepayAsset: string;
@@ -186,6 +191,12 @@ export interface IndexedOffer {
    *  refinance; 0 = not a refinance request. `null` / absent = UNKNOWN (a row
    *  the indexer has not read, or an older worker), never "not a refinance". */
   refinanceTargetLoanId?: number | null;
+  /** #4734 (migration 0163) — the date (unix seconds) a borrower request
+   *  must be repaid by, or 0 when it names a term. On a dated request
+   *  `durationDays` is the term as of creation or the latest fill; read the
+   *  term now with `offerTermNow`. `null` / absent = UNKNOWN (not read yet,
+   *  or an older worker). */
+  dueBy?: number | null;
   /** #3205 (migration 0085) — for an offer bound to a loan position (a
    *  lender-sale listing, an offset offer, a refinance request): which flow
    *  it is, the side it binds and whether that side's position NFT moved
@@ -1271,6 +1282,8 @@ export interface ProtocolKnobValues {
   serviceCapacityEnabled?: boolean;
   keeperRewardEnabled?: boolean;
   prepayListingEnabled?: boolean;
+  /** #4537 — whether basket offers (2-3 collateral legs) may be posted. */
+  basketsEnabled?: boolean;
   prepayListingBufferBps?: string;
   /** #4736 — whether a side's collection may be run by another. */
   claimRunEnabled?: boolean;

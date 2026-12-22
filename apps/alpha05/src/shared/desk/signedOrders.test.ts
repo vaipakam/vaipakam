@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, keccak256, type Log } from 'viem';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { cancelCall, FLOOR_STEP, measureSignedCancel, nextCancelFloor, orderSentence, signedCancelBlockers, signedCancelReceipt, targetKey, type SignedCancelReview } from './cancelSigned';
-import { fillable, mySignedOrderFrom, readMySignedOrders, sharedNonces, SIGNED_OFFER, standingOf, type MySignedOrder } from './mySignedOrders';
+import { fillable, mySignedOrderFrom, readMySignedOrders, sharedNonces, SIGNED_OFFER, signedOrderRowFrom, standingOf, type MySignedOrder } from './mySignedOrders';
 import { lapsesAt, orderHashOf, signedStake, signedStakeLeft, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from './signedOrder';
 import { createIndexerClient } from '../reads/world/indexerClient';
 
@@ -58,6 +58,8 @@ function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
 }
@@ -117,6 +119,14 @@ describe('your signed orders, from the offer book', () => {
       mySignedOrderFrom({ ...row(order()), order: { ...row(order()).order, lendingAsset: WETH.toUpperCase().replace('0X', '0x') } }, ME, market),
     ).toBeNull();
     expect(mySignedOrderFrom(null, ME, market)).toBeNull();
+  });
+
+  it('places a dated order on the market its term binds at now (#4734)', () => {
+    const now = 1_800_000_000n;
+    const dated = order({ durationDays: '0', dueBy: String(now + 30n * 86_400n + 5n) });
+    expect(signedOrderRowFrom(row(dated), market, ME as Hex, now)).not.toBeNull();
+    // A day later the same order binds 29 days: it leaves the 30-day market.
+    expect(signedOrderRowFrom(row(dated), market, ME as Hex, now + 86_400n)).toBeNull();
   });
 
   it('asks the book scoped to the signer and counts what it could not read', async () => {

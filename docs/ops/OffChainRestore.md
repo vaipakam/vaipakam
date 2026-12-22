@@ -1366,6 +1366,7 @@ For each table:
    and `failed_tx_range` (absent from pre-#3918 archives),
    `service_build_history` (absent from pre-#3921 archives), and
    `service_errors` and `service_error_hours` (absent from pre-#3922
+   archives), and `signed_offer_withdrawals` (absent from pre-#4810
    archives).
 
    > **The failed transaction record is restored, not replayed** (#3918).
@@ -1603,12 +1604,16 @@ DELETE FROM facet_history; \
 DELETE FROM activity_participants; \
 DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
+DELETE FROM collateral_legs; \
+DELETE FROM collateral_leg_reads; \
+DELETE FROM basket_leg_stamps; \
 DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
 DELETE FROM loan_principal_at_match; \
 DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \
+DELETE FROM basket_slot_assets; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \
@@ -1648,6 +1653,7 @@ DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
 DELETE FROM safety_step_queue; \
 DELETE FROM safety_relayer_status; \
+DELETE FROM keeper_pass_posture; \
 DELETE FROM view_links; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
@@ -1706,6 +1712,11 @@ is always expired, and the relayer rewrites its display copy on every run.
 Clearing them has one stated cost: a message queued in the hour before the
 clear and not yet sent is dropped, and the app reads it back as not queued.
 The holder can sign it again or send the step directly.
+
+`keeper_pass_posture` (#4584) holds whether each keeper pass judged its
+switch on, rewritten by the keeper on every run of the pass. Clearing it has
+one stated cost: the app reads each runner as unknown until that pass next
+runs.
 
 `safety_relayer_send`, the relayer's spend ledger in the keeper's private
 database, is cleared with the queue it settles, so no send is left without its

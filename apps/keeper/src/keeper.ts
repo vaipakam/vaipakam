@@ -883,6 +883,7 @@ export const PASS_ARMING_FLAGS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'BASKET_MATCH_ENABLED',
   'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
@@ -1137,11 +1138,11 @@ export function passIsArmed(
   }
   if (blockers.length > 0) {
     console.log(`[keeper] ${pass} skipped: ${blockers.join('; ')}`);
-    noteSwitch(false, blockers.join('; '));
+    noteSwitch(pass, false, blockers.join('; '));
     return false;
   }
   console.log(`[keeper] ${pass} start`);
-  noteSwitch(true);
+  noteSwitch(pass, true);
   return true;
 }
 

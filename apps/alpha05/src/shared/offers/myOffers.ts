@@ -14,7 +14,7 @@ import { type Abi, type PublicClient } from 'viem';
 import { MetricsDashboardFacetABI, MetricsFacetABI } from '@vaipakam/contracts/abis';
 import { inBatches, walkInventory } from '../positions/reads';
 import { readPagedList } from '../vault/holdings';
-import { OFFER_STATES, readOfferRouteDead, type OfferState } from './reads';
+import { OFFER_STATES, readOfferDueBys, readOfferRouteDead, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
 
@@ -35,6 +35,9 @@ export interface OfferTerms {
   interestRateBps: bigint;
   interestRateBpsMax: bigint;
   durationDays: bigint;
+  /** #4734 — a dated request's due date; 0 when undated. Read per request
+   *  by {@link readMyOffers}: the dashboard view does not carry it. */
+  dueBy: bigint;
   tokenId: bigint;
   amountFilled: bigint;
   collateralAsset: Hex;
@@ -92,7 +95,7 @@ export async function readMyOffers(client: PublicClient, diamond: Hex, account: 
   // The view answers position for position, so each row is matched to the
   // id it was asked for, not to the id it reports (a cleared record reports 0).
   const views = await inBatches(ids, async (chunk) => {
-    const out = (await client.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [chunk] })) as readonly OfferTerms[];
+    const out = (await client.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [chunk] })) as readonly Omit<OfferTerms, 'dueBy'>[];
     if (out.length !== chunk.length) throw new Error('offer view answered a different number of offers');
     return out;
   });
@@ -102,12 +105,16 @@ export async function readMyOffers(client: PublicClient, diamond: Hex, account: 
   const dead = await Promise.all(
     ids.map((id, i) => (offerState(Number(views[i]!.state)) === 'open' ? readOfferRouteDead(client, diamond, id).catch(() => null) : Promise.resolve(null))),
   );
+  // #4734 — each request's due date; one that could not be read leaves the
+  // row's terms unread (shown by number only), never its stored term.
+  const dueBys = await readOfferDueBys(client, diamond, views);
   const rows = ids.map((id, i): MyOffer => {
     const v = views[i]!;
+    const dueBy = dueBys[i];
     return {
       id,
       state: offerState(Number(v.state)),
-      terms: v.id === id ? v : null,
+      terms: v.id === id && dueBy !== null && dueBy !== undefined ? { ...v, dueBy } : null,
       created: createdSet.has(id.toString()),
       held: heldSet.has(id.toString()),
       routeDead: dead[i] ?? null,

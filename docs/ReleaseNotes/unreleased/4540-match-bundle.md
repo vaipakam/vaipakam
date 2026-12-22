@@ -16,6 +16,11 @@ default), the bundle goes first and the pair is previewed again on its own.
 A bundle holds at most `MATCH_BUNDLE_MAX_ITEMS` matches (5 by default, never
 more than the Diamond's limit of 30). The whole bundle is simulated once more
 just before it is sent, and any match the simulation refuses is left out.
+Both the gas check and the gas limit the bundle is sent with are measured with
+every match required to succeed. A node's own estimate for a bundle whose
+matches may fail can be far too low, and the matches would then run out of gas
+inside a transaction that still succeeds. This is the rule the connected app
+already uses for its batches; both now read it from one shared place.
 
 Which matches landed is read from the receipt's match events, never assumed
 from the transaction's success. The amount each borrower offer has filled is

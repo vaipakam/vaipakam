@@ -436,7 +436,7 @@ jobs:
           # already matched), the error-raisers derivation (#3916), and for the
           # restore converter, which the indexer's table-classification guard
           # imports (#1481).
-          WORKSPACES_RE='^(apps/|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-vault-arrival\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
+          WORKSPACES_RE='^(apps/|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-collateral-reads\.mjs$|contracts/script/check-intent-reads\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-vault-arrival\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$WORKSPACES_RE"; then
             echo "workspaces=true" >> "$GITHUB_OUTPUT"
           else
@@ -1661,6 +1661,42 @@ jobs:
 
       - name: No refused wording in the public docs
         run: node packages/lib/scripts/check-public-docs-wording.mjs
+
+  # -------------------------------------------------------------------
+  # licenses — every file and package against the one license map,
+  # licensing.json (#4447). Un-path-gated and fast: a header can change in any
+  # file, and the grants list may only widen against the base branch.
+  licenses:
+    name: licenses (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
+        with:
+          node-version: '22'
+
+      # The grants list is compared with the base branch (the pull request's
+      # base, else main). The checker refuses a base it cannot read, so a
+      # failed fetch is a red check, never a skipped comparison.
+      - name: Fetch the base branch
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+        run: git fetch --no-tags --depth=1 origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
+
+      - name: Licenses match licensing.json
+        env:
+          LICENSE_BASE_REF: origin/${{ github.base_ref || 'main' }}
+        run: |
+          node --test licensing/check-licenses.test.mjs
+          node licensing/check-licenses.mjs
 
   # -------------------------------------------------------------------
   # workflow-lint — the workflows themselves (#3548). Un-path-gated: a

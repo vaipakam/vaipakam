@@ -199,9 +199,10 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // still refuses, with the price read's own error (#666). A loan
         // illiquid at opening keeps the live check.
         if (loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid) {
-            OracleFacet(address(this)).getAssetPrice(loan.collateralAsset);
+            OracleFacet(address(this)).getAssetPrice(LibLoanCollateral.asset(loan));
         } else if (
-            OracleFacet(address(this)).checkLiquidity(loan.collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+            OracleFacet(address(this)).checkLiquidity(LibLoanCollateral.asset(loan))
+                != LibVaipakam.LiquidityStatus.Liquid
         ) {
             revert IlliquidAsset();
         }
@@ -257,14 +258,14 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // A locked account adds nothing from its vault (the lock's own
             // refusal); the wallet top-up stays open.
             LibProtectedAccount.requirePositionNotHeld(msg.sender);
-            LibOwnSpend.spend(msg.sender, loan.collateralAsset, amount);
+            LibOwnSpend.spend(msg.sender, LibLoanCollateral.asset(loan), amount);
         } else {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
                     VaultFactoryFacet.vaultDepositERC20From.selector,
                     msg.sender,        // payer
                     loan.borrower,     // vault owner (= lien.user)
-                    loan.collateralAsset,
+                    LibLoanCollateral.asset(loan),
                     amount
                 ),
                 VaultDepositFailed.selector
@@ -320,7 +321,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             loanId,
             msg.sender,
             amount,
-            loan.collateralAmount,
+            LibLoanCollateral.amount(loan),
             newHf,
             newLtv
         );
@@ -339,11 +340,11 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             newHf >= LibVaipakam.effectiveLoanMinHealthFactor(loan.minHealthFactorAtInit) &&
             newLtv <= LibVaipakam.effectiveLoanInitLtvCapBps(
                 loan.initLtvCapBpsAtInit,
-                LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset)
+                LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
             )
         ) {
             _cureFallback(loanId, loan);
-            emit LoanCuredFromFallback(loanId, msg.sender, loan.collateralAmount, newHf);
+            emit LoanCuredFromFallback(loanId, msg.sender, LibLoanCollateral.amount(loan), newHf);
         }
 
         // #594 — consolidate a transferred borrower position into the current

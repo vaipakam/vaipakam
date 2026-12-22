@@ -38,7 +38,7 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, termMoved, type AcceptReview } from './acceptReview';
 import { saleCompleted } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
@@ -172,6 +172,8 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         riskTermsHash: r.riskTermsHash,
         nonce: freshNonce(),
         deadline: block.value.timestamp + BigInt(stepWindow('acceptOffer', approvalWindow.choice)),
+        // #4734 — a due-by request's term is read at the chain's clock now.
+        now: block.value.timestamp,
         illiquidLending: r.lendingClass === 'illiquid',
         illiquidCollateral: r.collateralClass === 'illiquid',
         // A signed order's fill binds the terms to the order's hash.
@@ -185,6 +187,10 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
           ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
           : {}),
       });
+      // #4734 — a due-by request whose next whole day passed since the
+      // review would sign a term the receipt did not show: stop before any
+      // prompt so the reader reviews the new term.
+      if (!isSaleTake(r) && message.durationDays !== r.offer.durationDays) throw termMoved(copy);
       // #3379 B3 part 2c-2 — the accept is proven to the acceptor's own
       // vault: the one the factory records, or the one the accept creates.
       const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
