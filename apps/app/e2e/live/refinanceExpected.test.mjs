@@ -155,7 +155,8 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
     // borrower acceptor's bound on the opening stamp (#4475), then the
     // offer's due-by date (#4734).
     // not-a-source-region: the last eight field names of the signed struct.
-    expect(names.slice(-8)).toEqual([
+    const lastNames = names.slice(-8);
+    expect(lastNames).toEqual([
       'acceptorFull',
       'acceptorMaxCStar',
       'acceptorAllowFullDowngrade',
