@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibRecipientScreen} from "../libraries/LibRecipientScreen.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -512,7 +513,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
         address keeper
     ) private view returns (LibForcedSaleSplit.Split memory sp) {
         uint256 b;
-        if (!LibVaipakam.isRecipientBarred(keeper)) {
+        if (!LibRecipientScreen.isRecipientBarred(keeper)) {
             uint256 expected = LibFallback.expectedSwapOutput(
                 address(this), LibLoanCollateral.asset(loan), loan.principalAsset, sold
             );

@@ -554,11 +554,6 @@ export const LENIENT_SITES = [
     uses: 1,
     reason: "The buyer marker refresh's own read.",
   },
-  {
-    site: "src/libraries/LibVaultWithdraw.sol:LibVaultWithdraw.withdraw",
-    uses: 1,
-    reason: "A wallet's own withdrawal.",
-  },
 ];
 // LEDGER-END
 

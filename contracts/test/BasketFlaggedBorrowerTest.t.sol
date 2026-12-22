@@ -40,7 +40,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 ///         the borrower's claim releases it once the flag clears.
 contract BasketFlaggedBorrowerTest is SetupTest {
     uint256 internal constant ADAPTER_IDX = 1;
-    uint256 internal constant PLEDGED = 5_000 ether;
+    uint256 internal constant PLEDGED = 500 ether;
     uint64 internal constant LEVEL = 1.3e18;
     uint64 internal constant TARGET = 1.6e18;
 
@@ -99,8 +99,8 @@ contract BasketFlaggedBorrowerTest is SetupTest {
         LibVaipakam.CreateOfferParams memory p;
         p.offerType = LibVaipakam.OfferType.Lender;
         p.lendingAsset = mockERC20;
-        p.amount = 1_000 ether;
-        p.amountMax = 1_000 ether;
+        p.amount = 100 ether;
+        p.amountMax = 100 ether;
         p.interestRateBps = 500;
         p.interestRateBpsMax = 500;
         p.durationDays = 90;
