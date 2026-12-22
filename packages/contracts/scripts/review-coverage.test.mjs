@@ -589,7 +589,7 @@ test('entry check: each mark names a contract that carries the code at the commi
 test('unit: a declaration with several meanings is listed for each, cut once, and read back as recorded (§2.1, §3.2)', () => {
   const root = join(HERE, 'fixtures', 'declaration-hash', 'before');
   const g = graph(root, []);
-  const files = { 'src/Code.sol': readFileSync(join(root, 'src/Code.sol')) };
+  const files = Object.fromEntries(['src/Code.sol', 'src/Lib.sol'].map((p) => [p, readFileSync(join(root, p))]));
   const members = (name) => deriveUnit(name, { ...g, ledger: { entries: {} } }).slices[0].declarations;
   const meanings = (list) => list.filter((d) => d.label === 'Guarded.isOpen()').map((d) => d.contracts);
   const record = (name, list) => ({ unit: name, slice: 1, of: 1, limit: 1000, members: JSON.parse(JSON.stringify(list.map((d) => [d.path, d.label, d.contracts]))) });
@@ -597,7 +597,7 @@ test('unit: a declaration with several meanings is listed for each, cut once, an
     const list = members(name);
     assert.deepEqual(meanings(list), expected);
     const once = list.filter((d, i) => list.findIndex((x) => x.start === d.start && x.path === d.path) === i);
-    assert.equal(baseFiles(files, list)['src/Code.sol'].toString(), baseFiles(files, once)['src/Code.sol'].toString(), `${name}: each span cut once`);
+    assert.deepEqual(baseFiles(files, list), baseFiles(files, once), `${name}: each span cut once`);
     const u = unitFromRecord(record(name, list), { unit: name, slice: 1 }, g.decls);
     assert.deepEqual(u.slices[0].declarations.map((d) => [d.label, d.hash]), list.map((d) => [d.label, d.hash]));
     for (const c of expected) assert.match(describeSlice(u, 0, g), new RegExp(`Guarded\\.isOpen\\(\\)\\n  - as it means in: ${c[0]}\\n`));
