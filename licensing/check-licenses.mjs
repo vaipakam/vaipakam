@@ -222,8 +222,8 @@ export function renderDoc(map) {
   out.push('- Each release sets the Change Date in `LICENSE` to its own release day plus four years, in the release commit. The release gate refuses a `v*` tag whose Change Date is not the tagged commit\'s day (UTC) plus four years.');
   out.push(`- The apps show the copyright line from ${(map.holderMirrors ?? []).map((m) => `\`${m.path}\``).join(', ')}, which must name the same holder as this map.`, '');
   out.push('## Outside copies', '');
-  out.push('| Path | License | Origin |', '| --- | --- | --- |');
-  for (const t of map.thirdParty) out.push(`| \`${t.path}\` | ${t.license} | ${t.origin} |`);
+  out.push('| Path | License | Origin | Notice |', '| --- | --- | --- | --- |');
+  for (const t of map.thirdParty) out.push(`| \`${t.path}\` | ${t.license} | ${t.origin} | ${t.noticeFile ? `\`${t.noticeFile}\`` : 'none needed'} |`);
   out.push('');
   for (const e of map.excluded ?? []) out.push(`\`${e.path}\` is not covered: ${e.reason}.`);
   out.push('');
@@ -245,6 +245,19 @@ export function check({ root, base = null, releaseDay = null }) {
   // Outside copies the map lists must exist.
   for (const t of map.thirdParty) {
     if (!existsSync(join(root, t.path))) errors.push(`${t.path}: listed as an outside copy but missing`);
+    // The MIT license asks every copy to keep the copyright and permission
+    // notice, so an MIT copy names the file that carries both.
+    if (t.license === 'MIT' && !t.noticeFile) {
+      errors.push(`${t.path}: an MIT outside copy with no noticeFile in licensing.json; add its upstream license text under licensing/third-party/`);
+    }
+    if (t.noticeFile) {
+      const abs = join(root, t.noticeFile);
+      const notice = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
+      if (notice === null) errors.push(`${t.noticeFile}: the notice of ${t.path} is missing`);
+      else if (!/^Copyright .+/m.test(notice) || !notice.includes('Permission is hereby granted')) {
+        errors.push(`${t.noticeFile}: does not carry the upstream copyright line and permission notice of ${t.path}`);
+      }
+    }
   }
   // So must the files a group takes out of itself.
   for (const [name, g] of Object.entries(map.groups)) {

@@ -40,7 +40,8 @@ import { adoptKeeperDeployments } from './keeperEpoch';
 import { armEpochFence } from './epochFence';
 import { signingKeyHealth } from './signingKeyAlert';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import { armDecisionRecord, recordedRun, recordSwitches } from './decisionRecord';
+import { armDecisionRecord, keeperBuild, recordedRun, recordSwitches } from './decisionRecord';
+import { armPassPosture, reportPassPosture } from './passPosture';
 import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, resolveKeeperAccount } from './keeper';
 /**
  * Run one pass and report what it cost.
@@ -60,12 +61,15 @@ import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, resolveKeeperAccount 
  * one blowing the budget. Read it to EXCLUDE suspects; use the
  * dashboard's per-invocation CPU to confirm the culprit.
  */
-async function timedPass(name: string, run: () => Promise<void>): Promise<void> {
+async function timedPass(name: string, run: () => Promise<void>, cadenceMinutes = 1): Promise<void> {
   const startedAt = Date.now();
   try {
     // #3920 — every launched pass is one recorded run: its run row, its
     // decisions and its sends are written when it ends (decisionRecord.ts).
-    await recordedRun(name, run);
+    // #4584 — and each switch judged in it is reported to the shared posture
+    // table the app reads (passPosture.ts) under its own runner's name, with
+    // how often the slot runs.
+    await recordedRun(name, run, (runner, on) => reportPassPosture(runner, on, cadenceMinutes * 60));
     // eslint-disable-next-line no-console
     console.log(`[keeper] ${name} done in ${Date.now() - startedAt}ms`);
   } catch (err) {
@@ -216,6 +220,9 @@ export async function runKeeperTick(
   // and the switch history: names and on/off only, never a value. A failure
   // to record the switches is said and costs the tick nothing.
   armDecisionRecord(resolved.KEEPER_DB, chains);
+  // #4584 — the shared posture report, armed for the same networks, after
+  // the epoch fence its writes carry.
+  armPassPosture(resolved.DB, chains.map((c) => c.id), keeperBuild);
   try {
     await recordSwitches(switchStates(resolved));
   } catch (err) {
@@ -336,7 +343,7 @@ export async function runKeeperTick(
       continue;
     }
     launch(pass.name, () =>
-      timedPass(pass.name, () => pass.run(resolved, { scheduledTimeMs, deadlineMs: runDeadline(pass, scheduledTimeMs) })),
+      timedPass(pass.name, () => pass.run(resolved, { scheduledTimeMs, deadlineMs: runDeadline(pass, scheduledTimeMs) }), pass.cadenceMinutes),
     );
   }
 }
