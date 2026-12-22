@@ -29,7 +29,7 @@ import { creatorVaultAddress } from '../contracts/offerPostProof';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import { signReserveProof } from '../contracts/vaultFundingProof';
 import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertMayOpenLive, assertRecipientNotBarredLive } from '../data/sanctions';
 import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
@@ -174,7 +174,7 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
         borrowingId,
         kind,
         write: (fn, args) => write(flow, fn, args),
-        screen: () => assertWalletNotSanctionedLive(client as PublicClient, diamond, address as Address),
+        screen: () => assertRecipientNotBarredLive(client as PublicClient, diamond, address as Address),
       });
       if (logs === null) {
         setError(copy.autoExtend.reserve.nothingLeft);
@@ -318,7 +318,7 @@ function ReservePanel({
           fundingVerdict.kind === 'retired' ? r.retired(shortAddress(fundingVerdict.controller)) : r.protectionUnknown,
         );
       }
-      await assertWalletNotSanctionedLive(publicClient, diamond, owner);
+      await assertRecipientNotBarredLive(publicClient, diamond, owner);
       // The deposit is refused unless the loan could be extended now:
       // check before any approval, so none is left standing for a refusal.
       const [live, loan] = await Promise.all([
@@ -579,7 +579,9 @@ function LimitsEditor({
     setError(null);
     setDone(null);
     try {
-      await assertWalletNotSanctionedLive(publicClient, walletChain.diamondAddress, address);
+      // Turning the setting on commits the wallet to more, so it asks the
+      // opening screen; turning it off asks only whether the wallet is barred.
+      await (enabled ? assertMayOpenLive : assertRecipientNotBarredLive)(publicClient, walletChain.diamondAddress, address);
       const args = capsArgs(
         side,
         loanId,

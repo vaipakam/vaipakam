@@ -1669,6 +1669,7 @@ const copySource = {
 
   checks: {
     sanctionsChecking: 'Checking compliance status…',
+    sanctionsUnread: 'We couldn’t check compliance status just now. Checking again shortly.',
     walletConnected: 'Wallet connected',
     supportedChain: 'On a supported network',
     balanceSufficient: tmpl(`Enough {{asset}} in your wallet`, ['asset']),
@@ -7642,6 +7643,10 @@ const copySource = {
       'The transaction didn’t go through. Nothing was taken beyond network gas. Please try again.',
     sanctionsBlocked:
       'This wallet is flagged by Vaipakam’s sanctions screen, so new positions and payouts are blocked. Nothing was sent. Repaying and closing existing positions stays open.',
+    openingBlocked:
+      'This wallet is flagged by Vaipakam’s sanctions screen, so new positions are blocked. Nothing was sent. Repaying and closing existing positions stays open.',
+    openingScreenUnavailable:
+      'Vaipakam’s sanctions screen can’t be read right now, and no new position can be opened until it can. Nothing was sent. Repaying and closing existing positions stays open. Please try again later.',
     sanctionsCheckRetry:
       'We couldn’t run the compliance check just now — nothing was sent. Please try again in a moment.',
     checkRetry:
@@ -8481,6 +8486,9 @@ const copySource = {
     // once; only the recourse below depends on which list flagged it.
     line3:
       'Repaying your loans stays open so your counterparties can be made whole. This wallet can’t close out an overdue loan or run an exit instruction, though any other wallet can, and claims and payouts to it are blocked while it is flagged.',
+    // Shown instead of line3 when only the opening screen flags the wallet.
+    line3OpeningOnly:
+      'Everything else stays open to this wallet: repaying and closing loans, claiming, and withdrawing from your vault.',
     // #2439 — the recourse names why the wallet is flagged: a test network's
     // own test list, the list it extends, the list a deployment screens
     // against, or the sender the wallet declared during token recovery. No

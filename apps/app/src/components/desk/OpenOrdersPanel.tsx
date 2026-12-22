@@ -43,7 +43,7 @@ import {
   assertRowActionStillValid,
   isAssetIlliquidLive,
 } from '../../contracts/preflights';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
+import { assertMayOpenLive } from '../../data/sanctions';
 import { CANCEL_COOLDOWN_SECONDS } from '../../contracts/loanLive';
 import { useMyOffersFull } from '../../data/hooks';
 import {
@@ -374,7 +374,7 @@ function AmendForm({
           : copy.errors.termsNotAccepted,
       );
     }
-    await assertWalletNotSanctionedLive(
+    await assertMayOpenLive(
       publicClient,
       walletChain.diamondAddress,
       address,

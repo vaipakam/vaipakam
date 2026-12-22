@@ -58,7 +58,7 @@ import {
   assertAssetNotPausedLive,
   assertErc20BalanceLive,
 } from '../../contracts/preflights';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
+import { assertMayOpenLive } from '../../data/sanctions';
 import { readAllowance } from '../../lib/submitProgress';
 import { flowDisabled } from '../../lib/killSwitch';
 import { captureTxError, isPlainDecimal, isPositiveDecimal } from '../../lib/errors';
@@ -748,7 +748,7 @@ export function OrderTicket({
       // asks for an approval or a permit for an offer it would refuse.
       await checkOpening('createOffer', [payload, 0n]);
       // Re-screen the wallet live before any approval can mine.
-      await assertWalletNotSanctionedLive(
+      await assertMayOpenLive(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -999,7 +999,7 @@ export function OrderTicket({
       // A sanctioned signer's order could sit on the book but can never
       // bind on-chain (the fill Tier-1-gates both parties) — refuse to
       // post a structurally dead order.
-      await assertWalletNotSanctionedLive(
+      await assertMayOpenLive(
         publicClient,
         walletChain.diamondAddress,
         address,

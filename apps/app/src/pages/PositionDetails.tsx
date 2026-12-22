@@ -35,7 +35,7 @@ import { FEE_MODE_FULL, FEE_MODE_HOLD_ONLY, useFeeEntitlement } from '../data/ta
 import { VPFI_DECIMALS } from '../data/vpfi';
 import { useLoanRisk, healthView, liquidationPriceText } from '../data/risk';
 import { formatRemaining, useGraceSeconds } from '../data/grace';
-import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, readRecipientBarred, useRecipientBarCheck } from '../data/sanctions';
 import {
   assertErc20BalanceLive,
   assertPositionNftHeldLive,
@@ -635,8 +635,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // chain — gate them BEFORE the approval/click so a flagged wallet
   // never pays gas for a doomed tx. Repay/close stays open (Tier-2
   // wind-down is deliberately unscreened).
-  const sanctions = useSanctionsCheck();
-  const sanctionsClear = sanctions.ready && !sanctions.flagged;
+  const sanctions = useRecipientBarCheck();
+  const sanctionsClear = sanctions.ready && !sanctions.barred;
 
   // Page-owned pending-refinance state — deliberately independent of
   // the strategy cards' mount gates. A live request interlocks the
@@ -1977,7 +1977,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       isLenderHolder &&
       !soldThisSession &&
       !isRental &&
-      !(sanctions.ready && sanctions.flagged),
+      !(sanctions.ready && sanctions.barred),
     saleAttemptable,
     principal: { ready: Boolean(principal), failed: principalMeta.isError },
     sanctionsReady: sanctions.ready,
@@ -2255,7 +2255,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       } else if (kind === 'claim-borrower') {
         // Claims screen msg.sender on-chain and the page's gate is a
         // CACHED read — re-screen live before the wallet prompt.
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -2289,7 +2289,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // have queued it or kept it in the vault), never assumed.
         setDoneMessage(withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.borrower));
       } else {
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -2353,7 +2353,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     try {
       // addCollateral screens msg.sender — re-screen live before the
       // approval (the page gate is a cached read).
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -2449,7 +2449,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // the CURRENT borrower-position holder — re-check both live. The
       // sanctions read fails CLOSED here: every pre-check follows one
       // rule, and an unanswered one sends nothing.
-      await assertWalletNotSanctionedLive(
+      await assertRecipientNotBarredLive(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -2693,14 +2693,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         BigInt(row.lenderTokenId),
       ).catch(() => null)) as string | null;
       if (lenderHolder) {
-        const lenderFlagged = await publicClient
-          .readContract({
-            address: walletChain.diamondAddress,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'isSanctionedAddress',
-            args: [lenderHolder as `0x${string}`],
-          })
-          .catch(() => false);
+        const lenderFlagged = await readRecipientBarred(
+          publicClient,
+          walletChain.diamondAddress,
+          lenderHolder as `0x${string}`,
+        ).catch(() => false);
         if (lenderFlagged) {
           setError(copy.errors.lenderBlockedPartial);
           return;
@@ -4091,7 +4088,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       !closedThisSession &&
       !isRental &&
       principal &&
-      !(sanctions.ready && sanctions.flagged) ? (
+      !(sanctions.ready && sanctions.barred) ? (
         !loanLive.data ||
         !sanctions.ready ||
         feeEnt.data === undefined ||
@@ -4499,7 +4496,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       ) &&
       !soldThisSession &&
       !isRental &&
-      !(sanctions.ready && sanctions.flagged) ? (
+      !(sanctions.ready && sanctions.barred) ? (
         <LenderExitOptionsCard
           isAdvanced={isAdvanced}
           onSwitchToAdvanced={() => setMode('advanced')}
