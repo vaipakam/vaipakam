@@ -42,6 +42,7 @@ import { leadStageCutoffMs, readCutoffMs, STAGE_RESERVE_MS } from './runWindow';
 import { reportSendError } from './submissionQueue';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { isEntryGateRefusal } from './matchCodes';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TERMS_REFUSAL, TermsNotCurrent, type TermsSide } from './termsRefusal';
 
 /** The three basket reads and the send, from the combined Diamond ABI so a
@@ -352,6 +353,10 @@ export async function runBasketMatchWalk(args: BasketWalkArgs): Promise<BasketWa
     if (p && p.errorCode === MATCH_ERR_CAPACITY_EXHAUSTED) {
       args.log("basket match: this keeper's fill capacity is spent; waiting for it to refill");
       res.capacitySpent = true;
+      break;
+    }
+    if (p && isEntryGateRefusal(p.errorCode)) {
+      args.log(`basket match: stopped for this run, entry gate refused (code ${p.errorCode})`);
       break;
     }
     if (p && p.errorCode === MATCH_ERR_TERMS_NOT_ACCEPTED) {

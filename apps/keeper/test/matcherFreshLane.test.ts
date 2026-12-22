@@ -172,6 +172,14 @@ describe('runMatchWalks', () => {
     expect(seen).toEqual(['3:4']);
   });
 
+  it.each([19, 20, 21])('stops both walks at the first answer that holds for every pair (code %i)', async (code) => {
+    const offers = [offer(1, addr(1), 0), offer(2, addr(2), 1), offer(3, addr(3), 0), offer(4, addr(4), 1)];
+    const entered: string[] = [];
+    const r = await runMatchWalks(walkArgs(offers, new Set(['4']), refusingIO(code), 0, entered));
+    expect(r.previews).toBe(1);
+    expect(entered, 'the offer keeps its place in the lane').toEqual([]);
+  });
+
   it('caps the lane at its share of submissions', async () => {
     // Twenty fresh borrowers against one lender with plenty of room: every
     // preview clears, every submit lands.

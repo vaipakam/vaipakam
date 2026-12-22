@@ -88,6 +88,7 @@ import {
 } from './keeper';
 import { reportSendError } from './submissionQueue';
 import { knownUnsent, SendBudget } from './sendBudget';
+import { isEntryGateRefusal } from './matchCodes';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
@@ -2532,6 +2533,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // so both the lane's quota (#3622 B2) and the run's cap count these.
   const budget = args.budget ?? new SendBudget(MAX_SUBMITS_PER_TICK);
   const budgetAtStart = budget.used;
+  let gateRefused = false; // every pair of the run would be refused alike
   let capacitySpent = false; // #1219 — set once a preview says this keeper's fill capacity is spent
   // Codex #748 r3 — borrowers left in-flight by an UNCERTAIN matchOffers submit
   // (broadcast fail / receipt timeout). Shared with the intent-fill pass so it
@@ -2618,6 +2620,11 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     if (p && p.errorCode === MATCH_ERR_CAPACITY_EXHAUSTED) {
       log("match pass: this keeper's fill capacity is spent; waiting for it to refill");
       capacitySpent = true;
+      return { code: p.errorCode, stop: true };
+    }
+    if (p && isEntryGateRefusal(p.errorCode)) {
+      log(`match pass: stopped for this run, entry gate refused (code ${p.errorCode})`);
+      gateRefused = true;
       return { code: p.errorCode, stop: true };
     }
     if (p && p.errorCode === MATCH_ERR_TERMS_NOT_ACCEPTED && io.termsSide) {
@@ -2726,7 +2733,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       if (previews >= lane.previews || budget.used - budgetAtStart >= lane.submits || budget.left === 0) break;
       if (laneStop()) break;
       const r = await tryPair(L, B, laneEnd, lane.previews);
-      if (r.code !== null && r.code !== MATCH_ERR_TERMS_TOO_FRESH) {
+      if (r.code !== null && r.code !== MATCH_ERR_TERMS_TOO_FRESH && !gateRefused) {
         if (isFresh(L)) args.onEntered(L);
         if (isFresh(B)) args.onEntered(B);
       }
@@ -2741,7 +2748,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   // across pairs of CREATORS ({@link offerMatchUnits}), so one wallet's many
   // offers cannot use up the preview budget before anyone else's are looked
   // at. A borrower left in flight is passed over by every lender.
-  if (!capacitySpent) {
+  if (!capacitySpent && !gateRefused) {
     for (const [L, B] of fairPairs(offerMatchUnits(lenders, borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
