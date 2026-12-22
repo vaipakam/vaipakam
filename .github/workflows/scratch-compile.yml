@@ -13,9 +13,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        head: [{n: w9, sha: b20d4a746848815f865c7622164c2b16d33ff1d9}]
+        head: [{n: g4786, sha: 5574614451dfbe29f93522219de3bc9a193178ab}]
         glob:
-          - 'test/{VaultBeaconTest,SequencerOutageLoanClockTest,RecoveryClawbackTest}.t.sol'
+          - 'test/{GroupOpenedLoansTest,BorrowingWalkGasTest,BorrowingFacetTest,VaultBeaconTest,SequencerOutageLoanClockTest,RecoveryClawbackTest}.t.sol'
+          - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest}.t.sol'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: {persist-credentials: false, submodules: recursive, ref: "${{ matrix.head.sha }}"}
