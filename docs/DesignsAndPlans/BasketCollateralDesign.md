@@ -104,6 +104,8 @@ This covers liquidation, the time-based default, the periodic interest sale, swa
 
 Corrected 2026-12-22. The first form of this section was two lists written from memory. The reviews of the parts looked for steps that were unsafe. A step that only refuses is safe, so seven missing steps reached the wave review unseen. The tables below come from the code: `packages/contracts/src/errorRaisers.json` lists every entry that can raise `BasketNotSupported`, and each open step and read on it is carried, refused or does not apply. The builder's comments on #4537 hold the state of each part.
 
+The tables group the steps. The register named at the end of this section holds one line for each of the 239 open entries on that list in wave 9. The switch waits for the bits of 3.8, each set with its own test, and never for these tables alone.
+
 Carried. "Built" means in wave 9; the numbered parts are the front of wave 10.
 
 | Step | Who | Built by |
@@ -126,10 +128,13 @@ Carried. "Built" means in wave 9; the numbered parts are the front of wave 10.
 | Consolidation: when a position has changed hands, every leg and its lien move to the current holder's vault. Other steps run it first. It does not join loans | any step on the loan, or the holder | built (B) |
 | The lender's direct sale into a buy offer that names the basket's assets | the lender's side's holder | part 3 |
 | The lender's sale by listing, and its cancel | the lender's side's holder | part 3 |
-| The reads: network figures, wallet summary, the position token's picture and summary, the position's worth | anyone | part 1a |
+| A former lender's interest on a basket loan they sold: collecting it, the reads of what waits for them, and their part of an in-kind close-out | each former lender | part 3 |
+| The reads: network figures, the list of loan assets with no deep market (`getIlliquidAssets`), wallet summary, the position token's picture and summary, the position's worth | anyone | part 1a |
 | Add a new leg, of an asset the lender's side accepts for adding (section 14, on its own switch) | the borrower's side's holder | part 4 |
 
 The basket switch waits for parts 1a, 1, 2 and 3, and for the keeper's passes below. Part 4 has its own switch and does not hold it.
+
+**A former lender's part of an in-kind close-out.** A sale leaves the seller a claim for the interest they earned and were not paid. On a loan with one collateral asset that claim is ranked over the one lender claim row. On a basket the lender's side recovers that row and a slice of each leg. So part 3 works the sellers' part out once, over the row and every slice together, at the prices recorded with the split (3.5): the holder's principal first, then the sellers' claims in the order they were made. A seller's part is taken from the row and from each slice in the same proportion, so neither side is left with the harder asset, and it goes into the seller's own vault. The reads of a seller's share give one amount per asset. Until this is built, the lender's sale stays refused on a basket loan, so no such claim can exist. The sale's bit is set only with a test that sells a basket loan, closes it in kind and collects for the seller and the holder.
 
 **Who runs the steps anyone may call.** Without a caller such a step waits, and on a basket loan the waiting step is the one that protects the lender. Each has a keeper pass behind it (the ledger is `contracts/permissionless-steps.json`). "To build" is the keeper's part of wave 10.
 
@@ -166,6 +171,7 @@ Refused in the first version, each by name (`BasketNotSupported(route)`) and sta
 | On a basket slot: renewing a loan or lending a returned amount again by itself, its place in the order, its integrator name, and turning its calm check off | the slot is filled again by its owner's own step; the calm check is always on for each leg |
 | The signed limit-order form of swap-to-repay | it sells one asset for one order |
 | The single-asset entries for liquidation, default, the exit instruction, swap-to-repay and the periodic sale | the basket has its own entry for each |
+| The single-asset risk reads: loan-to-value, health factor and the collapsed-value test | `basketHealthFactor` and `basketValueOf` answer for a basket |
 
 Does not apply: rentals and NFT collateral steps (a leg is an ERC-20), and the grace-period sale (every leg is priced and liquid when the loan opens, and the loan stays priced, 3.3).
 
@@ -173,7 +179,7 @@ Three rules hold the tables:
 
 - **A setting that can never run is refused when it is set**, not when it would act.
 - **A read over many loans never fails on one basket.** It adds up each leg (`LibLoanCollateral.legs`), or its row states the kind and the assets are read from `getLoanCollateral`. A total that cannot count a loan says so. A read that answers whether a step is open (`cashOptions`, `saleExitVerdict`) gives the refusal as its answer.
-- **No step is left out in silence.** One committed register names each open entry on the raisers list as carried, its own basket entry, refused with its reason, or does not apply. A predeploy check compares the two, so a new step that refuses a basket fails until someone decides what it should do.
+- **No step is left out in silence.** One committed register names each open entry on the raisers list as carried (with the test that walks it), its own basket entry, refused with its reason, or does not apply. A predeploy check compares the two, so a new step that refuses a basket fails until someone decides what it should do.
 
 ## 4. The root of it: one read rule
 
