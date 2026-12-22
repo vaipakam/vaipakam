@@ -140,6 +140,10 @@ class FakeDiamond {
   borrowingUnreadable = new Set<bigint>();
   // A vault's signers and its recovery address record (VLT-602 copies).
   signers = new Map<Address, Address[]>();
+  /** A vault's signers as a read at a past block sees them (the head's
+   *  unless set), and owners whose past state the node no longer keeps. */
+  signersBefore = new Map<Address, Address[]>();
+  pastUnreadable = new Set<Address>();
   recovery = new Map<Address, { inForce: Address; recovered: boolean }>();
   recoveryUnreadable = new Set<Address>();
   /** Payout records whose read fails. */
@@ -171,8 +175,11 @@ class FakeDiamond {
       const owner = this.ownerOfVault(address);
       const r = this.acct(owner);
       switch (functionName) {
-        case 'protectionState':
-          return [r.enabled, r.locked, r.delaySeconds, r.cooldownUntil, r.lockedBy, [...(this.signers.get(owner) ?? [])], [...(this.allowlist.get(owner) ?? [])]];
+        case 'protectionState': {
+          if (blockNumber !== undefined && this.pastUnreadable.has(owner)) throw new Error('missing trie node');
+          const signers = (blockNumber !== undefined ? this.signersBefore.get(owner) : undefined) ?? this.signers.get(owner) ?? [];
+          return [r.enabled, r.locked, r.delaySeconds, r.cooldownUntil, r.lockedBy, [...signers], [...(this.allowlist.get(owner) ?? [])]];
+        }
         case 'protectionRecovery': {
           if (this.recoveryUnreadable.has(owner)) throw new Error('rpc down');
           const rec = this.recovery.get(owner);
@@ -1284,6 +1291,29 @@ describe('the Telegram steps', () => {
       expect(sent).toEqual([]);
       expect(r.unread.get('alert:9')).toMatch(/the asset of payout 9/);
       expect(cursors.rows.has(ALERT_NEXT_ITEM)).toBe(false);
+    });
+
+    it('tells the signers who stood before the step, when the step itself cleared them (Codex #4916 r2)', async () => {
+      store.chats.set(ALICE, '42');
+      store.chats.set(SIGNER, '43');
+      // A switch-off empties the signer list, then drops the pending recovery address.
+      d.signers.set(ALICE, []);
+      d.signersBefore.set(ALICE, [SIGNER]);
+      row('RecoveryAddressDropped', { account: ALICE, recovery: DEST }, 1);
+      const r = await run(false, true);
+      expect(r.alerts).toMatchObject({ sent: 1, copies: 1, copiesMissed: 0 });
+      expect(sent.map((a) => tgTo(a))).toEqual([ALICE, SIGNER]);
+    });
+
+    it('tells the signers at the head and counts the rest missed when the state before the step is gone', async () => {
+      store.chats.set(ALICE, '42');
+      store.chats.set(SIGNER, '43');
+      d.signers.set(ALICE, [SIGNER]);
+      d.pastUnreadable.add(ALICE);
+      row('RecoveryAddressCleared', { account: ALICE, recovery: DEST, by: ALICE }, 1);
+      const r = await run(false, true);
+      expect(r.alerts).toMatchObject({ sent: 1, copies: 1, copiesMissed: 1 });
+      expect(r.unread.get('alert')).toMatch(/signers before block/);
     });
 
     it('sends the owner its alert and counts the copies missed when the signers cannot be read', async () => {

@@ -433,7 +433,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
   // A borrowing's owner, read once per borrowing this step.
   const owners = new Map<bigint, Address | null>();
   // Who else hears of a recovery step, read once per account this step.
-  const copiesTo = new Map<Address, Address[] | null>();
+  const copiesTo = new Map<string, Recipients | null>();
   const { rows, dropped, replaced } = alertRows(page.rows, page.more, after);
   try {
     for (const row of rows) {
@@ -514,7 +514,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
               // in force. Once, after the manager's own alert is settled: a
               // copy is best effort and never holds the owner's place.
               // eslint-disable-next-line no-await-in-loop
-              await sendCopies(d, copiesTo, account, manager, alert, report);
+              await sendCopies(d, copiesTo, account, row.block, manager, alert, report);
             }
           }
         }
@@ -785,25 +785,37 @@ async function sendOne(
 /**
  * VLT-602 — a step of the recovery address told to the account's signers and,
  * on a recovered account, to its recovery address in force, besides the
- * manager. Read at the head, once per account a step. Best effort: a copy
- * that is refused, or that a channel would take on another try, is counted
- * and not repeated, so it never holds the manager's alerts back. A copy never
- * offers LOCK, which locks only the sender's own vault.
+ * manager. The recipients are those of the account just before the step's
+ * block together with those at the head, read once per account and block a
+ * step: a step that clears the signers (a switch-off drops a pending
+ * recovery address after the signer list is emptied) or a signer removed
+ * since still hears of it. Best effort: a copy that is refused, or that a
+ * channel would take on another try, is counted and not repeated, so it never
+ * holds the manager's alerts back. A copy never offers LOCK, which locks only
+ * the sender's own vault.
  */
 async function sendCopies(
   d: TelegramStepDeps,
-  seen: Map<Address, Address[] | null>,
+  seen: Map<string, Recipients | null>,
   account: Address,
+  block: number,
   manager: Address,
   alert: TelegramAlert,
   report: AlertReport,
 ): Promise<void> {
-  let to = seen.get(account);
-  if (to === undefined) {
-    to = await copyRecipients(d, account);
-    seen.set(account, to);
+  const key = `${account}:${block}`;
+  let got = seen.get(key);
+  if (got === undefined) {
+    got = await copyRecipients(d, account, block);
+    seen.set(key, got);
+    if (got !== null && !got.beforeRead) {
+      // Those before the step are unknown (the node no longer keeps that
+      // block): the head's are told, and the rest are counted missed.
+      d.sender.noteUnread('alert', `${account}'s signers before block ${block} (copies go to its signers now)`);
+      report.copiesMissed += 1;
+    }
   }
-  if (to === null) {
+  if (got === null) {
     d.sender.noteUnread('alert', `who else hears of ${account}'s recovery steps (its signers and recovery address)`);
     report.copiesMissed += 1;
     return;
@@ -811,7 +823,7 @@ async function sendCopies(
   const copy = alert.kind === 'protectionStep' ? { ...alert, lockHint: false } : alert;
   // Never the manager (told already), nor a retired account's old wallet,
   // which lost every right over it.
-  const wallets = to.filter((w) => w !== manager && w !== account);
+  const wallets = got.to.filter((w) => w !== manager && w !== account);
   for (let i = 0; i < wallets.length; i += 1) {
     try {
       // eslint-disable-next-line no-await-in-loop
@@ -833,29 +845,55 @@ async function sendCopies(
   }
 }
 
+/** Who hears of a recovery step besides the manager, and whether the state
+ *  before the step's block could be read. */
+interface Recipients {
+  to: Address[];
+  beforeRead: boolean;
+}
+
 /** The account's signers and, once recovered, its recovery address in force,
- *  from its vault at the head; each named once. Null when unread. */
-async function copyRecipients(d: TelegramStepDeps, account: Address): Promise<Address[] | null> {
-  try {
-    const [vault] = await d.r.one<readonly [Address, boolean, bigint]>('getProtection', [account]);
-    if (lower(vault) === null || lower(vault) === ZERO) return [];
-    const [state, recovery] = await Promise.all([
-      d.r.one<readonly unknown[]>('protectionState', [], vault),
-      d.r.one<readonly [Address, Address, bigint, boolean, bigint]>('protectionRecovery', [], vault),
-    ]);
-    const out = new Set<Address>();
+ *  each named once: at the head, and just before `block` where the node
+ *  still keeps that state. Null when the head cannot be read. */
+async function copyRecipients(d: TelegramStepDeps, account: Address, block: number): Promise<Recipients | null> {
+  const out = new Set<Address>();
+  const add = (state: readonly unknown[], recovery: readonly unknown[]) => {
     for (const s of (state[5] as readonly unknown[]) ?? []) {
       const a = lower(s);
       if (a !== null && a !== ZERO) out.add(a);
     }
     const inForce = lower(recovery[0]);
     if (recovery[3] === true && inForce !== null && inForce !== ZERO) out.add(inForce);
-    return [...out];
+  };
+  let vault: Address | null;
+  try {
+    const [v] = await d.r.one<readonly [Address, boolean, bigint]>('getProtection', [account]);
+    vault = lower(v);
+    if (vault === null || vault === ZERO) return { to: [], beforeRead: true };
+    const [state, recovery] = await Promise.all([
+      d.r.one<readonly unknown[]>('protectionState', [], vault),
+      d.r.one<readonly unknown[]>('protectionRecovery', [], vault),
+    ]);
+    add(state, recovery);
   } catch {
     // Unread (past the cutoff too): the copies are missed, never the owner's
     // alert, which is already out.
     return null;
   }
+  let beforeRead = true;
+  if (block > 0) {
+    const at = BigInt(block - 1);
+    try {
+      const [state, recovery] = await Promise.all([
+        d.r.oneAt<readonly unknown[]>(at, 'protectionState', [], vault),
+        d.r.oneAt<readonly unknown[]>(at, 'protectionRecovery', [], vault),
+      ]);
+      add(state, recovery);
+    } catch {
+      beforeRead = false;
+    }
+  }
+  return { to: [...out], beforeRead };
 }
 
 /**
