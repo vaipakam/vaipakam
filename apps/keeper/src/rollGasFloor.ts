@@ -10,8 +10,10 @@
  * the amount it re-lends is worth at least {@link ROLL_MIN_VALUE_TO_GAS} times
  * the roll's gas cost. Both sides are valued by the Diamond's own pricing rule
  * (`NumeraireValueFacet.getNumeraireValue`), the same figure every other value
- * comparison in the protocol uses. The same floor applies to a re-commit, on the
- * held amount it moves. A loan the keeper declines is not stuck: its owner can
+ * comparison in the protocol uses. The same floor applies to a re-commit. The
+ * amount is the one the contract reports it sets aside to lend again, for both
+ * steps: with "lend the interest again" off, the interest is left free in the
+ * owner's vault and does not count (#3379). A loan the keeper declines is not stuck: its owner can
  * still roll it, or claim it, themselves.
  *
  * The roll's fee is measured and valued by the shared rule in txFee.ts: the

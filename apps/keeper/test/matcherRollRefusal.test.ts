@@ -1,7 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
-import { BaseError, ContractFunctionRevertedError } from 'viem';
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  encodeErrorResult,
+  parseAbi,
+  type Hex,
+} from 'viem';
 import { LenderIntentFacetABI } from '@vaipakam/contracts/abis';
-import { readRollOwnerKinds, relendSlotKey, rollEstimateRefusal, rollRouteFor, rollStepFor, type RollableIntentLoan } from '../src/matcher';
+import { quoteRoll, readRollOwnerKinds, relendSlotKey, rollEstimateRefusal, rollRouteFor, rollStepFor, type RollableIntentLoan } from '../src/matcher';
 import { multicallFromReads } from './helpers/multicallFromReads';
 
 /** An estimate that reverts with `errorName`, the way viem surfaces one. */
@@ -84,6 +93,74 @@ describe('roll pass route for an aggregator adapter\'s slot loans', () => {
   it('sends nothing for another keeper\'s adapter or an owner not read', () => {
     expect(rollRouteFor('recommit', 'otherAdapter', OWNER, DIAMOND)).toBeNull();
     expect(rollRouteFor('roll', 'unread', OWNER, DIAMOND)).toBeNull();
+  });
+});
+
+describe('roll pass dry run (#3379: what the contract sets aside)', () => {
+  const DIAMOND = '0x00000000000000000000000000000000000000d1';
+  const OWNER = '0x00000000000000000000000000000000000000a1';
+  const SOLVER = { address: '0x00000000000000000000000000000000000000aa', type: 'json-rpc' } as const;
+  const ERRORS = parseAbi(['error StandingWidenRefused(bytes32 key, uint8 reason)', 'error LenderIntentNothingToRoll()']);
+  const KEY = `0x${'11'.repeat(32)}` as const;
+  /** A chain whose fee is gas alone, so the fee is gas times price. */
+  const CHAIN = 97;
+
+  /** A real client over a node that answers the dry run with `answer`, or
+   *  reverts it with `revert`, so the call is encoded and decoded for real. */
+  function node(reply: { answer: Hex } | { revert: Hex }) {
+    const calls: { method: string; to?: string }[] = [];
+    const client = createPublicClient({
+      transport: custom(
+        {
+          async request({ method, params }: { method: string; params?: unknown }) {
+            calls.push({ method, to: (params as { to?: string }[] | undefined)?.[0]?.to });
+            if (method === 'eth_call') {
+              if ('answer' in reply) return reply.answer;
+              throw Object.assign(new Error('execution reverted'), { code: 3, data: reply.revert });
+            }
+            if (method === 'eth_estimateGas') return '0xc350'; // 50,000
+            if (method === 'eth_gasPrice') return '0x3';
+            throw new Error(`unexpected ${method}`);
+          },
+        },
+        { retryCount: 0 },
+      ),
+    });
+    return { client: client as never, calls };
+  }
+  const routes = [
+    rollRouteFor('roll', 'wallet', OWNER, DIAMOND)!,
+    rollRouteFor('recommit', 'wallet', OWNER, DIAMOND)!,
+    rollRouteFor('roll', 'adapter', OWNER, DIAMOND)!,
+    rollRouteFor('recommit', 'adapter', OWNER, DIAMOND)!,
+  ];
+  const widen = (reason: number) => encodeErrorResult({ abi: ERRORS, errorName: 'StandingWidenRefused', args: [KEY, reason] });
+
+  it.each(routes)('values $functionName by the amount it reports it sets aside', async (route) => {
+    const n = node({ answer: encodeAbiParameters([{ type: 'uint256' }], [7n]) });
+    expect(await quoteRoll(n.client, CHAIN, route, 5n, SOLVER as never)).toEqual({ kind: 'quoted', setAside: 7n, feeWei: 150_000n });
+    expect(n.calls.find((c) => c.method === 'eth_call')?.to?.toLowerCase()).toBe(route.address);
+  });
+
+  it.each(routes)('leaves a loan outside its owner\'s signed terms to them, and prices nothing ($functionName)', async (route) => {
+    const n = node({ revert: widen(8) });
+    expect(await quoteRoll(n.client, CHAIN, route, 5n, SOLVER as never)).toMatchObject({ kind: 'refused', refusal: 'leftToClaim' });
+    expect(n.calls.some((c) => c.method === 'eth_estimateGas')).toBe(false);
+  });
+
+  it.each(routes)('reads the Diamond\'s own refusals on every route ($functionName)', async (route) => {
+    const n = node({ revert: encodeErrorResult({ abi: ERRORS, errorName: 'LenderIntentNothingToRoll' }) });
+    expect(await quoteRoll(n.client, CHAIN, route, 5n, SOLVER as never)).toMatchObject({ kind: 'refused', refusal: 'leftToClaim' });
+  });
+
+  it('reports an amount the vault says is not free', async () => {
+    const n = node({ revert: widen(9) });
+    expect(await quoteRoll(n.client, CHAIN, routes[0], 5n, SOLVER as never)).toMatchObject({ kind: 'refused', refusal: 'failed' });
+  });
+
+  it('refuses a contract that reports no amount, rather than guess one', async () => {
+    const n = node({ answer: '0x' });
+    expect(await quoteRoll(n.client, CHAIN, routes[0], 5n, SOLVER as never)).toMatchObject({ kind: 'refused', refusal: 'failed' });
   });
 });
 

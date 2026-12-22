@@ -12,6 +12,8 @@ The rule for widening a row without a fresh owner proof is one shared helper in 
 
 The vault code now creates its small swap and flash-loan contract itself, and the vault code set creates the two large ones. The set was about to pass the size limit on creating contracts. Nothing changes in how a vault's code is chosen or upgraded.
 
+The keeper pays for a roll or a re-commit only when it is worth at least a hundred times its gas. It now counts only the amount the contract reports it sets aside to lend again, read from a dry run of the same call, so interest left free in the owner's vault no longer makes a small renewal look worth paying for. A loan outside the terms its owner signed is left to that owner.
+
 The launch list's row for this rule now reads on, and every network expects it.
 
 The Auto-lend form and its review now say so: the vault applies the signed limit, the interest choice and the end date, a limit of 0 stops re-lending even with the re-lend setting on, and interest left out stays the owner's. "Lend this again", the owner's own step for a payment a running loan already made, says the same before it is signed: interest goes into the lending balance only if the signed terms put interest back, and otherwise stays free in the vault. Its result shows both amounts, what was set aside and what stayed free.

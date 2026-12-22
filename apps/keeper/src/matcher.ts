@@ -45,7 +45,7 @@
  * table via the shared D1 binding and only `previewMatch` on-chain.
  */
 
-import { decodeEventLog, zeroAddress, type Abi, type Address, type Hex } from 'viem';
+import { decodeEventLog, parseAbi, zeroAddress, type Abi, type Account, type Address, type Hex, type PublicClient } from 'viem';
 import { ownReceipt } from './ownReceipt';
 import {
   MetricsFacetABI,
@@ -58,7 +58,6 @@ import {
   AdminFacetABI,
   LenderIntentFacetABI,
   LenderIntentViewFacetABI,
-  ClaimViewFacetABI,
   ConfigFacetABI,
   AggregatorAdapterFactoryFacetABI,
   AggregatorAdapterImplementationABI,
@@ -92,6 +91,7 @@ import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { reportScan } from './stepStatus';
+import { revertArgs } from './callErrors';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, gasPricingReadiness, type GasPricingRefusal } from './txFee';
 import {
@@ -1964,8 +1964,19 @@ export interface RollRoute {
   functionName: 'rollIntentLoan' | 'recommitHeldToIntent' | 'rollLoan' | 'recommitHeld';
 }
 
+/** Every error a roll-pass step can come back with, whichever way it is sent:
+ *  the Diamond's, and the owner's vault refusing to renew the lending balance
+ *  outside the terms its owner signed (`LibVaultLienRows`, which no exported
+ *  ABI carries). The adapter passes both straight through, so its route needs
+ *  them as much as the Diamond's. */
+const ROLL_ERRORS: Abi = [
+  ...(DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'error'),
+  ...parseAbi(['error StandingWidenRefused(bytes32 key, uint8 reason)']),
+];
+const ROLL_ABI: Abi = [...(LenderIntentFacetABI as Abi).filter((x) => x.type === 'function'), ...ROLL_ERRORS];
+
 /** The ABI of an aggregator adapter's keeper forwarders. */
-const ADAPTER_ABI = AggregatorAdapterImplementationABI as Abi;
+const ADAPTER_ABI: Abi = [...(AggregatorAdapterImplementationABI as Abi), ...ROLL_ERRORS];
 
 /**
  * Where a roll-pass step goes, or null when this keeper does not send it.
@@ -1983,7 +1994,7 @@ export function rollRouteFor(
   if (owner === 'wallet') {
     return {
       address: diamond,
-      abi: MATCHER_ABI,
+      abi: ROLL_ABI,
       functionName: step === 'roll' ? 'rollIntentLoan' : 'recommitHeldToIntent',
     };
   }
@@ -2074,13 +2085,51 @@ const ROLL_LEFT_TO_CLAIM = new Set([
   'LenderIntentEnded', // #3618 — the intent's lend-until time leaves no room
 ]);
 
+/** `StandingWidenRefused`'s reason for an amount that is not free in the vault.
+ *  Every other reason is the owner's signed terms (none signed, past their end
+ *  date, over their ceiling, interest not lent again) or their vault's state
+ *  (locked, recovered, changed since they signed). This one is neither: the
+ *  books disagree, so it is reported. */
+const WIDEN_NOT_FREE = 9;
+
 /** The roll pass's verdict on a failed `rollIntentLoan` /
  *  `recommitHeldToIntent` estimate. `relendOff` is the slot's refusal to be
  *  run by anyone but its owner (#3934 K3). Pure; pinned by the tests. */
 export function rollEstimateRefusal(err: unknown): 'relendOff' | 'leftToClaim' | 'failed' {
   const name = revertErrorName(err);
   if (name === 'RelendReturnsOff') return 'relendOff';
+  if (name === 'StandingWidenRefused') return Number(revertArgs(err)[1]) === WIDEN_NOT_FREE ? 'failed' : 'leftToClaim';
   return name !== null && ROLL_LEFT_TO_CLAIM.has(name) ? 'leftToClaim' : 'failed';
+}
+
+/** A roll-pass step's dry run: what it would set aside in the slot to lend
+ *  again, and its whole fee; or why it would not run. */
+export type RollQuote =
+  | { kind: 'quoted'; setAside: bigint; feeWei: bigint }
+  | { kind: 'refused'; refusal: ReturnType<typeof rollEstimateRefusal>; err: unknown };
+
+/**
+ * Run a roll-pass step without sending it, and price it. The contract reports
+ * the amount it sets aside, and that is what the gas floor values: what comes
+ * back can be more, because interest the owner does not lend again is left
+ * free in their vault (#3379). Rebuilding that figure here from the claim and
+ * the owner's settings would be a second copy of the contract's rule.
+ */
+export async function quoteRoll(
+  client: PublicClient,
+  chainId: number,
+  route: RollRoute,
+  loanId: bigint,
+  account: Account,
+): Promise<RollQuote> {
+  const call = { address: route.address, abi: route.abi, functionName: route.functionName, args: [loanId], account };
+  try {
+    const { result } = await client.simulateContract(call);
+    if (typeof result !== 'bigint') throw new Error(`${route.functionName} did not report the amount it sets aside`);
+    return { kind: 'quoted', setAside: result, feeWei: await estimateTxFeeWei(client, chainId, call) };
+  } catch (err) {
+    return { kind: 'refused', refusal: rollEstimateRefusal(err), err };
+  }
 }
 
 /** The key of the slot a registry row's loan returns to: one
@@ -2283,63 +2332,32 @@ async function runIntentRollPass(
         continue;
       }
     }
-    // #2760 item 3 — the keeper pays this roll's whole fee and earns nothing
-    // back, so it rolls only when the amount is worth that fee (see
-    // rollGasFloor.ts). The estimate also catches a slot whose setting changed
-    // since it was read: it reverts `RelendReturnsOff` before anything is
-    // signed.
-    let feeWei: bigint;
-    try {
-      feeWei = await estimateTxFeeWei(ctx.client, ctx.chainId, {
-        address: route.address,
-        abi: route.abi,
-        functionName,
-        args: [loan.loanId],
-        account: ctx.wallet.account,
-      });
-    } catch (err) {
-      const refusal = rollEstimateRefusal(err);
-      if (refusal === 'relendOff') {
+    // #2760 item 3 — the keeper pays this step's whole fee and earns nothing
+    // back, so it runs only when the amount it lends again is worth that fee
+    // (see rollGasFloor.ts). The dry run also catches a slot whose setting
+    // changed since it was read: it reverts `RelendReturnsOff` before
+    // anything is signed.
+    const quote = await quoteRoll(ctx.client, ctx.chainId, route, loan.loanId, ctx.wallet.account);
+    if (quote.kind === 'refused') {
+      if (quote.refusal === 'relendOff') {
         relendBySlot.set(slotKey, false);
         relendOff += 1;
-      } else if (refusal === 'leftToClaim') {
+      } else if (quote.refusal === 'leftToClaim') {
         leftToClaim += 1;
       } else {
         console.log(
-          `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loan.loanId)} not run: fee estimate failed: ${summarizeFailure(err, 200)}`,
+          `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loan.loanId)} not run: dry run or fee estimate failed: ${summarizeFailure(quote.err, 200)}`,
         );
       }
       continue;
-    }
-    // The roll re-lends the lender's recorded claim (principal plus interest)
-    // plus anything held for the position (#3629), not the original fill the
-    // registry row reports, so that is what is valued. A re-commit moves only
-    // the held part.
-    let rolledAmount: bigint = loan.held;
-    if (step === 'roll') {
-      try {
-        const [, amount, claimed] = (await ctx.client.readContract({
-          address: ctx.diamond,
-          abi: ClaimViewFacetABI as Abi,
-          functionName: 'getClaimableAmount',
-          args: [loan.loanId, true],
-        })) as readonly [Address, bigint, boolean];
-        if (claimed) continue; // already paid out: nothing left to roll
-        rolledAmount = amount + loan.held;
-      } catch (err) {
-        console.log(
-          `[matcher] chain=${ctx.chainId} rollIntentLoan loan=${Number(loan.loanId)} not rolled: claim read failed: ${summarizeFailure(err, 200)}`,
-        );
-        continue;
-      }
     }
     const verdict = await judgeRollValue(
       ctx.client,
       ctx.diamond,
       ctx.chainId,
       loan.lendingAsset,
-      rolledAmount,
-      feeWei,
+      quote.setAside,
+      quote.feeWei,
     );
     if (verdict.kind === 'gasUnpriced') {
       // The same for every loan on this chain this run: say it once and stop.
@@ -2370,7 +2388,7 @@ async function runIntentRollPass(
   }
   if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0 || otherKeeper > 0 || relendOff > 0) {
     console.log(
-      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim, ${otherKeeper} owned by an adapter another keeper runs, ${relendOff} whose slot does not lend again what comes back left for their owners (${rollable.length} candidate(s))`,
+      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim or fall outside the terms the owner signed, ${otherKeeper} owned by an adapter another keeper runs, ${relendOff} whose slot does not lend again what comes back left for their owners (${rollable.length} candidate(s))`,
     );
   }
 }
