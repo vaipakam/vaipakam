@@ -22,6 +22,7 @@ async function held<T>(kind: 'loans' | 'offers', owner: string, id: Network, sig
   const address = owner.toLowerCase()
   if (!/^0x[a-f0-9]{40}$/.test(address)) throw Error('Invalid wallet')
   const rows: T[] = []
+  let hidden = 0
   let before = Number.MAX_SAFE_INTEGER
   for (let page = 0; page < 20; page++) {
     const response = await indexed(id,
@@ -52,11 +53,19 @@ async function held<T>(kind: 'loans' | 'offers', owner: string, id: Network, sig
       )
         throw Error('Unverified position')
       before = key
-      if (row.collateralLegs != null || (kind==='offers' && (row.dueBy === null || row.dueBy))) continue
+      if (row.collateralLegs != null || (kind === 'offers' && (row.dueBy === null || row.dueBy))) {
+        hidden++
+        continue
+      }
       rows.push(row)
     }
-    if (data.nextBefore == null) return rows
+    if (data.nextBefore == null) return { rows, hidden }
     if (!data[kind].length || data.nextBefore !== before) throw Error('Incomplete response')
   }
   throw Error('Too many positions')
+}
+
+export function omission(count: number, kind: 'order' | 'position') {
+  if (!count) return ''
+  return count + ' ' + kind + (count === 1 ? ' is' : 's are') + ' not shown here.'
 }

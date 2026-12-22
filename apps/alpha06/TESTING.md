@@ -373,4 +373,6 @@ Run these commands from Alpha06 with the repository's pinned package manager and
 
 The new chain starts without indexed records. Public market responses and wallet feeds require the correct network and Diamond with no pending reset. Test reset, stale deployment, duplicated chain, and missing health data. Direct offers with unresolved or changing due-by terms and basket collateral stay outside single-asset execution. A stale or missing liquidation bound stops borrowing. Health equal to one is outside the below-one liquidation condition.
 
-Do not publish until the final renewal interface, event definitions, fresh addresses, token identities, indexer, alerts and keeper have been verified per testnet. Local execution cannot establish live service readiness.
+Wave 9 signs NO_RENEWAL for every addition to a lending balance. Check that no ceiling, interest or end date control appears and Reinvest remains specific to each rule. Verify omission counts per network and wallet for dated orders, unknown dates and multiple collateral assets. Expired requests can only start a replacement draft when the term is verified as fixed.
+
+Do not publish until the final event definitions, fresh addresses, token identities, indexer, alerts and keeper have been verified per testnet. Local execution cannot establish live service readiness.

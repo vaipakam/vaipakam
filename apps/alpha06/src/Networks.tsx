@@ -2,7 +2,7 @@ import { indexed } from './indexAgreement.ts'
 import { limited } from './discovery.ts'
 import { Dialog } from './ui.tsx'
 import { ChevronDown, Check, ArrowRight } from 'lucide-react'
-import { effectiveDate, heldLoans, heldOrders } from './holders.ts'
+import { effectiveDate, heldLoans, heldOrders, omission } from './holders.ts'
 import { lazy } from 'react'
 const CancelItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.CancelItem })))
 const ManageItem = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ManageItem })))
@@ -298,7 +298,7 @@ export function NetworkPositions({
         Network,
         {
           address: string
-          rows?: Awaited<ReturnType<typeof heldLoans>>
+          loans?: Awaited<ReturnType<typeof heldLoans>>
           orders?: Awaited<ReturnType<typeof heldOrders>>
         }
       >
@@ -317,8 +317,8 @@ export function NetworkPositions({
       await Promise.all([
         heldLoans(address, id, signal).catch(() => undefined),
         heldOrders(address, id, signal).catch(() => undefined),
-      ]).then(([rows, orders]) => {
-        if (!cancel.signal.aborted) save((old) => ({ ...old, [id]: { address, rows, orders } }))
+      ]).then(([loans, orders]) => {
+        if (!cancel.signal.aborted) save((old) => ({ ...old, [id]: { address, loans, orders } }))
       })
     })
     return () => cancel.abort()
@@ -334,20 +334,20 @@ export function NetworkPositions({
       {data.states.filter(n => ids.includes(n.id)).map((n) => {
         const record = records[n.id]?.address === address ? records[n.id] : undefined
         const owned =
-          record?.rows?.filter(
+          record?.loans?.rows.filter(
             (l) =>
               [l.borrowerCurrentOwner, l.lenderCurrentOwner].some((a) => a?.toLowerCase() === address) &&
               (l.status === 'active' ||
                 ((l.assetType || l.collateralAssetType) && ['repaid', 'defaulted'].includes(l.status))),
           ) ?? []
-        const orders = record?.orders ?? []
+        const orders = record?.orders?.rows ?? []
         return (
           <div key={n.id} className="netRow">
             <div className="between">
               <div>
                 <Badge id={n.id} />
                 <b>
-                  {record?.rows
+                  {record?.loans
                     ? owned.length + ' positions'
                     : record
                       ? 'Positions unavailable'
@@ -360,6 +360,8 @@ export function NetworkPositions({
                 Open →
               </a> : <small>Selected</small>}
             </div>
+            {!!record?.orders?.hidden && <p>{omission(record.orders.hidden, 'order')} This overview excludes due-by orders, unverified terms and multiple collateral assets.</p>}
+            {!!record?.loans?.hidden && <p>{omission(record.loans.hidden, 'position')} This overview excludes loans with multiple collateral assets.</p>}
             {owned.map((l) => {
               const borrower = l.borrowerCurrentOwner.toLowerCase() === address
               const end = effectiveDate(l.deadlines)

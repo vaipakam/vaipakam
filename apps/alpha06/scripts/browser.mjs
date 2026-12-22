@@ -250,6 +250,19 @@ export async function visit(
     const freshReview = async (lend) => {
       await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
       await click(lend?'Lend':'Borrow',ticket)
+      if (lend) {
+        const balance = ticket.locator('.marketAuto')
+        await balance.getByText(/Each rule’s Reinvest setting/).waitFor()
+        assert.equal(await balance.getByText(/Renewal ceiling|Renew through|Include returned interest/).count(), 0)
+        await balance.getByPlaceholder('0.00').first().fill('10')
+        await click('Add funds', balance)
+        await dialog.getByText(/Each rule’s Reinvest setting/).waitFor()
+        assert.equal(await dialog.getByText(/Renewal off/).count(), 0)
+        await width()
+        await captureFresh('-funding')
+        await close()
+        assert.equal(tx.length, 0)
+      }
       await click(lend?'One-time':'Set rate',ticket)
       await fill('100','0.08','5')
       await click(lend?'Review offer':'Review request',ticket)

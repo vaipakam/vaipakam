@@ -7,7 +7,7 @@ import { chains, tokens, configuredChain, destination } from '../src/chains.ts'
 import { snapshot, pairOf, marketPath } from '../src/model.ts'
 import { amounts, counters } from '../src/overview.ts'
 import { changedRows } from '../src/marketChanges.ts'
-import { heldLoans, heldOrders, effectiveDate } from '../src/holders.ts'
+import { heldLoans, heldOrders, omission, effectiveDate } from '../src/holders.ts'
 
 test('localized navigation, native variants and unknown locale fallback', () => {
   for (const language of languages) {
@@ -62,9 +62,11 @@ test('holder pages refuse wrong wallets and networks', async (t) => {
   const signal = new AbortController().signal
   const row = { loanId: 1, chainId: 97, lenderCurrentOwner: address }
   t.mock.method(globalThis, 'fetch', async (url:string) => url.endsWith('/health/ingest') ? health() :
-    Response.json({ chainId: 97, loans: [row], address, nextBefore: null }),
+    Response.json({ chainId: 97, loans: [{ ...row, loanId: 2, collateralLegs: [{}] }, row], address, nextBefore: null }),
   )
-  assert.equal((await heldLoans(address, 97, signal)).length, 1)
+  assert.deepEqual(await heldLoans(address, 97, signal), { rows: [row], hidden: 1 })
+  assert.equal(omission(1, 'position'), '1 position is not shown here.')
+  assert.equal(omission(0, 'order'), '')
   await assert.rejects(heldLoans(address, 84532, signal))
   await assert.rejects(heldLoans('0x' + 'b'.repeat(40), 97, signal))
 })
@@ -80,9 +82,13 @@ test('open orders follow the indexed holder after transfer, even after expiry', 
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if(url.endsWith('/health/ingest')) return health()
     assert.ok(url.includes('/offers/by-current-holder/' + address))
-    return Response.json({ chainId: 97, address, offers: [offer], nextBefore: null })
+    return Response.json({ chainId: 97, address, offers: [
+      { ...offer, offerId: 8, dueBy: 123 }, { ...offer, offerId: 7, dueBy: null },
+      { ...offer, offerId: 6, collateralLegs: [{}] }, offer
+    ], nextBefore: null })
   })
-  assert.equal((await heldOrders(address, 97, signal))[0].offerId, 5)
+  assert.deepEqual(await heldOrders(address, 97, signal), { rows: [offer], hidden: 3 })
+  assert.equal(omission(3, 'order'), '3 orders are not shown here.')
   await assert.rejects(heldOrders(address, 84532, signal))
 })
 

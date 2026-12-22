@@ -1,4 +1,4 @@
-import { lendingBalanceArgs, lendingBalanceCommitment, type RenewalTerms } from '@vaipakam/lib/vaultFundingCommitment'
+import { lendingBalanceArgs, lendingBalanceCommitment, NO_RENEWAL } from '@vaipakam/lib/vaultFundingCommitment'
 import { signCommitment } from './vaultCommitment.ts'
 import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
@@ -197,7 +197,7 @@ export type Data = Awaited<ReturnType<typeof automatic>>
 export type Rule = Data['rules'][number]
 export type Action =
   | { kind: 'Create rule'; plan: Plan }
-  | { kind: 'Add funds'; amount: bigint; renewal: RenewalTerms }
+  | { kind: 'Add funds'; amount: bigint }
   | { kind: 'Take back'; amount: bigint }
   | { kind: 'Stop rule' | 'Reinvest' | 'Stop reinvesting'; rule: Rule }
 async function check(data: Data, action: Action) {
@@ -386,10 +386,8 @@ async function check(data: Data, action: Action) {
         })) < debit
       )
         throw Error('Insufficient wallet balance to add these funds.')
-      const { ceiling, interest, until } = action.renewal
-      if (ceiling < 0n || (ceiling ? until <= now.timestamp : interest || until !== 0n))
-        throw Error('Check the renewal amount and expiry.')
-      extra = json([asset, amount, action.renewal, usable, allowance])
+      // Wave 9 records the renewal tuple but only the rule controls reinvestment.
+      extra = json([asset, amount, NO_RENEWAL, usable, allowance])
       token = !!debit && !allowance
       functionName = token ? 'approve' : 'addLendingBalance'
       args = token ? [diamond, debit] : []
@@ -425,10 +423,10 @@ export async function sendAuto(
   if (json(review) !== json(expected)) throw Error('The preview changed. Review again.')
   if (!request) {
     if (a.kind !== 'Add funds') throw Error('Review the transaction again.')
-    const add = { lendingAsset: assets[d.coin], amount:a.amount, renewal:a.renewal }
+    const add = { lendingAsset: assets[d.coin], amount:a.amount, renewal: NO_RENEWAL }
     const deadline = (await client.getBlock()).timestamp + 600n
     const proof = await signCommitment({client,wallet,guard},diamond,deadline,
-      window => lendingBalanceCommitment(add,window),()=>progress('Sign the lending balance and renewal limits'))
+      window => lendingBalanceCommitment(add,window),()=>progress('Sign the addition to your lending balance'))
     const live = await check(d,a)
     if (live.request || json(live.review) !== json(expected)) throw Error('The preview changed. Review again.')
     request = (await client.simulateContract({account:d.account,address:diamond,abi,functionName:'addLendingBalance',args:[...lendingBalanceArgs(add),proof]})).request

@@ -110,7 +110,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.ok(BigInt(opening(0).sourceRef!) > 0n)
   console.log('Private cancellation and fill verified')
   const key = { account: lender, provider: lp, coin: 'mUSDC' as const }
-  const funds = { kind: 'Add funds' as const, amount, renewal: { ceiling: 0n, interest: false, until: 0n } }
+  const funds = { kind: 'Add funds' as const, amount }
   for (let i = 0; i < 2; i++) {
     const balance = await automatic(key)
     const preview = await previewAuto(balance, funds)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { hashTypedData } from 'viem'
 import { offerPostCommitment, offerStake, signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment'
 import { acceptTypedData } from '@vaipakam/lib/acceptCommitment'
-import { reserveCommitment, lendingBalanceCommitment } from '@vaipakam/lib/vaultFundingCommitment'
+import { reserveCommitment, lendingBalanceCommitment, NO_RENEWAL } from '@vaipakam/lib/vaultFundingCommitment'
 import vectors from '../tests/fixtures/wave9.json' with { type: 'json' }
 
 // Reconstruct the typed data from actual call arguments, independently of
@@ -26,9 +26,10 @@ for (const c of vectors.calls) {
       typed = acceptTypedData(a.terms, chainId, verifyingContract)
       break
     case 'addLendingBalance':
+      assert.deepEqual([a.renewCeiling, a.renewInterest, a.renewUntil], [0n, false, 0n])
       typed = signatureProofTypedData(
         lendingBalanceCommitment(
-          { ...a, renewal: { ceiling: a.renewCeiling, interest: a.renewInterest, until: a.renewUntil } },
+          { ...a, renewal: NO_RENEWAL },
           w,
         ),
         chainId,

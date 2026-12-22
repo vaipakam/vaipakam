@@ -1,3 +1,4 @@
+import { expiredTerm } from './accountFilters.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId,network} from './chains.ts'
 import { sameMembers } from './borrowings.ts'
@@ -984,6 +985,7 @@ export async function allowances(account: Address, provider: EIP1193Provider) {
 }
 
 export type HeldOffer = {
+  term?: 'fixed' | 'dated' | 'unknown'
   id: number
   tokenId: bigint
   pair: Pair
@@ -1048,6 +1050,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
   const block = await latest(minimum)
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+  let hiddenOrders = 0, hiddenPositions = 0
   const nftPositions:{id:number;rent:boolean;borrower:boolean;status:number;contract:Address}[]=[]
   const orders: HeldOffer[] = [],
     loans: Holding[] = []
@@ -1063,7 +1066,10 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
       loanIds.length ? read<{ loan: LiveLoan & {collateralKind:number; lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
     ])
     for (const [i, o] of items.entries()) {
-      if (o.collateralKind !== 0) continue
+      if (o.collateralKind !== 0) {
+        hiddenOrders++
+        continue
+      }
       const pair = supported(o.lendingAsset, o.collateralAsset)
       if (
         pair &&
@@ -1083,7 +1089,10 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
         })
     }
     for (const [i, { loan: l }] of views.entries()) {
-      if (l.collateralKind !== 0) continue
+      if (l.collateralKind !== 0) {
+        hiddenPositions++
+        continue
+      }
       if((l.assetType||l.collateralAssetType)&&l.id===loanIds[i]&&(l.borrowerTokenId===loanTokens[i]||l.lenderTokenId===loanTokens[i])&&l.id<=BigInt(Number.MAX_SAFE_INTEGER)){
         nftPositions.push({id:Number(l.id),rent:!!l.assetType,borrower:l.borrowerTokenId===loanTokens[i],status:l.status,contract:l.assetType?l.principalAsset:l.collateralAsset})
         continue
@@ -1113,6 +1122,15 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
         })
     }
     if (start + limit >= total) break
+  }
+  // The batch omits dueBy. These rows never display a term. Only an expired
+  // request can seed a new draft, and only after verifying it was fixed term.
+  const expired = orders.filter(o => !o.lender && o.expired)
+  for (let i = 0; i < expired.length; i += 4) {
+    await Promise.all(expired.slice(i, i + 4).map(async order => {
+      const detail = await read<Offer>('getOfferDetails', BigInt(order.id)).catch(() => undefined)
+      order.term = expiredTerm(order, detail)
+    }))
   }
   const protectedLoans = new Map<bigint, Holding[]>()
   // Bound each wallet request and keep missing price reads distinct from zero.
@@ -1259,7 +1277,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
     })
   }
   await guard()
-  return { loans, orders, nftPositions, time: block.timestamp }
+  return { loans, orders, nftPositions, hiddenOrders, hiddenPositions, time: block.timestamp }
 }
 
 type Reader = <T>(name: string, ...args: unknown[]) => Promise<T>

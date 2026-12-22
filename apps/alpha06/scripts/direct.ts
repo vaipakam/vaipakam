@@ -302,7 +302,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     await sendAuto(data,rule,await previewAuto(data,rule),()=>{})
     for(let i=0;i<2;i++){
       const d=await automatic({...buyer,coin:'mUSDC'})
-      const fund={kind:'Add funds' as const,amount,renewal:{ceiling:0n,interest:false,until:0n}}
+      const fund={kind:'Add funds' as const,amount}
       const outcome=await sendAuto(d,fund,await previewAuto(d,fund),()=>{})
       if(!outcome.startsWith('Approval'))break
     }

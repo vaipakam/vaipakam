@@ -6,7 +6,6 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import cases from './fixtures/wave9.json' with {type:'json'}
 import vault from '@vaipakam/contracts/abis/VaultCommitments.json' with {type:'json'}
-import { parseRenewal } from '../src/renewal.ts'
 import { signedBound } from '../src/openingStamp.ts'
 const req = createRequire(import.meta.url)
 const diamond = JSON.parse(fs.readFileSync(new URL('./diamondAbi.json', 'file://' + req.resolve('@vaipakam/contracts/deployments.json')), 'utf8'))
@@ -41,13 +40,6 @@ test('Borrowing requires reviewed limits and zero discount remains binding',()=>
   assert.throws(()=>signedBound(borrower))
   assert.deepEqual(signedBound(borrower,{line:8000,discount:0}),{minLiquidationLtvBps:8000,maxLiqDiscountBps:0})
   assert.equal(signedBound({...borrower,lend:true}).maxLiqDiscountBps,10000)
-})
-test('Renewal requires an explicit amount and valid future expiry',()=>{
-  const input={ceiling:'1',interest:false,until:'2030-02-28'}
-  assert.equal(parseRenewal(input,0)?.ceiling,10n**18n)
-  assert.equal(parseRenewal({...input,until:'2030-02-30'},0),undefined)
-  assert.equal(parseRenewal({...input,ceiling:''},0),undefined)
-  assert.equal(parseRenewal({...input,ceiling:'0',interest:true},0)?.interest,false)
 })
 import { agrees } from '../src/indexAgreement.ts'
 import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
@@ -85,4 +77,15 @@ test('Directory pages exclude unresolved and dated orders and basket collateral'
   const offers=[{offerId:1,dueBy:0},{offerId:2,dueBy:1900000000},{offerId:3,dueBy:null},{offerId:4,dueBy:0,collateralLegs:[{}]}]
   const rows=await scan('offers/active','offers',async()=>Response.json({chainId:84532,offers}))
   assert.deepEqual(rows,[offers[0]])
+})
+
+import { expiredTerm } from '../src/accountFilters.ts'
+test('An expired request needs a verified fixed term before it can seed another draft', () => {
+  const order = { id: 42, tokenId: 6n }
+  const detail = { id: 42n, positionTokenId: 6n, dueBy: 0n }
+  assert.equal(expiredTerm(order, detail), 'fixed')
+  assert.equal(expiredTerm(order, { ...detail, dueBy: 123n }), 'dated')
+  assert.equal(expiredTerm(order, { ...detail, positionTokenId: 7n }), 'unknown')
+  assert.equal(expiredTerm(order, { ...detail, id: 43n }), 'unknown')
+  assert.equal(expiredTerm(order), 'unknown')
 })

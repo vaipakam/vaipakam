@@ -1,6 +1,5 @@
 import { refusal } from './waveRefusal.ts'
 import { indexed } from './indexAgreement.ts'
-import { blankRenewal, parseRenewal } from './renewal.ts'
 import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
@@ -155,7 +154,6 @@ function Asset({
     [attempt, retry] = useState(0),
     [failed, fail] = useState(false),
     [input, value] = useState(''),
-    [limits, changeLimits] = useState(blankRenewal),
     [action, choose] = useState<Action>()
   useEffect(() => {
     let live = true
@@ -175,7 +173,6 @@ function Asset({
   if (failed) return <p role="alert">Rules unavailable. Check your network. <button onClick={() => retry(n => n + 1)}>Recheck rules</button></p>
   if (!data) return <p>Reading your lending balance…</p>
   const amount = parse(input)
-  const renewal = parseRenewal(limits, Number(data.timestamp))
   return (
     <>
       <div className="section between">
@@ -195,20 +192,11 @@ function Asset({
       <section className="fundFlow">
         <strong>Reinvestment <Help topic="lending/reinvestment"/></strong>
         <span>Outstanding across listed rules · {exact(data.rules.reduce((n,r)=>n+r.livePrincipal,0n))} {coin}</span>
+        <span>Each rule’s Reinvest setting controls whether returned funds can be lent again. Adding funds does not change that setting.</span>
         <ReturnsScan />
         <a href="#/activity/mine">My activity · Reinvestment history →</a>
       </section>
       {!data.enabled && <p role="alert">Automatic matching unavailable. {data.master ? '' : 'Auto-lend is off.'} {data.matching ? '' : 'Partial fills are off.'}</p>}
-      <fieldset className="fundFlow renewalLimits">
-        <legend>Renewal when adding funds</legend>
-        <p>Adding funds replaces the renewal limits for your entire {coin} lending balance. The ceiling covers funds set aside and outstanding principal. A ceiling of 0 switches off renewal. Taking funds back does not change the limits.</p>
-        <label>Renewal ceiling ({coin})<input inputMode="decimal" value={limits.ceiling} onChange={e=>changeLimits({...limits,ceiling:e.target.value})}/></label>
-        {limits.ceiling && !renewal && <small>Renewal requires a valid amount and a future end date for a positive ceiling.</small>}
-        {parse(limits.ceiling)>0n && <>
-          <label>Renew through (UTC)<input type="date" value={limits.until} onChange={e=>changeLimits({...limits,until:e.target.value})}/></label>
-          <label><input type="checkbox" checked={limits.interest} onChange={e=>changeLimits({...limits,interest:e.target.checked})}/> Include returned interest</label>
-        </>}
-      </fieldset>
       <div className="between">
         <label>
           Amount ({coin})
@@ -217,7 +205,7 @@ function Asset({
             <button onClick={() => value(exact(data.available))}>All unlent</button>
           </span>
         </label>
-        <button disabled={!amount || !data.enabled || !renewal} onClick={() => renewal && choose({ kind: 'Add funds', amount, renewal })}>
+        <button disabled={!amount || !data.enabled} onClick={() => choose({ kind: 'Add funds', amount })}>
           Add funds
         </button>
         <button disabled={!amount || amount > data.available} onClick={() => choose({ kind: 'Take back', amount })}>
@@ -559,7 +547,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
             </p>
           )}
           {preview?.route && <p className="destination">Expected route · {preview.route}</p>}
-          {action.kind === 'Add funds' && <p>Vault signature for the entire {data.coin} lending balance · {action.renewal.ceiling ? 'Renew up to '+exact(action.renewal.ceiling)+' '+data.coin+' through '+new Date(Number(action.renewal.until)*1000).toUTCString()+(action.renewal.interest?' including interest':' excluding interest') : 'Renewal off'}. Replaces previous limits.</p>}
+          {action.kind === 'Add funds' && <p>Adding funds requires a vault signature. Token approval alone does not add funds. Each rule’s Reinvest setting controls whether returned funds can be lent again.</p>}
           {preview && action.kind === 'Add funds' && (
             <p>
               Wallet contribution up to {exact(preview.debit)} {data.coin}.{' '}
