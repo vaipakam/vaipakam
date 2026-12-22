@@ -12,7 +12,8 @@
  *   also opens a borrowing for a loan in none);
  * - `fund`: add to the reserve from the wallet (`fundBorrowingReserve`,
  *   kind 1; the wallet approves exactly the amount when its standing
- *   approval does not cover it);
+ *   approval does not cover it, and signs the vault's `Reserve` commitment,
+ *   `./reserveCommit`);
  * - `arm`: set the health factor that starts the top-up and the one it tops
  *   up to (`setStandingInstructions`);
  * - `clear`: turn the top-up off (`clearStandingInstructions`);
@@ -34,21 +35,25 @@ import {
   readBasketTopUp,
   reserveLegSet,
   topUpCalls,
+  topUpFund,
   topUpCleared,
   topUpLevelsSet,
   type BasketTopUpRead,
 } from '@vaipakam/lib/basketTopUpRead';
+import type { ReserveFund } from '@vaipakam/lib/vaultFundingCommitment';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { tokenAcceptsApproval } from '../offers/reads';
+import { assumedProof, assumeSignedOverride, type VaultProof } from '../post/vaultCommit';
 import { readLiveHolderOrNull } from '../positions/positionNft';
 import type { LoanDetails } from '../positions/loanView';
 import { LOAN_STATUS_ACTIVE } from '../positions/model';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { frozenRefusal, isFrozenRefusal } from '../sanctions/posture';
 import { allowanceSteps } from '../tx/approval';
+import { chainValidUntil } from '../tx/deadline';
 import type { LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatScaled } from '../ui/format';
@@ -123,15 +128,26 @@ export function runNowText(read: BasketTopUpRead | null, asset: Hex | null, w: P
   return asset === null ? null : copy.text('basketTopUp.runNowNone');
 }
 
-/** The call the review stands for. */
-export function topUpCall(r: Pick<TopUpReview, 'choice' | 'read' | 'loanId'>, account: Hex) {
+/** What a `fund` sets aside, as the call names it and the owner signs it;
+ *  null for another step, or when no reserve leg is named. */
+export function reviewFund(r: Pick<TopUpReview, 'choice' | 'read' | 'loanId'>): ReserveFund | null {
+  const leg = r.read?.facts.reserveLeg as Hex | null | undefined;
+  if (r.choice.action !== 'fund' || !leg) return null;
+  return topUpFund(r.read!.facts.borrowingId, r.loanId, leg, r.choice.amount);
+}
+
+/** The call the review stands for. A `fund` carries the owner's proof of
+ *  its `Reserve` commitment; without one it is never built. */
+export function topUpCall(r: Pick<TopUpReview, 'choice' | 'read' | 'loanId'>, account: Hex, proof: VaultProof | null = null) {
   const b = r.read?.facts.borrowingId ?? 0n;
   const c = r.choice;
+  const fund = reviewFund(r);
+  if (c.action === 'fund' && (fund === null || proof === null)) throw new Error('adding to the reserve needs its token and the vault commitment');
   const call =
     c.action === 'leg'
       ? topUpCalls.setReserveLeg(b, r.loanId, c.asset)
       : c.action === 'fund'
-        ? topUpCalls.fund(b, r.loanId, c.amount)
+        ? topUpCalls.fund(fund!, proof!)
         : c.action === 'arm'
           ? topUpCalls.arm(b, r.loanId, topUpInstructionInput(c.trigger, c.target))
           : c.action === 'clear'
@@ -198,8 +214,13 @@ export async function readTopUpReview(own: OwnStateClient, diamond: Hex, loanId:
   };
   if (ruleRefusal(base) !== null) return base;
   if (approvalSteps > 0) return { ...base, dryRun: 'after' };
-  const call = topUpCall(base, wallet);
-  const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account: wallet } as never));
+  // #3379 B3 part 2c-3a — an addition's commitment is signed only at the
+  // send: the dry run assumes it, so every other check runs as it will.
+  const dry = await askThrough(own, async (c) => {
+    if (choice.action !== 'fund') return c.simulateContract({ address: diamond, ...topUpCall(base, wallet), account: wallet } as never);
+    const proof = assumedProof(await chainValidUntil(c, 'fundReserve'));
+    return c.simulateContract({ address: diamond, ...topUpCall(base, wallet, proof), account: wallet, stateOverride: assumeSignedOverride(wallet) } as never);
+  });
   return { ...base, dryRun: dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null };
 }
 
@@ -295,7 +316,7 @@ export function topUpBlockers(r: TopUpReview, shortText: (short: bigint) => stri
   if (r.dryRun === 'unread') return [copy.text('basketTopUp.dryRunUnread')];
   // A sanctions refusal is said in the frozen-proceeds words (RB-FROZEN).
   if (r.dryRun !== null && r.dryRun !== 'after' && isFrozenRefusal(r.dryRun)) return [frozenRefusal(r.dryRun.code === 'SanctionsOracleUnavailable' ? 'outage' : 'flagged', copy).reason];
-  if (r.dryRun !== null && r.dryRun !== 'after') return [copy.format('repay.dryRunRefused', { reason: r.dryRun.reason })];
+  if (r.dryRun !== null && r.dryRun !== 'after') return [copy.format('basketTopUp.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
 }
 
@@ -347,8 +368,9 @@ export function topUpChanged(a: TopUpReview, b: TopUpReview, copy: Pick<CopyAcce
   return null;
 }
 
-/** The wallet prompts the step takes: the approval's steps, then the step. */
-export const topUpPromptCount = (r: TopUpReview): number => r.approvalSteps + 1;
+/** The wallet prompts the step takes: the approval's steps, the vault
+ *  commitment's signature when adding, then the step. */
+export const topUpPromptCount = (r: Pick<TopUpReview, 'approvalSteps' | 'choice'>): number => r.approvalSteps + (r.choice.action === 'fund' ? 2 : 1);
 
 /** Amounts and assets in words, short or exact. */
 export interface TopUpWords {

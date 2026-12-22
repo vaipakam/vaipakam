@@ -11,6 +11,7 @@ import {
   closedText,
   measureTopUp,
   readTopUpReview,
+  reviewFund,
   runNowText,
   topUpBlockers,
   topUpCall,
@@ -25,7 +26,9 @@ import {
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { proveReserve } from '../../shared/basketTopUp/reserveCommit';
 import { parseAmount } from '../../shared/post/postModel';
+import { readCommitVault, type VaultProof } from '../../shared/post/vaultCommit';
 import { ReadState } from '../../shared/positions/PositionSections';
 import { exactTokenAmount, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
@@ -33,11 +36,13 @@ import { allowanceFigure } from '../../shared/repay/approvalCap';
 import { allowanceSteps } from '../../shared/tx/approval';
 import { allowanceMoved, approvalFlow } from '../../shared/tx/approvalFlow';
 import { cleanUpLeg } from '../../shared/tx/cleanUp';
+import { readValidUntil } from '../../shared/tx/deadline';
 import { sendWrite } from '../../shared/tx/send';
 import { askAfter } from '../../shared/tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../../shared/tx/txStore';
 import { useMounted, useReviewRefresh } from '../../shared/tx/useReviewRefresh';
 import { useTrackedTx } from '../../shared/tx/useTrackedTx';
+import { signTypedDataFor } from '../../shared/tx/walletGuard';
 import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/ActionFlow';
 import { FormField } from '../../shared/ui/FormField';
 import { Notice } from '../../shared/ui/Notice';
@@ -383,7 +388,6 @@ function TopUpFlow({
       let n = 0;
       const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
-      const call = topUpCall(r, account);
       let approved = false;
       let since: bigint | null = null;
       let prior = 0n;
@@ -410,15 +414,43 @@ function TopUpFlow({
         const after = await putBack(asset, prior, (r.choice as { amount: bigint }).amount, since);
         throw new StatedRefusal({ code: 'BasketTopUpStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
       };
+      // Adding carries the owner's `Reserve` commitment (#3379 B3 part
+      // 2c-3a): the wallet signs exactly the named token and amount, in its
+      // vault's own domain, good until the deadline and once. It moves
+      // nothing.
+      let proof: VaultProof | null = null;
+      const fund = reviewFund(r);
+      if (fund !== null) {
+        let deadline: bigint;
+        try {
+          deadline = await readValidUntil(own, 'fundReserve');
+        } catch (e) {
+          return stop(format('flow.unreadable', { reason: refusalFromError(e).reason }));
+        }
+        const proved = await proveReserve(
+          {
+            chainId: chain.chainId,
+            readVault: async () => (await own.read((c) => readCommitVault(c, diamond, account))).value,
+            say: () => say(text('vaultCommit.stepSign')),
+            sign: (typed) => signTypedDataFor(config, chain.chainId, { account, ...typed }),
+          },
+          fund,
+          deadline,
+        );
+        if (proved.kind === 'no-vault') return stop(format('vaultCommit.noVault', { reason: refusalFromError(proved.error).reason }));
+        if (proved.kind === 'not-signed') return stop(format('basketTopUp.notSent', { reason: refusalFromError(proved.error).reason }));
+        proof = proved.proof;
+      }
+      const call = topUpCall(r, account, proof);
       // The dry run: the protocol's own verdict on this step, now.
       const dry = await askAfter(own, since, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber } as never));
-      if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
+      if (dry.kind === 'reverted') return stop(format('basketTopUp.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
       say(text('basketTopUp.stepSend'));
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account } as never);
       } catch (e) {
-        return stop(format('repay.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        return stop(format('basketTopUp.notSent', { reason: refusalFromError(e).reason }));
       }
     },
     // A sent step that did not take effect used none of the approval.
