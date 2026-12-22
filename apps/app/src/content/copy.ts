@@ -5483,6 +5483,7 @@ const copySource = {
         confirm: 'Confirm — add collateral',
         receiveFallbackCure: 'A chance to bring the loan back to health — ONLY if this top-up restores the required health level (see the warning above).',
         receiveSafer: 'Nothing now — a safer loan (liquidation moves further away).',
+        receiveMoreCollateral: 'Nothing now — the loan holds more collateral.',
         oweNothingMore: 'Nothing more — this doesn’t change what you owe.',
         loseFallback: 'The added amount joins the collateral at stake — if the top-up doesn’t fully cure, the lender can still claim it all.',
         loseNormal: 'The added amount joins the existing collateral — it’s at stake the same way if the loan defaults.',

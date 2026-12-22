@@ -1992,6 +1992,7 @@
           "confirm": "Confirmer — ajouter la garantie",
           "receiveFallbackCure": "Une chance de rétablir la santé du prêt — UNIQUEMENT si cet ajout restaure le niveau de santé requis (voir l’avertissement ci-dessus).",
           "receiveSafer": "Rien maintenant — un prêt plus sûr (la liquidation s’éloigne).",
+          "receiveMoreCollateral": "Rien maintenant — le prêt détient davantage de garantie.",
           "oweNothingMore": "Rien de plus — cela ne change pas ce que vous devez.",
           "loseFallback": "Le montant ajouté rejoint la garantie en jeu — si l’ajout ne régularise pas complètement, le prêteur peut encore tout réclamer.",
           "loseNormal": "Le montant ajouté rejoint la garantie existante — il est exposé de la même façon si le prêt fait défaut.",

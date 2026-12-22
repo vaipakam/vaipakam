@@ -1992,6 +1992,7 @@
           "confirm": "Confirmar — añadir garantía",
           "receiveFallbackCure": "Una oportunidad de devolver el préstamo a salud — SOLO si este aumento restaura el nivel de salud requerido (ver la advertencia de arriba).",
           "receiveSafer": "Nada ahora — un préstamo más seguro (la liquidación queda más lejos).",
+          "receiveMoreCollateral": "Nada ahora — el préstamo tiene más garantía.",
           "oweNothingMore": "Nada más — esto no cambia lo que debes.",
           "loseFallback": "El monto añadido se une a la garantía en riesgo — si el aumento no cura por completo, el prestamista aún puede reclamarlo todo.",
           "loseNormal": "El monto añadido se une a la garantía existente — queda en riesgo igual si el préstamo incumple.",

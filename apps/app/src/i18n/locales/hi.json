@@ -1992,6 +1992,7 @@
           "confirm": "Confirm — collateral add करें",
           "receiveFallbackCure": "Loan को वापस healthy बनाने का मौका — सिर्फ तब जब यह top-up required health level restore करे (ऊपर warning देखें)।",
           "receiveSafer": "अभी कुछ नहीं — safer loan (liquidation दूर होती है)।",
+          "receiveMoreCollateral": "अभी कुछ नहीं — लोन में ज़्यादा कोलैटरल रहेगा।",
           "oweNothingMore": "और कुछ नहीं — यह आपके owed amount को नहीं बदलता।",
           "loseFallback": "Added amount risk वाले collateral में जुड़ता है — अगर top-up पूरी तरह cure नहीं करता, lender अभी भी सब claim कर सकता है।",
           "loseNormal": "Added amount existing collateral में जुड़ता है — loan default होने पर वही risk रहता है।",

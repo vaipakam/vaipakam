@@ -69,8 +69,8 @@ export function restrictionLine(barred: boolean, barRead: boolean): string {
 }
 
 export function SanctionsBanner() {
-  // The flag and its explanation come from one read at one block, so they
-  // arrive, refresh and clear together.
+  // The flag shows as soon as it is read; why it stands follows on its own
+  // read, and is dropped with the flag.
   const { barred, barRead, opening, reasons } = useSanctionsCheck();
   if (!barred && opening !== 'flagged') return null;
   return (

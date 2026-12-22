@@ -23,19 +23,16 @@
  * The full banner copy is shown ONLY to a flagged wallet — never on
  * marketing surfaces (retail-deploy policy in CLAUDE.md).
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
 import {
-  keepLastAnswers,
+  readFlagReasons,
   readOpeningScreen,
   readRecipientBarred,
-  readSanctionsSnapshot,
-  takeAnswer,
   type OpeningScreen,
-  type SanctionsSnapshot,
   type SanctionsSource,
 } from './sanctionsSource';
 
@@ -53,8 +50,8 @@ export interface SanctionsState {
   /** True once the opening screen's own read settled (or no wallet is
    *  connected). */
   openingReady: boolean;
-  /** Why the wallet is flagged, read at the same block as the flag itself
-   *  (#2439); empty when it is not flagged or no answer has arrived yet. */
+  /** Why the wallet is flagged (#2439); empty when it is not flagged or no
+   *  explanation has arrived yet. */
   reasons: SanctionsSource[];
 }
 
@@ -65,54 +62,54 @@ export interface SanctionsState {
  *  this cycle rather than held until a reload. */
 export const SANCTIONS_REFRESH_MS = 30_000;
 
-/** THE sanctions check — one query, one cache entry, one refresh cycle and
- *  one error policy for both screens and the explanation alike. They are read
- *  together at one block ({@link readSanctionsSnapshot}), so the banner can
- *  never show a flag with an explanation from another moment, nor outlive or
- *  lag a flag that changed. Each answer stands on its own read: it is shown the
- *  moment it arrives, and one that fails keeps that answer as it was and leaves
- *  the other fresh. */
+/** THE sanctions check. Each screen is its own query, with its own readiness
+ *  and its own refresh cycle, so one that is slow or failing never holds back
+ *  the other, on the first read or on any later one. The explanation is a third
+ *  query, read only while a screen flags the wallet and dropped when none does,
+ *  so an earlier flag's reason is never shown for a later one.
+ *
+ *  A failed read settles its screen at once (no retry delay before ready), is
+ *  tried again on the next cycle, and never overwrites the answer the contract
+ *  last gave: a known flag stays up through an outage, and nothing is read as a
+ *  delisting. */
 export function useSanctionsCheck(): SanctionsState {
   const { readChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
+  const key = ['sanctions', readChain.chainId, address?.toLowerCase()];
+  const connected = Boolean(address) && Boolean(publicClient);
+  const cycle = { staleTime: SANCTIONS_REFRESH_MS, refetchInterval: SANCTIONS_REFRESH_MS, retry: false } as const;
 
-  const queryClient = useQueryClient();
-  const queryKey = ['sanctions', readChain.chainId, address?.toLowerCase()];
-
-  const { data, isFetched } = useQuery({
-    queryKey,
-    enabled: Boolean(address) && Boolean(publicClient),
-    staleTime: SANCTIONS_REFRESH_MS,
-    refetchInterval: SANCTIONS_REFRESH_MS,
-    // A failed read settles the check at once (no retry delay before `ready`)
-    // and is retried on the next cycle instead.
-    retry: false,
-    // A failed read never overwrites an answer: a refresh that reads neither
-    // throws, and one that reads only one keeps the other as the contract last
-    // gave it (a known flag stays up through an outage; nothing is read as a
-    // delisting).
-    queryFn: async ({ signal }) => {
-      const next = await readSanctionsSnapshot(publicClient!, readChain.diamondAddress, address!, (answer) => {
-        if (!signal.aborted) queryClient.setQueryData<SanctionsSnapshot>(queryKey, (last) => takeAnswer(last, answer));
-      });
-      return keepLastAnswers(queryClient.getQueryData<SanctionsSnapshot>(queryKey), next);
-    },
+  const bar = useQuery({
+    ...cycle,
+    queryKey: [...key, 'bar'],
+    enabled: connected,
+    queryFn: () => readRecipientBarred(publicClient!, readChain.diamondAddress, address!),
+  });
+  const screen = useQuery({
+    ...cycle,
+    queryKey: [...key, 'opening'],
+    enabled: connected,
+    queryFn: () => readOpeningScreen(publicClient!, readChain.diamondAddress, address!),
+  });
+  const flagged = bar.data === true || screen.data === 'flagged';
+  const why = useQuery({
+    ...cycle,
+    queryKey: [...key, 'why', flagged],
+    enabled: connected && flagged,
+    gcTime: 0,
+    queryFn: () => readFlagReasons(publicClient!, readChain.diamondAddress, address!),
   });
 
-  // A published answer marks the query fetched while the other still runs, so
-  // with data each answer speaks for itself; with none, a failed query has
-  // settled both.
-  const settled = (answer: unknown) => (data ? answer !== undefined : isFetched);
   if (!address) {
     return { barred: false, barRead: true, barReady: true, opening: 'clean', openingReady: true, reasons: [] };
   }
   return {
-    barred: data?.barred ?? false,
-    barRead: typeof data?.barred === 'boolean',
-    barReady: settled(data?.barred),
-    opening: data?.opening ?? 'unread',
-    openingReady: settled(data?.opening),
-    reasons: data?.reasons ?? [],
+    barred: bar.data ?? false,
+    barRead: bar.data !== undefined,
+    barReady: bar.isFetched,
+    opening: screen.data ?? 'unread',
+    openingReady: screen.isFetched,
+    reasons: !flagged ? [] : (why.data ?? (why.isError ? ['unknown'] : [])),
   };
 }
 

@@ -3,7 +3,7 @@
  * The two wallet screens as a surface sees them: each is ready on its own
  * read, so a step never waits for the screen it does not use.
  */
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush, renderHook } from '../test/renderHook';
@@ -17,7 +17,7 @@ vi.mock('../chain/useActiveChain', () => ({
   }),
 }));
 
-import { useSanctionsCheck } from './sanctions';
+import { SANCTIONS_REFRESH_MS, useSanctionsCheck } from './sanctions';
 
 const answers: Record<string, () => Promise<unknown>> = {};
 beforeEach(() => {
@@ -75,6 +75,52 @@ describe('useSanctionsCheck', () => {
     void client.invalidateQueries();
     await flush();
     expect(hook.result.current).toMatchObject({ barred: false, barReady: true, opening: 'clean', reasons: [] });
+    await hook.unmount();
+  });
+
+  it('keeps re-reading the bar while the opening screen hangs', async () => {
+    let barReads = 0;
+    answers.isRecipientBarred = async () => ++barReads === 1;
+    answers.openingSanctionsStatus = never;
+    answers.getSanctionsOracle = down;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { hook } = await mount();
+      expect(hook.result.current).toMatchObject({ barred: true, openingReady: false });
+      await act(() => vi.advanceTimersByTimeAsync(3 * SANCTIONS_REFRESH_MS));
+      expect(barReads).toBe(4);
+      expect(hook.result.current).toMatchObject({ barred: false, barReady: true, openingReady: false });
+      await hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the last answer of each screen when a refresh fails', async () => {
+    answers.isRecipientBarred = async () => true;
+    answers.openingSanctionsStatus = async () => 1;
+    answers.getSanctionsOracle = down;
+    const { hook, client } = await mount();
+    answers.isRecipientBarred = down;
+    answers.openingSanctionsStatus = down;
+    void client.invalidateQueries();
+    await flush();
+    expect(hook.result.current).toMatchObject({ barred: true, barRead: true, opening: 'flagged', reasons: ['unknown'] });
+    await hook.unmount();
+  });
+
+  it('explains a wallet only one screen flags, and never one that is not flagged', async () => {
+    let explained = 0;
+    answers.isRecipientBarred = async () => false;
+    answers.openingSanctionsStatus = async () => 2;
+    answers.getSanctionsOracle = () => (explained++, down());
+    const { hook, client } = await mount();
+    expect(hook.result.current).toMatchObject({ opening: 'unavailable', reasons: [] });
+    expect(explained).toBe(0);
+    answers.openingSanctionsStatus = async () => 1;
+    void client.invalidateQueries();
+    await flush();
+    expect(hook.result.current).toMatchObject({ barred: false, opening: 'flagged', reasons: ['unknown'] });
     await hook.unmount();
   });
 });

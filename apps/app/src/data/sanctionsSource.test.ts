@@ -21,9 +21,7 @@ import {
   explain,
   isNoSuchFunction,
   EXPLANATION_BUDGET_MS,
-  keepLastAnswers,
-  readSanctionsSnapshot,
-  takeAnswer,
+  readFlagReasons,
 } from './sanctionsSource';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
@@ -91,14 +89,8 @@ function client(answers: Record<string, Answer>, blocks: (bigint | undefined)[] 
   } as unknown as PublicClient;
 }
 
-/** The Diamond flags the wallet in both of its answers. */
-const flaggedBoth = { isRecipientBarred: true, openingSanctionsStatus: 1 };
-
-/** The explanation for a wallet the Diamond flags (both of its
- *  answers do unless a test overrides it). */
-const read = async (answers: Record<string, Answer>) =>
-  (await readSanctionsSnapshot(client({ ...flaggedBoth, ...answers }), DIAMOND, WALLET))
-    .reasons;
+/** The explanation for a wallet the Diamond flags. */
+const read = (answers: Record<string, Answer>, blocks?: (bigint | undefined)[]) => readFlagReasons(client(answers, blocks), DIAMOND, WALLET);
 
 /** Each oracle fixture declares no recovery sender unless a test adds one;
  *  the sender is read on every path, flagged wallet or not. */
@@ -119,7 +111,7 @@ const bannedSender = {
   isSanctioned: (who: string) => who === SENDER,
 };
 
-describe('readSanctionsSnapshot — a test list alone', () => {
+describe('readFlagReasons — a test list alone', () => {
   it('names the test list when it flags the wallet', async () => {
     expect(await read({ ...alone, flaggedByOverlay: true })).toEqual(['testList']);
   });
@@ -133,7 +125,7 @@ describe('readSanctionsSnapshot — a test list alone', () => {
   });
 });
 
-describe('readSanctionsSnapshot — a test list over another list', () => {
+describe('readFlagReasons — a test list over another list', () => {
   it('names the test list alone when only it flags the wallet', async () => {
     expect(await read({ ...layered, sanctionSource: [true, false] })).toEqual(['testList']);
   });
@@ -166,7 +158,7 @@ describe('readSanctionsSnapshot — a test list over another list', () => {
   });
 });
 
-describe('readSanctionsSnapshot — an oracle that is not a test list', () => {
+describe('readFlagReasons — an oracle that is not a test list', () => {
   it('names the configured list when it flags the wallet at the block read', async () => {
     expect(await read({ ...direct, isSanctioned: true })).toEqual(['otherList']);
   });
@@ -188,7 +180,7 @@ describe('readSanctionsSnapshot — an oracle that is not a test list', () => {
   });
 });
 
-describe('readSanctionsSnapshot — a declared recovery sender', () => {
+describe('readFlagReasons — a declared recovery sender', () => {
   /** A test-list answer per address: `listed` are on the test list. */
   const overlayFlags =
     (...listed: string[]) =>
@@ -278,7 +270,7 @@ describe('readSanctionsSnapshot — a declared recovery sender', () => {
   });
 });
 
-describe('readSanctionsSnapshot — reads', () => {
+describe('readFlagReasons — reads', () => {
   it('is unknown when the Diamond’s oracle cannot be read', async () => {
     expect(await read({ getSanctionsOracle: unreachable('getSanctionsOracle') })).toEqual(['unknown']);
   });
@@ -291,105 +283,15 @@ describe('readSanctionsSnapshot — reads', () => {
     await expect(read({ getBlock: unreachable('getBlock') })).rejects.toThrow();
   });
 
-  it('throws when neither of the Diamond’s answers can be read, so an outage is never a delisting', async () => {
-    await expect(
-      read({
-        ...alone,
-        isRecipientBarred: unreachable('isRecipientBarred'),
-        openingSanctionsStatus: unreachable('openingSanctionsStatus'),
-      }),
-    ).rejects.toThrow();
-  });
-
-  it('gives the answer that was read when the other could not be', async () => {
-    const snap = (answers: Parameters<typeof client>[0]) => readSanctionsSnapshot(client(answers), DIAMOND, WALLET);
-    expect(await snap({ isRecipientBarred: false, openingSanctionsStatus: unreachable('openingSanctionsStatus') })).toEqual({
-      barred: false,
-      opening: null,
-      reasons: [],
-    });
-    expect(await snap({ isRecipientBarred: unreachable('isRecipientBarred'), openingSanctionsStatus: 0 })).toEqual({
-      barred: null,
-      opening: 'clean',
-      reasons: [],
-    });
-  });
-
-  it('hands over each answer as its own read settles, whatever the other does', async () => {
-    const seen: unknown[] = [];
-    let release: (v: number) => void = () => {};
-    const pending = readSanctionsSnapshot(
-      client({ isRecipientBarred: false, openingSanctionsStatus: () => new Promise((r) => (release = r)) }),
-      DIAMOND,
-      WALLET,
-      (a) => seen.push(a),
-    );
-    await vi.waitFor(() => expect(seen).toEqual([{ barred: false }]));
-    release(0);
-    expect(await pending).toEqual({ barred: false, opening: 'clean', reasons: [] });
-    expect(seen).toEqual([{ barred: false }, { opening: 'clean' }]);
-
-    const failed: unknown[] = [];
-    await readSanctionsSnapshot(
-      client({ isRecipientBarred: unreachable('isRecipientBarred'), openingSanctionsStatus: 0 }),
-      DIAMOND,
-      WALLET,
-      (a) => failed.push(a),
-    );
-    expect(failed).toContainEqual({ barred: null });
-  });
-
-  it('reads nothing else for a wallet the Diamond does not flag', async () => {
-    const blocks: (bigint | undefined)[] = [];
-    expect(
-      await readSanctionsSnapshot(client({ isRecipientBarred: false, openingSanctionsStatus: 0 }, blocks), DIAMOND, WALLET),
-    ).toEqual({ barred: false, opening: 'clean', reasons: [] });
-    expect(blocks).toEqual([BLOCK, BLOCK]);
-  });
-
-  it('explains a wallet only the opening screen flags', async () => {
-    expect(
-      await readSanctionsSnapshot(
-        client({ ...alone, isRecipientBarred: false, openingSanctionsStatus: 1, flaggedByOverlay: true }),
-        DIAMOND,
-        WALLET,
-      ),
-    ).toEqual({ barred: false, opening: 'flagged', reasons: ['testList'] });
-  });
-
-  it('explains nothing while the opening screen itself cannot be read by the contract', async () => {
-    expect(
-      await readSanctionsSnapshot(
-        client({ isRecipientBarred: false, openingSanctionsStatus: 2 }),
-        DIAMOND,
-        WALLET,
-      ),
-    ).toEqual({ barred: false, opening: 'unavailable', reasons: [] });
-  });
-
-  it('publishes the flag with an unknown reason when its explanation hangs', async () => {
+  it('is unknown when the reads hang', async () => {
     vi.useFakeTimers();
     try {
-      const pending = readSanctionsSnapshot(
-        client({ ...flaggedBoth, getSanctionsOracle: () => new Promise(() => {}) }),
-        DIAMOND,
-        WALLET,
-      );
+      const pending = read({ getSanctionsOracle: () => new Promise(() => {}) });
       await vi.advanceTimersByTimeAsync(EXPLANATION_BUDGET_MS);
-      expect(await pending).toEqual({ barred: true, opening: 'flagged', reasons: ['unknown'] });
+      expect(await pending).toEqual(['unknown']);
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('keeps the flag when its explanation cannot be read', async () => {
-    expect(
-      await readSanctionsSnapshot(
-        client({ ...flaggedBoth, getSanctionsOracle: unreachable('getSanctionsOracle') }),
-        DIAMOND,
-        WALLET,
-      ),
-    ).toEqual({ barred: true, opening: 'flagged', reasons: ['unknown'] });
   });
 
   it('repeats the reads when the pinned block is replaced while they run', async () => {
@@ -416,34 +318,18 @@ describe('readSanctionsSnapshot — reads', () => {
 
   it('pins every read on a layered test list to the same block', async () => {
     const blocks: (bigint | undefined)[] = [];
-    await readSanctionsSnapshot(
-      client(
-        {
-          ...flaggedBoth,
-          ...layered,
-          sanctionSource: reverted('sanctionSource'),
-          flaggedByOverlay: true,
-        },
-        blocks,
-      ),
-      DIAMOND,
-      WALLET,
-    );
-    // both flags, oracle, upstream, sanctionSource, flaggedByOverlay, vaultBannedSource
-    expect(blocks).toHaveLength(7);
+    await read({ ...layered, sanctionSource: reverted('sanctionSource'), flaggedByOverlay: true }, blocks);
+    // oracle, upstream, sanctionSource, flaggedByOverlay, vaultBannedSource
+    expect(blocks).toHaveLength(5);
     expect(blocks.every((b) => b === BLOCK)).toBe(true);
   });
 
   it('pins every read on the declared-sender path to the same block', async () => {
     const blocks: (bigint | undefined)[] = [];
-    await readSanctionsSnapshot(
-      client({ ...flaggedBoth, ...direct, ...bannedSender }, blocks),
-      DIAMOND,
-      WALLET,
-    );
-    // both flags, oracle, upstream + isSanctioned for the wallet, vaultBannedSource,
+    await read({ ...direct, ...bannedSender }, blocks);
+    // oracle, upstream + isSanctioned for the wallet, vaultBannedSource,
     // upstream + isSanctioned for the sender
-    expect(blocks).toHaveLength(8);
+    expect(blocks).toHaveLength(6);
     expect(blocks.every((b) => b === BLOCK)).toBe(true);
   });
 });
@@ -506,46 +392,5 @@ describe('isNoSuchFunction', () => {
     expect(isNoSuchFunction(zeroData('x'))).toBe(true);
     expect(isNoSuchFunction(unreachable('x'))).toBe(false);
     expect(isNoSuchFunction(new Error('x'))).toBe(false);
-  });
-});
-
-describe('keepLastAnswers', () => {
-  const flagged = { barred: true, opening: 'flagged', reasons: ['testList'] } as const;
-  const last = { ...flagged, reasons: [...flagged.reasons] };
-
-  it('lets the bar clear while the opening screen can’t be read, and keeps that flag explained', () => {
-    expect(keepLastAnswers(last, { barred: false, opening: null, reasons: [] })).toEqual({
-      barred: false,
-      opening: 'flagged',
-      reasons: ['testList'],
-    });
-  });
-
-  it('never reads a failed bar as cleared', () => {
-    expect(keepLastAnswers(last, { barred: null, opening: 'clean', reasons: [] })).toEqual({
-      barred: true,
-      opening: 'clean',
-      reasons: ['testList'],
-    });
-  });
-
-  it('takes a full answer as it is, and a first one with its gap', () => {
-    expect(keepLastAnswers(last, { barred: false, opening: 'clean', reasons: [] })).toEqual({ barred: false, opening: 'clean', reasons: [] });
-    expect(keepLastAnswers(undefined, { barred: false, opening: null, reasons: [] })).toEqual({ barred: false, opening: null, reasons: [] });
-  });
-});
-
-describe('takeAnswer', () => {
-  it('settles only the answer that arrived', () => {
-    expect(takeAnswer(undefined, { barred: false })).toEqual({ barred: false, opening: undefined, reasons: [] });
-    expect(takeAnswer(undefined, { barred: null })).toEqual({ barred: null, opening: undefined, reasons: [] });
-  });
-
-  it('keeps the last answer on a failed read, and an explanation while a flag stands', () => {
-    const last = { barred: true, opening: 'flagged' as const, reasons: ['testList' as const] };
-    expect(takeAnswer(last, { barred: null })).toEqual(last);
-    const barCleared = takeAnswer(last, { barred: false });
-    expect(barCleared).toEqual({ barred: false, opening: 'flagged', reasons: ['testList'] });
-    expect(takeAnswer(barCleared, { opening: 'clean' })).toEqual({ barred: false, opening: 'clean', reasons: [] });
   });
 });

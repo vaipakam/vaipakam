@@ -1992,6 +1992,7 @@
           "confirm": "Bestätigen — Sicherheit hinzufügen",
           "receiveFallbackCure": "Eine Chance, den Kredit wieder gesund zu machen — NUR wenn diese Aufstockung das erforderliche Gesundheitsniveau wiederherstellt (siehe Warnung oben).",
           "receiveSafer": "Jetzt nichts — ein sichererer Kredit (Liquidation rückt weiter weg).",
+          "receiveMoreCollateral": "Jetzt nichts — der Kredit hat mehr Sicherheit hinterlegt.",
           "oweNothingMore": "Nichts weiter — das ändert nicht, was Sie schulden.",
           "loseFallback": "Der hinzugefügte Betrag wird Teil der gefährdeten Sicherheit — wenn die Aufstockung nicht vollständig heilt, kann der Kreditgeber weiterhin alles beanspruchen.",
           "loseNormal": "Der hinzugefügte Betrag wird Teil der bestehenden Sicherheit — er ist genauso gefährdet, falls der Kredit ausfällt.",
