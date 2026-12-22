@@ -134,7 +134,6 @@ test('emits NULL, bare finite numbers; rejects the rest', () => {
   assert.throws(() => sqlLiteral(true, 't'), RestoreError);
   assert.throws(() => sqlLiteral({ a: 1 }, 't'), RestoreError);
   assert.throws(() => sqlLiteral(undefined, 't'), RestoreError);
-  assert.throws(() => sqlLiteral('nul\u0000byte', 't'), RestoreError);
 });
 
 // ── tableToSql ────────────────────────────────────────────────────────
@@ -1327,6 +1326,33 @@ test('a row over D1\'s statement limit is imported in pieces that each fit, and 
     PRIMARY KEY (chain_id, kind, from_block, to_block))`);
   db.exec(sql);
   assert.equal(db.prepare('SELECT reason FROM failed_tx_range').get().reason, explanation);
+});
+
+test('text of any characters is restored whole, short or in pieces', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const short = "a'b\u0000c ✓\u0000";
+  // Over the statement limit as bytes, with every kind of character.
+  const long = "it's ✓ café 😀\u0000".repeat(6000);
+  const table = {
+    name: 'some_table',
+    schema: [{ name: 'k', pk: 1 }, { name: 'v' }, { name: 'w' }],
+    rows: [
+      { k: short, v: short, w: '' },
+      { k: '\u0000', v: long, w: long },
+      // Each value fits a statement; the two together do not.
+      { k: 'plain', v: 'x'.repeat(55_000), w: "it's ".repeat(9_000) },
+    ],
+  };
+  const { sql, imported } = tableToBatch(table);
+  assert.equal(imported, 3);
+  for (const st of sql.split('\n')) assert.ok(Buffer.byteLength(st) <= 100_000, `statement of ${Buffer.byteLength(st)} bytes`);
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE some_table (k TEXT PRIMARY KEY, v TEXT NOT NULL, w TEXT NOT NULL)');
+  db.exec(sql);
+  // Read as bytes: node:sqlite itself cuts text at a NUL.
+  const back = db.prepare('SELECT typeof(k) AS tk, typeof(v) AS tv, hex(k) AS k, hex(v) AS v, hex(w) AS w FROM some_table ORDER BY rowid').all();
+  const hex = (t) => Buffer.from(t).toString('hex').toUpperCase();
+  assert.deepEqual(back.map((r) => ({ ...r })), table.rows.map((r) => ({ tk: 'text', tv: 'text', k: hex(r.k), v: hex(r.v), w: hex(r.w) })));
 });
 
 // ── Archives on the indexer's real schema (#4944 r4) ─────────────────

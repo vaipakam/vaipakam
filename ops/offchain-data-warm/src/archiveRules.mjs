@@ -540,7 +540,11 @@ export function assertIdentifier(name, ctx) {
 /** SQLite literal for one archived value. Strict on purpose: the D1
  *  export produces only strings, finite numbers, and nulls; anything
  *  else means the archive is not what this script was written for,
- *  and guessing a representation would silently corrupt the restore. */
+ *  and guessing a representation would silently corrupt the restore.
+ *  Every string is accepted: SQL text ends at a NUL character, so a string
+ *  holding one is written as its bytes and read back as the same text. */
+const needsBytes = (s) => s.includes('\u0000');
+const hexOf = (s) => Array.from(utf8.encode(s), (b) => b.toString(16).padStart(2, '0')).join('');
 export function sqlLiteral(value, ctx) {
   if (value === null) return 'NULL';
   if (typeof value === 'number') {
@@ -548,7 +552,7 @@ export function sqlLiteral(value, ctx) {
     return String(value);
   }
   if (typeof value === 'string') {
-    if (value.includes('\u0000')) fail(`${ctx}: string contains NUL — refusing`);
+    if (needsBytes(value)) return `CAST(X'${hexOf(value)}' AS TEXT)`;
     return `'${value.replaceAll("'", "''")}'`;
   }
   fail(`${ctx}: unrecognised value type ${typeof value} (${JSON.stringify(value)}) — refusing`);
@@ -672,9 +676,9 @@ export function* tableStatements(table, ctx = archiveContext([]), tally = { impo
 /**
  * D1 refuses a statement over 100,000 bytes, a single large value included
  * (Cloudflare's import guide, "statement too long"). A row that would not fit
- * one INSERT is imported in pieces: the INSERT carries each long text value's
- * first piece, and each further piece is appended by an UPDATE keyed on the
- * row's primary key, so every statement fits and the value arrives whole
+ * one INSERT is imported in pieces: the INSERT carries its longest text values
+ * empty, and each piece of them is appended by an UPDATE keyed on the row's
+ * primary key, so every statement fits and the value arrives whole
  * (#3918: a stored explanation may be up to 256 KB). Pieces are cut on code
  * points, never inside a character. A row without a primary key cannot be
  * addressed by an UPDATE, so one that does not fit is refused.
@@ -686,11 +690,13 @@ const utf8 = new TextEncoder();
 const bytes = (s) => utf8.encode(s).byteLength;
 
 function splitPieces(value) {
+  // As bytes, every byte takes two characters; quoted, only a quote does.
+  const inBytes = needsBytes(value);
   const pieces = [];
   let piece = '';
   let size = 0;
   for (const ch of value) {
-    const w = bytes(ch) * (ch === "'" ? 2 : 1);
+    const w = bytes(ch) * (inBytes || ch === "'" ? 2 : 1);
     if (size + w > PIECE_BUDGET && piece) {
       pieces.push(piece);
       piece = '';
@@ -705,22 +711,26 @@ function splitPieces(value) {
 
 export function rowStatements(name, columns, colList, pkCols, row, ctx) {
   const literal = (c, v) => sqlLiteral(v, `${ctx} column ${c}`);
-  const whole = `INSERT INTO "${name}" (${colList}) VALUES (${columns.map((c) => literal(c, row[c])).join(', ')});`;
+  const insertOf = (r) => `INSERT INTO "${name}" (${colList}) VALUES (${columns.map((c) => literal(c, r[c])).join(', ')});`;
+  const whole = insertOf(row);
   if (bytes(whole) <= STATEMENT_BUDGET) return [whole];
   if (pkCols.length === 0) fail(`${ctx}: row is over D1's statement limit and the table has no primary key to rebuild it by`);
+  // The longest text values leave the INSERT, one at a time, until it fits:
+  // a row can be over the limit by one long value or by several shorter ones.
   const first = { ...row };
   const appends = [];
-  for (const c of columns) {
-    const v = row[c];
-    if (typeof v !== 'string' || bytes(literal(c, v)) <= PIECE_BUDGET) continue;
-    if (pkCols.includes(c)) fail(`${ctx}: primary-key column ${c} is over D1's statement limit`);
-    const [head, ...rest] = splitPieces(v);
-    first[c] = head;
-    for (const piece of rest) appends.push([c, piece]);
+  const byLength = columns
+    .filter((c) => typeof row[c] === 'string' && !pkCols.includes(c))
+    .map((c) => [c, bytes(literal(c, row[c]))])
+    .sort((a, b) => b[1] - a[1]);
+  for (const [c] of byLength) {
+    if (bytes(insertOf(first)) <= STATEMENT_BUDGET) break;
+    first[c] = '';
+    for (const piece of splitPieces(row[c])) appends.push([c, piece]);
   }
   const where = pkCols.map((c) => `"${c}" = ${literal(c, row[c])}`).join(' AND ');
   const out = [
-    `INSERT INTO "${name}" (${colList}) VALUES (${columns.map((c) => literal(c, first[c])).join(', ')});`,
+    insertOf(first),
     ...appends.map(([c, piece]) => `UPDATE "${name}" SET "${c}" = "${c}" || ${literal(c, piece)} WHERE ${where};`),
   ];
   for (const st of out) {
