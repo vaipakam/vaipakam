@@ -97,11 +97,9 @@ describe('the alert seam', () => {
     });
     const env = { AGENT_ORIGIN: 'https://agent.example', KEEPER_AGENT_TOKEN: 'tok', PUSH_CHANNEL_PK: undefined } as unknown as Env;
     const alert = {
-      telegram: { diamond: OLD, message: { chainId: 84532, wallet: '0x' + 'a'.repeat(40), alert: { kind: 'hf' as const, band: 'warn' as const, loanId: 1, hf: 1.4 } } },
-      pushSubscriber: null,
-      text: 'hi',
-      pushTitle: 't',
-      deepLinkUrl: '',
+      diamond: OLD,
+      message: { chainId: 84532, wallet: '0x' + 'a'.repeat(40), alert: { kind: 'hf' as const, band: 'warn' as const, loanId: 1, hf: 1.4 } },
+      push: null,
     };
     armFenceReading([{ chain_id: 84532, diamond: NEW, reset_pending: 0 }], [CHAIN]);
     const alerts = new AlertDelivery(env);

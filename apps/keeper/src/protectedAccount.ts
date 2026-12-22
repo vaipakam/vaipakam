@@ -316,7 +316,6 @@ export interface ProtectedDeps {
     /** This chain's store: its Diamond is in every request to the agent. */
     store: ProtectedStore;
     notify: (alert: Alert) => Promise<DeliveryOutcome>;
-    appOrigin: string;
     nowSec?: () => number;
   };
 }
@@ -365,7 +364,6 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
     lock = false;
   }
   const delivery = new AlertDelivery(env, agent);
-  const appOrigin = env.FRONTEND_ORIGIN ?? '';
   const sendDeadline = tick.deadlineMs;
   const visit = runIndex(tick, PASS_CADENCE_SEC * 1000);
   const ledger = d1EventLedger(env.DB);
@@ -390,7 +388,6 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
             onAlertScan: () => { scanned = true; },
             store: protectedStoreOf(agent, env.DB, chain.diamond as Address, unconfigured ?? undefined),
             notify: (a) => delivery.deliver(a),
-            appOrigin,
           },
         });
         console.log(describeReport(report));
@@ -510,7 +507,6 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
           onAlertScan: tg.onAlertScan,
           canSign: () => deps.context() !== null,
           lockOn: tg.lock === true,
-          appOrigin: tg.appOrigin,
           nowSec: tg.nowSec ?? (() => Math.floor(Date.now() / 1000)),
           markLocked: (w: Address) => step.markLocked(w),
           sendDeadline: deps.sendDeadline,

@@ -66,7 +66,6 @@ import { formatRequestCode } from '@vaipakam/lib/requestCode';
 import {
   parseAddressedAlert,
   plainField,
-  renderTelegramAlert,
   type AddressedAlert,
   type ChangeKind,
   type TelegramAlert,
@@ -230,8 +229,6 @@ export interface TelegramStepDeps {
    *  armed). With it off, LOCK from Telegram locks nothing here, so no alert
    *  suggests it (Codex #3092 r11). */
   lockOn: boolean;
-  /** The app's origin, for the link in a Push alert and its text. */
-  appOrigin: string;
   /** Wall-clock seconds now (injected for tests). */
   nowSec: () => number;
   /** The account's lock as this run last read or set it, so the release
@@ -489,16 +486,13 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
           // and without the LOCK hint, which only a linked chat can act on.
           const message: AddressedAlert = { chainId: d.chainId, wallet: account, ...(manager !== account ? { to: manager } : {}), alert };
           const push = alert.kind === 'payout' || alert.kind === 'change' ? { ...message, alert: { ...alert, lockHint: false } } : message;
-          const rendered = renderTelegramAlert(push, { locale: sub?.locale ?? null, chainName: String(d.chainId), appOrigin: d.appOrigin });
           let outcome: DeliveryOutcome;
           try {
             // eslint-disable-next-line no-await-in-loop
             outcome = await d.notify({
-              telegram: { diamond: d.diamond, message },
-              pushSubscriber: sub?.push ? manager : null,
-              text: rendered.text,
-              pushTitle: rendered.title,
-              deepLinkUrl: d.appOrigin,
+              diamond: d.diamond,
+              message,
+              push: sub?.push ? { subscriber: manager, locale: sub.locale ?? null, chainName: String(d.chainId), message: push } : null,
             });
           } catch (err) {
             if (err instanceof PastRunDeadline || err instanceof EpochFenceRefusal) throw err;
