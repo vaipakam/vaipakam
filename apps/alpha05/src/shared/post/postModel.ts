@@ -31,6 +31,7 @@ import type { CreateOfferParams } from '../abi/contractStructs';
 
 import type { Cadence } from '../offers/cadence';
 import type { TariffChoice } from '../offers/fullTariff';
+import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 
 type Hex = `0x${string}`;
 
@@ -387,7 +388,18 @@ export type LifecycleTerms = ReturnType<typeof lifecycleTerms>;
 /** `integrator` is the one a kit link named and the reader kept (#3773):
  *  paid a share only on a borrower's request, attribution only on a
  *  lender's offer. The app names none of its own. */
-export function createParams(p: ParsedPost, pair: PostPair, expiry: bigint, side: PostSide, integrator: Hex = ZERO): CreateOfferParams {
+/** `stampBound` (#4475) is a borrower's bound on the opening stamp, from
+ *  the stamp the review showed; a lender's offer binds no borrower's stamp,
+ *  so it always posts none. */
+export function createParams(
+  p: ParsedPost,
+  pair: PostPair,
+  expiry: bigint,
+  side: PostSide,
+  integrator: Hex = ZERO,
+  stampBound: StampBound = NO_STAMP_BOUND,
+): CreateOfferParams {
+  const bound = side === 'borrower' ? stampBound : NO_STAMP_BOUND;
   const leg = pair.leg;
   const nft = leg.kind !== 'erc20';
   return {
@@ -425,8 +437,8 @@ export function createParams(p: ParsedPost, pair: PostPair, expiry: bigint, side
     linkKind: 0, // #3635 A — no market link
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false, // #3713
-    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
-    maxLiqDiscountBps: 10_000,
+    minLiquidationLtvBps: bound.minLiquidationLtvBps, // #4475
+    maxLiqDiscountBps: bound.maxLiqDiscountBps,
   } as const;
 }
 

@@ -64,6 +64,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 import {LibTestTiming} from "../helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title Scenario7_LenderEarlyWithdrawal
@@ -385,7 +386,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
 
         // Create active loan: lender creates Lender offer, borrower accepts
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -440,7 +441,7 @@ contract Scenario7_LenderEarlyWithdrawal is Test {
 
         // newLender creates a Lender offer (buy offer) with duration=29 (remaining days)
         vm.prank(newLender);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

@@ -739,32 +739,46 @@ contract DepthTieredLtv is Test {
         vm.recordLogs();
         vm.prank(rando);
         uint8 tier = _ct().recordReading(mockAsset);
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        bool seen;
+        _checkRecorded(vm.getRecordedLogs(), tier);
+    }
+
+    /// @dev Finds the one ConfidenceReadingRecorded log and checks it; the
+    ///      checks run in their own frames so the search keeps stack room.
+    function _checkRecorded(Vm.Log[] memory logs, uint8 tier) internal view {
+        uint256 at = type(uint256).max;
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] != ConfidenceTierFacet.ConfidenceReadingRecorded.selector) continue;
-            seen = true;
-            assertEq(logs[i].topics[1], bytes32(uint256(uint160(mockAsset))), "asset");
-            assertEq(uint256(logs[i].topics[2]), vm.getBlockTimestamp() / 1 hours, "hour");
-            assertEq(logs[i].topics[3], bytes32(uint256(uint160(rando))), "recorder");
-            (
-                uint8 got,
-                uint8 atMost,
-                uint8 live,
-                bool counted,
-                address[] memory pools,
-                address[] memory stopped,
-                address[] memory unread
-            ) = abi.decode(logs[i].data, (uint8, uint8, uint8, bool, address[], address[], address[]));
-            assertEq(got, tier);
-            assertEq(atMost, tier, "nothing undecided");
-            assertEq(live, 3, "the live figure");
-            assertFalse(counted, "a stranger's reading counts nothing");
-            assertEq(pools.length, 1, "the one pool counted");
-            assertEq(stopped.length, 0);
-            assertEq(unread.length, 0);
+            if (logs[i].topics[0] == ConfidenceTierFacet.ConfidenceReadingRecorded.selector) at = i;
         }
-        assertTrue(seen, "reading recorded");
+        assertTrue(at != type(uint256).max, "reading recorded");
+        _checkRecordedTopics(logs[at].topics);
+        _checkRecordedData(logs[at].data, tier);
+    }
+
+    function _checkRecordedTopics(bytes32[] memory topics) internal view {
+        assertEq(topics[1], bytes32(uint256(uint160(mockAsset))), "asset");
+        assertEq(uint256(topics[2]), vm.getBlockTimestamp() / 1 hours, "hour");
+        assertEq(topics[3], bytes32(uint256(uint160(rando))), "recorder");
+    }
+
+    /// @dev The recorded reading's data, decoded and checked in its own
+    ///      frame so the caller's loop keeps stack room.
+    function _checkRecordedData(bytes memory data, uint8 tier) internal pure {
+        (
+            uint8 got,
+            uint8 atMost,
+            uint8 live,
+            bool counted,
+            address[] memory pools,
+            address[] memory stopped,
+            address[] memory unread
+        ) = abi.decode(data, (uint8, uint8, uint8, bool, address[], address[], address[]));
+        assertEq(got, tier);
+        assertEq(atMost, tier, "nothing undecided");
+        assertEq(live, 3, "the live figure");
+        assertFalse(counted, "a stranger's reading counts nothing");
+        assertEq(pools.length, 1, "the one pool counted");
+        assertEq(stopped.length, 0);
+        assertEq(unread.length, 0);
     }
 
     function test_confidence_emitsStepHeld() public {
@@ -1083,15 +1097,33 @@ contract DepthTieredLtv is Test {
         }
     }
 
+    /// @dev `count` dust edges on a spacing-1 pool along the sale's path
+    ///      from the average tick 0, one every `gap` ticks.
+    function _dustOnSalePathEvery(address pool, uint256 count, uint256 gap) internal {
+        vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
+        for (uint256 j; j < count; ++j) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            int24 k = int24(int256(j * gap));
+            _dustTick(pool, _down() ? -k : k + 1);
+        }
+    }
+
     /// @dev Dust on every tick of a spacing-1 pool between its present tick,
     ///      200 ticks from the average on the side away from the sale (so
     ///      the sale walk meets none of it), and the average: more reads than
     ///      the bound holds, so the walk to the average stops at it.
     function _dustToMean(address pool, uint128 present) internal {
+        _dustToMeanAcross(pool, present, 200);
+    }
+
+    /// @dev As {_dustToMean}, with the present tick `n` ticks from the
+    ///      average and dust on each of them.
+    function _dustToMeanAcross(address pool, uint128 present, uint256 n) internal {
         vm.mockCall(pool, abi.encodeWithSignature("tickSpacing()"), abi.encode(int24(1)));
-        int24 cur = _down() ? int24(200) : int24(-200);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int24 cur = _down() ? int24(int256(n)) : -int24(int256(n));
         _presentTick(pool, cur, present);
-        for (uint256 j; j < 200; ++j) {
+        for (uint256 j; j < n; ++j) {
             // forge-lint: disable-next-line(unsafe-typecast)
             int24 k = int24(int256(j));
             // Down from the present crosses mean < k <= cur; up, cur < k <= mean.
@@ -1132,8 +1164,12 @@ contract DepthTieredLtv is Test {
 
     /// @notice Walk-bound ruling: on a spacing-1 pool (whose reach is wider
     ///         than the ceiling) dust that fills the bound exactly is read in
-    ///         full; one edge more stops the walk at the bound, the pool is
-    ///         named, and nothing is lowered.
+    ///         full. With one edge more the walk would reach the bound, but
+    ///         this deep pool absorbs every tested size well before it, and
+    ///         the walk ends once every size is decided (#4510): it is read in
+    ///         full, not named, and nothing is lowered. (A walk that does stop
+    ///         at the bound with a size open is named:
+    ///         test_reading_undecidedPoolRefusesOnlyWhereItDecides.)
     /// @custom:spec PRC-544 functional
     /// @custom:spec PRC-553 functional
     function test_reading_dustAtTheReadBound() public {
@@ -1148,9 +1184,9 @@ contract DepthTieredLtv is Test {
         assertEq(tier, 3, "the bound met exactly: read in full");
         assertEq(stopped.length, 0);
         _dustOnSalePath(pool, LibPoolRange.READ_CEILING - overhead + 1);
-        (,, stopped,) = _read();
-        assertEq(stopped.length, 1, "one past it: stopped and named");
-        assertEq(stopped[0], pool);
+        (tier,, stopped,) = _read();
+        assertEq(tier, 3, "one past it: every size decided before the bound");
+        assertEq(stopped.length, 0, "not stopped, not named");
         (, uint8 atMost,) = _tiers();
         assertEq(atMost, 3, "never lowered");
         // Burned, the next reading records in full.
@@ -1434,6 +1470,64 @@ contract DepthTieredLtv is Test {
         _presentTick(p, 400, L_TIER3);
         vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, p));
         _read();
+    }
+
+    /// @notice #4510 review (the shared bound across pools): a walk ends
+    ///         once every size it can decide is decided, and the reads it
+    ///         did not need stay in the reading's total bound for the pools
+    ///         after it. Intended, under the reading gas ruling (stop once
+    ///         every size is decided): a later pool decides a size only from
+    ///         its own reads, and a size it still cannot reach stays
+    ///         undecided (PRC-553). The earlier walk spent a pool's whole
+    ///         bound however early its sizes were decided, so the same later
+    ///         pool could be left stopped with a size undecided.
+    ///
+    ///         Here a shallow pool read first (it holds the most quote) has
+    ///         dust over its whole bound on the sale's path; the deep pool
+    ///         read after it needs more reads than the total bound has left
+    ///         once a whole per-pool bound is spent. The shallow pool's
+    ///         verdicts are decided early, so the deep pool is read in full
+    ///         and clears every size: the reading is the one it gives with
+    ///         the shallow pool's dust burned, and records.
+    /// @custom:spec PRC-553 functional
+    function test_reading_readsAPoolDidNotNeedReachTheNextPool() public {
+        _readingSees(L_TIER3);
+        address deep = _uni();
+        // The deep pool's walk to its average: more reads than the total
+        // bound leaves after one whole per-pool bound, within one pool's.
+        uint256 toMean = LibPoolRange.TOTAL_READ_CEILING - LibPoolRange.READ_CEILING + 30;
+        assertLt(toMean + 10, LibPoolRange.READ_CEILING, "within one pool's bound");
+        _dustToMeanAcross(deep, L_TIER3, toMean);
+        deal(mockWeth, deep, 1e27);
+        _mockPool(mockPancakeFactory, mockAsset, 3000, L_TIER1);
+        address shallow = _pancake();
+        MockV3PoolOracle.history(shallow, int24(0), L_TIER1, 1 hours);
+        deal(mockWeth, shallow, 1e30);
+        // Dust on every second tick out to the range's edge: more edges
+        // than one pool's bound holds, but the larger sizes are shown to
+        // fail about halfway out, once the price reached is past the bound.
+        _dustOnSalePathEvery(shallow, LibPoolRange.READ_CEILING + 8, 2);
+        // At the default 2% bound the range reaches past the last edge, so
+        // a walk that read the whole range would meet more edges than its
+        // bound and spend all of it, leaving the deep pool too few reads.
+        assertGt(LibPoolRange.saleRangeTicks(200), 2 * (LibPoolRange.READ_CEILING + 8));
+
+        (uint8 tier, uint8 atMost, uint8 live) = _tiers();
+        assertEq(tier, 3, "the deep pool, read after, clears every size");
+        assertEq(atMost, 3);
+        assertEq(live, 3);
+        (, address[] memory pools, address[] memory stopped,) = _read();
+        assertEq(pools.length, 2);
+        assertFalse(_named(stopped, shallow), "the shallow pool's sizes are decided before its bound");
+        assertFalse(_named(stopped, deep), "the deep pool is read in full");
+        assertEq(_strangerRead(), 3, "decided: the reading records");
+
+        // The same reading with the shallow pool's dust burned.
+        _dustBurned(shallow);
+        (uint8 clean, uint8 cleanAtMost, uint8 cleanLive) = _tiers();
+        assertEq(clean, tier, "the earlier pool's dust does not change the verdict");
+        assertEq(cleanAtMost, atMost);
+        assertEq(cleanLive, live);
     }
 
     /// @notice total-bound ruling: the pool that cleared the highest size in the asset's

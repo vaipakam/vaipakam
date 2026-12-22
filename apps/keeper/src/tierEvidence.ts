@@ -8,9 +8,12 @@
  * `ConfidenceTierFacet`. The keeper's pass (`liquidityConfidence.ts`) has no
  * power a stranger lacks, except the hold, which only takes away:
  *
- *   1. Readings (PRC-528). Each asset the pass covers gets one reading each
- *      hour, at a minute drawn at random when the hour is first seen, so the
- *      time cannot be foretold inside the hour. {@link readingDue}.
+ *   1. Readings (PRC-528, PRC-545, PRM-116). Each asset the pass covers
+ *      gets two readings each hour, at minutes drawn at random when the hour
+ *      is first seen, so their times cannot be foretold inside the hour. The
+ *      second waits until the first has landed and the confirmation gap has
+ *      passed since it, because an hour fails or clears a step only from two
+ *      keeper readings at least five minutes apart. {@link readingStep}.
  *   2. Steps (PRC-521). A step the chain says is due is called.
  *      {@link stepDue}.
  *   3. The hold (PRC-547). The platform's own sale routes are asked for a
@@ -62,6 +65,10 @@ export interface ConfidenceView {
   readonly lastReadingAt: number;
   readonly counted: number;
   readonly needed: number;
+  /** HR-1 (PRC-527): when the held step lapses unless another ended hour
+   *  clears it (0 = none held, or no hour has cleared it). Hours with no
+   *  verdict, and refused hours, do not move it. */
+  readonly heldClearedUntil: number;
 }
 
 /** Decode the view's tuple (viem returns a struct as an object). */
@@ -83,19 +90,93 @@ export function toConfidenceView(r: Record<string, unknown>): ConfidenceView {
     lastReadingAt: n('lastReadingAt'),
     counted: n('counted'),
     needed: n('needed'),
+    heldClearedUntil: n('heldClearedUntil'),
   };
 }
 
+/** PRM-116: an hour fails or clears a step only from two keeper readings at
+ *  least this far apart (`LibConfidenceTier.CONFIRMATION_GAP_SEC`). */
+export const CONFIRMATION_GAP_SEC = 5 * 60;
+/** The second reading of an hour goes this long after the first landed: the
+ *  gap, plus a minute for the time a reading takes to land. */
+export const READING_GAP_SEC = CONFIRMATION_GAP_SEC + 60;
+/** A reading landed when the chain's last reading time is no more than this
+ *  before its send (a block's time can trail the keeper's clock). */
+export const READING_LANDED_SLACK_SEC = 30;
+/** How long a sent reading that has not landed holds the next one back: the
+ *  private nonce window, inside which a private send may still land. After
+ *  it the send counts as lost and may be sent again. */
+export const READING_PENDING_SEC = 7 * 60;
+
+/** The hour's two reading minutes: the first in 0..37, the second at least
+ *  seven minutes after it and never past minute 49, so a run that misses a
+ *  drawn minute still has time in the hour. */
+export interface ReadingDraw {
+  readonly first: number;
+  readonly second: number;
+}
+
+/** Draw an hour's reading minutes from `random` (two draws). */
+export function drawReadingMinutes(random: () => number): ReadingDraw {
+  const first = Math.min(37, Math.floor(random() * 38));
+  const lo = first + 7;
+  const second = Math.min(49, lo + Math.floor(random() * (50 - lo)));
+  return { first, second };
+}
+
+/** What this process sent for an (asset, hour), in seconds; null = none. */
+export interface ReadingSends {
+  /** The last reading sent, first or second. */
+  readonly lastSentSec: number | null;
+  /** The last reading sent as the hour's second. */
+  readonly secondSentSec: number | null;
+}
+
+export const NO_READING_SENDS: ReadingSends = { lastSentSec: null, secondSentSec: null };
+
 /**
- * Whether this run records a reading of the asset: none recorded yet this
- * hour, and the hour has reached its drawn minute. `drawMinute` is asked once
- * per (asset, hour) by the caller, which keeps the draw; it is never past
- * minute 49, so a run that misses the drawn minute still has time in the hour.
+ * Which reading, if any, this run records: `first` when the keeper has
+ * recorded none this hour and the hour has reached its first drawn minute;
+ * `second` when the first has landed, the hour has reached its second drawn
+ * minute, the gap has passed since the last reading landed, and no second
+ * reading has landed yet. Nothing while a reading this process sent has not
+ * landed and may still land. `lastReadingAt` is the keeper's last reading
+ * time on chain (a stranger's reading does not move it); a refused keeper
+ * reading moves it too and counts as the hour's reading here.
  */
-export function readingDue(view: Pick<ConfidenceView, 'lastReadingAt'>, nowSec: number, drawnMinute: number): boolean {
+export function readingStep(
+  lastReadingAt: number,
+  nowSec: number,
+  draw: ReadingDraw,
+  sends: ReadingSends,
+): 'first' | 'second' | null {
   const hour = Math.floor(nowSec / 3600);
-  if (view.lastReadingAt !== 0 && Math.floor(view.lastReadingAt / 3600) >= hour) return false;
-  return Math.floor((nowSec % 3600) / 60) >= drawnMinute;
+  const landed = (sentSec: number | null) => sentSec !== null && lastReadingAt + READING_LANDED_SLACK_SEC >= sentSec;
+  if (sends.lastSentSec !== null && !landed(sends.lastSentSec) && nowSec - sends.lastSentSec < READING_PENDING_SEC) {
+    return null;
+  }
+  const minute = Math.floor((nowSec % 3600) / 60);
+  const readThisHour = lastReadingAt !== 0 && Math.floor(lastReadingAt / 3600) >= hour;
+  if (!readThisHour) return minute >= draw.first ? 'first' : null;
+  if (landed(sends.secondSentSec)) return null;
+  if (minute < draw.second || nowSec - lastReadingAt < READING_GAP_SEC) return null;
+  return 'second';
+}
+
+/**
+ * Whether `hour` gave no verdict on the held step `held` (PRC-554): the
+ * keeper's readings neither cleared it nor failed it, because the hour had no
+ * verdict at all (no keeper reading landed, or every one was refused) or
+ * because its readings did not settle that step (a size left undecided, or
+ * readings too close together to pair). `held` 0 has no step to judge.
+ */
+export function hourSaysNothing(
+  held: number,
+  hour: { readonly hasVerdict: boolean; readonly verdict: number; readonly failsDownTo: number },
+): boolean {
+  if (held <= 0) return false;
+  if (!hour.hasVerdict) return true;
+  return hour.verdict < held && hour.failsDownTo >= held;
 }
 
 /** Whether the chain says a step (or the top's proof) is due: the hours are

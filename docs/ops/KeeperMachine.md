@@ -740,11 +740,12 @@ journalctl -u vaipakam-keeper -f
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
    `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
-   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399); none
-   of them has a cadence of its own),
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399), and
+   its collection run step `CLAIM_RUN_ENABLED` (#4738); none of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
+   `GRACE_SALE_ENABLED` (`graceSale`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
    alerts `PROTECTED_ALERTS_ENABLED`. Since #3379 Stage B2 protected mode is
@@ -814,7 +815,9 @@ journalctl -u vaipakam-keeper -f
    from hour 0. Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
    lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
-   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,
+   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`, and its alert for hours with
+   no verdict on a held step (as many in a row as a loss needs, #4450) is
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED`,
    `REWARD_STAGING_UPKEEP_ENABLED` (`rewardStagingUpkeep`, hourly at :51:
    moves held reward claim days on to payment; its unwind step also needs
    `REWARD_STAGING_UNWIND_ENABLED`), and

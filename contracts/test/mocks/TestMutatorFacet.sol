@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultLedger} from "../../src/libraries/LibVaultLedger.sol";
+import {LibVaultLienTypes} from "../../src/vault/LibVaultLienTypes.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
@@ -17,6 +18,8 @@ import {LibConsolidation} from "../../src/libraries/LibConsolidation.sol";
 import {LibPositionNFT} from "../../src/libraries/LibPositionNFT.sol";
 import {LibCollateralSettlement} from "../../src/libraries/LibCollateralSettlement.sol";
 import {LibPrepayCleanup} from "../../src/libraries/LibPrepayCleanup.sol";
+import {LibHolderStepGuard} from "../../src/libraries/LibHolderStepGuard.sol";
+import {VaultOutflowTypes} from "../../src/vault/VaultOutflowTypes.sol";
 
 /// @title TestMutatorFacet
 /// @notice Test-only facet that exposes full struct setters for Loan and
@@ -1850,6 +1853,13 @@ contract TestMutatorFacet {
         if (!prev.released && prev.assetType == LibVaipakam.AssetType.ERC20 && prev.amount != 0) {
             s.collateralPledged[prev.asset] -= prev.amount;
         }
+        // An overwritten live lien's vault row goes with it, so the new one
+        // opens under the same key.
+        if (!prev.released && prev.amount != 0) {
+            LibVaultLedger.lienAdjust(
+                prev.user, LibVaultLienTypes.COLLATERAL, loanId, prev.asset, prev.tokenId, prev.amount, false
+            );
+        }
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: user,
             asset: asset,
@@ -1858,7 +1868,9 @@ contract TestMutatorFacet {
             assetType: assetType,
             released: false
         });
-        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+        // The vault's own row for the loan, as the real writer opens it, so a
+        // later release through LibEncumbrance finds it.
+        LibVaultLedger.lienAdjust(user, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
         if (assetType == LibVaipakam.AssetType.ERC20) s.collateralPledged[asset] += amount;
     }
 
@@ -2792,5 +2804,12 @@ contract TestMutatorFacet {
         uint256 cur = figure == LibVaultLedger.TRACKED ? t : figure == LibVaultLedger.LIENED ? e : h;
         if (amount > cur) LibVaultLedger.adjust(user, figure, asset, tokenId, amount - cur, true);
         else if (cur > amount) LibVaultLedger.adjust(user, figure, asset, tokenId, cur - amount, false);
+    }
+
+    /// @dev #3334 — the vault guard's grant check alone, outside a movement,
+    ///      so a test can show what it refuses independently of the fill's
+    ///      pre-hook.
+    function checkGrantRaw(address user, VaultOutflowTypes.Grant calldata g) external view {
+        LibHolderStepGuard.checkGrant(user, g);
     }
 }

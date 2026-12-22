@@ -1092,6 +1092,8 @@ const KNOWN_STATES = new Set([
   'ready-needs-route',
   'ready-rental',
   'blocked-no-consent',
+  'ready-unpriced-fallback',
+  'blocked-price-distrusted',
   'blocked-paused',
   'blocked-kyc',
   'unknown',

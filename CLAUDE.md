@@ -622,6 +622,31 @@ runs half of it on old code:
   `check-loan-start-term-writer.mjs`, pre-deploy step 1d4, refuses any other
   write. Reaches a chain by fresh deploy.
 
+- **RiskAccessFacet + LegalFacet + RiskPreviewFacet + LoanFacet + every
+  host inlining `LibOfferCreate` + RateAuctionSettleFacet — a rate auction's
+  committed party (#4132 AUC-064, AUC-065).** A party of a rate auction's
+  loan is held to the Terms version and the risk standing it had when it
+  committed (the open, the bid), and to nothing else: sanctions, pause, the
+  closing switch, the price guard, LTV, health factor, cadence and the
+  concentration cap are all asked at the settle as they stand then. The
+  exception is keyed to the commitment, not the wallet: the settle binds
+  (auction, bid) in transient storage around that one loan's parts and match
+  (`LibRateAuction.bindSettle`), so it never outlives the call, never applies
+  after the end time or to a withdrawn bid, and the same wallet's ordinary
+  steps elsewhere ask afresh. It lives in two hosts: the risk part in
+  `RiskAccessFacet.requireActorMayTransact`, which offer creation
+  (`LibOfferCreate`, inlined in OfferCreateFacet and OfferMaterializeFacet),
+  loan creation (LoanFacet) and the match gate
+  (`RiskPreviewFacet.assertMatchAllowed`) all self-call instead of inlining
+  `LibRiskAccess`; the Terms part in `LegalFacet.requireMayOpen`. A caller
+  refreshed without the host still runs the live check inline and refuses
+  every auction loan whose party changed its standing; a host refreshed
+  without the callers is never asked. The previews (`previewAccept`,
+  `previewMatch` and their risk mirrors) need no copy: the binding exists
+  only inside the settle, which no preview reaches, so outside it they and
+  the live check agree by construction. Reaches a chain by fresh deploy or
+  `RefreshAllFacetsInPlace`.
+
 - **The position state guard (#3710).** Every value-out marks the loan's
   position tokens through `LibPositionNFT` (a per-token state number, a wait
   before the token may move, an ERC-4906 refresh the core emits), and only
@@ -1611,7 +1636,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`, `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1637,10 +1662,14 @@ artifacts and stay in their respective env / config:
   `TIER_PUSH_RETRY_ENABLED`, and its #3097 steps on
   `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED` and
   `SANCTIONS_FLAG_REFRESH_ENABLED`, and its #4399 pledge record step's alert
-  and count on `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED`), the liquidator's read-only internal
+  and count on `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED`, and its
+  #4738 collection run, `runClaim` for a repaid loan's side its holder allowed
+  anyone to run, on `CLAIM_RUN_ENABLED`), the liquidator's read-only internal
   match availability record (#4142) on `MATCH_AVAILABILITY_ENABLED`,
   `prepayAutoList` (#2984) on
-  `PREPAY_AUTO_LIST_ENABLED`, `protectedAccount` (#3088) on
+  `PREPAY_AUTO_LIST_ENABLED`, `graceSale` (#3334, the grace-period sale
+  order of ERC-20 collateral, `postGraceSaleByAnyone`) on
+  `GRACE_SALE_ENABLED`, `protectedAccount` (#3088) on
   `PROTECTED_ACCOUNT_ENABLED` (its Telegram LOCK step also on
   `PROTECTED_LOCK_ENABLED`, its owner alerts on `PROTECTED_ALERTS_ENABLED`),
   `sanctionsStandInRefresh` (#3113, testnets only) on

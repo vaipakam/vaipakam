@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSale} from "../libraries/LibGraceSale.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibOfferShape} from "../libraries/LibOfferShape.sol";
@@ -153,7 +154,9 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // loan struct + `postInteraction`'s
         // `actualCollateralConsumed = loan.collateralAmount`
         // accounting would double-count the top-up.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        // #3334 — a keeper-posted grace-period sale at the floor is torn down
+        // by a repayment or cure; any other live order still refuses.
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 

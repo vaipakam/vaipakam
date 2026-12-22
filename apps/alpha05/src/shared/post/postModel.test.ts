@@ -110,6 +110,8 @@ describe('createParams', () => {
     expect([p.periodicInterestCadence, p.allowsPrepayListing, p.allowsParallelSale, p.refinanceTargetLoanId]).toEqual([0, false, false, 0n]);
     expect(p.creatorRiskAndTermsConsent).toBe(true);
     expect(p.fillMode).toBe(0);
+    // #4475 — no stamp read, no bound.
+    expect([p.minLiquidationLtvBps, p.maxLiqDiscountBps]).toEqual([0, 10_000]);
   });
 });
 
@@ -131,6 +133,13 @@ describe('createParams for a lending offer', () => {
       guardBps: null,
     };
     const p = createParams(parsed, { lending, collateral, leg: { kind: 'erc20' } }, 99n, 'lender');
+    // #4475 — a request posts the bound it is given; a lending offer binds
+    // no borrower's stamp, so it posts none whatever it is given.
+    const bound = { minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 };
+    const asked = createParams(parsed, { lending, collateral, leg: { kind: 'erc20' } }, 99n, 'borrower', ZERO, bound);
+    expect([asked.minLiquidationLtvBps, asked.maxLiqDiscountBps]).toEqual([8_000, 350]);
+    const offered = createParams(parsed, { lending, collateral, leg: { kind: 'erc20' } }, 99n, 'lender', ZERO, bound);
+    expect([offered.minLiquidationLtvBps, offered.maxLiqDiscountBps]).toEqual([0, 10_000]);
     // #3773 — no integrator unless a kit link named one the reader kept.
     expect(p.integrator).toBe(ZERO);
     const named = '0x2222222222222222222222222222222222222222' as const;

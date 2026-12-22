@@ -228,6 +228,13 @@ interface BaseEnv {
    *  Permissionless; it pays only gas and moves no value to the keeper. */
   PREPAY_AUTO_LIST_ENABLED?: string;
 
+  // Grace-period sale pass (#3334). `secret_text` like the flags above.
+  /** 'true' arms the grace-period sale pass (in addition to KEEPER_ENABLED):
+   *  `postGraceSaleByAnyone` for ERC-20 loans on ERC-20 collateral in their
+   *  grace period. The contract sizes the lot and sets the price; the pass
+   *  pays only gas and moves no value to the keeper. */
+  GRACE_SALE_ENABLED?: string;
+
   // Protected account pass (#3088). `secret_text` like the flags above.
   /** 'true' arms the protected account pass (in addition to KEEPER_ENABLED):
    *  the permissionless releases of queued payouts and position transfers,
@@ -412,6 +419,11 @@ interface BaseEnv {
    *  cap change on chain, or a hold or release that has not landed for longer
    *  than the pass needs. Read-only; ships off. */
   LIQUIDITY_TIER_ALERT_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's ops alert for hours with no
+   *  verdict on a held step (#4450, PRC-554): as many hours in a row as a
+   *  loss needs in which the keeper's readings neither cleared nor failed the
+   *  held step. Read-only; ships off. */
+  CONFIDENCE_NO_VERDICT_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -456,6 +468,10 @@ interface BaseEnv {
    *  corrects it. Each also needs PROTOCOL_UPKEEP_ENABLED. */
   PLEDGE_SHORT_ALERT_ENABLED?: string;
   PLEDGE_COUNT_ENABLED?: string;
+  /** #4738 — protocolUpkeep step 9: run a repaid loan's side collection its
+   *  holder allowed anyone to run (`ClaimFacet.runClaim`). Also needs
+   *  PROTOCOL_UPKEEP_ENABLED. */
+  CLAIM_RUN_ENABLED?: string;
   /** 'true' adds the #4142 internal match availability record to the
    *  liquidator as its read-only third phase: per loan in the internal-match
    *  priority window, whether a match was available at each look and how the
@@ -734,8 +750,10 @@ export const PLAIN_VAR_KEYS = [
   'SANCTIONS_FLAG_REFRESH_ENABLED',
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
+  'CLAIM_RUN_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
+  'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
   'PROTECTED_ALERTS_ENABLED',
@@ -769,6 +787,7 @@ export const PLAIN_VAR_KEYS = [
   'CONFIDENCE_READING_ENABLED',
   'CONFIDENCE_EXTRA_ASSETS',
   'LIQUIDITY_TIER_ALERT_ENABLED',
+  'CONFIDENCE_NO_VERDICT_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -975,8 +994,10 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     SANCTIONS_FLAG_REFRESH_ENABLED: raw.SANCTIONS_FLAG_REFRESH_ENABLED,
     PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
     PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
+    CLAIM_RUN_ENABLED: raw.CLAIM_RUN_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
+    GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,
     PROTECTED_LOCK_ENABLED: raw.PROTECTED_LOCK_ENABLED,
     PROTECTED_ALERTS_ENABLED: raw.PROTECTED_ALERTS_ENABLED,
@@ -1010,6 +1031,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     CONFIDENCE_READING_ENABLED: raw.CONFIDENCE_READING_ENABLED,
     CONFIDENCE_EXTRA_ASSETS: raw.CONFIDENCE_EXTRA_ASSETS,
     LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
+    CONFIDENCE_NO_VERDICT_ALERT_ENABLED: raw.CONFIDENCE_NO_VERDICT_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,

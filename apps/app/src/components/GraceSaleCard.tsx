@@ -1,0 +1,520 @@
+/**
+ * #3334 — the loan page's grace-period sale card (ERC-20 collateral and
+ * lending asset).
+ *
+ * Shows, for anyone looking at an active loan the grace sale covers:
+ *  - the order now open, if any: who posted it, the collateral offered, its
+ *    price now and how it moves, its end, a named buyer, and whether buyers
+ *    are shown it ("yes" only when the order relay acknowledged it; no
+ *    record reads "unknown", never as listed);
+ *  - for the borrower position's holder: cancel their own order, opt the loan
+ *    out of (or back into) the order by anyone, and post their own order;
+ *  - for anyone, inside the grace period: the order anyone may post, with the
+ *    route the network reads now, the collateral it would offer, and its
+ *    start and end price, all from `planGraceSaleByAnyone`.
+ *
+ * Every figure is read from the chain; the card adds no rule of its own and
+ * gives no advice on whether to post.
+ */
+import { useState } from 'react';
+import { Tag } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { usePublicClient } from 'wagmi';
+import { isAddress, type Address, type PublicClient } from 'viem';
+import { freshGraceOrderFields } from '@vaipakam/lib/graceSaleOrder';
+import { copy } from '../content/copy';
+import { ConfirmReceipt } from './ConfirmReceipt';
+import { useActiveChain } from '../chain/useActiveChain';
+import { useNowSec } from '../hooks/useNowSec';
+import { useDiamondWrite } from '../contracts/diamond';
+import { captureTxError } from '../lib/errors';
+import { formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
+import { freshData } from '../lib/freshData';
+import {
+  ROUTE_NOT_READ,
+  graceRelayBlock,
+  readGraceExtension,
+  shownToBuyersFor,
+  useAnyonePlan,
+  useGraceRelay,
+  useGraceRelayPosture,
+  useGraceSale,
+  type GraceRelayBlock,
+  type GraceSaleOrder,
+} from '../data/graceSale';
+
+type Meta = { decimals: number; symbol: string } | undefined;
+type Confirm = 'cancel' | 'opt' | 'own' | 'anyone' | null;
+
+function amt(raw: bigint, meta: Meta): string {
+  return meta ? `${formatTokenAmount(raw, meta.decimals)} ${meta.symbol}` : '…';
+}
+function exact(raw: bigint, meta: Meta): string {
+  return meta ? `${formatTokenAmountExact(raw, meta.decimals)} ${meta.symbol}` : '…';
+}
+
+/** A `datetime-local` value as unix seconds, or null. */
+export function localDateTimeToSeconds(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
+/** The holder's own order as typed, checked against the window; null fields
+ *  name what is wrong. */
+export function checkOwnOrder(input: {
+  lot: string;
+  start: string;
+  min: string;
+  end: string;
+  buyer: string;
+  collateralDecimals: number;
+  principalDecimals: number;
+  pledged: bigint;
+  graceEnd: number;
+  now: number;
+}): {
+  lot: bigint | null;
+  start: bigint | null;
+  min: bigint | null;
+  end: number | null;
+  buyer: Address | null | 'invalid';
+} {
+  const lotP = parseExactUnits(input.lot, input.collateralDecimals);
+  const lot = typeof lotP === 'bigint' && lotP > 0n && lotP <= input.pledged ? lotP : null;
+  const s = parseExactUnits(input.start, input.principalDecimals);
+  const m = parseExactUnits(input.min, input.principalDecimals);
+  const pricesOk = typeof s === 'bigint' && typeof m === 'bigint' && s > 0n && m <= s;
+  const end = localDateTimeToSeconds(input.end);
+  const endOk = end !== null && end > input.now && end < input.graceEnd ? end : null;
+  const b = input.buyer.trim();
+  const buyer: Address | null | 'invalid' = b === '' ? null : isAddress(b) ? (b as Address) : 'invalid';
+  return {
+    lot,
+    start: pricesOk ? (s as bigint) : null,
+    min: pricesOk ? (m as bigint) : null,
+    end: endOk,
+    buyer,
+  };
+}
+
+function routeWord(route: number): string {
+  if (route === 0) return copy.graceSale.routeSale;
+  if (route === 1) return copy.graceSale.routeUnpricedFallback;
+  if (route === 2) return copy.graceSale.routeInKind;
+  return copy.graceSale.routeOther(String(route));
+}
+
+function sizingWord(sizing: number): string {
+  if (sizing === 1) return copy.graceSale.sizingSizedToNeed;
+  if (sizing === 2) return copy.graceSale.sizingWholeLotFalling;
+  return copy.graceSale.sizingWholeLotAtFloor;
+}
+
+export function GraceSaleCard({
+  loanId,
+  active,
+  erc20Pair,
+  holdsBorrower,
+  ownershipKnown,
+  collateralAmount,
+  principalMeta,
+  collateralMeta,
+  busy,
+  setBusy,
+}: {
+  loanId: number;
+  active: boolean;
+  /** ERC-20 collateral and ERC-20 lending asset: the only loans it covers. */
+  erc20Pair: boolean;
+  holdsBorrower: boolean;
+  ownershipKnown: boolean;
+  /** The collateral pledged now, in the token's base units. */
+  collateralAmount: bigint;
+  principalMeta: Meta;
+  collateralMeta: Meta;
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+}) {
+  const shown = active && erc20Pair;
+  const state = useGraceSale(loanId, shown);
+  // A read whose latest fetch failed is unknown, never the last answer
+  // held in the cache (#2389 r8): the card shows the read failure instead.
+  const g = freshData(state);
+  const relay = useGraceRelay(loanId, shown && Boolean(g?.order));
+  const relayRow = freshData(relay);
+  const posture = useGraceRelayPosture(shown && Boolean(g?.order));
+  const { readChain, address } = useActiveChain();
+  const client = usePublicClient({ chainId: readChain.chainId });
+  const queryClient = useQueryClient();
+  const { write, ready } = useDiamondWrite();
+  const [confirm, setConfirm] = useState<Confirm>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [lot, setLot] = useState('');
+  const [start, setStart] = useState('');
+  const [min, setMin] = useState('');
+  const [end, setEnd] = useState('');
+  const [buyer, setBuyer] = useState('');
+
+  const now = useNowSec();
+  const order = g?.order ?? null;
+  const inGrace = g ? now >= g.dueAt && now < g.graceEnd : false;
+  const anyoneOpen = Boolean(g && g.enabled && g.allowed && !g.optedOut && !order && inGrace);
+  const plan = useAnyonePlan(loanId, g?.anyoneDeadline ?? 0, shown && anyoneOpen);
+
+  if (!shown) return null;
+  if (state.isError) {
+    return (
+      <section className="card" data-testid="grace-sale-card">
+        <div className="card-title">
+          <Tag aria-hidden />
+          <h3 style={{ margin: 0 }}>{copy.graceSale.title}</h3>
+        </div>
+        <p className="muted">{copy.graceSale.readFailed}</p>
+      </section>
+    );
+  }
+  if (!g || !g.supported) return null;
+
+  const own = holdsBorrower && ownershipKnown;
+  const pDec = principalMeta?.decimals;
+  const cDec = collateralMeta?.decimals;
+  const typed =
+    pDec !== undefined && cDec !== undefined
+      ? checkOwnOrder({
+          lot, start, min, end, buyer,
+          collateralDecimals: cDec, principalDecimals: pDec,
+          pledged: collateralAmount, graceEnd: g.graceEnd, now,
+        })
+      : null;
+  const ownReady =
+    typed !== null && typed.lot !== null && typed.start !== null && typed.end !== null && typed.buyer !== 'invalid';
+
+  async function run(fn: () => Promise<void>, message: string) {
+    setError(null);
+    setDone(null);
+    setBusy(true);
+    try {
+      await fn();
+      setConfirm(null);
+      setDone(message);
+      void queryClient.invalidateQueries({ queryKey: ['graceSale'] });
+      void queryClient.invalidateQueries({ queryKey: ['graceRelay'] });
+    } catch (err) {
+      setError(captureTxError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const extension = () => readGraceExtension(client as PublicClient, readChain.diamondAddress as Address);
+
+  const postOwn = () => {
+    // A form that stopped being valid after review sends nothing and reports
+    // nothing as posted: it returns to the form.
+    if (!ownReady) {
+      setConfirm(null);
+      return;
+    }
+    return run(async () => {
+      if (!typed || typed.lot === null || typed.start === null || typed.min === null || typed.end === null || typed.buyer === 'invalid') {
+        throw new Error(copy.graceSale.formChanged);
+      }
+      const ext = await extension();
+      const namedTaker = typed.buyer;
+      const f = freshGraceOrderFields({ deadline: BigInt(typed.end), namedTaker, extension: ext });
+      await write('postGraceSale', [
+        BigInt(loanId),
+        {
+          lot: typed.lot,
+          startPrice: typed.start,
+          minPrice: typed.min,
+          deadline: BigInt(typed.end),
+          namedTaker: namedTaker ?? '0x0000000000000000000000000000000000000000',
+          salt: f.salt,
+          makerTraits: f.makerTraits,
+          extension: ext,
+        },
+      ]);
+    }, copy.graceSale.posted);
+  };
+
+  const postAnyone = () =>
+    run(async () => {
+      const ext = await extension();
+      const f = freshGraceOrderFields({ deadline: BigInt(g.anyoneDeadline), namedTaker: null, extension: ext });
+      await write('postGraceSaleByAnyone', [BigInt(loanId), f.salt, f.makerTraits, ext]);
+    }, copy.graceSale.posted);
+
+  const cancel = () => run(async () => void (await write('cancelGraceSale', [BigInt(loanId)])), copy.graceSale.cancelled);
+  const toggleOpt = () =>
+    run(
+      async () => void (await write(g.optedOut ? 'clearAutoListOptOut' : 'optOutOfAutoList', [BigInt(loanId)])),
+      copy.graceSale.optChanged,
+    );
+
+  return (
+    <section className="card" data-testid="grace-sale-card">
+      <div className="card-title">
+        <Tag aria-hidden />
+        <h3 style={{ margin: 0 }}>{copy.graceSale.title}</h3>
+      </div>
+      <p className="muted">{copy.graceSale.intro}</p>
+      <p className="muted" data-testid="grace-sale-not-sold">{copy.graceSale.notSold}</p>
+      {!g.enabled ? <p className="muted">{copy.graceSale.off}</p> : null}
+      {!g.allowed ? <p className="muted">{copy.graceSale.notAllowed}</p> : null}
+      <p className="field-hint">
+        {copy.graceSale.windowLine(formatDateTime(g.dueAt), formatDateTime(g.graceEnd))}{' '}
+        {copy.graceSale.floorLine(amt(g.floorNow, principalMeta))}
+      </p>
+
+      {error ? (
+        <div className="banner banner-danger" role="alert" style={{ marginBottom: 12 }}>
+          {error}
+        </div>
+      ) : null}
+      {done ? <p className="muted" role="status">{done}</p> : null}
+
+      {order ? (
+        <LiveOrder
+          order={order}
+          mine={own}
+          poster={relayRow?.orderHash?.toLowerCase() === order.orderHash.toLowerCase() ? relayRow.poster : null}
+          viewer={address ?? null}
+          relayShown={shownToBuyersFor(relayRow, order.orderHash)}
+          relayBlock={graceRelayBlock(freshData(posture), readChain.chainId)}
+          now={now}
+          principalMeta={principalMeta}
+          collateralMeta={collateralMeta}
+        />
+      ) : null}
+
+      {order && own ? (
+        confirm !== 'cancel' ? (
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready}
+            onClick={() => setConfirm('cancel')} data-testid="grace-sale-cancel">
+            {copy.graceSale.cancelAction}
+          </button>
+        ) : (
+          <ConfirmReceipt busy={busy} confirmLabel={copy.graceSale.confirmCancel} disabled={!ready}
+            onBack={() => setConfirm(null)} onConfirm={() => void cancel()} data={copy.graceSale.cancelReceipt} />
+        )
+      ) : null}
+
+      {own && g.enabled && g.allowed ? (
+        <div style={{ marginTop: 12 }}>
+          <p className="muted">{g.optedOut ? copy.graceSale.optedOutLine : copy.graceSale.optedInLine}</p>
+          {confirm !== 'opt' ? (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready}
+              onClick={() => setConfirm('opt')} data-testid="grace-sale-opt">
+              {g.optedOut ? copy.graceSale.optInAction : copy.graceSale.optOutAction}
+            </button>
+          ) : (
+            <ConfirmReceipt busy={busy} disabled={!ready}
+              confirmLabel={g.optedOut ? copy.graceSale.confirmOptIn : copy.graceSale.confirmOptOut}
+              onBack={() => setConfirm(null)} onConfirm={() => void toggleOpt()} data={copy.graceSale.optReceipt} />
+          )}
+        </div>
+      ) : null}
+
+      {own && g.enabled && g.allowed && !order && now < g.graceEnd ? (
+        <div style={{ marginTop: 16 }} data-testid="grace-sale-own">
+          <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.ownTitle}</h4>
+          <p className="muted">{copy.graceSale.ownIntro}</p>
+          <label className="field">
+            <span>{copy.graceSale.lotInput}</span>
+            <input className="input" inputMode="decimal" value={lot} onChange={(e) => setLot(e.target.value)} />
+            <span className="field-hint">{copy.graceSale.pledgedHint(exact(collateralAmount, collateralMeta))}</span>
+          </label>
+          <label className="field">
+            <span>{copy.graceSale.startInput}</span>
+            <input className="input" inputMode="decimal" value={start} onChange={(e) => setStart(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{copy.graceSale.minInput}</span>
+            <input className="input" inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{copy.graceSale.endInput}</span>
+            <input className="input" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{copy.graceSale.buyerInput}</span>
+            <input className="input" value={buyer} onChange={(e) => setBuyer(e.target.value)} placeholder="0x…" />
+            <span className="field-hint">{copy.graceSale.buyerHint}</span>
+          </label>
+          {typed && lot !== '' && typed.lot === null ? <p className="field-error">{copy.graceSale.lotInvalid}</p> : null}
+          {typed && (start !== '' || min !== '') && typed.start === null ? <p className="field-error">{copy.graceSale.pricesInvalid}</p> : null}
+          {typed && end !== '' && typed.end === null ? <p className="field-error">{copy.graceSale.endInvalid}</p> : null}
+          {typed && typed.buyer === 'invalid' ? <p className="field-error">{copy.graceSale.buyerInvalid}</p> : null}
+          {confirm !== 'own' ? (
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !ready || !ownReady}
+              onClick={() => setConfirm('own')} data-testid="grace-sale-own-review">
+              {copy.graceSale.postAction}
+            </button>
+          ) : ownReady && typed && typed.lot !== null && typed.min !== null && typed.end !== null ? (
+            <ConfirmReceipt busy={busy} disabled={!ready || !ownReady} confirmLabel={copy.graceSale.confirmPost}
+              onBack={() => setConfirm(null)} onConfirm={() => void postOwn()}
+              data={{
+                ...copy.graceSale.postReceipt,
+                youReceive: copy.graceSale.postReceipt.youReceive(formatDateTime(typed.end), exact(typed.min, principalMeta)),
+                youLock: copy.graceSale.postReceipt.youLock(exact(typed.lot, collateralMeta)),
+                whenThisEnds: copy.graceSale.postReceipt.whenThisEnds(formatDateTime(typed.end)),
+              }} />
+          ) : null}
+        </div>
+      ) : null}
+
+      {g.enabled && g.allowed && !order ? (
+        <div style={{ marginTop: 16 }} data-testid="grace-sale-anyone">
+          <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.anyoneTitle}</h4>
+          <p className="muted">{copy.graceSale.anyoneIntro}</p>
+          {g.optedOut ? (
+            <p className="muted">{copy.graceSale.anyoneOptedOut}</p>
+          ) : !inGrace ? (
+            <p className="muted">{copy.graceSale.anyoneNotYet(formatDateTime(g.dueAt))}</p>
+          ) : plan.isPending ? (
+            <p className="muted">{copy.graceSale.planChecking}</p>
+          ) : plan.isError ? (
+            <p className="muted" data-testid="grace-sale-plan-refused">
+              {copy.graceSale.planRefused(captureTxError(plan.error))}
+            </p>
+          ) : plan.data ? (
+            <>
+              <p className="muted">
+                {copy.graceSale.planRoute} {routeWord(plan.data.route)}
+              </p>
+              <p className="muted">
+                {copy.graceSale.planLot(exact(plan.data.lot, collateralMeta), sizingWord(plan.data.sizing))}
+              </p>
+              <p className="muted">
+                {plan.data.startPrice > 0n
+                  ? copy.graceSale.planStart(exact(plan.data.startPrice, principalMeta))
+                  : copy.graceSale.planStartFloor}{' '}
+                {copy.graceSale.planEnd(formatDateTime(g.anyoneDeadline))}
+              </p>
+              {address ? (
+                confirm !== 'anyone' ? (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !ready}
+                    onClick={() => setConfirm('anyone')} data-testid="grace-sale-anyone-review">
+                    {copy.graceSale.anyoneAction}
+                  </button>
+                ) : (
+                  <ConfirmReceipt busy={busy} disabled={!ready} confirmLabel={copy.graceSale.confirmAnyone}
+                    onBack={() => setConfirm(null)} onConfirm={() => void postAnyone()} data={copy.graceSale.anyoneReceipt} />
+                )
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function LiveOrder({
+  order,
+  mine,
+  poster,
+  viewer,
+  relayShown,
+  relayBlock,
+  now,
+  principalMeta,
+  collateralMeta,
+}: {
+  order: GraceSaleOrder;
+  mine: boolean;
+  poster: string | null;
+  viewer: string | null;
+  relayShown: ReturnType<typeof shownToBuyersFor>;
+  /** Why this service may not send the order to the relay; null when nothing stops it. */
+  relayBlock: GraceRelayBlock;
+  /** Now, in seconds. */
+  now: number;
+  principalMeta: Meta;
+  collateralMeta: Meta;
+}) {
+  const byYou = viewer !== null && poster !== null && poster.toLowerCase() === viewer.toLowerCase();
+  const who = order.byAnyone
+    ? byYou
+      ? copy.graceSale.postedByYou
+      : copy.graceSale.postedByAnyone
+    : mine || byYou
+      ? copy.graceSale.postedByYou
+      : copy.graceSale.postedByHolder;
+  const shownText =
+    relayShown.shown === 'yes'
+      ? copy.graceSale.shownYes
+      : relayShown.shown === 'notYet'
+        ? copy.graceSale.shownNotYet
+        : relayShown.shown === 'failed'
+          ? copy.graceSale.shownFailed(relayShown.lastError ?? '—')
+          : copy.graceSale.shownUnknown;
+  const blockText =
+    relayBlock === 'notServed'
+      ? copy.graceSale.relayNotServed
+      : relayBlock === 'noKey'
+        ? copy.graceSale.relayNoKey
+        : relayBlock === 'retryOff'
+          ? copy.graceSale.relayRetryOff
+          : relayBlock === 'unknown'
+            ? copy.graceSale.relayPostureUnknown
+            : null;
+  const atFloor = order.startPrice === 0n;
+  // The commit outlives its end time until someone takes it down, so the
+  // contract still reads it live; past the end no buyer can fill it.
+  // The commit outlives its end time until someone takes it down, so the
+  // contract still reads it live; past the end, or with the position moved,
+  // no buyer can ever fill it.
+  if (order.endTime <= now || order.fill.blocks.includes('moved')) {
+    return (
+      <div data-testid="grace-sale-expired" style={{ marginBottom: 12 }}>
+        <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.expiredTitle}</h4>
+        <p className="muted">{who}</p>
+        <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
+        <p className="muted">
+          {order.endTime <= now ? copy.graceSale.expiredLine(formatDateTime(order.endTime)) : copy.graceSale.movedLine}
+        </p>
+      </div>
+    );
+  }
+  const paused = order.fill.blocks.length > 0;
+  return (
+    <div data-testid="grace-sale-live" style={{ marginBottom: 12 }}>
+      <h4 style={{ margin: '0 0 4px' }}>{paused ? copy.graceSale.pausedTitle : copy.graceSale.liveTitle}</h4>
+      <p className="muted">{who}</p>
+      {order.fill.blocks.includes('routeSale') ? (
+        <p className="muted" data-testid="grace-sale-paused">{copy.graceSale.pausedRouteSale}</p>
+      ) : null}
+      {order.fill.blocks.includes('outage') ? (
+        <p className="muted" data-testid="grace-sale-paused">{copy.graceSale.pausedOutage}</p>
+      ) : null}
+      {order.fill.unknownChecks.length > 0 ? <p className="muted">{copy.graceSale.fillUnknown}</p> : null}
+      <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
+      <p className="muted">
+        {atFloor
+          ? copy.graceSale.priceFloorLine(amt(order.priceNow, principalMeta))
+          : copy.graceSale.priceNowLine(
+              amt(order.priceNow, principalMeta),
+              amt(order.startPrice, principalMeta),
+              order.route === ROUTE_NOT_READ ? amt(order.minPrice, principalMeta) : copy.graceSale.leastAtEnd,
+            )}
+      </p>
+      <p className="muted">{copy.graceSale.endsLine(formatDateTime(order.endTime))}</p>
+      <p className="muted">
+        {order.namedTaker ? copy.graceSale.namedBuyerLine(shortAddress(order.namedTaker)) : copy.graceSale.anyBuyerLine}
+      </p>
+      {order.namedTakerRefused ? <p className="muted">{copy.graceSale.namedBuyerRefused}</p> : null}
+      {!order.byAnyone && mine ? <p className="muted">{copy.graceSale.repayHeld}</p> : null}
+      {order.byAnyone ? <p className="muted">{copy.graceSale.clearedByRepay}</p> : null}
+      <p className="muted" data-testid="grace-sale-shown">
+        {copy.graceSale.shownLabel} {shownText}
+      </p>
+      {relayShown.shown !== 'yes' && blockText ? (
+        <p className="muted" data-testid="grace-sale-relay-block">{blockText}</p>
+      ) : null}
+    </div>
+  );
+}

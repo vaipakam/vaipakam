@@ -42,6 +42,7 @@ import { friendlyContractError } from '@vaipakam/lib';
 import { translateContractError } from '../lib/errors';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from './diamond';
+import { dryRunStateOverride } from './offerPostProof';
 
 export interface TxSimInput {
   to: Address;
@@ -63,6 +64,14 @@ export interface TxSimInput {
    *  the missing-operator revert at preview time is then the benign
    *  `approval-needed` case, not a real failure. */
   allowNftApprovalRevert?: boolean;
+  /** Set ONLY when the calldata is an offer post (`createOffer` /
+   *  `createTakeoverOffer`) carrying the placeholder `PREVIEW_PROOF`: the
+   *  creator signs the real commitment at submit time, so the dry run puts
+   *  a stand-in ERC-1271 signer at the creator's address (an `eth_call`
+   *  state override, nothing written) and runs every check after the proof
+   *  (#3379 B3 part 2c). An endpoint that refuses state overrides gives no
+   *  verdict (`unavailable`), never a false pass. */
+  standInCreatorSignature?: boolean;
 }
 
 export interface SimResult {
@@ -109,6 +118,7 @@ export function useTxSimulation(input: TxSimInput | null, debounceMs = 400) {
         input.allowSignatureRevert ?? false,
         input.allowAllowanceRevert ?? false,
         input.allowNftApprovalRevert ?? false,
+        input.standInCreatorSignature ?? false,
       ].join('|')
     : null;
   /**
@@ -197,6 +207,9 @@ export function useTxSimulation(input: TxSimInput | null, debounceMs = 400) {
         to: input.to,
         data: input.data,
         value: input.value,
+        ...(input.standInCreatorSignature
+          ? { stateOverride: [...dryRunStateOverride(address as Address)] }
+          : {}),
       });
       if (myReq !== reqIdRef.current) return;
       setResult({ status: 'ok' });

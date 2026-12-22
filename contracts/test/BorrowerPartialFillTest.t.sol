@@ -19,6 +19,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title BorrowerPartialFillTest
@@ -147,7 +148,7 @@ contract BorrowerPartialFillTest is SetupTest {
         uint256 collateralMax
     ) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -217,7 +218,7 @@ contract BorrowerPartialFillTest is SetupTest {
         uint256 collateralRequired
     ) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -879,7 +880,7 @@ contract BorrowerPartialFillTest is SetupTest {
             collateralMin: 500, collateralMax: 5_000
         });
         vm.prank(lender);
-        lo = OfferCreateFacet(address(diamond)).createOffer(
+        lo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _flexParams(flex, LibVaipakam.OfferType.Lender), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
@@ -955,7 +956,7 @@ contract BorrowerPartialFillTest is SetupTest {
     function test_3621_borrowerOfferCannotCarryFlex() public {
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSignature("LifecycleFlexNotAllowed()"));
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _flexParams(LibVaipakam.LIFECYCLE_FLEX_PARTIAL_REPAY, LibVaipakam.OfferType.Borrower), type(uint64).max
         );
     }
@@ -963,7 +964,7 @@ contract BorrowerPartialFillTest is SetupTest {
     function test_3621_unknownBitsAreRefused() public {
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSignature("LifecycleFlexUnknownBits(uint8)", uint8(4)));
-        OfferCreateFacet(address(diamond)).createOffer(_flexParams(4, LibVaipakam.OfferType.Lender), type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), _flexParams(4, LibVaipakam.OfferType.Lender), type(uint64).max);
     }
 
     // ─────────────────────────────────────────────────────────────────

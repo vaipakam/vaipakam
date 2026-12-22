@@ -35,6 +35,10 @@
     "AutoLifecycleFacet",
     "AutoLifecycleSettingsFacet",
     "AutoExtendChargeFacet",
+    "RateAuctionFacet",
+    "RateAuctionSettleFacet",
+    "GraceSaleFacet",
+    "GraceSaleQuoteFacet",
     "EncumbranceMutateFacet",
     "IntentConfigFacet",
     "DefaultedFacet",
@@ -195,6 +199,7 @@
     "VaipakamVaultImplementation",
     "VaultProtection",
     "VaultRecovery",
+    "VaultCommitments",
     "RateReference",
     "RateReferenceReads"
   ]

@@ -16,6 +16,7 @@ import { anvilRpc } from '../lib/anvil';
 import { scenario, txDeadline } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { addLendingBalanceSigned } from '@vaipakam/anvil-harness/vaultFunding';
 
 type Scenario = ReturnType<typeof scenario>;
 const CHECKPOINT = parseAbi(['function checkpointHourlyPrices(address[] assets)']);
@@ -64,7 +65,7 @@ test('an Auto-lend says when a moving price pauses it, and its owner switches th
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('1'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 500n, 5000, 30, parseEther('0.05'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   const status = () => sc.read<number>('intentCalmStatus', [lender, WETH, tliq, 0]);
 
   const { page } = await launchWallet('lender');

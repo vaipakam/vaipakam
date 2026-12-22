@@ -85,6 +85,14 @@ contract CollateralLienFacet {
         LibEncumbrance.recreateCollateralLien(loanId, LibVaipakam.storageSlot().loans[loanId]);
     }
 
+    /// @notice #3379 B3 part 2c-3c — state the loan behind `loanId`'s new
+    ///         collateral lien to the borrower's vault, once, at its opening.
+    ///         The one host every lien opening self-calls. See
+    ///         {LibEncumbrance.stateTerms}.
+    function stateCollateralTerms(uint256 loanId) external onlyDiamondInternal {
+        LibEncumbrance.stateTerms(loanId, LibVaipakam.storageSlot().loans[loanId]);
+    }
+
     /// @notice #4399 — the rare part of a change to an asset's pledged total:
     ///         a lien change while a count runs, and a release larger than the
     ///         total (PRC-635, PRC-637). See {LibPledgeRecord.step}.

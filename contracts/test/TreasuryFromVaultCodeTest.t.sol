@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VaultBeacon} from "../src/VaultBeacon.sol";
@@ -50,7 +51,7 @@ contract TreasuryFromVaultCodeTest is SetupTest {
         address current = beacon.implementation();
         address impl2 = ArtifactDeploy.deploy(
             type(VaipakamVaultImplementation).name,
-            abi.encode(VaipakamVaultImplementation(current).POSITION_NFT(), e)
+            abi.encode(VaipakamVaultImplementation(current).POSITION_NFT(), e, LibTestVaultEndpoints.codeSet())
         );
         v2 = beacon.registerVersion(impl2);
     }

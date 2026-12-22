@@ -35,6 +35,7 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {RefinancePayoffPermitHelper} from "./helpers/RefinancePayoffPermitHelper.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ReferralShareTest — #3722
 /// @notice The referral of the initiation fee (`ReferralFeeShareDesign.md`,
@@ -125,7 +126,7 @@ contract ReferralShareTest is SetupTest {
     function _lenderOffer(uint256 durationDays) internal returns (uint256 offerId) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, durationDays), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -510,7 +511,7 @@ contract ReferralShareTest is SetupTest {
         vm.prank(invited);
         ref.bindInviter(borrower);
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -661,7 +662,7 @@ contract ReferralShareTest is SetupTest {
     function test_borrowerOffer_acceptedByLender_carriesIt() public {
         _bind();
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
@@ -677,7 +678,7 @@ contract ReferralShareTest is SetupTest {
         _bind();
         uint256 lo = _lenderOffer(30);
         vm.prank(borrower);
-        uint256 bo = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
@@ -706,7 +707,7 @@ contract ReferralShareTest is SetupTest {
         vm.prank(incoming);
         IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(incoming);
-        offerId = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             loanId, _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), offerId);
@@ -794,7 +795,7 @@ contract ReferralShareTest is SetupTest {
         p.interestRateBps = 400;
         p.interestRateBpsMax = 400;
         vm.prank(incoming);
-        uint256 req = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 req = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         ERC20Mock(mockERC20).mint(incoming, PRINCIPAL);
         RefinancePayoffPermitHelper.attach(address(diamond), incoming, mockERC20, req);
         LibTestTiming.waitOutTermsAge(address(diamond), req);

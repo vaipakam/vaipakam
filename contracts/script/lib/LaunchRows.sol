@@ -14,6 +14,7 @@ interface ILaunchRowsDiamond {
     function getRewardRole() external view returns (uint8);
     function getInteractionCurrentDay() external view returns (uint256 day, bool active);
     function getProtocolRegistry() external view returns (address);
+    function getVaultBeacon() external view returns (address);
     function getFlashLendingConfig()
         external
         view
@@ -22,6 +23,16 @@ interface ILaunchRowsDiamond {
         external
         view
         returns (bool enabled, uint256 externalLiquidationPriorityWindowBps, uint256 internalMatchIncentivePerLegBps);
+}
+
+/// @dev The vault code reads of the vault signed collateral row: the beacon's
+///      current implementation, its ledger code and that code's rule.
+interface ILaunchRowsVaultCode {
+    function implementation() external view returns (address);
+    // forge-lint: disable-next-line(mixed-case-function)
+    function LEDGER() external view returns (address);
+    // forge-lint: disable-next-line(mixed-case-function)
+    function COLLATERAL_TERMS_RULE() external view returns (uint8);
 }
 
 /// @dev The protocol registry's pointer read.
@@ -54,6 +65,10 @@ library LaunchRows {
     string internal constant RATE_REFERENCE = "rate-reference";
     string internal constant FLASH_LENDING = "flash-lending";
     string internal constant INTERNAL_MATCH = "internal-match";
+    string internal constant VAULT_SIGNED_COLLATERAL = "vault-signed-collateral";
+    /// @dev The vault code's collateral terms rule that binds every
+    ///      collateral lien to the owner's signed terms (a later #3379 B3 step).
+    uint8 private constant COLLATERAL_TERMS_ALL_SIGNED = 2;
 
     /// @dev `getRewardRole()`'s Unconfigured value (Canonical 0, Mirror 1,
     ///      Unconfigured 2, Detached 3).
@@ -71,7 +86,7 @@ library LaunchRows {
     /// @notice Whether `id` is a row this library knows how to read.
     function known(string memory id) internal pure returns (bool) {
         return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, RATE_REFERENCE)
-            || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH);
+            || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH) || _eq(id, VAULT_SIGNED_COLLATERAL);
     }
 
     /// @notice Whether `id` has an on-chain read today. Only a provable row
@@ -95,6 +110,7 @@ library LaunchRows {
                 diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 96, "internal match switch"
             );
         }
+        if (_eq(id, VAULT_SIGNED_COLLATERAL)) return _vaultSignedCollateral(diamond);
         return (Observed.Unknown, "no such launch list row");
     }
 
@@ -162,6 +178,29 @@ library LaunchRows {
         if (ref == address(0)) return (Observed.NotInstalled, "the registry names no rate reference");
         if (ref.code.length == 0) return (Observed.Unknown, "the registry names a rate reference with no code");
         return (Observed.On, string.concat("the registry names rate reference ", CHEATS.toString(ref)));
+    }
+
+    /// @dev The vault beacon's current implementation, its ledger code and
+    ///      that code's collateral terms rule: 2 or more is on, below 2 off.
+    ///      Ledger code that states no rule binds no collateral lien to the
+    ///      owner's terms, so it reads off. A beacon, implementation or
+    ///      ledger that cannot be read, or a rule that is not a small
+    ///      number, is unknown.
+    function _vaultSignedCollateral(address diamond) private view returns (Observed, string memory) {
+        (bool okB, address beacon) = _addr(diamond, abi.encodeCall(ILaunchRowsDiamond.getVaultBeacon, ()));
+        if (!okB || beacon.code.length == 0) return (Observed.Unknown, "the vault beacon is unreadable");
+        (bool okI, address impl) = _addr(beacon, abi.encodeCall(ILaunchRowsVaultCode.implementation, ()));
+        if (!okI || impl.code.length == 0) return (Observed.Unknown, "the vault implementation is unreadable");
+        (bool okL, address ledger) = _addr(impl, abi.encodeCall(ILaunchRowsVaultCode.LEDGER, ()));
+        if (!okL || ledger.code.length == 0) return (Observed.Unknown, "the vault ledger code is unreadable");
+        (bool ok, bytes memory ret) =
+            ledger.staticcall{gas: PROBE_GAS}(abi.encodeCall(ILaunchRowsVaultCode.COLLATERAL_TERMS_RULE, ()));
+        if (!ok) return (Observed.Off, "the vault ledger code states no collateral terms rule");
+        if (ret.length != 32) return (Observed.Unknown, "the vault collateral terms rule read is malformed");
+        uint256 rule = abi.decode(ret, (uint256));
+        if (rule > type(uint8).max) return (Observed.Unknown, "the vault collateral terms rule read is malformed");
+        string memory what = string.concat("the vault collateral terms rule is ", CHEATS.toString(rule));
+        return rule >= COLLATERAL_TERMS_ALL_SIGNED ? (Observed.On, what) : (Observed.Off, what);
     }
 
     /// @dev A Diamond switch read as the first word of a settings getter
