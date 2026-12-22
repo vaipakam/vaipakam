@@ -1,0 +1,31 @@
+.app .skipNav {
+  position: fixed;
+  inset-inline-start: 1rem;
+  top: 1rem;
+  z-index: 1000;
+  background: var(--green);
+  color: var(--bg);
+}
+.app .skipNav:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+#alpha06-content { scroll-margin-block-start: 6rem; }
+.app :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.app :is(a, button, input, select, summary) { scroll-margin-block: 6rem; }
+@media (pointer: coarse) {
+  .app dialog button.icon { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app, .app *, .app *::before, .app *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .app :focus-visible { outline: 2px solid Highlight !important; }
+}
