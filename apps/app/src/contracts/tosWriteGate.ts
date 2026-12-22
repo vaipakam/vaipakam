@@ -86,6 +86,9 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // Claims — the user's own settled funds.
   'claimAsBorrower',
   'claimAsLender',
+  // #4537 C4 — a basket lender slice a token refused at the lender's claim:
+  // the same settled collateral, collected later.
+  'claimBasketSlices',
   // A past seller's interest claim (#1209): the interest they earned on a
   // position they sold, paid into their vault and withdrawn from there.
   'claimAsSeller',
@@ -113,6 +116,11 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   'cancelOffer',
   'cancelSignedOffer',
   'teardownStaleSaleListing',
+  // #3334 — the holder's own grace-period sale order refuses repayment
+  // while it is open (IntentPending), and `repayLoan` is on this list: a
+  // held holder must be able to take the order down to repay. Posting an
+  // order, and the opt-out switches, stay gated.
+  'cancelGraceSale',
   // Topping up collateral is defensive, not new business. Refusing it
   // while a position drifts toward liquidation would use a paperwork
   // rule to cost somebody their collateral — the sharpest version of

@@ -73,6 +73,8 @@ const ALLOWLIST = {
     'the body of bookFinal (above), and of the waiting end bookHeldArrival finishes after the last parked lender payment is released (Codex #4405 r1): it re-books the row amount the terminal caller already decided and registered (terminalize records both holders), paying no new holder',
   'EarlyWithdrawalSettleFacet.sol::_completeLoanSaleImpl':
     'temp-loan-sale close writes only ZERO / claimed:true artifact rows to avoid a stuck record; BOTH temp-loan position NFTs are burned first, so there is no live-NFT deferred payout to freeze (design §2 Invariant A, r5 R5-2)',
+  'SwapToRepayFacet.sol::_swapToRepayFull':
+    '#4537 C3b the full settlement moved to the shared SwapToRepaySettleFacet.settleFullSwapProceeds, which this function self-calls unconditionally right after the borrowerClaims write, in the same tx (a failure reverts both); it terminalizes Active→Repaid, recording both holders',
   'LibFacet.sol::depositForNewLender':
     'new-lender shortfall funding on the lender-SALE path; the incoming lender is sanctions-screened Tier-1 at sale entry (EarlyWithdrawalFacet), not a deferred close-out payout to a possibly-flagged holder',
   'LibFacet.sol::depositFromPayerForLender':

@@ -36,7 +36,7 @@ import { connectWallet, expect, test } from '../lib/wallet';
 
 const MINT_ABI = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [] }] as const;
 /** A fill with no co-signer, of an order signed alone (`signedFill.ts`). */
-const NO_FILL_AUTH = { validUntil: 0n, coSignature: '0x' } as const;
+const NO_FILL_AUTH = { validUntil: 0n, coSignature: '0x', takerProof: [] } as const;
 const NO_SET = { others: [], index: 0n } as const;
 
 async function fitsWidth(page: Page): Promise<void> {

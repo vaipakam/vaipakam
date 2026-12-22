@@ -23,7 +23,9 @@
  * and on this flow's side of the market.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { offerBasketShape } from '../data/basketLegs';
+import { offerAcceptPath } from '../data/offerLinks';
 import { Search } from 'lucide-react';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,6 +34,15 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
 import { useMode } from '../app/ModeContext';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import {
+  PREVIEW_PROOF,
+  creatorVaultAddress,
+  offerStake,
+  permitCanCarry,
+  signOfferPostPermitProof,
+  signOfferPostProof,
+  type VaultProof,
+} from '../contracts/offerPostProof';
 import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import {
   disablePermit2ForSession,
@@ -73,6 +84,7 @@ import {
   toCreateOfferPayload,
   validateOfferTerms,
   withConsent,
+  NO_STAMP_BOUND,
   type OfferTerms,
 } from '../lib/offerSchema';
 import {
@@ -120,6 +132,14 @@ import {
 import { copy } from '../content/copy';
 import { FlowDoneCard, ReviewFooter } from './FlowFinish';
 import { LifecycleTermsList } from './LifecycleTermsList';
+import { OpeningStampList } from './OpeningStampList';
+import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
+import {
+  acceptorBindsStamp,
+  makerBindsStamp,
+  readOpeningStamp,
+  stampBoundToSign,
+} from '../contracts/openingStamp';
 import { TokenScreenBanner } from './TokenScreenBanner';
 import {
   cadenceText,
@@ -171,7 +191,16 @@ import { idleAware } from '../lib/idle';
 import { readPositionOwnerOn } from '../contracts/positionNft';
 import { FailedReadNote } from './ServiceReference';
 import { LenderWaitFacts } from './LenderWaitFacts';
+import { offerTermNow } from '../lib/dueBy';
+import { useOfferTermView } from '../lib/useOfferTermView';
 import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
+
+/** #4475 — the stamp bound every PREVIEW of a posting carries (the receipt,
+ *  the locked amount, the cadence terms, the dry runs). `createOffer` only
+ *  stores the bound, so no preview's figures or outcome depend on it. The
+ *  send carries the reviewed bound instead (`postStampBound`). */
+const PREVIEW_STAMP_BOUND = NO_STAMP_BOUND;
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
 type Side = 'lender' | 'borrower';
 type FlowStep = 'details' | 'choose' | 'terms' | 'review' | 'done';
@@ -313,7 +342,7 @@ function MatchOfferRow({
         </span>
         <br />
         <span className="row-sub">
-          {formatDurationDays(offer.durationDays)} ·{' '}
+          {formatDurationDays(offerTermNow(offer))} ·{' '}
           {side === 'borrower'
             ? copy.offerFlow.receipts.youLockCollateral(collateralStr)
             : copy.offerFlow.receipts.theyLockCollateral(collateralStr)}{' '}
@@ -380,6 +409,11 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   // scoped to the selected offer and must reset with it.
   const [fullTariff, setFullTariff] = useState<FullTariffChoice>(FULL_TARIFF_OFF);
   const selectedOfferId = selected?.offerId;
+  // #4734 (Codex #4884 r2) — the selected offer's term as this review shows
+  // it, re-resolved when a dated request's next whole day passes. The
+  // receipt, the tariff card and the signature's reviewed terms all read
+  // this one value; nothing on the accept path resolves the term again.
+  const reviewTerm = useOfferTermView(selected);
   // Reset as a render-phase ADJUSTMENT rather than in an effect (#1520).
   // The effect version committed one frame in which the PREVIOUS offer's
   // tariff choice was live against the newly selected offer — and this choice
@@ -435,6 +469,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     offerParam !== null && /^\d+$/.test(offerParam.trim()) && offerParam.trim() !== '';
   const deepLinkId = offerParamValid ? Number(offerParam) : undefined;
   const deepLinkQuery = useOffer(deepLinkId);
+  const navigate = useNavigate();
   useEffect(() => {
     if (offerParam === null || selected || step !== 'details') return;
     const clear = (notice: string) => {
@@ -463,6 +498,13 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     if (row === null || row === undefined) {
       // 404 / pruned / indexer down — getJson collapses them to null.
       clear(copy.match.offerNotFound);
+      return;
+    }
+    // #4537 part F — a basket offer is taken only on the basket screen
+    // (every other accept route is refused on chain), whichever side posted
+    // it, so an old or hand-made link lands there instead of a dead end.
+    if (offerBasketShape(row).kind === 'basket') {
+      navigate(offerAcceptPath(row), { replace: true });
       return;
     }
     const wantedType = side === 'borrower' ? 0 : 1;
@@ -508,6 +550,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     offerParamValid,
     deepLinkQuery.isLoading,
     deepLinkQuery.data,
+    navigate,
     selected,
     step,
     side,
@@ -797,7 +840,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, false), {
         lending: lendingMeta.data?.decimals,
         collateral: collateralMeta.data?.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       return side === 'lender' ? payload.amountMax : payload.collateralAmount;
     } catch {
       return undefined;
@@ -1026,7 +1069,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const p = toCreateOfferPayload(withConsent(form, false), {
         lending: lending.decimals,
         collateral: collateral.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       return {
         lendingAsset: p.lendingAsset as Address,
         amount: p.amount,
@@ -1069,6 +1112,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     enabled:
       Boolean(readClient) && isAddressLike(liqLegA) && isAddressLike(liqLegB),
     staleTime: 60_000,
+    // #4475 — polled like the opening stamp it gates: a collateral that
+    // turns liquid while the review is open must show the figures its
+    // signature now binds (Codex #4486 r4).
+    refetchInterval: idleAware(60_000),
     queryFn: async () => {
       // failClosed: an unreadable liquidity status must land the query
       // in error/retry — silently rendering "no warning" would let the
@@ -1101,6 +1148,38 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     collateral: indexerCollateralIlliquid || legLiquidity.data?.collateral === true,
   };
   const reviewIsIlliquid = reviewIlliquidLegs.lending || reviewIlliquidLegs.collateral;
+  // #4475 — the liquidation line and discount the loan would record when it
+  // opens, shown to the borrower and signed as their bound: a borrower
+  // accepting a lender's offer, or posting a borrower offer. Waits for the
+  // liquidity answer: an illiquid collateral records neither.
+  const postStampBinds =
+    mode === 'post' &&
+    makerBindsStamp({
+      offerType: side === 'lender' ? 0 : 1,
+      collateralAssetType: form.collateralAssetType === 'erc20' ? 0 : 1,
+      collateralAsset: isAddressLike(form.collateralAsset) ? form.collateralAsset : ZERO_ADDR,
+    });
+  const openingStamp = useOpeningStampReview(
+    !liquidityKnown
+      ? null
+      : mode === 'accept'
+        ? selected
+          ? {
+              binds: acceptorBindsStamp({
+                offerType: selected.offerType,
+                collateralAssetType: selected.collateralAssetType,
+                collateralAsset: selected.collateralAsset,
+              }),
+              collateralAsset: selected.collateralAsset,
+            }
+          : null
+        : { binds: postStampBinds, collateralAsset: form.collateralAsset },
+    // The LIVE answer decides whether a stamp is recorded, as it does in
+    // the signers: the indexer's stored flag stays in the disclosure's
+    // union above, but an offer posted against collateral that is liquid
+    // now must still show (and bind) the figures (Codex #4486 r1).
+    legLiquidity.data?.collateral === true,
+  );
 
   // The liquidity query resolves asynchronously — if the illiquid
   // warning appears AFTER the user already ticked consent, that
@@ -1119,7 +1198,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     mode === 'accept'
       ? saleData?.kind === 'sale'
         ? Number(saleData.live.durationDays)
-        : (selected?.durationDays ?? 0)
+        : (reviewTerm?.termDays ?? 0)
       : Number(form.durationDays) || 0;
   // If the label MOVES after the user already ticked consent (the live
   // bucket read resolving to a non-default window), that consent predates
@@ -1165,17 +1244,21 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, true), {
         lending: lendingMeta.data?.decimals,
         collateral: collateralMeta.data?.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       return {
         to: walletChain.diamondAddress,
         data: encodeFunctionData({
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
+        // The placeholder proof is answered by a stand-in signer at the
+        // creator's address, so the dry run reaches every check after it.
+        standInCreatorSignature: true,
         // The submit path grants the deposit-leg allowance first, so
         // the zero-allowance revert at preview time is expected.
         allowAllowanceRevert: true,
@@ -1219,6 +1302,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         withConsent(form, true),
         { lending: lendingMeta.data.decimals, collateral: collateralMeta.data.decimals },
         bookFloor,
+        PREVIEW_STAMP_BOUND,
       );
       return {
         to: walletChain.diamondAddress,
@@ -1226,10 +1310,14 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
+        // The placeholder proof is answered by a stand-in signer at the
+        // creator's address, so the dry run reaches every check after it.
+        standInCreatorSignature: true,
         allowAllowanceRevert: true,
       };
     } catch {
@@ -1262,7 +1350,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // The conversions below throw on inputs the completeness gates
     // can't fully exclude — never let that take down the page.
     try {
-      if (mode === 'accept' && selected) {
+      if (mode === 'accept' && selected && reviewTerm) {
         const lending = lendingMeta.data;
         const collateral = selectedCollateralMeta.data;
         if (!lending || !collateral) return null;
@@ -1303,12 +1391,12 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         const interest = fullTermInterest(
           principal,
           offerRateBps(selected),
-          selected.durationDays,
+          reviewTerm.termDays,
         );
         const principalStr = `${formatTokenAmountExact(principal, lending.decimals)} ${lending.symbol}`;
         const interestStr = `${formatTokenAmountExact(interest, lending.decimals)} ${lending.symbol}`;
         const collateralStr = `${formatTokenAmountExact(selected.collateralAmount, collateral.decimals)} ${collateral.symbol}`;
-        const durationStr = formatDurationDays(selected.durationDays);
+        const durationStr = formatDurationDays(reviewTerm.termDays);
         const graceStr = grace.label;
         const illiquidSuffix = reviewIsIlliquid
           ? ` ${copy.match.illiquidWarning}`
@@ -1361,7 +1449,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, false), {
         lending: lending.decimals,
         collateral: collateral.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
       const principal = payload.amountMax;
       const rateBps = side === 'lender' ? payload.interestRateBps : payload.interestRateBpsMax;
       const interest = fullTermInterest(principal, rateBps, payload.durationDays);
@@ -1426,6 +1514,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     refinanceBlocked,
     refinanceInfo,
     lifecycle,
+    reviewTerm,
   ]);
 
   const isOwnSelectedOffer =
@@ -1616,7 +1705,13 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     fullTariff.maxCStar,
     fullTariff.allowDowngrade,
     grace.label,
+    // #4734 — a dated request's term shortening by a day withdraws a
+    // consent given against the longer term.
+    reviewTerm?.termDays,
     reviewAssertions,
+    // #4475 — new figures withdraw a consent given against the old ones.
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
   ]);
   // The receipt's fee row must quote the GOVERNED values — hold the
   // sign button until the live config read lands rather than letting
@@ -1654,6 +1749,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     linkedLoanKnown &&
     // #2725 — every lifecycle term the signature binds has been read and shown.
     lifecycleKnown &&
+    // #4475 — the opening stamp a borrower's signature binds has been read
+    // and shown (or none is bound).
+    openingStamp.known &&
     (!acceptIsLoanSale || saleReviewReady) &&
     // #2523 — an OFFSET link signs once its own review is positively clear
     // (earlier loan active, term fits, no swap order, poster funded). A
@@ -1729,13 +1827,15 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const payload = toCreateOfferPayload(withConsent(form, false), {
         lending: lendingMeta.data?.decimals,
         collateral: collateralMeta.data?.decimals,
-      }, bookFloor);
+      }, bookFloor, PREVIEW_STAMP_BOUND);
+      // What the post sets aside is what the approval must cover, and
+      // the post is signed: the creator's commitment, proven to its vault
+      // (#3379 B3 part 2c; the Permit2 route's one signature does both).
+      const stake = offerStake(payload, { carryOver: false });
       return {
-        token: (side === 'lender'
-          ? payload.lendingAsset
-          : payload.collateralAsset) as `0x${string}`,
-        amount: side === 'lender' ? payload.amountMax : payload.collateralAmount,
-        needsSign: false,
+        token: stake.asset,
+        amount: stake.amount,
+        needsSign: true,
       };
     } catch {
       return null; // form not yet convertible — no roadmap to show
@@ -1821,15 +1921,37 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       void queryClient.invalidateQueries({ queryKey: ['protocolFees'] });
       throw new Error(copy.match.termsChanged);
     }
+    // #4475 — a borrower offer carries the stamp bound its review showed,
+    // re-read live first: figures that moved against the borrower force a
+    // re-review rather than posting a bound no loan could meet now. A
+    // lender's offer, or a collateral that stamps nothing, carries none.
+    const postStampBound = await stampBoundToSign({
+      binds: postStampBinds,
+      reviewed: openingStamp.stamp ?? null,
+      collateralIlliquidNow: postCollateralIlliquid,
+      readLive: () =>
+        readOpeningStamp(
+          publicClient,
+          walletChain.diamondAddress,
+          form.collateralAsset as Address,
+        ),
+    }).catch((err: unknown) => {
+      // Shown again with the current liquidity and figures.
+      void queryClient.invalidateQueries({ queryKey: ['legLiquidity'] });
+      void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
+      throw err;
+    });
     // What is SENT: the consent as the review holds it now (canSign required it).
     const payload = toCreateOfferPayload(withConsent(form, consent.given), {
       lending: lendingMeta.data?.decimals,
       collateral: collateralMeta.data?.decimals,
-    }, bookFloor);
-    const token = (side === 'lender'
-      ? payload.lendingAsset
-      : payload.collateralAsset) as `0x${string}`;
-    const amount = side === 'lender' ? payload.amountMax : payload.collateralAmount;
+    }, bookFloor, postStampBound);
+    // What the post sets aside in the creator's vault — the asset and
+    // amount its commitment names, and what the approval or Permit2
+    // signature must cover (#3379 B3 part 2c; `LibOfferCreate.creatorStake`).
+    const stake = offerStake(payload, { carryOver: false });
+    const token = stake.asset;
+    const amount = stake.amount;
     // Paused legs make createOffer revert (requireAssetNotPaused), and
     // the checklist's balance item is a CACHED read — re-check all
     // three live, in ONE round-trip (they're independent), before the
@@ -1873,25 +1995,29 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       consent.clear();
       throw err;
     }
+    // The commitment is signed in the creator's vault domain. A wallet
+    // without a vault signs against the address the post itself creates it
+    // at (the same transaction), so there is no separate vault step.
+    const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
     // Permit2 first (#1038): one gasless signature replaces the
     // approval TRANSACTION (and leaves no standing Diamond allowance
     // behind). Two preconditions, read live in one round-trip:
     //  - the Diamond allowance is exactly zero (or unreadable). Zero
     //    means classic would need a fresh approval — the case permit
-    //    beats. A covering allowance means classic is a single
-    //    transaction, strictly fewer prompts than sign+transact (the
-    //    #1037 roadmap promised that count); a non-zero-but-SHORT
+    //    beats. A covering allowance means classic is the commitment
+    //    signature and the transaction, no more prompts than the
+    //    permit route (the #1037 roadmap counted it); a non-zero-but-SHORT
     //    allowance routes classic too, so its zero-first reset still
     //    clears the stale approval instead of leaving it standing;
     //  - the wallet holds a standing token→Permit2 approval covering
     //    the amount. SignatureTransfer executes the transferFrom AS
     //    the Permit2 contract, so without that approval every
-    //    *WithPermit call categorically reverts — engaging permit
+    //    Permit2-proven post categorically reverts — engaging permit
     //    there would burn a doomed transaction. Wallets that have
     //    used any Permit2 app (Uniswap et al) hold the near-universal
     //    max approval; everyone else keeps the classic path with zero
     //    degradation.
-    if (permit2.canSign) {
+    if (permit2.canSign && permitCanCarry(stake)) {
       const [cur, permit2Cur] = await Promise.all([
         readAllowance({
           publicClient,
@@ -1909,25 +2035,41 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const freshApprovalNeeded = cur === undefined || cur === 0n;
       const permit2Funded = permit2Cur !== undefined && permit2Cur >= amount;
       if (freshApprovalNeeded && permit2Funded) {
-        // Phase 1 — the signature. ANY failure here is pre-transaction
-        // by construction (nothing was broadcast), so a wallet that
-        // declines or can't do EIP-712 falls to classic unconditionally
-        // — Permit2 is an upgrade, never a gate. The consumed step is
-        // added back to the plan so the classic sequence's prompts
-        // keep an honest "x of y" (#1037).
+        // Phase 1 — the signature: a Permit2 witness transfer with the
+        // creator's VAULT as spender and the post's commitment as the
+        // witness (#3379 B3 part 2c), so this one signature proves the
+        // commitment AND lets the vault pull the stake. ANY failure here
+        // is pre-transaction by construction (nothing was broadcast), so a
+        // wallet that declines or can't do EIP-712 falls to classic
+        // unconditionally — Permit2 is an upgrade, never a gate. The
+        // consumed step is added back to the plan so the classic
+        // sequence's prompts keep an honest "x of y" (#1037).
+        //
+        // The transaction deadline (#3412) is read first: it is also the
+        // commitment's deadline, so the two cannot disagree. A failed read
+        // is not a Permit2 failure and must not trip the breaker.
+        const validUntil = await readTxValidUntil(publicClient);
         stepper.next('permit');
-        let signed: Awaited<ReturnType<typeof permit2.sign>> | null = null;
+        let proof: VaultProof | null = null;
         try {
-          signed = await permit2.sign(flow, {
-            token,
-            amount,
-            spender: walletChain.diamondAddress,
+          proof = await signOfferPostPermitProof({
+            flow,
+            walletClient,
+            owner: address,
+            chainId: walletChain.chainId,
+            vault,
+            params: payload,
+            stake,
+            deadline: validUntil,
           });
         } catch {
-          signed = null;
+          proof = null;
           stepper.grow(1);
         }
-        if (signed) {
+        if (proof) {
+          // The plan counted an approval AND a commitment signature; the
+          // permit was both, so one planned prompt never fires.
+          stepper.grow(-1);
           // Phase 2 — the transaction. NO classic fallback from here:
           // an ambiguous broadcast/receipt error may ride on top of a
           // transaction that still mines (double execution), and a
@@ -1937,20 +2079,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           // first, so the user's MANUAL retry routes classic instead
           // of re-entering a permit path that may be structurally
           // broken (locked-out wallets were Codex round-2's P2).
-          //
-          // The transaction deadline (#3412), read from chain time at the
-          // send and outside the catch: a failed read is not a Permit2
-          // failure and must not trip the breaker.
-          const validUntil = await readTxValidUntil(publicClient);
           stepper.next('send');
           reachedFinalSendRef.current = true;
           try {
-            const { hash } = await write(flow, 'createOfferWithPermit', [
-              payload,
-              signed.permit,
-              signed.signature,
-              validUntil,
-            ]);
+            const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
             return hash;
           } catch (permitErr) {
             disablePermit2ForSession();
@@ -1969,11 +2101,25 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       onPrompt: () => stepper.next('approve'),
     });
     // The transaction deadline (#3412), read from chain time after any
-    // approval mined, immediately before the send.
+    // approval mined, immediately before the signature: it is also the
+    // commitment's deadline.
     const validUntil = await readTxValidUntil(publicClient);
+    // The creator's commitment, signed in its vault's domain (#3379 B3
+    // part 2c). The vault refuses a post that differs from it by a field.
+    stepper.next('sign');
+    const proof = await signOfferPostProof({
+      flow,
+      walletClient,
+      owner: address,
+      chainId: walletChain.chainId,
+      vault,
+      params: payload,
+      stake,
+      deadline: validUntil,
+    });
     stepper.next('send');
     reachedFinalSendRef.current = true;
-    const { hash } = await write(flow, 'createOffer', [payload, validUntil]);
+    const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
     return hash;
   }
 
@@ -2067,7 +2213,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       }
       // #2725 — the lifecycle terms the review listed; without them there is
       // nothing reviewed to compare the signature against.
-      if (!lifecycle) {
+      if (!lifecycle || !reviewTerm) {
         throw new Error(copy.match.termsChanged);
       }
       const reviewedAcceptTerms: ReviewedAcceptTerms = {
@@ -2080,9 +2226,13 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           ? saleReviewed.collateralAmount
           : BigInt(selected.collateralAmount),
         interestRateBps: BigInt(offerRateBps(selected)),
+        // #4734 (Codex #4884 r2) — the term the receipt SHOWED, captured with
+        // it, never resolved again here: the signer compares it with the
+        // term at the chain's clock and refuses before the wallet prompt
+        // when a whole day passed during the review.
         durationDays: saleReviewed
           ? BigInt(saleReviewed.durationDays)
-          : BigInt(selected.durationDays),
+          : BigInt(reviewTerm.termDays),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity),
@@ -2092,6 +2242,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         prepayAsset: selected.prepayAsset as Address,
         ...lifecycle,
         illiquidLegs: reviewIlliquidLegs,
+        // #4475 — the stamp the review showed; the signer refuses one it
+        // binds but the review did not show.
+        openingStamp: openingStamp.stamp ?? null,
       };
       if (saleReviewed) {
         // The review's settlement/maturity/status gates ran on a CACHED
@@ -2198,6 +2351,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         void queryClient.invalidateQueries({ queryKey: ['offerSaleReview'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLinkedLoan'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLifecycle'] });
+        // #4475 — a stamp refusal: re-read the liquidity and the figures.
+        void queryClient.invalidateQueries({ queryKey: ['legLiquidity'] });
+        void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
       }
       throw err;
     }
@@ -2284,7 +2440,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           await recheckCeiling({
             lendingAsset: selected.lendingAsset as `0x${string}`,
             amount: offerPrincipal(selected),
-            durationDays: BigInt(selected.durationDays),
+            durationDays: terms.durationDays,
             fullTariff,
           });
           let permitSigned: Awaited<ReturnType<typeof permit2.sign>> | null =
@@ -2311,7 +2467,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             await recheckCeiling({
               lendingAsset: selected.lendingAsset as `0x${string}`,
               amount: offerPrincipal(selected),
-              durationDays: BigInt(selected.durationDays),
+              durationDays: terms.durationDays,
               fullTariff,
             });
             try {
@@ -2354,7 +2510,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           recheckCeiling({
             lendingAsset: selected.lendingAsset as `0x${string}`,
             amount: offerPrincipal(selected),
-            durationDays: BigInt(selected.durationDays),
+            durationDays: terms.durationDays,
             fullTariff,
           }),
       });
@@ -2364,7 +2520,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     await recheckCeiling({
       lendingAsset: selected.lendingAsset as `0x${string}`,
       amount: offerPrincipal(selected),
-      durationDays: BigInt(selected.durationDays),
+      durationDays: terms.durationDays,
       fullTariff,
     });
     const { hash } = await write(flow, 'acceptOffer', [BigInt(selected.offerId), terms, signature], {
@@ -2407,6 +2563,8 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // numbers the user watches match the prompts that actually fire.
     let total = 1; // the final transaction
     if (mode === 'accept') total += 1; // the terms signature
+    // A post is signed too (the creator's commitment, #3379 B3 part 2c).
+    if (mode === 'post') total += 1;
     if (planLeg?.token && publicClient && address && walletChain) {
       const cur = await readAllowance({
         publicClient,
@@ -3086,6 +3244,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                 </p>
               )
             ) : null}
+            <OpeningStampList review={openingStamp} />
             {receipt ? (
               <SimulationPreview tx={simTx} result={preSign.result} />
             ) : null}
@@ -3105,13 +3264,16 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                     ? copy.signing.intro(planTotal)
                     : copy.signing.introUpTo(planTotal)}
                   <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                    {planLeg?.needsSign ? <li>{copy.signing.sign}</li> : null}
+                    {mode === 'accept' && planLeg?.needsSign ? <li>{copy.signing.sign}</li> : null}
                     {!planKnown ? (
                       <li>{copy.signing.approveUnknown}</li>
                     ) : planApprove === 2 ? (
                       <li>{copy.signing.approveReset}</li>
                     ) : planApprove === 1 ? (
                       <li>{copy.signing.approve}</li>
+                    ) : null}
+                    {mode === 'post' && planLeg?.needsSign ? (
+                      <li>{copy.signing.signPost}</li>
                     ) : null}
                     <li>{mode === 'accept' ? copy.signing.accept : copy.signing.post}</li>
                   </ol>
@@ -3120,6 +3282,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             ) : null}
             {mode === 'accept' &&
             selected &&
+            reviewTerm &&
             selected.assetType === AssetType.ERC20 &&
             !acceptIsLoanSale ? (
               // #1355 — the acceptor's Full VPFI tariff opt-in. Only on
@@ -3129,7 +3292,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
               <FullTariffOptIn
                 lendingAsset={selected.lendingAsset as `0x${string}`}
                 principal={offerPrincipal(selected)}
-                durationDays={selected.durationDays}
+                durationDays={reviewTerm.termDays}
                 value={fullTariff}
                 onChange={(v) => {
                   setFullTariff(v);

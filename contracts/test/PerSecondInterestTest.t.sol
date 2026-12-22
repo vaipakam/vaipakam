@@ -11,6 +11,7 @@ import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {LoanClockProbeFacet} from "./mocks/LoanClockProbeFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title PerSecondInterestTest
 /// @notice #3169 (owner decision 2026-11-05): an ERC-20 loan's interest counts
@@ -52,7 +53,7 @@ contract PerSecondInterestTest is SetupTest {
 
     function _openLoan(bool fullTerm) internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -84,7 +85,10 @@ contract PerSecondInterestTest is SetupTest {
                 useFullTermInterest: fullTerm,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

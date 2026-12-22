@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
@@ -7283,12 +7284,9 @@ library LibInteractionRewards {
         }
         if (price == 0) return 0;
 
-        uint8 tokenDec;
-        try IERC20Metadata(asset).decimals() returns (uint8 d) {
-            tokenDec = d;
-        } catch {
-            return 0;
-        }
+        // Read through the one rule (#4497), never a typed decode.
+        (bool decOk, uint8 tokenDec) = LibNumeraireValue.tryTokenDecimals(asset);
+        if (!decOk) return 0;
         if (tokenDec == 0) return 0;
 
         // principalNumeraire18 = principal * price * 1e18 / (10^feedDec * 10^tokenDec)
@@ -7320,12 +7318,9 @@ library LibInteractionRewards {
         }
         if (price == 0) return 0;
 
-        uint8 tokenDec;
-        try IERC20Metadata(feeAsset).decimals() returns (uint8 d) {
-            tokenDec = d;
-        } catch {
-            return 0;
-        }
+        // Read through the one rule (#4497), never a typed decode.
+        (bool decOk, uint8 tokenDec) = LibNumeraireValue.tryTokenDecimals(feeAsset);
+        if (!decOk) return 0;
         if (tokenDec == 0) return 0;
 
         return
@@ -7367,12 +7362,13 @@ library LibInteractionRewards {
         }
         if (answer <= 0) return (0, 0);
 
-        uint8 dec;
-        try AggregatorV3Interface(feed).decimals() returns (uint8 d) {
-            dec = d;
-        } catch {
-            return (0, 0);
-        }
+        // Read by word position with a range check (#4497): a feed answering
+        // a decimals word above 255 reads as no price, not a revert.
+        (bool decOk, uint256 decWord) =
+            LibPriceGuard.venueReadWord(feed, abi.encodeWithSignature("decimals()"), 8);
+        if (!decOk) return (0, 0);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint8 dec = uint8(decWord);
         // safe: `answer` is validated > 0 by the local `if (answer <= 0)
         // return (0, 0);` guard which runs immediately after the
         // `latestRoundData` try/catch — i.e. BEFORE the `decimals()`

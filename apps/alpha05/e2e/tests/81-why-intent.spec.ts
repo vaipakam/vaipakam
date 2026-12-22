@@ -16,6 +16,7 @@ import { anvilRpc } from '../lib/anvil';
 import { scenario, txDeadline } from '../lib/chain';
 import { setIndexPosture } from '../lib/stub';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { addLendingBalanceSigned } from '@vaipakam/anvil-harness/vaultFunding';
 
 type Scenario = ReturnType<typeof scenario>;
 const CHECKPOINT = parseAbi(['function checkpointHourlyPrices(address[] assets)']);
@@ -50,7 +51,7 @@ async function autoLend(sc: Scenario, tliq: Hex): Promise<void> {
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('1'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 500n, 5000, 30, parseEther('0.04'), false, 0n, true, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
 }
 
 async function openWhy(page: Page): Promise<ReturnType<Page['getByTestId']>> {

@@ -1,6 +1,6 @@
 # Basket loans: two or three collateral assets in one loan
 
-**Status:** design for the builders, from card #4537. The owner decided on 2026-12-14: baskets are built before the tag (15:01 UTC), with an admin switch (15:02), all of it finished on one branch before it goes up (15:21), and each part reviewed on that branch (15:23). The owner approved the statement text in section 13, the weakest-leg share W and the one read rule on 2026-12-14 at 16:15 UTC; the canonical folder carries the statements from the same pull request as this design. No code yet.
+**Status:** design for the builders, from card #4537. The owner decided on 2026-12-14: baskets are built before the tag (15:01 UTC), with an admin switch (15:02), all of it finished on one branch before it goes up (15:21), and each part reviewed on that branch (15:23). The owner approved the statement text in section 13, the weakest-leg share W and the one read rule on 2026-12-14 at 16:15 UTC; the canonical folder carries the statements from the same pull request as this design. Built in part: wave 9 carries the parts marked "built" in 3.9, with the switch off on every network. The rest is the front of wave 10.
 **Related:** `CollateralConcentrationDesign.md` (the pledged total and the cap at High), `ForcedSaleSizingDesign.md` (selling to need), `FallbackDatedEndDesign.md` (the in-kind close-out), `InstantMarketDesign.md` (slots), `BorrowingDesign.md` (a borrowing and its reserves), `CollateralLienLifecycle.md`.
 **Base:** read on main at `c9e9ab403f`.
 
@@ -29,6 +29,7 @@ The borrow flow offers it as one of two shapes, shown as facts, the borrower cho
 - Two or three legs, each a liquid ERC-20 the price guard vouches for at opening. No NFT, no asset without a price, no asset whose own pause is on.
 - No two legs of the same asset. No leg may be the lending asset.
 - The legs are set at opening. A leg's amount may grow (add collateral) or shrink (a partial withdrawal, a sale). No leg is dropped while the loan is open. A leg sold to nothing stays a leg with nothing in it.
+- No leg below the lowest tier allowed in a basket (#4829, VLT-179, PRM-133): `setBasketLowestTier`, from 1 (thinnest) to 3 (deepest), 3 while unset. The main networks start at the deepest tier, the test networks at the thinnest. ADMIN widens it through the timelock. ADMIN or the pause guardian narrows it at once. It is asked when an offer or a slot names assets, at every fill and when a leg is added. It never changes an open loan, and a leg whose tier falls later stays.
 - One more leg may be added later, up to three, only by the borrower's side's holder and only of an asset the lender's side accepts for adding. A loan opened with one collateral asset becomes a basket that way. Section 14 (amended 2026-12-15).
 
 **3.2 Value and limits**
@@ -42,17 +43,19 @@ The borrow flow offers it as one of two shapes, shown as facts, the borrower cho
 
 **3.3 Prices**
 
-- No price and a price the guard does not vouch for are two cases, and a basket treats them as a single-asset loan does, leg by leg.
-- While any leg's price is not vouched for, the loan takes no new borrowing, no partial withdrawal and no close-out step, until the price is vouched for again. Adding collateral and repaying stay open.
+- Every leg is priced when the loan opens, and the loan stays a priced loan for life (PRC-018), as a single-asset loan does. So a later failure to read a leg's price never turns that leg into one without a price. No source named for the asset and a decimal count that cannot be read are both a price the guard does not vouch for.
+- While the price of any leg with an amount left is not vouched for, the loan takes no new borrowing, no partial withdrawal and no close-out step. The step refuses, names the asset and the reason, moves nothing, and can be sent again once the price reads (#5020). Adding collateral and repaying stay open.
+- A leg already sold in full needs no price and no tier (#5023).
+- In an announced silence of the cross-check, a basket's close-out may go ahead on the close-out price, on the same terms as a single-asset loan's (PRC-113, #5023).
 - A leg is never read as worth zero.
-- A leg that has lost its price (its feed retired) is sold last and handed over last: see 3.5.
+- An asset whose price source has ended for good is the one exception to "priced for life". It has its own rule, the last resort of #3640, the same for a basket and a single-asset loan.
 
 **3.4 Selling a basket**
 
 This covers liquidation, the time-based default, the periodic interest sale, swap-to-repay and the exit instruction.
 
 - A basket has one liquidation entry, and the chain decides its form, never the caller. It opens while the health factor (3.2) is below 1. Below the closing line (**0.90**, a bounded setting from 0.80 to 0.95, ADMIN through the timelock; the owner approved the number on 2026-12-15 at 01:43 UTC), the step closes the loan. Above it, the chain first previews a partial one, up to the partial-liquidation close factor in force. If the preview finds no leg sale that raises the health factor, or shows the health factor still below 1 after the partial, the step closes the loan at that health factor. Otherwise the partial runs, and if a leg sale in it would lower the health factor after all, the same call goes on as a step that closes the loan. So a basket at 0.95 whose deepest leg cannot sell within its floor, and whose thinner leg cannot raise its health, closes in the same call. Every single-asset liquidation entry refuses a basket by name. The time-based default always closes the loan. A full swap-to-repay and the exit instruction's close are the borrower-side holder's own choices.
-- The chain sets the order of sale, never the caller: the deepest tier first, ties to the larger value.
+- The chain sets the order of sale, never the caller: the deepest tier first, ties to the larger value. The tier is the one after the confidence limits, the same one that leg's sale floor uses (PRC-522). A leg already sold in full has no place in the order.
 - Each leg is sold under its own sale floor (`SaleFloorFacet`, by that leg's tier and that leg's pair with the lending asset). The tier is the one the leg had at opening, which a later tier change may only tighten (#4422).
 - Each leg is sold to need: the sale stops once what the step needs is covered. The next leg is touched only for what is left.
 - How much of a leg may be sold is judged over the whole step, as a single-asset sale is (`ForcedSaleSizingDesign.md` section 3.1a). The least is the amount whose floor covers what is still owed after what the earlier legs really raised. The most is the amount whose floor covers the need plus the 2% quote margin, less the floors of everything already sold in the call, and never more than the leg. So everything a step sells, each amount at its own floor, is worth at most the need plus 2%, counted once and not once per leg. A quote taken from the preview then holds whatever an earlier leg brings in, as long as that leg clears its floor. (Design ruling, 2026-12-22. Wave 9 still works the most out from what is left after the earlier legs' proceeds. The change comes before baskets are turned on anywhere.)
@@ -60,13 +63,13 @@ This covers liquidation, the time-based default, the periodic interest sale, swa
 - Where the step leaves the loan open (the partial part of a liquidation, the periodic interest sale, a partial swap-to-repay and the exit instruction's reduce), the health factor is read again after each leg is sold, and a leg sale that would lower it is refused, as a partial step on a single-asset loan is. A step that closes the loan (a liquidation that closes it, the time-based default, a full swap-to-repay and the exit instruction's close) sells each leg to need under its own floor without that check: no loan is left whose health factor could fall, and on a loan worth less than its debt any sale at a fair price lowers it.
 - On a step that closes the loan, once the need is covered the selling stops, and what is left of every leg returns in kind to the borrower position holder's vault, released from the lien. Nothing more is sold than the range above allows.
 - The caller's reward is reckoned on each leg's proceeds and capped once, over the whole close-out, as today: at most 3% of the smaller of the proceeds and the debt.
-- A leg whose every sale route fails is never passed over for a thinner one, on any step. On a liquidation or the time-based default, the selling stops there and the whole loan goes to the in-kind close-out (3.5): what the legs already sold in that call raised stands, and the split covers what is still owed over what is left of every leg. On any other step (the periodic interest sale, a swap-to-repay, the exit instruction), the step is refused, naming the leg, and nothing is sold. The periodic interest sale is a forced step, not the holder's own: when it is refused this way, the keeper does not retry it every block but leaves the loan to its default, and no later leg is sold instead.
+- A leg whose every sale route fails is never passed over for a thinner one, on any step. On a liquidation or the time-based default, the basket close follows the same fallback gate as a single-asset sale (`FallbackEntryGateDesign.md`): a leg with no route closes the loan in kind only when an earlier failed sale of the loan is at least ten minutes old. Before that the whole step is undone, the earlier legs' sales included, the failure is recorded and the loan stays open. A leg whose price is not vouched for never reaches the gate, because the step has already refused (3.3). Once the gate is open, the selling stops there and the whole loan goes to the in-kind close-out (3.5): what the legs already sold in that call raised stands, and the split covers what is still owed over what is left of every leg. On any other step (the periodic interest sale, a swap-to-repay, the exit instruction), the step is refused, naming the leg, and nothing is sold. The periodic interest sale is a forced step, not the holder's own: when it is refused this way, the keeper does not retry it every block but leaves the loan to its default, and no later leg is sold instead.
 - One event per leg sold or returned, at the transfer: the loan, the leg's asset, the amount, where it went and why.
 
 **3.5 The in-kind close-out**
 
 - The split records, for each leg, the lender's side's slice, the treasury's share and the rest, by the single-asset rule applied leg by leg.
-- The lender's slice is taken from the priced legs in proportion to their value. A leg with no price gives to the slice only what the priced legs could not cover, and then whole, as a single-asset loan with no price does.
+- The lender's slice is taken from every leg that has an amount left, in proportion to its value. The split is recorded only while each of those legs has a price the guard vouches for, or the close-out price of 3.3.
 - The treasury's share on each leg follows the part of the slice that leg gave.
 - Each leg's price is read once, when the split is recorded, and not again at the hand-over.
 
@@ -92,6 +95,7 @@ This covers liquidation, the time-based default, the periodic interest sale, swa
 - **Off on every network, the test networks included, until every carried step in 3.9 that the switch waits for is built.** The Diamond states what it carries (`basketRoutesCarried()`, one bit per step), and a bit is set only by the change that builds its step, with a test that takes a basket loan through that step to the end. The launch check refuses a main network until all of them are set, and the testnet settings file keeps the switch off until then.
 - **And off on each network until the keeper services basket loans there**, the test networks included. The Diamond's read turns on when the contract steps work. It cannot show whether anyone runs them. So before `setBasketsEnabled(true)` on a network: every basket row in `contracts/permissionless-steps.json` names its pass, with no recorded gap left; those passes are armed on that network; and the keeper's public step report (`/keeper/steps`) shows each one running on that network's Diamond. That report lists named steps only, so the change that builds a pass adds its basket step to it, with a staleness limit that fits the pass's own interval. The deployment runbook carries the same line.
 - **And off until the sale range is judged over the whole step** (3.4). Until then a forced sale's quote for a later leg can be refused after an ordinary move on the first one. The change that builds it sets its own bit in `basketRoutesCarried()`, which the launch check then requires with the others.
+- **And off until every basket close-out reads its prices and tiers as 3.3 and 3.4 say** (#5020, #5023).
 - The keeper condition's ledger part is held by a check, not by memory (to build with the passes): a `gap` row names the switch it holds, and the ledger check refuses a network settings file that turns that switch on.
 - A pass that services an open basket loan never asks the switch. Only a pass that opens one does.
 - After that: on for the test networks. Mainnet at the fresh deploy: **recommended off**, turned on through the timelock once the above holds there and the first week of single-asset loans has run clean.
@@ -163,7 +167,7 @@ Refused in the first version, each by name (`BasketNotSupported(route)`) and sta
 | The signed limit-order form of swap-to-repay | it sells one asset for one order |
 | The single-asset entries for liquidation, default, the exit instruction, swap-to-repay and the periodic sale | the basket has its own entry for each |
 
-Does not apply: rentals and NFT collateral steps (a leg is an ERC-20), and the grace-period sale (every leg is priced and liquid when the loan opens; a leg that has no price at the close goes in kind, 3.5).
+Does not apply: rentals and NFT collateral steps (a leg is an ERC-20), and the grace-period sale (every leg is priced and liquid when the loan opens, and the loan stays priced, 3.3).
 
 Three rules hold the tables:
 

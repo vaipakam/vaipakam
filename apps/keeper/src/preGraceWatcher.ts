@@ -8,17 +8,18 @@
  *   2. For each loan, read `AutoLifecycleFacet.getAutoRefinanceCaps`.
  *      Skip if disabled (borrower hasn't opted in → no warning
  *      expected).
- *   3. Read `LoanFacet.getLoanDetails` for `startTime`,
- *      `durationDays`, `status`. Skip non-Active loans.
- *   4. Compute `endTime`, the EFFECTIVE due date on the loan clock
- *      (#2808): `startTime + durationDays` days, moved later by the
- *      protocol's paused time since the start, from one pause-log read
- *      per chain. A log that does not read skips the chain this tick; a
- *      pause in force holds every warning, since the dates are still
- *      moving. If the loan is more than `PRE_GRACE_WINDOW_SECONDS` from
- *      endTime, skip — too early to warn. If now is at or past endTime,
- *      skip — the loan is already past its due date (the separate
- *      `runLiquidator` / default flow handles those).
+ *   3. Read `LoanFacet.getLoanDetails` for `status` and the borrower
+ *      token, and `LoanClockFacet.getDueWindow` (#4424) for the
+ *      EFFECTIVE due date and the term-scaled lead. Skip non-Active
+ *      loans.
+ *   4. The pause log is read once per chain: a log that does not read
+ *      skips the chain this tick, and a pause in force holds every
+ *      warning, since the dates are still moving. The warning window
+ *      is the contract's (#4425): it opens where the repayment steps
+ *      open, a third of the lead before the due date (24 hours on
+ *      loans of 6 days or more, 4 hours on a 1-day loan), and ends at
+ *      the due date (the separate default flow handles a loan past
+ *      it). The keeper computes no due date or window of its own.
  *   5. Resolve the borrower-NFT owner via `ERC721.ownerOf`.
  *      Look up their subscription in the `user_thresholds` table —
  *      same row the HF watcher uses. If they haven't subscribed,
@@ -26,6 +27,11 @@
  *   6. Check the `pre_grace_notify_state` dedupe — if we warned in
  *      the last `THROTTLE_SECONDS`, skip.
  *   7. Send the warning via Telegram + Push, then stamp the dedupe.
+ *
+ * #4425 — the same run, armed by AUTOMATION_NOTICE_ENABLED, also tells the
+ * borrower-position holder of every loan with an automatic plan when an
+ * automatic step has not run (`automationNotice.ts`): at the repayment
+ * opening for a pending continuation, and at the due date when nothing ran.
  *
  * One reminder per borrowing (Raaj 2026-12-20). A loan that counts in a
  * borrowing (`BorrowingFacet.borrowingOf`) is not warned alone: when the
@@ -77,6 +83,7 @@ import {
 } from 'viem';
 import {
   AutoLifecycleSettingsFacetABI,
+  LoanClockFacetABI,
   BorrowingFacetABI,
   LoanFacetABI,
   MetricsFacetABI,
@@ -88,14 +95,23 @@ import {
   getPreGraceNotifyState,
   putPreGraceNotifyState,
 } from './db';
-import { batchedRead } from './batchRead';
-import { AlertDelivery, worthRetrying } from './alertDelivery';
+import { chunkedRead } from './batchRead';
+import {
+  automationNoticesOnce,
+  d1DueNoticeStore,
+  describeDueNoticeReport,
+  dueWindowFrom,
+  notifyDue,
+  repaymentStepsOpenAt,
+} from './automationNotice';
+import { passWouldRun, resolveKeeperAccount, subStepArmed } from './keeper';
+import { AlertDelivery, delivered } from './alertDelivery';
 // #1722, #4889 — the warning's wording lives once, in the shared renderer
 // the agent (chat) and the alert seam (Push) both use.
 import type { TelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
 import { planPreGraceNotices, type DueLoan, type PreGraceNotice } from './preGraceGroups';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
-import { loanMaturity, pauseInForceAt, readPauseLog, type PauseLog } from '@vaipakam/lib/loanClock';
+import { pauseInForceAt, readPauseLog, type PauseLog } from '@vaipakam/lib/loanClock';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond } from './positionNft';
 import { readClient } from './providers';
 
@@ -103,48 +119,17 @@ const METRICS_ABI: Abi = MetricsFacetABI as Abi;
 /** #3410 — the caps readers live on the settings facet. */
 const AUTO_LIFECYCLE_ABI: Abi = AutoLifecycleSettingsFacetABI as Abi;
 const LOAN_ABI: Abi = LoanFacetABI as Abi;
+/** #4425 — the due window the contract states for a loan (#4424). */
+const CLOCK_ABI: Abi = LoanClockFacetABI as Abi;
 const BORROWING_ABI: Abi = BorrowingFacetABI as Abi;
 
 const SCAN_PAGE = 200n;
 
-/** Reads per `aggregate3`. Matches the watcher's and liquidator's bound. */
-const READ_CHUNK = 100;
-
-/**
- * One `aggregate3` per chunk over a list of items, flattened back into a
- * result array positionally aligned with `items`.
- *
- * All three of this pass's per-loan reads have the same shape — a list in,
- * one read each, per-entry failure isolation out — so they share this rather
- * than repeating the chunk loop three times.
- */
-async function chunkedRead<T>(
-  client: PublicClient,
-  items: readonly T[],
-  build: (item: T) => unknown,
-  label: string,
-): Promise<{ status: 'success' | 'failure'; result?: unknown; error?: unknown }[]> {
-  const out: { status: 'success' | 'failure'; result?: unknown; error?: unknown }[] = [];
-  for (let i = 0; i < items.length; i += READ_CHUNK) {
-    const chunk = items.slice(i, i + READ_CHUNK);
-    // eslint-disable-next-line no-await-in-loop
-    const part = await batchedRead(
-      client as never,
-      chunk.map(build),
-      `${label} ${i}/${items.length}`,
-    );
-    out.push(...part);
-  }
-  return out;
-}
-
-/** How close to `endTime` triggers the warning. 24 hours mirrors
- *  the conservative HF watcher's lead-time on band 'alert'. */
-const PRE_GRACE_WINDOW_SECONDS = 24 * 60 * 60;
-
-/** Dedupe throttle — don't re-warn the same loan within this window.
- *  Half the warning window so the borrower gets at most 2 reminders
- *  in the lead-up to grace expiry. */
+/** Dedupe throttle — don't re-warn the same loan within this window. On
+ *  loans of 6 days or more the warning window is 24 hours, so the borrower
+ *  gets at most 2 reminders before the due date; on shorter loans, one. The
+ *  automatic-step notices (#4425) have their own once-only record, so this
+ *  throttle never holds the due-date notice back. */
 const THROTTLE_SECONDS = 12 * 60 * 60;
 
 interface RefinanceCaps {
@@ -157,8 +142,6 @@ interface RefinanceCaps {
 interface LoanDetails {
   status: number;
   borrowerTokenId: bigint;
-  startTime: bigint;
-  durationDays: bigint;
 }
 
 export async function runPreGraceWatcher(env: Env): Promise<void> {
@@ -168,9 +151,11 @@ export async function runPreGraceWatcher(env: Env): Promise<void> {
   }
   const chains = getChainConfigs(env);
   const alerts = new AlertDelivery(env);
+  // #4425 — the automatic-step notices ride this run, on their own flag.
+  const notices = subStepArmed(env, 'preGraceWatcher', 'automation notices', 'AUTOMATION_NOTICE_ENABLED');
   for (const chain of chains) {
     try {
-      await watchChain(env, chain, alerts);
+      await watchChain(env, chain, alerts, notices);
     } catch (err) {
       console.error(
         `[keeper] preGraceWatcher chain=${chain.id} failed:`,
@@ -181,7 +166,7 @@ export async function runPreGraceWatcher(env: Env): Promise<void> {
   alerts.disclose('preGraceWatcher');
 }
 
-async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): Promise<void> {
+async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, notices: boolean): Promise<void> {
   if (!chain.diamond) return;
   const publicClient = readClient(chain.providers);
   const diamond = chain.diamond as Address;
@@ -284,9 +269,11 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   );
 
   const optedIn: bigint[] = [];
+  const capsUnread: bigint[] = [];
   loanIds.forEach((loanIdBig, i) => {
     const r = capsResults[i];
     if (!r || r.status !== 'success') {
+      capsUnread.push(loanIdBig);
       console.warn(
         `[keeper] preGraceWatcher caps loan=${loanIdBig} chain=${chain.id}: ${String(
           r?.error ?? 'no result',
@@ -297,18 +284,62 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
     // No opt-in → no warning expected.
     if ((r.result as RefinanceCaps).enabled) optedIn.push(loanIdBig);
   });
-  if (optedIn.length === 0) return;
+  if (optedIn.length > 0) {
+    await warnChain(env, chain, alerts, publicClient, diamond, optedIn, subsByWallet, nowSec);
+  }
 
+  // #4425 — the automatic-step notices, on the same loan list and after the
+  // same pause check. The refinance caps were read above for every loan.
+  if (notices) {
+    // The extension is previewed as the address the keeper's extension pass
+    // signs from, so the notice tells the refusals an automated run meets
+    // (Codex #4449). With no usable key that pass is not running at all.
+    const signer = resolveKeeperAccount(env.KEEPER_PRIVATE_KEY ?? '');
+    const extendCaller = 'account' in signer ? signer.account.address : undefined;
+    const report = await automationNoticesOnce(chain.id, diamond, {
+      client: publicClient,
+      loanIds,
+      refinanceOn: new Set(optedIn),
+      refinanceUnread: new Set(capsUnread),
+      extendCaller: extendCaller ?? diamond,
+      running: {
+        extend: extendCaller !== undefined && passWouldRun(env, 'AUTO_EXTEND_ENABLED'),
+        repay: passWouldRun(env, 'STANDING_PAYMENTS_ENABLED'),
+      },
+      subsByWallet,
+      store: d1DueNoticeStore(env.KEEPER_DB),
+      notify: notifyDue(alerts, chain, subsByWallet),
+      nowSec,
+    });
+    console.log(describeDueNoticeReport(report));
+  }
+}
+
+/**
+ * The pre-grace warning for the loans with auto-refinance caps on. The window
+ * opens where the contract's due window opens the repayment steps (#4424,
+ * #4425): a third of the term-scaled lead before the effective due date, so
+ * 24 hours on loans of 6 days or more and 4 hours on a 1-day loan. The due
+ * date is the contract's (`getDueWindow`), not rebuilt here.
+ */
+async function warnChain(
+  env: Env,
+  chain: ChainConfig,
+  alerts: AlertDelivery,
+  publicClient: PublicClient,
+  diamond: Address,
+  optedIn: readonly bigint[],
+  subsByWallet: Map<string, UserThresholds>,
+  nowSec: number,
+): Promise<void> {
   const detailResults = await chunkedRead(
     publicClient,
-    optedIn,
-    (loanIdBig) => ({
-      address: diamond,
-      abi: LOAN_ABI,
-      functionName: 'getLoanDetails' as const,
-      args: [loanIdBig] as const,
-    }),
-    `${chain.id} getLoanDetails`,
+    optedIn.flatMap((loanIdBig) => [
+      { address: diamond, abi: LOAN_ABI, functionName: 'getLoanDetails' as const, args: [loanIdBig] as const },
+      { address: diamond, abi: CLOCK_ABI, functionName: 'getDueWindow' as const, args: [loanIdBig] as const },
+    ]),
+    (call) => call,
+    `${chain.id} getLoanDetails+getDueWindow`,
   );
 
   const due: { loanId: bigint; loan: LoanDetails; endTime: number }[] = [];
@@ -323,25 +354,33 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   // parts are read only when absent here.
   const detailsRead = new Set<bigint>();
   optedIn.forEach((loanIdBig, i) => {
-    const r = detailResults[i];
-    if (!r || r.status !== 'success') {
+    const r = detailResults[2 * i];
+    const w = detailResults[2 * i + 1];
+    // The due window refuses a loan that is not Active, so a closed loan's
+    // refusal is not a failed read.
+    if (r?.status === 'success' && (r.result as LoanDetails).status !== 0) {
+      detailsRead.add(loanIdBig);
+      return;
+    }
+    if (!r || r.status !== 'success' || !w || w.status !== 'success') {
+      const bad = !r || r.status !== 'success' ? r : w;
       console.warn(
         `[keeper] preGraceWatcher details loan=${loanIdBig} chain=${chain.id}: ${String(
-          r?.error ?? 'no result',
+          bad?.error ?? 'no result',
         ).slice(0, 200)}`,
       );
       return;
     }
     detailsRead.add(loanIdBig);
     const loan = r.result as LoanDetails;
-    if (loan.status !== 0 /* Active */) return;
-    const endTime = Number(loanMaturity(loan, pauseLog, BigInt(nowSec)));
+    const window = dueWindowFrom(w.result as readonly bigint[]);
+    const endTime = Number(window.maturity);
     if (endTime <= nowSec) {
       pastDue.add(loanIdBig); // already past its due date
       return;
     }
     endTimeOf.set(loanIdBig, endTime);
-    if (endTime - nowSec > PRE_GRACE_WINDOW_SECONDS) return; // too early
+    if (BigInt(nowSec) < repaymentStepsOpenAt(window)) return; // too early
     due.push({ loanId: loanIdBig, loan, endTime });
   });
   if (due.length === 0) return;
@@ -430,8 +469,9 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   }
 
   // A borrowing's parts that are not set to auto-refinance were never read
-  // above. Read their details so a part already past its due date is counted
-  // as such; one not read stays among the parts the reminder does not list.
+  // above. Read their due windows so a part already past its due date is
+  // counted as such. The window refuses a loan that is not Active, so a closed
+  // part, like one not read, is never counted as past due.
   const otherParts = [...new Set([...borrowingLoans.values()].flat())].filter((id) => !detailsRead.has(id));
   if (otherParts.length > 0) {
     const otherResults = await chunkedRead(
@@ -439,18 +479,17 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
       otherParts,
       (loanIdBig) => ({
         address: diamond,
-        abi: LOAN_ABI,
-        functionName: 'getLoanDetails' as const,
+        abi: CLOCK_ABI,
+        functionName: 'getDueWindow' as const,
         args: [loanIdBig] as const,
       }),
-      `${chain.id} borrowing parts getLoanDetails`,
+      `${chain.id} borrowing parts getDueWindow`,
     );
     otherParts.forEach((loanIdBig, i) => {
       const r = otherResults[i];
       if (!r || r.status !== 'success') return;
-      const loan = r.result as LoanDetails;
-      if (loan.status !== 0 /* Active */) return;
-      if (Number(loanMaturity(loan, pauseLog, BigInt(nowSec))) <= nowSec) pastDue.add(loanIdBig);
+      const window = dueWindowFrom(r.result as readonly bigint[]);
+      if (Number(window.maturity) <= nowSec) pastDue.add(loanIdBig);
     });
   }
 
@@ -487,9 +526,9 @@ function hoursTo(endTime: number, nowSec: number): number {
  * so the parts in one window share one message and a part whose window opens
  * later gets its own.
  */
-async function notify(
-  env: Env,
-  alerts: AlertDelivery,
+export async function notify(
+  env: Pick<Env, 'DB'>,
+  alerts: Pick<AlertDelivery, 'deliver'>,
   chain: ChainConfig,
   notice: PreGraceNotice,
   subsByWallet: Map<string, UserThresholds>,
@@ -533,9 +572,9 @@ async function notify(
     message: { chainId: chain.id, wallet: sub.wallet, alert },
     push: sub.push_channel ? { subscriber: sub.wallet, locale: sub.locale ?? null, chainName: chain.name } : null,
   });
-  // No channel took it and one may next run (the agent or the Push rail was
-  // unreachable): leave the throttle unstamped so the warning goes again.
-  if (worthRetrying(outcome)) return;
+  // No channel took it: leave the throttle unstamped, so the warning goes
+  // again next run, until one does or the window closes.
+  if (!delivered(outcome)) return;
 
   for (const loanId of stamp) {
     // eslint-disable-next-line no-await-in-loop

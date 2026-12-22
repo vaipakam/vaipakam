@@ -24,8 +24,10 @@ contract TestnetSanctionsOverlayDiamondTest is SetupTest {
 
     function setUp() public {
         setupHelper();
-        upstream = new MockSanctionsList();
-        overlay = new TestnetSanctionsOverlay(owner, address(upstream));
+        upstream = MockSanctionsList(deployCode("MockSanctionsList.sol:MockSanctionsList"));
+        overlay = TestnetSanctionsOverlay(
+            deployCode("TestnetSanctionsOverlay.sol:TestnetSanctionsOverlay", abi.encode(owner, address(upstream)))
+        );
         ProfileFacet(address(diamond)).setSanctionsOracle(address(overlay));
     }
 

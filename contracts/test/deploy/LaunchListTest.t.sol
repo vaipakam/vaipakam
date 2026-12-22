@@ -91,6 +91,77 @@ contract LaunchListStubDiamond {
     function getProtocolRegistry() external view returns (address) {
         return registry;
     }
+
+    error FunctionDoesNotExist();
+
+    uint256 public basketRoutes;
+    bytes public basketRevert = abi.encodeWithSelector(FunctionDoesNotExist.selector);
+
+    /// @dev `revertWith` non-empty = the getter reverts with it.
+    function setBasketRoutes(uint256 routes, bytes calldata revertWith) external {
+        basketRoutes = routes;
+        basketRevert = revertWith;
+    }
+
+    function basketRoutesCarried() external view returns (uint256) {
+        bytes memory r = basketRevert;
+        if (r.length != 0) {
+            assembly ("memory-safe") {
+                revert(add(r, 0x20), mload(r))
+            }
+        }
+        return basketRoutes;
+    }
+
+    address public vaultBeacon;
+
+    function setVaultBeacon(address b) external {
+        vaultBeacon = b;
+    }
+
+    function getVaultBeacon() external view returns (address) {
+        return vaultBeacon;
+    }
+}
+
+/// @dev The vault beacon, its implementation and its ledger code in one
+///      stub: each read names the stub itself, and the ledger code states
+///      `rule` (or no rule at all).
+contract LaunchListStubVaultCode {
+    uint8 public rule = 1;
+    bool public statesNoRule;
+    uint8 public renewalRule;
+
+    function setRule(uint8 r, bool none) external {
+        rule = r;
+        statesNoRule = none;
+    }
+
+    /// @dev 0 = the ledger code states no renewal terms rule.
+    function setRenewalRule(uint8 r) external {
+        renewalRule = r;
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function RENEWAL_TERMS_RULE() external view returns (uint8) {
+        require(renewalRule != 0, "no rule");
+        return renewalRule;
+    }
+
+    function implementation() external view returns (address) {
+        return address(this);
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function LEDGER() external view returns (address) {
+        return address(this);
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function COLLATERAL_TERMS_RULE() external view returns (uint8) {
+        require(!statesNoRule, "no rule");
+        return rule;
+    }
 }
 
 /// @dev External wrappers so a library revert is a call revert.
@@ -144,6 +215,7 @@ contract LaunchListTest is Test {
     LaunchListHarness internal h;
     LaunchListStubDiamond internal diamond;
     LaunchListStubRegistry internal registry;
+    LaunchListStubVaultCode internal vaultCode;
     string internal list;
 
     function setUp() public {
@@ -151,6 +223,8 @@ contract LaunchListTest is Test {
         diamond = new LaunchListStubDiamond();
         registry = new LaunchListStubRegistry();
         diamond.setRegistry(address(registry));
+        vaultCode = new LaunchListStubVaultCode();
+        diamond.setVaultBeacon(address(vaultCode));
         list = LaunchList.load();
     }
 
@@ -158,11 +232,14 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 4);
+        assertEq(r.length, 7);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.On);
+        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.On);
+        _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.On);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -171,6 +248,9 @@ contract LaunchListTest is Test {
         _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.Off);
+        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.Off);
+        _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -357,7 +437,109 @@ contract LaunchListTest is Test {
         assertTrue(r[1].compared && r[1].agrees, "rate reference");
         assertTrue(r[2].compared && r[2].agrees, "flash lending on");
         assertTrue(r[3].compared && r[3].agrees, "internal match off");
+        vaultCode.setRule(2, false);
+        vaultCode.setRenewalRule(1);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && r[4].agrees, "every collateral lien bound to signed terms");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
+    }
+
+    /// @notice #3379 B3 part 2c-3c — a main network is refused while the
+    ///         vault code binds only the accepted commitment's collateral
+    ///         lien (rule 1), or states no rule; a test network expects
+    ///         that and agrees.
+    function test_Compare_VaultSignedCollateral() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && !r[4].agrees, "rule 1 refused on a main network");
+        assertEq(h.publicLine(r[4]), "vault-signed-collateral: expected on, observed off");
+        vaultCode.setRule(0, true);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && !r[4].agrees, "no rule refused on a main network");
+        vm.chainId(TESTNET);
+        vaultCode.setRule(1, false);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[4].compared && r[4].agrees, "rule 1 expected on a test network");
+    }
+
+    /// @notice #3379 B3 part 2c-3b — a main network is refused while the
+    ///         vault code does not apply the owner's renewal terms; a test
+    ///         network expects that and agrees.
+    function test_Compare_VaultSignedRenewals() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[5].compared && !r[5].agrees, "refused on a main network");
+        assertEq(h.publicLine(r[5]), "vault-signed-renewals: expected on, observed off");
+        vaultCode.setRenewalRule(1);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[5].compared && r[5].agrees, "bound renewals agree");
+        vm.chainId(TESTNET);
+        vaultCode.setRenewalRule(0);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[5].compared && r[5].agrees, "expected off on a test network");
+        diamond.setVaultBeacon(address(0xBEEF));
+        (LaunchRows.Observed o,) = h.read(LaunchRows.VAULT_SIGNED_RENEWALS, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "an unreadable beacon is unknown");
+    }
+
+    /// @notice #4537 — a main network is refused until every step on an open
+    ///         basket loan works, not repayment alone: each route's bit
+    ///         missing on its own still reads off. A test network expects off.
+    function test_Compare_BasketLoansComplete() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[6].compared && !r[6].agrees, "no routes stated is refused");
+        assertEq(h.publicLine(r[6]), "basket-loans-complete: expected on, observed off");
+        uint256 all = (1 << 9) - 1;
+        for (uint256 i; i < 9; ++i) {
+            diamond.setBasketRoutes(all ^ (1 << i), "");
+            r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+            assertTrue(r[6].compared && !r[6].agrees, "one route missing is refused");
+        }
+        diamond.setBasketRoutes(all, "");
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[6].compared && r[6].agrees, "every route carried agrees");
+        vm.chainId(TESTNET);
+        diamond.setBasketRoutes(0, "");
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[6].compared && r[6].agrees, "expected off on a test network");
+    }
+
+    /// @notice The basket row names each missing route, and a revert other
+    ///         than the Diamond's unrouted one is unknown.
+    function test_BasketLoansComplete_States() public {
+        (LaunchRows.Observed o, string memory what) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "unrouted");
+        diamond.setBasketRoutes(3, "");
+        (o, what) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "repayment alone");
+        assertEq(
+            what,
+            "not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale; payments from the reserve; the public reads;"
+        );
+        diamond.setBasketRoutes(0, hex"deadbeef");
+        (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "another revert");
+    }
+
+    /// @notice The vault row reads the beacon's current implementation's
+    ///         ledger code: 2 or more on, 1 off, no rule off, and a beacon
+    ///         it cannot read unknown.
+    function test_VaultSignedCollateral_States() public {
+        (LaunchRows.Observed o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "rule 1");
+        vaultCode.setRule(2, false);
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.On), "rule 2");
+        vaultCode.setRule(0, true);
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "no rule");
+        diamond.setVaultBeacon(address(0));
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "no beacon");
+        diamond.setVaultBeacon(address(0xBEEF));
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "a beacon with no code");
     }
 
     /// @dev A row with no answer for the chain's class differs on a main

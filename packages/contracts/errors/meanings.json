@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1313,
+  "maxErrorsWithoutEntry": 1311,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -15,9 +15,135 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "AuctionBidBelowSmallest": {
+      "actor": "user",
+      "message": "This bid is below the smallest bid the borrower accepts. Bid at least that amount."
+    },
+    "AuctionBidNotFound": {
+      "actor": "user",
+      "message": "No bid has this number. Check the link or pick the bid from the auction's list."
+    },
+    "AuctionBidNotReleasable": {
+      "actor": "user",
+      "message": "Nothing of this bid can be released yet. Before the end time a bid is released only when the auction lapsed, the bid was above the clearing step, or the close filled it nothing; from the end time anything not lent can be released."
+    },
+    "AuctionBidNotToSettle": {
+      "actor": "user",
+      "message": "This bid has no loan to open: the close did not fill it, it belongs to another auction, or its loan has already opened."
+    },
+    "AuctionHoldInsufficient": {
+      "actor": "nobody",
+      "message": "The platform tried to release more of an auction hold than it holds. The auction steps check this before they release, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "AuctionImproveInvalid": {
+      "actor": "user",
+      "message": "An improvement must lower the rate, add money, or both, and the new rate must be on the ladder. Change the rate or the amount."
+    },
+    "AuctionNotBidder": {
+      "actor": "user",
+      "message": "Only the wallet that placed this bid can improve it."
+    },
+    "AuctionRateNotOnLadder": {
+      "actor": "user",
+      "message": "Bids must use one of the auction's steps: at or below the borrower's highest rate, above zero, and a whole number of steps down from the top. Pick a rate from the ladder."
+    },
+    "AuctionSelfBid": {
+      "actor": "user",
+      "message": "You cannot bid in your own rate auction."
+    },
+    "AuctionStepAlreadyBid": {
+      "actor": "user",
+      "message": "You already have a bid at this rate in this auction. Improve that bid instead of placing a second one."
+    },
+    "AuctionStepFull": {
+      "actor": "user",
+      "message": "The bids at this rate and below already cover the whole amount wanted, so a new bid here could never be filled. Bid at a lower rate, or a smaller amount if room is shown."
+    },
+    "AuctionTooManyBids": {
+      "actor": "user",
+      "message": "You already have the most bids one wallet may place in one auction. Improve an existing bid instead."
+    },
+    "RateAuctionBidStands": {
+      "actor": "user",
+      "message": "A bid already stands in this auction, so it can no longer be cancelled. It runs to its closing time."
+    },
+    "RateAuctionClosed": {
+      "actor": "user",
+      "message": "The closing time of this rate auction has passed, so it takes no more bids or improvements."
+    },
+    "RateAuctionCollateralBelowRequired": {
+      "actor": "user",
+      "message": "The collateral you posted is below what the auction needs: enough for the whole amount at the highest rate, plus the safety margin. Add collateral or ask for less."
+    },
+    "RateAuctionCollateralNotReleasable": {
+      "actor": "user",
+      "message": "The auction's collateral can be released only after the auction lapsed, after it was cancelled, or from its end time, and only while some is still held."
+    },
+    "RateAuctionDisabled": {
+      "actor": "user",
+      "message": "Rate auctions are switched off on this network. You can still post an offer or borrow from the instant market."
+    },
+    "RateAuctionEnded": {
+      "actor": "user",
+      "message": "The end time of this rate auction has passed. Nothing more can be opened from it, and any money or collateral still held can be released back to its owner's vault."
+    },
+    "RateAuctionLoanCapTooLow": {
+      "actor": "nobody",
+      "message": "No rate auction can open while a borrowing may hold only one loan: the smallest bid would have to be twice the amount wanted. The platform's limit on loans in one borrowing must be at least two."
+    },
+    "RateAuctionNotBorrower": {
+      "actor": "user",
+      "message": "Only the borrower who opened this rate auction can do this."
+    },
+    "RateAuctionNotFound": {
+      "actor": "user",
+      "message": "No rate auction has this number. Check the link or pick the auction from the list."
+    },
+    "RateAuctionNotOpen": {
+      "actor": "user",
+      "message": "This rate auction is no longer taking bids or changes: it has closed, lapsed or been cancelled."
+    },
+    "RateAuctionNotSettleable": {
+      "actor": "user",
+      "message": "Loans open from a rate auction only after it has closed and before its end time. Close the auction first, or, after the end time, release the held money and collateral instead."
+    },
+    "RateAuctionNotYetClosable": {
+      "actor": "user",
+      "message": "This rate auction cannot be closed before its closing time. Try again once the closing time has passed."
+    },
+    "RateAuctionPairNotEligible": {
+      "actor": "user",
+      "message": "A rate auction needs two different tokens that both have a trusted price and a deep enough market. This pair does not qualify, so post an offer instead."
+    },
+    "RateAuctionSequencerOutage": {
+      "actor": "nobody",
+      "message": "The network's sequencer is down or has only just recovered, so no loan opens from a rate auction until its recovery period ends. Try again after the time shown."
+    },
+    "RateAuctionSettleBatchTooLarge": {
+      "actor": "user",
+      "message": "One settle call takes at most the number of bids shown, and at least one. Ask for that many or fewer; the next call goes on from where this one stopped."
+    },
+    "RateAuctionSettleOnlyDiamond": {
+      "actor": "nobody",
+      "message": "This step opens one auction loan and only the platform itself calls it, from the settle. Call the settle instead.",
+      "internal": true
+    },
+    "RateAuctionTooManyOpen": {
+      "actor": "user",
+      "message": "You already have the most rate auctions open at once that this network allows. Wait for one to close or cancel one before opening another."
+    },
+    "ReadReachPastCeiling": {
+      "actor": "operator",
+      "message": "This setting would make one pool's walk in a liquidity reading need more reads than one pool may make, so the narrowest fee tier could no longer be read across its whole reach. The setting is refused and nothing changes; choose a smaller probe slippage or price band."
+    },
     "ReadingRefused": {
       "actor": "user",
       "message": "One of this token's larger markets could not be read at its average price just now (its price has moved too far from that average), so no liquidity reading is taken and nothing is recorded. Try again in a later block."
+    },
+    "ReadingUndecided": {
+      "actor": "user",
+      "message": "A liquidity reading of this token could not decide one of the sizes it is measured at within its fixed reading limits, and that size decides the reading, so it is not recorded. Readings by anyone other than the keeper are refused in that case; nothing is written. Try again in a later block."
     },
     "SourceRegisterUnreadable": {
       "actor": "operator",
@@ -668,6 +794,58 @@
     "OfferAlreadyAccepted": {
       "actor": "user",
       "message": "Offer has already been accepted."
+    },
+    "DueByWithTerm": {
+      "actor": "user",
+      "message": "A request names either a term or a date it must be repaid by, not both. Clear one of them and try again."
+    },
+    "DueByNotBorrowerErc20Request": {
+      "actor": "user",
+      "message": "Only a borrowing request for a token can name a date it must be repaid by. Set a term in days instead and try again."
+    },
+    "DueByOnRefinanceRequest": {
+      "actor": "user",
+      "message": "A request that moves an existing borrowing to new terms cannot name a date it must be repaid by yet. Set a term in days instead and try again."
+    },
+    "DueByOnHandover": {
+      "actor": "user",
+      "message": "An offer that takes over an existing borrowing cannot name a date it must be repaid by yet. Set a term in days instead and try again."
+    },
+    "SignedOfferTakerNotListed": {
+      "actor": "user",
+      "message": "This signed offer was made for a list of wallets, and this wallet is not shown to be on it. Only a wallet on the maker's list can take it."
+    },
+    "SignedOfferTakerListAndTaker": {
+      "actor": "user",
+      "message": "This signed offer names both one wallet and a list of wallets as who may take it. It can carry only one of the two, so it cannot be taken. Ask the maker to sign it again."
+    },
+    "SignedOfferListTimeWithoutBoth": {
+      "actor": "user",
+      "message": "This signed offer sets a time when its list of wallets may start taking it, but it does not name both the one wallet it is kept for first and the list. It cannot be taken. Ask the maker to sign it again."
+    },
+    "SignedOfferOpenTimeNotAfterListTime": {
+      "actor": "user",
+      "message": "This signed offer opens to everyone no later than it opens to its list of wallets, so the list stage would never happen. It cannot be taken. Ask the maker to sign it again with the open time after the list time."
+    },
+    "SignedOfferListNotYetOpen": {
+      "actor": "user",
+      "message": "This wallet is on the maker's list for this signed offer, but the list may take it only from the time the maker set. Until then only the wallet the maker named first can take it. Try again from that time."
+    },
+    "SignedOfferOpenTimeWithoutTaker": {
+      "actor": "user",
+      "message": "This signed offer sets a time when it opens to everyone, but names no wallet or list it is kept for before then, so it cannot be taken. Ask the maker to sign it again without that time."
+    },
+    "DueByTooClose": {
+      "actor": "user",
+      "message": "Less than one whole day is left before the date this request must be repaid by, so no loan can open from it now. Choose a later date and post a new request."
+    },
+    "DueByEndTooLate": {
+      "actor": "user",
+      "message": "A request with a repay-by date must stop taking fills at least one whole day before that date. Set the request to close earlier and try again."
+    },
+    "ShorterTermNeedsFullTermInterest": {
+      "actor": "user",
+      "message": "\"This term or shorter\" only applies to an offer that charges interest for the whole term. An offer that charges interest only for the time held already accepts shorter terms, so turn the option off and try again."
     },
     "OfferBelowMinimumValue": {
       "actor": "user",
@@ -1516,6 +1694,16 @@
       "internal": true,
       "message": "The new loan could not copy its offer's keeper settings. This is a platform fault; please retry later."
     },
+    "StoredOfferIdZero": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A step looked up a stored offer with no id. This is a platform fault; please retry later."
+    },
+    "ValueLenderSourceUnsupported": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This loan's lending side came from a source the platform cannot fund this way. This is a platform fault; please retry later."
+    },
     "OpenedLoanRecordFailed": {
       "actor": "nobody",
       "internal": true,
@@ -1684,6 +1872,462 @@
       "actor": "nobody",
       "message": "The platform's balance did not end where the repayment began, so the step was undone. Nothing moved.",
       "internal": true
+    },
+    "OpeningStampBelowBound": {
+      "actor": "user",
+      "message": "The loan would open with a liquidation line lower, or a liquidation discount larger, than the bound you set. The collateral's market depth changed since you set it. Review the new figures and set the bound again if you accept them."
+    },
+    "CommitmentNotDiamond": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault refused to use a commitment for a request that did not come from the platform. Nothing was changed."
+    },
+    "CommitmentNotOwner": {
+      "actor": "user",
+      "message": "Only the vault's owner can authorize or revoke a commitment, from its own wallet. Nothing was changed."
+    },
+    "CommitmentUsedAlready": {
+      "actor": "user",
+      "message": "This signed commitment was already used or revoked, so it cannot be used again. Sign the action again and retry. Nothing was changed."
+    },
+    "CommitmentExpired": {
+      "actor": "user",
+      "message": "The commitment you signed has passed its deadline. Sign the action again and retry. Nothing was changed."
+    },
+    "CommitmentNotProven": {
+      "actor": "user",
+      "message": "Your vault could not find your approval for this action: no signature from your wallet and no authorization in this transaction. Sign again and retry. Nothing was changed."
+    },
+    "CommitmentProofUnknown": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault was asked to accept a commitment with a kind of proof it does not know. Nothing was changed."
+    },
+    "AssetNotOfStatedKind": {
+      "actor": "user",
+      "message": "This asset is not the kind this action needs: an NFT was given where a token counted in amounts is expected, or the other way round. Check the asset's address and try again. Nothing was changed."
+    },
+    "CommitmentNotFree": {
+      "actor": "user",
+      "message": "What this action sets aside is not free in your vault: it was withdrawn or is already held for something else. Nothing was changed."
+    },
+    "VaultCodeSetIncomplete": {
+      "actor": "operator",
+      "internal": true,
+      "message": "A deployment named a vault code set that does not hold all three of the vault's code contracts, so the vault code was not created. Deploy the code set from the same build and retry."
+    },
+    "CommitmentHeldAlready": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: your vault was asked to hold collateral for a second loan before the first loan's collateral was booked. Your vault refused, and nothing was changed."
+    },
+    "CommitmentHeldMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: the collateral it asked your vault to lock is not the collateral you agreed to. Your vault refused, and nothing was changed."
+    },
+    "CommitmentRefMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The platform asked your vault to hold an amount for a different balance than the one you signed for. Your vault refused, and nothing was changed."
+    },
+    "CommitmentClassRefused": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The platform asked your vault to hold something under a commitment that does not cover it. Your vault refused, and nothing was changed."
+    },
+    "CommitmentPullShort": {
+      "actor": "user",
+      "message": "Your wallet sent less of the token than the amount you signed for; the token may charge a fee on transfers, which the platform does not accept. Nothing was changed."
+    },
+    "CommitmentKindUnknown": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a vault was asked to use a kind of commitment it does not know. Nothing was changed."
+    },
+    "CommitmentTermsMalformed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a commitment's terms did not have the shape their kind requires. Nothing was changed."
+    },
+    "CollateralTermsDiffer": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: the loan the platform stated for a collateral hold differs from what the borrower signed, or breaks the vault's own bounds. Nothing was changed."
+    },
+    "CollateralTermsSetAlready": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "Something went wrong inside the platform: a collateral hold's loan terms were already recorded, and the vault records them only once. Nothing was changed."
+    },
+    "LienClassUnknown": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault was asked to book a kind of lien it does not keep. Nothing was changed.",
+      "internal": true
+    },
+    "LienMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused a lien change that named a different asset than the lien it holds. Nothing was changed.",
+      "internal": true
+    },
+    "LienUnderflow": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to release more from a lien than the lien holds. Nothing was changed.",
+      "internal": true
+    },
+    "LienMissing": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault was asked to change a lien it does not hold. Nothing was changed.",
+      "internal": true
+    },
+    "LienExists": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to move a lien onto a record that already holds one. Nothing was changed.",
+      "internal": true
+    },
+    "NotBinder": {
+      "actor": "operator",
+      "message": "Only the account that deployed the sequencer outage record may bind it to its price guard. Nothing changed."
+    },
+    "AlreadyBound": {
+      "actor": "operator",
+      "message": "This sequencer outage record is already bound to its price guard, and a record is bound only once. Nothing changed."
+    },
+    "GuardNotPinningRecord": {
+      "actor": "operator",
+      "message": "The price guard named does not read this sequencer outage record (its reader's outage clock pins another), so the record was not bound to it. Nothing changed."
+    },
+    "NotBound": {
+      "actor": "operator",
+      "message": "The sequencer outage record is not bound to its price guard yet, so it has no feed to read. Nothing was recorded; bind it first."
+    },
+    "GraceSaleDisabled": {
+      "actor": "operator",
+      "message": "Selling collateral during the grace period is switched off on this network. Repay the loan or add collateral instead."
+    },
+    "GraceSaleNotAllowed": {
+      "actor": "user",
+      "message": "This loan's terms do not allow its collateral to be sold before default. Repay the loan or add collateral instead."
+    },
+    "GraceSaleUnsupportedLoan": {
+      "actor": "user",
+      "message": "Only an open loan that lends and takes tokens can have its collateral sold during the grace period."
+    },
+    "GraceSaleWindow": {
+      "actor": "user",
+      "message": "The sale must end after now and before the grace period ends. Pick an end time inside that window."
+    },
+    "GraceSaleNotInGrace": {
+      "actor": "user",
+      "message": "The sale at the floor price can only be posted after the due date and before the grace period ends."
+    },
+    "GraceSaleOptedOut": {
+      "actor": "user",
+      "message": "The borrower turned off the sale anyone may start in the grace period for this loan."
+    },
+    "GraceSaleLot": {
+      "actor": "user",
+      "message": "The amount to sell must be more than zero and no more than the loan's collateral."
+    },
+    "GraceSalePrices": {
+      "actor": "user",
+      "message": "The starting price must be above zero and at least the lowest price."
+    },
+    "GraceSaleNamedTakerMismatch": {
+      "actor": "user",
+      "message": "The order's allowed buyer does not match the buyer named for the sale. Name the same buyer in both."
+    },
+    "GraceSaleNotLive": {
+      "actor": "user",
+      "message": "This loan has no live grace-period sale."
+    },
+    "GraceSaleFillRefused": {
+      "actor": "user",
+      "message": "This sale cannot be filled now: it has ended, it is for another buyer, the price offered is below the current price, the loan's default would now sell only what is needed, or the network is still recovering from an outage."
+    },
+    "GraceSaleWholeLotOnly": {
+      "actor": "user",
+      "message": "A grace-period sale is filled whole. Fill the full amount on sale."
+    },
+    "GraceSaleDefaultRefused": {
+      "actor": "user",
+      "message": "This loan's default could not go ahead now, so no sale may be started for it. The borrower can still start their own."
+    },
+    "GraceSalePriceDistrusted": {
+      "actor": "user",
+      "message": "The price check does not trust a price for this loan right now, so no sale may be started for it. Try again later."
+    },
+    "GraceSaleSequencerRecovering": {
+      "actor": "user",
+      "message": "The network is still recovering from an outage, and the borrower keeps that time. Try again once it ends."
+    },
+    "GraceSalePairNotCalm": {
+      "actor": "user",
+      "message": "The price of this loan's assets has moved too much in the last hours, or not enough hourly price records exist yet. Try again later."
+    },
+    "IntentFillReceiverNotDiamond": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This order does not pay the platform, which must settle the loan, so it cannot be filled."
+    },
+    "IntentFillMakerNotVault": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This order does not sell from the loan's own vault, so it cannot be filled."
+    },
+    "ClaimRunNotAllowed": {
+      "actor": "user",
+      "message": "This side cannot be collected on the holder's behalf: the holder has not allowed it, the allowance lapsed when the position changed hands, the loan was not repaid (after a default or a liquidation the holder collects it), or the feature is switched off. The holder can still collect it themselves."
+    },
+    "ClaimRunDisabled": {
+      "actor": "operator",
+      "message": "Collecting on a holder's behalf is switched off on this network. The holder can still collect it themselves."
+    },
+    "BasketNotSupported": {
+      "actor": "user",
+      "message": "This loan, offer or Auto-lend slot holds a basket of collateral assets, and this step works only on a single collateral asset."
+    },
+    "BasketsDisabled": {
+      "actor": "user",
+      "message": "Loans with a basket of collateral assets are switched off on this network right now. Use a single collateral asset, or try again once they are switched on."
+    },
+    "BasketOpenFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The basket loan's collateral could not be opened. This is a platform fault; please retry later."
+    },
+    "BasketOfferNeedsBasketAccept": {
+      "actor": "user",
+      "message": "This offer is backed by a basket of collateral assets, so it is accepted on the basket screen, where each asset is shown and signed. Use that screen to accept it."
+    },
+    "NotABasketOffer": {
+      "actor": "user",
+      "message": "This offer does not take a basket of collateral assets, so there is no basket to preview. Accept it as an ordinary offer."
+    },
+    "BasketLegNotOffered": {
+      "actor": "user",
+      "message": "One asset in your side of the basket does not match the offer: it is not one the offer names, or its amount differs from the offer's. Use the offer's assets and amounts and try again."
+    },
+    "BasketLegCapInvalid(address,uint16)": {
+      "actor": "user",
+      "message": "A lending limit for one basket asset is not allowed: it is above 100%, or it is missing where the offer must state one. Change the limit and try again."
+    },
+    "BasketLegBoundMisplaced": {
+      "actor": "user",
+      "message": "The lender's side of a basket carries a lowest-liquidation-line setting. That setting is the borrower's alone: leave it at 0 for every asset and try again."
+    },
+    "BasketStageMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The basket accept did not hand its assets to the loan as expected. This is a platform fault; please retry later."
+    },
+    "BasketMatchNeedsBaskets": {
+      "actor": "user",
+      "message": "Only two basket offers can be matched here. Match an offer with one collateral through the ordinary match."
+    },
+    "BasketLegsInvalid": {
+      "actor": "user",
+      "message": "A basket names two or three different collateral assets, none of them the asset being lent, each a plain token. Change the assets and try again."
+    },
+    "BasketLienLegsInvalid": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket's lien because the legs it was given were not a valid basket (the reason number says which rule). Nothing was changed.",
+      "internal": true
+    },
+    "BasketWhileHeld": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket's lien while a single-asset commitment of the same kind was waiting to be used. Nothing was changed.",
+      "internal": true
+    },
+    "BasketHeldMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a vault refused to open a basket loan's lien because its assets were not exactly the ones the acceptance set aside. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienUnderflow": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to lower one asset of a basket loan's lien by more than the lien holds on it. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotLiened": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to put part of a basket loan's collateral back under a lien that has ended or does not name that asset. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotFree": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to put part of a basket loan's collateral back under its lien before that amount was back and free in the borrower's vault. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienEnded": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a basket loan's close-out tried to mark its collateral lien divided, but that lien had already ended or was never opened. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLienSplit": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a step tried to change a basket loan's collateral after the close-out had divided it, when only the lender's and the borrower's own claims may move what is left. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLoanNotOpen": {
+      "actor": "user",
+      "message": "A basket loan's collateral can follow its borrower position to a new holder only while the loan is open. This loan has ended, so nothing moved."
+    },
+    "BasketHolderMismatch": {
+      "actor": "nobody",
+      "message": "Something went wrong inside the platform: a basket loan's collateral was sent toward an account that does not hold the borrower position. Nothing was changed.",
+      "internal": true
+    },
+    "BasketLegNotPriced": {
+      "actor": "user",
+      "message": "One asset in the basket has no trusted price right now, so it cannot back a loan. Remove it from the basket or try again later."
+    },
+    "BasketLegNotLiquid": {
+      "actor": "user",
+      "message": "One asset in the basket cannot be sold readily enough to back a loan. Remove it from the basket."
+    },
+    "BasketLegTierBelowLowest": {
+      "actor": "user",
+      "message": "One asset's liquidity tier is below the lowest tier baskets take now. Remove it from the basket or choose a deeper asset."
+    },
+    "BasketLowestTierOutOfRange": {
+      "actor": "operator",
+      "message": "The lowest tier allowed in a basket must be 1 (thinnest), 2 or 3 (deepest)."
+    },
+    "BasketLegTermsInvalid": {
+      "actor": "user",
+      "message": "A basket asset's terms do not fit the offer: a lender names each asset with a limit above zero and at most 100% and no amount, a borrower names each asset with an amount and no limit."
+    },
+    "BasketOfferShapeInvalid": {
+      "actor": "user",
+      "message": "A basket offer lends a plain token, names its collateral only in the basket, and a borrower's basket offer is filled whole and states its most it will borrow."
+    },
+    "BasketSaleKindNotCarried": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A basket loan's close-out sale was asked for a step it does not carry. This should not happen; it is a fault of the platform."
+    },
+    "BasketQuoteCount": {
+      "actor": "user",
+      "message": "A basket close-out needs one quote and one list of sale routes for each collateral asset in the basket, in the order the plan gives. Read the plan again and send one per asset."
+    },
+    "BasketLegQuoteOutOfRange": {
+      "actor": "user",
+      "message": "The amount quoted for one collateral asset of the basket is outside what the close-out sells of it now. Nothing moved. Read the plan again and quote within its range."
+    },
+    "BasketLegSaleFailed": {
+      "actor": "user",
+      "message": "Every sale route for one collateral asset of the basket failed, so the close-out stopped there and nothing moved. Another asset is never sold in its place. Try again with other routes."
+    },
+    "NotABasketLoan": {
+      "actor": "user",
+      "message": "This loan holds a single collateral asset, not a basket. Use the single-asset step instead."
+    },
+    "BasketSaleLowersHealth": {
+      "actor": "user",
+      "message": "After the sale was booked, the basket loan was less healthy than before it, because the payment reduced the debt by less than the sale paid (the lending token delivered short). The sale on an open loan stops and nothing moves."
+    },
+    "BasketLegLowersHealth": {
+      "actor": "user",
+      "message": "Selling this collateral asset of the basket would leave the loan less healthy than before, so the sale on an open loan stops and nothing moves. The loan is close to its liquidation line: a smaller sale will not help; add collateral or repay from your vault, or the liquidation step settles it."
+    },
+    "BasketSaleNotDue": {
+      "actor": "user",
+      "message": "Nothing is owed on this basket loan, so there is nothing to sell."
+    },
+    "BasketLegOutOfRange": {
+      "actor": "nobody",
+      "message": "A step named a collateral leg this basket does not have.",
+      "internal": true
+    },
+    "BasketCloseQuotesMissing": {
+      "actor": "user",
+      "message": "This basket liquidation could not restore the loan by reducing it, so it has to close the loan in the same step, and no quotes for the close were sent. Nothing moved. Read the preview again and send both sets of quotes."
+    },
+    "BasketReduceHealthMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "A basket loan's health after a reduce did not match what the valuation said it would be. This should not happen; it is a fault of the platform."
+    },
+    "BasketClosingLineOutOfRange": {
+      "actor": "operator",
+      "message": "The basket closing line must be between 0.80 and 0.95 of a health factor of 1."
+    },
+    "BasketLoanRequired": {
+      "actor": "operator",
+      "message": "This read is for basket loans, and the loan named holds a single collateral asset. Ask the single-asset read for it instead.",
+      "internal": false
+    },
+    "BasketLegsNotStamped": {
+      "actor": "nobody",
+      "message": "This basket loan carries no record of its assets' tiers and liquidation lines, which its opening writes, so it cannot be valued. This is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "BasketLegsAlreadyStamped": {
+      "actor": "nobody",
+      "message": "This basket loan's assets were already recorded at its opening, and they are recorded only once. This is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "BasketLegCountMismatch": {
+      "actor": "operator",
+      "message": "The amounts given do not match the number of assets in this basket loan. Give one amount for each asset, in the loan's order.",
+      "internal": false
+    },
+    "BasketLegCapInvalid(address,uint256,uint256)": {
+      "actor": "user",
+      "message": "One asset in the basket would open above the limit allowed for it now (the lower of its market's limit and the lender's own). Lower the amount you borrow or try again.",
+      "internal": false
+    },
+    "BasketBorrowingPowerExceeded": {
+      "actor": "user",
+      "message": "The basket does not back this much borrowing: each asset counts at its own limit, and thinner assets count only up to a share of the deeper ones. Borrow less or add to the deeper assets.",
+      "internal": false
+    },
+    "BasketLegLineBelowBound": {
+      "actor": "user",
+      "message": "One asset in the basket would open with a liquidation line below the lowest you accepted for it. Nothing was changed. Review the new figures and sign again if they suit you.",
+      "internal": false
+    },
+    "BasketWeakestLegShareOutOfRange": {
+      "actor": "operator",
+      "message": "The share thinner basket assets may count beside deeper ones must be between 25% and 75%. Choose a value in that range.",
+      "internal": false
+    },
+    "BasketHolderSaleShort": {
+      "actor": "user",
+      "message": "The basket's collateral cannot raise the amount needed within the price limit for this sale, so nothing was sold. Repay a smaller part, repay from your vault, or add collateral."
+    },
+    "BasketExitTargetUnreachable": {
+      "actor": "user",
+      "message": "Selling the basket's collateral cannot bring this loan's health up to the instruction's target, so the reduce did not run and nothing was sold. Lower the target, choose the close form, or add collateral."
+    },
+    "BasketBorrowingOneLoan": {
+      "actor": "user",
+      "message": "A basket borrowing with the collateral top-up holds one loan only: this loan would sit beside another, or the borrowing holds no loan to name a leg of."
+    },
+    "ReserveLegInvalid": {
+      "actor": "user",
+      "message": "That asset is not one of the collateral assets of this basket borrowing's loan, or the borrowing is not a basket borrowing."
+    },
+    "ReserveLegInUse": {
+      "actor": "user",
+      "message": "The collateral reserve still holds funds. Withdraw them before naming a different collateral asset for it."
+    },
+    "ReserveLegNotSet": {
+      "actor": "user",
+      "message": "Name which collateral asset this basket borrowing's reserve holds before setting the collateral top-up."
+    },
+    "BasketLegPriceDistrusted": {
+      "actor": "nobody",
+      "message": "The price of one of the basket's collateral assets, or of the lending asset, is not trusted right now, so the basket could not be split in kind and nothing moved. Try again once the price is trusted."
+    },
+    "BasketSlicesNone": {
+      "actor": "user",
+      "message": "This loan has no collateral share kept for its lender, so there is nothing to claim here."
+    },
+    "BasketSlicesRefused": {
+      "actor": "nobody",
+      "message": "Every collateral share kept for the lender was refused by its token, so nothing moved. The shares stay recorded for a later claim."
     }
   }
 }
