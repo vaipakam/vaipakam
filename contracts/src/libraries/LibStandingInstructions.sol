@@ -134,6 +134,10 @@ library LibStandingInstructions {
     ///         for the withdrawal delay in force after the holder took that
     ///         side (`LibHolderStepGuard`).
     uint8 internal constant SKIP_NEWLY_HELD = 15;
+    /// @notice #4534 — the shared top-up (VLT-159) found no loan of the
+    ///         borrowing that may give collateral now (each above its keep
+    ///         level and inside the release limit of VLT-128).
+    uint8 internal constant SKIP_NO_SOURCE = 16;
 
     /// @notice The governed least gap between two health-factor settings
     ///         (the top-up's trigger and target; the exit's level and the

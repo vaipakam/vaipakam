@@ -45,6 +45,7 @@ import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
+import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
@@ -3506,6 +3507,21 @@ contract HelperTest {
         s[3] = GraceSaleQuoteFacet.graceSalePriceNow.selector;
         s[4] = GraceSaleQuoteFacet.graceSaleRouteNow.selector;
         s[5] = GraceSaleQuoteFacet.planGraceSaleByAnyone.selector;
+    }
+
+    /// #4534 — the shared top-up. Mirrors `DeployDiamond._getSharedTopUpSelectors`.
+    function getSharedTopUpFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](10);
+        s[0] = SharedTopUpFacet.setSharedTopUp.selector;
+        s[1] = SharedTopUpFacet.clearSharedTopUp.selector;
+        s[2] = SharedTopUpFacet.setSharedTopUpEnabled.selector;
+        s[3] = SharedTopUpFacet.sharedTopUpEnabled.selector;
+        s[4] = SharedTopUpFacet.getSharedTopUp.selector;
+        s[5] = SharedTopUpFacet.sharedTopUpCoverOf.selector;
+        s[6] = SharedTopUpFacet.previewSharedTopUp.selector;
+        s[7] = SharedTopUpFacet.drawShared.selector;
+        s[8] = SharedTopUpFacet.moveShared.selector;
+        s[9] = SharedTopUpFacet.previewSharedTopUpAfter.selector;
     }
 
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {

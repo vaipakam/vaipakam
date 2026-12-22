@@ -9,6 +9,7 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /// @title AssetLtvCeilingTest
 /// @notice #2696: the per-asset init-LTV value is an OPTIONAL ceiling. Any
@@ -21,10 +22,6 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 contract AssetLtvCeilingTest is SetupTest {
     uint256 internal constant PRINCIPAL = 1000 ether;
 
-    /// @dev `Storage.assetRiskParams` is slot 22 of the Diamond's namespace
-    ///      (region 22 of the vaipakam namespace in the storage-layout golden file).
-    uint256 internal constant ASSET_RISK_PARAMS_SLOT = 22;
-
     function setUp() public {
         setupHelper();
     }
@@ -35,9 +32,7 @@ contract AssetLtvCeilingTest is SetupTest {
     ///      cannot write a zero ceiling, so a fresh deployment's row is only
     ///      reachable by clearing storage.
     function _clearCeiling(address asset) internal {
-        bytes32 row = keccak256(
-            abi.encode(asset, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + ASSET_RISK_PARAMS_SLOT)
-        );
+        bytes32 row = LibTestStorageSlots.assetRiskParams(asset);
         vm.store(address(diamond), row, bytes32(0)); // loanInitMaxLtvBps
     }
 

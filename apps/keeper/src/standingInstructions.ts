@@ -16,6 +16,12 @@
 //      brings each loan under the owner's trigger back to the target, or what
 //      is left of the reserve. A loan tops up at most once per governed
 //      interval. No tokens leave the owner's vault. STANDING_TOPUP_ENABLED.
+//      Where the owner turned on the borrowing's shared top-up (#4534), the
+//      same walk then moves spare collateral from the borrowing's healthiest
+//      loans into the ones the reserve could not bring back, inside the
+//      owner's vault (`SharedTopUpFacet.drawShared`). The pass reads that
+//      step's own plan too (`previewSharedTopUp`), so a walk whose reserve
+//      moves nothing but whose shared step would is still sent.
 //   2. PAYMENTS — `runPayments(borrowingId)`: ONE walk over the borrowing's
 //      ended-period interest and, inside the owner's lead window, whole
 //      repayments, in the order each fell due (ties to the lower loan id,
@@ -56,7 +62,13 @@
 // nothing while no step is armed. Ships disarmed.
 
 import { createPublicClient, decodeEventLog, http, zeroAddress, type Abi, type Address, type Hex, type PublicClient } from 'viem';
-import { AdminFacetABI, DIAMOND_ABI_VIEM, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
+import {
+  AdminFacetABI,
+  DIAMOND_ABI_VIEM,
+  SharedTopUpFacetABI,
+  StandingInstructionFacetABI,
+  StandingInstructionPlanFacetABI,
+} from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
@@ -84,6 +96,7 @@ export const ABI = [
     'StandingInstructionAttemptFailed',
   ]),
   ...pick(StandingInstructionPlanFacetABI, ['getBorrowingReserve']),
+  ...pick(SharedTopUpFacetABI, ['previewSharedTopUp', 'SharedTopUpMoved']),
   ...pick(AdminFacetABI, ['paused']),
   // The facet's own errors, then every other error the Diamond can revert
   // with, so a refusal from deep in a walk is named, not hex.
@@ -122,7 +135,10 @@ export const INSTRUCTION_NAMES: ReadonlyMap<number, string> = new Map([
   [1, 'top-up'],
   [2, 'interest'],
   [3, 'repayment'],
+  [5, 'shared top-up'],
 ]);
+/** `SharedTopUpFacet.INSTRUCTION_SHARED_TOP_UP`: the number its skips carry. */
+export const INSTRUCTION_SHARED_TOP_UP = 5;
 /** `LibStandingInstructions.SKIP_*`, in words. */
 export const SKIP_REASONS: ReadonlyMap<number, string> = new Map([
   [1, "the loan's borrower token moved"],
@@ -139,6 +155,8 @@ export const SKIP_REASONS: ReadonlyMap<number, string> = new Map([
   [12, 'a checkpoint the calm test needs is missing'],
   [13, 'even the whole collateral cannot cover it'],
   [14, 'the top-up acts first'],
+  [15, 'the holder took this side too recently'],
+  [16, 'no other loan of the borrowing may give collateral now'],
 ]);
 
 export const PAUSED_REFUSAL = 'EnforcedPause';
@@ -185,6 +203,14 @@ export interface BorrowingPlan {
   paymentSkipsNow: readonly WalkSkip[];
 }
 
+/** `SharedTopUpFacet.previewSharedTopUp`: the shared step's own plan. Its
+ *  skips carry no instruction number; the pass names them as the shared
+ *  top-up's. */
+export interface SharedPlan {
+  moves: readonly { fromLoanId: bigint; toLoanId: bigint; amount: bigint; fromHfBefore: bigint; toHfBefore: bigint }[];
+  skips: readonly { loanId: bigint; reason: number; missing: bigint }[];
+}
+
 /** What the pass makes of one borrowing (`borrowingVerdict`). */
 export interface BorrowingVerdict {
   send: Step[];
@@ -200,18 +226,31 @@ export function describeSkip(k: WalkSkip): string {
 }
 
 /**
- * What the pass makes of a borrowing, from the contract's own plan. Pure;
+ * What the pass makes of a borrowing, from the contract's own plans. Pure;
  * exported for tests. A walk is sent only when its plan moves something; the
  * loans it would skip are named, and a walk that would only skip is held.
+ *
+ * The top-up walk moves something when the reserve's plan does OR the shared
+ * step's plan (`shared`, absent where it was not read) does. A loan the
+ * shared step would draw into is not named as held for the reserve's skip:
+ * the walk covers it. The shared plan is read before the reserve acts, so it
+ * may name a move the reserve then makes unneeded; the walk re-reads each
+ * loan's need, and the walk is sent either way.
  */
-export function borrowingVerdict(v: BorrowingPlan): BorrowingVerdict {
+export function borrowingVerdict(v: BorrowingPlan, shared?: SharedPlan): BorrowingVerdict {
   const out: BorrowingVerdict = { send: [], held: [] };
   if (v.owner === zeroAddress) return out;
   const i = v.instructions;
   // A locked or replaced account is in each loan's skip, so it is named there.
   if (BigInt(i.topUpTriggerHf) !== 0n) {
-    if (v.topUpsNow.length > 0) out.send.push('topUp');
-    for (const k of v.topUpSkipsNow) out.held.push({ step: 'topUp', why: describeSkip(k) });
+    const drawnInto = new Set((shared?.moves ?? []).map((m) => BigInt(m.toLoanId)));
+    if (v.topUpsNow.length > 0 || drawnInto.size > 0) out.send.push('topUp');
+    for (const k of v.topUpSkipsNow) {
+      if (!drawnInto.has(BigInt(k.loanId))) out.held.push({ step: 'topUp', why: describeSkip(k) });
+    }
+    for (const k of shared?.skips ?? []) {
+      out.held.push({ step: 'topUp', why: describeSkip({ ...k, instruction: INSTRUCTION_SHARED_TOP_UP }) });
+    }
   }
   if (i.payInterest || i.repayAtDue) {
     if (v.paymentsNow.length > 0) out.send.push('payments');
@@ -341,8 +380,12 @@ function eventsOf(diamond: Address, logs: readonly Log[]): { name: string; args:
  */
 export function landedWalk(diamond: Address, step: Step, borrowingId: bigint, planned: ReadonlySet<bigint>, logs: readonly Log[]): Run {
   const run: Run = { step, borrowingId, moved: [], skipped: [] };
-  const wanted = step === 'topUp' ? [1] : [2, 3];
+  const wanted = step === 'topUp' ? [1, INSTRUCTION_SHARED_TOP_UP] : [2, 3];
   for (const { name, args } of eventsOf(diamond, logs)) {
+    if (step === 'topUp' && name === 'SharedTopUpMoved') {
+      if (args.borrowingId === borrowingId) run.moved.push(`${args.toLoanId}:${args.amount} from loan ${args.fromLoanId}`);
+      continue;
+    }
     const loanId = args.loanId as bigint | undefined;
     if (name === 'StandingInstructionSkipped' || name === 'StandingInstructionAttemptFailed') {
       if (loanId === undefined || !planned.has(loanId) || !wanted.includes(Number(args.instruction))) continue;
@@ -380,6 +423,45 @@ export function liveHolds(raw: string | undefined, now: bigint): Map<string, big
 }
 
 export const encodeHolds = (holds: ReadonlyMap<string, bigint>) => JSON.stringify(Object.fromEntries([...holds].map(([k, v]) => [k, v.toString()])));
+
+/**
+ * The shared top-up plans the run needs, by borrowing: every borrowing with
+ * an owner and a top-up set, while the top-up step is armed. The reserve's
+ * plan is no filter: a loan the reserve topped up earlier in the same block
+ * is out of the reserve's plan (inside its top-up interval) yet may still be
+ * one the shared step draws into, and the walk runs for it (Codex #4882).
+ * `null` marks a read that did not come back (a Diamond without the shared
+ * step included), where the walk is judged on the reserve's plan alone. That
+ * read is named on the run's line only where the reserve's plan shows a loan
+ * below its trigger it cannot move: naming it for every quiet borrowing
+ * would repeat on every run of a Diamond that predates the step.
+ */
+async function readSharedPlans(
+  r: PassReader,
+  borrowings: readonly bigint[],
+  plans: readonly (BorrowingPlan | undefined)[],
+  armed: ReadonlySet<Step>,
+  blockNumber: bigint,
+): Promise<Map<bigint, SharedPlan | null>> {
+  const out = new Map<bigint, SharedPlan | null>();
+  if (!armed.has('topUp')) return out;
+  const ids = borrowings.filter((_, j) => {
+    const p = plans[j];
+    return p !== undefined && p.owner !== zeroAddress && BigInt(p.instructions.topUpTriggerHf) !== 0n;
+  });
+  if (ids.length === 0) return out;
+  const res = await r.many(ids.map((b) => ({ functionName: 'previewSharedTopUp', args: [b] })), 'shared plans', blockNumber);
+  ids.forEach((id, j) => {
+    const got = res[j] as readonly [SharedPlan['moves'], SharedPlan['skips']] | undefined;
+    if (got === undefined) {
+      const p = plans[borrowings.indexOf(id)]!;
+      out.set(id, p.topUpsNow.length === 0 && p.topUpSkipsNow.length > 0 ? null : { moves: [], skips: [] });
+      return;
+    }
+    out.set(id, { moves: got[0], skips: got[1] });
+  });
+  return out;
+}
 
 /** One chain's run. Exported for tests. */
 export async function standingInstructionsOnce(chainId: number, diamond: Address, deps: StandingInstructionsDeps): Promise<StandingInstructionsReport> {
@@ -472,6 +554,10 @@ async function runWalks(
     const now = block.timestamp;
     // One read a borrowing, at one block: the contract's own plan of each walk.
     const plans = await r.many(borrowings.map((b) => ({ functionName: 'getBorrowingReserve', args: [b, zeroAddress] })), 'plans', block.number);
+    // The shared step's own plan, at the same block, for each borrowing whose
+    // top-up walk has a loan below its trigger. Empty while the owner's
+    // setting or the admin switch is off.
+    const sharedPlans = await readSharedPlans(r, borrowings, plans as (BorrowingPlan | undefined)[], deps.armed, block.number);
     const holdsRaw = (await deps.cursors.get([HOLDS_ITEM])).get(HOLDS_ITEM);
     const holds = liveHolds(holdsRaw, now);
     const work: { id: bigint; step: Step; planned: Set<bigint> }[] = [];
@@ -485,7 +571,9 @@ async function runWalks(
         finished.add(id);
         return;
       }
-      const verdict = borrowingVerdict(plan);
+      const shared = sharedPlans.get(id);
+      if (shared === null) sender.noteUnread(`borrowing:${id}`, 'its shared top-up plan');
+      const verdict = borrowingVerdict(plan, shared ?? undefined);
       for (const h of verdict.held) if (deps.armed.has(h.step)) report.held.push(`${h.step} borrowing ${id}: ${h.why}`);
       for (const step of verdict.send) {
         if (!deps.armed.has(step)) continue;
@@ -496,7 +584,12 @@ async function runWalks(
         }
         const planned = new Set<bigint>(
           step === 'topUp'
-            ? [...plan.topUpsNow.map((x) => x.loanId), ...plan.topUpSkipsNow.map((x) => x.loanId)]
+            ? [
+                ...plan.topUpsNow.map((x) => x.loanId),
+                ...plan.topUpSkipsNow.map((x) => x.loanId),
+                ...(shared?.moves ?? []).map((x) => BigInt(x.toLoanId)),
+                ...(shared?.skips ?? []).map((x) => BigInt(x.loanId)),
+              ]
             : [...plan.paymentsNow.map((x) => x.loanId), ...plan.paymentSkipsNow.map((x) => x.loanId)],
         );
         work.push({ id, step, planned });

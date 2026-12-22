@@ -4,7 +4,6 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {console2} from "forge-std/console2.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
-import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -12,6 +11,7 @@ import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
@@ -63,7 +63,8 @@ contract BorrowingWalkGasTest is SetupTest {
 
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(
+            address(diamond),
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -95,7 +96,9 @@ contract BorrowingWalkGasTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000
             }),
             type(uint64).max
         );
@@ -106,7 +109,7 @@ contract BorrowingWalkGasTest is SetupTest {
         ERC20Mock(asset).mint(borrower, amount);
         vm.startPrank(borrower);
         IERC20(asset).approve(address(diamond), amount);
-        _si().fundBorrowingReserve(b, 0, kind, amount);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, kind, amount);
         vm.stopPrank();
     }
 

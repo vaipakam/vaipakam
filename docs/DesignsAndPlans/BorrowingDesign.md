@@ -288,3 +288,29 @@ Build it, behind the instant market's master switch, in this order:
 5. The joint close-out, on the conditions of section 9, with its own adversarial review, and the joint exit after that.
 
 Proposed owners: the Auto-lend build thread for 1 to 3; the security thread for the review of the joint close-out's build; the rate auction's builder for its settle and its bound; the keeper thread for the passes; the indexer and app threads for 4.
+
+## 19. The shared top-up (#4534 steps 1-2, VLT-159)
+
+Owner approval 2026-12-14 (rebalancing between a borrower's own loans, Addition A) with the security review's conditions, and VLT-128 widened, VLT-159 added and VLT-167 (the order reserve, refill, shared draw) on main.
+
+**What it does.** When the collateral top-up walk finds a loan of a borrowing below its trigger and the borrowing's collateral reserve is short, part of the collateral of the borrowing's other loans moves into that loan's own lien. One loan's collateral lien goes down by the amount and the other's goes up by it, in the owner's vault, for the one collateral asset of the borrowing. No token moves and nothing is sold.
+
+**Where it lives.** `SharedTopUpFacet`, its own facet (StandingInstructionFacet and its plan host have no EIP-170 room). The walk (`runCollateralTopUp`) self-calls its `drawShared` after the reserve's own moves, only while the switch is on. `previewSharedTopUp` is the one plan; `drawShared` carries it out move by move, each move one attempt (`moveShared`, Diamond-only, under the guard), so a refused move is reported (`StandingInstructionSkipped`, instruction 5, `SKIP_LEG_REFUSED`) and the rest go on.
+
+**The setting.** Per borrowing, off by default: `setSharedTopUp(borrowingId, keepHf)` / `clearSharedTopUp`. The keep level is the owner's, at least the top-up target plus the governed margin (a source never becomes a top-up candidate after it gives; a later raise of the target raises the floor at run time too). It needs the collateral top-up set. Refused for a flagged caller or owner and while the owner's vault is locked. On a protected account turning it on or lowering the keep level waits the delay (the setting in force stays meanwhile); raising the keep level or clearing is immediate. The setting stamps the owner's lock generation, so any later lock (a holder lock or a protected vault lock) ends both the live and the waiting setting for good. Its own ADMIN switch, `setSharedTopUpEnabled`, ships off; off refuses turning on and every move, never turning off.
+
+**The plan.**
+- Destinations: loans below the trigger and due (the top-up interval), or topped up in part by the reserve in this run and still below the target; never a loan that gave in this run. Each needs the least collateral that brings it to the target. Lowest health factor first.
+- Sources: loans above the keep level, not topped up within the interval (no ping-pong), with no live lender sale listing (a pending buyer's terms pin the collateral, as for a hand withdrawal). Each may give the least of: what keeps its health factor at the keep level, with the health factor taken at the lower of the price now and the last hourly checkpoint; and `PartialWithdrawalFacet.calculateMaxWithdrawable`, the release limit of VLT-128, by self-call. Highest health factor first.
+- Both sides: the borrower token held by the owner, not busy (the instructions' common skip: offset, prepay listing, intent, refinance request), active.
+- The whole step skips, with the reason, when the owner's account is locked or replaced, the owner is flagged, a price cannot be read, or the pair is not calm against the last two hourly checkpoints (the forced-sale floor's bound). A destination that finds no source is reported with `SKIP_NO_SOURCE` and the collateral it still needs.
+
+**The move.** Both loans are consolidated into the owner's vault first (else the move returns `SKIP_NOT_CONSOLIDATED`, nothing moved). The release limit is read again and a move over it reverts (`SharedTopUpOverLimit`). Then `CollateralLienFacet.decrementCollateralLien` on the source, the collateral writer on both loans, `incrementCollateralLien` on the destination. The pledged total is unchanged. One event, `SharedTopUpMoved`: borrowing, both loans, owner, asset, amount, both health factors before and after, both collateral amounts after, caller.
+
+**What the source lender sees.** `sharedTopUpCoverOf(loanId)`: whether the loan's collateral may move to its borrower's other loans and the keep level its health factor may fall to (a waiting change counts from when it waits). The app's loan view and sale screen state it (app work, owed).
+
+**Still to come.** The step 3b refill (VLT-167) adds its "a refill that would move an amount is due" refusal to `previewSharedTopUp`. Keeper: the top-up pass already sends `runCollateralTopUp` when the plan moves something; it should also read `previewSharedTopUp` so a borrowing whose reserve is empty but whose shared step would move is sent.
+
+**Alternatives considered.** (a) A separate permissionless entry for the shared step: rejected, it would let a caller run it before the reserve, against VLT-167's order. (b) Sizing from the top-up plan host: rejected, the host has no room and the sources need the release limit read per loan. (c) Lapse only on a protected-vault lock: rejected, the review asked for a lapse on any lock generation change, the same stamp the sale instruction uses.
+
+**Recommendation.** Ship it behind its switch, off, with the keeper read added; turn it on per network after the app states the cover to the source lender.
