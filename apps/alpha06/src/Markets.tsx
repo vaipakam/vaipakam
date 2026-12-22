@@ -1,3 +1,6 @@
+import './marketFilters.css'
+import { marketMatches, persistMarketPreference, readMarketPreference, recordMarket } from './marketPreferences.ts'
+import { names } from './model.ts'
 import { WalletAction } from './walletContext.ts'
 import { recentLoans } from './discovery.ts'
 import { Help } from './help/Guide.tsx'
@@ -68,8 +71,15 @@ function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => voi
 export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books; side?: string }) {
   const [q, set] = useState(''),
     [tab, choose] = useState('Active'),
-    [sort, order] = useState('Orders')
-  const [stars, save] = useState((localStorage.getItem('watch') ?? '').split(',').filter(Boolean))
+    [sort, order] = useState(() => {
+      const value = readMarketPreference('alpha06:sort')[0]
+      return ['Name', 'Recent loans'].includes(value) ? value : 'Orders'
+    })
+  const [stars, save] = useState(() => readMarketPreference('watch'))
+  const [loan, setLoan] = useState('')
+  const [pledge, setPledge] = useState('')
+  const [temporary, warn] = useState(false)
+  const opened = readMarketPreference('alpha06:opened')
   const rows = books.flatMap(({ id, feed }) =>
     pairs.map((pair) => ({
       id,
@@ -82,8 +92,9 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
   )
   const list = rows
     .filter(
-      ({ pair, orders, loans, assets, key }) =>
-        [pair.id, assets[pair.coin], assets[pair.pledge]].join(' ').toLowerCase().includes(q.trim().toLowerCase()) &&
+      ({ pair, orders, loans, assets, key, id }) =>
+        (!loan || loan === pair.coin) && (!pledge || pledge === pair.pledge) &&
+        marketMatches(q, [pair.id, assets[pair.coin], assets[pair.pledge], chains.find(c=>c.id===id)?.name ?? '']) &&
         (tab === 'Active' ? orders.length || loans.length : tab === 'Watchlist' ? stars.includes(key) : true),
     )
     .sort((a, b) =>
@@ -133,7 +144,10 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <SearchBox q={q} set={set} placeholder={t('Search markets')} />
           <label className="sort">
             <ArrowDownUp />
-            <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
+            <select value={sort} aria-label="Sort markets" onChange={(e) => {
+              order(e.target.value)
+              if (!persistMarketPreference('alpha06:sort', [e.target.value])) warn(true)
+            }}>
               {['Orders', 'Name', 'Recent loans'].map((x) => (
                 <option key={x}>{x}</option>
               ))}
@@ -141,6 +155,25 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           </label>
         </div>
       </div>
+      <details className="panel pad marketFilters">
+        <summary>Filters and recent markets{loan || pledge ? ' · ' + (loan || 'Any') + ' / ' + (pledge || 'Any') : ''}</summary>
+        <div className="privGrid">
+          <label>Loan asset<select aria-label="Loan asset" value={loan} onChange={e=>setLoan(e.target.value)}>
+            <option value="">All</option>{names.map(n=><option key={n}>{n}</option>)}
+          </select></label>
+          <label>Collateral asset<select aria-label="Collateral asset" value={pledge} onChange={e=>setPledge(e.target.value)}>
+            <option value="">All</option>{names.map(n=><option key={n}>{n}</option>)}
+          </select></label>
+        </div>
+        <button onClick={()=>{setLoan(''); setPledge(''); set('')}}>Clear asset filters and search</button>
+        <p>Recent markets · this tab and selected networks</p>
+        {opened.map(k=>rows.find(r=>r.key===k)).filter(r=>r!==undefined).map(r=>
+          <a className="between" key={r.key} href={marketLink(r.id, 'markets/'+r.pair.id + (side ? '/' + side : ''))}
+            onClick={()=>recordMarket(r.key)}>{r.pair.coin} / {r.pair.pledge} <Badge id={r.id}/></a>)}
+        {!opened.some(k=>rows.some(r=>r.key===k)) && <small>No recent markets here.</small>}
+      </details>
+      {tab==='Watchlist' && <small>Watchlist · saved in this browser when storage is available.</small>}
+      {temporary && <p role="status">Browser storage unavailable. Changes apply to this view only.</p>}
       <section className="panel pairs">
         <div className="pairline labels">
           <span>Loan / Collateral</span>
@@ -162,12 +195,12 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                 onClick={() => {
                   const next = starred ? stars.filter((x) => x !== key) : [...stars, key]
                   save(next)
-                  localStorage.setItem('watch', next.join(','))
+                  if (!persistMarketPreference('watch', next)) warn(true)
                 }}
               >
                 <Star fill={starred ? 'currentColor' : 'none'} />
               </button>
-              <a className="pairline" href={marketLink(id, 'markets/' + pair.id + (side ? '/' + side : ''))}>
+              <a className="pairline" onClick={()=>recordMarket(key)} href={marketLink(id, 'markets/' + pair.id + (side ? '/' + side : ''))}>
                 <div>
                   <Identity pair={pair} />
                   <Badge id={id} />

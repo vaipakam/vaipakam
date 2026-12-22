@@ -222,6 +222,9 @@ Refuse a protected Ready limit below principal for either side before approvals.
 
 ## Discovery, networks and NFT positions
 
+Filter both assets, search by network and symbol, then star a pair. Verify network-specific recent links and the storage failure notice. Search for a missing pair and clear filters.
+
+
 - Run test:markets and test:access for deployment selection, watch and order identity, filter boundaries, wrong-network holder data, counters, cache separation and language fallback.
 - The welcome browser journey visits Home, changes direction and checks the rental and NFT collateral entry points. Confirm a negative token ID blocks review. Check translations and header sizing on a phone in both themes.
 - On the isolated archive fork scripts/items.ts uses disposable signers for risk delays, ownership refusal, changed terms, posting, funding, returning a rental, paying an NFT-backed loan and claiming both sides. Confirm terminal state, withdrawal from the vault, wallet ownership and fork restoration. For a protected wallet, review the queued token number, wait for release, then verify ownership. Check that an expired listing remains cancellable and that any unusual APR needs separate confirmation.

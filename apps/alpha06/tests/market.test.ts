@@ -103,3 +103,11 @@ test('history stays bounded as settled loans accumulate', async () => {
   assert.equal(calls, 1)
   assert.equal(loans[0].loanId, 5001)
 })
+
+import { marketMatches, readMarketPreference, persistMarketPreference } from '../src/marketPreferences.ts'
+test('market discovery matches multiple fields and tolerates unavailable browser storage', () => {
+  assert.ok(marketMatches('arb mUSDC / tliq', ['Arbitrum Sepolia', 'mUSDC-tLIQ']))
+  assert.equal(marketMatches('base 0x23', ['Base','0x12']), false)
+  assert.deepEqual(readMarketPreference('watch'), [])
+  assert.equal(persistMarketPreference('watch',['pair']), false)
+})
