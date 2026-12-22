@@ -142,7 +142,7 @@ describe('countReadersFor', () => {
     (async (url: RequestInfo | URL, init?: RequestInit) => {
       const host = new URL(String(url instanceof Request ? url.url : url)).hostname;
       const { id, method } = JSON.parse(String(init?.body)) as { id: number; method: string };
-      return down(host) ? new Response('', { status: 503 }) : new Response(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'eth_chainId' ? '0x14a34' : '0x1' }));
+      return down(host) ? new Response('', { status: 503 }) : new Response(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'eth_chainId' ? (host.includes('other') ? '0x1' : '0x14a34') : '0x1' }));
     }) as unknown as typeof fetch;
   const read = async (list: string, checks: string[], down: (host: string) => boolean) => {
     resetProviderHealth();
@@ -157,6 +157,12 @@ describe('countReadersFor', () => {
     expect(answers.map((a) => a.company)).toEqual(['two.invalid', 'two.invalid']);
     expect(planNonceFills(answers, []).ok).toBe(false);
     expect(planNonceFills(await read(list, [], () => false), []).ok).toBe(true);
+  });
+
+  it('takes no answer from a provider of another network', async () => {
+    const own = 'https://rpc.one.invalid';
+    expect((await read(own, ['https://rpc.other.invalid/'], () => false)).map((a) => a.company)).toEqual(['one.invalid']);
+    expect((await read(`${own} https://rpc.other.invalid`, [], () => false)).map((a) => a.company)).toEqual(['one.invalid']);
   });
 });
 
