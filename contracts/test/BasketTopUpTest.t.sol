@@ -6,7 +6,6 @@ import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibStandingInstructions} from "../src/libraries/LibStandingInstructions.sol";
-import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
@@ -61,15 +60,21 @@ contract BasketTopUpTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](1);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
-        sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
-        sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
-        sel[3] = IBasketLienHost.consolidateBasketLegs.selector;
-        sel[4] = IBasketLienHost.incrementBasketLegLien.selector;
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        // #4537 part B — CollateralLienFacet routes the lien seam; this
+        // suite's stubs replace it to observe the calls on a seeded basket
+        // that has no basket lien.
+        bytes4[] memory seam = new bytes4[](3);
+        seam[0] = IBasketLienHost.decrementBasketLegLien.selector;
+        seam[1] = IBasketLienHost.incrementBasketLegLien.selector;
+        seam[2] = IBasketLienHost.consolidateBasketLegs.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        cuts[1] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Replace, functionSelectors: seam
         });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
     }
@@ -92,7 +97,8 @@ contract BasketTopUpTest is SetupTest {
 
     function _createLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(
+            address(diamond),
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -126,7 +132,8 @@ contract BasketTopUpTest is SetupTest {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

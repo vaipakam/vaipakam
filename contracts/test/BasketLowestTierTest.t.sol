@@ -11,8 +11,6 @@ import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
-import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
-import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibBasketAcceptTerms} from "../src/libraries/LibBasketAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -113,29 +111,42 @@ contract BasketLowestTierTest is SetupTest {
         legs[1] = LibBasketAcceptTerms.CollateralLeg(b, 1_300 ether, 0, 0);
     }
 
-    /// @dev Signs the borrower's acceptance first, then accepts expecting
-    ///      `expected` (the signing reads the Diamond, so the expectation is
-    ///      armed only for the accept itself).
-    function _accept(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs, bytes memory expected)
+    /// @dev The borrower's acceptance of `legs`, signed for its own vault.
+    function _signed(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs)
         internal
+        returns (LibBasketAcceptTerms.BasketAcceptTerms memory b, bytes memory sig)
     {
-        LibBasketAcceptTerms.BasketAcceptTerms memory b;
         b.terms = LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
         b.terms.maxLiqDiscountBps = 0;
         b.legs = legs;
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(borrowerPk, LibBasketAcceptTerms.digestFor(b, address(diamond)));
-        bytes memory sig = abi.encodePacked(r, s, v);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+            borrowerPk, LibBasketAcceptTerms.digestFor(b, LibAcceptTestSigner.vaultOf(address(diamond), borrower))
+        );
+        sig = abi.encodePacked(r, s, v);
+    }
+
+    /// @dev The accept is refused with `expected`. Signed first, since the
+    ///      signing reads the Diamond.
+    function _refused(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs, bytes memory expected)
+        internal
+    {
+        (LibBasketAcceptTerms.BasketAcceptTerms memory b, bytes memory sig) = _signed(offerId, legs);
         vm.prank(borrower);
         vm.expectRevert(expected);
         BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
     }
 
-    /// @dev The accept passed every opening check and reached the basket's
-    ///      lien, which refuses by name until part B fills it in.
-    function _reachesTheLien() internal pure returns (bytes memory) {
-        return abi.encodeWithSelector(
-            LibLoanCollateral.BasketNotSupported.selector, LibEncumbrance.CREATE_BASKET_COLLATERAL_LIEN
-        );
+    /// @dev The accept opens the loan with exactly `legs` as its basket.
+    function _fills(uint256 offerId, LibBasketAcceptTerms.CollateralLeg[] memory legs) internal {
+        (LibBasketAcceptTerms.BasketAcceptTerms memory b, bytes memory sig) = _signed(offerId, legs);
+        vm.prank(borrower);
+        uint256 loanId = BasketAcceptFacet(address(diamond)).acceptBasketOffer(offerId, b, sig);
+        (, LibVaipakam.BasketLeg[] memory held) = BasketFacet(address(diamond)).getLoanCollateral(loanId);
+        assertEq(held.length, legs.length, "every pledged asset is a leg");
+        for (uint256 i; i < legs.length; ++i) {
+            assertEq(held[i].asset, legs[i].asset);
+            assertEq(held[i].amount, legs[i].amount);
+        }
     }
 
     function _below(address asset, uint8 tier, uint8 lowest) internal pure returns (bytes memory) {
@@ -292,10 +303,10 @@ contract BasketLowestTierTest is SetupTest {
         _setLowest(2);
         uint256 offerId = _postLender();
         _tier(legC, 1);
-        _accept(offerId, _legs(mockCollateralERC20, legC), _below(legC, 1, 2));
+        _refused(offerId, _legs(mockCollateralERC20, legC), _below(legC, 1, 2));
 
         _tier(legC, 2);
-        _accept(offerId, _legs(mockCollateralERC20, legC), _reachesTheLien());
+        _fills(offerId, _legs(mockCollateralERC20, legC));
     }
 
     /// @notice A narrowing after posting is asked at the fill: the offer
@@ -310,8 +321,8 @@ contract BasketLowestTierTest is SetupTest {
         vm.prank(pauserOnly);
         BasketFacet(address(diamond)).setBasketLowestTier(2);
 
-        _accept(offerId, _legs(mockCollateralERC20, legC), _below(legC, 1, 2));
-        _accept(offerId, _legs(mockCollateralERC20, legB), _reachesTheLien());
+        _refused(offerId, _legs(mockCollateralERC20, legC), _below(legC, 1, 2));
+        _fills(offerId, _legs(mockCollateralERC20, legB));
     }
 
     /// @notice The accept preview reports the refusal the accept raises.
