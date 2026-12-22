@@ -386,6 +386,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   BasketRepaySettled: { label: 'Basket loan repayment from a collateral sale', category: 'loan-repay', priority: 86 },
   // #4537 C3c — the exit instruction ran on a basket loan; its BasketRepaySettled row states the amounts.
   BasketExitRun: { label: 'Basket loan exit instruction ran', category: 'loan-repay', priority: 85 },
+  // #4537 A4 — the standing top-up on a basket loan (reserve into one leg), and naming that leg.
+  BasketLegTopUpRun: { label: 'Basket loan leg topped up from reserve', category: 'collateral', priority: 30 },
+  ReserveLegSet: { label: 'Reserve leg set for a basket borrowing', category: 'loan-modify', priority: 40 },
   // #4537 C4 — a basket closed out in kind after a leg found no sale route.
   // The split is final; only the lender side's slices stay in the borrower's
   // vault under the lien, owed to the lender's side until their claim. They

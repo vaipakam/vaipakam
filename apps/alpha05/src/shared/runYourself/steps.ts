@@ -140,6 +140,9 @@ export const NOT_OFFERED_PASSES: Readonly<Record<string, NotOfferedReason>> = {
 export const NOT_OFFERED_STEPS: Readonly<Record<string, NotOfferedReason>> = {
   'OfferMatchFacet.matchOffers': 'matching',
   'OfferMatchIntentFacet.matchIntent': 'matching',
+  // #4537 part D: the matcher's basket step pairs a basket offer with an
+  // offer, as market making, not a step on one loan.
+  'BasketMatchFacet.matchBasketOffers': 'matching',
   'LenderIntentFacet.recommitHeldToIntent': 'ownStepElsewhere',
   'LenderIntentFacet.rollIntentLoan': 'claimInstead',
 };

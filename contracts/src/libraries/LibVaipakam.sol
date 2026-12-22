@@ -9939,6 +9939,12 @@ library LibVaipakam {
         ///      ({LibAutoExtend.isBaseTerm}); 0 = unset, read as
         ///      {LibAutoExtend.DEFAULT_TERM_DAYS}.
         uint16 termAfterContinuingDays;
+        /// @dev #4537 A4 — on a basket borrowing (zero `collateralAsset`),
+        ///      the one leg asset its collateral reserve holds and its top-up
+        ///      adds to; zero until the owner names it
+        ///      (`StandingInstructionFacet.setReserveLeg`). Unused on a
+        ///      single-asset borrowing, whose reserve holds `collateralAsset`.
+        address reserveLegAsset;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`

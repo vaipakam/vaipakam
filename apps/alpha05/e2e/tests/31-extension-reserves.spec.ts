@@ -47,7 +47,7 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   await connectWallet(page);
   // Every kind of payout Claims lists is on the page: nothing points elsewhere.
   await expect(page.getByTestId('claims-not-yet')).toHaveCount(0);
-  const section = page.getByRole('region', { name: 'Extension reserves' });
+  const section = page.getByRole('region', { name: 'Borrowing reserves' });
   const row = section.locator(`[data-reserve-row="${b}"]`);
   await expect(row.getByTestId(`reserve-amount-${b}`)).toContainText('0.05 WETH', { timeout: 60_000 });
   await expect(row).toContainText(`Borrowing #${b}`);

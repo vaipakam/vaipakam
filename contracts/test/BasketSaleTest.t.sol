@@ -105,6 +105,7 @@ contract BasketSaleTestHost is IBasketLienHost {
         emit LegLienDrawn(loanId, legIndex, amount);
     }
 
+    /// @dev Part B's lien raise (#4537 A4, C4), recorded only.
     function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
         emit LegLienAdded(loanId, legIndex, amount);
     }

@@ -208,7 +208,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
 
         vm.prank(nominee);
         vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, nominee, uint32(1)));
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
 
         LibVaipakam.Loan memory afterL = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(afterL.startTime, before.startTime, "no new term started");
@@ -218,7 +218,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         vm.prank(nominee);
         LegalFacet(address(diamond)).acceptTerms(1, h1);
         vm.prank(nominee);
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
         assertGt(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, before.startTime, "renews once current");
     }
 
