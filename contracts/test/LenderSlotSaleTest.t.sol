@@ -29,6 +29,7 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {DiamondReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderSlotSaleTest
@@ -68,7 +69,7 @@ contract LenderSlotSaleTest is InstantMarketBase {
         vm.prank(lender2);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender2);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
         if (buys) _buys(lender2, true);
         _age();
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);

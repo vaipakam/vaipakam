@@ -83,14 +83,17 @@ import { getChainConfigs } from './env';
 import {
   buildKeeperContext,
   passIsArmed,
+  subStepArmed,
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
+import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
+import { previewBasketMatch, readBasketLegs, runBasketMatchWalk, submitBasketMatch } from './basketMatch';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -107,6 +110,9 @@ import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 // ABI that no longer carries it left the intent-fill confirmation unable to
 // encode the call at runtime, hidden by the `as Abi` casts.
 export const PREVIEW_INTENT_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewIntent');
+// #4734 — `previewMatch` moved off OfferMatchFacet (to MatchPreviewFacet), so
+// it is taken from the combined Diamond ABI for the same reason.
+export const PREVIEW_MATCH_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'function' && x.name === 'previewMatch');
 const MATCHER_ABI: Abi = [
   ...(MetricsFacetABI as Abi),
   ...(OfferCreateFacetABI as Abi),
@@ -116,6 +122,7 @@ const MATCHER_ABI: Abi = [
   ...(OfferMatchIntentFacetABI as Abi), // matchIntent — its own host since #1219
   ...(RiskAccessFacetABI as Abi),
   ...PREVIEW_INTENT_ABI,
+  ...PREVIEW_MATCH_ABI,
   ...(AdminFacetABI as Abi), // keepersPaused() self-gate (Codex #748 r3)
   ...(LenderIntentFacetABI as Abi), // rollIntentLoan — #625 WI-2c part 2b
   ...(LenderIntentViewFacetABI as Abi), // the intent feeds + priority snapshot
@@ -198,6 +205,35 @@ export interface OfferLite {
   // re-priced offers.
   createdAt: bigint;
   termsSetAt: bigint;
+  // #4475 — the borrower's bound on the loan's opening stamp: the lowest
+  // liquidation line and the largest liquidation discount the borrower
+  // accepts. Read only on a borrower's offer ({@link stampMissesBound}).
+  minLiquidationLtvBps: number;
+  maxLiqDiscountBps: number;
+  // #4734 — a borrower request's due-by date (block timestamp, seconds; 0 or
+  // absent = none). A fill of such a request takes the whole days left to the
+  // date as its term, so `durationDays` is only its term at creation; the
+  // terms a fill could take around the read are in `termWindow`.
+  dueBy?: bigint;
+  termWindow?: { lo: bigint; hi: bigint };
+  /** #3621 / #4733 — the lender offer's "either" bits
+   *  (`LibVaipakam.LIFECYCLE_FLEX_*`). Read only on a lender's offer
+   *  ({@link termsFit}); 0 on an offer read from a Diamond that predates it. */
+  lifecycleFlex: number;
+}
+
+/** #4733 — `LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM`: a full-term-interest
+ *  lender offer takes a full-term borrower offer of the same or a shorter
+ *  term. */
+export const LIFECYCLE_FLEX_SHORTER_TERM = 4;
+
+/** #4475 — what a loan on one collateral would stamp at opening now
+ *  (`getOpeningStamp`), and whether the collateral is liquid: collateral
+ *  that is not liquid stamps no line and no discount, so it meets any bound. */
+export interface OpeningStamp {
+  liquid: boolean;
+  line: number;
+  discount: number;
 }
 
 export interface MatchPreview {
@@ -242,7 +278,8 @@ const FILL_MODE_AON = 1;
 //  AggregatorPaused, Inactive, RetiredVpfiLending, KeeperUnauthorized,
 //  BelowMinFill, ExposureExceeded, DurationTooLong, FullTermRequired,
 //  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …,
-//  PairUnpriced = 28, BackstopDailyLimit = 29, TakeoverOffer = 30):
+//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30,
+//  DueByTooClose = 31 (#4734)):
 
 /** GLOBAL codes — identical for every intent + borrower this tick, so the whole
  *  pass stops (Codex #748 r2/r3). 3/4 (the master kill-switches) additionally
@@ -291,6 +328,13 @@ const INTENT_ERR_INTENT_DISABLED = 4;
  *  borrower. Named here so the scope is pinned by a test rather than left to
  *  the default. */
 export const INTENT_ERR_TAKEOVER_OFFER = 30;
+
+/** `IntentError.DueByTooClose` (31, #4734): the borrower request names a
+ *  due-by date with less than one whole day left, so no loan opens from it
+ *  any more. Like {@link INTENT_ERR_TAKEOVER_OFFER} it is the BORROWER
+ *  request's verdict, so it stays in the borrower scope: this pairing is
+ *  skipped and the slot goes on to its next borrower. */
+export const INTENT_ERR_DUE_BY_TOO_CLOSE = 31;
 
 /** INTENT-level codes — identical for every BORROWER of this intent, so abandon
  *  the intent (not just the one borrower) rather than burning a preview per
@@ -451,10 +495,14 @@ interface IntentPreview {
 // After the fill pass, the keeper pages the on-chain registry of fully-repaid
 // intent loans (`getRollableIntentLoans`, the WI-2c part-2a discovery surface)
 // and AUTO-ROLLS each via `rollIntentLoan` — re-lending the proceeds straight
-// back into the lender's intent capital with no claim/refund round-trip. The
-// keeper must hold the lender's `KEEPER_ACTION_AUTO_ROLL` delegation (or be the
-// owner); a loan it isn't delegated for reverts, so the pass skips every later
-// loan with the SAME owner once one reverts for that reason.
+// back into the lender's intent capital with no claim/refund round-trip. Since
+// #3934 (K3) anyone may run the roll and the re-commit for a slot whose owner
+// leaves "lend again what comes back" on (`getRelendReturns`); there is no
+// keeper delegation and no `keepersPaused` gate on this step. The pass reads
+// that setting once per slot and leaves every loan of a slot with it off to
+// its owner. A slot the roll still refuses (`RelendReturnsOff`: the setting
+// changed, or the owner's account is locked or retired) is skipped for the
+// rest of the run.
 // ═══════════════════════════════════════════════════════════════════════
 
 /** Pagination size for `getRollableIntentLoans`. */
@@ -466,6 +514,10 @@ export interface RollableIntentLoan {
   owner: Address;
   lendingAsset: Address;
   collateralAsset: Address;
+  /** #3626 — the slot the loan was filled from; the roll returns to it, and
+   *  its "lend again what comes back" setting decides whether the keeper may
+   *  run the step (#3934 K3). */
+  slot: number;
   amount: bigint;
   /** #3629 — an OPEN loan with payments held for the lender position (a
    *  `recommitHeldToIntent` candidate); false for a fully repaid loan (a
@@ -485,20 +537,48 @@ function bucketKey(o: OfferLite): string {
 }
 
 /**
- * The match core's term rule (`LibOfferMatch`, #3615), checked before a
- * preview is spent on a pair: equal terms always fit, and when both offers
- * chose pro-rata interest a borrower term below the lender's fits too (the
- * loan runs the borrower's term). A full-term pair still needs equal terms.
- * The preview stays the authority; this only keeps pairs it would refuse
- * from using the budget.
+ * The match core's term rule (`LibOfferMatch._durationsAgree`, #3615,
+ * #4733), checked before a preview is spent on a pair: equal terms always
+ * fit. A borrower term below the lender's fits when both offers use the same
+ * interest mode and either that mode is pro-rata, or it is full-term and the
+ * lender offer is marked "this term or shorter" ({@link
+ * LIFECYCLE_FLEX_SHORTER_TERM}); the loan runs the borrower's term. The
+ * preview stays the authority; this only keeps pairs it would refuse from
+ * using the budget.
  */
 export function termsFit(lender: OfferLite, borrower: OfferLite): boolean {
-  if (lender.durationDays === borrower.durationDays) return true;
-  return !lender.useFullTermInterest && !borrower.useFullTermInterest && borrower.durationDays < lender.durationDays;
+  const l = fillTerms(lender);
+  const b = fillTerms(borrower);
+  if (l === null || b === null) return false;
+  // Some term each side could take is equal (a fixed-term offer's window is
+  // its one term).
+  if (l.lo <= b.hi && b.lo <= l.hi) return true;
+  // Otherwise only a borrower term below the lender's can fit, with the same
+  // interest mode on both sides: pro-rata, or full-term with the lender's
+  // "this term or shorter" mark (#4733).
+  if (!(b.lo < l.hi)) return false;
+  if (lender.useFullTermInterest !== borrower.useFullTermInterest) return false;
+  return !lender.useFullTermInterest || (lender.lifecycleFlex & LIFECYCLE_FLEX_SHORTER_TERM) !== 0;
 }
 
-function liftOffer(raw: Record<string, unknown>): OfferLite {
+/** #4734 — the terms a fill of `o` could take, as an inclusive window with its
+ *  low end raised to the shortest term a fill may take; null when no fill can
+ *  be taken (a due-by request with less than one whole day left,
+ *  `DueByTooClose`). An offer read without a window, or with no due-by date,
+ *  has its own term at both ends. Pure. */
+export function fillTerms(o: Pick<OfferLite, 'durationDays' | 'termWindow'>): { lo: bigint; hi: bigint } | null {
+  const w = o.termWindow ?? { lo: o.durationDays, hi: o.durationDays };
+  if (o.termWindow === undefined) return w;
+  if (w.hi < DUE_BY_MIN_TERM_DAYS) return null;
+  return { lo: w.lo < DUE_BY_MIN_TERM_DAYS ? DUE_BY_MIN_TERM_DAYS : w.lo, hi: w.hi };
+}
+
+export function liftOffer(raw: Record<string, unknown>, nowSec: bigint = BigInt(Math.floor(Date.now() / 1000))): OfferLite {
+  const durationDays = BigInt(raw['durationDays'] as bigint | number);
+  // An offer read from a Diamond that predates #4734 carries no due-by date.
+  const dueBy = BigInt((raw['dueBy'] as bigint | number | undefined) ?? 0);
   return {
+    ...(dueBy === 0n ? {} : { dueBy, termWindow: termWindow({ durationDays, dueBy }, nowSec) }),
     id: BigInt(raw['id'] as bigint | number),
     creator: raw['creator'] as Address,
     offerType: Number(raw['offerType']),
@@ -507,7 +587,7 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     collateralAssetType: Number(raw['collateralAssetType']),
     lendingAsset: raw['lendingAsset'] as Address,
     collateralAsset: raw['collateralAsset'] as Address,
-    durationDays: BigInt(raw['durationDays'] as bigint | number),
+    durationDays,
     amount: BigInt(raw['amount'] as bigint | number),
     amountMax: BigInt(raw['amountMax'] as bigint | number),
     amountFilled: BigInt(raw['amountFilled'] as bigint | number),
@@ -517,7 +597,80 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     allowsPartialRepay: Boolean(raw['allowsPartialRepay']),
     createdAt: BigInt((raw['createdAt'] as bigint | number | undefined) ?? 0),
     termsSetAt: BigInt((raw['termsSetAt'] as bigint | number | undefined) ?? 0),
+    // An offer read from a Diamond that predates #4475 carries no bound:
+    // read it as none, so nothing is skipped on its account.
+    minLiquidationLtvBps: Number((raw['minLiquidationLtvBps'] as number | undefined) ?? 0),
+    maxLiqDiscountBps: Number((raw['maxLiqDiscountBps'] as number | undefined) ?? 10_000),
+    lifecycleFlex: Number((raw['lifecycleFlex'] as number | undefined) ?? 0),
   };
+}
+
+/**
+ * #4475 — true when a loan opened from borrower offer `o` now would take a
+ * stamp outside the borrower's bound, so any match or fill of it would revert
+ * `OpeningStampBelowBound`. The keeper drops such an offer before paying for a
+ * preview. A lender's offer, an unread stamp or a collateral that is not
+ * liquid is never dropped: the contract is the judge, and this only saves a
+ * call that would fail.
+ */
+export function stampMissesBound(o: OfferLite, stamp: OpeningStamp | undefined): boolean {
+  if (o.offerType !== OFFER_TYPE_BORROWER || !stamp || !stamp.liquid) return false;
+  return stamp.line < o.minLiquidationLtvBps || stamp.discount > o.maxLiqDiscountBps;
+}
+
+/** `getOpeningStamp` and `checkLiquidity`, from the combined Diamond ABI so a
+ *  later move of either host cannot leave the read unencodable. */
+const OPENING_STAMP_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
+  (x) => x.type === 'function' && (x.name === 'getOpeningStamp' || x.name === 'checkLiquidity'),
+);
+
+/** `LibVaipakam.LiquidityStatus.Liquid`. */
+const LIQUIDITY_LIQUID = 0;
+
+/**
+ * #4475 — the opening stamp of each ERC-20 collateral a borrower's offer in
+ * `offers` names, keyed by lower-cased address. One read for the lot, under
+ * the run's read deadline (`settledRead`): an asset whose read fails or is
+ * still in flight at `deadlineMs` is left out, so its offers are not dropped
+ * and the filter never spends the walk's time.
+ */
+export async function readOpeningStamps(
+  ctx: KeeperContext,
+  offers: readonly OfferLite[],
+  deadlineMs: number,
+): Promise<Map<string, OpeningStamp>> {
+  const assets = [
+    ...new Set(
+      offers
+        .filter((o) => o.offerType === OFFER_TYPE_BORROWER && o.collateralAssetType === 0)
+        .map((o) => o.collateralAsset.toLowerCase()),
+    ),
+  ] as Address[];
+  const out = new Map<string, OpeningStamp>();
+  if (assets.length === 0) return out;
+  let results: Awaited<ReturnType<typeof settledRead>>;
+  try {
+    results = await settledRead(
+      ctx.client,
+      assets.flatMap((asset) => [
+        { address: ctx.diamond, abi: OPENING_STAMP_ABI, functionName: 'checkLiquidity' as const, args: [asset] as const },
+        { address: ctx.diamond, abi: OPENING_STAMP_ABI, functionName: 'getOpeningStamp' as const, args: [asset] as const },
+      ]),
+      `matcher chain=${ctx.chainId} openingStamp`,
+      deadlineMs, // an unread stamp drops nothing
+    );
+  } catch (err) {
+    console.log(`[matcher] chain=${ctx.chainId} opening stamp read failed: ${summarizeFailure(err, 200)}`);
+    return out;
+  }
+  assets.forEach((asset, i) => {
+    const liq = results[2 * i];
+    const stamp = results[2 * i + 1];
+    if (liq?.status !== 'success' || stamp?.status !== 'success') return;
+    const [line, discount] = stamp.result as readonly [number, number];
+    out.set(asset, { liquid: Number(liq.result) === LIQUIDITY_LIQUID, line: Number(line), discount: Number(discount) });
+  });
+  return out;
 }
 
 /** The active offers, walked from an offer that moves each run, each page
@@ -1279,11 +1432,16 @@ export async function priorityState(
  *  the borrower scan and by the post-capacity gate (#2564 r1), so an intent no
  *  borrower could fill never spends a priority read. Pure. */
 export function borrowerFitsIntent(intent: LenderIntentSummary, b: OfferLite): boolean {
+  const terms = fillTerms(b);
   return !(
     b.lendingAsset.toLowerCase() !== intent.lendingAsset.toLowerCase() ||
     b.collateralAsset.toLowerCase() !== intent.collateralAsset.toLowerCase() ||
     b.creator.toLowerCase() === intent.owner.toLowerCase() || // self-trade
-    Number(b.durationDays) > intent.maxDurationDays ||
+    // #4734 — a due-by request's term is the days left now; the shortest
+    // term a fill of it could take must be within the slot's longest, and
+    // a request too close to its date fills no more.
+    terms === null ||
+    Number(terms.lo) > intent.maxDurationDays ||
     // The protocol's lifecycle rule (#3619, `LibIntentTerms.lifecycleVerdict`):
     // pro-rata interest only from an intent that opted in, and partial
     // repayment only on pro-rata interest.
@@ -1656,6 +1814,7 @@ function liftRollable(raw: Record<string, unknown>): RollableIntentLoan {
     owner: raw['owner'] as Address,
     lendingAsset: raw['lendingAsset'] as Address,
     collateralAsset: raw['collateralAsset'] as Address,
+    slot: Number((raw['slot'] as bigint | number | undefined) ?? 0),
     amount: BigInt(raw['amount'] as bigint | number),
     open: Boolean(raw['open']),
     held: BigInt((raw['held'] as bigint | number | undefined) ?? 0),
@@ -1793,12 +1952,44 @@ const ROLL_LEFT_TO_CLAIM = new Set([
   'LenderIntentEnded', // #3618 — the intent's lend-until time leaves no room
 ]);
 
-/** The roll pass's verdict on a failed `rollIntentLoan` estimate. Pure;
- *  pinned by the tests. */
-export function rollEstimateRefusal(err: unknown): 'unauthorized' | 'leftToClaim' | 'failed' {
-  if (redactedError(err, { stack: false }).includes('KeeperAccessRequired')) return 'unauthorized';
+/** The roll pass's verdict on a failed `rollIntentLoan` /
+ *  `recommitHeldToIntent` estimate. `relendOff` is the slot's refusal to be
+ *  run by anyone but its owner (#3934 K3). Pure; pinned by the tests. */
+export function rollEstimateRefusal(err: unknown): 'relendOff' | 'leftToClaim' | 'failed' {
   const name = revertErrorName(err);
+  if (name === 'RelendReturnsOff') return 'relendOff';
   return name !== null && ROLL_LEFT_TO_CLAIM.has(name) ? 'leftToClaim' : 'failed';
+}
+
+/** The key of the slot a registry row's loan returns to: one
+ *  `getRelendReturns` read answers every loan of the slot. Pure. */
+export function relendSlotKey(loan: RollableIntentLoan): string {
+  return [
+    loan.owner.toLowerCase(),
+    loan.lendingAsset.toLowerCase(),
+    loan.collateralAsset.toLowerCase(),
+    loan.slot,
+  ].join('|');
+}
+
+/** Whether the slot lends again what comes back, so anyone may run its roll
+ *  and re-commit (`LenderIntentViewFacet.getRelendReturns`, #3934 K3). Null
+ *  when it cannot be read; the slot's loans then wait for the next run. */
+async function readRelendReturns(ctx: KeeperContext, loan: RollableIntentLoan): Promise<boolean | null> {
+  try {
+    const [enabled] = (await ctx.client.readContract({
+      address: ctx.diamond,
+      abi: MATCHER_ABI,
+      functionName: 'getRelendReturns',
+      args: [loan.owner, loan.lendingAsset, loan.collateralAsset, loan.slot],
+    })) as readonly [boolean, boolean];
+    return enabled;
+  } catch (err) {
+    console.log(
+      `[matcher] chain=${ctx.chainId} roll pass: re-lend setting unread for loan=${Number(loan.loanId)}'s slot, left for the next run: ${summarizeFailure(err, 200)}`,
+    );
+    return null;
+  }
 }
 
 /** The platform's VPFI token, lower-cased, or null when it does not read (the
@@ -1823,9 +2014,9 @@ async function submitRoll(
   ctx: KeeperContext,
   loanId: bigint,
   route: RollRoute,
-): Promise<{ ok: boolean; unauthorized: boolean }> {
+): Promise<{ ok: boolean; relendOff: boolean }> {
   const account = ctx.wallet.account;
-  if (!account) return { ok: false, unauthorized: false };
+  if (!account) return { ok: false, relendOff: false };
   const { functionName } = route;
   let hash: Hex;
   try {
@@ -1838,12 +2029,12 @@ async function submitRoll(
       chain: ctx.wallet.chain,
     });
   } catch (err) {
-    const errStr = redactedError(err, { stack: false });
-    // KeeperAccessRequired — the keeper isn't AUTO_ROLL-delegated for this loan's
-    // owner; every later loan with the SAME owner is equally unrollable, so the
-    // caller skips them rather than re-probing each.
-    const unauthorized = errStr.includes('KeeperAccessRequired');
-    if (!unauthorized) {
+    // RelendReturnsOff — the slot stopped lending again what comes back (or
+    // its owner's account was locked or retired) since the setting was read;
+    // every later loan of the SAME slot is refused alike, so the caller skips
+    // them rather than re-probing each.
+    const relendOff = revertErrorName(err) === 'RelendReturnsOff';
+    if (!relendOff) {
       reportSendError(
         `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loanId)}`,
         err,
@@ -1851,7 +2042,7 @@ async function submitRoll(
         console.log,
       );
     }
-    return { ok: false, unauthorized };
+    return { ok: false, relendOff };
   }
   try {
     const receipt = await ownReceipt(ctx.client, {
@@ -1862,26 +2053,28 @@ async function submitRoll(
       console.log(
         `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loanId)} reverted on-chain tx=${hash}`,
       );
-      return { ok: false, unauthorized: false };
+      return { ok: false, relendOff: false };
     }
   } catch (err) {
     console.log(
       `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loanId)} receipt wait failed tx=${hash}: ${summarizeFailure(err, 200)}`,
     );
-    return { ok: false, unauthorized: false };
+    return { ok: false, relendOff: false };
   }
   console.log(
     `[matcher] chain=${ctx.chainId} ${functionName === 'rollIntentLoan' || functionName === 'rollLoan' ? 'intent-rolled' : 'held-recommitted'} loan=${Number(loanId)}${route.address === ctx.diamond ? '' : ` via adapter ${route.address}`} tx=${hash}`,
   );
-  return { ok: true, unauthorized: false };
+  return { ok: true, relendOff: false };
 }
 
 /**
  * Auto-roll pass: page all fully-repaid intent loans + roll each via
  * `rollIntentLoan`. Shares the per-tick submit budget (`submitsUsed`) + wall-time
- * budget with the match/fill passes, and self-gates on `keepersPaused` (re-read
- * before each submit). A loan whose owner the keeper isn't AUTO_ROLL-delegated
- * for reverts; every later loan with that owner is then skipped. A loan worth
+ * budget with the match/fill passes. It runs a slot's loans only while that
+ * slot lends again what comes back (`getRelendReturns`, read once per slot,
+ * #3934 K3); it does not read `keepersPaused`, which no longer gates this open
+ * step. A slot the roll refuses with `RelendReturnsOff` is skipped for the
+ * rest of the run. A loan worth
  * less than {@link ROLL_MIN_VALUE_TO_GAS} times its gas is left for its owner
  * (#2760 item 3, rollGasFloor.ts).
  */
@@ -1895,10 +2088,6 @@ async function runIntentRollPass(
 ): Promise<void> {
   if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
   if (!ctx.wallet.account) return;
-  if (await keepersPaused(ctx)) {
-    logKeepersPausedOnce(ctx);
-    return;
-  }
 
   const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
   if (rollable.length === 0) return;
@@ -1930,10 +2119,12 @@ async function runIntentRollPass(
   let leftToClaim = 0;
   let recommitted = 0;
   let otherKeeper = 0;
-  const unauthorizedOwners = new Set<string>();
+  let relendOff = 0;
+  // Per slot: whether it lends again what comes back. A slot the roll refused
+  // during the run is set to false too.
+  const relendBySlot = new Map<string, boolean | null>();
   for (const loan of rollable) {
     if (submits >= MAX_SUBMITS_PER_TICK || overBudget()) break;
-    if (unauthorizedOwners.has(loan.owner.toLowerCase())) continue;
     // #3629 — an open loan's held payments are re-committed only when that
     // step is armed; a repaid loan is rolled as before.
     const step = rollStepFor(loan, recommitArmed);
@@ -1950,17 +2141,27 @@ async function runIntentRollPass(
       leftToClaim += 1;
       continue;
     }
-    // Re-read the pause immediately before committing gas (mirrors the fill
-    // pass — the AUTO_ROLL auth path enforces keepersPaused on-chain anyway, but
-    // skip the doomed submit + its gas).
-    if (await keepersPaused(ctx)) {
-      logKeepersPausedOnce(ctx);
-      return;
+    // #3934 (K3) — the slot's owner decides whether anyone else may run this
+    // step. Off: the loan is left to its owner. An adapter's own forwarder
+    // calls as the owner, which the setting does not bind, so only the
+    // Diamond route reads it.
+    const slotKey = relendSlotKey(loan);
+    if (route.address === ctx.diamond) {
+      let relend = relendBySlot.get(slotKey);
+      if (relend === undefined) {
+        relend = await readRelendReturns(ctx, loan);
+        relendBySlot.set(slotKey, relend);
+      }
+      if (relend !== true) {
+        if (relend === false) relendOff += 1;
+        continue;
+      }
     }
     // #2760 item 3 — the keeper pays this roll's whole fee and earns nothing
     // back, so it rolls only when the amount is worth that fee (see
-    // rollGasFloor.ts). The estimate is also where an undelegated owner first
-    // shows: it reverts `KeeperAccessRequired` before anything is signed.
+    // rollGasFloor.ts). The estimate also catches a slot whose setting changed
+    // since it was read: it reverts `RelendReturnsOff` before anything is
+    // signed.
     let feeWei: bigint;
     try {
       feeWei = await estimateTxFeeWei(ctx.client, ctx.chainId, {
@@ -1972,8 +2173,9 @@ async function runIntentRollPass(
       });
     } catch (err) {
       const refusal = rollEstimateRefusal(err);
-      if (refusal === 'unauthorized') {
-        unauthorizedOwners.add(loan.owner.toLowerCase());
+      if (refusal === 'relendOff') {
+        relendBySlot.set(slotKey, false);
+        relendOff += 1;
       } else if (refusal === 'leftToClaim') {
         leftToClaim += 1;
       } else {
@@ -2035,13 +2237,14 @@ async function runIntentRollPass(
     if (res.ok) {
       if (step === 'roll') rolled += 1;
       else recommitted += 1;
-    } else if (res.unauthorized) {
-      unauthorizedOwners.add(loan.owner.toLowerCase());
+    } else if (res.relendOff) {
+      relendBySlot.set(slotKey, false);
+      relendOff += 1;
     }
   }
-  if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0 || otherKeeper > 0) {
+  if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0 || otherKeeper > 0 || relendOff > 0) {
     console.log(
-      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim, ${otherKeeper} owned by an adapter another keeper runs (${rollable.length} candidate(s))`,
+      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim, ${otherKeeper} owned by an adapter another keeper runs, ${relendOff} whose slot does not lend again what comes back left for their owners (${rollable.length} candidate(s))`,
     );
   }
 }
@@ -2300,6 +2503,7 @@ async function runOfferMatcherTickForChain(
   run: number,
   share: number,
   recommitArmed = false,
+  basketArmed = false,
 ): Promise<void> {
   // Codex #176 round-2 P2 — bound the chain's wall-time so a congested
   // chain can't starve later chains in the same cron tick. Each call
@@ -2322,7 +2526,29 @@ async function runOfferMatcherTickForChain(
     if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd);
     return;
   }
-  const { lenders, borrowers } = partitionByBucket(offers);
+  // #4475 — a borrower's offer whose bound the collateral's stamp would miss
+  // now cannot be matched or filled; leave it out of this pass's walks.
+  // The read stops at the run's read cutoff, like listing and hydration.
+  const stamps = await readOpeningStamps(
+    ctx,
+    offers,
+    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+  );
+  // #4537 part D — basket offers (a zero single collateral that reads as a
+  // basket) leave the ordinary walk, whose single match refuses them, and
+  // are walked by the basket step when it is armed. An offer whose kind was
+  // not read stays in the ordinary walk, as before.
+  const basketLegs = await readBasketLegs(
+    ctx,
+    offers,
+    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+  );
+  const basketOffers = offers.filter((o) => basketLegs.has(o.id));
+  const { lenders, borrowers } = partitionByBucket(
+    offers.filter(
+      (o) => !basketLegs.has(o.id) && !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase())),
+    ),
+  );
 
   // #3622 B2 — the fresh lane's offers and caps for this pass.
   const nowSec = Math.floor(Date.now() / 1000);
@@ -2370,12 +2596,53 @@ async function runOfferMatcherTickForChain(
     },
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
   });
-  const previewCalls = walk.previews;
+  let previewCalls = walk.previews;
   let submits = walk.submits;
-  const { uncertainBorrowers, capacitySpent, notCurrent } = walk;
+  const { uncertainBorrowers, notCurrent } = walk;
+  let capacitySpent = walk.capacitySpent;
   if (walk.lanePreviews > 0) {
     console.log(
       `[matcher] chain=${ctx.chainId} fresh lane: ${fresh.size} new or re-priced offer(s), ${walk.lanePreviews} preview(s), ${walk.laneSubmits} match(es) of ${walk.laneAttempts} sent (caps ${lane.previews} / ${lane.submits})`,
+    );
+  }
+
+  // #4537 part D — the basket match step, disarmed unless BASKET_MATCH_ENABLED.
+  // It shares the matcher's per-run limits: what the ordinary walk spent is
+  // not available to it, and it does not start when either is used up.
+  const basketPreviewsLeft = MAX_PREVIEW_CALLS_PER_TICK - previewCalls;
+  const basketSubmitsLeft = MAX_SUBMITS_PER_TICK - submits;
+  if (
+    basketArmed &&
+    basketOffers.length > 0 &&
+    basketPreviewsLeft > 0 &&
+    basketSubmitsLeft > 0 &&
+    !capacitySpent &&
+    !overBudget()
+  ) {
+    const basket = partitionByBucket(basketOffers);
+    const bw = await runBasketMatchWalk({
+      units: offerMatchUnits(basket.lenders, basket.borrowers, run),
+      legs: basketLegs,
+      termsFit,
+      uncertainBorrowers,
+      notCurrent,
+      passEndMs: passEnd,
+      previewsLeft: basketPreviewsLeft,
+      submitsLeft: basketSubmitsLeft,
+      io: {
+        preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
+        submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),
+        termsSide: (L, B, deadlineMs) =>
+          beforeDeadline(termsSideOf(ctx.client, ctx.diamond, L.creator, B.creator), deadlineMs, null),
+      },
+      log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
+    });
+    previewCalls += bw.previews;
+    submits += bw.submits;
+    capacitySpent ||= bw.capacitySpent;
+    for (const b of bw.uncertainBorrowers) uncertainBorrowers.add(b);
+    console.log(
+      `[matcher] chain=${ctx.chainId} basket match: ${basketOffers.length} basket offer(s), ${bw.previews} preview(s), ${bw.submits} match(es) of ${bw.attempts} sent, ${bw.refused} refused in simulation`,
     );
   }
 
@@ -2442,6 +2709,8 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
   const share = freshLaneShare(env.MATCHER_FRESH_LANE_SHARE);
   // #3629 — the roll pass's held-payment re-commit step ships disarmed.
   const recommitArmed = passIsArmed(env, 'matcher.heldRecommit', 'HELD_RECOMMIT_ENABLED');
+  // #4537 part D — the basket match step ships disarmed.
+  const basketArmed = subStepArmed(env, 'matcher', 'basket match', 'BASKET_MATCH_ENABLED');
   // Chains side by side (#2572 r5, `runWindow.ts` rule 1): one deadline covers
   // the pass, so in series a slow chain would spend every later chain's window.
   await Promise.all(
@@ -2450,7 +2719,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
         const publicClient = createPublicClient({ transport: http(chain.rpc) });
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
-        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed);
+        await runOfferMatcherTickForChain(ctx, run, share, recommitArmed, basketArmed);
       } catch (err) {
         console.error(
           `[matcher] chain=${chain.id} (${chain.name}) tick failed: ${summarizeFailure(err, 250)}`,

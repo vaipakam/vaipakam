@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import { openConsentBanner } from '../lib/consent';
 import { appUrl, isAppDestinationLive } from '../lib/appUrl';
-import './Footer.css';
+import { X_URL } from '../lib/officialContacts';
 import { isProtocolConsolePublic } from '../lib/protocolConsoleVisibility';
 import { copyrightLine, LICENSING_URL } from '@vaipakam/lib/copyright';
+import './Footer.css';
 
 const GITHUB_URL = 'https://github.com/vaipakam';
-const X_URL = 'https://x.com/vaipakam';
 const REDDIT_URL = 'https://www.reddit.com/user/Vaipakam/';
 
 export default function Footer() {
@@ -98,6 +98,8 @@ export default function Footer() {
           <div className="footer-col">
             <h4>{t('footer.colCommunity')}</h4>
             <Link to="/discord">{t('footer.discord')}</Link>
+            <Link to="/support">{t('footer.support')}</Link>
+            <Link to="/incidents">{t('footer.incidents')}</Link>
             <a href={X_URL} target="_blank" rel="noreferrer">X</a>
             <a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub</a>
             <a href={REDDIT_URL} target="_blank" rel="noreferrer">Reddit</a>

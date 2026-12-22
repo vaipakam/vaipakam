@@ -1705,13 +1705,12 @@ assert it.
   shape): one signed transaction per user action, never a multi-step
   sequence the user can abandon midway.
 - **General origination and liquidity classification never gate asset
-  ELIGIBILITY on admin or governance configuration;** the treasury
-  backstop may gate, and so may an explicitly specialised surface whose
-  design makes an allowlist its primary defence — the swap-to-repay
-  intent path requires both legs on its per-token allowlists
-  (`SwapToRepayIntentFacet`, `cfgIntentAllowed*Tokens`) against
-  fee-on-transfer and rebasing tokens, and that guard stays. Do not add
-  an allowlist check to a general origination path.
+  ELIGIBILITY on admin or governance configuration;** a specialised
+  surface defends against odd tokens by measuring what
+  arrives, never by a token list. The swap-to-repay intent path carried
+  per-token lists until #4572 removed them; it measures the lot, the
+  proceeds and each payout leg instead. Do not add an allowlist check to
+  any origination or close-out path.
 
 ### 12.10 Project-board nuances
 

@@ -34,13 +34,27 @@
  * loans turns a throw into that loan's refusal (`planRefinanceForBatch`).
  */
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { offerStake, type OfferStake, type VaultProof } from '@vaipakam/lib/offerPostCommitment';
 import { copy } from '../content/copy';
 import { captureTxError } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import { AssetType, LoanStatus } from '../lib/types';
-import { toRefinanceOfferPayload, type CreateOfferPayload } from '../lib/offerSchema';
+import {
+  NO_STAMP_BOUND,
+  toRefinanceOfferPayload,
+  type CreateOfferPayload,
+} from '../lib/offerSchema';
+import {
+  boundFromStamp,
+  makerBindsStamp,
+  openingStampSummary,
+  readOpeningStamp,
+  stampMovedAgainst,
+  type OpeningStamp,
+} from '../contracts/openingStamp';
 import {
   LOAN_STATUS_ACTIVE,
+  graceEndOf,
   loanEndTimeOf,
   readLoanLive,
   type LoanLive,
@@ -53,6 +67,7 @@ import {
 import {
   assertAssetNotPausedLive,
   assertPositionNftHeldLive,
+  isAssetIlliquidLive,
   readGraceSecondsLive,
 } from '../contracts/preflights';
 import { assertWalletNotSanctionedLive } from './sanctions';
@@ -96,6 +111,9 @@ export const REFINANCE_REVIEW_MAX_AGE_SECONDS = 10n * 60n;
 export interface ReviewedRequest {
   /** The request expiry the review was quoted at. */
   requestExpiry: bigint;
+  /** #4475 — the opening stamp the review showed (null: none shown). The
+   *  request carries exactly these figures as the borrower's bound. */
+  openingStamp: OpeningStamp | null;
 }
 
 /** The loan fields a plan reads — a subset of the indexer row. */
@@ -157,6 +175,12 @@ export interface RefinanceRequestReady {
   /** The guardrail write the request needs first, or null when the
    *  loan's caps already cover it. */
   caps: { rateBps: number; maxNewExpiry: bigint } | null;
+  /** #4475 — the liquidation line and discount the replacement loan would
+   *  record, which the request carries as the borrower's bound; null when
+   *  the collateral stamps nothing (not an ERC-20, or not liquid). At a
+   *  send it is the reviewed stamp, kept only while the live one has not
+   *  moved against it. */
+  openingStamp: OpeningStamp | null;
   /** The request itself, consent given. */
   payload: CreateOfferPayload;
 }
@@ -261,7 +285,7 @@ export async function checkRefinanceRequest(
   });
   const chainNow = latestBlock.timestamp;
   const endTime = loanEndTimeOf(liveLoan, chainNow);
-  if (chainNow > endTime + graceSeconds) {
+  if (chainNow > graceEndOf(liveLoan, graceSeconds, chainNow)) {
     return refusal(loan.loanId, copy.errors.refinancePastGrace);
   }
   // The review quoted a fee config — a governance retune inside its
@@ -321,10 +345,17 @@ export async function checkRefinanceRequest(
     termDays: terms.durationDays,
   });
   const { payoff, bound } = quote;
+  // #4475 — the replacement loan's opening stamp, which the request carries
+  // as the borrower's bound. At a review it is the live figures; at a send,
+  // the reviewed ones, refused when the live figures moved against them or
+  // when the review showed none for a collateral that now stamps. Reads
+  // fail closed.
+  const openingStamp = await refinanceOpeningStamp(publicClient, diamond, liveLoan, reviewed);
+  if (openingStamp === 'moved') return refusal(loan.loanId, copy.match.termsChanged);
   // OfferCreateFacet clamps a refinance request's expiry to the grace
   // boundary (graceEnd + 1); when that binds, the request lives until
   // the grace end, not for the full window.
-  const graceEnd = endTime + graceSeconds;
+  const graceEnd = graceEndOf(liveLoan, graceSeconds, chainNow);
   return {
     kind: 'ready',
     loanId: loan.loanId,
@@ -341,6 +372,7 @@ export async function checkRefinanceRequest(
     expiryGraceClamped: graceEnd + 1n < requestExpiry,
     pastDue: chainNow > endTime,
     caps: capsCover ? null : { rateBps: terms.rateBps, maxNewExpiry: neededExpiry },
+    openingStamp,
     payload: toRefinanceOfferPayload(liveLoan, loan.loanId, {
       rateBpsMax: terms.rateBps,
       durationDays: terms.durationDays,
@@ -349,8 +381,44 @@ export async function checkRefinanceRequest(
       // true even when looser caps pre-exist, and the moment the bound
       // was computed for.
       expiresAt: requestExpiry,
+      stampBound: openingStamp ? boundFromStamp(openingStamp) : NO_STAMP_BOUND,
     }),
   };
+}
+
+/** #4475 — the stamp a refinance request carries (see
+ *  {@link RefinanceRequestReady.openingStamp}), or `'moved'` when a send
+ *  must refuse: the live figures moved against the reviewed ones, or the
+ *  review showed none for a collateral that stamps now. */
+async function refinanceOpeningStamp(
+  publicClient: RefinanceCtx['publicClient'],
+  diamond: `0x${string}`,
+  liveLoan: LoanLive,
+  reviewed: ReviewedRequest | undefined,
+): Promise<OpeningStamp | null | 'moved'> {
+  const binds = makerBindsStamp({
+    offerType: 1,
+    collateralAssetType: liveLoan.collateralAssetType,
+    collateralAsset: liveLoan.collateralAsset,
+  });
+  if (!binds) return null;
+  const illiquid = await isAssetIlliquidLive({
+    publicClient,
+    diamondAddress: diamond,
+    asset: liveLoan.collateralAsset,
+    failClosed: true,
+  });
+  // Illiquid collateral stamps nothing and meets any bound. A send keeps
+  // the bound its review showed (Codex #4486 r2): dropping it would let a
+  // loan opened after the collateral turns liquid again fall outside the
+  // limits the borrower was shown.
+  if (illiquid) return reviewed ? reviewed.openingStamp : null;
+  const live = await readOpeningStamp(publicClient, diamond, liveLoan.collateralAsset);
+  if (!reviewed) return live;
+  if (reviewed.openingStamp === null || stampMovedAgainst(reviewed.openingStamp, live)) {
+    return 'moved';
+  }
+  return reviewed.openingStamp;
 }
 
 /**
@@ -369,6 +437,22 @@ export function reviewedBoundMoved(
   return plan.route !== reviewed.route || plan.bound > reviewed.bound;
 }
 
+/**
+ * What a ready request sets aside in the holder's vault (#3379 B3 part 2c):
+ * nothing new. The request carries the loan's own collateral over, which
+ * the protocol decides at creation (`LibAutoRefinanceCheck.isCarryOver`):
+ * the poster is the loan's borrower, the collateral is single-value and
+ * identical to the loan's, and the loan's collateral lien is live. The plan
+ * refuses a poster who is not the borrower and copies the collateral
+ * verbatim from the live loan, and an Active loan's collateral is under its
+ * lien, so a ready request always carries over. Were that ever wrong the
+ * vault would refuse the post (its commitment would name a different
+ * stake); it can never set aside something the holder did not sign for.
+ */
+export function refinanceRequestStake(plan: Pick<RefinanceRequestReady, 'payload'>): OfferStake {
+  return offerStake(plan.payload, { carryOver: true });
+}
+
 /** The Diamond calls a ready request makes, in order: the guardrail
  *  write when needed, then the request. The request's own validation
  *  refuses caps that do not cover it, so it can never post without the
@@ -377,6 +461,9 @@ export function reviewedBoundMoved(
 export function refinanceCalls(
   plan: RefinanceRequestReady,
   validUntil: bigint,
+  /** The holder's proof of the request's commitment (#3379 B3 part 2c),
+   *  signed for exactly this payload with `validUntil` as its deadline. */
+  proof: VaultProof,
 ): { functionName: string; args: readonly unknown[] }[] {
   const calls: { functionName: string; args: readonly unknown[] }[] = [];
   if (plan.caps) {
@@ -385,7 +472,7 @@ export function refinanceCalls(
       args: [BigInt(plan.loanId), true, plan.caps.rateBps, plan.caps.maxNewExpiry],
     });
   }
-  calls.push({ functionName: 'createOffer', args: [plan.payload, validUntil] });
+  calls.push({ functionName: 'createOffer', args: [plan.payload, validUntil, proof] });
   return calls;
 }
 
@@ -462,9 +549,13 @@ export function refinanceNotes(plan: RefinanceRequestReady): string[] {
     expiryGraceClamped: plan.expiryGraceClamped,
     graceEnd: plan.graceEnd,
   });
-  return [s.pastDue, s.keepPeriodsCurrent, s.cadenceChange, s.whenEnds].filter(
-    (n): n is string => n !== null,
-  );
+  return [
+    s.pastDue,
+    s.keepPeriodsCurrent,
+    s.cadenceChange,
+    s.whenEnds,
+    plan.openingStamp ? openingStampSummary(plan.openingStamp) : null,
+  ].filter((n): n is string => n !== null);
 }
 
 export type RefinanceBatchPlan = (RefinanceRequestReady & { notes: string[] }) | RefinanceRefusal;
@@ -516,7 +607,9 @@ export async function planRefinanceForBatch(
       loan,
       terms,
       reviewedFees,
-      reviewed ? { requestExpiry: reviewed.requestExpiry } : undefined,
+      reviewed
+        ? { requestExpiry: reviewed.requestExpiry, openingStamp: reviewed.openingStamp }
+        : undefined,
     );
     if (plan.kind === 'refused') return plan;
     const notes = refinanceNotes(plan);

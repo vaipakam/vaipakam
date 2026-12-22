@@ -691,6 +691,10 @@ export interface CloseOutPreviewDetail {
   defaulted: boolean;
   /** The Diamond emitted an internal match during the call. */
   internalMatch: boolean;
+  /** The simulated call's own logs, for a caller that states a figure the
+   *  ending records (the forced sale's caller bonus, #4428); absent when the
+   *  preview is `'unknown'`. */
+  logs?: readonly { address: Address; topics: readonly Hex[]; data: Hex }[];
 }
 
 export async function previewCloseOut(deps: PreviewCloseOutDeps): Promise<CloseOutPreview> {
@@ -753,7 +757,12 @@ export async function previewCloseOutDetail(
     : emitted(SWAP_ALL_ADAPTERS_FAILED_TOPIC)
       ? 'fallback'
       : 'other';
-  return { preview, defaulted, internalMatch };
+  return {
+    preview,
+    defaulted,
+    internalMatch,
+    logs: logs.map((l) => ({ address: l.address, topics: l.topics as readonly Hex[], data: l.data })),
+  };
 }
 
 // ─── The forced-sale plan (#2796) ─────────────────────────────────────────

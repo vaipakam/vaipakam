@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -256,7 +257,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         if (buy) {
             if (
                 loan.useFullTermInterest || loan.assetType != LibVaipakam.AssetType.ERC20
-                    || loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+                    || LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
                     || loan.periodicInterestCadence != LibVaipakam.PeriodicInterestCadence.None
             ) return abi.encodeWithSelector(SlotSaleLoanNotEligible.selector, loanId);
         } else {
@@ -329,7 +330,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             bytes4(0)
         );
         LibIntentFill.recordSlotLoan(
-            s, loanId, incoming, loan.principalAsset, loan.collateralAsset, slot, principal
+            s, loanId, incoming, loan.principalAsset, LibLoanCollateral.asset(loan), slot, principal
         );
         if (buy) emit LoanSoldToSlot(loanId, holder, incoming, slot, principal, paid, earned);
         else emit InstantTakenOver(loanId, holder, incoming, slot, paid, earned);
@@ -419,18 +420,18 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 holderPriceBps
     ) private view returns (uint256 price) {
         LibVaipakam.LenderIntent memory intent =
-            s.lenderIntent[incoming][loan.principalAsset][loan.collateralAsset][slot];
+            s.lenderIntent[incoming][loan.principalAsset][LibLoanCollateral.asset(loan)][slot];
         LibIntentFill.requireSlotLive(intent, incoming);
         // A paused asset opens no new exposure, as on every other slot fill.
         LibFacet.requireAssetNotPaused(loan.principalAsset);
-        LibFacet.requireAssetNotPaused(loan.collateralAsset);
+        LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(loan));
         if (buy) {
-            LibVaipakam.BuyingSlot memory b = s.buyingSlot[incoming][loan.principalAsset][loan.collateralAsset][slot];
+            LibVaipakam.BuyingSlot memory b = s.buyingSlot[incoming][loan.principalAsset][LibLoanCollateral.asset(loan)][slot];
             if (!b.consent) revert SlotNotBuying();
             LibTiming.requireIntentAged(incoming, b.setAt);
         } else {
             LibVaipakam.InstantSlot memory consent =
-                s.instantSlot[incoming][loan.principalAsset][loan.collateralAsset][slot];
+                s.instantSlot[incoming][loan.principalAsset][LibLoanCollateral.asset(loan)][slot];
             if (!consent.takeover) revert InstantTakeoverNotOffered();
             LibTiming.requireIntentAged(incoming, consent.setAt);
         }
@@ -460,11 +461,11 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         // The same calm-price check every other fill of a lender intent slot
         // runs (on unless the slot's owner switched it off).
         OfferPriceGuardFacet(address(this)).requireIntentPairCalm(
-            incoming, loan.principalAsset, loan.collateralAsset, slot
+            incoming, loan.principalAsset, LibLoanCollateral.asset(loan), slot
         );
         LibSlotAsNew.requireMinAmount(intent, loan);
         if (
-            s.lenderIntentLivePrincipal[incoming][loan.principalAsset][loan.collateralAsset][slot] + loan.principal
+            s.lenderIntentLivePrincipal[incoming][loan.principalAsset][LibLoanCollateral.asset(loan)][slot] + loan.principal
                 > intent.maxExposure
         ) revert LibIntentFill.LenderIntentExposureExceeded();
         {
@@ -482,6 +483,6 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         if (ltv > intent.maxInitLtvBps) revert InstantTakeoverLtvAboveSlot(ltv, intent.maxInitLtvBps);
         // The incoming lender takes the loan on as new: the one new-loan
         // check (live cap and admission floor, branch-aware) the accept runs.
-        LibNewLoanRisk.requireAdmissible(loan.id, loan.collateralAsset);
+        LibNewLoanRisk.requireAdmissible(loan.id, LibLoanCollateral.asset(loan));
     }
 }

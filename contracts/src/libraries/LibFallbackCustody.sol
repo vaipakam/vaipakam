@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 
 /**
@@ -62,7 +63,7 @@ library LibFallbackCustody {
     ///           - `RetryRestored`: a failed claim-time retry swap puts the
     ///             custody it pulled back into that vault.
     ///         Debits that move tokens out of the borrower's vault:
-    ///           - `ToTreasury`, `ToLender`, `ToBackstop`: the in-kind split;
+    ///           - `ToTreasury`, `ToLender`: the in-kind split;
     ///           - `RetryPulled`: pulled into the Diamond for the retry swap,
     ///             inside the same transaction;
     ///           - `MatchToLender`, `MatchToMatcher`: an internal-match leg
@@ -75,11 +76,12 @@ library LibFallbackCustody {
     ///             curing repayment or an internal-match full rescue turns the
     ///             custody back into ordinary pledged collateral.
     ///         Append-only: an indexer decodes `move` by position.
+    ///         (#4137 removed `ToBackstop`, position 3, with the backstop,
+    ///         before any live deploy; the indexer's table moved with it.)
     enum Move {
         Entered,
         ToTreasury,
         ToLender,
-        ToBackstop,
         RetainedForBorrower,
         RetryPulled,
         RetryRestored,
@@ -97,7 +99,7 @@ library LibFallbackCustody {
     /// @param move         The kind of move ({Move}).
     /// @param counterparty The other side of the move, as the caller names it:
     ///                     the recipient of a debit that leaves the vault
-    ///                     (treasury, lender, backstop vault, matcher, or the
+    ///                     (treasury, lender, matcher, or the
     ///                     Diamond for `RetryPulled`). A `ToTreasury` or
     ///                     `ToLender` debit names whose slice left the ROW,
     ///                     not that it arrived: a slice the token refuses is
@@ -265,7 +267,7 @@ library LibFallbackCustody {
             loanId,
             move,
             counterparty,
-            s.loans[loanId].collateralAsset,
+            LibLoanCollateral.asset(s.loans[loanId]),
             amount,
             custodyAfter
         );

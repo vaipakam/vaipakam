@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultLedger} from "../../src/libraries/LibVaultLedger.sol";
+import {LibVaultLienTypes} from "../../src/vault/LibVaultLienTypes.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
@@ -17,6 +18,8 @@ import {LibConsolidation} from "../../src/libraries/LibConsolidation.sol";
 import {LibPositionNFT} from "../../src/libraries/LibPositionNFT.sol";
 import {LibCollateralSettlement} from "../../src/libraries/LibCollateralSettlement.sol";
 import {LibPrepayCleanup} from "../../src/libraries/LibPrepayCleanup.sol";
+import {LibHolderStepGuard} from "../../src/libraries/LibHolderStepGuard.sol";
+import {VaultOutflowTypes} from "../../src/vault/VaultOutflowTypes.sol";
 
 /// @title TestMutatorFacet
 /// @notice Test-only facet that exposes full struct setters for Loan and
@@ -70,6 +73,12 @@ contract TestMutatorFacet {
     ///         live lender/borrower holders from the associated loan.
     function setOfferIdToLoanId(uint256 offerId, uint256 loanId) external {
         LibVaipakam.storageSlot().offerIdToLoanId[offerId] = loanId;
+    }
+
+    /// @notice #3851 test-only — read the `offerId → loanId` link directly,
+    ///         so a same-call fill can be shown to leave id 0's entry empty.
+    function getOfferIdToLoanIdRaw(uint256 offerId) external view returns (uint256) {
+        return LibVaipakam.storageSlot().offerIdToLoanId[offerId];
     }
 
     /// @notice #1503 item 25 test-only — read the position-token → loan reverse
@@ -285,10 +294,21 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().protocolCfg.discountPathEnabled = enabled;
     }
 
-    /// @notice #910 — write an asset's keeper tier directly, for tests that
-    ///         don't cut `ConfigFacet`.
-    function setKeeperTierRaw(address asset, uint8 tier) external {
-        LibVaipakam.storageSlot().keeperTier[asset] = tier;
+    /// @notice #4083 — write an asset's confidence tier directly: `held`
+    ///         held, its last reading now, nothing failing, lapsed, held or
+    ///         lowered. It reads as `held` for the confidence age, then as
+    ///         none unless readings follow (PRC-527).
+    function setConfidenceTierRaw(address asset, uint8 held) external {
+        LibVaipakam.ConfidenceTier storage c = LibVaipakam.storageSlot().confidenceTier[asset];
+        c.held = held;
+        c.proven = held;
+        c.failRun = 0;
+        delete c.stepLapsedAt;
+        c.holdTier = 0;
+        c.lowered = 0;
+        c.lastReadingAt = uint40(block.timestamp);
+        c.lastReadingHour = uint32(block.timestamp / 1 hours);
+        c.finalizedHour = c.lastReadingHour;
     }
 
     /// @notice #910 — write the per-tier discount overrides directly, for
@@ -513,9 +533,9 @@ contract TestMutatorFacet {
 
     /// @notice #3649 stage 3 — write the treasury floors directly, for a test
     ///         Diamond that does not cut `FeeLevelsFacet`. Zero ⇒ default.
-    function setFeeFloorsRaw(uint16 initiationBps, uint16 interestBps) external {
+    function setFeeFloorsRaw(uint16 remainderTreasuryBps, uint16 interestBps) external {
         LibVaipakam.FeeFloorConfig storage c = LibVaipakam.storageSlot().feeFloorCfg;
-        c.initiationBps = initiationBps;
+        c.remainderTreasuryBps = remainderTreasuryBps;
         c.interestBps = interestBps;
     }
 
@@ -714,17 +734,6 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().treasuryBalances[asset] = amount;
     }
 
-    /// @notice Write `s.backstopAbsorbCash[principal][collateral]` directly.
-    ///         Used by `BackstopAbsorbTest` to isolate the insufficient-cash
-    ///         guard without spending the seeded bucket down.
-    function setBackstopAbsorbCashRaw(
-        address principal,
-        address collateral,
-        uint256 amount
-    ) external {
-        LibVaipakam.storageSlot().backstopAbsorbCash[principal][collateral] = amount;
-    }
-
     /// @notice Write `s.saleOfferToLoanId[offerId] = loanId` directly.
     ///         Used by tests scaffolding lender-sale completion without
     ///         running the full sale flow.
@@ -863,8 +872,8 @@ contract TestMutatorFacet {
         return LibVaipakam.storageSlot().totalLoansEverCreated;
     }
 
-    function getTerminalBadOrSettledCounter() external view returns (uint256) {
-        return LibVaipakam.storageSlot().terminalBadOrSettledCount;
+    function getLoansEndedBadlyCounter() external view returns (uint256) {
+        return LibVaipakam.storageSlot().loansEndedBadlyCount;
     }
 
     function getInterestRateBpsSumCounter() external view returns (uint256) {
@@ -1844,6 +1853,13 @@ contract TestMutatorFacet {
         if (!prev.released && prev.assetType == LibVaipakam.AssetType.ERC20 && prev.amount != 0) {
             s.collateralPledged[prev.asset] -= prev.amount;
         }
+        // An overwritten live lien's vault row goes with it, so the new one
+        // opens under the same key.
+        if (!prev.released && prev.amount != 0) {
+            LibVaultLedger.lienAdjust(
+                prev.user, LibVaultLienTypes.COLLATERAL, loanId, prev.asset, prev.tokenId, prev.amount, false
+            );
+        }
         s.loanCollateralLien[loanId] = LibVaipakam.Encumbrance({
             user: user,
             asset: asset,
@@ -1852,7 +1868,9 @@ contract TestMutatorFacet {
             assetType: assetType,
             released: false
         });
-        LibVaultLedger.adjust(user, LibVaultLedger.LIENED, asset, tokenId, amount, true);
+        // The vault's own row for the loan, as the real writer opens it, so a
+        // later release through LibEncumbrance finds it.
+        LibVaultLedger.lienAdjust(user, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, amount, true);
         if (assetType == LibVaipakam.AssetType.ERC20) s.collateralPledged[asset] += amount;
     }
 
@@ -2786,5 +2804,12 @@ contract TestMutatorFacet {
         uint256 cur = figure == LibVaultLedger.TRACKED ? t : figure == LibVaultLedger.LIENED ? e : h;
         if (amount > cur) LibVaultLedger.adjust(user, figure, asset, tokenId, amount - cur, true);
         else if (cur > amount) LibVaultLedger.adjust(user, figure, asset, tokenId, cur - amount, false);
+    }
+
+    /// @dev #3334 — the vault guard's grant check alone, outside a movement,
+    ///      so a test can show what it refuses independently of the fill's
+    ///      pre-hook.
+    function checkGrantRaw(address user, VaultOutflowTypes.Grant calldata g) external view {
+        LibHolderStepGuard.checkGrant(user, g);
     }
 }

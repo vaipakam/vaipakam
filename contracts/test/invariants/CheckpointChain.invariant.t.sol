@@ -7,6 +7,7 @@ import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
+import {TestMutatorFacet} from "../mocks/TestMutatorFacet.sol";
 
 /// @dev The price surface the handler moves. The suite owns the mocks
 ///      because they are keyed on the Diamond's guard, which it knows.
@@ -111,6 +112,9 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
     uint256 internal constant START8 = 1_000e8;
     uint256 internal constant PLEDGED = 5_000 ether;
     uint256 internal constant DEBT = 1_000 ether;
+    /// @dev #4422 — the floor reads the loan's own record; a loan that
+    ///      recorded no tier, so the tier of that moment alone decides.
+    uint256 internal constant LOAN = 7;
 
     CheckpointChainHandler internal handler;
 
@@ -125,6 +129,17 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
             abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(uint8(3))
         );
+        // #4083 — the sale floor reads the tier under the confidence cap.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
+        LibVaipakam.Loan memory l;
+        l.id = LOAN;
+        l.collateralAsset = mockCollateralERC20;
+        l.principalAsset = mockERC20;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
         handler = new CheckpointChainHandler(address(diamond), this, mockCollateralERC20, mockERC20, START8);
         targetContract(address(handler));
         bytes4[] memory sel = new bytes4[](5);
@@ -158,7 +173,7 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
     ///         independent record says the pair is calm, otherwise the cap.
     function invariant_TightOnlyWhenCalmAgainstBothHours() public view {
         SaleFloorFacet.SaleFloor memory f =
-            SaleFloorFacet(address(diamond)).saleFloorBps(mockCollateralERC20, mockERC20, PLEDGED, DEBT);
+            SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, PLEDGED, DEBT);
         uint256 cap = LibVaipakam.cfgMaxLiquidationSlippageBps();
         LibVaipakam.SaleFloorConfig memory c = SaleFloorFacet(address(diamond)).getSaleFloorConfig();
         uint256 tight = c.tier3Bps < cap ? c.tier3Bps : cap;
@@ -189,7 +204,7 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
     /// @notice 4: the market half is one rule for both kinds of swap.
     function invariant_SwapAndSaleShareTheMarketRule() public view {
         SaleFloorFacet.SaleFloor memory sale =
-            SaleFloorFacet(address(diamond)).saleFloorBps(mockCollateralERC20, mockERC20, PLEDGED, DEBT);
+            SaleFloorFacet(address(diamond)).saleFloorBps(LOAN, PLEDGED, DEBT);
         SaleFloorFacet.SaleFloor memory swap =
             SaleFloorFacet(address(diamond)).swapFloorBps(mockCollateralERC20, mockERC20);
         assertEq(sale.bps, swap.bps, "sale and swap floors differ");

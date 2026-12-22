@@ -42,6 +42,7 @@ import {RefinancePayoffFacet} from "../../src/facets/RefinancePayoffFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LibPermit2} from "../../src/libraries/LibPermit2.sol";
 import {RefinancePayoffPermitHelper} from "../../test/helpers/RefinancePayoffPermitHelper.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsBase
@@ -724,7 +725,10 @@ abstract contract PositiveFlowsBase is Script {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -772,7 +776,7 @@ abstract contract PositiveFlowsBase is Script {
     function _createLenderOffer(uint256 key) internal returns (uint256 offerId) {
         vm.startBroadcast(key);
         usdc.approve(diamond, LOAN_AMOUNT);
-        offerId = OfferCreateFacet(diamond).createOffer(_lenderOfferStandard(), type(uint64).max);
+        offerId = OfferPostCommit.post(key, diamond, _lenderOfferStandard(), type(uint64).max);
         vm.stopBroadcast();
         console.log("Lender offer created:", offerId);
     }
@@ -782,14 +786,12 @@ abstract contract PositiveFlowsBase is Script {
     ///      an accept's net principal, and the collateral or repayment a
     ///      close-out returns to a position's current holder. A check of what
     ///      a party received reads this.
-    /// @dev The matcher's share of an initiation fee `fee` charged on
-    ///      `principal`: its configured rate on the part of the fee above the
-    ///      treasury's floor (#3649), as the accept charge sizes it.
-    function _matcherShareOf(uint256 fee, uint256 principal) internal view returns (uint256) {
-        (uint256 floorBps,) = FeeLevelsFacet(diamond).getTreasuryFeeFloors();
-        uint256 floor = (principal * floorBps + 9_999) / 10_000;
-        uint256 above = fee > floor ? fee - floor : 0;
-        return (above * ConfigFacet(diamond).getLifMatcherFeeBps()) / 10_000;
+    /// @dev The matcher's slice of an initiation fee `fee` (#4226): a fixed
+    ///      share of the whole fee charged, as the accept charge sizes it.
+    ///      `principal` is no longer read: the slice no longer depends on a
+    ///      floor of the principal.
+    function _matcherShareOf(uint256 fee, uint256 /* principal */ ) internal view returns (uint256) {
+        return (fee * ConfigFacet(diamond).getLifMatcherFeeBps()) / 10_000;
     }
 
     function _vaultBalance(ERC20Mock token, address who) internal view returns (uint256) {

@@ -1,41 +1,42 @@
 /**
- * #3649 — the loan initiation fee's TERM RULE for the live drives, the same
- * rule the contracts charge (`LibInitiationFee`) and the app shows
+ * #4226 — the loan opening fee's RULE for the live drives, the same rule the
+ * contracts charge (`LibInitiationFee`) and the app shows
  * (`src/lib/initiationFee.ts`). The drives run under plain node and cannot
  * import the app's TypeScript, so the rule is written here once more;
  * `initiationFeeRule.test.mjs` pins it to the app's module over a grid of
  * settings and terms, so the two cannot drift.
  *
- * The fee is not one flat rate. Under the four settings the Diamond reports
- * (`getLoanInitiationFeeTerms`): the base rate up to the base term, a
- * straight line from there to the yearly rate at the one-year point, and the
- * yearly rate pro rata beyond it. A drive never assumes the base rate holds
- * for its term — it reads the settings and computes the rate at that term.
+ * Under the three settings the Diamond reports (`getLoanInitiationFee`): a
+ * loan up to the first period pays the first-period rate by the day; a longer
+ * one pays it plus the yearly rate by the day after the first period. A drive
+ * never assumes one rate holds for its term — it reads the settings and
+ * computes the rate at that term.
  */
 
 const BPS = 10_000n;
+/** The rule's year, in days (fixed in the contract). */
+const YEAR_DAYS = 365n;
 
 /**
- * The settings from `getLoanInitiationFeeTerms`'s answer (a tuple in output
- * order: baseBps, baseTermDays, yearlyBps, yearDays) as named bigints.
- * @param {readonly [bigint|number, bigint|number, bigint|number, bigint|number]} r
+ * The settings from `getLoanInitiationFee`'s answer (a tuple in output
+ * order: firstPeriodBps, firstPeriodDays, yearlyBps, then the four bounds)
+ * as named bigints.
+ * @param {readonly (bigint|number)[]} r
  */
 export function lifTermsOf(r) {
-  if (!Array.isArray(r) || r.length !== 4) throw new Error(`initiationFeeRule: getLoanInitiationFeeTerms answered ${String(r)}`);
-  const [baseBps, baseTermDays, yearlyBps, yearDays] = r.map((x) => BigInt(x));
-  return { baseBps, baseTermDays, yearlyBps, yearDays };
+  if (!Array.isArray(r) || r.length !== 7) throw new Error(`initiationFeeRule: getLoanInitiationFee answered ${String(r)}`);
+  const [firstPeriodBps, firstPeriodDays, yearlyBps] = r.map((x) => BigInt(x));
+  return { firstPeriodBps, firstPeriodDays, yearlyBps };
 }
 
 /** The rate for an agreed term of `termDays`, as `num / den` basis points. */
 export function lifRateFraction(terms, termDays) {
   const t = BigInt(termDays);
-  const b = BigInt(terms.baseBps);
-  const t0 = BigInt(terms.baseTermDays);
+  const r1 = BigInt(terms.firstPeriodBps);
+  const n = BigInt(terms.firstPeriodDays);
   const y = BigInt(terms.yearlyBps);
-  const d = BigInt(terms.yearDays);
-  if (t <= t0) return { num: b, den: 1n };
-  if (t <= d) return { num: b * (d - t) + y * (t - t0), den: d - t0 };
-  return { num: y * t, den: d };
+  if (t <= n) return { num: r1 * t, den: n };
+  return { num: r1 * YEAR_DAYS + y * (t - n), den: YEAR_DAYS };
 }
 
 /** The fee on `amount` for `termDays`, before any discount, rounded down
@@ -64,7 +65,7 @@ export function lifRatePercentText(terms, termDays) {
 /** One line naming the settings, for a drive's log. */
 export function describeLifTerms(terms) {
   return (
-    `${terms.baseBps} bps up to ${terms.baseTermDays} days, a straight line to ${terms.yearlyBps} bps at ` +
-    `${terms.yearDays} days, that rate pro rata beyond`
+    `${terms.firstPeriodBps} bps for ${terms.firstPeriodDays} days by the day, then ` +
+    `${terms.yearlyBps} bps a year by the day beyond`
   );
 }

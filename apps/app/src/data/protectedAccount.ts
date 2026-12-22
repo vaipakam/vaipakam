@@ -237,6 +237,19 @@ export function ownFundingVerdict(
   return snap.record.retired ? { kind: 'retired', controller: snap.record.controller } : { kind: 'open' };
 }
 
+/** #3934 (K3) — whether automated steps skip `snap`'s account: it is locked
+ *  or replaced (`AutoLifecycleFacet._accountHeld`). `unknown` when the
+ *  record could not be read. */
+export function accountHold(
+  snap: Pick<ProtectedAccountSnapshot, 'supported' | 'recordFailed' | 'record'> | undefined,
+  readFailed: boolean,
+): 'open' | 'held' | 'unknown' {
+  if (!snap || readFailed) return 'unknown';
+  if (!snap.supported) return 'open';
+  if (snap.recordFailed || snap.record === null) return 'unknown';
+  return snap.record.locked || snap.record.retired ? 'held' : 'open';
+}
+
 /** The contract's cap on an account's open payout rows; a full queue
  *  refuses a new withdrawal. */
 export const MAX_OPEN_ROWS = 16;

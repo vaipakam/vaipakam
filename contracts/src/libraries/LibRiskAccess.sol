@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
 
@@ -196,7 +197,7 @@ library LibRiskAccess {
     // ─────────────────────────────────────────────────────────────────────────
 
     /// @notice The actor's currently-effective tier.
-    /// @dev    A protocol-managed vault (sale vehicle / backstop) reports its raw
+    /// @dev    A protocol-managed vault (sale vehicle) reports its raw
     ///         opted-in tier with no freshness/cooldown gate. Otherwise:
     ///          - if the version anchor is STALE (a terms bump re-locked it), the
     ///            tier falls all the way to `BlueChipOnly` — the user must
@@ -286,6 +287,21 @@ library LibRiskAccess {
         if (_pairRequiredLevel(p) != LibVaipakam.RiskAccessLevel.BroadLiquid) {
             return false;
         }
+        return strictModeWouldBlock(s, actor, p);
+    }
+
+    /// @notice Whether `actor`'s strict mode, as it stands now, would block
+    ///         this pair IF the pair required the mid tier: strict mode in
+    ///         effect and no fresh, armed acknowledgement for it. Unlike
+    ///         {midTierStrictBlock} it does not read the pair's present class,
+    ///         so a standing recorded at a commitment (#4132, the rate
+    ///         auction) can be tested later against the class the pair has
+    ///         then.
+    function strictModeWouldBlock(
+        LibVaipakam.Storage storage s,
+        address actor,
+        PairId memory p
+    ) internal view returns (bool) {
         return _strictModeEffective(s, actor)
             && !_midTierAckEffective(s, actor, pairKey(p));
     }
@@ -412,9 +428,9 @@ library LibRiskAccess {
                 lendAsset: sold.principalAsset,
                 lendType: sold.assetType,
                 lendTokenId: sold.tokenId,
-                collAsset: sold.collateralAsset,
-                collType: sold.collateralAssetType,
-                collTokenId: sold.collateralTokenId,
+                collAsset: LibLoanCollateral.asset(sold),
+                collType: LibLoanCollateral.assetType(sold),
+                collTokenId: LibLoanCollateral.tokenId(sold),
                 prepayAsset: sold.prepayAsset
             });
             return (actorA, actorB, pair);
@@ -427,9 +443,9 @@ library LibRiskAccess {
             lendAsset: bo.lendingAsset,
             lendType: bo.assetType,
             lendTokenId: bo.tokenId,
-            collAsset: bo.collateralAsset,
-            collType: bo.collateralAssetType,
-            collTokenId: bo.collateralTokenId,
+            collAsset: LibLoanCollateral.asset(bo),
+            collType: LibLoanCollateral.assetType(bo),
+            collTokenId: LibLoanCollateral.tokenId(bo),
             prepayAsset: bo.prepayAsset
         });
     }

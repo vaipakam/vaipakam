@@ -53,6 +53,12 @@ export type SignedOfferFields = readonly [
   { readonly name: 'linkKind'; readonly type: 'uint8' },
   { readonly name: 'linkMarginBps'; readonly type: 'int16' },
   { readonly name: 'rateFarFromAverageAcknowledged'; readonly type: 'bool' },
+  { readonly name: 'minLiquidationLtvBps'; readonly type: 'uint16' },
+  { readonly name: 'maxLiqDiscountBps'; readonly type: 'uint16' },
+  { readonly name: 'dueBy'; readonly type: 'uint64' },
+  { readonly name: 'takerRoot'; readonly type: 'bytes32' },
+  { readonly name: 'listOpenAt'; readonly type: 'uint64' },
+  { readonly name: 'openToAllAt'; readonly type: 'uint64' },
 ];
 
 export const SIGNED_OFFER_FIELDS: SignedOfferFields;
@@ -86,6 +92,20 @@ export const NO_RATE_LINK: Readonly<{
   rateFarFromAverageAcknowledged: false;
 }>;
 
+/** #4475 — the stamp-bound fields of an order that sets no bound. */
+export const NO_STAMP_BOUND: Readonly<{
+  minLiquidationLtvBps: '0';
+  maxLiqDiscountBps: '10000';
+}>;
+export const NO_DUE_BY: Readonly<{
+  dueBy: '0';
+}>;
+export const NO_TAKER_LIST: Readonly<{
+  takerRoot: `0x${string}`;
+  listOpenAt: '0';
+  openToAllAt: '0';
+}>;
+
 export interface SignedOfferColumns {
   signer: string;
   offer_type: number;
@@ -104,11 +124,14 @@ export interface SignedOfferColumns {
   expires_at: number;
   deadline: number;
   nonce: string;
+  /** #4810 — when the order joins the public book; null = never. */
+  public_from: number | null;
 }
 
 export function canonicalOrderJson(order: SignedOrderWire): string;
 export function parseStoredOrderJson(json: unknown): { order: SignedOrderWire } | { error: string };
 export function signedOfferColumns(order: SignedOrderWire): SignedOfferColumns;
+export function signedOfferPublicFrom(order: SignedOrderWire): number | null;
 export function signedOfferRowProblem(row: Record<string, unknown>): string | null;
 
 /** #3327 part 2 — where one offer sits in the set its maker signed
@@ -120,3 +143,24 @@ export interface SignedOfferPlacement {
 export const MAX_SIGNED_OFFER_SET: 32;
 export function placementProblem(value: unknown): string | null;
 export function canonicalPlacementJson(placement: SignedOfferPlacement): string;
+
+/** #4810 — the contract's taker-rule refusals, by `VetFailure` name. */
+export type SignedTakerFormProblem =
+  | 'ListTimeWithoutBoth'
+  | 'TakerListAndTaker'
+  | 'OpenTimeWithoutTaker'
+  | 'OpenTimeNotAfterListTime';
+export type SignedTakerStageRefusal =
+  | SignedTakerFormProblem
+  | 'TakerNotAllowed'
+  | 'TakerNotListed'
+  | 'ListNotYetOpen';
+type TakerFields = Pick<SignedOrderWire, 'allowedTaker' | 'takerRoot' | 'listOpenAt' | 'openToAllAt'>;
+export function signedTakerStage(
+  order: TakerFields,
+  taker: string | undefined,
+  /** Unix seconds, whole or fractional; floored once inside. */
+  now: number | bigint,
+  onList?: boolean,
+): SignedTakerStageRefusal | null;
+export function signedTakerFormProblem(order: TakerFields): SignedTakerFormProblem | null;

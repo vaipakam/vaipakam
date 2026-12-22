@@ -27,6 +27,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FallbackDatedEndTest
@@ -367,21 +368,6 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         assertEq(end3, e3 + 60 days, "and its date follows it");
     }
 
-    /// @notice D9. The lender's backstop request lapses with the step.
-    function test_D9_backstopOptIn_isVoidAfterTheStep() public {
-        uint256 id = _forward(weth);
-        _liquidateToFallback(id);
-        vm.prank(deLender);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(id, true);
-        (,, uint256 endAt,) = _end(id);
-        vm.warp(endAt);
-        vm.prank(stranger);
-        FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
-        // No getter reads the request; the via-backstop claim is refused.
-        vm.expectRevert();
-        ClaimFacet(address(diamond)).claimAsLenderViaBackstop(id, _route(true));
-    }
-
     /// @notice D10. The step stays open on a closing network.
     function test_D10_openOnAClosingNetwork() public {
         uint256 id = _forward(weth);
@@ -566,12 +552,12 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
     }
 
-    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 725
+    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 720
     ///      of the Vaipakam namespace (storage-layout golden file).
     function _parkedLegSlot(uint256 loanId) internal pure returns (bytes32) {
         uint256 base = uint256(keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1)))
             & ~uint256(0xff);
-        return keccak256(abi.encode(loanId, base + 725));
+        return keccak256(abi.encode(loanId, base + 720));
     }
 
     // =====================================================================
@@ -624,10 +610,13 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(lender_);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower_, borrowerPk_, offerId);
         _setRisk(loanId, DE_HF_HEALTHY, DE_LTV_HEALTHY);
         assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: the loan opened Active");

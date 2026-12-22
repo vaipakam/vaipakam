@@ -5,6 +5,7 @@ import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -18,6 +19,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
@@ -30,6 +32,7 @@ import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
@@ -48,6 +51,7 @@ import {RefinancePayoffPermitHelper} from "./helpers/RefinancePayoffPermitHelper
 import {LibTestPayout} from "./helpers/LibTestPayout.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  T092AutoLifecycleIntegrationTest
@@ -117,19 +121,151 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         address keeper = makeAddr("extendKeeper");
         vm.startPrank(borrower);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopPrank();
 
         _admin().setAutoExtendEnabled(false);
         vm.prank(keeper);
         vm.expectRevert(AutoLifecycleFacet.AutoExtendDisabled.selector);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
 
         _admin().setAutoExtendEnabled(true);
         vm.prank(keeper);
-        _f().extendLoanInPlace(loanId, 500, 45);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45);
+        _f().extendLoanInPlace(loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "the default term after continuing");
+    }
+
+    // ─── #3934 (K3) — the extension by rule ──────────────────────────
+
+    /// @notice Outside both limits the rate is the midpoint of the range both
+    ///         sides allow, rounded down; the preview states it first.
+    function test_3934_RateIsTheMidpointWhenTheLoansRateIsOutside() public {
+        uint256 loanId = _setupExtendableLoan();
+        uint64 far = uint64(block.timestamp + 400 days);
+        vm.prank(lender);
+        _s().setAutoExtendLenderCaps(loanId, true, 601, 1000, far);
+        vm.prank(borrower);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 800, far, type(uint256).max);
+        (uint16 rate, uint256 termDays, bytes memory refusal) = _f().previewExtension(loanId, makeAddr("anyone"));
+        assertEq(refusal.length, 0, "would run");
+        assertEq(rate, 700, "(601 + 800) / 2, rounded down");
+        assertEq(termDays, 30, "the default term after continuing");
+        vm.prank(makeAddr("anyone"));
+        _f().extendLoanInPlace(loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).interestRateBps, 700, "the preview's rate");
+    }
+
+    /// @notice With no rate in common there is no extension, and the preview
+    ///         names the refusal.
+    function test_3934_NoRateInCommon_NoExtension() public {
+        uint256 loanId = _setupExtendableLoan();
+        uint64 far = uint64(block.timestamp + 400 days);
+        vm.prank(lender);
+        _s().setAutoExtendLenderCaps(loanId, true, 900, 1000, far);
+        vm.prank(borrower);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 800, far, type(uint256).max);
+        (,, bytes memory refusal) = _f().previewExtension(loanId, borrower);
+        assertEq(refusal, abi.encodeWithSelector(AutoLifecycleFacet.AutoExtendRateOutOfBand.selector), "named");
+        vm.prank(borrower);
+        vm.expectRevert(AutoLifecycleFacet.AutoExtendRateOutOfBand.selector);
+        _f().extendLoanInPlace(loanId);
+    }
+
+    /// @notice The term is the borrower's term after continuing, cut to the
+    ///         earlier latest date either side allows.
+    function test_3934_TermIsTheBaseTermCutToTheEarlierLatestDate() public {
+        uint256 loanId = _setupExtendableLoan();
+        vm.prank(borrower);
+        uint256 b = _s().setTermAfterContinuing(0, loanId, 7);
+        (uint16 termDays, bool isDefault) = _s().getTermAfterContinuing(b);
+        assertEq(termDays, 7);
+        assertFalse(isDefault, "chosen");
+        (, uint256 previewDays,) = _f().previewExtension(loanId, borrower);
+        assertEq(previewDays, 7, "the chosen base term");
+
+        vm.prank(lender);
+        _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, uint64(block.timestamp + 6 days + 1 hours));
+        (, previewDays,) = _f().previewExtension(loanId, borrower);
+        assertEq(previewDays, 6, "cut to the lender's latest date, in whole days");
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 6, "the term the preview stated");
+    }
+
+    /// @notice Only a base term may be chosen; 0 returns to the default.
+    function test_3934_TermAfterContinuing_OnlyABaseTerm() public {
+        uint256 loanId = _setupExtendableLoan();
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(AutoLifecycleSettingsFacet.TermNotABaseTerm.selector, uint16(14)));
+        _s().setTermAfterContinuing(0, loanId, 14);
+        vm.prank(lender);
+        vm.expectPartialRevert(LibBorrowing.BorrowingNotOwner.selector);
+        _s().setTermAfterContinuing(0, loanId, 7);
+        vm.prank(borrower);
+        uint256 b = _s().setTermAfterContinuing(0, loanId, 7);
+        vm.prank(borrower);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit AutoLifecycleSettingsFacet.TermAfterContinuingSet(b, borrower, borrower, 30, true, 0);
+        vm.recordLogs();
+        _s().setTermAfterContinuing(b, 0, 0);
+        _assertTermAfterContinuingSet(b, 30, true);
+        (uint16 termDays, bool isDefault) = _s().getTermAfterContinuing(b);
+        assertEq(termDays, 30, "the default");
+        assertTrue(isDefault, "said to be the default");
+    }
+
+    /// @notice Wave 8 — the term after continuing is a setting (PLT-065 O
+    ///         rows): while the sanctions screen cannot be read, the owner may
+    ///         still shorten it or return it to the default's length or less,
+    ///         but a longer term than the one in effect asks the strict gate.
+    function test_3934_TermAfterContinuing_LongerTermAsksTheStrictScreen() public {
+        uint256 loanId = _setupExtendableLoan();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setRevertOnRead(true);
+
+        vm.prank(borrower);
+        uint256 b = _s().setTermAfterContinuing(0, loanId, 7); // 30 -> 7: shorter, fail-open
+        (uint16 termDays,) = _s().getTermAfterContinuing(b);
+        assertEq(termDays, 7, "a shorter term is set while the screen is unreadable");
+
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _s().setTermAfterContinuing(b, 0, 0); // 7 -> default 30: longer, strict
+
+        m.setRevertOnRead(false);
+        vm.prank(borrower);
+        _s().setTermAfterContinuing(b, 0, 0);
+        (termDays,) = _s().getTermAfterContinuing(b);
+        assertEq(termDays, 30, "the longer term is set once the screen reads clean");
+    }
+
+    /// @notice One TermAfterContinuingSet per change, naming who set it, the
+    ///         term in effect and whether it is the default.
+    function test_3934_TermAfterContinuingSet_StatesTheTermInEffect() public {
+        uint256 loanId = _setupExtendableLoan();
+        vm.recordLogs();
+        vm.prank(borrower);
+        uint256 b = _s().setTermAfterContinuing(0, loanId, 7);
+        _assertTermAfterContinuingSet(b, 7, false);
+    }
+
+    function _assertTermAfterContinuingSet(uint256 b, uint16 termDays, bool isDefault) internal {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 topic = AutoLifecycleSettingsFacet.TermAfterContinuingSet.selector;
+        uint256 found;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(diamond) || logs[i].topics[0] != topic) continue;
+            found++;
+            assertEq(uint256(logs[i].topics[1]), b, "the borrowing");
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), borrower, "the owner");
+            (address setBy, uint16 t, bool d,) = abi.decode(logs[i].data, (address, uint16, bool, uint64));
+            assertEq(setBy, borrower, "set by");
+            assertEq(t, termDays, "the term in effect");
+            assertEq(d, isDefault, "default or chosen");
+        }
+        assertEq(found, 1, "one event per change");
     }
 
     /// @notice #3887 — the in-place extension opens a new term, so it is
@@ -150,14 +286,14 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockCollateralERC20));
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         assertTrue(_s().getAutoExtendBorrowerCaps(loanId).enabled, "the borrower's caps stay");
         assertTrue(_s().getAutoExtendLenderCaps(loanId).enabled, "the lender's caps stay");
 
         _admin().unpauseAsset(mockCollateralERC20);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45, "runs after the unpause");
+        _f().extendLoanInPlace(loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "runs after the unpause");
     }
 
     /// @notice #3887 — the debt side counts too, and a keeper acting for the
@@ -167,7 +303,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         address keeper = makeAddr("extendKeeper3887");
         vm.startPrank(borrower);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopPrank();
 
@@ -176,7 +312,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(paused, mockERC20, "the window read names the paused principal asset");
         vm.prank(keeper);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20));
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
     }
 
     /// @notice #3175 — with the switch off, the borrower-position holder
@@ -185,8 +321,8 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 loanId = _setupExtendableLoan();
         _admin().setAutoExtendEnabled(false);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45);
+        _f().extendLoanInPlace(loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "the default term after continuing");
     }
 
     /// @notice #3396 second treasury-legs ruling — a frozen treasury does
@@ -196,21 +332,29 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 loanId = _setupExtendableLoan();
         RefuseTreasury.refuse(address(diamond));
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         vm.clearMockedCalls();
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45, "extended");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "extended by rule");
         assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
     }
 
-    /// @notice #3175 — with the switch off, someone holding neither position
-    ///         and acting as no approved keeper is still refused for want of
-    ///         keeper access, not let through by the change.
-    function test_3175_KillSwitch_AutoExtend_StrangerStillRefused() public {
+    /// @notice #3934 (K3) — the extension is open to anyone, so with the
+    ///         switch off a stranger's run is an automated one and refused;
+    ///         with it on, the stranger runs it and chooses nothing.
+    function test_3934_StrangerExtendsOnlyWhileTheSwitchIsOn() public {
         uint256 loanId = _setupExtendableLoan();
+        address stranger = makeAddr("stranger");
         _admin().setAutoExtendEnabled(false);
-        vm.prank(makeAddr("stranger"));
-        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        vm.prank(stranger);
+        vm.expectRevert(AutoLifecycleFacet.AutoExtendDisabled.selector);
+        _f().extendLoanInPlace(loanId);
+
+        _admin().setAutoExtendEnabled(true);
+        vm.prank(stranger);
+        _f().extendLoanInPlace(loanId);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(l.durationDays, 30, "the borrower's term after continuing");
+        assertEq(l.interestRateBps, 500, "the loan's own rate, inside both limits");
     }
 
     function test_KillSwitch_GettersExposeState() public {
@@ -337,6 +481,14 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         internal
         returns (uint256 loanId)
     {
+        return _buildActiveLoanFor(collateralLiquidity, 30);
+    }
+
+    /// @dev `_buildActiveLoanWith` for a term of `termDays` (#4424).
+    function _buildActiveLoanFor(LibVaipakam.LiquidityStatus collateralLiquidity, uint256 termDays)
+        internal
+        returns (uint256 loanId)
+    {
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOraclePrice(mockERC20, 1e8, 8);
         mockOracleLiquidity(mockCollateralERC20, collateralLiquidity);
@@ -352,7 +504,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -362,7 +514,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 interestRateBps: 500,
                 collateralAsset: mockCollateralERC20,
                 collateralAmount: LOAN_COLLATERAL,
-                durationDays: 30,
+                durationDays: termDays,
                 assetType: LibVaipakam.AssetType.ERC20,
                 tokenId: 0,
                 quantity: 0,
@@ -384,7 +536,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -430,7 +585,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -442,7 +600,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibAutoRefinanceCheck.RefinanceCapsRequired.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -463,7 +621,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibAutoRefinanceCheck.RefinanceRateExceedsCap.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -494,7 +652,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibAutoRefinanceCheck.RefinanceTargetPastGrace.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -522,7 +680,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LibVaipakam.gracePeriod(l.durationDays);
 
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _refinanceTaggedOfferParams(loanId, 400),
             type(uint64).max
         );
@@ -551,8 +709,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 refinanceOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
+        uint256 refinanceOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
         // Offer has the tag persisted.
         LibVaipakam.Offer memory o =
             OfferCancelFacet(address(diamond)).getOfferDetails(refinanceOfferId);
@@ -570,7 +727,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             AutoLifecycleFacet.BothSideAutoExtendRequired.selector
         );
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
     }
 
     // ─── #1384 — fee-entitlement reprice on in-place extension ───────
@@ -611,7 +768,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20Mock(mockERC20).mint(who, amount);
         vm.startPrank(who);
         ERC20(mockERC20).approve(address(diamond), amount);
-        b = _si().fundBorrowingReserve(0, loanId, 0, amount);
+        b = LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, amount);
         vm.stopPrank();
     }
 
@@ -639,6 +796,61 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(uint256(closesAt), maturity + LibVaipakam.gracePeriod(l.durationDays), "closes at grace end");
     }
 
+    /// @notice #4424 — on a short loan the window is term-scaled: a 4-day
+    ///         loan's continuation window opens half its term (2 days) before
+    ///         the due date, and the due-window view says the same.
+    function test_4424_ShortLoan_WindowOpensHalfTheTermBeforeTheDueDate() public {
+        uint256 loanId = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 4);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        uint256 maturity = uint256(l.startTime) + 4 days;
+        (uint64 opensAt, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
+        assertEq(uint256(opensAt), maturity - 2 days, "opens half the term before the due date");
+        (uint256 cOpens, uint256 rOpens, uint256 m, uint256 closes, uint256 lead) =
+            LoanClockFacet(address(diamond)).getDueWindow(loanId);
+        assertEq(cOpens, uint256(opensAt), "the view and the extension agree");
+        assertEq(closes, uint256(closesAt), "both close at the grace end");
+        assertEq(m, maturity, "due date");
+        assertEq(lead, 2 days, "lead is half the term");
+        assertEq(rOpens, maturity, "no repay-at-due instruction: no repayment lead");
+    }
+
+    /// @notice #4424 — the first-day floor is gone: a 1-day loan's window
+    ///         opens 12 hours in, never at its start.
+    function test_4424_OneDayLoan_WindowOpensAtHalfTerm() public {
+        uint256 loanId = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 1);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
+        assertEq(uint256(opensAt), uint256(l.startTime) + 12 hours, "opens at half the term");
+    }
+
+    /// @notice #4424 — the repayment lead is the borrower's own lead cut to a
+    ///         third of the term-scaled lead: on a 30-day loan a 1-day lead
+    ///         stands; on a 2-day loan (lead 1 day) it is cut to 8 hours.
+    function test_4424_RepaymentLead_CutToAThirdOfTheLead() public {
+        uint256 longLoan = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 30);
+        vm.prank(borrower);
+        _si().setStandingInstructions(
+            0, longLoan, StandingInstructionFacet.InstructionInput(0, 0, false, true, uint32(1 days))
+        );
+        (, uint256 rOpens, uint256 m, , ) = LoanClockFacet(address(diamond)).getDueWindow(longLoan);
+        assertEq(rOpens, m - 1 days, "30-day loan: the borrower's 1-day lead stands");
+
+        uint256 shortLoan = _buildActiveLoanFor(LibVaipakam.LiquidityStatus.Liquid, 2);
+        vm.prank(borrower);
+        _si().setStandingInstructions(
+            0, shortLoan, StandingInstructionFacet.InstructionInput(0, 0, false, true, uint32(1 days))
+        );
+        (, uint256 rOpens2, uint256 m2, , uint256 lead2) = LoanClockFacet(address(diamond)).getDueWindow(shortLoan);
+        assertEq(lead2, 1 days, "2-day loan: lead is half the term");
+        assertEq(rOpens2, m2 - 8 hours, "the repayment lead is a third of it");
+    }
+
+    /// @notice #4424 — the due-window view refuses a loan that is not active.
+    function test_4424_DueWindow_RefusedForAnUnknownLoan() public {
+        vm.expectRevert(IVaipakamErrors.InvalidLoanStatus.selector);
+        LoanClockFacet(address(diamond)).getDueWindow(999_999);
+    }
+
     /// @notice #2738 — an extension before the window opens is refused, so a
     ///         loan is never re-termed early in its term.
     function test_2738_Extend_RefusedBeforeTheWindowOpens() public {
@@ -649,18 +861,21 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(AutoLifecycleFacet.AutoExtendWindowNotOpen.selector, uint256(opensAt))
         );
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         vm.warp(opensAt);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
     }
 
     /// @notice #2738 — a later end that lands in a smaller grace bucket would
     ///         make the loan defaultable sooner: refused. The 30-day loan has
-    ///         a 3-day grace; a 4-day term from the window opening ends a day
+    ///         a 3-day grace; a borrower latest date 4 days from the window
+    ///         opening cuts the term to 4 days (#3934 K3), which ends a day
     ///         after maturity but earns only a 1-hour grace.
     function test_2738_Extend_RefusedWhenItShortensGrace() public {
         uint256 loanId = _setupExtendableLoan();
+        vm.prank(borrower);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, uint64(block.timestamp + 4 days), type(uint256).max);
         (, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
         uint256 newGraceEnd = block.timestamp + 4 days + LibVaipakam.gracePeriod(4);
         assertLt(newGraceEnd, uint256(closesAt), "precondition: the short term ends grace sooner");
@@ -670,10 +885,12 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 AutoLifecycleFacet.ExtensionShortensGrace.selector, newGraceEnd, uint256(closesAt)
             )
         );
-        _f().extendLoanInPlace(loanId, 500, 4);
+        _f().extendLoanInPlace(loanId);
         // A term whose grace end is no sooner goes through.
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 6);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, uint64(block.timestamp + 400 days), type(uint256).max);
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
     }
 
     /// @notice #2738 — a pause moves the window with the loan's deadlines
@@ -704,14 +921,13 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _s().setAutoRefinanceCaps(loanId, true, 600, uint64(block.timestamp + 365 days));
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(loanId, 400), type(uint64).max);
 
         vm.prank(borrower);
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.RefinanceRequestOpen.selector, loanId, taggedOfferId)
         );
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
 
         // Once the request is cancelled the extension goes through.
         // #664 — the cancel cooldown applies to every fresh offer.
@@ -719,7 +935,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         OfferCancelFacet(address(diamond)).cancelOffer(taggedOfferId);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
     }
 
     /// @notice #1384 — an in-place extension downgrades a lender Full stamp so
@@ -750,7 +966,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         );
 
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
 
         LibVaipakam.FeeEntitlement memory fe =
             FeeEntitlementFacet(address(diamond)).getFeeEntitlement(loanId);
@@ -800,7 +1016,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         );
 
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
 
         LibVaipakam.FeeEntitlement memory fe =
             FeeEntitlementFacet(address(diamond)).getFeeEntitlement(loanId);
@@ -832,7 +1048,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 snap = vm.snapshotState();
         uint256 before = ERC20(mockERC20).balanceOf(vault);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         uint256 drawnPlain = before - ERC20(mockERC20).balanceOf(vault);
         vm.revertToState(snap);
 
@@ -841,7 +1057,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         TestMutatorFacet(address(diamond)).setLoan(loanId, l);
         before = ERC20(mockERC20).balanceOf(vault);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         uint256 drawnSettled = before - ERC20(mockERC20).balanceOf(vault);
 
         assertEq(drawnPlain - drawnSettled, settledMidTerm, "the settled interest is not charged again");
@@ -869,7 +1085,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         TestMutatorFacet(address(diamond)).setLoan(loanId, l);
 
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(after_.interestSettled, paidAhead - accrued, "the rest is carried into the new segment");
     }
@@ -883,7 +1099,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(uint8(before.lenderMode), uint8(LibVaipakam.FeeEntitlementMode.None), "precondition: no Full");
 
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
 
         LibVaipakam.FeeEntitlement memory fe =
             FeeEntitlementFacet(address(diamond)).getFeeEntitlement(loanId);
@@ -963,7 +1179,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -995,7 +1211,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1030,7 +1249,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             OfferCreateFacet.InvalidRefinanceTarget.selector
         );
         vm.prank(borrower);
-        OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
     }
 
     // ─── T-092 #548 — fixture helpers smoke test ────────────────────────
@@ -1111,8 +1330,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         // Step 3: borrower creates the refinance-tagged offer.
         vm.prank(borrower);
-        uint256 refinanceOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 refinanceOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
 
         // Step 4: provision a new lender with wallet + vault funded
         // via the #548 fixture helpers.
@@ -1162,8 +1380,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _s().setAutoRefinanceCaps(oldLoanId, true, 600, uint64(block.timestamp + 365 days));
         vm.prank(borrower);
-        uint256 refinanceOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 refinanceOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         // #576 — the persisted carry-over decision is stamped true at create
         // for this clean original-borrower / single-value / live-lien /
         // matching-identity offer.
@@ -1251,7 +1468,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         uint256 offerId =
-            OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+            LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
 
         LibVaipakam.Offer memory o =
             OfferCancelFacet(address(diamond)).getOfferDetails(offerId);
@@ -1273,8 +1490,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
 
         // setOfferCollateral on a tagged offer reverts.
         vm.prank(borrower);
@@ -1322,18 +1538,22 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+
+        // A real lender offer: since #3851 the match loads each stored side
+        // once and refuses an id that names no offer (InvalidOfferType) before
+        // any tag check, so a made-up id no longer reaches the refusal tested.
+        uint256 lenderOfferId = _refiLenderOfferId(400, LOAN_COLLATERAL);
 
         // Kill-switch OFF ⇒ the matched-refinance completion path is gated.
         _admin().setAutoRefinanceEnabled(false);
-        LibTestTiming.waitOutTermsAge(address(diamond), 999); // #3443
+        LibTestTiming.waitOutTermsAge(address(diamond), lenderOfferId); // #3443
         LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId); // #3443
 
         vm.expectRevert(
             LibOfferMatchExecute.RefinanceTaggedOfferNotMatchable.selector
         );
-        OfferMatchFacet(address(diamond)).matchOffers(999, taggedOfferId);
+        OfferMatchFacet(address(diamond)).matchOffers(lenderOfferId, taggedOfferId);
     }
 
     /// @dev A fresh Partial lender offer that funds a refinance, matching the
@@ -1349,7 +1569,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(lenderVault, type(uint256).max);
         vm.prank(lender);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1381,7 +1601,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1398,8 +1621,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         RefinancePayoffPermitHelper.attach(address(diamond), borrower, mockERC20, taggedOfferId);
     }
 
@@ -1410,7 +1632,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId); // #3443
 
         // §3.1-3.3 — previewMatch admits with the forced/pinned values.
-        LibOfferMatch.MatchResult memory mr = OfferMatchFacet(address(diamond))
+        LibOfferMatch.MatchResult memory mr = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderOfferId, taggedOfferId, address(this), address(this));
         assertEq(uint8(mr.errorCode), uint8(LibOfferMatch.MatchError.Ok), "admitted");
         assertEq(mr.matchAmount, LOAN_PRINCIPAL, "matchAmount = borrower full amount");
@@ -1439,7 +1661,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 lenderOfferId =
             _refiLenderOfferId(400, LOAN_COLLATERAL + 100 ether);
 
-        LibOfferMatch.MatchResult memory mr = OfferMatchFacet(address(diamond))
+        LibOfferMatch.MatchResult memory mr = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderOfferId, taggedOfferId, address(this), address(this));
         assertEq(
             uint8(mr.errorCode),
@@ -1494,7 +1716,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         // Disable the auto-refinance kill-switch ⇒ admission fails.
         _admin().setAutoRefinanceEnabled(false);
 
-        LibOfferMatch.MatchResult memory mr = OfferMatchFacet(address(diamond))
+        LibOfferMatch.MatchResult memory mr = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderOfferId, taggedOfferId, address(this), address(this));
         assertEq(
             uint8(mr.errorCode),
@@ -1527,7 +1749,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         vm.expectRevert(OfferCreateFacet.InvalidRefinanceTarget.selector);
-        OfferCreateFacet(address(diamond)).createOffer(params, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), params, type(uint64).max);
     }
 
     function test_576_refinanceTaggedOffer_notTransferableViaObligation()
@@ -1550,8 +1772,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        uint256 taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        uint256 taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId); // #3443
 
         // #3844 — a refinance request does not name the loan as one to take
@@ -1614,8 +1835,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        taggedOfferId = OfferCreateFacet(address(diamond))
-            .createOffer(_refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), _refinanceTaggedOfferParams(oldLoanId, 400), type(uint64).max);
         newLender = _provisionFundedActorWithVault(
             lenderLabel, mockERC20, LOAN_PRINCIPAL * 4
         );
@@ -1890,7 +2110,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         (, uint256 fee, , ) = FeeLevelsFacet(address(diamond)).quoteExtensionFee(loanId, block.timestamp + 30 days);
         assertGt(fee, 0, "the extension adds term");
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
         uint256 left = _rsv(_bOf(loanId), borrower);
         assertEq(left, EXTEND_RESERVE - chargeNow - fee, "the charge and the fee left the reserve");
     }
@@ -1912,7 +2132,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         _warpToExtendWindow(loanId);
         vm.prank(borrower);
         vm.expectRevert();
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
         (, uint256 reserved, , , ) = _s().getExtendFunding(loanId, borrower);
         assertEq(reserved, 1, "a refused extension takes nothing");
     }
@@ -1946,9 +2166,9 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
-        _f().extendLoanInPlace(loan2, 500, 30);
+        _f().extendLoanInPlace(loan2);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loan1, 500, 30);
+        _f().extendLoanInPlace(loan1);
     }
 
     /// @notice #2814 — the charge at the end of the window is the most an
@@ -1969,7 +2189,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             loanId, borrower, mockERC20, chargeAtEnd, 0, EXTEND_RESERVE - chargeAtEnd
         );
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
     }
 
     /// @dev #3649 — the largest added initiation fee the caps admit: the fee
@@ -2081,11 +2301,11 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.startPrank(lender);
         ERC20(mockERC20).approve(address(diamond), 1 ether);
         vm.expectPartialRevert(LibBorrowing.BorrowingNotOwner.selector);
-        _si().fundBorrowingReserve(0, loanId, 0, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 1 ether);
         vm.stopPrank();
         vm.prank(borrower);
         vm.expectRevert(StandingInstructionFacet.LoanReserveZeroAmount.selector);
-        _si().fundBorrowingReserve(0, loanId, 0, 0);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 0);
         _admin().setAutoExtendEnabled(false);
         uint256 b = _fundReserve(loanId, borrower, 1 ether);
         assertEq(_rsv(b, borrower), 1 ether, "funded with the switch off");
@@ -2132,7 +2352,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(LibBorrowing.BorrowingLoanNotEligible.selector, loanId)
         );
-        _si().fundBorrowingReserve(0, loanId, 0, 1 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 1 ether);
     }
 
     // ─── #3649 — an extension pays the initiation fee for the added term ──
@@ -2145,7 +2365,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         return LoanFacet(address(diamond)).getLoanDetails(loanId).lifPaidDays;
     }
 
-    /// @notice A 30-day loan extended by 45 days at its window pays the fee at
+    /// @notice A 30-day loan extended by its 30-day term after continuing at its window pays the fee at
     ///         the new total term less the fee already paid, out of the
     ///         holder's reserve, and records the new term paid for.
     function test_3649_ExtensionChargesTheAddedTerm() public {
@@ -2153,59 +2373,59 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(_paidDays(loanId), 30, "origination pays for its own term");
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).lifTermOrigin, block.timestamp - 27 days);
 
-        uint256 newEnd = block.timestamp + 45 days;
+        uint256 newEnd = block.timestamp + 30 days;
         (uint256 gross, uint256 fee, uint256 paid, uint256 newPaid) = _fees().quoteExtensionFee(loanId, newEnd);
         assertEq(paid, 30);
-        assertEq(newPaid, 72, "27 days used plus 45 new");
-        (uint256 at72,,) = _fees().quoteLoanInitiationFee(LOAN_PRINCIPAL, 72);
+        assertEq(newPaid, 57, "27 days used plus 30 new");
+        (uint256 at57,,) = _fees().quoteLoanInitiationFee(LOAN_PRINCIPAL, 57);
         (uint256 at30,,) = _fees().quoteLoanInitiationFee(LOAN_PRINCIPAL, 30);
-        assertEq(gross, at72 - at30, "the difference of the two fees");
+        assertEq(gross, at57 - at30, "the difference of the two fees");
         assertEq(fee, gross, "no discount without consent");
         assertGt(fee, 0);
 
         vm.expectEmit(true, true, false, true, address(diamond));
-        emit AutoExtendChargeFacet.ExtensionFeeCharged(loanId, borrower, mockERC20, fee, 30, 72);
+        emit AutoExtendChargeFacet.ExtensionFeeCharged(loanId, borrower, mockERC20, fee, 30, 57);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
-        assertEq(_paidDays(loanId), 72);
+        _f().extendLoanInPlace(loanId);
+        assertEq(_paidDays(loanId), 57);
     }
 
     /// @notice Above the borrower's limit the extension is refused and
     ///         nothing changes; at the exact fee it goes through.
     function test_3649_ExtensionFeeAboveTheBorrowerLimitIsRefused() public {
         uint256 loanId = _setupExtendableLoan();
-        (, uint256 fee,,) = _fees().quoteExtensionFee(loanId, block.timestamp + 45 days);
+        (, uint256 fee,,) = _fees().quoteExtensionFee(loanId, block.timestamp + 30 days);
         uint64 farExpiry = uint64(block.timestamp + 400 days);
         vm.prank(borrower);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, fee - 1);
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(AutoExtendChargeFacet.ExtensionFeeAboveCap.selector, fee, fee - 1));
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         assertEq(_paidDays(loanId), 30, "unchanged");
 
         vm.prank(borrower);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, fee);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
-        assertEq(_paidDays(loanId), 72);
+        _f().extendLoanInPlace(loanId);
+        assertEq(_paidDays(loanId), 57);
     }
 
     /// @notice Two extensions together pay what one loan of the same total
     ///         term pays: the fee depends only on the total term.
     function test_3649_ExtensionsSumToOneLoanOfTheTotalTerm() public {
         uint256 loanId = _setupExtendableLoan();
-        (, uint256 fee1,,) = _fees().quoteExtensionFee(loanId, block.timestamp + 45 days);
+        (, uint256 fee1,,) = _fees().quoteExtensionFee(loanId, block.timestamp + 30 days);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         _warpToExtendWindow(loanId);
-        (, uint256 fee2,, uint256 total) = _fees().quoteExtensionFee(loanId, block.timestamp + 300 days);
+        (, uint256 fee2,, uint256 total) = _fees().quoteExtensionFee(loanId, vm.getBlockTimestamp() + 30 days);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 300);
+        _f().extendLoanInPlace(loanId);
         assertEq(_paidDays(loanId), total);
         (uint256 atTotal,,) = _fees().quoteLoanInitiationFee(LOAN_PRINCIPAL, total);
         (uint256 at30,,) = _fees().quoteLoanInitiationFee(LOAN_PRINCIPAL, 30);
         assertEq(fee1 + fee2, atTotal - at30, "telescopes to the single-loan fee");
-        assertGt(total, 365, "crossed the one-year point");
+        assertEq(total, 84, "27 + 27 days used, plus 30 new");
     }
 
     /// @notice An extension that does not take the total term past the term
@@ -2253,7 +2473,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, holder));
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder), address(0), "no vault created");
     }
 
@@ -2266,7 +2486,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         vm.expectRevert(AutoLifecycleFacet.BothSideAutoExtendRequired.selector);
-        _f().extendLoanInPlace(loanId, 500, 45);
+        _f().extendLoanInPlace(loanId);
         assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder), address(0), "no vault created");
     }
 
@@ -2281,8 +2501,8 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, uint64(block.timestamp + 400 days));
 
         vm.prank(borrower);
-        _f().extendLoanInPlace(loanId, 500, 45);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45, "extended");
+        _f().extendLoanInPlace(loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "extended");
         assertTrue(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder) != address(0), "vault created");
         assertGt(
             VaultDepositoryFacet(address(diamond)).getDepositoryHolding(holder, mockERC20, 0),

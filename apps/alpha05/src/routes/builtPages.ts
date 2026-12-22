@@ -1,38 +1,49 @@
 import { lazy, type ComponentType } from 'react';
-import { ActivityPage } from '../pages/activity/ActivityPage';
-import { AlertsPage } from '../pages/alerts/AlertsPage';
-import { BorrowPage } from '../pages/borrow/BorrowPage';
-import { ClaimsPage } from '../pages/claims/ClaimsPage';
-import { DeskPage } from '../pages/desk/DeskPage';
 import { HomePage } from '../pages/home/HomePage';
-import { KitPage } from '../pages/kit/KitPage';
-import { LendPage } from '../pages/lend/LendPage';
-import { OfferPage } from '../pages/offers/OfferPage';
-import { OffersPage } from '../pages/offers/OffersPage';
-import { PrivatePage } from '../pages/private/PrivatePage';
-import { PositionPage } from '../pages/position/PositionPage';
-import { PositionsPage } from '../pages/positions/PositionsPage';
-import { ProtectionPage } from '../pages/protection/ProtectionPage';
-import { CheckupPage } from '../pages/checkup/CheckupPage';
-import { RecoverPage } from '../pages/recover/RecoverPage';
-import { RentPage } from '../pages/rent/RentPage';
-import { RewardsPage } from '../pages/rewards/RewardsPage';
-import { RisksPage } from '../pages/risks/RisksPage';
-import { WalletKeysPage } from '../pages/walletKeys/WalletKeysPage';
-import { SettingsPage } from '../pages/settings/SettingsPage';
-import { VaultPage } from '../pages/vault/VaultPage';
 
-/** The governance page decodes calls against the Diamond's whole ABI, which
- *  no other page needs, so it loads with the route instead of with the app. */
-const GovernancePage = lazy(() => import('../pages/governance/GovernancePage').then((m) => ({ default: m.GovernancePage })));
-/** The Console reads the price guard's ABI and the settings readers, which
- *  no other page needs, so it loads with the route too. */
-const ConsolePage = lazy(() => import('../pages/console/ConsolePage').then((m) => ({ default: m.ConsolePage })));
-/** Analytics is a public page most sessions never open, so it loads with
- *  the route too. */
-const AnalyticsPage = lazy(() => import('../pages/analytics/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
-/** Observed rates is a public page reached from Analytics; it loads with the route. */
-const RatesPage = lazy(() => import('../pages/rates/RatesPage').then((m) => ({ default: m.RatesPage })));
+/**
+ * Every page but Home loads with its route (#4443). A page's code, and the
+ * contract ABIs only it reads, then arrive when the page is opened, so the
+ * first screen downloads Home and the app shell alone. Home stays in the
+ * entry so the first screen never waits on a second request.
+ *
+ * Governance decodes calls against the Diamond's whole ABI, the Console reads
+ * the price guard's ABI, and Analytics and Rates are public pages most
+ * sessions never open: those four were the first pages loaded this way.
+ */
+function page<K extends string>(
+  load: () => Promise<Record<K, ComponentType>>,
+  name: K,
+): ComponentType {
+  return lazy(() => load().then((m): { default: ComponentType } => ({ default: m[name] })));
+}
+
+const ActivityPage = page(() => import('../pages/activity/ActivityPage'), 'ActivityPage');
+const AlertsPage = page(() => import('../pages/alerts/AlertsPage'), 'AlertsPage');
+const BorrowPage = page(() => import('../pages/borrow/BorrowPage'), 'BorrowPage');
+const ClaimsPage = page(() => import('../pages/claims/ClaimsPage'), 'ClaimsPage');
+const DeskPage = page(() => import('../pages/desk/DeskPage'), 'DeskPage');
+const KitPage = page(() => import('../pages/kit/KitPage'), 'KitPage');
+const LendPage = page(() => import('../pages/lend/LendPage'), 'LendPage');
+const LendNowPage = page(() => import('../pages/lend/LendNowPage'), 'LendNowPage');
+const OfferPage = page(() => import('../pages/offers/OfferPage'), 'OfferPage');
+const OffersPage = page(() => import('../pages/offers/OffersPage'), 'OffersPage');
+const PrivatePage = page(() => import('../pages/private/PrivatePage'), 'PrivatePage');
+const PositionPage = page(() => import('../pages/position/PositionPage'), 'PositionPage');
+const PositionsPage = page(() => import('../pages/positions/PositionsPage'), 'PositionsPage');
+const ProtectionPage = page(() => import('../pages/protection/ProtectionPage'), 'ProtectionPage');
+const CheckupPage = page(() => import('../pages/checkup/CheckupPage'), 'CheckupPage');
+const RecoverPage = page(() => import('../pages/recover/RecoverPage'), 'RecoverPage');
+const RentPage = page(() => import('../pages/rent/RentPage'), 'RentPage');
+const RewardsPage = page(() => import('../pages/rewards/RewardsPage'), 'RewardsPage');
+const RisksPage = page(() => import('../pages/risks/RisksPage'), 'RisksPage');
+const WalletKeysPage = page(() => import('../pages/walletKeys/WalletKeysPage'), 'WalletKeysPage');
+const SettingsPage = page(() => import('../pages/settings/SettingsPage'), 'SettingsPage');
+const VaultPage = page(() => import('../pages/vault/VaultPage'), 'VaultPage');
+const GovernancePage = page(() => import('../pages/governance/GovernancePage'), 'GovernancePage');
+const ConsolePage = page(() => import('../pages/console/ConsolePage'), 'ConsolePage');
+const AnalyticsPage = page(() => import('../pages/analytics/AnalyticsPage'), 'AnalyticsPage');
+const RatesPage = page(() => import('../pages/rates/RatesPage'), 'RatesPage');
 
 /** The page each BUILT route renders, by page-map path. A route not listed
  *  keeps its honest placeholder; `pageMap.test.ts` holds this map and the
@@ -41,6 +52,7 @@ export const BUILT_PAGES: Readonly<Record<string, ComponentType>> = {
   '/': HomePage,
   '/borrow': BorrowPage,
   '/lend': LendPage,
+  '/lend/now': LendNowPage,
   '/positions': PositionsPage,
   '/governance': GovernancePage,
   '/positions/:id': PositionPage,

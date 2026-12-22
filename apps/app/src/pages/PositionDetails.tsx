@@ -44,6 +44,7 @@ import {
 } from '../contracts/preflights';
 import {
   LOAN_STATUS_ACTIVE,
+  graceEndOf,
   loanEndTimeOf,
   lateFeeOnPrincipalAt,
   originalLoanEndTimeOf,
@@ -107,6 +108,10 @@ import { ObligationTransferFlow } from '../components/ObligationTransferFlow';
 import { OffsetFlow } from '../components/OffsetFlow';
 import { OffsetPendingCard } from '../components/OffsetPendingCard';
 import { SaleListingHoldCard } from '../components/SaleListingHoldCard';
+import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
+import { borrowerClaimableStatus } from '../data/basketRestHeld';
+import { BasketSlicesCard } from '../components/BasketSlicesCard';
+import { sliceOutcome } from '../data/basketSlices';
 import {
   probeSaleHoldLive,
   useSaleListingHold,
@@ -115,8 +120,8 @@ import { LOCK_PRECLOSE_OFFSET, useOffsetPending } from '../data/offsetPending';
 import { EarlyExitFlow } from '../components/EarlyExitFlow';
 import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow';
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
-import { LoanKeeperCard } from '../components/LoanKeeperCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
+import { GraceSaleCard } from '../components/GraceSaleCard';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -170,6 +175,7 @@ type ConfirmSurface =
   | 'early-exit'
   | 'loan-sale'
   | 'sale-teardown'
+  | 'basket-slices'
   | 'forced-close';
 
 
@@ -1278,12 +1284,21 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
 
   const forcedCloseReads = useForcedCloseReads({
     loanId: Number.isFinite(loanId) ? loanId : undefined,
-    // A rental's collateral leg is an NFT and `checkLiquidity` is an
-    // ERC-20 question — but the decision never asks it for a rental,
-    // so leaving this undefined disables a read nothing consults.
+    // The pair's price reads are ERC-20 questions on both legs (#4474).
+    // A rental's principal and an NFT collateral are not, and the
+    // decision never asks them there, so leaving either undefined
+    // disables reads nothing consults.
     collateralAsset:
-      loan.data && loan.data.collateralAssetType === AssetType.ERC20
+      loan.data &&
+      loan.data.assetType === AssetType.ERC20 &&
+      loan.data.collateralAssetType === AssetType.ERC20
         ? (loan.data.collateralAsset as `0x${string}`)
+        : undefined,
+    principalAsset:
+      loan.data &&
+      loan.data.assetType === AssetType.ERC20 &&
+      loan.data.collateralAssetType === AssetType.ERC20
+        ? (loan.data.lendingAsset as `0x${string}`)
         : undefined,
     // Round 28 P2 — the RECONCILED active predicate, not the raw
     // indexed row. A borrower who cures `FallbackPending` back to
@@ -1794,7 +1809,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // issued for it, so without this the decision waited on an answer
     // that could not arrive.
     collateralIsNft: forcedCloseReads.collateralIsNft,
-    collateralIlliquid: forcedCloseReads.collateralIlliquid,
+    liquidAtOpening: forcedCloseReads.liquidAtOpening,
+    pairPrice: forcedCloseReads.pairPrice,
     ltvCollapsed: forcedCloseReads.ltvCollapsed,
   };
   const forcedCloseReadiness = decideForcedClose(forcedCloseInput);
@@ -2095,6 +2111,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     }
     if (role === 'lender' && properClose) return 'claim-lender';
     if (role === 'lender' && (row.status === 'defaulted' || row.status === 'liquidated')) {
+      // #4537 C4 (Codex #4824 r7) — the claim already ran and only basket
+      // collateral a token refused is left: the slices card's retry is the
+      // action, never a second `claimAsLender` the contract refuses.
+      if (lenderClaim.data?.claim.slicesOnly) return null;
       return 'claim-lender';
     }
     // fallback_pending is claimable for the LENDER too: claimAsLender
@@ -2274,7 +2294,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         setPhase('submitting');
         const { receipt: claimReceipt } = await write('claimAsLender', [BigInt(row.loanId)]);
         setClaimed((c) => ({ ...c, lender: true }));
-        setDoneMessage(withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.lender));
+        // #4537 C4 — a basket leg whose token refused the move stays
+        // recorded for the lender's side; the claim is not complete while
+        // one remains, so the receipt's own record says so.
+        const slices = sliceOutcome(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId));
+        const lenderDone = withPayoutOutcome(copy.claims.claimed, claimReceipt.logs, loan.data?.lender);
+        setDoneMessage(
+          slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
+        );
       }
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -2284,6 +2311,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['loanLiveStatus'] });
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
+      // #4537 C4 — the borrower's claim on a basket loan also releases any
+      // rest held for the borrower's side, so the held-rest card re-reads.
+      void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
+      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
     } catch (err) {
       // A no-op unless the repay's approval mined (claims approve nothing).
       setError(await withCleanup(approval.unwind(unwindClients), captureTxError(err)));
@@ -2615,7 +2646,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       });
       if (
         latestBlock.timestamp >
-        loanEndTimeOf(live, latestBlock.timestamp) + graceSec
+        graceEndOf(live, graceSec, latestBlock.timestamp)
       ) {
         setError(copy.errors.pastGrace);
         return;
@@ -3510,6 +3541,35 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           }}
         />
       ) : null}
+      {/* #4537 C4 round 2 — basket collateral held for the borrower's side
+          after a close-out (in kind, or a holder's exit or full swap-to-repay
+          that ended the loan Repaid, Codex #4824 r9), on every status the
+          borrower claim runs on. Read-only: the borrower's ordinary claim
+          on this page is what releases it (there is no separate entry, Codex
+          #4824 r4), so the card hides once that claim has run this session.
+          It reads the chain's own record and renders nothing when none is
+          held. */}
+      <BasketRestHeldCard
+        loanId={loanId}
+        enabled={
+          isBorrowerHolder && !claimed.borrower && borrowerClaimableStatus(row.status)
+        }
+      />
+
+      {/* #4537 C4 (Codex #4824 r5) — basket collateral still recorded for
+          the lender's side because a leg's token refused the move at the
+          lender's claim. Read from the chain's own record whatever the
+          loan's status (it may already read Settled); renders nothing when
+          no slice is recorded. The retry is `claimBasketSlices`. */}
+      <BasketSlicesCard
+        loanId={loanId}
+        enabled={isLenderHolder && row.status !== 'active'}
+        confirmOpen={confirmingSurface === 'basket-slices'}
+        onOpenConfirm={() => setConfirmingSurface('basket-slices')}
+        onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-slices' ? null : s))}
+        busy={busy}
+        setBusy={setBusy}
+      />
 
       {/* #1557 — ONE rule, shared with the live review drive's mirror. */}
       {earlyRepayChooserRenders({
@@ -4891,6 +4951,24 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         />
       ) : null}
 
+      {/* #3334 — the grace-period sale of ERC-20 collateral: the order now
+          open and whether buyers are shown it, the holder's opt-out and own
+          order, and the order anyone may post inside the grace period. Shown
+          to any viewer of an active ERC-20 loan; holder actions need a fresh
+          ownership read. */}
+      <GraceSaleCard
+        loanId={row.loanId}
+        active={row.status === 'active' && !closedThisSession}
+        erc20Pair={!isRental && !collateralIsNft}
+        holdsBorrower={isBorrowerHolder}
+        ownershipKnown={freshData(nftOwners) !== undefined}
+        collateralAmount={BigInt(row.collateralAmount ?? '0')}
+        principalMeta={principalMeta.data}
+        collateralMeta={collateralMeta.data}
+        busy={busy}
+        setBusy={setBusy}
+      />
+
       {/* #4068 — on a loan a refinance opened: the earlier loan's borrowing
           and its standing settings, and the one step that makes them act
           here. Only for the confirmed borrower-position holder of an open
@@ -4908,22 +4986,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           busy={busy}
           setBusy={setBusy}
         />
-      ) : null}
-
-      {/* Per-loan keeper enables — third leg of the keeper trio
-          (Settings holds the master switch + whitelist). Either
-          confirmed position holder can flip it; hidden entirely when
-          the viewer has no approved keepers. */}
-      {isAdvanced &&
-      (role === 'borrower' || role === 'lender') &&
-      row.status === 'active' &&
-      !closedThisSession &&
-      !soldThisSession &&
-      // Same scope as every lifecycle card keepers can drive here —
-      // app offers none of those flows on rentals, so arming
-      // keepers for one would be a switch with no in-app story.
-      !isRental ? (
-        <LoanKeeperCard loanId={row.loanId} busy={busy} setBusy={setBusy} />
       ) : null}
 
       {doneMessage ? (

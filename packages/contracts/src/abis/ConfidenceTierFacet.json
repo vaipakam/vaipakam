@@ -1,0 +1,368 @@
+[
+  {
+    "type": "function",
+    "name": "callStep",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "step",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "confidenceCap",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getConfidenceHour",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "hour",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "hasVerdict",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "counts",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "verdict",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "failsDownTo",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "refused",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getConfidenceTier",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple",
+        "internalType": "struct ConfidenceTierFacet.ConfidenceView",
+        "components": [
+          {
+            "name": "held",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "readsAs",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "cap",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "proven",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "lapsed",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "failingHours",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "restoringHours",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "lowered",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "loweredTo",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "holdInForce",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "holdTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "holdReason",
+            "type": "uint8",
+            "internalType": "enum ConfidenceTierFacet.HoldReason"
+          },
+          {
+            "name": "holdUntil",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lastReadingAt",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "counted",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "needed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "heldClearedUntil",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "leadPool",
+            "type": "address",
+            "internalType": "address"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getConfidenceTierConfig",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "cfg",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.ConfidenceTierConfig",
+        "components": [
+          {
+            "name": "firstStepHours",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "topStepHours",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "provingHours",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "lossHours",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "confidenceAgeSec",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "readingWindowSec",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "holdTier",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "tier",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "enum ConfidenceTierFacet.HoldReason"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "liftLowering",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "grounds",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "lowerTier",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "tier",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "grounds",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "recordReading",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "tier",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setConfidenceTierConfig",
+    "inputs": [
+      {
+        "name": "cfg",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.ConfidenceTierConfig",
+        "components": [
+          {
+            "name": "firstStepHours",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "topStepHours",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "provingHours",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "lossHours",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "confidenceAgeSec",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "readingWindowSec",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  }
+]

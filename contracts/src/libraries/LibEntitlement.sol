@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 
 /**
@@ -323,7 +324,7 @@ library LibEntitlement {
         uint256 maxIncentiveBps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
         if (incentiveBps > maxIncentiveBps) incentiveBps = maxIncentiveBps;
         uint256 assetCapBps =
-            LibVaipakam.storageSlot().assetRiskParams[loan.collateralAsset].liqBonusBps;
+            LibVaipakam.storageSlot().assetRiskParams[LibLoanCollateral.asset(loan)].liqBonusBps;
         if (assetCapBps != 0 && incentiveBps > assetCapBps) incentiveBps = assetCapBps;
     }
 

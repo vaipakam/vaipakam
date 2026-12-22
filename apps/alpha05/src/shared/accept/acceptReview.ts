@@ -13,17 +13,19 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { readFeeDiscountConsent } from '../consent/feeDiscount';
 import { readAssetClass, type AssetClass } from '../offers/assets';
 import type { PositionFlowReader, PositionFlowVerdict } from '../offers/positionFlow';
-import type { StoredOffer } from '../offers/acceptTerms';
+import { resolveTermAt, type StoredOffer, type TermResolvedOffer } from '../offers/acceptTerms';
+import { StatedRefusal } from '../eligibility/refusal';
 import { readSignedPreview, readSignedRiskBlocks, storedOfferFromSigned, type SignedFillPreview, type SignedRiskBlocks } from '../desk/signedFill';
 import type { RiskPair } from '../risk/riskAccess';
 import { sourceKey, type AcceptSource } from './acceptSource';
-import { acceptorRole, gateBlock, payLeg, shortfall, type AcceptRole, type GateBlock } from '../offers/model';
+import { readSaleFacts, saleFactsKey, type SaleFacts } from './saleFacts';
+import { acceptorRole, gateBlock, payLeg, refinancePayoff, shortfall, type AcceptRole, type GateBlock } from '../offers/model';
+import { readRefinanceCover, type RefinanceCover } from '../offers/refinanceCover';
 import { readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import {
   readAcceptGate,
   readCreatorGate,
   readGraceSeconds,
-  readMatcherTerms,
   readLinkedLoanId,
   readOffer,
   readOfferRouteDead,
@@ -37,7 +39,6 @@ import {
   readWalletFunds,
   tokenAcceptsApproval,
   type AcceptPreview,
-  type MatcherTerms,
   type OfferState,
   type TermsAge,
   type WalletFunds,
@@ -51,6 +52,7 @@ import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { allowanceSteps } from '../tx/approval';
 import { formatAge, shortAddress } from '../ui/format';
 import { readLateFeeSchedule, readPriceRisk, type LateFeeSchedule, type PriceRisk } from '../whatIf/whatIf';
+import { boundFromStamp, NO_STAMP_BOUND, readStampBasis, sameStampBasis, type StampBasis, type StampBound } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -65,8 +67,9 @@ export interface AcceptReview {
   /** What is taken: a stored offer, or a maker's signed order (OFF-60). */
   source: AcceptSource;
   /** For a stored offer, the offer as `getOffer` returns it; for a signed
-   *  order, the offer its fill would write (`storedOfferFromSigned`). */
-  offer: StoredOffer;
+   *  order, the offer its fill would write (`storedOfferFromSigned`), with
+   *  its term resolved at the review's chain clock (#4734). */
+  offer: TermResolvedOffer;
   /** OFF-60 — a signed order's own figures from the protocol's preview:
    *  its hash and the stake a fill draws from the maker's vault against
    *  what that vault holds free now; null for a stored offer. */
@@ -84,14 +87,16 @@ export interface AcceptReview {
   state: OfferState;
   preview: AcceptPreview;
   linkedLoanId: bigint;
+  /** For a sale listing (a borrow-side offer linked to a loan), the running
+   *  loan whose lender position the taker buys; null otherwise, and null
+   *  when it could not be read (the review then refuses to go on). */
+  sale: SaleFacts | null;
   riskTermsHash: Hex;
   lendingClass: AssetClass;
   collateralClass: AssetClass;
   graceSeconds: bigint;
   /** The initiation fee's term rule (#3649). */
   lif: LifTerms;
-  /** The share of the fee paid back to the submitter (bps of the fee). */
-  matcher: MatcherTerms;
   /** The protocol's share of the lender's interest under today's setting
    *  (bps), read for a lender; null for a borrower. */
   protocolShareBps: bigint | null;
@@ -137,7 +142,24 @@ export interface AcceptReview {
   /** The protocol's late-fee schedule, for the same section; null when
    *  unread. */
   lateFee: LateFeeSchedule | null;
+  /** #4475 — for a borrower, what the stamp rows and the signed bound rest
+   *  on: both assets' classes as loan creation reads them and the liquidation
+   *  line and discount the loan would fix at opening (null within it for
+   *  collateral with no market price, which carries neither). null for a
+   *  lender. Read by the one rule every route shares (`readStampBasis`); a
+   *  failed read fails the review, as every binding figure's does. */
+  stampBasis: StampBasis | null;
+  /** #4436 — for a lender taking a stored refinance request, the old loan's
+   *  payoff and the borrower's payoff permission (`refinanceCover.ts`);
+   *  null for any other offer. Shown, never compared in a re-check. */
+  refinanceCover: RefinanceCover | null;
   readAt: number;
+}
+
+/** #4475 — the bound this acceptance signs: the stamp the borrower
+ *  reviewed, or none where no borrower's stamp is in question. */
+export function acceptStampBound(r: Pick<AcceptReview, 'role' | 'stampBasis'>): StampBound {
+  return r.role === 'borrower' ? boundFromStamp(r.stampBasis?.stamp ?? null) : NO_STAMP_BOUND;
 }
 
 export async function readAcceptReview(
@@ -153,7 +175,17 @@ export async function readAcceptReview(
   const stored = source.kind === 'stored';
   const id = source.kind === 'stored' ? source.offerId : 0n;
   const order = source.kind === 'signed' ? source.order : null;
-  const offer = order !== null ? storedOfferFromSigned(order.order) : await r<StoredOffer>((c) => readOffer(c, diamond, id));
+  // #4734 — a due-by request's term is the whole days left to its date at
+  // the fill, so the review states it as of the chain's clock (the latest
+  // block, the time a fill is checked against), never the stored figure.
+  // Every figure below reads this resolved term, the signature signs it, and
+  // a re-read after the next whole day passes compares unequal and asks for
+  // a fresh review (`changedBetween`).
+  const [read, chainNow] = await Promise.all([
+    order !== null ? Promise.resolve(storedOfferFromSigned(order.order)) : r<StoredOffer>((c) => readOffer(c, diamond, id)),
+    r<{ timestamp: bigint }>((c) => c.getBlock({ blockTag: 'latest' })).then((b) => b.timestamp),
+  ]);
+  const offer = resolveTermAt(read, chainNow);
   // The protocol's preview: `previewAccept` for a stored offer, its signed
   // counterpart for an order (which also reports the order's own refusals).
   const readFillPreview = async (): Promise<{ preview: AcceptPreview; signed: Omit<SignedFillPreview, 'accept'> | null }> => {
@@ -182,7 +214,7 @@ export async function readAcceptReview(
   // otherwise (used, lapsed, cancelled) and it is bound to no loan. Its
   // risk-access gate has its own preview (#3577); a read that fails leaves
   // the gate to the dry run, which the review then says.
-  const [state, { preview, signed }, linkedLoanId, riskTermsHash, lendingClass, collateralClass, graceSeconds, lif, matcher, protocolShareBps, vault, funds, gates, consent, positionFlow, routeDead] =
+  const [state, { preview, signed }, linkedLoanId, riskTermsHash, lendingClass, collateralClass, graceSeconds, lif, protocolShareBps, vault, funds, gates, consent, positionFlow, routeDead] =
     await Promise.all([
       stored ? r<OfferState>((c) => readOfferState(c, diamond, id)) : Promise.resolve<OfferState>('open'),
       readFillPreview(),
@@ -192,7 +224,6 @@ export async function readAcceptReview(
       r<AssetClass>((c) => readAssetClass(c, diamond, offer.collateralAsset)),
       r<bigint>((c) => readGraceSeconds(c, diamond, offer.durationDays)),
       r<LifTerms>((c) => readLifTerms(c, diamond)),
-      r<MatcherTerms>((c) => readMatcherTerms(c, diamond)),
       role === 'lender' ? r<bigint>((c) => readTreasuryFeeBps(c, diamond)) : Promise.resolve(null),
       r<Hex>((c) => readVault(c, diamond, account)),
       r<WalletFunds>((c) => readWalletFunds(c, payAsset, account, diamond)),
@@ -203,7 +234,7 @@ export async function readAcceptReview(
     ]);
   const value = (asset: Hex, amount: bigint, leg: ValueLeg, cls: AssetClass) =>
     r<NumeraireEquivalent>((c) => readEquivalentFor(c, diamond, asset, amount, leg, cls)).catch(() => null);
-  const [principalValue, collateralValue, unit, priceRisk, lateFee] = await Promise.all([
+  const [principalValue, collateralValue, unit, priceRisk, lateFee, stampBasis] = await Promise.all([
     value(offer.lendingAsset, preview.effectivePrincipal, 'debt', lendingClass),
     value(offer.collateralAsset, preview.collateralAmount, 'collateral', collateralClass),
     r<string | null>((c) => readNumeraireSymbol(c, diamond)).catch(() => null),
@@ -211,7 +242,14 @@ export async function readAcceptReview(
       readPriceRisk(c, diamond, offer.lendingAsset, preview.effectivePrincipal, offer.collateralAsset, preview.collateralAmount, [lendingClass, collateralClass]),
     ).catch((): PriceRisk => ({ kind: 'unread' })),
     r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
+    role === 'borrower' ? r<StampBasis>((c) => readStampBasis(c, diamond, offer.lendingAsset, offer.collateralAsset)) : Promise.resolve(null),
   ]);
+  // A sale listing sells a running loan's lender position: the review
+  // states that loan, read from the protocol, or refuses.
+  const sale =
+    role === 'lender' && linkedLoanId !== 0n ? await r<SaleFacts>((c) => readSaleFacts(c, diamond, linkedLoanId)).catch((): SaleFacts | null => null) : null;
+  const oldLoan = role === 'lender' && stored ? refinancePayoff(offer) : null;
+  const refinanceCover = oldLoan === null ? null : await r<RefinanceCover>((c) => readRefinanceCover(c, diamond, oldLoan, id)).catch((): RefinanceCover => ({ kind: 'unread' }));
   const termsAge = preview.error === 'TermsTooFresh' && stored ? await r<TermsAge>((c) => readTermsAge(c, diamond, id)).catch(() => null) : null;
   const pay = payLeg(role, offer, preview).amount;
   const approvalSteps =
@@ -227,12 +265,12 @@ export async function readAcceptReview(
     state,
     preview,
     linkedLoanId,
+    sale,
     riskTermsHash,
     lendingClass,
     collateralClass,
     graceSeconds,
     lif,
-    matcher,
     protocolShareBps,
     vault,
     funds,
@@ -246,6 +284,8 @@ export async function readAcceptReview(
     termsAge,
     priceRisk,
     lateFee,
+    stampBasis,
+    refinanceCover,
     readAt: Date.now(),
   };
 }
@@ -363,6 +403,12 @@ export function termsAgeText(t: TermsAge, copy: Pick<CopyAccess, 'text' | 'forma
   });
 }
 
+/** Whether this review takes a sale listing: a lender buying the lender
+ *  position of a running loan. */
+export function isSaleTake(r: Pick<AcceptReview, 'role' | 'linkedLoanId'>): boolean {
+  return r.role === 'lender' && r.linkedLoanId !== 0n;
+}
+
 export function reviewBlockers(r: AcceptReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): string[] {
   const out: string[] = [];
   if (r.state !== 'open') out.push(copy.format('accept.blockState', { state: stateText(r.state, copy, r.role) }));
@@ -375,9 +421,10 @@ export function reviewBlockers(r: AcceptReview, meta: TokenMetaMap | null, copy:
   if (r.state === 'open' && r.routeDead === true) out.push(copy.text('accept.blockRouteDead'));
   else if (r.state === 'open' && r.routeDead === null && r.positionFlow === 'moved') out.push(copy.text('accept.blockPositionMoved'));
   // A borrow-side offer linked to a loan is a sale of that loan's lender
-  // position: taking it buys a running loan, which this review does not
-  // describe, so it is never taken here.
-  if (r.role === 'lender' && r.linkedLoanId !== 0n) out.push(copy.format('lendAccept.blockPositionSale', { id: r.linkedLoanId.toString() }));
+  // position: taken here only once the loan it sells is read, and only
+  // while that loan runs.
+  if (isSaleTake(r) && r.sale === null) out.push(copy.format('saleTake.blockUnread', { id: r.linkedLoanId.toString() }));
+  else if (isSaleTake(r) && r.sale !== null && !r.sale.active) out.push(copy.format('saleTake.blockNotRunning', { id: r.linkedLoanId.toString() }));
   for (const [asset, cls] of [
     [r.offer.lendingAsset, r.lendingClass],
     [r.offer.collateralAsset, r.collateralClass],
@@ -405,6 +452,15 @@ export function reviewBlockers(r: AcceptReview, meta: TokenMetaMap | null, copy:
   }
   return out;
 }
+
+/** #4734 — the refusal raised before any prompt when a due-by request's
+ *  term moved (a whole day passed) between the review and the signature. */
+export function termMoved(copy: Pick<CopyAccess, 'text'>): StatedRefusal {
+  return new StatedRefusal({ code: 'AcceptTermMoved', reason: copy.text('accept.termMoved'), reopensAt: null, remedy: null });
+}
+
+/** Resolved in one place for every review (`offers/acceptTerms`). */
+export { resolveTermAt };
 
 function offerKey(o: StoredOffer): string {
   return JSON.stringify(o, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
@@ -444,8 +500,6 @@ export function changedBetween(a: AcceptReview, b: AcceptReview, copy: Pick<Copy
     a.creatorGate !== b.creatorGate ||
     a.graceSeconds !== b.graceSeconds ||
     !sameLifTerms(a.lif, b.lif) ||
-    a.matcher.bps !== b.matcher.bps ||
-    a.matcher.floorBps !== b.matcher.floorBps ||
     a.protocolShareBps !== b.protocolShareBps
   )
     return copy.text('accept.changedClass');
@@ -456,5 +510,9 @@ export function changedBetween(a: AcceptReview, b: AcceptReview, copy: Pick<Copy
   )
     return copy.text('accept.changedFunds');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
+  // #4475 — the bound the signature carries is the stamp the receipt shows,
+  // and the rows' wording rests on both classes read with it.
+  if (!sameStampBasis(a.stampBasis, b.stampBasis)) return copy.text('openingStamp.changed');
+  if (saleFactsKey(a.sale) !== saleFactsKey(b.sale)) return copy.text('saleTake.changed');
   return null;
 }

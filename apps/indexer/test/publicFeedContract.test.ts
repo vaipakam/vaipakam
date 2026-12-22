@@ -352,6 +352,8 @@ describe('(c) the tables each route reads', () => {
       '/loans/stats': ['activity_events', 'indexer_cursor', 'loans'],
       '/loans/rate-candles': ['indexer_cursor', 'loans'],
       '/loans/{id}': [
+        'grace_sale_orders',
+        'grace_sale_relay',
         'indexer_cursor',
         'loans',
         'offers',

@@ -26,6 +26,7 @@ export function offer(over: Partial<StoredOffer> = {}): StoredOffer {
     collateralAmountMax: 5000n * 10n ** 18n,
     collateralAmountFilled: 0n,
     durationDays: 30n,
+    dueBy: 0n,
     tokenId: 0n,
     collateralTokenId: 0n,
     quantity: 0n,

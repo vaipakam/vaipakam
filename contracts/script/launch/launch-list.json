@@ -13,13 +13,6 @@
       "proof": "The Diamond records no platform token, no cross-network messenger and no buyback receiver; its reward role is Unconfigured and its reward clock has not started. Any mix is a half state, never not-installed."
     },
     {
-      "id": "backstop",
-      "title": "The treasury backstop (fills and absorbs)",
-      "phase": "unassigned",
-      "launch": {},
-      "proof": "Not readable yet: the Diamond exposes no read of the backstop switches, so the row reads unknown."
-    },
-    {
       "id": "rate-reference",
       "title": "The market rate reference",
       "phase": "5",
@@ -48,6 +41,17 @@
         "testnet": "off"
       },
       "proof": "The Diamond's internal match switch, the first value of getInternalMatchConfigBundle(). Off on every network until the match build and its slice fix are deployed."
+    },
+    {
+      "id": "vault-signed-collateral",
+      "title": "Every collateral lien bound to the loan terms its owner signed",
+      "phase": "1",
+      "launch": {
+        "mainnet": "on",
+        "testnet": "off"
+      },
+      "flashReach": "Not a feature switch: a rule of the vault code, which only refuses. Beside a flash loan it is reached through the same accept and loan opening it checks, and adds no route (#3379 B3 part 2c-3c security review).",
+      "proof": "The vault code's collateral terms rule, VaultLedger.COLLATERAL_TERMS_RULE() on the LEDGER of the vault beacon's current implementation (getVaultBeacon()). 2 or more is on: every collateral lien records the loan terms its owner signed, and the Diamond's statement of the loan must agree with them. 1 is off: only a lien opened under the owner's accepted commitment is bound (#3379 B3 part 2c-3c); a lien opened another way takes the Diamond's statement alone. Vault code that states no rule binds none and also reads off. A main network needs on, so the launch check refuses mainnet until every opening is bound (a later #3379 B3 step)."
     }
   ]
 }

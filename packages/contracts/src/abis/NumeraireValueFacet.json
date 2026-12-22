@@ -80,37 +80,5 @@
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "error",
-    "name": "NumeraireScaleUnsupported",
-    "inputs": [
-      {
-        "name": "decimalsSum",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "PriceReadOutOfGas",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PriceZero",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "TokenDecimalsUnreadable",
-    "inputs": [
-      {
-        "name": "token",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
   }
 ]

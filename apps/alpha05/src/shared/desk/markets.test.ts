@@ -219,6 +219,25 @@ describe('the ladder', () => {
     expect(l.asks.flatMap((s) => s.offers.map((o) => o.id))).toEqual([7n]);
   });
 
+  it('places a dated request on the market of the term a fill now binds (#4734)', () => {
+    const now = 1_000;
+    const dated = row({ offerId: 8, offerType: 1, durationDays: 0, dueBy: now + 30 * 86_400 + 5 });
+    const l = deskLadder([dated], MARKET, now);
+    expect(l.bids.flatMap((s) => s.offers.map((o) => o.id))).toEqual([8n]);
+    // A day on it binds 29 days and leaves the 30-day market.
+    expect(deskLadder([dated], MARKET, now + 86_400).leftOut.notThisMarket).toBe(1);
+  });
+
+  it('takes the screen’s fractional clock without throwing (Codex #4884 r4)', () => {
+    // DeskPage's clock is milliseconds / 1000; the term rule floors it once.
+    const now = 1_800_000_000.123;
+    const plain = row({ offerId: 9 });
+    const dated = row({ offerId: 8, offerType: 1, durationDays: 0, dueBy: 1_800_000_000 + 30 * 86_400 });
+    const l = deskLadder([plain, dated], MARKET, now);
+    expect(l.asks.flatMap((s) => s.offers.map((o) => o.id))).toEqual([9n]);
+    expect(l.bids.flatMap((s) => s.offers.map((o) => o.id))).toEqual([8n]);
+  });
+
   it('leaves out an offer the chain records as bound to a loan or reserved for a takeover', () => {
     const rows = [row({ offerId: 1 }), row({ offerId: 2 }), row({ offerId: 3, offerType: 1, interestRateBps: 400, interestRateBpsMax: 400 }), row({ offerId: 4 })];
     const links = new Map<string, BookLink>([

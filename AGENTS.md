@@ -53,10 +53,11 @@ Neither is ever written from the code. The rules (CanonicalSpecDesign §15):
   change that names none.
 - **Ids 900 to 999 are reserved.** A description, comment or review never
   carries one, nor says what such a statement covers.
-- **No pull request edits either folder.** A change to a canonical statement
-  is approved by the owner with its design and written by the thread that
-  keeps the folder; out-of-date lines in `docs/FunctionalSpecs/` go on the
-  owner's list.
+- **No builder's pull request edits either folder.** A change to a canonical
+  statement is approved by the owner with its design and written by the
+  thread that keeps the folder, in a docs pull request of its own whose
+  record carries the approval; out-of-date lines in `docs/FunctionalSpecs/`
+  go on the owner's list.
 - **Where the code and a statement disagree, the code is the candidate
   bug**, as the standing principle above says.
 

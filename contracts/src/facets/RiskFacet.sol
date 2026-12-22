@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
@@ -429,7 +430,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
     function calculateLTV(uint256 loanId) public view returns (uint256 ltv) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (loan.id == 0 || loan.collateralAmount == 0) revert InvalidLoan();
+        if (loan.id == 0 || LibLoanCollateral.amount(loan) == 0) revert InvalidLoan();
 
         // Explicit revert for illiquid — HF/LTV requires prices for both assets
         if (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
@@ -463,7 +464,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
     ) public view returns (uint256 healthFactor) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (loan.id == 0 || loan.collateralAmount == 0) revert InvalidLoan();
+        if (loan.id == 0 || LibLoanCollateral.amount(loan) == 0) revert InvalidLoan();
 
         // Explicit revert for illiquid — HF requires prices for both assets
         if (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
@@ -501,7 +502,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
     ) external view returns (bool isCollateralCollapsed) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (loan.id == 0 || loan.collateralAmount == 0) revert InvalidLoan();
+        if (loan.id == 0 || LibLoanCollateral.amount(loan) == 0) revert InvalidLoan();
         if (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid)
             revert IlliquidLoanNoRiskMath();
@@ -677,15 +678,13 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // every external route ({LibInternalMatchPriority}, #2734).
         LibInternalMatchPriority.requireOutside(loanId, loan);
 
-        // Execution routing (README §1): HF-based liquidation requires the
-        // collateral to be swappable on the live network. If the active-
-        // network liquidity check fails, revert — the time-based default
-        // path in DefaultedFacet handles unswappable collateral via the
-        // full-collateral-transfer branch.
-        LibVaipakam.LiquidityStatus liquidity = OracleFacet(address(this))
-            .checkLiquidityOnActiveNetwork(loan.collateralAsset);
-        if (liquidity != LibVaipakam.LiquidityStatus.Liquid)
-            revert NonLiquidAsset();
+        // Execution routing (README §1): a loan whose collateral was liquid
+        // at opening is never refused on a live depth read (#4474, PRC-514):
+        // the sale below is tried at its least output and the fallback
+        // shares by worth when no route makes it. A distrusted price still
+        // refuses (#666). A loan illiquid at opening is refused from its
+        // recorded standing, never from a live depth read.
+        if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #2796 — the forced-sale host sizes the sale to the debt (the least
         // collateral whose worst-case proceeds cover the debt plus the
@@ -883,10 +882,9 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             if (block.timestamp > graceEnd) revert PartialAfterGrace(graceEnd, block.timestamp);
         }
 
-        LibVaipakam.LiquidityStatus liquidity = OracleFacet(address(this))
-            .checkLiquidityOnActiveNetwork(loan.collateralAsset);
-        if (liquidity != LibVaipakam.LiquidityStatus.Liquid)
-            revert NonLiquidAsset();
+        // #4474: decided from the loan's recorded standing, never a live
+        // depth read; a distrusted price still refuses (#666).
+        if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #395 (Codex r3 P2) — preserve internal-match priority: a keeper
         // must not use the partial route to sell collateral externally
@@ -904,7 +902,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
 
         // Slice the collateral. Rounds DOWN to favour the borrower at the
         // wei boundary — same convention as the rest of the protocol.
-        uint256 swappedCollateral = (loan.collateralAmount * fractionBps)
+        uint256 swappedCollateral = (LibLoanCollateral.amount(loan) * fractionBps)
             / LibVaipakam.BASIS_POINTS;
         if (swappedCollateral == 0) {
             // Defensive: tiny `collateralAmount` × small `fractionBps`
@@ -917,12 +915,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // (all its collateral against its debt) before the slice leaves, so a
         // slice gets the floor its loan's full sale would.
         uint256 maxSlippageBps = SaleFloorFacet(address(this))
-            .saleFloorBps(
-                loan.collateralAsset,
-                loan.principalAsset,
-                loan.collateralAmount,
-                LibEntitlement.currentBorrowBalance(loan)
-            )
+            .saleFloorBps(loanId, LibLoanCollateral.amount(loan), LibEntitlement.currentBorrowBalance(loan))
             .bps;
 
         // #407 PR 4 round-1 Codex P1 #1 (2026-06-12) — decrement the
@@ -945,7 +938,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         uint256 sliceReceived = LibSanctionedLock.pullToDiamond(
             LibVaipakam.storageSlot(),
             loan.borrower,
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             swappedCollateral,
             loanId,
             OutflowReason.LIQUIDATION
@@ -954,7 +947,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // the slice. Same formula as {triggerLiquidation}.
         uint256 expectedProceeds = LibFallback.expectedSwapOutput(
             address(this),
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset,
             sliceReceived
         );
@@ -970,7 +963,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // for itself given the gas cost.
         (bool swapSuccess, uint256 proceeds, ) = LibSwap.swapWithFailover(
             loanId,
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset,
             sliceReceived,
             minOutputAmount,
@@ -1380,8 +1373,8 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             true
         );
         collateralValueNumeraire = values.getNumeraireValue(
-            loan.collateralAsset,
-            loan.collateralAmount,
+            LibLoanCollateral.asset(loan),
+            LibLoanCollateral.amount(loan),
             false
         );
     }

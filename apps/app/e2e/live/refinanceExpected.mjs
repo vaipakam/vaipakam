@@ -23,6 +23,7 @@ import { decodeFunctionData, encodeAbiParameters, keccak256, toFunctionSelector 
 
 import { is, optional } from './expectedPayload.mjs';
 import { lifFeeOf } from './initiationFeeRule.mjs';
+import { expectedOfferPostTypedData, proofFromSigned, VAULT_HEADER_FIELDS } from './offerPostExpected.mjs';
 
 export const ZERO_HASH = `0x${'0'.repeat(64)}`;
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
@@ -431,10 +432,15 @@ export function expectedApproveCall({ spender, min, max, why, reset = false }) {
 }
 
 /**
- * `createOffer(params, validUntil)` — the refinance request, every one of
- * the 26 fields of `CreateOfferParams`, then the transaction deadline the
- * app reads from chain time at the send (#3412; after the anchor, so it is
- * judged like every other anchored field). The params are:
+ * `createOffer(params, validUntil, proof)` — the refinance request, every
+ * field of `CreateOfferParams`, the transaction deadline, and the holder's
+ * vault proof (#3379 B3 part 2c). The deadline is judged on the signed
+ * commitment (`b-post-sign`, anchored to chain time like every other
+ * stamped field, #3412); the call must then carry EXACTLY what was signed:
+ * `validUntil` equal to the signed deadline, and `proof` = { SIG, the signed
+ * nonce, that deadline, the signature } (`proofFromSigned`). With no
+ * signature on record yet the call is null, which refuses the step. The
+ * params (`expectedRequestParams`) are:
  *   - the loan's principal asset and amount (amountMax too — a request is
  *     taken whole, fillMode 1 = all-or-nothing);
  *   - the loan's collateral identity verbatim (asset, amount, amountMax,
@@ -448,46 +454,69 @@ export function expectedApproveCall({ spender, min, max, why, reset = false }) {
  *     listing or parallel sale; the refinance tag for THIS loan;
  *   - an expiry about the request window out.
  */
-export function expectedCreateOfferCall({ loan, loanId, rateBps, days, anchor }) {
+export function expectedCreateOfferCall({ loan, loanId, rateBps, days, anchor, proof }) {
+  if (proof == null) return null;
   return {
     functionName: 'createOffer',
     args: {
-      params: {
-        offerType: 1,
-        lendingAsset: loan.principalAsset,
-        amount: loan.principal,
-        interestRateBps: 0n,
-        collateralAsset: loan.collateralAsset,
-        collateralAmount: loan.collateralAmount,
-        durationDays: days,
-        assetType: 0,
-        tokenId: 0n,
-        quantity: 1n,
-        creatorRiskAndTermsConsent: true,
-        prepayAsset: loan.prepayAsset,
-        collateralAssetType: Number(loan.collateralAssetType),
-        collateralTokenId: loan.collateralTokenId,
-        collateralQuantity: loan.collateralQuantity,
-        allowsPartialRepay: loan.allowsPartialRepay,
-        amountMax: loan.principal,
-        interestRateBpsMax: rateBps,
-        collateralAmountMax: loan.collateralAmount,
-        periodicInterestCadence: 0,
-        expiresAt: afterAnchor('request window', anchor, REQUEST_WINDOW_SEC),
-        fillMode: 1,
-        allowsPrepayListing: false,
-        allowsParallelSale: false,
-        refinanceTargetLoanId: loanId,
-        useFullTermInterest: loan.useFullTermInterest,
-        lifecycleFlex: 0, // #3621
-        integrator: '0x0000000000000000000000000000000000000000', // #3682: no integrator named
-        linkKind: 0, // #3635 A — no market link
-        linkMarginBps: 0,
-        rateFarFromAverageAcknowledged: false, // #3713
-      },
-      validUntil: afterAnchor('transaction deadline', anchor, TX_DEADLINE_SEC),
+      params: expectedRequestParams({ loan, loanId, rateBps, days, anchor }),
+      validUntil: proof.deadline,
+      proof,
     },
   };
+}
+
+/** The refinance request's CreateOfferParams (see `expectedCreateOfferCall`):
+ *  shared by the call and by the signed commitment, so the two cannot
+ *  disagree. */
+export function expectedRequestParams({ loan, loanId, rateBps, days, anchor }) {
+  return {
+    offerType: 1,
+    lendingAsset: loan.principalAsset,
+    amount: loan.principal,
+    interestRateBps: 0n,
+    collateralAsset: loan.collateralAsset,
+    collateralAmount: loan.collateralAmount,
+    durationDays: days,
+    assetType: 0,
+    tokenId: 0n,
+    quantity: 1n,
+    creatorRiskAndTermsConsent: true,
+    prepayAsset: loan.prepayAsset,
+    collateralAssetType: Number(loan.collateralAssetType),
+    collateralTokenId: loan.collateralTokenId,
+    collateralQuantity: loan.collateralQuantity,
+    allowsPartialRepay: loan.allowsPartialRepay,
+    amountMax: loan.principal,
+    interestRateBpsMax: rateBps,
+    collateralAmountMax: loan.collateralAmount,
+    periodicInterestCadence: 0,
+    expiresAt: afterAnchor('request window', anchor, REQUEST_WINDOW_SEC),
+    fillMode: 1,
+    allowsPrepayListing: false,
+    allowsParallelSale: false,
+    refinanceTargetLoanId: loanId,
+    useFullTermInterest: loan.useFullTermInterest,
+    lifecycleFlex: 0, // #3621
+    integrator: '0x0000000000000000000000000000000000000000', // #3682: no integrator named
+    linkKind: 0, // #3635 A — no market link
+    linkMarginBps: 0,
+    rateFarFromAverageAcknowledged: false, // #3713
+    // #4475 — no bound: the drive's collateral is illiquid (asserted at the
+    // pinned head) and records no opening stamp. A liquid collateral's
+    // request would carry the stamp its review showed.
+    minLiquidationLtvBps: 0,
+    maxLiqDiscountBps: 10_000,
+    dueBy: 0n, // #4734 — a refinance request names a term
+  };
+}
+
+/** What a refinance request sets aside: nothing new. The app always posts
+ *  it as a carry-over (the loan's own collateral, single-value, by the
+ *  holder), so the stake is the collateral asset at amount 0
+ *  (`refinanceRequestStake` in the app). */
+export function refinanceRequestStake(loan) {
+  return { asset: loan.collateralAsset, tokenId: 0n, amount: 0n };
 }
 
 // ---------------------------------------------------------------------
@@ -581,15 +610,63 @@ export function expectedAcceptTerms({
     acceptorAllowFullDowngrade: false,
     integrator: '0x0000000000000000000000000000000000000000', // #3682
     rateFarFromAverageAcknowledged: false, // #3713
+    minLiquidationLtvBps: 0, // #4475 — the lender accepts; the borrower's request carries the bound
+    maxLiqDiscountBps: 10_000,
   };
 }
 
-/** The whole `eth_signTypedData_v4` request: signer + the typed data. */
-export function expectedAcceptTypedData({ abi, chainId, diamond, signer, terms }) {
+/** AcceptTerms fields the Accept commitment does not carry: the acceptor
+ *  is the vault's owner, and the nonce and deadline are the header's. */
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const ACCEPT_UNCOMMITTED = new Set(['acceptor', 'nonce', 'deadline']);
+
+/** The vault Accept commitment's member list (#3379 B3 part 2c-2): the
+ *  vault header, then every AcceptTerms field but the acceptor, nonce and
+ *  deadline, in the struct's order (LibVaultCommitmentTypes.ACCEPT_TYPE). */
+export function acceptCommitmentTypes(abi) {
+  return {
+    Accept: [...VAULT_HEADER_FIELDS, ...acceptTermsTypes(abi).filter((f) => !ACCEPT_UNCOMMITTED.has(f.name))],
+  };
+}
+
+/**
+ * What an accept sets aside in the acceptor's vault, mirroring
+ * `LibAcceptTerms.stake`: only a borrower accepting an ERC-20 lender offer
+ * stakes, its collateral (an ERC-20 amount, an ERC-721 token with amount 1,
+ * an ERC-1155 token with its quantity); every other accept stakes nothing.
+ */
+export function acceptStake(terms) {
+  const none = { asset: ZERO_ADDRESS, tokenId: 0n, amount: 0n };
+  if (Number(terms.offerType) !== 0 || Number(terms.assetType) !== 0) return none;
+  switch (Number(terms.collateralAssetType)) {
+    case 0:
+      return { asset: terms.collateralAsset, tokenId: 0n, amount: terms.collateralAmount };
+    case 1:
+      return { asset: terms.collateralAsset, tokenId: terms.collateralTokenId, amount: 1n };
+    case 2:
+      return { asset: terms.collateralAsset, tokenId: terms.collateralTokenId, amount: terms.collateralQuantity };
+    default:
+      return none;
+  }
+}
+
+/**
+ * The whole `eth_signTypedData_v4` request: signer + the typed data. Since
+ * #3379 B3 part 2c-2 the acceptor proves the accept to its OWN vault: the
+ * domain is "Vaipakam Vault" with the vault as verifyingContract, and the
+ * message is the Accept commitment (header from the terms' nonce, deadline
+ * and stake, then the committed fields). `vault()` is the acceptor's vault
+ * read by the drive (null while unknown: the step then matches nothing).
+ */
+export function expectedAcceptTypedData({ abi, chainId, vault, signer, terms }) {
+  const v = vault();
+  if (v == null) return null;
+  const stake = acceptStake(terms);
+  const committed = Object.fromEntries(Object.entries(terms).filter(([k]) => !ACCEPT_UNCOMMITTED.has(k)));
   return {
     signer,
     typedData: {
-      domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId, verifyingContract: diamond },
+      domain: { name: 'Vaipakam Vault', version: '1', chainId, verifyingContract: v },
       types: {
         EIP712Domain: optional([
           { name: 'name', type: 'string' },
@@ -597,10 +674,17 @@ export function expectedAcceptTypedData({ abi, chainId, diamond, signer, terms }
           { name: 'chainId', type: 'uint256' },
           { name: 'verifyingContract', type: 'address' },
         ]),
-        AcceptTerms: acceptTermsTypes(abi),
+        ...acceptCommitmentTypes(abi),
       },
-      primaryType: 'AcceptTerms',
-      message: terms,
+      primaryType: 'Accept',
+      message: {
+        nonce: terms.nonce,
+        deadline: terms.deadline,
+        setAsideAsset: stake.asset,
+        setAsideTokenId: stake.tokenId,
+        setAsideAmount: stake.amount,
+        ...committed,
+      },
     },
   };
 }
@@ -661,6 +745,23 @@ export function expectedAcceptOfferCall({ requestId, terms, signature }) {
  *     `{ params, signature }`: the attach CALL is pinned to exactly the
  *     signed nonce and the signature.
  *   - `requestId()` / `signedAcceptTerms()`: as before, for the lender.
+ *   - `borrowerVault()` → the borrower's vault address, read by the drive
+ *     (the recorded vault, or the address the post creates it at): the
+ *     OfferPost domain names it.
+ *   - `signedOfferPost()` → the consumed `b-post-sign` step's record
+ *     `{ params, signature }`: the createOffer is pinned to exactly the
+ *     signed nonce, deadline and signature (#3379 B3 part 2c).
+ *
+ * Between the Permit2 approvals and the createOffer the app now takes one
+ * more borrower step (RefinanceFlow, #3379 B3 part 2c): the REQUIRED
+ * OfferPost signature in the vault's domain. A borrower without a vault
+ * signs against the address the post creates it at, so no vault-creation
+ * transaction comes first.
+ *
+ * `lenderVault()` is the accepting lender's vault (or the address the
+ * accept creates it at), read by the drive: since #3379 B3 part 2c-2 the
+ * lender's accept signature is the Accept commitment in that vault's
+ * domain. Null until read, which refuses the l-sign step.
  */
 export function refinancePlanSteps({
   abi,
@@ -682,6 +783,9 @@ export function refinancePlanSteps({
   signedPayoffPermit,
   requestId,
   signedAcceptTerms,
+  borrowerVault,
+  lenderVault,
+  signedOfferPost,
 }) {
   if (typeof permitNeeded !== 'boolean') {
     throw new Error('permitNeeded (whether the wallet share can be above zero) is required');
@@ -798,11 +902,37 @@ export function refinancePlanSteps({
     },
     ...borrowerPermitSteps,
     {
+      id: 'b-post-sign',
+      role: 'borrower',
+      kind: 'typed',
+      purpose: `sign the OfferPost commitment for the refinance of loan ${loanId} in the borrower's vault domain`,
+      expected: () =>
+        expectedOfferPostTypedData({
+          abi,
+          chainId,
+          vault: borrowerVault,
+          signer: borrower,
+          params: expectedRequestParams({ loan, loanId, rateBps, days, anchor: borrowerAnchor }),
+          stake: refinanceRequestStake(loan),
+          deadline: afterAnchor('transaction deadline', borrowerAnchor, TX_DEADLINE_SEC),
+        }),
+    },
+    {
       id: 'b-create',
       role: 'borrower',
       kind: 'tx',
-      purpose: `createOffer(refinance of loan ${loanId})`,
-      expected: tx(borrower, diamond, expectedCreateOfferCall({ loan, loanId, rateBps, days, anchor: borrowerAnchor })),
+      purpose: `createOffer(refinance of loan ${loanId}) with exactly the signed commitment`,
+      expected: () => {
+        const call = expectedCreateOfferCall({
+          loan,
+          loanId,
+          rateBps,
+          days,
+          anchor: borrowerAnchor,
+          proof: proofFromSigned(signedOfferPost()),
+        });
+        return call && tx(borrower, diamond, call);
+      },
     },
     ...permitAndAttach,
     {
@@ -813,7 +943,7 @@ export function refinancePlanSteps({
       expected: () => {
         const rid = requestId();
         if (rid == null) return null;
-        return expectedAcceptTypedData({ abi, chainId, diamond, signer: lender, terms: expectedAcceptTerms(termsArgs(rid)) });
+        return expectedAcceptTypedData({ abi, chainId, vault: lenderVault, signer: lender, terms: expectedAcceptTerms(termsArgs(rid)) });
       },
     },
     // The lender's pull is exactly the principal, so floor = cap = principal.

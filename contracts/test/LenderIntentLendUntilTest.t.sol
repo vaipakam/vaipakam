@@ -32,6 +32,7 @@ import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentLendUntilTest
@@ -97,7 +98,7 @@ contract LenderIntentLendUntilTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -119,7 +120,7 @@ contract LenderIntentLendUntilTest is SetupTest {
         returns (uint256 offerId)
     {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -151,7 +152,10 @@ contract LenderIntentLendUntilTest is SetupTest {
                 useFullTermInterest: fullTerm,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -566,8 +570,13 @@ contract LenderIntentLendUntilTest is SetupTest {
         vm.prank(b);
         RepayFacet(address(diamond)).repayPartial(loanId, 400 ether);
 
+        // #3934 (K3) — with the slot's re-lend setting off, only the owner may.
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
         vm.prank(b);
-        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
+        vm.expectRevert(abi.encodeWithSelector(
+            LenderIntentFacet.RelendReturnsOff.selector, lender, mockERC20, mockCollateralERC20, uint8(0)
+        ));
         LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
 
         vm.prank(lender);
@@ -583,6 +592,43 @@ contract LenderIntentLendUntilTest is SetupTest {
         assertEq(_lenderHeld(loanId), 0, "claimed instead");
         assertEq(_vaultHolding(lender), vaultBefore, "the held funds were already in the holder's vault");
         assertGt(held, 0);
+    }
+
+    /// @dev #3934 (K3) — a slot WITH an end date does not lend again what
+    ///      comes back by default, so a stranger is refused; once the owner
+    ///      turns it on, anyone may re-commit, once per held payment.
+    function test_recommitHeldToIntent_endDateDefaultsOff_thenAnyone() public {
+        address b = _newBorrower("b-relend");
+        uint256 cp = _postBorrower(b, PRINCIPAL, 30, false, true);
+        _setIntent(uint64(vm.getBlockTimestamp() + 365 days), true);
+        _fundIntent(PRINCIPAL);
+        uint256 loanId = _fill(cp, PRINCIPAL);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        vm.prank(b);
+        RepayFacet(address(diamond)).repayPartial(loanId, 400 ether);
+
+        (bool on, bool chosen) = LenderIntentViewFacet(address(diamond)).getRelendReturns(
+            lender, mockERC20, mockCollateralERC20, 0
+        );
+        assertFalse(on, "an end date: off by default");
+        assertFalse(chosen, "the default");
+        address stranger = makeAddr("anyRecommitter");
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(
+            LenderIntentFacet.RelendReturnsOff.selector, lender, mockERC20, mockCollateralERC20, uint8(0)
+        ));
+        LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
+
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+        uint256 held = _lenderHeld(loanId);
+        uint256 capitalBefore = _intentCapital();
+        vm.prank(stranger);
+        LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
+        assertEq(_intentCapital() - capitalBefore, held, "re-committed for the owner");
+        vm.prank(stranger);
+        vm.expectRevert(LenderIntentFacet.LenderIntentNothingToRoll.selector);
+        LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
     }
 
     function _proRataLoan(string memory name) internal returns (uint256 loanId, address b) {
@@ -621,17 +667,17 @@ contract LenderIntentLendUntilTest is SetupTest {
         ERC20Mock(mockERC20).mint(b, 50 ether);
         vm.startPrank(b);
         ERC20(mockERC20).approve(address(diamond), 50 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 50 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 50 ether);
         vm.stopPrank();
     }
 
-    function _extend(address b, uint256 loanId, uint256 days_) internal {
+    function _extend(address b, uint256 loanId) internal {
         vm.prank(b);
-        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId, uint16(MIN_RATE_BPS), days_);
+        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId);
     }
 
     /// @dev An extension ending exactly at the lend-until time is taken; one
-    ///      second later is refused, naming both times. The bound view
+    ///      second later is cut to 12 whole days (#3934 K3). The bound view
     ///      reports the time the executor uses.
     function test_extend_boundByLendUntil() public {
         uint64 lendUntil = uint64(vm.getBlockTimestamp() + 30 days + SLACK);
@@ -640,17 +686,20 @@ contract LenderIntentLendUntilTest is SetupTest {
             AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), lendUntil, "the view reports the bound"
         );
 
+        // #3934 (K3) — the term is cut to the lend-until time, in whole
+        // days: one second past 13 days before it leaves 12.
         uint256 snap = vm.snapshotState();
         vm.warp(uint256(lendUntil) - 13 days + 1);
-        vm.prank(b);
-        vm.expectRevert(
-            abi.encodeWithSelector(AutoLifecycleFacet.AutoExtendPastLendUntil.selector, uint256(lendUntil) + 1, lendUntil)
-        );
-        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId, uint16(MIN_RATE_BPS), 13);
+        (, uint256 cutDays, bytes memory refusal) =
+            AutoLifecycleFacet(address(diamond)).previewExtension(loanId, b);
+        assertEq(refusal.length, 0, "runs");
+        assertEq(cutDays, 12, "cut to the whole days before the end date");
+        _extend(b, loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 12, "12 days");
         vm.revertToState(snap);
 
         vm.warp(uint256(lendUntil) - 13 days);
-        _extend(b, loanId, 13);
+        _extend(b, loanId);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 13, "extended to the end date");
         (,, uint256 maturity,) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
         assertEq(maturity, lendUntil, "ends exactly then");
@@ -664,8 +713,8 @@ contract LenderIntentLendUntilTest is SetupTest {
         _setIntent(0, false);
         assertEq(AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no end date, no bound");
         vm.warp(uint256(lendUntil) - 13 days);
-        _extend(b, loanId, 30);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "extended past the old date");
+        _extend(b, loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "the full base term, past the old date");
     }
 
     /// @dev An intent with no lend-until time leaves extensions to the caps.
@@ -674,8 +723,8 @@ contract LenderIntentLendUntilTest is SetupTest {
         assertEq(AutoLifecycleSettingsFacet(address(diamond)).getAutoExtendLendUntil(loanId), 0, "no bound");
         (uint64 opensAt,, ) = AutoLifecycleFacet(address(diamond)).getAutoExtendWindow(loanId);
         vm.warp(opensAt);
-        _extend(b, loanId, 60);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 60, "a long extension is taken");
+        _extend(b, loanId);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "the base term is taken");
     }
 
     /// @dev Once the intent's owner no longer holds the lender position the

@@ -18,7 +18,6 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
@@ -35,6 +34,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  PriorityRoutingPerkTest
@@ -168,7 +168,7 @@ contract PriorityRoutingPerkTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _setPriority(bool enabled) internal {
@@ -224,7 +224,7 @@ contract PriorityRoutingPerkTest is SetupTest {
     function _postBorrower(string memory name) internal returns (uint256 offerId) {
         address creator = _newBorrower(name);
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -256,7 +256,10 @@ contract PriorityRoutingPerkTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -548,25 +551,6 @@ contract PriorityRoutingPerkTest is SetupTest {
         assertFalse(_priority(), "not opted in");
 
         _setPriority(false); // opting out is always allowed
-    }
-
-    /// @dev The backstop vault is refused by name (before the active-intent check:
-    ///      it has no intent here, and the error is the protocol-owner one).
-    function test_BackstopVaultOwner_Refused() public {
-        vm.startPrank(owner);
-        BackstopFacet(address(diamond)).initializeBackstopVaultImplementation();
-        address vault = BackstopFacet(address(diamond)).provisionBackstopVault();
-        // #3431 — the vault code fixes the backstop (test convenience).
-        LibTestVaultBeacon.sync(address(diamond));
-        vm.stopPrank();
-        assertTrue(vault != address(0), "fixture-live: backstop vault provisioned");
-
-        vm.prank(vault);
-        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.LenderIntentPriorityProtocolOwner.selector, vault));
-        _intentFacet().setLenderIntentPriority(mockERC20, mockCollateralERC20, 0, true);
-
-        vm.prank(vault);
-        _intentFacet().setLenderIntentPriority(mockERC20, mockCollateralERC20, 0, false); // opt-out allowed
     }
 
     /// @dev Opting in is Tier-1 sanctions-gated; opting out is not, so a flagged

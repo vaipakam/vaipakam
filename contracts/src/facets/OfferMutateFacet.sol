@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibOfferBounds} from "../libraries/LibOfferBounds.sol";
 import {LibOfferShape} from "../libraries/LibOfferShape.sol";
@@ -15,7 +16,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "./OfferCreateFacet.sol";
-import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {OfferBookFacet} from "./OfferBookFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
@@ -111,17 +112,20 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint8 warnings,
         // #3744 — who changed it: the holder of the offer's token (or its
         // manager); `creator` stays the offer's identity.
-        address by
+        address by,
+        // #3719 — the offer's subject, restated so an edit names its own
+        // assets and term without an earlier record. One tuple, so the emit
+        // stays within the stack (like OfferCreatedDetails' `fields`).
+        OfferSubject subject
     );
 
-    /// @notice #2737 — re-declared byte-identical from `BackstopFacet`, so
-    ///         the topic hash is the same one the opt-in emits. Emitted here
-    ///         with `eligibleAfter == 0` when an edit clears an offer's
-    ///         backstop eligibility.
-    event OfferBackstopEligibilitySet(
-        uint256 indexed offerId,
-        uint64 eligibleAfter
-    );
+    /// @notice #3719 — what an offer is about: its lending asset, its
+    ///         collateral asset and its term in days. No edit changes them.
+    struct OfferSubject {
+        address lendingAsset;
+        address collateralAsset;
+        uint256 durationDays;
+    }
 
     // ── Errors ──────────────────────────────────────────────────────
 
@@ -359,7 +363,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 oldAmountMax = offer.amountMax;
         uint256 oldRateBps = offer.interestRateBps;
         uint256 oldRateBpsMax = offer.interestRateBpsMax;
-        uint256 oldCollateralAmount = offer.collateralAmount;
+        uint256 oldCollateralAmount = LibLoanCollateral.amount(offer);
         uint256 oldCollateralAmountMax = offer.collateralAmountMax;
 
         // #193 — per-cluster idempotency. Each cluster (amount, rate,
@@ -483,14 +487,14 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibOfferBounds.assertOfferBounds(
             offer.offerType == LibVaipakam.OfferType.Lender,
             offer.assetType,
-            offer.collateralAssetType,
+            LibLoanCollateral.assetType(offer),
             offer.amountMax,
-            offer.collateralAmount,
+            LibLoanCollateral.amount(offer),
             offer.collateralAmountMax == 0
-                ? offer.collateralAmount
+                ? LibLoanCollateral.amount(offer)
                 : offer.collateralAmountMax,
             offer.lendingAsset,
-            offer.collateralAsset,
+            LibLoanCollateral.asset(offer),
             false
         );
     }
@@ -519,7 +523,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // should never surface an offer the operator wouldn't have
         // approved at resume-time.
         LibFacet.requireAssetNotPaused(offer.lendingAsset);
-        LibFacet.requireAssetNotPaused(offer.collateralAsset);
+        LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(offer));
         // Sanctions: catches the case where a creator was clean when
         // they posted the offer but got flagged before modifying it.
         // PLT-065: an edit can widen the offer, so it asks the strict opening
@@ -689,12 +693,12 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibOfferShape.assertCollateral(
             offer.offerType,
             offer.assetType,
-            offer.collateralAsset,
-            offer.collateralAssetType,
+            LibLoanCollateral.asset(offer),
+            LibLoanCollateral.assetType(offer),
             newCollateralAmount,
             newCollateralAmountMax,
-            offer.collateralTokenId,
-            offer.collateralQuantity,
+            LibLoanCollateral.tokenId(offer),
+            LibLoanCollateral.quantity(offer),
             false
         );
 
@@ -823,7 +827,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         if (
             offer.offerType == LibVaipakam.OfferType.Borrower
             && offer.assetType == LibVaipakam.AssetType.ERC20
-            && offer.collateralAssetType == LibVaipakam.AssetType.ERC20
+            && LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC20
         ) {
             // #573 — keep the offer-collateral lock (the borrower-side
             // creator escrow) in step with the collateral moving in / out
@@ -843,7 +847,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 _pullOrRefundErc20(
                     offerId,
                     offer,
-                    offer.collateralAsset,
+                    LibLoanCollateral.asset(offer),
                     oldCollateralAmountMax,
                     newCollateralAmountMax
                 );
@@ -851,7 +855,7 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
                 _pullOrRefundErc20(
                     offerId,
                     offer,
-                    offer.collateralAsset,
+                    LibLoanCollateral.asset(offer),
                     oldCollateralAmountMax,
                     newCollateralAmountMax
                 );
@@ -914,20 +918,20 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     ) private view {
         // #3009 — the new amount is re-admitted by the one rule offer
         // creation applies ({LibCadenceAdmission}, through the same self-call
-        // to OfferPreviewFacet), against the liquidity
+        // to CadenceAdmissionFacet), against the liquidity
         // classes the offer recorded at creation. Only the amount moves, so
         // only the threshold rows can change their answer while the switch
         // and the legs stand as they were; but the rule is read whole, so a
         // mutation can never admit what a create on the same terms would
         // refuse.
-        OfferPreviewFacet(address(this)).requireCadenceAdmitted(
+        CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(
             LibCadenceAdmission.Terms({
                 lendingAsset: offer.lendingAsset,
                 amount: newAmount,
                 durationDays: uint256(offer.durationDays),
                 cadence: offer.periodicInterestCadence,
                 assetType: offer.assetType,
-                collateralAssetType: offer.collateralAssetType,
+                collateralAssetType: LibLoanCollateral.assetType(offer),
                 principalLiquidity: offer.principalLiquidity,
                 collateralLiquidity: offer.collateralLiquidity
             })
@@ -970,17 +974,6 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     ///      `warnings` is the mask the offer's checked rate carries after
     ///      the edit.
     function _emitModified(uint256 offerId, LibVaipakam.Offer storage offer, uint8 warnings) private {
-        // #2737 — every mutator changes the offer's economics (amount, rate
-        // or collateral), so a standing backstop opt-in no longer describes
-        // the offer that would be filled: the borrower could opt a small offer
-        // in, wait out the mandatory delay, then edit it to the terms they
-        // want and fill against treasury capital in the same block, so the
-        // final terms never sat in the market. The edit clears the opt-in;
-        // the borrower opts in again and waits the delay out on the new terms.
-        if (offer.backstopEligibleAfter != 0) {
-            offer.backstopEligibleAfter = 0;
-            emit OfferBackstopEligibilitySet(offerId, 0);
-        }
         // #3443 — the terms changed now, so the offer fills again only once
         // the new terms have stood the minimum age.
         LibTiming.stampOfferTerms(offer);
@@ -994,13 +987,14 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             offer.amountMax,
             offer.interestRateBps,
             offer.interestRateBpsMax,
-            offer.collateralAmount,
+            LibLoanCollateral.amount(offer),
             offer.collateralAmountMax,
             offer.integrator,
             offer.linkKind,
             offer.linkMarginBps,
             warnings,
-            msg.sender
+            msg.sender,
+            OfferSubject(offer.lendingAsset, LibLoanCollateral.asset(offer), offer.durationDays)
         );
     }
 }

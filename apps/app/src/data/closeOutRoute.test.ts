@@ -498,11 +498,10 @@ describe('previewCloseOutDetail (#2487)', () => {
     });
 
   it('marks a terminal default only for THIS loan, from the Diamond', async () => {
-    expect(await run([{ address: diamond, topics: [LOAN_DEFAULTED_TOPIC, loanTopic] }])).toEqual({
-      preview: 'other',
-      defaulted: true,
-      internalMatch: false,
-    });
+    const out = await run([{ address: diamond, topics: [LOAN_DEFAULTED_TOPIC, loanTopic] }]);
+    expect(out).toMatchObject({ preview: 'other', defaulted: true, internalMatch: false });
+    // The simulated call's own logs travel with the verdict (#4428).
+    expect(out.logs?.map((l) => l.topics[0])).toEqual([LOAN_DEFAULTED_TOPIC]);
     expect((await run([{ address: diamond, topics: [LOAN_DEFAULTED_TOPIC, otherLoan] }])).defaulted).toBe(false);
     expect((await run([{ address: A(0xbad), topics: [LOAN_DEFAULTED_TOPIC, loanTopic] }])).defaulted).toBe(false);
   });
@@ -512,7 +511,7 @@ describe('previewCloseOutDetail (#2487)', () => {
       { address: diamond, topics: [INTERNAL_MATCH_EXECUTED_TOPIC, otherLoan] },
       { address: diamond, topics: [LOAN_DEFAULTED_TOPIC, loanTopic] },
     ]);
-    expect(out).toEqual({ preview: 'other', defaulted: true, internalMatch: true });
+    expect(out).toMatchObject({ preview: 'other', defaulted: true, internalMatch: true });
     expect((await run([{ address: A(0xbad), topics: [INTERNAL_MATCH_EXECUTED_TOPIC, loanTopic] }])).internalMatch).toBe(false);
   });
 

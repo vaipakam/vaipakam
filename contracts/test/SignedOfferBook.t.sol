@@ -15,6 +15,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -25,6 +26,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
+import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {ISignatureTransfer} from "../src/libraries/LibPermit2.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockPermit2} from "./mocks/MockPermit2.sol";
@@ -192,6 +194,7 @@ contract SignedOfferBookTest is SetupTest {
         t.parallelSaleOrderHash = bytes32(0);
         t.periodicInterestCadence = o.periodicInterestCadence;
         t.riskAndTermsConsent = consent;
+        t.maxLiqDiscountBps = 10_000; // #4475 — a bound of none
         t.acknowledgedIlliquidLendingAsset = _ack(o.lendingAsset);
         t.acknowledgedIlliquidCollateralAsset = _ack(o.collateralAsset);
         t.nonce = uint256(orderHash); // unique per acceptor per signed offer
@@ -200,17 +203,14 @@ contract SignedOfferBookTest is SetupTest {
             RiskAccessFacet(address(diamond)).getCurrentRiskTermsHash(); // #730
     }
 
-    /// @dev ECDSA-sign an `AcceptTerms` digest with `pk` → packed `(r,s,v)`.
-    /// @dev Off-chain digest recovery via {LibAcceptTerms.digestFor} (the on-chain
-    ///      `hashAcceptTerms` view was removed for EIP-170 headroom — #730).
+    /// @dev Sign the acceptor's `Accept` commitment to `t` with `pk`, in its
+    ///      vault's domain (#3379 B3 part 2c-2).
     function _signAcceptTerms(LibAcceptTerms.AcceptTerms memory t, uint256 pk)
         internal
         view
         returns (bytes memory)
     {
-        bytes32 d = LibAcceptTerms.digestFor(t, address(diamond));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, d);
-        return abi.encodePacked(r, s, v);
+        return LibAcceptTestSigner.sign(address(diamond), t, pk);
     }
 
     /// @dev Build + sign the acceptor's `AcceptTerms` for a borrower fill of
@@ -847,13 +847,19 @@ contract SignedOfferBookTest is SetupTest {
     ///      on the book, so the preview names them as a shape it cannot take.
     function test_3621_previewRefusesFlexOutsideALenderOrder() public {
         LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1521, 0);
-        o.lifecycleFlex = 4;
+        o.lifecycleFlex = 8;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
         _assertCode(
             _previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape, "unknown bit"
         );
+        // "This term or shorter" on a pro-rata order is a shape the fill refuses.
+        o = _lenderSignedOffer(1523, 0);
+        o.lifecycleFlex = LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM;
+        _assertCode(
+            _previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape, "pro-rata mark"
+        );
         o = _lenderSignedOffer(1522, 0);
-        o.lifecycleFlex = LibVaipakam.LIFECYCLE_FLEX_MASK;
+        o.lifecycleFlex = LibVaipakam.LIFECYCLE_FLEX_PARTIAL_REPAY | LibVaipakam.LIFECYCLE_FLEX_PREPAY_LISTING;
         assertTrue(
             _previewSigned(o, _sign(o), borrower).accept.errorCode != OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape,
             "a lender order may carry both marks"
@@ -1094,7 +1100,8 @@ contract SignedOfferBookTest is SetupTest {
                 "uint16 maxLoanInitiationFeeBps,address allowedTaker,address coSigner,address signer,",
                 "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,",
                 "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,",
-                "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged)"
+                "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,"
+        "uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt)"
             )
         );
         assertEq(typeHash, LibSignedOffer.SIGNED_OFFER_SET_TYPEHASH, "set typehash");
@@ -1271,7 +1278,7 @@ contract SignedOfferBookTest is SetupTest {
         o.maxTreasuryFeeBps = 200;
         o.maxLoanInitiationFeeBps = 20;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
-        ConfigFacet(address(diamond)).setFeesConfig(250, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(250);
         _expectFillRevert(
             o,
             _noAuth(),
@@ -1280,7 +1287,7 @@ contract SignedOfferBookTest is SetupTest {
         _assertCode(
             _previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap, "preview"
         );
-        ConfigFacet(address(diamond)).setFeesConfig(200, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
         assertGt(_fill(o, _noAuth()), 0, "cap at the live fee fills");
     }
 
@@ -1290,13 +1297,33 @@ contract SignedOfferBookTest is SetupTest {
         o.maxTreasuryFeeBps = 200;
         o.maxLoanInitiationFeeBps = 0;
         _fundActorVault(signer, mockERC20, PRINCIPAL);
-        ConfigFacet(address(diamond)).setFeesConfig(200, 20);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
         _expectFillRevert(
             o,
             _noAuth(),
             abi.encodeWithSelector(
                 LibSignedOffer.SignedOfferLoanInitiationFeeAboveCap.selector, uint256(20), uint256(0)
             )
+        );
+    }
+
+    /// @dev #4734 — a dated order's fee cap is checked against the term the
+    ///      fill opens with (the whole days left to its date), never against
+    ///      its signed term of zero, so a zero cap refuses a dated order.
+    function test_4734_feeCapReadsTheDueByTermAtFill() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1612, 0);
+        o.maxTreasuryFeeBps = 200;
+        o.maxLoanInitiationFeeBps = 0;
+        o.durationDays = 0;
+        o.dueBy = uint64(block.timestamp + 10 days + 12 hours);
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
+        (,, uint256 rate10) = FeeLevelsFacet(address(diamond)).quoteLoanInitiationFee(PRINCIPAL, 10);
+        assertGt(rate10, 0, "a ten-day term carries a fee");
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferLoanInitiationFeeAboveCap.selector, rate10, uint256(0))
         );
     }
 
@@ -1316,6 +1343,271 @@ contract SignedOfferBookTest is SetupTest {
         o.allowedTaker = borrower;
         _assertCode(_previewSigned(o, _sign(o), borrower), OfferAcceptFacet.AcceptError.None, "named taker clear");
         assertGt(_fill(o, _noAuth()), 0, "the named taker fills");
+    }
+
+
+    // ─── #4810 — a signed offer to a list of wallets ──────────────────────
+
+    function _hp(bytes32 a, bytes32 b) internal pure returns (bytes32) {
+        return a < b ? keccak256(abi.encode(a, b)) : keccak256(abi.encode(b, a));
+    }
+
+    /// @dev A four-wallet list in the standard tree; returns its root and
+    ///      the proof of `members[0]`.
+    function _takerList(address[4] memory members) internal pure returns (bytes32 root, bytes32[] memory proof) {
+        bytes32[4] memory l;
+        for (uint256 i; i < 4; ++i) l[i] = LibSignedOffer.takerLeaf(members[i]);
+        bytes32 left = _hp(l[0], l[1]);
+        bytes32 right = _hp(l[2], l[3]);
+        root = _hp(left, right);
+        proof = new bytes32[](2);
+        proof[0] = l[1];
+        proof[1] = right;
+    }
+
+    function _withProof(bytes32[] memory proof) internal pure returns (LibSignedOffer.FillAuth memory auth) {
+        auth.takerProof = proof;
+    }
+
+    function _previewWith(LibSignedOffer.SignedOffer memory o, LibSignedOffer.FillAuth memory auth)
+        internal
+        view
+        returns (OfferPreviewFacet.SignedAcceptPreview memory)
+    {
+        return OfferPreviewFacet(address(diamond)).previewSignedOfferAccept(o, _sign(o), _alone(), borrower, auth);
+    }
+
+    /// @dev A listed wallet takes the offer with its proof; the preview agrees.
+    function test_4810_listedTakerFills() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4810, 0);
+        (bytes32 root, bytes32[] memory proof) =
+            _takerList([borrower, address(0xA1), address(0xA2), address(0xA3)]);
+        o.takerRoot = root;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _assertCode(_previewWith(o, _withProof(proof)), OfferAcceptFacet.AcceptError.None, "preview clear");
+        assertGt(_fill(o, _withProof(proof)), 0, "the listed wallet fills");
+    }
+
+    /// @dev A wallet not on the list, a proof for another wallet, an empty
+    ///      proof and an over-deep proof are each refused, by name, and the
+    ///      preview says so.
+    function test_4810_unlistedTakerRefused() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4811, 0);
+        (bytes32 root, bytes32[] memory otherProof) =
+            _takerList([address(0xB0), address(0xB1), address(0xB2), address(0xB3)]);
+        o.takerRoot = root;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        bytes memory err = abi.encodeWithSelector(LibSignedOffer.SignedOfferTakerNotListed.selector, borrower, root);
+        _expectFillRevert(o, _withProof(otherProof), err);
+        _expectFillRevert(o, _noAuth(), err);
+        bytes32[] memory deep = new bytes32[](21);
+        _expectFillRevert(o, _withProof(deep), err);
+        _assertCode(
+            _previewWith(o, _withProof(otherProof)), OfferAcceptFacet.AcceptError.SignedOfferTakerNotListed, "preview"
+        );
+    }
+
+    /// @dev An offer naming both one wallet and a list is refused, even for
+    ///      that wallet with a valid proof; the preview calls it malformed.
+    function test_4810_bothTakerFieldsRefused() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4812, 0);
+        (bytes32 root, bytes32[] memory proof) =
+            _takerList([borrower, address(0xA1), address(0xA2), address(0xA3)]);
+        o.takerRoot = root;
+        o.allowedTaker = borrower;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _expectFillRevert(
+            o,
+            _withProof(proof),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferTakerListAndTaker.selector, borrower, root)
+        );
+        _assertCode(
+            _previewWith(o, _withProof(proof)), OfferAcceptFacet.AcceptError.SignedOfferTakerListAndTaker, "preview"
+        );
+    }
+
+    /// @dev The list changes the signed order: a root added after signing
+    ///      fails the maker's signature.
+    function test_4810_rootIsSigned() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4813, 0);
+        bytes32 before = SignedOfferFacet(address(diamond)).hashSignedOffer(o);
+        o.takerRoot = bytes32(uint256(1));
+        assertTrue(SignedOfferFacet(address(diamond)).hashSignedOffer(o) != before, "root is in the signed hash");
+    }
+
+    /// @dev #4810 item 7 — before the open time only a listed wallet may
+    ///      take; at the open time ("at and after", like the expiry) anyone
+    ///      may, with no proof.
+    function test_4810_openTimeLiftsTheList() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4814, 0);
+        (bytes32 root,) = _takerList([address(0xB0), address(0xB1), address(0xB2), address(0xB3)]);
+        o.takerRoot = root;
+        uint64 nowTs = uint64(block.timestamp);
+        o.openToAllAt = nowTs + 1;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _expectFillRevert(
+            o, _noAuth(), abi.encodeWithSelector(LibSignedOffer.SignedOfferTakerNotListed.selector, borrower, root)
+        );
+        o.openToAllAt = nowTs;
+        _assertCode(_previewWith(o, _noAuth()), OfferAcceptFacet.AcceptError.None, "preview open");
+        assertGt(_fill(o, _noAuth()), 0, "anyone fills at the open time");
+    }
+
+    /// @dev #4810 item 7 — the open time lifts the one-wallet rule the same way.
+    function test_4810_openTimeLiftsTheOneWallet() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4815, 0);
+        o.allowedTaker = address(0xC0);
+        uint64 nowTs = uint64(block.timestamp);
+        o.openToAllAt = nowTs + 1 days;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferTakerNotAllowed.selector, borrower, address(0xC0))
+        );
+        vm.warp(uint256(nowTs) + 1 days + 1);
+        assertGt(_fill(o, _noAuth()), 0, "anyone fills after the open time");
+    }
+
+    /// @dev #4810 item 7 — an open time with no wallet and no list is
+    ///      refused by name on every route; the preview calls it malformed.
+    function test_4810_openTimeWithoutTakerRefused() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4816, 0);
+        o.openToAllAt = uint64(block.timestamp);
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferOpenTimeWithoutTaker.selector, o.openToAllAt)
+        );
+        _assertCode(
+            _previewWith(o, _noAuth()), OfferAcceptFacet.AcceptError.SignedOfferOpenTimeWithoutTaker, "preview"
+        );
+    }
+
+    /// @dev #4810 item 7 — an open time at or after the expiry never
+    ///      arrives: before the expiry the offer is still for the chosen
+    ///      wallet only; the open time is part of the signed order.
+    function test_4810_openTimeAfterExpiryStaysChosen() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4817, 0);
+        o.allowedTaker = address(0xC0);
+        uint64 nowTs = uint64(block.timestamp);
+        o.expiresAt = nowTs + 1 days;
+        o.openToAllAt = nowTs + 1 days;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferTakerNotAllowed.selector, borrower, address(0xC0))
+        );
+        bytes32 before = SignedOfferFacet(address(diamond)).hashSignedOffer(o);
+        o.openToAllAt = nowTs + 2 days;
+        assertTrue(SignedOfferFacet(address(diamond)).hashSignedOffer(o) != before, "open time is signed");
+    }
+
+    /// @dev #4810 item 8 — the three stages. Before the list time a listed
+    ///      wallet is refused as not yet open (naming the time) and an
+    ///      unlisted one as not the named wallet; at the list time the listed
+    ///      wallet fills.
+    function test_4810_listStageOpensAtItsTime() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4818, 0);
+        (bytes32 root, bytes32[] memory proof) =
+            _takerList([borrower, address(0xA1), address(0xA2), address(0xA3)]);
+        uint64 nowTs = uint64(block.timestamp);
+        o.allowedTaker = address(0xC0);
+        o.takerRoot = root;
+        o.listOpenAt = nowTs + 100;
+        o.openToAllAt = nowTs + 1 days;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _expectFillRevert(
+            o,
+            _withProof(proof),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferListNotYetOpen.selector, borrower, nowTs + 100)
+        );
+        _assertCode(_previewWith(o, _withProof(proof)), OfferAcceptFacet.AcceptError.SignedOfferListNotYetOpen, "early");
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferTakerNotAllowed.selector, borrower, address(0xC0))
+        );
+        vm.warp(uint256(nowTs) + 100);
+        _assertCode(_previewWith(o, _withProof(proof)), OfferAcceptFacet.AcceptError.None, "list stage");
+        assertGt(_fill(o, _withProof(proof)), 0, "a listed wallet fills at the list time");
+    }
+
+    /// @dev #4810 item 8 — in the list stage an unlisted wallet is still
+    ///      refused; at the open time anyone fills with no proof.
+    function test_4810_listStageThenEveryone() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4819, 0);
+        (bytes32 root,) = _takerList([address(0xB0), address(0xB1), address(0xB2), address(0xB3)]);
+        uint64 nowTs = uint64(block.timestamp);
+        o.allowedTaker = address(0xC0);
+        o.takerRoot = root;
+        o.listOpenAt = nowTs + 100;
+        o.openToAllAt = nowTs + 200;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        vm.warp(uint256(nowTs) + 150);
+        _expectFillRevert(
+            o, _noAuth(), abi.encodeWithSelector(LibSignedOffer.SignedOfferTakerNotListed.selector, borrower, root)
+        );
+        vm.warp(uint256(nowTs) + 200);
+        assertGt(_fill(o, _noAuth()), 0, "anyone fills at the open time");
+    }
+
+    /// @dev #4810 item 8 — the named wallet keeps its place before the list
+    ///      stage opens.
+    function test_4810_namedWalletTakesInTheFirstStage() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4820, 0);
+        (bytes32 root,) = _takerList([address(0xB0), address(0xB1), address(0xB2), address(0xB3)]);
+        uint64 nowTs = uint64(block.timestamp);
+        o.allowedTaker = borrower;
+        o.takerRoot = root;
+        o.listOpenAt = nowTs + 100;
+        o.openToAllAt = nowTs + 200;
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        assertGt(_fill(o, _noAuth()), 0, "the named wallet fills before the list time");
+    }
+
+    /// @dev #4810 item 8 — each malformed form is refused by name, and the
+    ///      preview reports the same refusal.
+    function test_4810_malformedStagesRefused() public {
+        (bytes32 root,) = _takerList([address(0xB0), address(0xB1), address(0xB2), address(0xB3)]);
+        uint64 nowTs = uint64(block.timestamp);
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(4821, 0);
+        o.allowedTaker = address(0xC0);
+        o.listOpenAt = nowTs + 100;
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(
+                LibSignedOffer.SignedOfferListTimeWithoutBoth.selector, nowTs + 100, address(0xC0), bytes32(0)
+            )
+        );
+        _assertCode(_previewWith(o, _noAuth()), OfferAcceptFacet.AcceptError.SignedOfferListTimeWithoutBoth, "no list");
+        o.allowedTaker = address(0);
+        o.takerRoot = root;
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(
+                LibSignedOffer.SignedOfferListTimeWithoutBoth.selector, nowTs + 100, address(0), root
+            )
+        );
+
+        o.allowedTaker = address(0xC0);
+        o.openToAllAt = nowTs + 100;
+        _expectFillRevert(
+            o,
+            _noAuth(),
+            abi.encodeWithSelector(
+                LibSignedOffer.SignedOfferOpenTimeNotAfterListTime.selector, nowTs + 100, nowTs + 100
+            )
+        );
+        _assertCode(
+            _previewWith(o, _noAuth()), OfferAcceptFacet.AcceptError.SignedOfferOpenTimeNotAfterListTime, "equal"
+        );
     }
 
     /// @dev Raising the cancel floor cancels every offer below it in one

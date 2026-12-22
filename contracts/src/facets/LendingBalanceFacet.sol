@@ -2,9 +2,12 @@
 pragma solidity ^0.8.29;
 
 import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
+import {LenderIntentFacet} from "./LenderIntentFacet.sol";
+import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -12,9 +15,13 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
+import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
+import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
@@ -34,7 +41,28 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
  *         takeovers, the roll of a repaid loan and the re-commit of held
  *         payments move the balance on their own routes.
  */
-contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
+contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl {
+    /// @notice #3934 (K3) — a slot's "lend again what comes back" was set by
+    ///         its owner. `enabled` is the owner's choice. The value in effect
+    ///         is derived, never stored on its own: the owner's setting where
+    ///         one was made, else on exactly when the slot has no end date
+    ///         (`lendUntil` 0, carried by `LenderIntentSet`), so a change of
+    ///         end date moves the default without an event of this kind. A
+    ///         cancel clears the choice, and `LenderIntentCancelled` records
+    ///         that return to the default.
+    /// @custom:event-category state-change/consent
+    event RelendReturnsSet(
+        address indexed owner,
+        address indexed lendingAsset,
+        address indexed collateralAsset,
+        uint8 slot,
+        bool enabled
+    );
+
+    /// @notice #3811 — the effective limits on a lender's active slots per
+    ///         lending asset after a change.
+    event LendingSlotLimitsSet(uint256 maxSlots, uint256 maxClosingDays);
+
     using EnumerableSet for EnumerableSet.AddressSet;
 
     /// @notice `owner` added `amount` to its lending balance in
@@ -69,22 +97,61 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     // ─── Add ──────────────────────────────────────────────────────────────
 
     /// @notice Add `amount` to the caller's lending balance in
-    ///         `lendingAsset`. Free balance already in the caller's vault is
-    ///         taken first (for a protected account, only its Ready balance),
-    ///         then one transfer from the wallet for the rest; the caller must
-    ///         have approved the Diamond for that part. No slot has to exist
-    ///         first: the money is set aside to lend, and a slot lends it.
+    ///         `lendingAsset`, under the caller's own `LendingBalance`
+    ///         commitment (#3379 B3 part 2c-3a), which its vault checks and
+    ///         widens the balance's row under: `proof` is the commitment's
+    ///         nonce, deadline and proof (an authorize earlier in the
+    ///         transaction, or a signature in the vault's domain, or a
+    ///         Permit2 witness transfer). With a Permit2 proof the vault pulls
+    ///         the whole amount from the wallet itself. Otherwise free balance
+    ///         already in the caller's vault is taken first (for a protected
+    ///         account, only its Ready balance), then one transfer from the
+    ///         wallet for the rest, on the caller's approval of the Diamond.
+    ///         The renewal terms (in the commitment): `renewCeiling`, the most
+    ///         the amount set aside plus what its loans still owe may reach by
+    ///         keeper renewals of what those loans return (0 = none; the owner
+    ///         types it, the app never fills it in); `renewInterest`, whether
+    ///         returned interest may be renewed too; `renewUntil`, when
+    ///         renewals end. No slot has to
+    ///         exist first: the money is set aside to lend, and a slot lends
+    ///         it.
     /// @dev    Tier-1: the caller is unflagged, may open new commitments and
     ///         is current on the Terms on an open network (#3864), and the lending asset is not paused. A
     ///         collateral asset's pause is a matter for the slot and the fill.
-    function addLendingBalance(address lendingAsset, uint256 amount) external nonReentrant whenNotPaused {
+    function addLendingBalance(
+        address lendingAsset,
+        uint256 amount,
+        uint256 renewCeiling,
+        bool renewInterest,
+        uint64 renewUntil,
+        LibVaultCommitmentTypes.VaultProof calldata proof
+    ) external nonReentrant whenNotPaused {
         LibVaipakam.assertMayOpenScreen(msg.sender);
         LibProtectedAccount.requireCanOpen(msg.sender);
         LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
         if (amount == 0 || lendingAsset == address(0)) revert LendingBalanceInvalidAmount();
         LibFacet.requireAssetNotPaused(lendingAsset);
-        uint256 fromWallet = _fund(msg.sender, lendingAsset, amount);
-        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount);
+        uint256 fromWallet = proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT
+            ? amount
+            : _fund(msg.sender, lendingAsset, amount);
+        LibVaultCommitment.open(
+            msg.sender,
+            LibVaultCommitmentTypes.KIND_LENDING_BALANCE,
+            abi.encode(
+                proof.nonce,
+                proof.deadline,
+                lendingAsset,
+                uint256(0),
+                amount,
+                renewCeiling,
+                renewInterest,
+                renewUntil
+            ),
+            LibVaultLienTypes.LENDING_MANDATE,
+            uint256(uint160(lendingAsset)),
+            proof
+        );
+        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount, false);
         _syncLedger(msg.sender, lendingAsset);
         emit LendingBalanceAdded(
             msg.sender, lendingAsset, amount, fromWallet, LibVaipakam.storageSlot().lendingBalance[msg.sender][lendingAsset]
@@ -136,6 +203,85 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
         emit LendingBalanceWithdrawn(
             account, lendingAsset, msg.sender, amount, LibVaipakam.storageSlot().lendingBalance[account][lendingAsset]
         );
+    }
+
+    /// @notice #3934 (K3) — set the caller's live slot's "lend again what comes
+    ///         back": on, anyone may run the roll ({rollIntentLoan}) and the
+    ///         re-commit ({recommitHeldToIntent}) for the slot's loans; off,
+    ///         only the owner may, and what comes back stays free in the
+    ///         owner's lending balance. Unset, a slot with no end date lends
+    ///         again and one with an end date does not
+    ///         ({LibIntentTerms.relendOn}). Kept across {setLenderIntent};
+    ///         cleared by {cancelLenderIntent}.
+    /// @dev Moved here from LenderIntentFacet (EIP-170): the setting decides
+    ///      whether what a slot's loan returns to this balance is lent again.
+    function setRelendReturns(address lendingAsset, address collateralAsset, uint8 slot, bool enabled)
+        external
+        nonReentrant
+        whenNotPaused
+    {
+        LibBasketSlot.requirePairKey(collateralAsset);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentFacet.LenderIntentNotActive();
+        // PLT-065 — turning it on lets anyone lend again what comes back, a
+        // wider standing commitment, so it asks the strict screen; turning it
+        // off narrows the slot and takes the fail-open one. An explicit "on"
+        // is widening even where the unset default was already on: it holds
+        // across a later change of the slot's end date.
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
+        s.relendReturns[msg.sender][lendingAsset][collateralAsset][slot] =
+            enabled ? LibIntentTerms.RELEND_ON : LibIntentTerms.RELEND_OFF;
+        emit RelendReturnsSet(msg.sender, lendingAsset, collateralAsset, slot, enabled);
+    }
+
+    /// @notice #3811 — set the two governed limits on a lender's active slots
+    ///         on one lending asset: at most `maxSlots` across all pairs
+    ///         (8–32, default 16) and closing on at most `maxClosingDays`
+    ///         distinct days (2–4, default 4; every day is paid for by each
+    ///         repay, fill and liquidation of the lender's slot loans). 0
+    ///         restores a default. A lowered limit binds the next setting of
+    ///         a slot; slots already active stay as they are.
+    /// @dev Moved here from LenderIntentFacet (EIP-170); the limits are
+    ///      `LibLendingBalance`'s, read on every slot this balance serves.
+    function setLendingSlotLimits(uint8 maxSlots, uint8 maxClosingDays)
+        external
+        onlyRole(LibAccessControl.ADMIN_ROLE)
+    {
+        if (
+            maxSlots != 0
+                && (maxSlots < LibLendingBalance.MIN_MAX_SLOTS_PER_ASSET
+                    || maxSlots > LibLendingBalance.MAX_MAX_SLOTS_PER_ASSET)
+        ) {
+            revert IVaipakamErrors.ParameterOutOfRange(
+                // forge-lint: disable-next-line(unsafe-typecast)
+                bytes32("maxSlotsPerAsset"),
+                maxSlots,
+                LibLendingBalance.MIN_MAX_SLOTS_PER_ASSET,
+                LibLendingBalance.MAX_MAX_SLOTS_PER_ASSET
+            );
+        }
+        if (
+            maxClosingDays != 0
+                && (maxClosingDays < LibLendingBalance.MIN_MAX_CLOSING_DAYS
+                    || maxClosingDays > LibLendingBalance.MAX_MAX_CLOSING_DAYS)
+        ) {
+            revert IVaipakamErrors.ParameterOutOfRange(
+                // forge-lint: disable-next-line(unsafe-typecast)
+                bytes32("maxClosingDays"),
+                maxClosingDays,
+                LibLendingBalance.MIN_MAX_CLOSING_DAYS,
+                LibLendingBalance.MAX_MAX_CLOSING_DAYS
+            );
+        }
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        s.cfgMaxSlotsPerAsset = maxSlots;
+        s.cfgMaxClosingDays = maxClosingDays;
+        emit LendingSlotLimitsSet(LibLendingBalance.maxSlotsPerAsset(), LibLendingBalance.maxClosingDays());
+    }
+
+    /// @notice #3811 — the effective limits of {setLendingSlotLimits}.
+    function getLendingSlotLimits() external view returns (uint256 maxSlots, uint256 maxClosingDays) {
+        return (LibLendingBalance.maxSlotsPerAsset(), LibLendingBalance.maxClosingDays());
     }
 
     // ─── Views ────────────────────────────────────────────────────────────

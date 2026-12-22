@@ -6,7 +6,7 @@ sibling to the atomic on-chain swap-to-repay surface from T-090 v1
 (#403). It is **implementation-independent**: every statement is sourced
 from the design exploration in `docs/DesignsAndPlans/SwapToRepayIntentBased.md`,
 the release notes for the v1.1 sub-cards, and the user-facing description
-in `apps/www/src/content/userguide/Advanced.en.md`. It is **not**
+in `packages/user-guide/content/userguide/Advanced.en.md`. It is **not**
 transcribed from the contract code.
 
 The on-chain surface (commit, custody, ERC-1271 binding, cancel

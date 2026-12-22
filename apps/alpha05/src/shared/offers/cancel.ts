@@ -60,7 +60,9 @@ const OFFER_LENDER = 0;
 const ERC20 = 0;
 const ERC721 = 1;
 
-/** The fields of `getOffer` the cancel rule and its refund read. */
+/** The fields of `getOffer` the cancel rule and its refund read.
+ *  stored-term: the stored term sizes only a rental's prepay refund, and a
+ *  rental is never dated (#4734). */
 export interface CancelOffer {
   id: bigint;
   creator: Hex;

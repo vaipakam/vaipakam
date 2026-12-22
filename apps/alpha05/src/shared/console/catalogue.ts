@@ -96,10 +96,9 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   // The settings bundle.
   treasuryFeeBps: s('fees', 'bps'),
   loanInitiationFeeBps: s('fees', 'bps'),
-  // #3649 — the initiation fee's term rule beyond the base rate.
-  lifBaseTermDays: s('fees', 'days'),
+  // #4226 — the opening fee's settings beyond the first-period rate.
+  lifFirstPeriodDays: s('fees', 'days'),
   lifYearlyBps: s('fees', 'bps'),
-  lifYearDays: s('fees', 'days'),
   lifMatcherFeeBps: s('fees', 'bps'),
   liquidationHandlingFeeBps: s('liquidation', 'bps'),
   maxLiquidationSlippageBps: s('liquidation', 'bps'),
@@ -123,6 +122,8 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   // Rewards.
   rewardGraceSeconds: s('rewards', 'seconds'),
   notificationFeeVpfi: s('fees', 'vpfi'),
+  // #4537 — collateral baskets (new basket offers and loans only).
+  basketsEnabled: s('offers', 'switch'),
   // Periodic interest.
   periodicInterestEnabled: s('periodic', 'switch'),
   numeraireSymbol: s('periodic', 'symbol', 'unset'),
@@ -148,6 +149,8 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   prepayListingEnabled: s('offers', 'switch'),
   // Zero refuses every new listing until it is set.
   prepayListingBufferBps: s('offers', 'bps', 'unset'),
+  // #4736 — a side's collection run by another after repayment.
+  claimRunEnabled: s('offers', 'switch'),
   // #3606 — rewards and recycling.
   recycleMarginBps: s('rewards', 'bps'),
   rewardClaimHorizonDays: s('rewards', 'days', 'off'),

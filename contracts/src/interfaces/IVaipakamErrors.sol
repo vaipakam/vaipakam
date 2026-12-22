@@ -36,8 +36,17 @@ interface IVaipakamErrors {
     ///         its new loan failed without a reason of its own.
     error KeeperLatchFailed();
     /// @notice The self-call that records an opened loan and emits its
-    ///         details event failed without a reason (W6b seam move).
+    ///         events (`LoanOpenRecordFacet.recordLoanOpened`, #3851) failed
+    ///         without a reason.
     error OpenedLoanRecordFailed();
+    /// @notice #4537 — the self-call that opens a basket loan's collateral
+    ///         (`BasketLoanFacet.openBasketCollateral`) failed without a reason.
+    error BasketOpenFailed();
+    /// @notice #4537 — offer `offerId` holds a basket of collateral legs, and
+    ///         this route opens a loan from a single collateral only. A
+    ///         basket offer is accepted through `BasketAcceptFacet`, with the
+    ///         acceptor's signed legs.
+    error BasketOfferNeedsBasketAccept(uint256 offerId);
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();
@@ -54,6 +63,11 @@ interface IVaipakamErrors {
     ///         refuse). A forced close-out crediting the protocol's own
     ///         custody acts on what arrived instead (see {LibDelivery}).
     error TokenDeliveryShort(address token, uint256 requested, uint256 received);
+    /// @notice #2624 — an arrival into a vault ({LibVaultArrival}) named a
+    ///         vault that is not `owner`'s own, so the asset and the tracked
+    ///         holding would have named different accounts. Should be
+    ///         impossible: every caller resolves the vault from `owner`.
+    error VaultArrivalNotOwnersVault(address owner, address vault);
     /// @notice #2440 — a move out of the protocol's custody (the Diamond, or
     ///         a user's vault) cost that sender `debited`, more than the
     ///         `sent` it was asked to send (a token that charges its sender on
@@ -189,6 +203,20 @@ interface IVaipakamErrors {
     ///         a Tier-0 (illiquid / untierable) collateral makes the cap
     ///         `0`, so any positive LTV reverts this.
     error InitLtvAboveTier(uint256 ltv, uint256 tierCapBps);
+    /// @notice #4164 (PRC-540) — the step would take the value pledged in
+    ///         `asset` past its exposure limit. `roomLeft` is how much more of
+    ///         `asset` may be pledged now and `pledging` what the step adds,
+    ///         both in the asset's own units.
+    error ExposureLimitReached(address asset, uint256 roomLeft, uint256 pledging);
+    /// @notice #4399 (PRC-636) — new exposure in `asset` is stopped: its
+    ///         pledged total is short (a release once took more than it
+    ///         held), so the limit reads it as full until the record is
+    ///         corrected by a count or by governance (PRC-637).
+    error PledgeRecordShort(address asset);
+    /// @notice #4399 (PRC-638) — governance's correction of `asset`'s pledged
+    ///         total to `amount` is below `liens`, the total of its live
+    ///         collateral liens now.
+    error PledgeBelowLiens(address asset, uint256 amount, uint256 liens);
     /// @notice #662 — the illiquid LTV/HF bypass was reached for a leg the
     ///         acceptor's signed `AcceptTerms` did not name as that exact
     ///         illiquid asset. Enforced at the bypass site
@@ -1655,7 +1683,7 @@ interface IVaipakamErrors {
     error PerkNotDeliverable(uint256 perkId);
     /// @notice #2559 (Codex #2563 r5) — perk 1 was sold (`unitsSold`) before it had the priority-routing effect, so it cannot be armed for that effect: those credits were bought for something else.
     error PerkPriorityLegacyUnitsSold(uint256 unitsSold);
-    /// @notice #2550 — priority routing is a perk for users; a protocol-run intent owner (an aggregator adapter or the backstop vault) cannot opt in.
+    /// @notice #2550 — priority routing is a perk for users; a protocol-run intent owner (an aggregator adapter) cannot opt in.
     error LenderIntentPriorityProtocolOwner(address owner);
 
     // ─── #1566 closure 2 — the delivered-headroom chokepoints ───────────────
@@ -1972,11 +2000,8 @@ interface IVaipakamErrors {
     ///         17 useFullTermInterest · 18 allowsPartialRepay ·
     ///         19 allowsPrepayListing · 20 allowsParallelSale ·
     ///         21 refinanceTargetLoanId · 22 parallelSaleOrderHash ·
-    ///         23 periodicInterestCadence · 24 linkedLoanId.
+    ///         23 periodicInterestCadence · 24 linkedLoanId · 25 dueBy.
     error OfferTermsMismatch(uint8 field);
-    /// @notice The EIP-712 `AcceptTerms` signature did not verify for
-    ///         `terms.acceptor` (ECDSA or ERC-1271).
-    error AcceptSignatureInvalid();
     /// @notice `terms.acceptor` was not the account whose funds move on this
     ///         accept (the direct caller, or the resolved signed-offer
     ///         acceptor) — the digest is bound to one account by design.

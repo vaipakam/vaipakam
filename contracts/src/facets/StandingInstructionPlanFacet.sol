@@ -2,8 +2,10 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibDueWindow} from "../libraries/LibDueWindow.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
@@ -214,7 +216,7 @@ contract StandingInstructionPlanFacet {
             items[nItems++] = TopUpItem({
                 loanId: loanId,
                 healthFactor: hf,
-                amount: _topUpAmount(loan.collateralAmount, hf, br.instructions.topUpTargetHf)
+                amount: _topUpAmount(loan, hf, br.instructions.topUpTargetHf)
             });
         }
         _sortTopUps(items, nItems);
@@ -311,8 +313,10 @@ contract StandingInstructionPlanFacet {
         it.loanId = loanId;
         if (ins.repayAtDue) {
             uint256 maturity = LibLoanClock.maturity(loan);
-            uint256 from = maturity > ins.repayLeadSeconds ? maturity - ins.repayLeadSeconds : 0;
-            if (block.timestamp >= from && block.timestamp <= LibLoanClock.graceEnd(loan)) {
+            // #4424 — the borrower's lead, cut to a third of the term-scaled
+            // lead ({LibDueWindow.repayment}); the window closes at the grace end.
+            (uint256 from, uint256 until) = LibDueWindow.repayment(loan, ins.repayLeadSeconds);
+            if (block.timestamp >= from && block.timestamp <= until) {
                 it.kind = INSTRUCTION_REPAY_AT_DUE;
                 it.fellDueAt = uint64(maturity);
                 it.amount = _repaymentDue(loan, loanId);
@@ -376,9 +380,9 @@ contract StandingInstructionPlanFacet {
     /// @dev The health factor is proportional to the collateral amount (one
     ///      collateral asset, one price), so the least top-up to `target` is
     ///      `collateral * (target - hf) / hf`, rounded up.
-    function _topUpAmount(uint256 collateral, uint256 hf, uint256 target) private pure returns (uint256) {
+    function _topUpAmount(LibVaipakam.Loan storage loan, uint256 hf, uint256 target) private view returns (uint256) {
         if (hf == 0 || target <= hf) return 0;
-        return (collateral * (target - hf) + hf - 1) / hf;
+        return (LibLoanCollateral.amount(loan) * (target - hf) + hf - 1) / hf;
     }
 
     /// @dev What a full repayment charges now: the same plan `RepayFacet`

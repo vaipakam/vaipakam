@@ -33,6 +33,9 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {TreasuryParkFacet} from "./TreasuryParkFacet.sol";
 import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFacet.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
+import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
+import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 
 /**
  * @title StandingInstructionFacet — standing instructions on a borrowing (#3681, Borrowing A).
@@ -305,14 +308,21 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///         fund. Refused for a paused asset and for a sanctioned wallet
     ///         (Tier-1). The collateral reserve is offered only for a liquid,
     ///         priced ERC-20 collateral, since instruction 1 has no trigger
-    ///         without a health factor. The caller approves the Diamond for
+    ///         without a health factor. Funded under the caller's own
+    ///         `Reserve` commitment (#3379 B3 part 2c-3a), which names the
+    ///         asset, `amount`, `borrowingId`, `loanId` and `kind` as passed
+    ///         here; the vault checks it and widens the reserve's row under
+    ///         it. With a Permit2 proof the vault pulls `amount` from the
+    ///         wallet itself; otherwise the caller approves the Diamond for
     ///         exactly `amount` first.
     /// @return b The borrowing funded.
-    function fundBorrowingReserve(uint256 borrowingId, uint256 loanId, uint8 kind, uint256 amount)
-        external
-        nonReentrant
-        returns (uint256 b)
-    {
+    function fundBorrowingReserve(
+        uint256 borrowingId,
+        uint256 loanId,
+        uint8 kind,
+        uint256 amount,
+        LibVaultCommitmentTypes.VaultProof calldata proof
+    ) external nonReentrant returns (uint256 b) {
         LibPausable.requireNotPaused();
         LibVaipakam._assertNotSanctioned(msg.sender);
         LibProtectedAccount.requireManager(msg.sender);
@@ -327,11 +337,21 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         // reserve only adds what pays the loans down or backs them.
         // Wallet -> the caller's own vault through the protocol chokepoint,
         // which records the tracked balance and refuses a short arrival.
-        LibFacet.crossFacetCall(
-            abi.encodeCall(VaultFactoryFacet.vaultDepositERC20, (msg.sender, asset, amount)),
-            IVaipakamErrors.VaultDepositFailed.selector
+        if (proof.proof != LibVaultCommitmentTypes.PROOF_PERMIT) {
+            LibFacet.crossFacetCall(
+                abi.encodeCall(VaultFactoryFacet.vaultDepositERC20, (msg.sender, asset, amount)),
+                IVaipakamErrors.VaultDepositFailed.selector
+            );
+        }
+        LibVaultCommitment.open(
+            msg.sender,
+            LibVaultCommitmentTypes.KIND_RESERVE,
+            abi.encode(proof.nonce, proof.deadline, asset, uint256(0), amount, borrowingId, loanId, kind),
+            LibVaultLienTypes.RESERVE,
+            LibVaultLienTypes.reserveRef(b, kind),
+            proof
         );
-        uint256 reserved = LibEncumbrance.lienBorrowingReserve(b, msg.sender, kind, asset, amount);
+        uint256 reserved = LibEncumbrance.lienBorrowingReserve(b, msg.sender, kind, amount);
         emit BorrowingReserveFunded(b, msg.sender, kind, asset, amount, reserved);
     }
 
@@ -523,13 +543,13 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         // The reserve leaves the encumbrance and joins the loan's collateral
         // lien, in the same vault: no tokens move.
         uint256 left = LibEncumbrance.unlienBorrowingReserve(
-            borrowingId, holder, RESERVE_COLLATERAL, loan.collateralAsset, amount
+            borrowingId, holder, RESERVE_COLLATERAL, LibLoanCollateral.asset(loan), amount
         );
         LibLoanCollateral.add(loan, amount);
         LibFacet.crossFacetCall(abi.encodeCall(CollateralLienFacet.incrementCollateralLien, (loanId, amount)), bytes4(0));
         (, uint256 hfAfter) = _healthFactor(loanId);
         emit CollateralTopUpRun(
-            loanId, borrowingId, holder, amount, loan.collateralAmount, hfBefore, hfAfter, left, msg.sender
+            loanId, borrowingId, holder, amount, LibLoanCollateral.amount(loan), hfBefore, hfAfter, left, msg.sender
         );
         return 0;
     }
@@ -781,11 +801,17 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         view
     {
         LibVaipakam.Loan storage loan = s.loans[loanId];
+        // #4537 C3c — a basket loan carries the exit instruction only
+        // (`BasketExitFacet`); the top-up, the interest payment and the
+        // due-date repayment have no basket run yet, so none is set on it.
+        if (LibLoanCollateral.isBasket(loan) && (ins.topUpTriggerHf != 0 || ins.payInterest || ins.repayAtDue)) {
+            revert LibLoanCollateral.BasketNotSupported(msg.sig);
+        }
         if (
             ins.topUpTriggerHf != 0 &&
             (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
                 loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
-                loan.collateralAssetType != LibVaipakam.AssetType.ERC20)
+                LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20)
         ) revert StandingInstructionNotOffered(loanId, INSTRUCTION_TOP_UP);
         if (ins.payInterest && loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None) {
             revert StandingInstructionNotOffered(loanId, INSTRUCTION_PAY_INTEREST);

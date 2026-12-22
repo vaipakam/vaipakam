@@ -1,24 +1,26 @@
 /**
- * Keeper permissions (Phase 6) — the per-user trio the contracts
- * enforce for every third-party-driven lifecycle action
- * (LibAuth.requireKeeperFor): master switch ON + the action bit on
- * that keeper's whitelist entry + the per-loan enable. All three are
- * strictly OPT-IN (defaults off); a keeper can never receive funds —
- * proceeds always route to the position-NFT holder.
+ * Keeper permissions (Phase 6) — the master switch and the per-keeper
+ * action whitelist the contracts enforce for a keeper acting for a
+ * user. Both are strictly OPT-IN (defaults off); a keeper can never
+ * receive funds.
  *
- * app exposes the one loan-lifecycle bit a keeper can still use:
- * in-place extension (0x20). The other four lifecycle bits grant
- * nothing any more, because no contract path reads them: early close
- * (0x08) and the offset completion (0x02) became the holder's own steps
- * (K1), and the lender listing (0x04) and the sale completion (0x01)
- * became the holder's own sale instruction (K2; there is no external
- * completeLoanSale). Bit 0x10, the old REFINANCE delegation, was
- * retired in #3042. A keeper that still holds a retired bit is told so
- * (RETIRED_ACTIONS_MASK), and a save drops it. The two
- * capital-deployment bits (SIGNED_FILL 0x40 / AUTO_ROLL 0x80) gate
- * the lender-intent surface app doesn't have, and the reference
- * app deliberately never default-grants them — excluded here
- * entirely rather than shown as mystery toggles.
+ * Two bits can still be granted (LibVaipakam.KEEPER_ACTION_ALL = 0x140),
+ * and both are account-scoped, so no per-loan switch gates either:
+ *   - LOCK_VAULT 0x100: lock the owner's protected account when the owner
+ *     sends LOCK from the linked chat (ProtectedAccountFacet.lockVaultFor).
+ *     app offers this one.
+ *   - SIGNED_FILL 0x40: fill standing lending offers that ask for a keeper.
+ *     It gates the lender-intent surface app does not have, so app never
+ *     offers it; a keeper holding it keeps it on save (extraBitsNote).
+ * Every loan-lifecycle bit is retired: early close (0x08) and the offset
+ * completion (0x02) became the holder's own steps (K1); the listing (0x04)
+ * and the sale completion (0x01) became the holder's own sale instruction
+ * (K2); the in-place extension (0x20) and the relend of repaid money (0x80)
+ * need no keeper since K3 (#3934): an agreed extension may be run by
+ * anyone, and the relend is the owner's own setting. A keeper that still
+ * holds a retired bit is told so (RETIRED_ACTIONS_MASK), and a save drops
+ * it. Since no loan-keyed action remains, app shows no per-loan keeper
+ * switch any more.
  */
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
@@ -43,14 +45,16 @@ export interface KeeperActionDef {
  *  module scope would freeze the import-time language (Codex #1309
  *  r3) — calling per render re-reads through the i18n-aware proxy. */
 export const KEEPER_ACTIONS = (): KeeperActionDef[] => [
-  { bit: 0x20, ...copy.keepers.actions.extend },
+  { bit: 0x100, ...copy.keepers.actions.lock },
 ];
 
-/** Bits still grantable on-chain (inside LibVaipakam.KEEPER_ACTION_ALL)
- *  that no contract path reads any more: COMPLETE_LOAN_SALE 0x01,
- *  COMPLETE_OFFSET 0x02, INIT_EARLY_WITHDRAW 0x04, INIT_PRECLOSE 0x08.
- *  A keeper holding one can do nothing with it. */
-export const RETIRED_ACTIONS_MASK = 0x0f;
+/** Bits a keeper may still HOLD from before that no contract path reads
+ *  any more: COMPLETE_LOAN_SALE 0x01, COMPLETE_OFFSET 0x02,
+ *  INIT_EARLY_WITHDRAW 0x04, INIT_PRECLOSE 0x08, EXTEND 0x20 and
+ *  AUTO_ROLL 0x80 (K3, #3934). None can be granted now (each is outside
+ *  LibVaipakam.KEEPER_ACTION_ALL = 0x140, so a grant reverts); a keeper
+ *  holding one can do nothing with it, and a save drops it. */
+export const RETIRED_ACTIONS_MASK = 0x0f | 0x20 | 0x80;
 
 /** Sum of the bits app exposes (language-independent, so a real
  *  constant is fine). */
@@ -117,46 +121,6 @@ export function useKeeperConfig() {
         }),
       );
       return { enabled, keepers };
-    },
-  });
-}
-
-/** Per-loan keeper enables for the connected wallet's approved
- *  keepers — the third leg of the trio; without it nothing executes
- *  on a specific loan. */
-export function useLoanKeeperEnables(
-  loanId: number,
-  keepers: readonly `0x${string}`[],
-  enabled: boolean,
-) {
-  const { readChain } = useActiveChain();
-  const readClient = usePublicClient({ chainId: readChain.chainId });
-
-  return useQuery({
-    queryKey: [
-      'loanKeeperEnabled',
-      readChain.chainId,
-      loanId,
-      [...keepers].sort().join(','),
-    ],
-    enabled: enabled && Boolean(readClient) && keepers.length > 0,
-    // RPC read-diet PR A — receipt-patched own-wallet state; the
-    // stretched net only delays the (harmless) reconcile (§4.1.2).
-    refetchInterval: signalAware(60_000),
-    queryFn: async (): Promise<Record<string, boolean>> => {
-      const diamond = readChain.diamondAddress;
-      const entries = await Promise.all(
-        keepers.map(async (keeper) => {
-          const on = (await readClient!.readContract({
-            address: diamond,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'isLoanKeeperEnabled',
-            args: [BigInt(loanId), keeper],
-          })) as boolean;
-          return [keeper.toLowerCase(), on] as const;
-        }),
-      );
-      return Object.fromEntries(entries);
     },
   });
 }

@@ -38,6 +38,7 @@ import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {RateModelFacet} from "../src/facets/RateModelFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
@@ -303,15 +304,16 @@ contract ReplaceStaleFacets is DeployDiamond {
         // the inherited `DeployDiamond` getter that defines what the Diamond
         // routes, so the surface cannot be partial (#778/#779).
         //
-        // Sixteen facets (SaleAdmissionFacet and IntentPreviewFacet joined in
-        // #3843, OfferAcceptTermsFacet in #3851), so at most two cuts each,
+        // Eighteen facets (SaleAdmissionFacet and IntentPreviewFacet joined in
+        // #3843, OfferAcceptTermsFacet in #3851, CadenceAdmissionFacet and
+        // CollateralConcentrationFacet in #4475), so at most two cuts each,
         // plus THREE retired-selector Removes (#2459 r4's previewIntent;
-        // #2489's tariff setter; #2812's range flags) — 35 at most
+        // #2489's tariff setter; #2812's range flags) — 39 at most
         // (Codex #2489 r12: a short array would panic on a fully mixed stale
         // Diamond before diamondCut ran); empty partitions are skipped and the
         // staging array is trimmed to what was actually used (a zero-selector
         // cut reverts).
-        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](35);
+        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](39);
         uint256 n;
         n = _appendPartitioned(
             staging, n, diamond, address(offerCreateFacet), _getOfferCreateSelectors()
@@ -487,6 +489,27 @@ contract ReplaceStaleFacets is DeployDiamond {
         n = _appendPartitioned(
             staging, n, diamond, address(offerPreviewFacet), _getOfferPreviewSelectors()
         );
+        // #4475 — the cadence rule's two hosts moved off OfferPreviewFacet.
+        // The refreshed offer creators, mutator and preview self-call them, so
+        // the host is cut with them; on a Diamond cut before #4475 both
+        // selectors are routed to OfferPreviewFacet and partition to Replace.
+        {
+            address cadenceAdmissionFacet = ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name);
+            console.log("CadenceAdmissionFacet:", cadenceAdmissionFacet);
+            n = _appendPartitioned(staging, n, diamond, cadenceAdmissionFacet, _getCadenceAdmissionSelectors());
+        }
+        // #4475 — the accept and intent previews ask the opening-stamp bound
+        // host (`openingStampOutsideBound`), which a Diamond cut before #4475
+        // does not route; the refreshed previews would revert
+        // `FunctionDoesNotExist` without it. Cut with its whole surface (the
+        // new selector partitions to Add, the rest to Replace).
+        {
+            address collateralConcentrationFacet = ArtifactDeploy.deploy(type(CollateralConcentrationFacet).name);
+            console.log("CollateralConcentrationFacet:", collateralConcentrationFacet);
+            n = _appendPartitioned(
+                staging, n, diamond, collateralConcentrationFacet, _getCollateralConcentrationSelectors()
+            );
+        }
 
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](n);
         for (uint256 i; i < n; ++i) {
@@ -670,10 +693,12 @@ contract ReplaceStaleFacets is DeployDiamond {
     ///      repayable on one facet and defaultable on another during an
     ///      outage's recovery window. Crossing it is a fresh deploy or
     ///      `RefreshAllFacetsInPlace`, never this refresh. The marker is the
-    ///      routing of `LoanClockFacet.getSequencerOutageWindow`, which #3410
-    ///      introduced. Called before the broadcast starts.
+    ///      routing of `LoanClockFacet.getSequencerOutageBetween`, which
+    ///      #4404 introduced after #3410's `getSequencerOutageWindow`: every
+    ///      late fee self-calls it, and a Diamond without it would price
+    ///      late fees through outages. Called before the broadcast starts.
     function _requireSequencerOutageClock(address diamond) internal view {
-        if (IDiamondLoupe(diamond).facetAddress(LoanClockFacet.getSequencerOutageWindow.selector) == address(0)) {
+        if (IDiamondLoupe(diamond).facetAddress(LoanClockFacet.getSequencerOutageBetween.selector) == address(0)) {
             revert PredatesSequencerOutageClock(diamond);
         }
     }

@@ -20,8 +20,9 @@
  *
  * `--safety-relayer` runs the fee relayer for signed safety steps (#4201)
  * instead of the keeper: the same bundle, its own unit, env file, key and
- * lease (`safetyRelayerHost.ts`). Neither mode starts with the other's key in
- * its environment.
+ * lease (`safetyRelayerHost.ts`). `--auto-pause` runs the auto-pause watcher
+ * (#4190) the same way (`autoPauseHost.ts`). No mode starts with another
+ * mode's key in its environment.
  *
  * `--check` loads everything, reports the configuration it would run with,
  * and exits 0 without starting the clock or touching the database. CI runs
@@ -40,6 +41,7 @@ import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
 import { RELAYER_KEY, createRelayerLeaseRenewal, createRelayerTick, relayerArmed, relayerEnvRefusal } from './safetyRelayerHost';
+import { AUTO_PAUSE_KEY, autoPauseEnvRefusal, autoPauseStartLines, createAutoPauseLeaseRenewal, createAutoPauseTick } from './autoPauseHost';
 
 function log(line: string): void {
   // eslint-disable-next-line no-console
@@ -62,11 +64,17 @@ function readBuild(): string {
 
 function main(): void {
   if (process.argv.includes('--safety-relayer')) return relayerMain();
+  if (process.argv.includes('--auto-pause')) return autoPauseMain();
   setKeeperBuild(readBuild());
-  if (process.env[RELAYER_KEY]) {
-    // #4201 — the keeper never holds the relayer key.
-    log(`[keeper-host] ${RELAYER_KEY} is set in the keeper's environment; the keeper never holds the relayer key. Not starting.`);
-    process.exit(1);
+  for (const [other, what] of [
+    [RELAYER_KEY, 'relayer'],
+    [AUTO_PAUSE_KEY, 'auto-pause watcher'],
+  ] as const) {
+    if (process.env[other]) {
+      // #4201, #4190 — the keeper never holds another service's key.
+      log(`[keeper-host] ${other} is set in the keeper's environment; the keeper never holds the ${what} key. Not starting.`);
+      process.exit(1);
+    }
   }
   log(`[keeper-host] build: ${keeperBuild()}`);
   const { env, missingD1, refusedD1 } = buildHostEnv(process.env);
@@ -140,12 +148,36 @@ function relayerMain(): void {
     process.exit(1);
   }
   log(`[safety-relayer] ${relayerArmed(process.env) ? 'armed' : 'not armed (SAFETY_RELAYER_ENABLED unset): reports only, sends nothing'}`);
-  const run = createRelayerTick({ vars: () => process.env, log });
+  // A run longer than the lease's TTL renews it instead of letting a
+  // failover host take it and send beside this one (Codex #4260 r4).
+  runEveryMinute('safety-relayer', 'safetyRelayer', createRelayerTick({ vars: () => process.env, log }), createRelayerLeaseRenewal({ vars: () => process.env, log }));
+}
+
+/** The auto-pause watcher's clock (#4190): one run per minute, the same stop handling. */
+function autoPauseMain(): void {
+  log(`[auto-pause] build: ${readBuild()}`);
+  const refused = autoPauseEnvRefusal(process.env);
+  if (process.argv.includes('--check')) {
+    log(`[auto-pause] check: build loads; ${refused ?? 'key and settings accepted'}`);
+    return;
+  }
+  if (refused !== null) {
+    log(`[auto-pause] not starting: ${refused}`);
+    process.exit(1);
+  }
+  for (const line of autoPauseStartLines(process.env)) log(`[auto-pause] ${line}`);
+  runEveryMinute('auto-pause', 'autoPause', createAutoPauseTick({ vars: () => process.env, log }), createAutoPauseLeaseRenewal({ vars: () => process.env, log }));
+}
+
+/**
+ * A service beside the keeper: one run each minute, a run still going when
+ * the next minute comes renews its lease (`onSkip`), and SIGTERM / SIGINT
+ * stop the clock and wait for the run in flight.
+ */
+function runEveryMinute(tag: string, pass: string, run: () => Promise<void>, onSkip: () => Promise<void>): void {
   const runner = createTickRunner({
-    runTick: async (_at, launch) => launch('safetyRelayer', run),
-    // A run longer than the lease's TTL renews it instead of letting a
-    // failover host take it and send beside this one (Codex #4260 r4).
-    onSkip: createRelayerLeaseRenewal({ vars: () => process.env, log }),
+    runTick: async (_at, launch) => launch(pass, run),
+    onSkip,
     log,
   });
   let stopping = false;
@@ -161,15 +193,15 @@ function relayerMain(): void {
     if (stopping) return;
     stopping = true;
     if (timer !== undefined) clearTimeout(timer);
-    log(`[safety-relayer] ${signal}: no further runs; waiting for the one in flight`);
+    log(`[${tag}] ${signal}: no further runs; waiting for the one in flight`);
     void runner.idle().then(() => {
-      log('[safety-relayer] stopped');
+      log(`[${tag}] stopped`);
       process.exit(0);
     });
   };
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
-  log(`[safety-relayer] started pid=${process.pid}; first run at the next minute boundary`);
+  log(`[${tag}] started pid=${process.pid}; first run at the next minute boundary`);
   schedule();
 }
 

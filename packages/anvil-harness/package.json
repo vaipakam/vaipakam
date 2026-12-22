@@ -42,6 +42,14 @@
       "types": "./src/scenarioChain.ts",
       "default": "./src/scenarioChain.ts"
     },
+    "./offerPost": {
+      "types": "./src/offerPost.ts",
+      "default": "./src/offerPost.ts"
+    },
+    "./vaultFunding": {
+      "types": "./src/vaultFunding.ts",
+      "default": "./src/vaultFunding.ts"
+    },
     "./lending": {
       "types": "./src/lending.ts",
       "default": "./src/lending.ts"

@@ -6,6 +6,7 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -15,6 +16,7 @@ import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -265,9 +267,9 @@ contract EarlyWithdrawalDirectFacet is
                 lendAsset: loan.principalAsset,
                 lendType: loan.assetType,
                 lendTokenId: loan.tokenId,
-                collAsset: loan.collateralAsset,
-                collType: loan.collateralAssetType,
-                collTokenId: loan.collateralTokenId,
+                collAsset: LibLoanCollateral.asset(loan),
+                collType: LibLoanCollateral.assetType(loan),
+                collTokenId: LibLoanCollateral.tokenId(loan),
                 prepayAsset: loan.prepayAsset
             })
         );
@@ -589,10 +591,8 @@ contract EarlyWithdrawalDirectFacet is
             LibVaultOutflow.toDiamondExact(loan.lender, payAsset, priorHeld, loanId, OutflowReason.SALE);
             s.consolidationMoveFromUser = address(0);
             address newVault = LibFacet.getOrCreateVault(buyOffer.creator);
-            LibDelivery.pushExact(payAsset, newVault, priorHeld);
-            // T-051 — Diamond-side transfer to new lender's vault
-            // ticks the protocolTrackedVaultBalance counter.
-            LibVaipakam.recordVaultDeposit(buyOffer.creator, payAsset, priorHeld);
+            // T-051 — the arrival ticks the new lender's tracked holding.
+            LibVaultArrival.heldExact(buyOffer.creator, newVault, payAsset, priorHeld);
         }
 
         // #1123 — fail-closed position-movement gate BEFORE the burn/mint
@@ -818,9 +818,9 @@ contract EarlyWithdrawalDirectFacet is
         // Enforce same asset types as original loan (README General Rules: lending, collateral, prepay)
         if (buyOffer.lendingAsset != loan.principalAsset)
             revert InvalidSaleOffer();
-        if (buyOffer.collateralAsset != loan.collateralAsset)
+        if (LibLoanCollateral.asset(buyOffer) != LibLoanCollateral.asset(loan))
             revert InvalidSaleOffer();
-        if (buyOffer.collateralAssetType != loan.collateralAssetType)
+        if (LibLoanCollateral.assetType(buyOffer) != LibLoanCollateral.assetType(loan))
             revert InvalidSaleOffer();
         if (buyOffer.prepayAsset != loan.prepayAsset) revert InvalidSaleOffer();
 
@@ -896,9 +896,9 @@ contract EarlyWithdrawalDirectFacet is
         // `OfferAcceptFacet` pulls the borrower's collateral by exactly that id,
         // and its acceptance binding already enforces it as
         // `OfferTermsMismatch(11)` on the ordinary origination path.
-        if (buyOffer.collateralTokenId != loan.collateralTokenId)
+        if (LibLoanCollateral.tokenId(buyOffer) != LibLoanCollateral.tokenId(loan))
             revert SaleOfferTermsDisagree(4);
-        if (buyOffer.collateralQuantity != loan.collateralQuantity)
+        if (LibLoanCollateral.quantity(buyOffer) != LibLoanCollateral.quantity(loan))
             revert SaleOfferTermsDisagree(5);
         if (buyOffer.tokenId != loan.tokenId)
             revert SaleOfferTermsDisagree(6);
@@ -941,7 +941,7 @@ contract EarlyWithdrawalDirectFacet is
                 revert SaleExposureExceedsAuthoredDuration(
                     liveRemainingSecs, authoredSecs
                 );
-            if (buyOffer.collateralAmount > loan.collateralAmount)
+            if (LibLoanCollateral.amount(buyOffer) > LibLoanCollateral.amount(loan))
                 revert InvalidSaleOffer();
         }
 
@@ -969,15 +969,7 @@ contract EarlyWithdrawalDirectFacet is
         // (KYC/country off); load-bearing on the industrial fork where a
         // borrower's tier/country may have degraded since origination. Mirrors
         // the Option-2 (`initiateLoan`) sale-vehicle compliance recheck.
-        LibCompliance.enforceCountryAndKyc(
-            address(this),
-            buyOffer.creator,
-            currentBorrower,
-            loan.principalAsset,
-            loan.principal,
-            loan.collateralAsset,
-            loan.collateralAmount
-        );
+        LibCompliance.enforceCountryAndKyc(address(this), buyOffer.creator, currentBorrower, loan);
 
         // #671 phase 2 (Codex #729 r4) — re-gate the BUYER against the loan's
         // asset pair. This direct Option-1 sale bypasses acceptOffer /

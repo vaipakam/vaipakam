@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
-import {LibBackstopDailyLimit} from "../libraries/LibBackstopDailyLimit.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 
 /**
@@ -57,11 +58,9 @@ contract IntentPreviewFacet {
     ///         can preview on behalf of the account that would submit.
     /// @param  initiator  The route's OUTER initiator (#2459 r4) — the account the
     ///         fill's capacity charge falls to when `solver` cannot be charged
-    ///         itself: the caller of `backstopFill` when `solver` is the backstop
-    ///         vault, else the transaction's originator (an aggregator adapter with
-    ///         no bound operator). Named, never read from the view's transaction —
-    ///         the real fill charges the initiator `backstopFill` records, which an
-    ///         `eth_call`'s originator need not be. For a solver that sends its own
+    ///         itself: the transaction's originator (an aggregator adapter with
+    ///         no bound operator). Named, never read from the view's transaction,
+    ///         since an `eth_call`'s originator need not be the real one. For a solver that sends its own
     ///         transaction, the solver.
     /// @param  lender  Intent owner (slice creator).
     /// @param  lendingAsset / collateralAsset / slot  Intent key (#3626: the slot
@@ -78,6 +77,7 @@ contract IntentPreviewFacet {
         uint256 counterpartyOfferId,
         uint256 fillAmount
     ) external view returns (LibOfferMatch.IntentPreviewResult memory res) {
+        LibBasketSlot.requirePairKey(collateralAsset);
         res = LibOfferMatch.previewIntent(
             solver,
             lender,
@@ -196,7 +196,7 @@ contract IntentPreviewFacet {
         address boHolder = LibOfferRefund.holder(s.offers[counterpartyOfferId]);
         bool kycBlocked;
         if (s.kycEnforcementEnabled) {
-            uint256 valueNumeraire = OfferAcceptFacet(address(this))
+            uint256 valueNumeraire = OfferAcceptTermsFacet(address(this))
                 .calculateTransactionValueNumeraire(
                     counterpartyOfferId, res.matchAmount
                 );
@@ -221,7 +221,9 @@ contract IntentPreviewFacet {
         // use, so the three cannot disagree about a refusal.
         {
             OfferPriceGuardFacet.OriginationRefusal refusal = OfferPriceGuardFacet(address(this))
-                .previewOriginationRefusal(counterpartyOfferId, res.matchAmount, 0, lender, s.offers[counterpartyOfferId].creator);
+                .previewOriginationRefusal(
+                    counterpartyOfferId, res.matchAmount, 0, lender, s.offers[counterpartyOfferId].creator, res.reqCollateral
+                );
             if (refusal != OfferPriceGuardFacet.OriginationRefusal.None) {
                 res.matchError = refusal == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted
                     ? LibOfferMatch.MatchError.CadenceNotAdmitted
@@ -231,6 +233,12 @@ contract IntentPreviewFacet {
                             ? LibOfferMatch.MatchError.OfferHolderFlagged
                         : refusal == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing
                             ? LibOfferMatch.MatchError.NetworkClosing
+                        : refusal == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached
+                            ? LibOfferMatch.MatchError.ExposureLimitReached
+                        : refusal == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort
+                            ? LibOfferMatch.MatchError.PledgeRecordShort
+                        : refusal == OfferPriceGuardFacet.OriginationRefusal.OpeningStampOutsideBound
+                            ? LibOfferMatch.MatchError.OpeningStampOutsideBound // #4475
                             : LibOfferMatch.MatchError.PriceGuardRefused;
                 res.ok = false;
                 return res;
@@ -253,19 +261,6 @@ contract IntentPreviewFacet {
                 res.intentError = LibOfferMatch.IntentError.CapacityExhausted;
                 res.ok = false;
             }
-        }
-        // #3849 (Codex #3842) — after the charge, the fill records the slot
-        // loan (`MarketLedgerFacet.onSlotFilled`), which refuses a backstop
-        // opening past the day's limit. Same rule, read only, so an Ok preview
-        // is never a fill the limit refuses.
-        if (
-            res.ok && lender == s.backstopVault && lender != address(0)
-                && slot == LibVaipakam.PROTOCOL_INTENT_SLOT
-                && LibBackstopDailyLimit.wouldExceed(s, lendingAsset, res.matchAmount)
-        ) {
-            res.intentError = LibOfferMatch.IntentError.BackstopDailyLimit;
-            res.spendsPriorityCredit = false;
-            res.ok = false;
         }
     }
 }

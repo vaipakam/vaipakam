@@ -298,7 +298,7 @@ export function Shell() {
           />
         )}
         <div className="stamp-row">
-          <FreshnessStamp freshness={world.freshness} push={world.push.state} onRefresh={world.refresh} />
+          <FreshnessStamp freshness={world.freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
           <WhyLink summaryKey="rail.source" detailKey="rail.why" />
         </div>
       </div>

@@ -11,6 +11,8 @@ export {
   deployFromSource,
   E2E_CHAIN_ID,
   PRESENTED_CHAIN_SLUGS,
+  proveFixtureCollateral,
+  stampFixtureConfidence,
   readContractsJson,
   REPO_ROOT,
   runForgeScript,
@@ -37,6 +39,8 @@ export { ANVIL_DEV_KEYS } from './devKeys';
 export { explainMinedRevert } from './minedRevert';
 export { ScenarioChain, TOKEN_ABI, type ChainFixture, type ClockPin, type DecodedEvent, type Party, type ScenarioChainOptions, type ScenarioNode } from './scenarioChain';
 export { ageOffer, openLoan, postLenderOffer, repayInFull, waitOutTermsAge, WETH, type LoanTerms, type OfferTerms, type OpenedLoan } from './lending';
+export { addLendingBalanceSigned, fundBorrowingReserveSigned } from './vaultFunding';
+export { createOfferSigned, offerPostProof, offerSetAside, OFFER_POST_TYPES, PROOF_SIG, vaultOf, type OfferParams, type VaultProof } from './offerPost';
 export { finalizeThrough } from './rewardDays';
 export {
   BASE_ID,

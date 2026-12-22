@@ -91,6 +91,44 @@ contract LaunchListStubDiamond {
     function getProtocolRegistry() external view returns (address) {
         return registry;
     }
+
+    address public vaultBeacon;
+
+    function setVaultBeacon(address b) external {
+        vaultBeacon = b;
+    }
+
+    function getVaultBeacon() external view returns (address) {
+        return vaultBeacon;
+    }
+}
+
+/// @dev The vault beacon, its implementation and its ledger code in one
+///      stub: each read names the stub itself, and the ledger code states
+///      `rule` (or no rule at all).
+contract LaunchListStubVaultCode {
+    uint8 public rule = 1;
+    bool public statesNoRule;
+
+    function setRule(uint8 r, bool none) external {
+        rule = r;
+        statesNoRule = none;
+    }
+
+    function implementation() external view returns (address) {
+        return address(this);
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function LEDGER() external view returns (address) {
+        return address(this);
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function COLLATERAL_TERMS_RULE() external view returns (uint8) {
+        require(!statesNoRule, "no rule");
+        return rule;
+    }
 }
 
 /// @dev External wrappers so a library revert is a call revert.
@@ -144,6 +182,7 @@ contract LaunchListTest is Test {
     LaunchListHarness internal h;
     LaunchListStubDiamond internal diamond;
     LaunchListStubRegistry internal registry;
+    LaunchListStubVaultCode internal vaultCode;
     string internal list;
 
     function setUp() public {
@@ -151,6 +190,8 @@ contract LaunchListTest is Test {
         diamond = new LaunchListStubDiamond();
         registry = new LaunchListStubRegistry();
         diamond.setRegistry(address(registry));
+        vaultCode = new LaunchListStubVaultCode();
+        diamond.setVaultBeacon(address(vaultCode));
         list = LaunchList.load();
     }
 
@@ -160,19 +201,19 @@ contract LaunchListTest is Test {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
         assertEq(r.length, 5);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
-        _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
-        _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
-        _expectRow(r[3], LaunchRows.FLASH_LENDING, LaunchList.State.On);
-        _expectRow(r[4], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
+        _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
+        _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.On);
     }
 
     function test_CommittedList_TestnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, TESTNET, false);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.On);
-        _expectRow(r[1], LaunchRows.BACKSTOP, LaunchList.State.Unanswered);
-        _expectRow(r[2], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
-        _expectRow(r[3], LaunchRows.FLASH_LENDING, LaunchList.State.On);
-        _expectRow(r[4], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.On);
+        _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
+        _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
+        _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -287,17 +328,17 @@ contract LaunchListTest is Test {
     function test_Compare_FlashLendingOffDiffers() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
-        assertTrue(r[3].compared && !r[3].agrees, "mainnet off");
-        assertEq(h.publicLine(r[3]), "flash-lending: expected on, observed off");
+        assertTrue(r[2].compared && !r[2].agrees, "mainnet off");
+        assertEq(h.publicLine(r[2]), "flash-lending: expected on, observed off");
         diamond.setSwitches(true, false);
         r = h.compare(list, BOTH_DECLARED, address(diamond), true);
-        assertTrue(r[3].compared && r[3].agrees, "mainnet on");
+        assertTrue(r[2].compared && r[2].agrees, "mainnet on");
         vm.chainId(TESTNET);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[3].compared && r[3].agrees, "testnet on");
+        assertTrue(r[2].compared && r[2].agrees, "testnet on");
         diamond.setSwitches(false, false);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertTrue(r[3].compared && !r[3].agrees, "testnet off");
+        assertTrue(r[2].compared && !r[2].agrees, "testnet off");
     }
 
     // ── F5: a feature on beside flash lending names its review ──────────
@@ -349,33 +390,79 @@ contract LaunchListTest is Test {
 
     // ── The one comparison ──────────────────────────────────────────────
 
-    /// @dev A main network as launched: both not-installed rows agree; the
-    ///      unanswered backstop differs (unknown is never a pass);
+    /// @dev A main network as launched: both not-installed rows agree;
     ///      flash lending is on, the internal match off.
     function test_Compare_MainnetAsLaunched() public {
         diamond.setSwitches(true, false);
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[0].compared && r[0].agrees, "platform token");
-        assertTrue(r[1].compared && !r[1].agrees, "an unanswered row differs on a main network: unknown is never a pass");
-        assertTrue(r[2].compared && r[2].agrees, "rate reference");
-        assertTrue(r[3].compared && r[3].agrees, "flash lending on");
-        assertTrue(r[4].compared && r[4].agrees, "internal match off");
+        assertTrue(r[1].compared && r[1].agrees, "rate reference");
+        assertTrue(r[2].compared && r[2].agrees, "flash lending on");
+        assertTrue(r[3].compared && r[3].agrees, "internal match off");
+        vaultCode.setRule(2, false);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && r[4].agrees, "every collateral lien bound to signed terms");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
     }
 
-    function test_Compare_UnansweredNotComparedOnATestNetwork() public {
+    /// @notice #3379 B3 part 2c-3c — a main network is refused while the
+    ///         vault code binds only the accepted commitment's collateral
+    ///         lien (rule 1), or states no rule; a test network expects
+    ///         that and agrees.
+    function test_Compare_VaultSignedCollateral() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && !r[4].agrees, "rule 1 refused on a main network");
+        assertEq(h.publicLine(r[4]), "vault-signed-collateral: expected on, observed off");
+        vaultCode.setRule(0, true);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[4].compared && !r[4].agrees, "no rule refused on a main network");
         vm.chainId(TESTNET);
-        LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), false);
-        assertFalse(r[1].compared, "backstop");
-        assertTrue(r[1].agrees);
+        vaultCode.setRule(1, false);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[4].compared && r[4].agrees, "rule 1 expected on a test network");
+    }
+
+    /// @notice The vault row reads the beacon's current implementation's
+    ///         ledger code: 2 or more on, 1 off, no rule off, and a beacon
+    ///         it cannot read unknown.
+    function test_VaultSignedCollateral_States() public {
+        (LaunchRows.Observed o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "rule 1");
+        vaultCode.setRule(2, false);
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.On), "rule 2");
+        vaultCode.setRule(0, true);
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "no rule");
+        diamond.setVaultBeacon(address(0));
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "no beacon");
+        diamond.setVaultBeacon(address(0xBEEF));
+        (o,) = h.read(LaunchRows.VAULT_SIGNED_COLLATERAL, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "a beacon with no code");
+    }
+
+    /// @dev A row with no answer for the chain's class differs on a main
+    ///      network (unknown is never a pass) and is not compared on a test
+    ///      network.
+    function test_Compare_UnansweredRow() public {
+        string memory j = '{"schema":1,"rows":[{"id":"internal-match","phase":"1","launch":{}}]}';
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(j, NONE_DECLARED, address(diamond), true);
+        assertTrue(r[0].compared && !r[0].agrees, "an unanswered row differs on a main network");
+        vm.chainId(TESTNET);
+        r = h.compare(j, NONE_DECLARED, address(diamond), false);
+        assertFalse(r[0].compared, "not compared on a test network");
+        assertTrue(r[0].agrees);
     }
 
     function test_Compare_ExpectedNotInstalledButUndeclaredDiffers() public {
         vm.chainId(MAINNET);
         LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), true);
         assertTrue(r[0].compared && !r[0].agrees);
-        assertTrue(r[2].compared && !r[2].agrees);
+        assertTrue(r[1].compared && !r[1].agrees);
     }
 
     function test_Compare_DeclaredButExpectedOnDiffers() public {
@@ -384,7 +471,7 @@ contract LaunchListTest is Test {
         registry.set(RegistryKeys.RATE_REFERENCE, address(registry));
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), false);
         assertTrue(r[0].compared && !r[0].agrees, "platform token declared on a chain that expects it");
-        assertTrue(r[2].compared && !r[2].agrees, "rate reference declared on a chain that expects it");
+        assertTrue(r[1].compared && !r[1].agrees, "rate reference declared on a chain that expects it");
     }
 
     function test_Compare_TestnetAgreesWhenInstalled() public {
@@ -393,11 +480,11 @@ contract LaunchListTest is Test {
         registry.set(RegistryKeys.RATE_REFERENCE, address(registry));
         LaunchListCheck.Row[] memory r = h.compare(list, NONE_DECLARED, address(diamond), false);
         assertTrue(r[0].agrees);
-        assertTrue(r[2].agrees);
+        assertTrue(r[1].agrees);
     }
 
     function test_Findings_UnlistedAndUnprovableDeclarations() public view {
-        string[] memory f = h.findings(list, '{"notInstalled":["no-such-row","backstop"]}', true);
+        string[] memory f = h.findings(list, '{"notInstalled":["no-such-row","internal-match"]}', true);
         assertEq(f.length, 2);
     }
 
@@ -436,9 +523,9 @@ contract LaunchListTest is Test {
         vm.chainId(MAINNET);
         RecordLaunchList rec = new RecordLaunchList();
         vm.expectRevert(
-            bytes("RecordLaunchList: backstop is expected not-installed but has no on-chain proof")
+            bytes("RecordLaunchList: internal-match is expected not-installed but has no on-chain proof")
         );
-        rec.plan('{"schema":1,"rows":[{"id":"backstop","launch":{"mainnet":"not-installed"}}]}', address(diamond), true);
+        rec.plan('{"schema":1,"rows":[{"id":"internal-match","launch":{"mainnet":"not-installed"}}]}', address(diamond), true);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────

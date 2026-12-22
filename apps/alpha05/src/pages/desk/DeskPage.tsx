@@ -110,7 +110,8 @@ export function DeskPage() {
     staleTime: BOOK_POLL_MS / 2,
     retry: 1,
   });
-  const nowSec = useNow() / 1000;
+  // Whole seconds, as the contracts count them (Codex #4884 r4).
+  const nowSec = Math.floor(useNow() / 1000);
   // The chain's own records keep a loan-bound offer or a takeover request
   // off the ladder, whatever the index says (#3844).
   const links = useBookLinks(chain, book.data?.rows ?? []);
@@ -146,6 +147,11 @@ export function DeskPage() {
             {markets.data !== undefined && (
               <>
                 {markets.data.truncated && <p className="tier-a">{text('desk.marketsTruncated')}</p>}
+                {world.sources.chosen !== 0 && (
+                  <p className="tier-a" data-testid="desk-markets-signed-elsewhere">
+                    {format('desk.marketsSignedElsewhere', { n: String(world.sources.chosen + 1) })}
+                  </p>
+                )}
                 {markets.data.unread > 0 && <p className="tier-a">{format('desk.marketsUnread', { count: String(markets.data.unread) })}</p>}
                 {list.length === 0 && !marketsFailed && markets.data.unread === 0 && (
                   <p className="tier-b home-empty" data-testid="desk-markets-none">

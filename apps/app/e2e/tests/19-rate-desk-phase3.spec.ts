@@ -102,7 +102,7 @@ async function fundBorrowerMusdc(decimals: number): Promise<void> {
   await confirm(hash, 'mint (rate-desk seeding)');
 }
 
-/** `OfferMatchFacet.previewMatch(L, B, matcher, initiator)` — the contract's
+/** `MatchPreviewFacet.previewMatch(L, B, matcher, initiator)` — the contract's
  *  own verdict the band must obey (§5.2), for the wallet the page is
  *  connected as: the app's own preview names that wallet as the matcher and,
  *  since it sends the match itself, the route's initiator (#2459 r2, r4). */
@@ -269,7 +269,7 @@ test('contract-confirmed crossable band: previewMatch Ok renders the band, a thi
   await expect(band).toBeVisible({ timeout: 30_000 });
   await expect(band).toContainText('Matchable at 7.5%');
   await expect(band).toContainText(
-    'These top-of-book offers can cross. Anyone can execute this match and earn the matcher fee — you pay the network gas to execute it.',
+    'These top-of-book offers can cross. Anyone who is neither the lender nor the borrower can execute this match and earn the matcher fee. You pay the network gas to execute it.',
   );
   // Amount line renders once the lending asset's decimals resolve.
   await expect(band).toContainText(/0\.002 \S* ?would match\./);

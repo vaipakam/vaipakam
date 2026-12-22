@@ -10,7 +10,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *         that commits a wallet's money or standing consent to a new position
  *         asks one question with two parts, in this order:
  *         1. the network is open: no closing switch is on ({NetworkClosing},
- *            #3864). It binds every wallet, the backstop vault included;
+ *            #3864). It binds every wallet;
  *         2. the wallet is current on the Terms ({TermsNotAccepted}, #3734).
  *         A wallet that only reduces or leaves a position is never asked.
  * @dev    Three halves:
@@ -40,8 +40,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *         withdrawing it changes nobody's standing. While no version is in
  *         force, nothing is checked.
  *
- *         The platform's own backstop vault is exempt, identified by the
- *         registry pointer, never by a list. An aggregator adapter answers
+ *         No wallet is exempt. An aggregator adapter answers
  *         with its principal's standing ({subject}): it never accepts and is
  *         never exempt.
  */
@@ -137,14 +136,12 @@ library LibTerms {
     ///      version the wallet accepted that came into force. The window is
     ///      the versions published since the last material change, at most
     ///      `LegalFacet.MAX_TOS_WINDOW` + 1.
-    /// @return current True when no version is in force, when `wallet` is the
-    ///                 backstop vault, or when it accepted a version in force
-    ///                 from the minimum to the latest.
+    /// @return current True when no version is in force, or when `wallet`
+    ///                 accepted a version in force from the minimum to the
+    ///                 latest.
     /// @return needed  The latest version in force (0 when `current`).
-    /// @dev The Terms part only. The backstop vault's exemption is from the
-    ///      Terms, never from the closing part: {requireMayOpen}'s host asks
-    ///      {requireNetworkOpen} first, so the vault's lending is refused on
-    ///      a closing network like any wallet's (#3864).
+    /// @dev The Terms part only: {requireMayOpen}'s host asks
+    ///      {requireNetworkOpen} first (#3864).
     function isCurrent(LibVaipakam.Storage storage s, address wallet)
         internal
         view
@@ -152,7 +149,6 @@ library LibTerms {
     {
         State memory t = state(s);
         if (t.latest == 0) return (true, 0);
-        if (wallet != address(0) && wallet == s.backstopVault) return (true, 0);
         wallet = subject(s, wallet);
         uint32 floor = t.minimum == 0 ? 1 : t.minimum;
         // The wallet's latest acceptance first: one read settles the usual

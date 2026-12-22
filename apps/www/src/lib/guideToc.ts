@@ -34,7 +34,7 @@ export interface TocSection {
  * counts things the reader never sees as headings — inside a fenced
  * code sample, inside an HTML comment, inside indented code — and each
  * of those is a silent wrong answer. The sibling guard
- * `scripts/check-guide-anchor-parity.mjs` learned this the long way,
+ * `packages/user-guide/src/check.mjs` (formerly the site's anchor-parity script) learned this the long way,
  * one CommonMark rule per review round (#1594); this uses the same
  * parser rather than repeating the exercise. `mdast-util-from-markdown`
  * is what `react-markdown` is already built on, so it costs nothing in

@@ -6,7 +6,6 @@ import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
-import {LibFallbackCustody} from "../src/libraries/LibFallbackCustody.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
@@ -19,6 +18,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FallbackCustodyFacetGateTest
@@ -34,9 +34,8 @@ import {LibTestGuard} from "./helpers/LibTestGuard.sol";
  *         borrower's vault under the loan's lien:
  *         - `disposeFallbackCustody` checks neither the loan status nor
  *           `snap.active`. Reached from outside it would move the treasury
- *           and lender slices out of the borrower's vault, to recipients the
- *           caller names (`lenderSliceOwner`, `lenderMove`), before the
- *           lender ever claimed: the custody row bounds a repeat, not a first
+ *           and lender slices out of the borrower's vault before the lender
+ *           ever claimed: the custody row bounds a repeat, not a first
  *           call out of turn.
  *         - `enterFallback` would force an Active, past-grace loan into
  *           FallbackPending with no swap ever attempted.
@@ -94,7 +93,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
     ///      fallback branch. Not yet in fallback: G1 needs the Active loan.
     function _fcOpenLoanPastGrace() internal returns (uint256 id) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -126,7 +125,10 @@ contract FallbackCustodyFacetGateTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -203,9 +205,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
 
         vm.prank(caller);
         vm.expectRevert(FallbackCustodyFacet.OnlyDiamondInternal.selector);
-        FallbackCustodyFacet(address(diamond)).disposeFallbackCustody(
-            loanId, caller, LibFallbackCustody.Move.ToLender
-        );
+        FallbackCustodyFacet(address(diamond)).disposeFallbackCustody(loanId);
 
         // The retry's distribution rewrites the claim rows from proceeds the
         // caller names, so an outside call would be a free claim: gated too.
@@ -312,9 +312,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
         _fcEnter();
         vm.prank(attacker);
         vm.expectRevert(FallbackCustodyFacet.OnlyDiamondInternal.selector);
-        FallbackCustodyFacet(address(diamond)).disposeFallbackCustody(
-            loanId, attacker, LibFallbackCustody.Move.ToLender
-        );
+        FallbackCustodyFacet(address(diamond)).disposeFallbackCustody(loanId);
 
         address lenderVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
         uint256 treasury0 = _bal(treasury);
@@ -323,7 +321,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
         LibTestGuard.hold(address(diamond)); // stands in for the guarded claim (#3432)
         vm.prank(address(diamond));
         (uint256 toTreasury, uint256 toLenderSlice, uint256 retained) = FallbackCustodyFacet(address(diamond))
-            .disposeFallbackCustody(loanId, lender, LibFallbackCustody.Move.ToLender);
+            .disposeFallbackCustody(loanId);
         LibTestGuard.release(address(diamond));
 
         assertEq(toTreasury, treasuryCol, "returns the treasury slice");
@@ -352,9 +350,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
             address(diamond),
             abi.encodeWithSelector(
                 FallbackCustodyFacet.disposeFallbackCustody.selector,
-                loanId,
-                lender,
-                LibFallbackCustody.Move.ToLender
+                loanId
             ),
             1
         );

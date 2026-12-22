@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
@@ -16,6 +17,7 @@ import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibIntentFill} from "../src/libraries/LibIntentFill.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
@@ -164,10 +166,15 @@ contract CollateralSwapTest is InstantMarketBase {
         calls[0] = LibSwap.AdapterCall({adapterIdx: adapterIdx, data: ""});
     }
 
+    /// @dev #4475 — a bound of none on the re-stamp.
+    function _none() internal pure returns (LibCollateralStamp.Bound memory b) {
+        b.maxLiqDiscountBps = 10_000;
+    }
+
     function _swap(address caller, uint256 loanId) internal {
         vm.prank(caller);
         CollateralSwapFacet(address(diamond)).swapCollateral(
-            loanId, newColl, 0, 0, _calls(), uint64(vm.getBlockTimestamp() + 1 hours)
+            loanId, newColl, 0, 0, _none(), _calls(), uint64(vm.getBlockTimestamp() + 1 hours)
         );
     }
 
@@ -176,7 +183,7 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(caller);
         vm.expectRevert(err);
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
     }
 
     // ─── The swap ────────────────────────────────────────────────────
@@ -273,7 +280,7 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(taker);
         vm.expectPartialRevert(LibTiming.IntentTermsTooFresh.selector);
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
     }
 
     function test_settingTheSlotAgainClearsTheConsent() public {
@@ -329,9 +336,82 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(taker);
         vm.expectRevert();
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
         assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
         assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
+    }
+
+    /// @dev #4164 (PRC-540) — the swap pledges the collateral in the new
+    ///      asset as an opening would, so a new asset whose exposure limit
+    ///      is full refuses it, and nothing is sold.
+    function test_refusedWhenTheNewAssetsExposureLimitIsFull() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setPledged(address(diamond), newColl, 1e30);
+        uint256 vaultBefore = _vaultBal(taker, mockCollateralERC20);
+        LibSwap.AdapterCall[] memory calls = _calls();
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(taker);
+        vm.expectPartialRevert(IVaipakamErrors.ExposureLimitReached.selector);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
+        assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
+        assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
+    }
+
+    /// @dev PRC-540 / PRC-541 — the swap counts in full against the new
+    ///      asset: one unit inside the room is admitted.
+    function test_admittedOneUnitInsideTheNewAssetsRoom() public {
+        uint256 loanId = _open(true);
+        uint256 limitAmount = CollateralConcentrationFacet(address(diamond)).getExposure(newColl).limitAmount;
+        // The mock adapter delivers 1:1, so the swap pledges COLLATERAL of
+        // newColl; leave room for it and one unit more.
+        LibTestExposure.setPledged(address(diamond), newColl, limitAmount - COLLATERAL - 1);
+        assertEq(CollateralConcentrationFacet(address(diamond)).getExposure(newColl).roomAmount, COLLATERAL + 1);
+        _swap(taker, loanId);
+        assertEq(_loan(loanId).collateralAsset, newColl, "swapped");
+        assertEq(CollateralConcentrationFacet(address(diamond)).getExposure(newColl).roomAmount, 1, "counted in full");
+    }
+
+    /// @dev PRC-636 — a swap INTO an asset whose pledged record is short is
+    ///      refused by name, and the sale is undone with it.
+    function test_refusedIntoAnAssetWhoseRecordIsShort() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setShort(address(diamond), newColl);
+        uint256 vaultBefore = _vaultBal(taker, mockCollateralERC20);
+        LibSwap.AdapterCall[] memory calls = _calls();
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.PledgeRecordShort.selector, newColl));
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
+        assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
+        assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
+    }
+
+    /// @dev PRC-636 — a swap OUT OF an asset whose pledged record is short
+    ///      goes through: on that side it is a release, which never refuses.
+    function test_admittedOutOfAnAssetWhoseRecordIsShort() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setShort(address(diamond), mockCollateralERC20);
+        _swap(taker, loanId);
+        assertEq(_loan(loanId).collateralAsset, newColl, "swapped out of the short asset");
+    }
+
+    /// @dev PRC-540 / PRC-636 — the preview names the exposure refusal the
+    ///      step would raise: a full limit, then a short record.
+    function test_previewNamesTheExposureRefusal() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setPledged(address(diamond), newColl, 1e30);
+        CollateralSwapCheckFacet.SwapCollateralPreview memory p =
+            CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, taker, newColl, 0);
+        assertEq(
+            p.refusal,
+            abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, newColl, uint256(0), COLLATERAL),
+            "full limit named"
+        );
+        LibTestExposure.setPledged(address(diamond), newColl, 0);
+        LibTestExposure.setShort(address(diamond), newColl);
+        p = CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, taker, newColl, 0);
+        assertEq(p.refusal, abi.encodeWithSelector(IVaipakamErrors.PledgeRecordShort.selector, newColl), "short named");
+        assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "the run unwound");
     }
 
     // ─── The loan's refusals ─────────────────────────────────────────
@@ -360,7 +440,7 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(taker);
         vm.expectPartialRevert(CollateralSwapCheckFacet.CollateralSwapPastDue.selector);
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
     }
 
     function test_refusesTheSameOrALendingAsset() public {
@@ -371,10 +451,10 @@ contract CollateralSwapTest is InstantMarketBase {
         vm.expectRevert(
             abi.encodeWithSelector(CollateralSwapCheckFacet.CollateralSwapAssetRefused.selector, mockCollateralERC20)
         );
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, mockCollateralERC20, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, mockCollateralERC20, 0, 0, _none(), calls, until);
         vm.prank(taker);
         vm.expectRevert(abi.encodeWithSelector(CollateralSwapCheckFacet.CollateralSwapAssetRefused.selector, mockERC20));
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, mockERC20, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, mockERC20, 0, 0, _none(), calls, until);
     }
 
     function test_refusesAnIlliquidNewAsset() public {
@@ -461,7 +541,7 @@ contract CollateralSwapTest is InstantMarketBase {
         vm.expectRevert(
             abi.encodeWithSelector(CollateralSwapFacet.CollateralSwapPartialFill.selector, COLLATERAL / 2, COLLATERAL)
         );
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
         assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
     }
 
@@ -731,7 +811,7 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(taker);
         vm.expectPartialRevert(CollateralSwapCheckFacet.CollateralSwapPeriodDue.selector);
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, _none(), calls, until);
     }
 
     // ─── The re-stamp ────────────────────────────────────────────────
@@ -753,6 +833,29 @@ contract CollateralSwapTest is InstantMarketBase {
         LibVaipakam.Loan memory afterLoan = _loan(loanId);
         assertEq(afterLoan.liqDiscountTierAtInit, 0, "tier cleared");
         assertEq(afterLoan.liqDiscountBpsAtInit, 0, "discount cleared");
+    }
+
+    /// @dev PRC-535 (owner-account review): a loan that opened without the
+    ///      discounted route does not gain it on a swap to an asset that has
+    ///      a tier; the route stays closed for the loan's life.
+    function test_restampKeepsAClosedRouteClosed() public {
+        uint256 loanId = _open(true);
+        LibVaipakam.Loan memory l = _loan(loanId);
+        l.liqDiscountTierAtInit = 0;
+        l.liqDiscountBpsAtInit = 0;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, newColl),
+            abi.encode(uint8(3))
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, newColl),
+            abi.encode(uint8(3))
+        );
+        _swap(taker, loanId);
+        assertEq(_loan(loanId).liqDiscountTierAtInit, 0, "still closed");
     }
 
     // ─── The preview ─────────────────────────────────────────────────
@@ -858,5 +961,73 @@ contract CollateralSwapTest is InstantMarketBase {
         vm.prank(address(diamond));
         vm.expectPartialRevert(CollateralSwapFacet.CollateralSwapSimulated.selector);
         CollateralSwapFacet(address(diamond)).simulateSwapCollateral(loanId, taker, newColl, 0, COLLATERAL);
+    }
+
+    // ─── #4475 — the borrower's bound on the re-stamp ─────────────────
+
+    function _swapWithin(uint256 loanId, LibCollateralStamp.Bound memory b) internal {
+        vm.prank(taker);
+        CollateralSwapFacet(address(diamond)).swapCollateral(
+            loanId, newColl, 0, 0, b, _calls(), uint64(vm.getBlockTimestamp() + 1 hours)
+        );
+    }
+
+    /// @dev At the bound the preview showed, the swap goes through and
+    ///      records exactly those figures.
+    function test_4475_swapAtTheBoundRestamps() public {
+        uint256 loanId = _open(true);
+        (uint16 line, uint16 discount) = CollateralConcentrationFacet(address(diamond)).getOpeningStamp(newColl);
+        _swapWithin(loanId, LibCollateralStamp.Bound(line, discount));
+        assertEq(_loan(loanId).liquidationLtvBpsAtInit, line, "line as previewed");
+        assertEq(_loan(loanId).liqDiscountBpsAtInit, discount, "discount as previewed");
+    }
+
+    /// @dev One step above the new asset's line, the swap is refused with
+    ///      the figures, and nothing moves.
+    function test_4475_swapLineOneStepBelowTheBoundIsRefused() public {
+        uint256 loanId = _open(true);
+        (uint16 line, uint16 discount) = CollateralConcentrationFacet(address(diamond)).getOpeningStamp(newColl);
+        LibSwap.AdapterCall[] memory calls = _calls();
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(taker);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibCollateralStamp.OpeningStampBelowBound.selector, line, line + 1, discount, discount
+            )
+        );
+        CollateralSwapFacet(address(diamond)).swapCollateral(
+            loanId, newColl, 0, 0, LibCollateralStamp.Bound(line + 1, discount), calls, until
+        );
+    }
+
+    /// @dev The default (zero discount ceiling) fails closed only where the
+    ///      new asset has a discount; with none it meets any ceiling.
+    function test_4475_swapZeroCeilingMeetsANewAssetWithNoDiscount() public {
+        uint256 loanId = _open(true);
+        (uint16 line, uint16 discount) = CollateralConcentrationFacet(address(diamond)).getOpeningStamp(newColl);
+        if (discount == 0) {
+            _swapWithin(loanId, LibCollateralStamp.Bound(line, 0));
+            assertEq(_loan(loanId).liqDiscountBpsAtInit, 0, "no discount stamped");
+        } else {
+            LibSwap.AdapterCall[] memory calls = _calls();
+            uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+            vm.prank(taker);
+            vm.expectRevert(
+                abi.encodeWithSelector(LibCollateralStamp.OpeningStampBelowBound.selector, line, line, discount, 0)
+            );
+            CollateralSwapFacet(address(diamond)).swapCollateral(
+                loanId, newColl, 0, 0, LibCollateralStamp.Bound(line, 0), calls, until
+            );
+        }
+    }
+
+    /// @dev The swap preview reports the figures the swap would record.
+    function test_4475_swapPreviewReportsTheRestamp() public {
+        uint256 loanId = _open(true);
+        CollateralSwapCheckFacet.SwapCollateralPreview memory p =
+            CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, taker, newColl, 0);
+        (uint16 line, uint16 discount) = CollateralConcentrationFacet(address(diamond)).getOpeningStamp(newColl);
+        assertEq(p.liquidationLtvBpsAfter, line, "line after");
+        assertEq(p.liqDiscountBpsAfter, discount, "discount after");
     }
 }

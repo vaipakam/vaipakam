@@ -13,6 +13,7 @@
  * history; the chain is reverted after each test.
  */
 import { erc20Abi, parseEther } from 'viem';
+import { createOfferSigned } from '@vaipakam/anvil-harness/offerPost';
 import { postLenderOffer, WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
@@ -89,7 +90,7 @@ test('an expired borrowing request is cleaned up, and its collateral is freed in
   await sc.write('borrower', tliq, TOKEN_ABI, 'approve', [sc.diamond, collateral]);
   const head = await sc.pub.getBlock({ blockTag: 'latest' });
   const principal = parseEther('0.04');
-  const created = await sc.diamondWrite('borrower', 'createOffer', [
+  const created = await createOfferSigned(sc, 'borrower',
     {
       offerType: 1,
       lendingAsset: WETH,
@@ -122,9 +123,9 @@ test('an expired borrowing request is cleaned up, and its collateral is freed in
       linkKind: 0, // #3635 A — no market link
       linkMarginBps: 0,
       rateFarFromAverageAcknowledged: false, // #3713
-    },
-    await txDeadline(sc),
-  ]);
+      minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+      maxLiqDiscountBps: 10_000,
+    }, await txDeadline(sc));
   const ev = sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated');
   const id = BigInt(ev!.args.offerId as bigint).toString();
   await anvilRpc('evm_increaseTime', [3700]);

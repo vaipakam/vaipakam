@@ -21,6 +21,7 @@ import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {IERC1155Receiver} from "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -1690,15 +1691,15 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().getVaultOwner(other), friend);
         assertEq(_depo().getVaultOwner(friend), address(0));
         assertEq(
-            VaipakamVaultImplementation(mine).onERC721Received(other, other, 1, ""),
+            VaultCommitments(mine).onERC721Received(other, other, 1, ""),
             IERC721Receiver.onERC721Received.selector
         );
         assertEq(
-            VaipakamVaultImplementation(mine).onERC1155Received(other, other, 1, 5, ""),
+            VaultCommitments(mine).onERC1155Received(other, other, 1, 5, ""),
             IERC1155Receiver.onERC1155Received.selector
         );
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
-        VaipakamVaultImplementation(mine).onERC721Received(friend, friend, 1, "");
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        VaultCommitments(mine).onERC721Received(friend, friend, 1, "");
     }
 
     function testEscapeIsBoundedByTheDepositoryLedger() public {
@@ -2341,6 +2342,45 @@ contract ProtectedVaultTest is Test {
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, user, who));
         _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, who);
         assertEq(token.balanceOf(v), before, "nothing moved");
+    }
+
+    /// #4380 — with the queue at its most, the owner's next payout is refused
+    /// with the most, nothing moves and nothing is queued; it queues again
+    /// once a row is released, and again once a row is cancelled.
+    /// @custom:spec VLT-530 functional queued-payout.not-asked.ask-a-payout.owner
+    function testVlt530_aFullQueueRefusesWithItsMost() public {
+        _deposit20(100 ether);
+        _enable();
+        uint256 most = 16;
+        uint256[] memory ids = new uint256[](most);
+        for (uint256 i; i < most; ++i) {
+            vm.prank(user);
+            ids[i] = _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        }
+        address v = _vault(user);
+        uint256 held = token.balanceOf(v);
+        uint256 holding = _depo().getDepositoryHolding(user, address(token), 0);
+        bytes memory full = abi.encodeWithSelector(LibProtectedAccount.TooManyPendingRows.selector, most);
+        vm.prank(user);
+        vm.expectRevert(full);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        assertEq(token.balanceOf(v), held, "nothing moved");
+        assertEq(_depo().getDepositoryHolding(user, address(token), 0), holding, "nothing debited or queued");
+
+        // One released: the same payout queues, and the queue is full again.
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        _pay().releasePayout(ids[0]);
+        vm.prank(user);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        vm.prank(user);
+        vm.expectRevert(full);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+
+        // One cancelled: the same payout queues.
+        vm.prank(user);
+        _pay().cancelPayout(ids[1]);
+        vm.prank(user);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
     }
 
     /// @notice A signer in force may not withdraw the account.

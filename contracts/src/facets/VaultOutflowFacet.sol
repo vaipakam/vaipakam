@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -163,7 +164,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
      * @dev    For PositionHolder, Counterparty and MatchedCounterparty the
      *         caller's `o.to` is ignored: the payee is the vault of whoever
      *         holds `o.positionToken` now, resolved (and created if absent)
-     *         here. For Treasury, Backstop and DiamondTransient it is ignored
+     *         here. For Treasury and DiamondTransient it is ignored
      *         too: the payee comes from configuration. Returns what the
      *         recipient received (ERC-20, never more than `o.amount`), or
      *         `o.amount` when protected mode held the payout instead of paying
@@ -263,7 +264,17 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         // the account is locked, unless it returns to the owner's own side, is
         // a step the platform forces, or draws a lien committed to the lender.
         LibHolderStepGuard.checkOutflow(user, o);
-        address proxy = LibFacet.getOrCreateVault(user);
+        // A Recovery outflow pays an address fixed in advance and screened
+        // itself, from the account's existing vault: it reads that vault from
+        // the record (it never creates one), so the owner is screened only by
+        // the step that sends it.
+        address proxy;
+        if (o.class_ == VaultOutflowTypes.OutflowClass.Recovery) {
+            proxy = LibVaipakam.storageSlot().userVaipakamVaults[user];
+            if (proxy == address(0)) revert OutflowRecipientInvalid(o.class_, address(0));
+        } else {
+            proxy = LibFacet.getOrCreateVault(user);
+        }
         // Payout rule (2026-11-19) — an amount already in the account's own
         // vault, just released from its lien or reservation, becomes free
         // balance. Nothing moves, so no position mark and no payout gate.
@@ -340,7 +351,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         // it is and only the ledgers change, from held to the owner's own.
         // Skipping the self-transfer keeps a fee-charging token from charging
         // for a move that did not happen. The classes whose payee is DERIVED
-        // here (a holder, a stored party, the backstop) are booked on both
+        // here (a holder, a stored party) are booked on both
         // sides, here or by their settlement. A class whose recipient the
         // CALLER names (an allowlisted address, an incentive payee, a
         // liquidation buyer) may never name the paying vault itself: that
@@ -379,7 +390,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             if (moved) LibVaipakam.recordVaultDeposit(payeeOwner, o.asset, o.tokenId, delivered);
             // Free money for its owner only for a holder payout and a new
             // loan's principal; a stored party's custody, a consolidation, a
-            // matched leg, the backstop's warehouse and a seller's share stay
+            // matched leg and a seller's share stay
             // under the settlement's own reservation.
             if (_credits(o.class_)) {
                 LibDepositoryLedger.credit(payeeOwner, o.asset, o.tokenId, delivered);
@@ -513,7 +524,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             LibVaipakam.Loan storage paying = s.loans[o.ref];
             LibVaipakam.Loan storage receiving = s.loans[o.counterRef];
             if (
-                o.counterRef == 0 || o.counterRef == o.ref || paying.borrower != user || paying.collateralAsset != o.asset
+                o.counterRef == 0 || o.counterRef == o.ref || paying.borrower != user || LibLoanCollateral.asset(paying) != o.asset
                     || receiving.principalAsset != o.asset
             ) revert OutflowPositionMismatch(o.ref, o.counterRef);
             o.positionToken = receiving.lenderTokenId;
@@ -575,12 +586,19 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             // no token is live; for a lender offer the acceptor as the accept
             // recorded it in this transaction. Paid into its vault as free
             // money, which the borrower withdraws.
-            LibVaipakam.Offer storage offer = s.offers[o.ref];
-            if (offer.offerType == LibVaipakam.OfferType.Borrower) {
-                if (offer.positionTokenId != 0) payeeOwner = LibPositionNFT.core().holderOf(offer.positionTokenId);
-                if (payeeOwner == address(0)) payeeOwner = offer.creator;
+            // #3851 — an offer carried as a value (`ref` 0) has no record:
+            // its accept passes the borrower it resolved in `o.to` (this entry
+            // is Diamond-only), and the policy pays that borrower's vault.
+            if (o.ref == 0) {
+                payeeOwner = o.to;
             } else {
-                payeeOwner = LibAcceptContext.acceptor(o.ref);
+                LibVaipakam.Offer storage offer = s.offers[o.ref];
+                if (offer.offerType == LibVaipakam.OfferType.Borrower) {
+                    if (offer.positionTokenId != 0) payeeOwner = LibPositionNFT.core().holderOf(offer.positionTokenId);
+                    if (payeeOwner == address(0)) payeeOwner = offer.creator;
+                } else {
+                    payeeOwner = LibAcceptContext.acceptor(o.ref);
+                }
             }
             if (payeeOwner == address(0)) revert OutflowRecipientInvalid(c, address(0));
             o.to = LibFacet.getOrCreateVault(payeeOwner);
@@ -588,13 +606,9 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             // #3569 — the treasury the paying vault's own code names, which
             // is the only treasury that vault will pay.
             o.to = LibTreasury.ofVault(s.userVaipakamVaults[user]);
-        } else if (c == VaultOutflowTypes.OutflowClass.Backstop) {
-            // The backstop's own Vaipakam vault, where it holds what it
-            // absorbs. The settlement books the arrival (tracked ledger).
-            address backstop = LibVaipakam.getBackstopVault();
-            if (backstop == address(0)) revert OutflowRecipientInvalid(c, address(0));
-            payeeOwner = backstop;
-            o.to = LibFacet.getOrCreateVault(backstop);
+        } else if (c == VaultOutflowTypes.OutflowClass.Retired11) {
+            // #4137 — the retired class pays no one.
+            revert OutflowRecipientInvalid(c, o.to);
         } else if (c == VaultOutflowTypes.OutflowClass.DiamondTransient) {
             o.to = address(this);
         } else if (c == VaultOutflowTypes.OutflowClass.Recovery) {
@@ -765,7 +779,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
     /// @dev #3710 — the classes whose `ref` is a loan the movement takes value
     ///      out of. Consolidation names a loan but keeps the value under its
     ///      lien. A class whose `ref` may be a loan or an offer (treasury,
-    ///      backstop, the Diamond, an incentive) is not here: when it carries
+    ///      the Diamond, an incentive) is not here: when it carries
     ///      a loan's collateral away, the collateral writer marks the loan.
     function _namesLoan(VaultOutflowTypes.OutflowClass c) private pure returns (bool) {
         return c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty

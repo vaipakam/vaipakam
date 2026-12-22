@@ -31,7 +31,6 @@ import {RiskMatchLiquidationFacet} from "./RiskMatchLiquidationFacet.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
@@ -308,13 +307,12 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
             //    collateral while the loan stays curable. A DISTRUSTED price
             //    reverts the whole default instead (#666: refuse and retry
             //    once the feeds agree).
-            //  - #1192 (Pass-2 C1): a priced pair on collateral the live check
-            //    still finds liquid sells, and moves in kind only on a genuine
+            //  - #1192 (Pass-2 C1): a priced pair sells (#4474: no live depth
+            //    read changes the route), and moves in kind only on a genuine
             //    LTV>110% value collapse, never on plain HF<1, so an
             //    HF<1-but-covered loan keeps the borrower's recoverable
             //    surplus (spec §774/§790/§1373).
-            //  - A loan consented as illiquid (or whose collateral the live
-            //    check finds illiquid) moves in kind when both parties
+            //  - A loan illiquid at origination moves in kind when both parties
             //    consented, and is refused otherwise.
             LibDefaultRoute.Route route = LibDefaultRoute.erc20Route(loan);
 
@@ -328,8 +326,8 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 LibLoanCollateral.set(loan, LibSanctionedLock.pullToDiamond(
                     s,
                     loan.borrower,
-                    loan.collateralAsset,
-                    loan.collateralAmount,
+                    LibLoanCollateral.asset(loan),
+                    LibLoanCollateral.amount(loan),
                     loanId,
                     OutflowReason.LIQUIDATION
                 ));
@@ -413,18 +411,18 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                         ),
                         (bool, uint256)
                     );
-                    if (loan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
+                    if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20) {
                         LibLoanCollateral.set(loan, arrived);
                     }
                 }
 
                 // Record collateral claim for the lender
                 uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
-                    asset: loan.collateralAsset,
-                    amount: loan.collateralAmount,
-                    assetType: loan.collateralAssetType,
-                    tokenId: loan.collateralTokenId,
-                    quantity: loan.collateralQuantity,
+                    asset: LibLoanCollateral.asset(loan),
+                    amount: LibLoanCollateral.amount(loan),
+                    assetType: LibLoanCollateral.assetType(loan),
+                    tokenId: LibLoanCollateral.tokenId(loan),
+                    quantity: LibLoanCollateral.quantity(loan),
                     claimed: false
                 }));
                 // #592 (ReservationV2 §4.1) — in-kind/illiquid default: the
@@ -436,11 +434,11 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 // collateral can't be VPFI and has no fungible unstake door.
                 if (
                     !parked &&
-                    loan.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
-                    loan.collateralAsset == s.vpfiToken
+                    LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20 &&
+                    LibLoanCollateral.asset(loan) == s.vpfiToken
                 ) {
                     LibEncumbrance.encumberLenderProceeds(
-                        loanId, loan.lender, loan.collateralAsset, lenderKept
+                        loanId, loan.lender, LibLoanCollateral.asset(loan), lenderKept
                     );
                 }
 
@@ -637,21 +635,17 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
 
     /// @dev The lender-KYC rule a time-based default applies (#2083, owner
     ///      decision 2026-10-28: kept for a deployment that turns KYC on). The
-    ///      loan's value is the one the KYC thresholds name: for an ERC-20 loan
-    ///      its liquid principal plus its liquid collateral as it stands now
-    ///      ({LibCompliance.calculateValueNumeraire}, the rule every other KYC
-    ///      comparison uses), and for an NFT rental the prepaid rent. Each leg
-    ///      is valued by the one shared rule (#2419, rounded down), so an
-    ///      illiquid leg is worth 0, and a loan worth 0 always passes.
-    ///      Otherwise the loan's LENDER (not the caller) must meet the tier for
-    ///      that value ({ProfileFacet.meetsKYCRequirement}, which admits
-    ///      everyone while enforcement is off).
+    ///      loan's value is the one KYC rule for a live loan
+    ///      ({LibCompliance.loanValueNumeraire}, #3044): an ERC-20 loan's
+    ///      liquid principal plus its liquid collateral as it stands now, an
+    ///      NFT rental's prepaid rent. Each leg is valued by the one shared
+    ///      rule (#2419, rounded down), so an illiquid leg is worth 0, and a
+    ///      loan worth 0 always passes. Otherwise the loan's LENDER (not the
+    ///      caller) must meet the tier for that value
+    ///      ({ProfileFacet.meetsKYCRequirement}, which admits everyone while
+    ///      enforcement is off).
     function _lenderKycAdmitted(LibVaipakam.Loan storage loan) private view returns (bool) {
-        uint256 valueNumeraire = loan.assetType == LibVaipakam.AssetType.ERC20
-            ? LibCompliance.calculateValueNumeraire(
-                address(this), loan.principalAsset, loan.principal, loan.collateralAsset, loan.collateralAmount
-            )
-            : NumeraireValueFacet(address(this)).getLiquidNumeraireValue(loan.prepayAsset, loan.prepayAmount);
+        uint256 valueNumeraire = LibCompliance.loanValueNumeraire(address(this), loan);
         return valueNumeraire == 0
             || ProfileFacet(address(this)).meetsKYCRequirement(loan.lender, valueNumeraire);
     }

@@ -3,7 +3,6 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibMarketLedger} from "../libraries/LibMarketLedger.sol";
-import {LibBackstopDailyLimit} from "../libraries/LibBackstopDailyLimit.sol";
 
 /**
  * @title  MarketLedgerFacet
@@ -20,11 +19,10 @@ import {LibBackstopDailyLimit} from "../libraries/LibBackstopDailyLimit.sol";
  * @dev    Its own facet because `LenderIntentFacet` has no EIP-170 room for
  *         the ledger. Every writer of a field the figures read self-calls it,
  *         in the same step:
- *         - {syncSlot}: `LenderIntentFacet` set and cancel (the terms), and
- *           `BackstopFacet.seedBackstopOrigination` (the backstop's slot);
+ *         - {syncSlot}: `LenderIntentFacet` set and cancel (the terms);
  *         - {syncBalance}: every step that moves a lending balance without
  *           touching a slot (`LendingBalanceFacet` add and withdraw,
- *           `LenderIntentFacet` roll and recommit, the backstop seed);
+ *           `LenderIntentFacet` roll and recommit);
  *         - {onSlotFilled}: `LibIntentFill.recordSlotLoan`, inlined in
  *           `OfferMatchIntentFacet`, `InstantFillFacet` and
  *           `InstantTakeoverFacet` (a fill or a takeover into a slot, which
@@ -35,10 +33,7 @@ import {LibBackstopDailyLimit} from "../libraries/LibBackstopDailyLimit.sol";
  *           facet that moves a loan's principal or its place in the active
  *           set (a held loan's outstanding principal moved).
  *         So a slot's live principal is always exactly the outstanding
- *         principal of the loans it holds. The same two seams keep the
- *         backstop's daily lending limit (#3849, `LibBackstopDailyLimit`):
- *         the sync keeps its per-asset principal out and {onSlotFilled} counts and
- *         checks each loan its capital opens. Refreshed together with all of
+ *         principal of the loans it holds. Refreshed together with all of
  *         those callers: one refreshed onto a Diamond that does not route
  *         these entries reverts (a hard revert, never a stale figure).
  *
@@ -67,7 +62,9 @@ contract MarketLedgerFacet {
     ///         by {LendingBalanceSet} in the same step.
     /// @param owner           The slot's owner.
     /// @param lendingAsset    The asset the slot lends.
-    /// @param collateralAsset The collateral asset the slot accepts.
+    /// @param collateralAsset The collateral asset the slot accepts, or zero
+    ///         for a BASKET slot (#4537, `BasketSlotFacet`): never a pair with
+    ///         an asset zero.
     /// @param slot            The slot index.
     /// @param loanId          The loan whose move caused it (a fill, a
     ///         release, a principal move inside a repayment, default, claim,
@@ -133,15 +130,6 @@ contract MarketLedgerFacet {
         uint256 amount = LibMarketLedger.markFromSlot(s, s.loans[loanId]);
         s.lenderIntentLivePrincipal[io.owner][io.lendingAsset][io.collateralAsset][io.slot] += amount;
         _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot, loanId);
-        // #3849 — the backstop's daily limit. Every loan its capital opens
-        // (an intent match, an instant fill, a takeover into its slot) passes
-        // here, so this is the one place the day's total is counted and
-        // checked. Checked after the sync: the fill moved capital from the
-        // lending balance to out, which leaves the capital, and so the limit,
-        // unchanged.
-        if (io.owner == s.backstopVault && io.slot == LibVaipakam.PROTOCOL_INTENT_SLOT) {
-            LibBackstopDailyLimit.consume(s, io.lendingAsset, s.loans[loanId].principal);
-        }
     }
 
     /// @notice `loanId` is leaving the slot its origin names (its exposure is
@@ -272,7 +260,10 @@ contract MarketLedgerFacet {
     ///         pair: one balance serves every pair its owner has a slot on, so
     ///         what is available to one pair is a figure for that pair only,
     ///         read per slot from {getSlotLedger}, and never summed across
-    ///         pairs.
+    ///         pairs. `collateralAsset` zero reads the BASKET slots' row
+    ///         (#4537): loans lent against a basket, never a pair with an
+    ///         asset zero. The lending asset's totals ({getMarketLedger})
+    ///         include it.
     function getPairLedger(address lendingAsset, address collateralAsset)
         external
         view
@@ -301,7 +292,7 @@ contract MarketLedgerFacet {
         returns (uint256 room, uint256 couldFill, uint256 live)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.LenderIntent storage intent = s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
+        LibVaipakam.LenderIntent storage intent = LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot);
         live = s.lenderIntentLivePrincipal[owner][lendingAsset][collateralAsset][slot];
         (room,) = LibMarketLedger.slotRoom(intent, live);
         couldFill = LibMarketLedger.slotCouldFill(intent, live, s.lendingBalance[owner][lendingAsset]);
@@ -370,13 +361,9 @@ contract MarketLedgerFacet {
             owner,
             lendingAsset,
             LibVaipakam.intentKeyHash(owner, lendingAsset, collateralAsset, slot),
-            s.lenderIntent[owner][lendingAsset][collateralAsset][slot],
+            LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot),
             live
         );
-        // #3849 — every writer of a slot's live principal reaches this sync,
-        // so the backstop's principal out per asset (with its lending balance,
-        // the base of its daily limit) is kept here, for its slot only.
-        LibBackstopDailyLimit.syncPair(s, owner, lendingAsset, collateralAsset, slot, live);
         _syncLender(s, owner, lendingAsset);
         emit SlotLedgerSet(owner, lendingAsset, collateralAsset, slot, loanId, live);
     }

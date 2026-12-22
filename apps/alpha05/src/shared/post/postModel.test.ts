@@ -110,6 +110,8 @@ describe('createParams', () => {
     expect([p.periodicInterestCadence, p.allowsPrepayListing, p.allowsParallelSale, p.refinanceTargetLoanId]).toEqual([0, false, false, 0n]);
     expect(p.creatorRiskAndTermsConsent).toBe(true);
     expect(p.fillMode).toBe(0);
+    // #4475 — no stamp read, no bound.
+    expect([p.minLiquidationLtvBps, p.maxLiqDiscountBps]).toEqual([0, 10_000]);
   });
 });
 
@@ -131,6 +133,13 @@ describe('createParams for a lending offer', () => {
       guardBps: null,
     };
     const p = createParams(parsed, { lending, collateral, leg: { kind: 'erc20' } }, 99n, 'lender');
+    // #4475 — a request posts the bound it is given; a lending offer binds
+    // no borrower's stamp, so it posts none whatever it is given.
+    const bound = { minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 };
+    const asked = createParams(parsed, { lending, collateral, leg: { kind: 'erc20' } }, 99n, 'borrower', ZERO, bound);
+    expect([asked.minLiquidationLtvBps, asked.maxLiqDiscountBps]).toEqual([8_000, 350]);
+    const offered = createParams(parsed, { lending, collateral, leg: { kind: 'erc20' } }, 99n, 'lender', ZERO, bound);
+    expect([offered.minLiquidationLtvBps, offered.maxLiqDiscountBps]).toEqual([0, 10_000]);
     // #3773 — no integrator unless a kit link named one the reader kept.
     expect(p.integrator).toBe(ZERO);
     const named = '0x2222222222222222222222222222222222222222' as const;
@@ -145,14 +154,15 @@ describe('createParams for a lending offer', () => {
   });
 });
 
-const LIF = { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n };
+const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
 
 describe('lenderPostFigures', () => {
   it("takes the borrower's fee from what they receive, never from the amount lent, and keeps at most today's share of the interest", () => {
-    // #3649 — at a one-year term the initiation fee is the yearly rate, 0.5%.
+    // #4226 — at a one-year term the fee is 0.2% plus 0.5% a year for the
+    // 335 days past the first period: 240.5 / 365 bps of 365,000, rounded down.
     const f = lenderPostFigures(365_000n, 1_000n, 365, LIF, 200n);
-    expect(f.fee).toBe(1_825n);
-    expect(f.borrowerGets).toBe(365_000n - 1_825n);
+    expect(f.fee).toBe(2_405n);
+    expect(f.borrowerGets).toBe(365_000n - 2_405n);
     expect(f.interest).toBe(36_500n);
     expect(f.protocolShare).toBe(730n);
     expect(f.backAtDue).toBe(365_000n + 36_500n - 730n);
@@ -190,8 +200,8 @@ describe('createParams for an NFT', () => {
 describe('postFigures', () => {
   it('takes the list fee from the amount and adds the term interest to what is owed', () => {
     const f = postFigures(1_000_000n, 1_000n, 365, LIF);
-    expect(f.fee).toBe(5_000n);
-    expect(f.received).toBe(995_000n);
+    expect(f.fee).toBe(6_589n);
+    expect(f.received).toBe(993_411n);
     expect(f.interest).toBe(100_000n);
     expect(f.owedAtDue).toBe(1_100_000n);
   });
@@ -242,6 +252,11 @@ describe('a range and a fill mode (OFF-10 / OFF-11)', () => {
     expect(rangeError(10n, 9n, 100n, 30n)).toBe('max-below-min');
     expect(rangeError(10n, 10n, 100n, 101n)).toBe('floor-above-lock');
     expect(rangeError(10n, 10n, 100n, 100n)).toBeNull();
+    // #4520: each half stands alone, so the amount step can refuse a
+    // reversed range before any collateral is typed.
+    expect(rangeError(10n, 9n, null, null)).toBe('max-below-min');
+    expect(rangeError(null, null, 100n, 101n)).toBe('floor-above-lock');
+    expect(rangeError(10n, null, 100n, null)).toBeNull();
   });
   it('refuses all-or-none with a range and immediate-or-cancel without an expiry, as the protocol does', () => {
     expect(fillModeBlock('aon', true, '7d')).toBe('aon-range');

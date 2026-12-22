@@ -61,6 +61,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #3808 — the borrower's limits are a borrowing's: its owner, and whoever
   // set them for that owner.
   ['AutoExtendBorrowerCapsChanged', ['owner', 'setBy']],
+  // #3934 (K3): the due-date plan's term after continuing, set by the owner
+  // or its manager.
+  ['TermAfterContinuingSet', ['owner', 'setBy']],
   ['AutoExtendLenderCapsChanged', ['lender']],
   ['AutoRefinanceCapsChanged', ['borrower']],
   // #1558 — the borrower's single-use payoff permit on a refinance request;
@@ -97,11 +100,12 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4211 — the payer whose own vault balance paid or topped up.
   ['RepaymentPaidFromVault', ['payer']],
   ['CollateralAddedFromVault', ['payer']],
+  // #4210 — the borrower-side holder whose vault token was sold to repay.
+  ['RepaidWithVaultAsset', ['holder']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
   ['AutoListOptedOut', ['optedOutBy']],
-  ['LenderBackstopOptInSet', ['lenderNftOwner']],
   ['CollateralAdded', ['borrower']],
   // #4191 — the vault owner, the wallet that called and the consenting lender.
   ['CollateralSwapped', ['vaultOwner', 'actor', 'consentingLender']],
@@ -113,6 +117,14 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // lender's vault holds it (custody); the holder later claims it.
   ['LenderPaymentHeld', ['custody']],
   ['HeldForLenderClaimed', ['claimant']],
+  // #4736 — a side's collection run by another (VLT-036): the holder paid,
+  // whoever made the allowance change, and whoever ran it.
+  ['ClaimRunConsentSet', ['holder', 'by']],
+  ['ClaimRunFor', ['holder', 'runner']],
+  // #3334 — a grace-period sale order: who posted it and the taker it names
+  // (the Diamond for an order by anyone), and who ended it.
+  ['GraceSaleOrderPosted', ['poster', 'namedTaker']],
+  ['GraceSaleOrderEnded', ['by']],
   ['LoanPreclosedDirect', ['borrower']],
   ['LoanObligationTransferred', ['originalBorrower', 'newBorrower']],
   ['LoanRefinanced', ['borrower', 'oldLender', 'newLender']],
@@ -125,6 +137,31 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LoanCuredFromFallback', ['borrower']],
   ['HFLiquidationTriggered', ['liquidator']],
   ['LoanPartiallyLiquidated', ['liquidator']],
+  // #4537 — a basket loan's sale (a close-out, or a periodic-interest sale
+  // that keeps the loan open): the keeper paid the one reward, and the
+  // borrower position holder the borrower's extra is held for.
+  ['BasketSaleSettled', ['keeper', 'holder']],
+  ['BasketLegReturned', ['to']],
+  // #4537 part C2 — who ran the basket liquidation or default (paid the reward).
+  ['BasketLiquidated', ['liquidator']],
+  ['BasketDefaulted', ['caller']],
+  // #4537 C2b — who ran the basket reduce (paid the reward).
+  ['BasketReduced', ['liquidator']],
+  ['BasketReduceSettled', ['keeper']],
+  // #4537 C3b — the borrower position holder who ran their own swap-to-repay
+  // on a basket loan (full or partial).
+  ['BasketRepaySettled', ['holder']],
+  // #4537 part B — a basket leg moved from the stored borrower's vault to
+  // the borrower position holder's (following the position, or released to
+  // it after the close).
+  ['BasketLegMoved', ['from', 'to']],
+  // #4537 C4 — the lender position holder whose vault received a lender
+  // slice of a basket closed out in kind.
+  ['BasketSliceHandedOver', ['to']],
+  // #4537 C4 r2 — the flagged borrower position holder a rest is held for,
+  // and the holder whose own claim released it.
+  ['BasketRestHeld', ['holder']],
+  ['BasketRestReleased', ['to']],
   // `recipient` receives the seized collateral, at the liquidator's choice.
   ['LiquidationDiscounted', ['liquidator', 'recipient']],
   ['NotificationFeeBilled', ['payer']],
@@ -155,6 +192,15 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['BorrowingGatherCancelled', ['by']],
   ['BorrowingLoanSeparated', ['by']],
   ['StandingInstructionsCleared', ['owner', 'by']],
+  // #4132 — a rate auction: the borrower who opens it, each lender who bids,
+  // the lender of each loan its settle opens, and the owner whose own vault
+  // money is held for it or released (a borrower's collateral, a bid's
+  // amount). The loans it opens reach their parties through the loan filter.
+  ['RateAuctionOpened', ['borrower']],
+  ['AuctionBidPlaced', ['bidder']],
+  ['RateAuctionLoanOpened', ['bidder']],
+  ['AuctionFundsHeld', ['owner']],
+  ['AuctionFundsReleased', ['owner']],
   // #3752 — the exit instruction ("sell and repay before liquidation"):
   // whoever set, queued or cleared it for the holder it names, and a run's
   // holder and the wallet that submitted it.
@@ -175,6 +221,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AutoExtendBorrowerCapsChangeCancelled', ['owner']],
   ['ExitInstructionRun', ['holder', 'caller']],
   ['ExitReductionRun', ['holder', 'caller']],
+  // #4537 C3c — the exit instruction's run on a basket loan: the holder it
+  // ran for and whoever ran it (who receives nothing).
+  ['BasketExitRun', ['holder', 'caller']],
   // The wallet that paid an extension's fee for the added term.
   ['ExtensionFeeCharged', ['payer']],
   // Settled with the reserve's repayment legs, in the holder's name.
@@ -182,6 +231,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #3682 / #3722 — a fee share settled for a loan: the integrator that
   // brought it, and the invited wallet and its inviter.
   ['IntegratorShareSettled', ['integrator']],
+  // #4226 — the matcher's slice of a loan's opening fee.
+  ['MatcherSliceSettled', ['matcher']],
   ['ReferralShareSettled', ['newUser', 'inviter']],
   // The new wallet's own one-time binding to the wallet that invited it.
   ['InviterBound', ['newUser', 'inviter']],
@@ -227,6 +278,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
   ['LenderIntentRateTermsSet', ['owner']],
+  // #3934 (K3): a slot's "lend again what comes back" setting.
+  ['RelendReturnsSet', ['owner']],
   // #3811 — the owner's one lending balance per lending asset. A withdrawal
   // names who ran it (`by`): the owner, its controller, or a keeper.
   ['LendingBalanceAdded', ['owner']],
@@ -247,6 +300,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SlotFillWaitingSince', ['lender']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
+  // #4537 — a basket Auto-lend slot: set (terms, link and the two or three
+  // assets it accepts) and cancelled.
+  ['BasketSlotSet', ['owner']],
+  ['BasketSlotCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],
   ['LenderIntentIntegratorNamed', ['owner']],
   ['IntentMatched', ['lender', 'matcher']],
@@ -396,6 +453,7 @@ const NOT_A_PARTY: ReadonlyMap<string, string> = new Map<string, string>([
   ['lendAsset', 'an asset'],
   ['collAsset', 'an asset'],
   ['principalAsset', 'an asset'],
+  ['payAsset', 'an asset'],
   ['paymentToken', 'a token'],
   ['nftContract', 'an NFT contract'],
   ['adapter', 'a swap or aggregator adapter contract'],
@@ -460,7 +518,17 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['ApprovalForAll', { operator: 'the operator approved for every position NFT' }],
   // #3682 — the integrator an offer or intent names is configured, not acting.
   ['OfferModified', { integrator: 'the integrator the offer names' }],
+  // #4537 — a basket offer's collateral assets, stated beside OfferCreated.
+  ['BasketLegsOffered', { assets: "the basket's collateral assets" }],
+  // #4537 — a basket loan's collateral assets, stated beside LoanInitiated.
+  ['BasketLegsOpened', { assets: "the basket's collateral assets" }],
+  // #4537 — the assets a basket Auto-lend slot accepts as collateral.
+  ['BasketSlotSet', { assets: 'the collateral assets the basket slot accepts' }],
+  // #4537 C4 — the leg no sale route would buy, which sent the basket to its
+  // in-kind close-out.
+  ['BasketInKindSplit', { failedAsset: 'the collateral asset no sale route would buy' }],
   ['LenderIntentIntegratorNamed', { integrator: 'the integrator the owner named' }],
+  ['RateAuctionTerms', { integrator: 'the integrator the borrower named for the auction' }],
   ['UntrackedAdopted', { declaredSource: 'the address the owner declared sent the asset' }],
   // #3808 — a waiting exit change cancelled at a lock is always cancelled by
   // the Diamond itself, never a wallet acting in the row.
@@ -490,6 +558,10 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
     spender: 'a registry swap adapter or marketplace conduit contract',
   }],
   ['SwapToRepayIntentLotPulled', { vault: "the borrower's vault contract; the borrower is the row's actor" }],
+  // #4537 — the vault contract a basket leg was sold from; the loan's own
+  // parties see the row through the loan filter, and BasketSaleSettled names
+  // the holder.
+  ['BasketLegSold', { vault: 'the borrower-side vault contract the leg was sold from' }],
   [
     'VaultVpfiDebited',
     { recipient: "where the VPFI went (a wallet, the treasury or a fill's taker); the row is the vault owner's" },
@@ -504,7 +576,7 @@ export const EXEMPT_GROUPS = {
   admin:
     'Protocol administration and configuration, set by governance or a protocol role. No position or wallet setting changes.',
   treasury:
-    "Treasury and protocol-owned funds (buybacks, payroll, the backstop vault, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
+    "Treasury and protocol-owned funds (buybacks, payroll, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
   vaultBookkeeping:
     "A vault's own bookkeeping (a signing nonce retired). Nothing about the account's settings, ownership or holdings changes.",
   crossChain:
@@ -531,12 +603,26 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'AggregatorAdapterCreated',
       'AllowanceTargetSet',
       'BaseRewardDeploymentSet',
+      // #4537 — the basket switch, naming who turned it on or off.
+      'BasketsEnabledSet',
+      // #4537 part C2 — the basket closing line, naming who set it.
+      'BasketClosingLineSet',
+      // #4537 — the weakest leg's share of the basket limit, naming who set it.
+      'BasketWeakestLegShareSet',
       'BuybackRemittanceReceiverSet',
       'CollateralListingExecutorUpdated',
       'CrossChainMessengerSet',
       'DiamondCut',
       'EmergencyRoleRevoked',
       'FusionLimitOrderProtocolSet',
+      // #4226 — the opening fee's settings, each naming who changed it.
+      'IntegratorDefaultRateSet',
+      'LifMatcherFeeBpsSet',
+      'LoanInitiationFeeSet',
+      'ReferralPeriodSet',
+      'ReferralRatesSet',
+      'TreasuryFeeBpsSet',
+      'TreasuryFeeSplitSet',
       'LaunchedThroughGate',
       'MirrorRewardDeploymentSet',
       'OwnershipTransferred',
@@ -586,19 +672,6 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
   // treasury
   ...(
     [
-      'BackstopAbsorbCapSet',
-      'BackstopAbsorbCollateralSwept',
-      'BackstopAbsorbExposureReleased',
-      'BackstopAbsorbSeeded',
-      'BackstopAbsorbWithdrawn',
-      'BackstopIntentSet',
-      'BackstopNFTSwept',
-      'BackstopRewardsClaimed',
-      'BackstopSeeded',
-      'BackstopVaultImplementationSet',
-      // The protocol's backstop vault contract being provisioned.
-      'BackstopVaultProvisioned',
-      'BackstopWithdrawnToTreasury',
       'BroadcastBudgetToppedUp',
       'BroadcastBudgetWithdrawn',
       'BuybackDestTokenSet',
@@ -660,6 +733,11 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'CapacityFreeTierSpent',
       'CapacitySpent',
       'ClosureWalkStarted',
+      // #4083 — a liquidity reading of an asset's pools and the step it earns,
+      // recorded by anyone; protocol risk state, not a wallet's position.
+      'ConfidenceReadingRecorded',
+      'ConfidenceReadingRefused',
+      'ConfidenceStepHeld',
       'DayObligationsClosed',
       'KeeperRewardPaid',
       'KeeperRewardSkipped',

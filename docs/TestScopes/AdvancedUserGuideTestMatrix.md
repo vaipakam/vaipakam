@@ -27,7 +27,7 @@
 
 This is the single source of truth for the three new on-chain test
 scripts that exercise every flow documented in
-[`apps/www/src/content/userguide/Advanced.en.md`](../../apps/www/src/content/userguide/Advanced.en.md):
+[`packages/user-guide/content/userguide/Advanced.en.md`](../../packages/user-guide/content/userguide/Advanced.en.md):
 
 - `contracts/script/AnvilNewPositiveFlows.s.sol` — happy paths
 - `contracts/script/positive-flows/PositiveFlowsMidpoints.s.sol` — UI-testable midpoint states (chain stays at end-state for manual UI checks). It replaced `AnvilNewPartialFlows.s.sol`, `BaseSepoliaPartialFlows.s.sol` and their composer `PartialFlows.s.sol` (#3574), which posted and filled in one broadcast and stopped once the offer-age rule arrived; it also replaces the testnet seeders `SepoliaOpenOffers.s.sol` and `SepoliaActiveLoan.s.sol` (their states are MID-G, a varied open-offer book, and MID-C). It carries the states under ids MID-A to MID-G and P-G, P-H, P-N, P-O, P-P, P-Q, P-T, P-U, and P-T (a listed position with no buyer) now actually posts the listing.

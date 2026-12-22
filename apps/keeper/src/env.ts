@@ -193,11 +193,25 @@ interface BaseEnv {
   // Held-payment re-commit step of the matcher's roll pass (#3629).
   // `secret_text` like the flags above.
   /** 'true' lets the roll pass also run `recommitHeldToIntent` (in addition to
-   *  KEEPER_ENABLED): for an OPEN intent loan whose lender owner delegated
-   *  auto-roll, payments held for the lender position go back behind the
+   *  KEEPER_ENABLED): for an OPEN intent loan whose origin slot lends again
+   *  what comes back (#3934 K3), payments held for the lender position go back behind the
    *  intent so they can be lent again. Moves the owner's own held funds into
    *  their own intent; pays the keeper nothing. Ships unset. */
   HELD_RECOMMIT_ENABLED?: string;
+  /** 'true' arms the matcher's basket match step (#4537 part D, in addition
+   *  to KEEPER_ENABLED): a lender's basket offer and a borrower's basket
+   *  offer that fit are previewed with `previewBasketMatch`, simulated, and
+   *  matched with the permissionless `matchBasketOffers`. The loan opens from
+   *  the two parties' own vaults; the keeper is paid the matcher's slice of
+   *  the opening fee. Ships unset. */
+  BASKET_MATCH_ENABLED?: string;
+  /** 'true' arms the open loan-extension pass (#3934 K3, in addition to
+   *  KEEPER_ENABLED): for a loan whose borrower turned on automatic
+   *  extension, submits the permissionless `extendLoanInPlace(loanId)` at
+   *  the rate and term the rule sets, after `previewExtension` reports no
+   *  refusal. Anyone may run it; automated runs are also refused on-chain
+   *  while the admin's automatic-extension switch is off. Ships unset. */
+  AUTO_EXTEND_ENABLED?: string;
 
   // Reward close-out pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the reward close-out pass (in addition to KEEPER_ENABLED):
@@ -214,6 +228,13 @@ interface BaseEnv {
    *  `autoListAtFloorOnGrace` for NFT-collateral loans in their grace window.
    *  Permissionless; it pays only gas and moves no value to the keeper. */
   PREPAY_AUTO_LIST_ENABLED?: string;
+
+  // Grace-period sale pass (#3334). `secret_text` like the flags above.
+  /** 'true' arms the grace-period sale pass (in addition to KEEPER_ENABLED):
+   *  `postGraceSaleByAnyone` for ERC-20 loans on ERC-20 collateral in their
+   *  grace period. The contract sizes the lot and sets the price; the pass
+   *  pays only gas and moves no value to the keeper. */
+  GRACE_SALE_ENABLED?: string;
 
   // Protected account pass (#3088). `secret_text` like the flags above.
   /** 'true' arms the protected account pass (in addition to KEEPER_ENABLED):
@@ -247,14 +268,6 @@ interface BaseEnv {
    *  own prepayment and goes to the lender and the treasury under the
    *  loan's own split; the keeper pays only gas and receives nothing. */
   POSITION_UPKEEP_ENABLED?: string;
-  /** 'true' adds the backstop fill (`backstopFill`) to the armed position
-   *  upkeep pass: a borrower offer that opted into the backstop and is past
-   *  its eligibility time is filled from the treasury-seeded backstop vault.
-   *  It lends treasury capital, so it has its own flag; the keeper attaches
-   *  no value and receives nothing, and the fill counts against the keeper's
-   *  own free-tier service capacity. Read only while POSITION_UPKEEP_ENABLED
-   *  arms the pass. */
-  BACKSTOP_FILL_ENABLED?: string;
   // Reward staging upkeep pass (#3097). `secret_text` like the flags above.
   /** 'true' arms the reward staging upkeep pass (in addition to
    *  KEEPER_ENABLED): the permissionless staging steps that move a reward
@@ -363,6 +376,11 @@ interface BaseEnv {
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
   FALLBACK_FINISH_ENABLED?: string;
+  /** #4425 — arms the pre-grace watcher's automatic-step notices: the
+   *  borrower-position holder is told when the repayment steps open and a
+   *  continuation they set has not run, and at the due date when no
+   *  automatic step has run. Read-only; sends no transaction. */
+  AUTOMATION_NOTICE_ENABLED?: string;
 
   // Asset rankings pass (#3446). `secret_text` like the flags above.
   /** 'true' arms the asset rankings pass (in addition to KEEPER_ENABLED):
@@ -388,14 +406,25 @@ interface BaseEnv {
   /** 'true' switches DeFiLlama on: the confidence tier's collateral-listing
    *  read. Key: {@link Env.DEFILLAMA_API_KEY}. */
   MARKET_DATA_DEFILLAMA_ENABLED?: string;
-  /** 'true' arms the confidence-tier pass's `setKeeperTier` sends (in
-   *  addition to KEEPER_ENABLED). The pass measures and keeps its evidence
-   *  either way. */
+  /** 'true' arms the confidence-tier pass's `holdTier` sends (in addition
+   *  to KEEPER_ENABLED): the keeper's hold beside the on-chain proven tier,
+   *  which can only lower it (#4083). */
   LIQUIDITY_TIER_ENABLED?: string;
-  /** 'true' arms the confidence-tier pass's ops alert (#4075): a keeperTier
-   *  change on chain, or a tier out of step with its evidence for longer than
-   *  the rule needs. Read-only; ships off. */
+  /** 'true' arms the confidence-tier pass's permissionless `recordReading`
+   *  and `callStep` sends (in addition to KEEPER_ENABLED), #4083. */
+  CONFIDENCE_READING_ENABLED?: string;
+  /** Comma list of extra asset addresses the confidence pass reads, beside
+   *  the assets on offers and loans. Plain var. */
+  CONFIDENCE_EXTRA_ASSETS?: string;
+  /** 'true' arms the confidence-tier pass's ops alert (#4075): a confidence
+   *  cap change on chain, or a hold or release that has not landed for longer
+   *  than the pass needs. Read-only; ships off. */
   LIQUIDITY_TIER_ALERT_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's ops alert for hours with no
+   *  verdict on a held step (#4450, PRC-554): as many hours in a row as a
+   *  loss needs in which the keeper's readings neither cleared nor failed the
+   *  held step. Read-only; ships off. */
+  CONFIDENCE_NO_VERDICT_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -435,6 +464,15 @@ interface BaseEnv {
    *  nothing to the keeper. Read only while PROTOCOL_UPKEEP_ENABLED arms the
    *  pass. */
   SANCTIONS_FLAG_REFRESH_ENABLED?: string;
+  /** #4399 — protocolUpkeep step 8: the ops alert for an asset whose pledged
+   *  total is short (read-only), and the count of the live liens that
+   *  corrects it. Each also needs PROTOCOL_UPKEEP_ENABLED. */
+  PLEDGE_SHORT_ALERT_ENABLED?: string;
+  PLEDGE_COUNT_ENABLED?: string;
+  /** #4738 — protocolUpkeep step 9: run a repaid loan's side collection its
+   *  holder allowed anyone to run (`ClaimFacet.runClaim`). Also needs
+   *  PROTOCOL_UPKEEP_ENABLED. */
+  CLAIM_RUN_ENABLED?: string;
   /** 'true' adds the #4142 internal match availability record to the
    *  liquidator as its read-only third phase: per loan in the internal-match
    *  priority window, whether a match was available at each look and how the
@@ -498,15 +536,6 @@ interface BaseEnv {
   // The confidence-tier rule's times (`liquidityConfidence.ts`, approved
   // 2026-11-29). Each is bounded so the approved figure is the weakest a
   // deployment can set; a value out of bounds reads as the default.
-  /** Hours of confirmed depth before a step below the top tier (24..720,
-   *  default 24). */
-  LIQ_CONFIDENCE_STEP_HOURS?: string;
-  /** Days of confirmed depth before the step to the top tier (7..90,
-   *  default 7). */
-  LIQ_CONFIDENCE_TOP_STEP_DAYS?: string;
-  /** The longest gap, in minutes, between runs with evidence whose time still
-   *  counts (1..60, default 15). */
-  LIQ_CONFIDENCE_INTERVAL_MINUTES?: string;
   /** How many seconds into its minute a run may start, at random (5..40,
    *  default 20). */
   LIQ_CONFIDENCE_JITTER_SECONDS?: string;
@@ -702,6 +731,8 @@ export const PLAIN_VAR_KEYS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'BASKET_MATCH_ENABLED',
+  'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_CLOSE_OUT_WINDOW_DAYS',
   'PROTOCOL_UPKEEP_ENABLED',
@@ -710,14 +741,17 @@ export const PLAIN_VAR_KEYS = [
   'TIER_EXCLUSION_REFRESH_ENABLED',
   'REWARD_INDEX_COMPACT_ENABLED',
   'SANCTIONS_FLAG_REFRESH_ENABLED',
+  'PLEDGE_SHORT_ALERT_ENABLED',
+  'PLEDGE_COUNT_ENABLED',
+  'CLAIM_RUN_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
+  'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
   'PROTECTED_ALERTS_ENABLED',
   'STANDIN_REFRESH_ENABLED',
   'POSITION_UPKEEP_ENABLED',
-  'BACKSTOP_FILL_ENABLED',
   'REWARD_STAGING_UPKEEP_ENABLED',
   'REWARD_STAGING_UNWIND_ENABLED',
   'EXPIRED_TEARDOWN_ENABLED',
@@ -737,12 +771,16 @@ export const PLAIN_VAR_KEYS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'AUTOMATION_NOTICE_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
   'MARKET_DATA_COINPAPRIKA_ENABLED',
   'MARKET_DATA_DEFILLAMA_ENABLED',
   'LIQUIDITY_TIER_ENABLED',
+  'CONFIDENCE_READING_ENABLED',
+  'CONFIDENCE_EXTRA_ASSETS',
   'LIQUIDITY_TIER_ALERT_ENABLED',
+  'CONFIDENCE_NO_VERDICT_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -755,9 +793,6 @@ export const PLAIN_VAR_KEYS = [
   'GAS_MAX_FEE_PER_GAS_WEI',
   'GAS_MAX_PRIORITY_FEE_PER_GAS_WEI',
   'GAS_MAX_TX_FEE_WEI',
-  'LIQ_CONFIDENCE_STEP_HOURS',
-  'LIQ_CONFIDENCE_TOP_STEP_DAYS',
-  'LIQ_CONFIDENCE_INTERVAL_MINUTES',
   'LIQ_CONFIDENCE_JITTER_SECONDS',
   'LIQ_TIER3_MIN_TVL_USD',
   'LIQ_TIER3_MIN_MCAP_USD',
@@ -938,6 +973,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
+    BASKET_MATCH_ENABLED: raw.BASKET_MATCH_ENABLED,
+    AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
     REWARD_CLOSE_OUT_WINDOW_DAYS: raw.REWARD_CLOSE_OUT_WINDOW_DAYS,
     PROTOCOL_UPKEEP_ENABLED: raw.PROTOCOL_UPKEEP_ENABLED,
@@ -946,14 +983,17 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TIER_EXCLUSION_REFRESH_ENABLED: raw.TIER_EXCLUSION_REFRESH_ENABLED,
     REWARD_INDEX_COMPACT_ENABLED: raw.REWARD_INDEX_COMPACT_ENABLED,
     SANCTIONS_FLAG_REFRESH_ENABLED: raw.SANCTIONS_FLAG_REFRESH_ENABLED,
+    PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
+    PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
+    CLAIM_RUN_ENABLED: raw.CLAIM_RUN_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
+    GRACE_SALE_ENABLED: raw.GRACE_SALE_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,
     PROTECTED_LOCK_ENABLED: raw.PROTECTED_LOCK_ENABLED,
     PROTECTED_ALERTS_ENABLED: raw.PROTECTED_ALERTS_ENABLED,
     STANDIN_REFRESH_ENABLED: raw.STANDIN_REFRESH_ENABLED,
     POSITION_UPKEEP_ENABLED: raw.POSITION_UPKEEP_ENABLED,
-    BACKSTOP_FILL_ENABLED: raw.BACKSTOP_FILL_ENABLED,
     REWARD_STAGING_UPKEEP_ENABLED: raw.REWARD_STAGING_UPKEEP_ENABLED,
     REWARD_STAGING_UNWIND_ENABLED: raw.REWARD_STAGING_UNWIND_ENABLED,
     EXPIRED_TEARDOWN_ENABLED: raw.EXPIRED_TEARDOWN_ENABLED,
@@ -973,12 +1013,16 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
+    AUTOMATION_NOTICE_ENABLED: raw.AUTOMATION_NOTICE_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
     MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
     MARKET_DATA_DEFILLAMA_ENABLED: raw.MARKET_DATA_DEFILLAMA_ENABLED,
     LIQUIDITY_TIER_ENABLED: raw.LIQUIDITY_TIER_ENABLED,
+    CONFIDENCE_READING_ENABLED: raw.CONFIDENCE_READING_ENABLED,
+    CONFIDENCE_EXTRA_ASSETS: raw.CONFIDENCE_EXTRA_ASSETS,
     LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
+    CONFIDENCE_NO_VERDICT_ALERT_ENABLED: raw.CONFIDENCE_NO_VERDICT_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,
@@ -991,9 +1035,6 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GAS_MAX_FEE_PER_GAS_WEI: raw.GAS_MAX_FEE_PER_GAS_WEI,
     GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: raw.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
     GAS_MAX_TX_FEE_WEI: raw.GAS_MAX_TX_FEE_WEI,
-    LIQ_CONFIDENCE_STEP_HOURS: raw.LIQ_CONFIDENCE_STEP_HOURS,
-    LIQ_CONFIDENCE_TOP_STEP_DAYS: raw.LIQ_CONFIDENCE_TOP_STEP_DAYS,
-    LIQ_CONFIDENCE_INTERVAL_MINUTES: raw.LIQ_CONFIDENCE_INTERVAL_MINUTES,
     LIQ_CONFIDENCE_JITTER_SECONDS: raw.LIQ_CONFIDENCE_JITTER_SECONDS,
     LIQ_TIER3_MIN_TVL_USD: raw.LIQ_TIER3_MIN_TVL_USD,
     LIQ_TIER3_MIN_MCAP_USD: raw.LIQ_TIER3_MIN_MCAP_USD,

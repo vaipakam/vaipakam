@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
  * @title  VaipakamTimelock
@@ -85,6 +86,8 @@ import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol"
  *      preserves every existing access-control + timing check.
  */
 contract VaipakamTimelock is TimelockController {
+    using EnumerableSet for EnumerableSet.AddressSet;
+
     /// @notice Snapshot of a queued operation, returned by
     ///         {getPendingProposals}.
     /// @param id        OZ's keccak256 hash identifier for the op.
@@ -162,6 +165,12 @@ contract VaipakamTimelock is TimelockController {
     /// @dev How many times each account has been granted
     ///      {URGENT_APPROVER_ROLE}. Bumped on every new grant.
     mapping(address => uint32) private _approverGrant;
+
+    /// @dev Every account that holds {URGENT_APPROVER_ROLE} now (#4273).
+    ///      Kept beside the role so the launch check can read the holders
+    ///      from the chain: OZ's AccessControl answers "does X hold it",
+    ///      never "who holds it".
+    EnumerableSet.AddressSet private _urgentApprovers;
 
     /// @dev Operation ids an urgent approver approved and nobody has
     ///      scheduled yet. An approval counts only while its approver still
@@ -363,6 +372,14 @@ contract VaipakamTimelock is TimelockController {
         return block.timestamp <= uint256(a.approvedAt) + URGENT_APPROVAL_WINDOW;
     }
 
+    /// @notice Every account that holds {URGENT_APPROVER_ROLE} now, in no
+    ///         set order (#4273). Empty when the urgent route is off, which
+    ///         is how a production chain launches unless the owner records
+    ///         otherwise; the launch check reads this list.
+    function getUrgentApprovers() external view returns (address[] memory) {
+        return _urgentApprovers.values();
+    }
+
     /// @notice Who gave operation `id`'s unspent approval and when; zero
     ///         when none is recorded. Read {isUrgentApproved} for whether it
     ///         still counts.
@@ -441,8 +458,19 @@ contract VaipakamTimelock is TimelockController {
             revert ProposerCannotApproveUrgent(account);
         }
         bool granted = super._grantRole(role, account);
-        if (granted && role == URGENT_APPROVER_ROLE) ++_approverGrant[account];
+        if (granted && role == URGENT_APPROVER_ROLE) {
+            ++_approverGrant[account];
+            _urgentApprovers.add(account);
+        }
         return granted;
+    }
+
+    /// @dev Keeps {getUrgentApprovers} in step with the role: a revoke or a
+    ///      renounce removes the holder.
+    function _revokeRole(bytes32 role, address account) internal virtual override returns (bool) {
+        bool revoked = super._revokeRole(role, account);
+        if (revoked && role == URGENT_APPROVER_ROLE) _urgentApprovers.remove(account);
+        return revoked;
     }
 
     /// @inheritdoc TimelockController

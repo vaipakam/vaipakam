@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
@@ -317,7 +318,7 @@ contract SaleExitVerdictFacet {
             }
         }
         // The listing vehicle escrows no collateral, so it needs ERC-20 collateral.
-        if (listing && loan.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+        if (listing && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
             _add(
                 r,
                 abi.encodeWithSelector(EarlyWithdrawalFacet.SaleOfferCollateralMustBeERC20.selector),
@@ -417,7 +418,7 @@ contract SaleExitVerdictFacet {
         // Governance's per-asset pause covers both legs on both routes.
         _assetPause(r, loan.principalAsset);
         if (_full(r)) return _trim(r);
-        _assetPause(r, loan.collateralAsset);
+        _assetPause(r, LibLoanCollateral.asset(loan));
         if (_full(r)) return _trim(r);
 
 

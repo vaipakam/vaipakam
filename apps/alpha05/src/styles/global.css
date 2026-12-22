@@ -584,6 +584,27 @@ h1 {
   margin: -8px 0 8px;
   font-size: 0.9rem;
 }
+/* #4444 — what a figure leaves out, under its value, and its sum in words. */
+.receipt-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--text-body);
+}
+.receipt-sum {
+  margin-top: 4px;
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.receipt-sum summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  min-height: 24px;
+}
+.receipt-sum p {
+  margin: 4px 0 0;
+}
 
 .btn {
   font: inherit;
@@ -1012,6 +1033,65 @@ dd.value-unknown > .icon {
 }
 .steps li[data-state='done'] {
   color: var(--ok);
+}
+/* #4520 (RB-WIZARD): a flow's own steps. The list names every step and
+   opens any of them; the step on screen is one quiet section below it. */
+.wizard-nav {
+  margin: 12px 0;
+}
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.wizard-goto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.wizard-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.wizard-steps li[data-state='current'] .wizard-goto {
+  color: var(--text-strong);
+  border-color: var(--text-strong);
+  font-weight: 600;
+}
+.wizard-steps li[data-state='done'] .wizard-goto {
+  color: var(--ok);
+}
+.wizard-one-page {
+  margin-top: 8px;
+}
+.wizard-step {
+  margin: 8px 0 4px;
+  min-width: 0;
+}
+.wizard-step > h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  color: var(--text-strong);
+}
+.wizard-step > h3:focus {
+  outline: none;
 }
 .btn:disabled {
   cursor: not-allowed;
@@ -1677,7 +1757,8 @@ a.btn {
   min-width: 0;
   animation: advanced-in 250ms var(--ease-standard);
 }
-.advanced-options h3 {
+.advanced-options h3,
+.advanced-options h4 {
   margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;

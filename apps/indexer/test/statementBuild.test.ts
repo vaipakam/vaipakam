@@ -110,8 +110,9 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'FallbackCustodyMoved.toLender': { move: FALLBACK_MOVE.ToLender, counterparty: LENDER },
   'FallbackCustodyMoved.matchToLender': { move: FALLBACK_MOVE.MatchToLender },
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
-  'FallbackCustodyMoved.toTreasuryOrBackstop': { move: FALLBACK_MOVE.ToTreasury },
+  'FallbackCustodyMoved.toTreasury': { move: FALLBACK_MOVE.ToTreasury },
   'IntegratorShareSettled.amount': { delivered: true, integrator: INTEGRATOR_ID },
+  'MatcherSliceSettled.amount': { delivered: true },
   'CollateralConsolidated.lenderSide': { isLenderSide: true },
   'ReferralShareSettled.share': { outcome: 0 },
   'StagingDelivered.amount': { venue: 2 },
@@ -713,15 +714,6 @@ describe('statement rows: review round 2 (#4106)', () => {
     const row = buildStatement(input(LIQ, [e])).rows.find((r) => r.rule === 'LoanPartiallyLiquidated.liquidatorBonus')!;
     expect(row).toMatchObject({ kind: 'Keeper bonus received', direction: 'in', amount: null, asset: USDC });
   });
-
-  it('takes the sellers\' share out of a backstop buyout, like every other lender receipt', () => {
-    const tx = '0x' + '4'.repeat(64);
-    const events = [
-      ev('BackstopAbsorbedLoan', { lenderNftOwner: LENDER, cashPaid: '500' }, { tx }),
-      ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '30', netOwed: '29', asset: USDC, paid: '30', credited: '0', fullyPaid: true }, { tx }),
-    ];
-    expect(buildStatement(input(LENDER, events)).rows.find((r) => r.rule === 'BackstopAbsorbedLoan.cashPaid')!.amount).toBe('470');
-  });
 });
 
 describe('statement rows: review round 3 (#4106)', () => {
@@ -813,10 +805,12 @@ describe('statement rows: review round 4 (#4106)', () => {
     }
   });
 
-  it('shows no matcher fee figure, since a match states only the list-fee estimate', () => {
-    const rows = buildStatement(input(BUYER, [ev('OfferMatched', { matcher: BUYER, lifMatcherFee: '20' })])).rows;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: 'Matcher fee received', amount: null, valueReason: 'amount not stated' });
+  it('shows the matcher slice paid, and nothing for one that stayed in the remainder', () => {
+    const paid = buildStatement(input(BUYER, [ev('MatcherSliceSettled', { matcher: BUYER, asset: USDC, offerId: '5', amount: '4', delivered: true })])).rows;
+    expect(paid).toHaveLength(1);
+    expect(paid[0]).toMatchObject({ kind: 'Matcher fee received', amount: '4', asset: USDC });
+    const kept = buildStatement(input(BUYER, [ev('MatcherSliceSettled', { matcher: BUYER, asset: USDC, offerId: '5', amount: '4', delivered: false })])).rows;
+    expect(kept).toHaveLength(0);
   });
 
   it('shows the rent and late fee of a rental repayment and direct close', () => {
@@ -1887,6 +1881,24 @@ describe('statement rows: an offer’s set-aside amount follows its position tok
   });
 });
 
+describe('statement rows: repay by selling a vault token (#4210)', () => {
+  const TOKEN = '0x' + 'c5'.repeat(20);
+  const USDC = '0x' + 'c6'.repeat(20);
+  const sale = ev('RepaidWithVaultAsset', {
+    loanId: '1', holder: BORROWER, payAsset: TOKEN, sold: '9000', principalAsset: USDC, received: '1200',
+    repaid: '1100', leftover: '100', full: true, routeUsed: '0', floor: '1150', floorSource: '1',
+  });
+
+  it('shows the token sold and what the sale brought, each against the other, for the holder only', () => {
+    const rows = buildStatement(input(BORROWER, [sale])).rows;
+    expect(rows.map((r) => [r.kind, r.direction, r.amount, r.asset])).toEqual([
+      ['Vault token sold to repay', 'out', '9000', TOKEN],
+      ['Sale proceeds for repayment', 'in', '1200', USDC],
+    ]);
+    expect(buildStatement(input(LENDER, [sale])).rows).toEqual([]);
+  });
+});
+
 describe('statement rows: collateral swap (#4191)', () => {
   const NEW = '0x' + 'c4'.repeat(20);
   const swap = (block: number) =>
@@ -1911,5 +1923,132 @@ describe('statement rows: collateral swap (#4191)', () => {
       buildStatement(input(BORROWER, events)).rows.find((r) => r.kind === 'Collateral sold')?.asset;
     expect(assetOf([swap(100), sale(101)])).toBe(NEW);
     expect(assetOf([sale(99), swap(100)])).toBe(WETH);
+  });
+});
+
+describe('statement rows: basket swap-to-repay (#4537 C3b)', () => {
+  const settled = (kind: number, tx: string) =>
+    ev('BasketRepaySettled', { kind, proceeds: '1300', principalPaid: '1000', interestPaid: '100', lenderPaid: '1090', treasuryShare: '10', borrowerSurplus: '200', holder: BORROWER }, { tx });
+
+  it('states the principal, the interest with its treasury share, and the extra held for the borrower', () => {
+    const tx = '0x' + '5'.repeat(64);
+    const lender = buildStatement(input(LENDER, [settled(4, tx)])).rows;
+    expect(lender.map((r) => [r.rule, r.amount, r.direction])).toEqual([
+      ['BasketRepaySettled.principalPaid', '1000', 'in'],
+      ['BasketRepaySettled.interestPaid', '100', 'in'],
+    ]);
+    expect(lender.find((r) => r.rule === 'BasketRepaySettled.interestPaid')!.fee).toBe('10');
+    const borrower = buildStatement(input(BORROWER, [settled(5, tx)])).rows;
+    expect(borrower.map((r) => [r.rule, r.amount, r.direction])).toEqual([
+      ['BasketRepaySettled.principalPaid', '1000', 'out'],
+      ['BasketRepaySettled.interestPaid', '100', 'out'],
+      ['BasketRepaySettled.borrowerSurplus', '200', 'in'],
+    ]);
+  });
+
+  it('states the interest once when the same payment carries a LoanInterestPaid', () => {
+    const tx = '0x' + '6'.repeat(64);
+    const rows = buildStatement(input(LENDER, [ev('LoanInterestPaid', { asset: USDC, gross: '100' }, { tx }), settled(5, tx)])).rows;
+    expect(rows.filter((r) => r.rule === 'LoanInterestPaid.gross')).toHaveLength(0);
+    expect(rows.filter((r) => r.rule === 'BasketRepaySettled.interestPaid').map((r) => r.amount)).toEqual(['100']);
+  });
+});
+
+describe('statement rows: basket sales (#4537 part E)', () => {
+  it('states a basket reduce’s interest once: from LoanInterestPaid when it is in the same transaction', () => {
+    const tx = '0x' + '4'.repeat(64);
+    const reduce = ev('BasketReduceSettled', { slice: '1', need: '300', proceeds: '310', principalRepaid: '200', interestPaid: '40', lateFee: '5', lenderPaid: '240', handlingFee: '4', keeperBonus: '6', keeper: BUYER, asset: USDC }, { tx });
+    const alone = buildStatement(input(LENDER, [reduce])).rows.filter((r) => r.rule === 'BasketReduceSettled.interestPaid');
+    expect(alone.map((r) => r.amount)).toEqual(['45']);
+    const withPaid = buildStatement(input(LENDER, [ev('LoanInterestPaid', { asset: USDC, gross: '45' }, { tx }), reduce])).rows;
+    expect(withPaid.filter((r) => r.rule === 'BasketReduceSettled.interestPaid')).toHaveLength(0);
+  });
+
+  it('states the debt a terminal basket sale settled as the lender’s receipt plus the treasury’s interest cut, and keeps the lender’s stated receipt', () => {
+    const e = ev('BasketSaleSettled', { kind: 1, debt: '1100', need: '1100', proceeds: '1200', lenderPaid: '1080', handlingFee: '10', treasuryInterest: '20', keeperBonus: '5', borrowerExtra: '85', keeper: BUYER, holder: BORROWER, asset: USDC });
+    const debt = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.debtPaid')!;
+    expect(debt.amount).toBe('1100');
+    expect(buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSaleSettled.lenderPaid')!.amount).toBe('1080');
+  });
+
+  // #4537 C4 — a basket closed out in kind.
+  it('states a lender slice’s hand-over as the borrower side’s out and the receiving holder’s in, with a short arrival said', () => {
+    const e = ev('BasketSliceHandedOver', { asset: WETH, amount: '50', arrived: '48', to: LENDER });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketSliceHandedOver.amount')!;
+    expect(out.amount).toBe('50');
+    const got = buildStatement(input(LENDER, [e])).rows.find((r) => r.rule === 'BasketSliceHandedOver.amount')!;
+    expect(got.kind).toBe('Collateral received instead');
+    expect(got.note).toContain('received 48 of the 50');
+  });
+
+  it('charges a lender slice and a treasury share to the record borrower’s vault after the borrower token moved (Codex #4824 r6)', () => {
+    // The borrower position changed hands before the close-out: the moves
+    // still leave the loan record's borrower's vault, so the new holder has
+    // no row and the record borrower keeps the out.
+    const acq: Acquisition[] = [...holders(), { loanId: 1, wallet: BUYER, role: 'borrower', fromAt: T0 + 5 * DAY, block: 150, logIndex: 3 }];
+    const slice = ev('BasketSliceHandedOver', { asset: WETH, amount: '50', arrived: '50', to: LENDER }, { block: 200, at: T0 + 9 * DAY });
+    const share = ev('BasketTreasuryShareTaken', { asset: WETH, amount: '7', accrued: '7' }, { block: 200, at: T0 + 9 * DAY });
+    const record = buildStatement(input(BORROWER, [share, slice], { acquisitions: acq })).rows;
+    expect(record.map((r) => [r.rule, r.direction, r.amount]).sort()).toEqual([
+      ['BasketSliceHandedOver.amount', 'out', '50'],
+      ['BasketTreasuryShareTaken.amount', 'out', '7'],
+    ]);
+    expect(buildStatement(input(BUYER, [share, slice], { acquisitions: acq })).rows).toHaveLength(0);
+  });
+
+  // #4537 C4 round 2 — a borrower rest held for a flagged holder.
+  it('states a held borrower rest released in the record borrower’s own vault as no row, and its hold as no row', () => {
+    const held = ev('BasketRestHeld', { asset: WETH, amount: '30', holder: BORROWER });
+    const released = ev('BasketRestReleased', { asset: WETH, amount: '30', arrived: '30', to: BORROWER }, { block: 20 });
+    expect(buildStatement(input(BORROWER, [held, released])).rows).toHaveLength(0);
+  });
+
+  it('states a held borrower rest claimed by a new holder as the record borrower’s out and the holder’s in, with a short arrival said', () => {
+    const e = ev('BasketRestReleased', { asset: WETH, amount: '30', arrived: '29', to: BUYER });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketRestReleased.amount')!;
+    expect(out.amount).toBe('30');
+    expect(out.kind).toBe('Collateral moved to the position’s new holder');
+    const got = buildStatement(input(BUYER, [e])).rows.find((r) => r.rule === 'BasketRestReleased.amount')!;
+    expect(got.kind).toBe('Collateral released to the position’s holder');
+    expect(got.note).toContain('received 29 of the 30');
+  });
+
+  it('states a leg’s treasury share as handed over by the borrower side, and the split itself as no row', () => {
+    const taken = ev('BasketTreasuryShareTaken', { asset: WETH, amount: '7', accrued: '7' });
+    const split = ev('BasketInKindSplit', { failedAsset: WETH, lenderDue: '100', treasuryDue: '7', covered: true });
+    const rows = buildStatement(input(BORROWER, [split, taken])).rows;
+    expect(rows.map((r) => r.rule)).toEqual(['BasketTreasuryShareTaken.amount']);
+    expect(rows[0]!.amount).toBe('7');
+  });
+
+  it('states a periodic basket sale’s lender receipt once, through the interest booking', () => {
+    const e = ev('BasketSaleSettled', { kind: 0, debt: '100', need: '110', proceeds: '110', lenderPaid: '90', handlingFee: '2', treasuryInterest: '10', keeperBonus: '3', borrowerExtra: '5', keeper: BUYER, holder: BORROWER, asset: USDC });
+    const rows = buildStatement(input(LENDER, [e])).rows;
+    expect(rows.filter((r) => r.rule === 'BasketSaleSettled.lenderPaid')).toHaveLength(0);
+    expect(buildStatement(input(BORROWER, [e])).rows.filter((r) => r.rule === 'BasketSaleSettled.debtPaid')).toHaveLength(0);
+  });
+});
+
+describe('statement rows: a basket leg moved with the borrower position (#4537 part B)', () => {
+  const NEW_HOLDER = '0x' + 'a3'.repeat(20);
+
+  it('states the leg as the old holder’s out and the new holder’s in, with a short arrival said', () => {
+    const e = ev('BasketLegMoved', { legIndex: 0, asset: WETH, from: BORROWER, to: NEW_HOLDER, asked: '50', arrived: '48', reason: 15 });
+    const out = buildStatement(input(BORROWER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.asked')!;
+    expect(out.direction).toBe('out');
+    expect(out.amount).toBe('50');
+    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.arrived')!;
+    expect(got.kind).toBe('Collateral received with the position');
+    // Codex #4837 r2 — the receipt is the measured arrival, not what was sent.
+    expect(got.amount).toBe('48');
+    expect(got.note).toContain('received 48 of the 50');
+    expect(buildStatement(input(NEW_HOLDER, [e])).rows.filter((r) => r.rule === 'BasketLegMoved.asked')).toHaveLength(0);
+  });
+
+  it('states a release after the close the same way', () => {
+    const e = ev('BasketLegMoved', { legIndex: 1, asset: WETH, from: BORROWER, to: NEW_HOLDER, asked: '9', arrived: '9', reason: 7 });
+    const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.arrived')!;
+    expect(got.direction).toBe('in');
+    expect(got.amount).toBe('9');
   });
 });

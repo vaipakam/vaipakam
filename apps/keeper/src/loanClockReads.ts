@@ -8,8 +8,10 @@
  * retires, so the keeper must know that rate to size the slice. Every date
  * here is the contract's own: the deadlines come from
  * `LoanClockFacet.getLoanDeadlines` (the pause credit already applied), the
- * late fee start is moved by the sequencer outage window exactly as
- * `LibLoanClock.lateFeeStart` moves it, and the rate is the schedule
+ * late fee start is moved by the total sequencer outage time between the due
+ * date and the fee's moment, read from
+ * `LoanClockFacet.getSequencerOutageBetween` exactly as
+ * `LibLoanClock.lateFeeStart` reads it (#4404), and the rate is the schedule
  * `ConfigFacet.getLateFeeSchedule` reports. The arithmetic lives once, in
  * `@vaipakam/lib/loanClock`; this module only reads its inputs.
  */
@@ -17,7 +19,7 @@ import type { Address, PublicClient } from 'viem';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { lateFeeBpsAt, lateFeeStartAt } from '@vaipakam/lib/loanClock';
 
-/** The three reads, typed. */
+/** The reads, typed. */
 export const LOAN_CLOCK_PARTIAL_ABI = [
   {
     type: 'function',
@@ -33,13 +35,13 @@ export const LOAN_CLOCK_PARTIAL_ABI = [
   },
   {
     type: 'function',
-    name: 'getSequencerOutageWindow',
+    name: 'getSequencerOutageBetween',
     stateMutability: 'view',
-    inputs: [],
-    outputs: [
-      { name: 'downAt', type: 'uint256' },
-      { name: 'windowEnd', type: 'uint256' },
+    inputs: [
+      { name: 'from', type: 'uint256' },
+      { name: 'to', type: 'uint256' },
     ],
+    outputs: [{ name: 'total', type: 'uint256' }],
   },
   {
     type: 'function',
@@ -79,9 +81,10 @@ export type PartialWindow =
   | { known: false; reason: string };
 
 /**
- * Reads the loan's effective deadlines, the sequencer outage window and the
- * late-fee schedule, and places `now` (plus the lookahead) among them. Any
- * read that fails leaves the answer unknown, and the caller skips the loan
+ * Reads the loan's effective deadlines and the late-fee schedule, places
+ * `now` (plus the lookahead) among them, and past the due date reads the
+ * sequencer outage total since it. Any read that fails leaves the answer
+ * (and so the loan's late fee) unknown, and the caller skips the loan
  * for the tick rather than sizing against a date or a rate the chain may not
  * hold it to.
  */
@@ -92,17 +95,15 @@ export async function partialWindowOnLoanClock(
   now: bigint,
 ): Promise<PartialWindow> {
   let deadlines: readonly [bigint, bigint, bigint, bigint];
-  let outage: readonly [bigint, bigint];
   let schedule: readonly [bigint, bigint, bigint];
   try {
-    [deadlines, outage, schedule] = await Promise.all([
+    [deadlines, schedule] = await Promise.all([
       client.readContract({
         address: diamond,
         abi: LOAN_CLOCK_PARTIAL_ABI,
         functionName: 'getLoanDeadlines',
         args: [loanId],
       }),
-      client.readContract({ address: diamond, abi: LOAN_CLOCK_PARTIAL_ABI, functionName: 'getSequencerOutageWindow' }),
       client.readContract({ address: diamond, abi: LOAN_CLOCK_PARTIAL_ABI, functionName: 'getLateFeeSchedule' }),
     ]);
   } catch (err) {
@@ -114,7 +115,19 @@ export async function partialWindowOnLoanClock(
   const at = now + PARTIAL_WINDOW_LOOKAHEAD_SECONDS;
   if (at > graceEnd) return { known: true, phase: 'pastGrace', lateFeeBps: 0n };
   if (at <= maturity) return { known: true, phase: 'inTerm', lateFeeBps: 0n };
-  const start = lateFeeStartAt(maturity, { downAt: outage[0], windowEnd: outage[1] }, at);
+  let outageTotal: bigint;
+  try {
+    outageTotal = await client.readContract({
+      address: diamond,
+      abi: LOAN_CLOCK_PARTIAL_ABI,
+      functionName: 'getSequencerOutageBetween',
+      args: [maturity, at],
+    });
+  } catch (err) {
+    // The late fee is unknown without it: skip rather than guess (#4404).
+    return { known: false, reason: `sequencer outage total unread: ${describeFailure(err)}` };
+  }
+  const start = lateFeeStartAt(maturity, outageTotal, at);
   const lateFeeBps = lateFeeBpsAt(start, at, {
     firstDayBps: schedule[0],
     perDayBps: schedule[1],

@@ -55,6 +55,11 @@ export const REGISTRY = 'sanctionsConfirmedFlagged';
 /** Sites that may touch the registry directly, with their counts. */
 export const REGISTRY_SITES = [
   {
+    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertOwnerOwnListingClear",
+    uses: 1,
+    reason: "The owner wallet's own marker only, for the steps that pay an account's recovery address (the clawback, the sweep, the escape to it): they pay an address fixed in advance and screened itself (#4379, owner decision 2026-12-09).",
+  },
+  {
     site: "src/facets/InteractionRewardsLensFacet.sol:InteractionRewardsLensFacet.getRewardSanctionsStatus",
     uses: 1,
     reason: "A view of this address's own raw marker.",
@@ -155,6 +160,41 @@ export const LENIENT_SITES = [
     reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
   },
   {
+    site: "src/facets/BasketLiquidationFacet.sol:BasketLiquidationFacet.triggerBasketLiquidation",
+    uses: 1,
+    reason: "A basket liquidation: a close-out.",
+  },
+  {
+    site: "src/facets/BasketMatchFacet.sol:BasketMatchFacet.previewBasketMatch",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
+  },
+  {
+    site: "src/facets/BasketOpenStepFacet.sol:BasketOpenStepFacet.settleBasketPeriodicInterest",
+    uses: 1,
+    reason: "A settlement of an open basket loan, as the single-asset periodic settlement.",
+  },
+  {
+    site: "src/facets/BasketOpenSaleFacet.sol:BasketOpenSaleFacet._settlePeriodic",
+    uses: 1,
+    reason: "Routing of a basket periodic sale's keeper bonus (none to a flagged keeper), not a refusal; the settler is screened at the entry.",
+  },
+  {
+    site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle",
+    uses: 1,
+    reason: "Routing of a basket sale's keeper bonus (none to a flagged keeper), not a refusal; the sale is a close-out.",
+  },
+  {
+    site: "src/facets/BasketSaleFacet.sol:BasketSaleFacet._sellReduce",
+    uses: 1,
+    reason: "Routing of the basket reduce's keeper reward (none to a flagged keeper), not a refusal; the reduce is a close-out step.",
+  },
+  {
+    site: "src/facets/BasketSlotMatchFacet.sol:BasketSlotMatchFacet.previewBasketSlot",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
+  },
+  {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
     uses: 1,
     reason: "Groups an existing loan under standing instructions; every run that opens (extension, refinance) asks the strict screen itself.",
@@ -170,14 +210,14 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
-    site: "src/facets/ClaimFacet.sol:ClaimFacet._claimViaBackstopImpl",
-    uses: 2,
-    reason: "Retired backstop route (#4137), removed in the refactor; a collection.",
-  },
-  {
-    site: "src/facets/ClaimFacet.sol:ClaimFacet.claimAsBorrower",
+    site: "src/facets/ClaimFacet.sol:ClaimFacet._claimAsBorrowerImpl",
     uses: 1,
     reason: "A collection of what a loan owes.",
+  },
+  {
+    site: "src/facets/ClaimFacet.sol:ClaimFacet.runClaim",
+    uses: 2,
+    reason: "A collection of what a loan owes, run for its holder under the holder's allowance (#4736): the caller and the holder are screened as on the holder's own collection.",
   },
   {
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimHeldForBorrower",
@@ -188,6 +228,11 @@ export const LENIENT_SITES = [
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimHeldForLender",
     uses: 1,
     reason: "A collection of what a loan owes.",
+  },
+  {
+    site: "src/facets/BasketInKindFacet.sol:BasketInKindFacet.claimBasketSlices",
+    uses: 1,
+    reason: "A collection of what a loan owes (a basket's lender slices kept for a later claim).",
   },
   {
     site: "src/facets/ClaimViewFacet.sol:ClaimViewFacet.getHeldForLender",
@@ -270,7 +315,7 @@ export const LENIENT_SITES = [
     reason: "Routing of a cancelled offer's refund, not a refusal.",
   },
   {
-    site: "src/facets/OfferMatchFacet.sol:OfferMatchFacet.previewMatch",
+    site: "src/facets/MatchPreviewFacet.sol:MatchPreviewFacet.previewMatch",
     uses: 1,
     reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
@@ -423,11 +468,6 @@ export const LENIENT_SITES = [
     site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.getOrCreateUserVault",
     uses: 2,
     reason: "A vault holds what a wallet is owed; every opening step that uses it asks the strict screen.",
-  },
-  {
-    site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDeliverERC20From",
-    uses: 1,
-    reason: "Routing: tags locked proceeds for a flagged recipient.",
   },
   {
     site: "src/facets/VPFIDiscountFacet.sol:VPFIDiscountFacet.pokeMyTier",

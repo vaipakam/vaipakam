@@ -13,7 +13,7 @@ export function useLoanOpener(chain: SupportedChain, loanId: bigint, enabled: bo
   const world = useWorldRail();
   const q = useQuery({
     queryKey: worldKey(chain.chainId, 'loanOpener', loanId.toString()),
-    queryFn: () => readLoanOpener(world.indexer, chain.chainId, loanId),
+    queryFn: () => readLoanOpener(world.indexerFor(chain.chainId), chain.chainId, loanId),
     enabled: enabled && world.indexer.origin !== null,
     retry: 1,
   });

@@ -129,7 +129,7 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
     // `docs/DesignsAndPlans/S10CentralEnforcement.md`.
     //
     // BOTH-holder register is safe at every routed edge — including the post-burn
-    // backstop `FallbackPending → Defaulted`, whose lender NFT is burned first:
+    // `FallbackPending → Defaulted`, whose lender NFT is burned first:
     // `recordFrozenClaimantForLoan` resolves the holder via `_ownerOfRaw` (a raw
     // SLOAD that returns `address(0)` for a burned token) and `recordFrozenClaimant`
     // no-ops on `address(0)`, so a burned side records nothing. Hence no
@@ -274,30 +274,6 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
         return LibVaipakam.storageSlot().frozenVpfiOwedByVault[vaultOwner];
     }
 
-    /// @notice #998 S10 (#1006, Codex #1122-rework r4) — registry-aware fail-closed
-    ///         gate hosted for EIP-170-tight facets: revert `SanctionedAddress(who)`
-    ///         when `who` must be frozen (fresh flag, or a prior confirmation during
-    ///         an outage), else pass (self-healing the registry on a clean read).
-    ///         Used by `ClaimFacet`'s backstop-absorb path, which BLOCKS a
-    ///         registered-flagged lender holder rather than parking (terminal
-    ///         in-one-tx + NFT burn). Cross-called with a `bytes4(0)` bubble.
-    /// @dev    Codex #1122-rework r5 — this REVERTING gate does NOT seed the
-    ///         registry: `mustFreezeParty`'s Flagged-branch register write rolls
-    ///         back with the revert (and on the backstop path `_assertNotSanctioned`
-    ///         reverts even earlier on an oracle-up flag). So during an OUTAGE the
-    ///         block fires only if `who` was previously registered by a
-    ///         NON-reverting observation — a flagged park at an earlier close-out,
-    ///         or the permissionless `ProfileFacet.refreshSanctionsFlag`. A wallet
-    ///         listed after a clean fallback-entry and never otherwise observed is
-    ///         the accepted fail-open-during-outage residual (an oracle blip can't
-    ///         freeze a never-confirmed wallet); operators seed it via refresh.
-    function assertNotFrozenParty(address who) external onlyDiamondInternal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (LibSanctionedLock.mustFreezeParty(s, who)) {
-            revert LibVaipakam.SanctionedAddress(who);
-        }
-    }
-
     /// @notice #2795 — pay the borrower extra held on an OPEN loan to the
     ///         exiting borrower-position holder on an obligation handover.
     ///         Called by `PrecloseFacet.transferObligationViaOffer` before it
@@ -329,13 +305,16 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
     /// @notice Create the offer-principal lock at offer-create
     ///         (`OfferCreateFacet._pullCreatorAssetsClassic`, Lender+ERC20
     ///         branch). See {LibEncumbrance.createOfferPrincipalLien}.
+    ///         `rowOpened`: the creator's vault already opened the lien's row
+    ///         under the creator's commitment (#3379 B3 part 2c).
     function createOfferPrincipalLien(
         uint256 offerId,
         address creator,
         address lendingAsset,
-        uint256 amount
+        uint256 amount,
+        bool rowOpened
     ) external onlyDiamondInternal {
-        LibEncumbrance.createOfferPrincipalLien(offerId, creator, lendingAsset, amount);
+        LibEncumbrance.createOfferPrincipalLien(offerId, creator, lendingAsset, amount, rowOpened);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` on each

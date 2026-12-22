@@ -165,13 +165,14 @@ library LibCloseoutFreeze {
     /**
      * @notice Whether the borrower side of `loanId` still has something to
      *         claim: an unclaimed collateral row that names an amount or an
-     *         NFT, or an unclaimed surplus row with an amount. (A third lane,
+     *         NFT, an unclaimed surplus row with an amount, or a basket
+     *         borrower rest held at an in-kind close-out. (A third lane,
      *         the borrower LIF rebate, was removed with the peg-custody path
      *         in #1980.)
      * @dev    #2795 — the ONE rule for "the borrower side is done", read by
      *         `ClaimFacet.claimAsBorrower` (which refuses only when it is
      *         false) and by every lender-side path that settles the loan once
-     *         it is false (`claimAsLender`, the backstop absorb, the lender
+     *         it is false (`claimAsLender`, the lender
      *         intent's auto-claim). Each lane counts on its OWN flag: a
      *         terminal that wrote the collateral row claimed (nothing left of
      *         the collateral) never hides a surplus row held earlier in the
@@ -183,7 +184,53 @@ library LibCloseoutFreeze {
     ) internal view returns (bool) {
         if (collateralLaneOpen(s.borrowerClaims[loanId])) return true;
         LibVaipakam.ClaimInfo storage surplus = s.borrowerSurplusClaims[loanId];
-        return !surplus.claimed && surplus.amount > 0;
+        if (!surplus.claimed && surplus.amount > 0) return true;
+        return basketRestHeldOpen(s, loanId);
+    }
+
+    /**
+     * @notice Whether basket loan `loanId` still holds a borrower rest from
+     *         its in-kind close-out (a leg's rest kept for a flagged borrower
+     *         position holder, `Storage.basketRestHeld`).
+     * @dev    #4537 C4 (Codex #4824 r4) - the third borrower lane: a held rest
+     *         keeps the borrower side open, so a lender claim never settles
+     *         the loan over it and `ClaimFacet.claimAsBorrower` stays the one
+     *         collection route (it releases the rest before the token
+     *         retires). A single-asset loan never writes the row, so it reads false.
+     */
+    function basketRestHeldOpen(
+        LibVaipakam.Storage storage s,
+        uint256 loanId
+    ) internal view returns (bool) {
+        // The basket's three leg slots, read without the leg record: a slot
+        // past the basket's own legs is never written, so it reads zero. No
+        // read of the loan or leg record keeps the rule small in every facet
+        // that inlines it, and leg records stay read only through
+        // LibLoanCollateral.
+        mapping(uint256 => uint256) storage held = s.basketRestHeld[loanId];
+        return (held[0] | held[1] | held[2]) != 0;
+    }
+
+    /**
+     * @notice Whether basket loan `loanId` still records a lender slice from
+     *         an in-kind close-out: its lien is split and not ended, and some
+     *         leg's liened amount is above the rest held there for the
+     *         borrower's side. The lender's side of a basket stays open while
+     *         one is recorded (`BasketInKindFacet.claimBasketSlices` moves it).
+     * @dev    #4537 C4 (Codex #4861 r1) - the lender-side twin of
+     *         {basketRestHeldOpen}: neither claim settles the loan over a
+     *         recorded slice, so a loan reads Settled only once nothing is
+     *         owed to either side. A single-asset loan never splits a basket
+     *         lien, so it reads false.
+     */
+    function basketSlicesOpen(
+        LibVaipakam.Storage storage s,
+        uint256 loanId
+    ) internal view returns (bool) {
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (!b.split || b.released) return false;
+        mapping(uint256 => uint256) storage h = s.basketRestHeld[loanId];
+        return b.amounts[0] > h[0] || b.amounts[1] > h[1] || b.amounts[2] > h[2];
     }
 
     /**

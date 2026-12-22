@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { assertTokenScreenLive, screenTargets } from './acceptTokenScreen';
+import { assertTokenScreenLive, basketScreenTargets, screenTargets } from './acceptTokenScreen';
 import { copy } from '../content/copy';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -90,6 +90,16 @@ describe('#2726 screenTargets', () => {
         prepayAsset: ZERO,
       }),
     ).toEqual([{ key: 'loanAsset', address: TOKEN_A }]);
+  });
+});
+
+describe('#4537 basketScreenTargets', () => {
+  it('screens the loan asset and every basket leg, each under its own key', () => {
+    expect(basketScreenTargets(TOKEN_A, [TOKEN_B, NFT])).toEqual([
+      { key: 'loanAsset', address: TOKEN_A },
+      { key: 'basketLeg1', address: TOKEN_B },
+      { key: 'basketLeg2', address: NFT },
+    ]);
   });
 });
 

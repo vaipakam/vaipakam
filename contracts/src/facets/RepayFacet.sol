@@ -7,6 +7,8 @@ import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibGraceSale} from "../libraries/LibGraceSale.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -37,6 +39,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
 import {VaultRepayFacet} from "./VaultRepayFacet.sol";
+import {VaultAssetRepayFacet} from "./VaultAssetRepayFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
@@ -251,7 +254,9 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // intent-based swap-to-repay commit is live: its lot is promised
         // to a live LOP order that may still fill, so closing the loan
         // here would settle collateral that order can still take.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        // #3334 — a keeper-posted grace-period sale at the floor is torn down
+        // by a repayment or cure; any other live order still refuses.
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // #594 — full repay is a BOTH-SIDE close-out: it deposits lender
@@ -414,7 +419,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                         )
                         : source == LibRepaymentPayer.FROM_VAULT
                             ? abi.encodeCall(VaultRepayFacet.payRepaymentFromVault, (leg, payer, plan.treasuryShare, basis))
-                            : abi.encodeCall(SettlementLegFacet.payRepaymentLegs, (leg, payer, plan.treasuryShare, basis)),
+                            : source == LibRepaymentPayer.FROM_SALE
+                                ? abi.encodeCall(
+                                    VaultAssetRepayFacet.payRepaymentFromSale, (leg, payer, plan.treasuryShare, basis)
+                                )
+                                : abi.encodeCall(SettlementLegFacet.payRepaymentLegs, (leg, payer, plan.treasuryShare, basis)),
                     VaultDepositFailed.selector
                 ),
                 (bool)
@@ -446,11 +455,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
 
             // Record borrower's claimable (collateral stays in borrower's vault)
             s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-                asset: loan.collateralAsset,
-                amount: loan.collateralAmount,
-                assetType: loan.collateralAssetType,
-                tokenId: loan.collateralTokenId,
-                quantity: loan.collateralQuantity,
+                asset: LibLoanCollateral.asset(loan),
+                amount: LibLoanCollateral.amount(loan),
+                assetType: LibLoanCollateral.assetType(loan),
+                tokenId: LibLoanCollateral.tokenId(loan),
+                quantity: LibLoanCollateral.quantity(loan),
                 claimed: false
             });
             // #998 S10 (#1006 / #1132) — the returned collateral is claim-gated
@@ -686,9 +695,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         if (curingFallback) {
             delete s.fallbackSnapshot[loanId];
             LibFallbackCustody.returnToPledge(loanId);
-            // #630 — drop any Role-B cash-exit opt-in on cure; a later fallback
-            // must be re-authorized by the then-current lender-NFT owner.
-            delete s.lenderBackstopOptIn[loanId];
         }
 
         // §3.7 — full repay terminates the loan: outstandingPrincipal &
@@ -730,7 +736,9 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
     ) external nonReentrant {
         // T-090 v1.1 (#389) §5.8 — partial repay still pulls from
         // `loan.borrower`'s vault; block while a v1.1 commit is live.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        // #3334 — a keeper-posted grace-period sale at the floor is torn down
+        // by a repayment or cure; any other live order still refuses.
+        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
         // #2407 — refused while a live refinance request targets the loan.
         LibRefinanceRequest.assertNone(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -855,6 +863,14 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 LibFacet.crossFacetCall(
                     abi.encodeCall(
                         VaultRepayFacet.payPartialFromVault, (leg, payer, accrued, lenderShare, treasuryShare, basis)
+                    ),
+                    bytes4(0)
+                );
+            } else if (source == LibRepaymentPayer.FROM_SALE) {
+                // #4210 — the same two legs from this step's sale proceeds.
+                LibFacet.crossFacetCall(
+                    abi.encodeCall(
+                        VaultAssetRepayFacet.payPartialFromSale, (leg, payer, accrued, lenderShare, treasuryShare, basis)
                     ),
                     bytes4(0)
                 );

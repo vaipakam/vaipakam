@@ -79,6 +79,7 @@ import {
 import { AmountPrecisionHint } from '../AmountPrecisionHint';
 import type { IndexedOffer } from '../../data/indexer';
 import { useMayCancelOffer, useMayChangeOffer } from '../../data/offerHolder';
+import { offerTermNow } from '../../lib/dueBy';
 
 const text = copy.desk.orders;
 
@@ -725,7 +726,8 @@ function FullTariffArmForm({
   const quote = useCStarQuote({
     lendingAsset: offer.lendingAsset as `0x${string}`,
     principal: live.data?.principalCeiling,
-    durationDays: offer.durationDays,
+    // #4734 — a request due by a date quotes the term a fill now binds.
+    durationDays: offerTermNow(offer),
   });
   // Codex #1412 r3 — an ILLIQUID principal fails a Full opt-in on
   // chain even when priceable; arming gates on the live verdict, and
@@ -1266,7 +1268,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
           </span>
           <br />
           <span className="row-sub">
-            #{offer.offerId} · {formatDurationDays(offer.durationDays)} ·{' '}
+            #{offer.offerId} · {formatDurationDays(offerTermNow(offer))} ·{' '}
             {offer.expiresAt
               ? copy.offers.expiresLabel(formatDate(offer.expiresAt))
               : copy.offers.advancedNoExpiry}
@@ -1485,7 +1487,13 @@ function SignedOrdersBlock({
                 <br />
                 <span className="row-sub">
                   {shortAddress(row.orderHash)} ·{' '}
-                  {formatDurationDays(Number(row.order.durationDays))} ·{' '}
+                  {formatDurationDays(
+                    offerTermNow({
+                      durationDays: Number(row.order.durationDays),
+                      dueBy: Number(row.order.dueBy),
+                    }),
+                  )}{' '}
+                  ·{' '}
                   {row.expiresAt
                     ? copy.offers.expiresLabel(formatDate(row.expiresAt))
                     : copy.offers.advancedNoExpiry}

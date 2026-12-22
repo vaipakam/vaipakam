@@ -125,7 +125,7 @@ export function MySignedOrders({
   // order (or under the nonce's group while it holds two open orders), else
   // on its own, so a cancel in flight never vanishes with its row.
   const listedHere = (t: CancelTarget) =>
-    book.data !== undefined && (t.kind === 'order' ? orders.some((o) => o.orderHash === t.order.orderHash) : groups.has(t.nonce));
+    book.data !== undefined && (t.kind === 'order' ? orders.some((o) => o.orderHash === t.order.orderHash) : t.kind === 'nonce' && groups.has(t.nonce));
 
   return (
     <section className="home-section" aria-labelledby="desk-signed-title" data-testid="desk-signed" data-market={key}>
@@ -212,6 +212,16 @@ export function MySignedOrders({
           })}
         </>
       )}
+      {/* #4427 B3: one cancel that stops every order signed here, which
+          needs no list of them, so it works when the offer book does not. */}
+      <div className="tier-b" data-testid="desk-signed-all">
+        <p>{text('signedOrders.allLead')}</p>
+        {open === null && (
+          <button type="button" className="btn" onClick={() => setOpen({ kind: 'all' })} data-testid="desk-signed-cancel-all">
+            {text('signedOrders.cancelAll')}
+          </button>
+        )}
+      </div>
       {open !== null && !listedHere(open) && (
         // A cancel in flight or on its finish card outlives the row the book
         // (or the chain) no longer lists as open.
@@ -264,7 +274,7 @@ export function CancelSigned({
       const stop = (reason: string): never => {
         throw new StatedRefusal({ code: 'SignedCancelStopped', reason, reopensAt: null, remedy: null });
       };
-      const call = cancelCall(review.target);
+      const call = cancelCall(review.target, review.floor !== null && review.floor !== 'unread' ? review.floor.next : null);
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: SIGNED_OFFER, ...call, account: viewer }));
       if (dry.kind === 'reverted') return stop(format('signedCancel.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));

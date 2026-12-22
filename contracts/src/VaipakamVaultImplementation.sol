@@ -26,7 +26,7 @@ import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.so
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {VaultLedger} from "./vault/VaultLedger.sol";
-import {VaultOutsideCalls} from "./vault/VaultOutsideCalls.sol";
+import {IVaultCodeSet} from "./vault/IVaultCodeSet.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
 interface IPositionHolderView {
@@ -74,11 +74,7 @@ interface IVaultBeaconInitHash {
  *      that, #905).
  *      Expand for Phase 2 (e.g., multi-asset batches).
  */
-contract VaipakamVaultImplementation is
-    ERC165Upgradeable,
-    IERC721Receiver,
-    IERC1155Receiver
-{
+contract VaipakamVaultImplementation is ERC165Upgradeable {
     using SafeERC20 for IERC20;
     address private diamond;
     /// @dev The vault's owner wallet, recorded once at creation (#3204). The
@@ -95,9 +91,7 @@ contract VaipakamVaultImplementation is
     ///         fixed in the CODE (no registry, no Diamond write can move them).
     ///         Changing one is new vault code through the VaultBeacon. A zero
     ///         endpoint leaves its class closed.
-    /// @dev    TREASURY: the only treasury-class payee. BACKSTOP: the backstop
-    ///         vault contract (a backstop-class payee is the genuine vault
-    ///         whose owner record is it). SEAPORT / ORDER_PROTOCOL: the only
+    /// @dev    TREASURY: the only treasury-class payee. SEAPORT / ORDER_PROTOCOL: the only
     ///         callers this vault's ERC-1271 answers, each for the orders it
     ///         hashed. CONDUIT / CONDUIT_KEY: the one listing conduit a vault
     ///         or its escrow approves for new listings, and its key.
@@ -106,7 +100,6 @@ contract VaipakamVaultImplementation is
     ///         the earlier guards and conduits open loans still use, accepted
     ///         beside the current ones; zero is an unused slot.
     address public immutable TREASURY;
-    address public immutable BACKSTOP;
     address public immutable SEAPORT;
     address public immutable ORDER_PROTOCOL;
     address public immutable CONDUIT;
@@ -115,13 +108,18 @@ contract VaipakamVaultImplementation is
     /// @notice #3379 B2 — the protected-mode code this vault delegatecalls.
     address public immutable PROTECTION;
     /// @notice #3379 B3 — the balance-record code this vault delegatecalls
-    ///         (`VaultLedger`). Created with the vault code itself, so the
-    ///         two can never be paired wrongly and no deploy can omit it.
+    ///         (`VaultLedger`). Read once, at construction, from the code set
+    ///         (`VaultCodeSet`) that created it with the other two, so the
+    ///         three always come from one build and no deploy can omit one.
     address public immutable LEDGER;
     /// @notice The swap and flash-loan bodies this vault delegatecalls
-    ///         (`VaultOutsideCalls`, #3431 / #3748), created with the vault
-    ///         code like `LEDGER`.
+    ///         (`VaultOutsideCalls`, #3431 / #3748), from the code set like
+    ///         `LEDGER`.
     address public immutable OUTSIDE_CALLS;
+    /// @notice #3379 B3 part 2 — the commitments code this vault delegatecalls
+    ///         (`VaultCommitments`), which also hosts the NFT receive hooks.
+    ///         From the code set like `LEDGER`.
+    address public immutable COMMITMENTS;
     address public immutable PRIOR_PRICE_GUARD_0;
     address public immutable PRIOR_PRICE_GUARD_1;
     address public immutable PRIOR_CONDUIT_0;
@@ -231,13 +229,6 @@ contract VaipakamVaultImplementation is
     ///      Raised only when a row is ADDED; updating or removing a rental's
     ///      own row never reverts with it.
     error TooManyConcurrentRentals(address nftContract, uint256 tokenId);
-    /// @dev An NFT (ERC-721 / ERC-1155) was pushed into this vault via a
-    ///      `safeTransferFrom` whose operator was neither the Diamond nor
-    ///      this vault itself. Direct user-initiated transfers are
-    ///      rejected because every protocol-tracked deposit is mediated by
-    ///      the Diamond — anything else would arrive without a matching
-    ///      ledger entry and could only be recovered by an admin sweep.
-    error UnauthorizedNFTSender();
 
     /// @dev The one check for "who may call the vault": the Diamond recorded
     ///      at creation, and nothing else (#3432). The vault is not exempt: an
@@ -270,21 +261,32 @@ contract VaipakamVaultImplementation is
      *      #3205 part 2 / #3431 — `positionNft` and every endpoint are
      *      immutables of the CODE, so every vault running this version reads
      *      the same contracts, and no Diamond write can redirect them.
+     *      #3379 B3 part 2c-2 — `codeSet` is the `VaultCodeSet` deployed
+     *      beside this code, from the same build: the three code contracts
+     *      this vault delegatecalls are read from it once, here.
      * @custom:oz-upgrades-unsafe-allow constructor
      */
-    constructor(address positionNft, VaultOutflowTypes.VaultEndpoints memory e) {
+    constructor(address positionNft, VaultOutflowTypes.VaultEndpoints memory e, address codeSet) {
         _disableInitializers();
         POSITION_NFT = positionNft;
         TREASURY = e.treasury;
-        BACKSTOP = e.backstop;
         SEAPORT = e.seaport;
         ORDER_PROTOCOL = e.orderProtocol;
         CONDUIT = e.conduit;
         CONDUIT_KEY = e.conduitKey;
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
-        LEDGER = address(new VaultLedger());
-        OUTSIDE_CALLS = address(new VaultOutsideCalls());
+        // #3379 B3 part 2c-2 — the three code contracts come from one code
+        // set, deployed beside this code; a set missing any refuses.
+        address ledger = IVaultCodeSet(codeSet).LEDGER();
+        address outsideCalls = IVaultCodeSet(codeSet).OUTSIDE_CALLS();
+        address commitments = IVaultCodeSet(codeSet).COMMITMENTS();
+        if (ledger.code.length == 0 || outsideCalls.code.length == 0 || commitments.code.length == 0) {
+            revert VaultCodeSetIncomplete(codeSet);
+        }
+        LEDGER = ledger;
+        OUTSIDE_CALLS = outsideCalls;
+        COMMITMENTS = commitments;
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
         PRIOR_PRICE_GUARD_1 = e.priorPriceGuards[1];
@@ -344,7 +346,6 @@ contract VaipakamVaultImplementation is
     function vaultEndpoints() external view returns (VaultOutflowTypes.VaultEndpoints memory) {
         return VaultOutflowTypes.VaultEndpoints({
             treasury: TREASURY,
-            backstop: BACKSTOP,
             seaport: SEAPORT,
             orderProtocol: ORDER_PROTOCOL,
             conduit: CONDUIT,
@@ -474,6 +475,9 @@ contract VaipakamVaultImplementation is
     ///      construction are out of order, repeated, repeat the current entry,
     ///      or leave a conduit without its key.
     error PriorEndpointsInvalid();
+    /// @notice #3379 B3 part 2c-2 — the code set named at construction does
+    ///         not hold all three code contracts.
+    error VaultCodeSetIncomplete(address codeSet);
     /// @dev #3431 — the protocol this order needs is not set in this code.
     error OrderProtocolUnset();
     /// @dev #3431 — {swapOut}'s adapter took more than offered, or delivered
@@ -907,10 +911,8 @@ contract VaipakamVaultImplementation is
             return _isHolderVault(o.to, o.positionToken);
         }
         if (c == VaultOutflowTypes.OutflowClass.Treasury) return TREASURY != address(0) && o.to == TREASURY;
-        if (c == VaultOutflowTypes.OutflowClass.Backstop) {
-            address backstop = BACKSTOP;
-            return backstop != address(0) && _isGenuineVault(o.to) && IVaultOwnerView(o.to).vaultCreationOwner() == backstop;
-        }
+        // #4137 — the retired class pays no one.
+        if (c == VaultOutflowTypes.OutflowClass.Retired11) return false;
         // #3431 — a swap leaves only through {swapOut}, judged by its result;
         // a plain transfer to an adapter is never a destination.
         if (c == VaultOutflowTypes.OutflowClass.SwapAdapter) return false;
@@ -1556,14 +1558,17 @@ contract VaipakamVaultImplementation is
     // vault is always a protocol move between two users' vaults (a default
     // to the lender, a payment credited to a protected account's vault);
     // the Diamond's vault registry says which addresses are vaults. Any
-    // other operator means the NFT was pushed in directly by a user /
-    // third-party; we revert so the transfer fails atomically (no orphan
-    // asset, no off-ledger balance). ERC-20 cannot be gated this way (no
+    // other operator means the NFT was pushed in directly by a third party;
+    // we revert so the transfer fails atomically (no orphan asset, no
+    // off-ledger balance). #3379 B3 part 2: the owner's own send is accepted
+    // too, by `VaultCommitments`, which hosts the receive hooks and asks this
+    // rule for every other sender. ERC-20 cannot be gated this way (no
     // callback) — frontend warning + operational sweep are the controls
     // there.
 
-    /// @dev Whether `operator` may deliver an NFT into this vault.
-    function _acceptsNftFrom(address operator) private view returns (bool) {
+    /// @notice Whether `operator` may deliver an NFT into this vault (other
+    ///         than the owner's own send, which `VaultCommitments` checks).
+    function acceptsNftFrom(address operator) external view returns (bool) {
         if (operator == diamond || operator == address(this)) return true;
         // #3205 part 2 — one of this vault's own listing escrows returning a lot.
         if (_escrowKey[operator] != bytes32(0)) return true;
@@ -1575,45 +1580,30 @@ contract VaipakamVaultImplementation is
             return false;
         }
     }
-    // forge-lint: disable-next-line(mixed-case-function)
-    function onERC721Received(
-        address operator,
-        address,
-        uint256,
-        bytes calldata
-    ) external view returns (bytes4) {
-        if (!_acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
-        return IERC721Receiver.onERC721Received.selector;
-    }
-
-    // forge-lint: disable-next-line(mixed-case-function)
-    function onERC1155Received(
-        address operator,
-        address,
-        uint256,
-        uint256,
-        bytes calldata
-    ) external view returns (bytes4) {
-        if (!_acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
-        return IERC1155Receiver.onERC1155Received.selector;
-    }
-
-    // forge-lint: disable-next-line(mixed-case-function)
-    function onERC1155BatchReceived(
-        address operator,
-        address,
-        uint256[] calldata,
-        uint256[] calldata,
-        bytes calldata
-    ) external view returns (bytes4) {
-        if (!_acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
-        return IERC1155Receiver.onERC1155BatchReceived.selector;
+    /**
+     * @notice #3379 B3 part 2 — every selector this code does not carry runs
+     *         in `VaultCommitments` by delegatecall: the commitment steps and
+     *         the NFT receive hooks. That code authorizes each step itself, and
+     *         refuses anything it does not carry.
+     */
+    fallback() external {
+        address code = COMMITMENTS;
+        // Uses memory past the free pointer as scratch only and ends the call,
+        // which the memory-safety rule permits.
+        assembly ("memory-safe") {
+            let p := mload(0x40)
+            calldatacopy(p, 0, calldatasize())
+            let ok := delegatecall(gas(), code, p, calldatasize(), 0, 0)
+            returndatacopy(p, 0, returndatasize())
+            if iszero(ok) { revert(p, returndatasize()) }
+            return(p, returndatasize())
+        }
     }
 
     // Supports interface for ERC165
     function supportsInterface(
         bytes4 interfaceId
-    ) public view virtual override(ERC165Upgradeable, IERC165) returns (bool) {
+    ) public view virtual override returns (bool) {
         return
             interfaceId == type(IERC721Receiver).interfaceId ||
             interfaceId == type(IERC1155Receiver).interfaceId ||

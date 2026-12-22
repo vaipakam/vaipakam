@@ -72,10 +72,9 @@ interface Anchor {
 const ANCHORS: Record<KnobName, Anchor> = {
   treasuryFeeBps: { constant: 'TREASURY_FEE_BPS', scale: 'bps' },
   loanInitiationFeeBps: { constant: 'LOAN_INITIATION_FEE_BPS', scale: 'bps' },
-  // #3649 — the initiation fee's term rule.
-  lifBaseTermDays: { constant: 'LIF_BASE_TERM_DAYS_DEFAULT', scale: 'days' },
+  // #4226 — the opening fee's per-day rule.
+  lifFirstPeriodDays: { constant: 'LIF_FIRST_PERIOD_DAYS_DEFAULT', scale: 'days' },
   lifYearlyBps: { constant: 'LIF_YEARLY_BPS_DEFAULT', scale: 'bps' },
-  lifYearDays: { constant: 'LIF_YEAR_DAYS_DEFAULT', scale: 'days' },
   tier1Min: { constant: 'VPFI_TIER1_MIN', scale: 'tokens18' },
   tier2Min: { constant: 'VPFI_TIER2_MIN', scale: 'tokens18' },
   tier3Min: { constant: 'VPFI_TIER3_MIN', scale: 'tokens18' },

@@ -193,6 +193,7 @@ const copySource = {
     // title only; SeoMeta marks all of these noindex.
     positions: { title: 'My positions — Vaipakam' },
     claims: { title: 'Claims — Vaipakam' },
+    basketAccept: { title: 'Accept a basket offer — Vaipakam' },
     vault: { title: 'My vault — Vaipakam' },
     activity: { title: 'Activity — Vaipakam' },
     // #1960 — noindex like the other per-user surfaces. Without a row
@@ -334,6 +335,10 @@ const copySource = {
       'Its pools measure tier {{measured}}, but the platform’s confidence cap for this token is tier {{confirmed}}, so the lower tier applies.',
       ['measured', 'confirmed'],
     ),
+    // #4507 — how often the confidence tier is checked, beside every tier
+    // line and the two confidence-step refusals. Facts only.
+    tierConfidenceHelp:
+      'Confidence tier: earned from depth readings recorded on chain every hour (on Ethereum, at least every 3 hours once earned, or 4 while gas is very high). The keeper can hold it down at once, never raise it.',
     tierUnread: 'We couldn’t read this token’s liquidity tier just now.',
     rankLine: tmpl('Ranked #{{rank}} by market size in the {{source}} list of {{date}}. Data from {{source}}.', ['rank', 'source', 'date']),
   },
@@ -347,6 +352,10 @@ const copySource = {
     approveUnknown:
       'Approve the token — one confirmation, or two if your wallet needs an older approval reset to zero first (still checking).',
     sign: 'Sign the terms you just read — a free signature, no gas.',
+    // #3379 B3 part 2c — a post is signed for your own vault, which sets
+    // aside only what the signature names.
+    signPost:
+      'Sign the offer you just read — a free signature, no gas. Your vault sets aside only what this signature names.',
     approve:
       'Approve the token — you allow the protocol to take the amount shown above. This is a transaction.',
     approveReset:
@@ -614,13 +623,13 @@ const copySource = {
        relink. Claiming a control erases more than it does is the exact
        defect this page is built to avoid, and I wrote it. */
     scopeAlerts:
-      'Alerts. If you linked Telegram, that connection is held by the alerts service, not by your browser. Unlinking in Settings removes the Telegram connection itself; your alert preferences stay on that service so they are there if you link again. Email support@vaipakam.com to have those removed too.',
+      'Alerts. If you linked Telegram, that connection is held by the alerts service, not by your browser. Unlinking in Settings removes the Telegram connection itself; your alert preferences stay on that service so they are there if you link again. Email {{supportEmail}} to have those removed too.',
     /* #2002 — the promised in-app signed erasure now exists (the card
        above), so this line points UP at it rather than at email. The
        email route stays named: it works, and it is the only route in
        a build with no support-service connection. */
     scopeDiagnostics:
-      'Error reports kept by our support service. Those are separate from your browser, so the local erase above does not reach them — the "error reports" section on this page sends a signed erasure request for them, and emailing support@vaipakam.com works as well.',
+      'Error reports kept by our support service. Those are separate from your browser, so the local erase above does not reach them — the "error reports" section on this page sends a signed erasure request for them, and emailing {{supportEmail}} works as well.',
     /* #2002 — the signed server-side erasure card. The service's
        responses are DELIBERATELY uniform (a legal hold — possibly one
        the service is forbidden to mention — must be indistinguishable
@@ -638,7 +647,7 @@ const copySource = {
        the request arrives, so both routes say a request is PROCESSED,
        never that removal is guaranteed. */
     diagNotConfigured:
-      'This build is not connected to the support service, so the signed request cannot be sent from here. Email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'This build is not connected to the support service, so the signed request cannot be sent from here. Email {{supportEmail}} and we will process an erasure request for your wallet.',
     /* #2009 — the service verifies smart-account signatures
        on-chain (ERC-1271/6492), so every account type gets the
        signature controls and the old detection-and-email-route
@@ -647,7 +656,7 @@ const copySource = {
        chain to verify, which is neither "invalid" nor a generic
        failure — retrying immediately cannot help. */
     diagVerifyUnavailable:
-      'The support service could not verify your wallet\u2019s signature right now \u2014 the network your wallet account lives on was not reachable from the service. This does not mean the signature was wrong. Try again in a little while, or email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'The support service could not verify your wallet\u2019s signature right now \u2014 the network your wallet account lives on was not reachable from the service. This does not mean the signature was wrong. Try again in a little while, or email {{supportEmail}} and we will process an erasure request for your wallet.',
     /* #2008 rounds 3–5 — the signature stays valid for ten minutes
        from the moment the prompt opens. This one message covers BOTH
        expiry routes honestly: a late approval held back before
@@ -673,17 +682,17 @@ const copySource = {
        describe: still honest about the one-network scope, just
        without the name. */
     diagProcessedChainOnly: tmpl(
-      'Your erasure request was processed for records from {{network}} only. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch to another network and repeat the request there, or email support@vaipakam.com and we will process it for your wallet everywhere.',
+      'Your erasure request was processed for records from {{network}} only. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch to another network and repeat the request there, or email {{supportEmail}} and we will process it for your wallet everywhere.',
       ['network'],
     ),
     diagProcessedChainUnknown:
-      'Your erasure request was processed for one network’s records only — the network that verified your wallet’s signature. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch networks and repeat the request there, or email support@vaipakam.com and we will process it for your wallet everywhere.',
+      'Your erasure request was processed for one network’s records only — the network that verified your wallet’s signature. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch networks and repeat the request there, or email {{supportEmail}} and we will process it for your wallet everywhere.',
     diagUniformNote:
       'The confirmation is deliberately the same for every wallet: it does not say whether any records existed, so nothing about your records can be read from it. Where the law requires some records to be kept, the check below reports that only when the law allows saying so.',
     diagStatusClear: 'No retained records are reported for this wallet.',
     diagRetainedLabel: 'The service reports that some records were retained:',
     diagUnavailable:
-      'The support service cannot process erasure requests right now. Try again later, or email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'The support service cannot process erasure requests right now. Try again later, or email {{supportEmail}} and we will process an erasure request for your wallet.',
     diagError:
       'The request could not be completed, and nothing may have been erased. Try again in a moment.',
     /* Review round 2 P2 — the export reads only THIS tab's session
@@ -1164,6 +1173,8 @@ const copySource = {
       warnConcentration: 'Warning accepted: the collateral was at or above the concentration caution level.',
       warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
+      // A lending slot's longest term, the one its rate warnings are judged at.
+      slotTerm: tmpl('Longest term: {{days}} days', ['days']),
       nft: tmpl('NFT {{addr}}', ['addr']),
       // An NFT leg: the collection, its token id, and an ERC-1155's quantity.
       nftToken: tmpl('NFT {{addr}} #{{tokenId}}', ['addr', 'tokenId']),
@@ -1356,7 +1367,7 @@ const copySource = {
       ['id'],
     ),
     mailHint: 'Prefer email, or want to add more? Write to us quoting the ticket number:',
-    mailButton: 'Email support@vaipakam.com',
+    mailButton: 'Email {{supportEmail}}',
     invalidMessage: 'Write a few words about what happened first.',
     invalidEmail:
       'That email doesn’t look complete — fix it or clear the field (it’s optional).',
@@ -1557,6 +1568,32 @@ const copySource = {
     refinanceOf: tmpl('Accepting also pays off and closes loan #{{id}}.', ['id']),
     linkedLabel: 'Linked loan',
     linkedTo: tmpl('Accepting also settles against loan #{{id}}, as described above.', ['id']),
+    // #4475 — the borrower's bound on the loan's opening stamp.
+    stampHeading: 'Recorded when the loan opens',
+    stampChecking: 'Reading the liquidation line and discount this loan would record…',
+    stampCheckFailed:
+      'Couldn’t read the liquidation line and discount this loan would record, so there is nothing to sign yet.',
+    stampLineLabel: 'Liquidation line',
+    stampLine: tmpl(
+      '{{pct}} of the collateral’s value. Above it, the loan may be liquidated.',
+      ['pct'],
+    ),
+    stampDiscountLabel: 'Liquidation discount',
+    stampDiscount: tmpl(
+      '{{pct}}. A discounted liquidation may buy the collateral this far below its price.',
+      ['pct'],
+    ),
+    stampDiscountNone: 'None. The discounted liquidation is closed for this collateral.',
+    stampBoundNote:
+      'Both stay fixed for the life of the loan. Your signature accepts this line or higher and this discount or lower. If either moves the other way before the loan opens, the loan does not open.',
+    stampSummary: tmpl(
+      'Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, liquidation discount {{discount}}. Your request accepts this line or higher and this discount or lower; if either moves the other way first, the loan does not open.',
+      ['line', 'discount'],
+    ),
+    stampSummaryNoDiscount: tmpl(
+      'Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, and no liquidation discount (the discounted liquidation is closed for this collateral). Your request accepts this line or higher and no discount; if either moves the other way first, the loan does not open.',
+      ['line'],
+    ),
   },
 
   match: {
@@ -2045,6 +2082,7 @@ const copySource = {
     phase: {
       approving: 'Approve the total in your wallet…',
       checking: 'Checking each loan again…',
+      committing: 'Sign each request in your wallet — a free signature that names exactly that request…',
       submitting: 'Confirm the transaction in your wallet…',
       signing: 'Sign each request’s payoff permit in your wallet…',
       attaching: 'Confirm the transaction that attaches the permits…',
@@ -3755,7 +3793,7 @@ const copySource = {
   keepers: {
     title: 'Keeper permissions',
     blurb:
-      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you. Today that is one action: extending a loan in place. Closing a loan early and selling a position need no keeper permission: you start them yourself, or through your own sale instruction. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
+      'Keepers are third-party services (or your own bot) you can allow to act FOR you. Today you can grant one action here: locking your protected account when you send LOCK from your linked chat. Extending a loan, closing it early and selling a position need no keeper permission: an extension both sides agreed to can be run by anyone, and the rest you start yourself or through your own instructions. Everything here is off until you turn it on, and two switches must both agree before a keeper can act: the master switch and the action on that keeper.',
     safetyNote:
       'A keeper can never receive your money — payouts always go to whoever holds the position. You can revoke any keeper (or flip the master switch off) at any time, and the protocol can pause all keepers at once. If a position changes hands, these permissions apply to the new holder’s settings, not yours.',
     masterLabel:
@@ -3764,20 +3802,20 @@ const copySource = {
     // One entry per grantable action, keyed by name so the bit table
     // in data/keepers.ts can never drift by reordering.
     actions: {
-      extend: {
-        label: 'Extend a loan in place for me',
-        side: 'acts on loans you borrowed',
+      lock: {
+        label: 'Lock my protected account for me',
+        side: 'acts on your account',
         blurb:
-          'Extend a loan without reopening it — only when BOTH sides have opted into extension limits.',
+          'Lock your protected account at once when you send LOCK from your linked chat. It works only while protection is on, and it can never unlock or move anything.',
       },
     },
     enabledOn:
-      'Keeper access enabled. Keepers can now act where you granted permissions AND the loan’s own switch is on.',
+      'Keeper access enabled. Keepers can now act where you granted permissions.',
     enabledOff:
       'Keeper access disabled — no keeper can act for you anywhere while this stays off.',
     addTitle: 'Approve a keeper',
     add: 'Approve keeper',
-    added: 'Keeper approved. Remember: it can only act on loans where you also flip that loan’s keeper switch.',
+    added: 'Keeper approved.',
     alreadyListed:
       'That keeper is already approved — edit its permissions above instead.',
     save: 'Save permissions',
@@ -3787,31 +3825,18 @@ const copySource = {
     maskUnreadable:
       'We couldn’t read this keeper’s current permissions, so editing is disabled (saving now could silently overwrite them). Retry in a moment; revoking still works.',
     retiredBitsNote:
-      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale) that no longer let it do anything: those steps are yours alone now. Saving clears them.',
+      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale, extending a loan, or putting repaid money back into your offers) that no longer let it do anything. Saving clears them.',
     extraBitsNote:
       'This keeper also holds advanced permissions not shown here — they are preserved unchanged when you save.',
     atCap: tmpl(
       `You’ve reached the maximum of {{max}} approved keepers — revoke one to add another.`,
       ['max'],
     ),
-    perLoanReminder:
-      'Approving a keeper here is not enough by itself: each loan’s page has a per-loan keeper switch that must also be on.',
     loading: 'Loading your keeper settings…',
     staleWarning:
       'We couldn’t refresh your keeper settings just now — what’s shown may be slightly stale. Revoking and saving still work.',
     unavailable:
       'We couldn’t load your keeper settings right now — please try again in a moment.',
-    loanTitle: 'Keepers for this loan',
-    loanBlurb:
-      'Your approved keepers can act on this loan only while its switch is on. Actions stay bounded by the permissions you granted in Settings.',
-    loanToggleOn: 'Keeper enabled for this loan.',
-    loanToggleOff: 'Keeper disabled for this loan.',
-    loanEnablesUnavailable:
-      'We couldn’t read this loan’s keeper switches right now — the toggles are paused until the read succeeds (their shown state may be stale).',
-    loanNoKeepers:
-      'You haven’t approved any keepers yet — set them up under Settings → Keeper permissions.',
-    loanMasterOff:
-      'Your keeper master switch is off, so nothing can run even with this loan’s switch on — turn it on under Settings → Keeper permissions.',
   },
 
   /** Lender-side Layer 1 awareness card (LenderEarlyWithdrawalUXDesign
@@ -4000,6 +4025,17 @@ const copySource = {
     // oracle price rather than handing over collateral.
     readyInternalMatch:
       'The grace period has passed, so this loan can be acted on now. The protocol has an opposing position it can settle this one against, so instead of the collateral being sold you are repaid in the asset you lent, at the oracle price when the transaction runs. That opposing position may not be large enough to cover the whole loan — if it is not, only part settles and the rest stays open for you to close again later.',
+    // #4474 — a loan liquid at opening whose pair has no usable price now.
+    // `LibDefaultRoute.erc20Route` answers UnpricedFallback: nothing is
+    // sold and the loan enters the fallback with the whole collateral, so
+    // neither the in-kind copy (the loan ends) nor the sale copy (an
+    // exchange route) describes it.
+    readyUnpricedFallback:
+      'The grace period has passed and this loan can be closed out, but no usable price can be read right now for one of its two assets. Without a price the protocol does not sell anything: the whole collateral leaves the borrower’s vault and the loan moves into the protocol’s fallback, where you can claim the collateral. Until you do, the borrower can still repay or add collateral. No exchange route is needed.',
+    // #4474 — a price the oracle quorum distrusts reverts the whole
+    // default (#666), for every caller, until the sources agree.
+    blockedPriceDistrusted:
+      'This loan is past its grace period, but the price sources the protocol reads for one of its assets disagree with each other right now. Rather than act on a price it does not trust, the protocol refuses this close-out from anyone, not just you, until they agree again. This can clear on its own, so it is worth checking back later.',
     // Round 34 P2 — a rental default recovers something else entirely.
     // `DefaultedFacet` clears the renter, leaves the lender's NFT where
     // it already is, and records a claim for the PREPAID rental asset
@@ -4047,6 +4083,8 @@ const copySource = {
     // sanctions status so it is true for every wallet.
     raceFallbackSale:
       'Someone else may settle against that opposing position first. If that happens this close-out does not simply stop — it carries on down whatever route the protocol finds next, and here that is a sale of the collateral on an exchange. When you confirm, the app asks the exchanges for a price and sends those routes with your close-out, so a lost match ends in a sale, checked against the protocol’s price feed like any other. If every one of those routes fails at that moment, the close-out still goes through but the sale does not: the loan moves into the protocol’s fallback, where you can claim collateral instead of sale proceeds, and until you do the borrower can still repay or add collateral. If the app cannot find a route when you confirm, it sends the close-out without one, and a lost match would then fail and cost you only the network fee. A sale pays no matcher incentive; whoever submitted may instead be paid an incentive out of the sale proceeds, sized by how close the sale comes to the protocol’s price and possibly nothing, and never to a wallet the sanctions oracle has flagged.',
+    raceFallbackUnpriced:
+      'Someone else may settle against that opposing position first. If that happens this close-out does not simply stop — it carries on down whatever route the protocol finds next. Here that route sells nothing: the collateral moves into the protocol’s fallback, where you can claim it, and until you do the borrower can still repay or add collateral.',
     raceFallbackInKind:
       'Someone else may settle against that opposing position first. If that happens this close-out does not simply stop — it carries on down whatever route the protocol finds next. Here that route hands you the borrower’s collateral as it stands instead of the asset you lent. The close-out still succeeds — you would simply be recovering something different from what this card describes above.',
     raceFallbackRental:
@@ -4149,6 +4187,11 @@ const copySource = {
     // would tell the lender to wait while the borrower can still cure.
     claimNoteSale:
       'Closing out does not move funds to your wallet by itself. If the sale goes through, what you are owed becomes claimable once the loan has fully closed, and if the protocol settles only part of it, that part is held for you until the rest closes later. If the close-out ends in the fallback instead, you do not need to wait for anything else: you can claim from the Claims page straight away, and claiming is what ends the loan. Until you claim, the borrower can still repay or add collateral.',
+    // #4474 — the unpriced close-out: the loan is in the fallback at once,
+    // so the claim is open straight away (`claimAsLender` accepts
+    // FallbackPending and ends the loan as part of the claim).
+    claimNoteFallback:
+      'Closing out does not move funds to your wallet by itself. Once the loan is in the fallback you do not need to wait for anything else: you can claim from the Claims page straight away, and claiming is what ends the loan. Until you claim, the borrower can still repay or add collateral.',
     // Round 40 P2 — true of every route EXCEPT the internal match.
     // `DefaultedFacet` passes `msg.sender` as the matcher, and
     // `_settleLeg` sends the per-leg incentive straight to that address
@@ -4204,6 +4247,10 @@ const copySource = {
       'What becomes claimable is the rent that was already paid, less the protocol’s share. It does not depend on what anything is worth when the transaction runs.',
     outcomeNoteInternalMatch:
       'What comes back is the asset you lent, valued at the oracle price at the moment the transaction runs — so the amount is not known in advance, and it is not a question of what the collateral is worth.',
+    // #4474 — no sale, so what is claimable is collateral, divided at
+    // claim under the fallback's rules; no figure is known in advance.
+    outcomeNoteFallback:
+      'Nothing is sold, so what you can claim is collateral, not the asset you lent. How much of it comes to you is settled when you claim, under the fallback’s rules, so the amount is not known in advance.',
     intentNote:
       'If the borrower has a pending swap-to-repay order on this loan, closing out cancels it.',
     outcomeNote:
@@ -4269,7 +4316,7 @@ const copySource = {
     // what a sale route delivers only when the sale fails.
     saleReceipt: {
       youReceive:
-        'Your share of what the collateral sells for, in the asset you lent — up to what you are owed, with anything above that going back to the borrower. If the sale cannot go through, collateral instead, through the protocol’s fallback. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in. If, before the transaction runs, the protocol comes to treat the collateral as illiquid or its value collapses past the protocol’s threshold, the collateral itself, handed over directly, or, where the loan’s terms do not allow that, nothing at all and the attempt costs only the network fee. Which of these happens is decided while the transaction runs, and either way you claim it afterwards. No figure is known in advance.',
+        'Your share of what the collateral sells for, in the asset you lent — up to what you are owed, with anything above that going back to the borrower. If the sale cannot go through, collateral instead, through the protocol’s fallback. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in. If, before the transaction runs, the collateral’s value collapses past the protocol’s threshold, the collateral itself, handed over directly. If a price for either asset stops being available, collateral through the protocol’s fallback without a sale; if the price sources for either asset come to disagree, nothing at all and the attempt costs only the network fee. Which of these happens is decided while the transaction runs, and either way you claim it afterwards. No figure is known in advance.',
       youLock: 'Nothing.',
       youMayOwe: 'Nothing beyond the network fee.',
       youCanLose:
@@ -4278,7 +4325,21 @@ const copySource = {
       // and a settlement against an opposing position have none.
       fees: 'The network fee. If the sale goes through, the protocol’s share of the proceeds and the incentive paid to whoever submits it come out of those proceeds. If the close-out ends another way, there is no sale and none of those sale charges apply.',
       whenThisEnds:
-        'Usually straight away — a sale, or a full settlement against an opposing position, ends the loan. If the protocol can only settle part of it, the loan stays open and you can close it again later. If the sale cannot go through, the loan moves into the protocol’s fallback: you can claim the collateral, and until you do the borrower can still repay or add collateral. If the collateral is handed over directly instead, because the protocol came to treat it as illiquid or its value collapsed past the protocol’s threshold before the transaction ran, the loan ends straight away and the borrower can no longer repay it.',
+        'Usually straight away — a sale, or a full settlement against an opposing position, ends the loan. If the protocol can only settle part of it, the loan stays open and you can close it again later. If the sale cannot go through, the loan moves into the protocol’s fallback: you can claim the collateral, and until you do the borrower can still repay or add collateral. If the collateral is handed over directly instead, because its value collapsed past the protocol’s threshold before the transaction ran, the loan ends straight away and the borrower can no longer repay it.',
+    },
+    // #4474 — the receipt for a close-out with no price to sell at. The
+    // loan enters the fallback with the whole collateral and stays
+    // curable; nothing is sold and no route is sent.
+    fallbackReceipt: {
+      youReceive:
+        'Collateral, through the protocol’s fallback: nothing is sold, and how much of it comes to you is settled when you claim. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in, instead. If prices for both assets come back before the transaction runs, a priced loan has to be sold and no exchange route is sent with this close-out, so it fails and costs only the network fee, unless the collateral’s value has collapsed past the protocol’s threshold, in which case the collateral is handed over directly and the loan ends. No figure is known in advance.',
+      youLock: 'Nothing.',
+      youMayOwe: 'Nothing beyond the network fee.',
+      youCanLose:
+        'If the collateral turns out to be worth less than you are owed, you absorb the shortfall. The loan does not end with this transaction: until you claim, the borrower can still repay or add collateral.',
+      fees: 'The network fee. Nothing is sold, so no sale charges apply. How the collateral is divided when you claim follows the fallback rules the loan opened with.',
+      whenThisEnds:
+        'The loan does not end with this transaction. It moves into the protocol’s fallback and ends when you claim, or when the borrower repays first. The fallback also has an end date, after which anyone can finish it with the collateral as it then stands.',
     },
     // Round 39 P2 — the shared receipt above describes collateral-sale
     // economics, and a rental default has none of them. `DefaultedFacet`
@@ -4685,6 +4746,167 @@ const copySource = {
       fees: 'None.',
       whenThisEnds:
         'Immediately when the transaction confirms — the hold is released (each option is then usable as far as the loan’s remaining term allows) and the lender can’t relist this loan for a day.',
+    },
+  },
+
+  // #3334 — the grace-period sale of ERC-20 collateral (GraceSaleCard).
+  graceSale: {
+    title: 'Sale of collateral before default',
+    intro:
+      'An order can offer part or all of this loan’s collateral for its lending asset. A buyer’s payment repays the loan: the lender and the platform fee are paid first, and the rest is held for the borrower position. Collateral the order did not sell stays with the borrower position.',
+    notSold:
+      'Your collateral may not sell. If it has not sold when the grace period ends, the lender takes all of it.',
+    off: 'This network has the sale before default switched off.',
+    notAllowed: 'This loan’s terms do not allow a sale of the collateral before default.',
+    readFailed: 'Could not read this loan’s sale order from the network. Nothing is shown until it can be read.',
+    windowLine: tmpl('Due {{due}}. Grace period ends {{graceEnd}}. Every order ends before the grace period does.', ['due', 'graceEnd']),
+    floorLine: tmpl('Least any order accepts now: {{floor}}.', ['floor']),
+    // The live order.
+    liveTitle: 'Order now open',
+    postedByYou: 'Posted by you.',
+    postedByAnyone: 'Posted by someone else, as the order anyone may post inside the grace period.',
+    postedByHolder: 'Posted by the borrower position’s holder.',
+    lotLine: tmpl('Collateral offered: {{lot}}.', ['lot']),
+    priceNowLine: tmpl('Price for all of it now: {{price}} (from {{start}}, falling to {{min}} by the end; never below the least above).', ['price', 'start', 'min']),
+    priceFloorLine: tmpl('Price for all of it now: {{price}}, the least the order accepts.', ['price']),
+    leastAtEnd: 'the least the order accepts at its end',
+    endsLine: tmpl('Order ends {{end}}.', ['end']),
+    namedBuyerLine: tmpl('Only {{buyer}} may buy.', ['buyer']),
+    anyBuyerLine: 'Any buyer may buy.',
+    namedBuyerRefused: 'The named buyer cannot buy now, so this order cannot fill. Cancel it and post another.',
+    repayHeld: 'While your own order is open, repaying this loan is refused. Cancel the order first to repay.',
+    clearedByRepay: 'A repayment, an interest payment or added collateral takes this order down.',
+    shownLabel: 'Shown to buyers:',
+    shownYes: 'yes, the order relay confirmed it.',
+    shownNotYet: 'not yet. It has been sent to the order relay, which has not confirmed it.',
+    shownFailed: tmpl('failed ({{reason}}). Sending is tried again until the order ends.', ['reason']),
+    shownUnknown: 'unknown. There is no record of it being sent to the order relay.',
+    relayNotServed: 'The order relay does not serve this network, so this order is not sent to it.',
+    relayNoKey: 'This service holds no order relay key, so it sends no orders to the relay.',
+    relayRetryOff: 'This service’s automatic sending of orders is switched off on this deployment. Only an order handed to it right after posting is sent.',
+    relayPostureUnknown: 'Whether this service sends orders to the order relay could not be read.',
+    expiredTitle: 'Order ended',
+    movedLine: 'The borrower position moved after this order was posted, so no buyer can fill it. It stays recorded until it is taken down.',
+    pausedTitle: 'Order posted, not fillable now',
+    pausedRouteSale: 'A default would now sell the collateral, so this whole-lot order cannot fill while that holds.',
+    pausedOutage: 'The network is in its recovery time after a sequencer outage, so this order cannot fill until that time ends.',
+    fillUnknown: 'Some of the checks a fill must pass could not be read, so whether buyers can fill this order now is unknown.',
+    expiredLine: tmpl('This order ended {{end}} and can no longer be filled. It stays recorded until it is taken down: by the holder at once, or by anyone after a waiting time.', ['end']),
+    cancelAction: 'Cancel this order',
+    confirmCancel: 'Confirm — cancel the order',
+    cancelReceipt: {
+      youReceive: 'Nothing is paid to you. The order comes down and the collateral it offered stays in your vault under this loan.',
+      youLock: 'Nothing.',
+      youMayOwe: 'Only network gas for this one transaction.',
+      youCanLose: 'Nothing is moved. A buyer can no longer fill this order.',
+      fees: 'None.',
+      whenThisEnds: 'When the transaction confirms.',
+    },
+    // The holder's opt-out of the order by anyone.
+    optedOutLine: 'You opted this loan out of the order anyone may post inside the grace period (and of the automatic listing of NFT collateral).',
+    optedInLine: 'Inside the grace period anyone may post an order for this loan’s collateral, sized as the default would take it, unless you opt out.',
+    optOutAction: 'Opt out of the order by anyone',
+    optInAction: 'Allow the order by anyone again',
+    confirmOptOut: 'Confirm — opt out',
+    confirmOptIn: 'Confirm — allow again',
+    optReceipt: {
+      youReceive: 'Nothing is paid to you. This changes only who may post an order for this loan.',
+      youLock: 'Nothing.',
+      youMayOwe: 'Only network gas for this one transaction.',
+      youCanLose: 'Nothing is moved. An order already open stays open.',
+      fees: 'None.',
+      whenThisEnds: 'When the transaction confirms. You can change it again later.',
+    },
+    // The holder's own order.
+    ownTitle: 'Post your own order',
+    ownIntro: 'You choose how much collateral to offer, the start price and the least price for all of it, and when the order ends. The price falls evenly from start to least, and never goes below the least any order accepts at that moment.',
+    lotInput: 'Collateral to offer',
+    startInput: 'Start price for all of it',
+    minInput: 'Least price for all of it',
+    endInput: 'Order ends (date and time)',
+    buyerInput: 'Only this buyer may buy (optional)',
+    buyerHint: 'Leave empty for any buyer.',
+    pledgedHint: tmpl('Pledged now: {{amount}}.', ['amount']),
+    lotInvalid: 'Enter an amount above zero and no more than the collateral pledged.',
+    pricesInvalid: 'Enter a start price above zero, and a least price no higher than the start price.',
+    endInvalid: 'Pick an end after now and before the grace period ends.',
+    buyerInvalid: 'Enter a full wallet address, or leave it empty.',
+    postAction: 'Review the order',
+    confirmPost: 'Confirm — post the order',
+    postReceipt: {
+      youReceive: tmpl('If a buyer fills it before {{end}}: their payment, at least {{min}}, repays the loan; what is left after the lender and the fee is held for your position.', ['end', 'min']),
+      youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Repaying is refused while it is open.', ['lot']),
+      youMayOwe: 'Only network gas for this one transaction.',
+      youCanLose: 'The collateral sold, at the price a buyer pays. If nothing sells by the end of the grace period, the lender takes all of the collateral at default.',
+      fees: 'The platform fee on interest, taken from the buyer’s payment as at a repayment.',
+      whenThisEnds: tmpl('When a buyer fills it, when you cancel it, or at {{end}}.', ['end']),
+    },
+    // The order anyone may post.
+    anyoneTitle: 'Post the order anyone may post',
+    anyoneIntro: 'Inside the grace period anyone may post one order for this loan, unless its holder opted out or has an order open. Its amount and price follow the default the loan would take, as the network reads them now. Posting is unpaid.',
+    anyoneNotYet: tmpl('This order can be posted from the due date ({{due}}) until the grace period ends.', ['due']),
+    anyoneOptedOut: 'The holder opted this loan out of the order by anyone.',
+    planRoute: 'Default route read now:',
+    routeSale: 'sale of the collateral',
+    routeInKind: 'collateral moves to the lender as it is',
+    routeUnpricedFallback: 'no usable price, so the collateral stays in the borrower’s vault, held for the loan, until it is sold or, after a set wait, divided between the parties as it is',
+    formChanged: 'The order changed after review. Review it again before posting.',
+    routeOther: tmpl('route {{n}}', ['n']),
+    sizingSizedToNeed: 'sized to what the loan owes',
+    sizingWholeLotFalling: 'the whole collateral, price falling from its value to the least',
+    sizingWholeLotAtFloor: 'the whole collateral, at the least price (no price read)',
+    planLot: tmpl('Collateral offered: {{lot}} ({{sizing}}).', ['lot', 'sizing']),
+    planStart: tmpl('Start price for all of it: {{price}}.', ['price']),
+    planStartFloor: 'Start price: the least the order accepts, throughout.',
+    planEnd: tmpl('End price: the least the order accepts at the end. Ends {{end}}.', ['end']),
+    planRefused: tmpl('The network refuses this order now: {{reason}}', ['reason']),
+    planChecking: 'Reading the order the network would post…',
+    anyoneAction: 'Review the order',
+    confirmAnyone: 'Confirm — post the order',
+    anyoneReceipt: {
+      youReceive: 'Nothing. Posting the order by anyone is unpaid.',
+      youLock: 'Nothing of yours. The order offers the borrower’s collateral, from the borrower’s vault.',
+      youMayOwe: 'Only network gas for this one transaction.',
+      youCanLose: 'Only the gas.',
+      fees: 'None.',
+      whenThisEnds: 'When a buyer fills it, when the loan is repaid or cured, or just before the grace period ends.',
+    },
+    posted: 'Order posted. It is sent to the order relay next.',
+    cancelled: 'Order cancelled.',
+    optChanged: 'Setting changed.',
+  },
+
+  // #4537 C4 round 2 — a basket loan closed out in kind holds the borrower
+  // side's rest when the borrower position's holder was flagged at the
+  // close-out. The card names only what the chain holds; the flag's reason
+  // stays in the flagged wallet's own banner.
+  basketRest: {
+    title: 'Basket collateral held for the borrower’s side',
+    body: 'This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. Your borrower claim on this page releases them into your vault as free balance.',
+    unconfirmed: 'The held basket collateral could not be read just now. Nothing was sent; it is read again shortly.',
+  },
+
+  // #4537 C4 (Codex #4824 r5) — basket collateral still recorded for the
+  // lender's side because a leg's token refused the move at the lender's
+  // claim; collected later with `claimBasketSlices`.
+  basketSlices: {
+    title: 'Basket collateral still to collect',
+    body: 'Your lender claim on this loan could not move every share of its basket collateral: the token of each share below refused the move. Each share stays recorded for the lender’s side, and your lender position token is kept until it is collected. Try again to move what the tokens now accept.',
+    unconfirmed: 'Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.',
+    legsUnread: 'Basket collateral is still recorded for the lender’s side, but the amount of each share could not be read just now.',
+    action: 'Try again to collect',
+    confirmAction: 'Confirm — collect basket collateral',
+    handedOverIntro: 'Moved into your vault, as measured on arrival:',
+    keptIntro: 'Refused again by its token, and still recorded for you:',
+    allCollected: 'Every share is collected. Nothing more is recorded for the lender’s side of this loan.',
+    keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for you; collect it from the card on this page.',
+    receipt: {
+      youReceive: 'Each share whose token now accepts the move, into your vault as free balance. A share still refused stays recorded for a later try.',
+      youLock: 'Nothing.',
+      youMayOwe: 'Only network gas for this one transaction.',
+      youCanLose: 'Nothing. If every share is still refused, the transaction is refused and nothing moves.',
+      fees: 'None.',
+      whenThisEnds: 'When the transaction confirms.',
     },
   },
 
@@ -5444,13 +5666,16 @@ const copySource = {
       whenThisEnds:
         'When you turn them off, the lender position passes to someone else, or the loan ends.',
     },
-    keeperReady: 'A keeper you allow may send the extension for you.',
-    keeperNone:
-      'No keeper is allowed to extend this loan for you yet. In Settings, turn keeper access on and give a keeper the extend permission; then, with advanced mode on, switch that keeper on for this loan on this page.',
-    keeperPaused: 'Delegated keepers are paused protocol-wide, so no keeper can send an extension right now.',
-    keeperUnknown: 'We couldn’t check your keeper permissions for this loan.',
-    keeperRetired:
-      'This account has been replaced, so the keeper permissions it gave no longer count: no keeper can send an extension for it.',
+    extendAnyone:
+      'Both sides’ limits allow an extension, so anyone may send it in the window, at a rate inside both limits. No keeper permission is needed.',
+    extendHolderOnly:
+      'Both sides’ limits allow an extension, but the protocol’s automatic extension is switched off: only the borrower-position holder can send it, directly on the contract.',
+    extendAccountHeld:
+      'Both sides’ limits allow an extension, but this account is locked or replaced, so no one else may send it: only the account’s manager can, directly on the contract.',
+    extendAccountUnknown:
+      'Both sides’ limits allow an extension. Whether anyone else may send it depends on this account’s protection, which could not be read now. The account’s manager can always send it directly on the contract.',
+    extendNeedsBoth:
+      'No one can send an extension yet: both sides need limits on that share a rate and a new end date after the current one.',
     lenderFunding:
       'The borrower pays each extension’s charge from their vault. You receive it as interest, less the protocol’s usual cut, as at repayment.',
     reserve: {
@@ -5589,6 +5814,17 @@ const copySource = {
       // asset from the rest of the claim (a top-up made while the loan was
       // in a failed-liquidation state).
       extraCollateral: tmpl('{{amount}} of added collateral', ['amount']),
+      // #4537 C4 — basket collateral an in-kind close-out held for the
+      // borrower's side, released by the same claim.
+      basketRestHeld: tmpl('{{amount}} of basket collateral held for you', ['amount']),
+      // #4537 C4 (Codex #4824 r6) — a lender's basket slice an in-kind
+      // close-out recorded, moved to the lender's vault by the same claim.
+      basketSlice: tmpl('{{amount}} of basket collateral', ['amount']),
+      basketSlicesUnread: 'basket collateral (the amounts could not be read)',
+      // #4537 C4 (Codex #4824 r7) — why a lender whose claim already ran is
+      // still listed: a token refused its slice, which stays recorded.
+      whyBasketSlicesKept:
+        'Your claim ran, but a token refused part of its basket collateral. It stays recorded for you; collect it from the loan page.',
       // #2373 r3 — a payout the claim itself can still change.
       provisionalAmount: tmpl('{{payout}} (may change when you claim)', ['payout']),
       fallbackMayChange:
@@ -5729,6 +5965,99 @@ const copySource = {
     allWorking: 'Waiting for wallet…',
   },
 
+  basketAccept: {
+    // #4537 part F — the basket accept screen.
+    title: 'Accept a basket offer',
+    ledeBorrow:
+      'This lender accepts a basket as collateral: two or three of the assets below, pledged together for one loan.',
+    ledeLend:
+      'This borrower pledges a basket as collateral: the assets below together back one loan.',
+    loading: 'Reading the offer from the chain…',
+    readFailed: 'The offer could not be read. Try again before deciding.',
+    notFound: 'This offer is not open any more.',
+    notBasket: 'This offer is not a basket offer. Open it from the Offer Book.',
+    switchedOff: 'Basket loans are switched off on this network, so this offer cannot be accepted now.',
+    lendingNotPriced: 'The loan asset has no usable price now, so a basket loan cannot open.',
+    loanHeading: 'The loan',
+    principal: tmpl('Loan amount: {{amount}}', ['amount']),
+    rate: tmpl('Interest: {{pct}} a year', ['pct']),
+    term: tmpl('Term: {{term}}', ['term']),
+    cadence: tmpl('Interest payments: {{cadence}}', ['cadence']),
+    legsHeadingBorrow: 'Choose two or three assets to pledge',
+    legsHeadingLend: 'The basket',
+    pledge: tmpl('Pledge {{symbol}}', ['symbol']),
+    amountLabel: tmpl('Amount of {{symbol}}', ['symbol']),
+    legAmount: tmpl('Pledged: {{amount}}', ['amount']),
+    capLabel: tmpl('Your cap for {{symbol}}, as % of its value (optional)', ['symbol']),
+    capHint: 'Empty: the asset counts at its tier’s cap alone.',
+    capInvalid: 'Enter a percentage above 0 and at most 100, with at most two decimals.',
+    lenderCap: tmpl('The lender’s cap for it: {{pct}} of its value', ['pct']),
+    counts: tmpl('Counts at up to {{pct}} of its value if the loan opens now', ['pct']),
+    line: tmpl('Liquidation line: {{pct}}', ['pct']),
+    boundBorrow: tmpl(
+      'Your lowest accepted liquidation line for it: {{pct}}, the line it opens at now. If the line falls before the loan opens, the loan does not open.',
+      ['pct'],
+    ),
+    boundOffer: tmpl('The borrower’s lowest accepted liquidation line for it: {{pct}}', ['pct']),
+    boundAny: 'The borrower accepts any liquidation line for it.',
+    lineBelowBound: tmpl(
+      'The liquidation line for {{symbol}} is {{line}} now, below the borrower’s lowest accepted line of {{bound}}, so the loan would not open now.',
+      ['symbol', 'line', 'bound'],
+    ),
+    rateFarAbove: tmpl(
+      'This rate, {{pct}} a year, is far above the average for this term ({{average}}). The loan opens only if you accept that.',
+      ['pct', 'average'],
+    ),
+    rateFarBelow: tmpl(
+      'This rate, {{pct}} a year, is far below the average for this term ({{average}}). The loan opens only if you accept that.',
+      ['pct', 'average'],
+    ),
+    rateFarAck: 'I accept this rate as it is.',
+    tokenDetailsFailed:
+      'A token’s name or decimals could not be read, so an amount on this screen cannot be shown. Try again before signing.',
+    rateLinked:
+      'This offer’s rate follows the market reference, so the rate shown is the one it would open at now. You sign it as your limit: if the reference moves against you before the loan opens, the loan does not open.',
+    legFiguresPending: 'Reading this asset’s figures…',
+    legFiguresFailed: 'This asset’s figures could not be read. Try again before signing.',
+    pickTooFew: 'Choose at least two assets.',
+    pickTooMany: 'Choose at most three assets.',
+    pickNoAmount: 'Enter an amount for each asset you pledge.',
+    verdictHeading: 'If the loan opened now',
+    verdictPending: 'Checking whether the loan would open…',
+    verdictFailed: 'The opening check could not be read. Try again before signing.',
+    power: tmpl('Borrowing power: {{value}}', ['value']),
+    health: tmpl('Opening health factor: {{hf}}', ['hf']),
+    refused: tmpl('The loan would not open now: {{reason}}', ['reason']),
+    verdictNeedsWallet: 'Connect your wallet to check whether the loan would open for you: the check includes your account’s risk access.',
+    priceReadRetry:
+      'The price check ran out of room before it finished, so nothing was decided. Read it again before signing.',
+    readAgain: 'Read again',
+    legBlockedHolder: tmpl(
+      'The offer creator’s risk settings do not cover {{symbol}} now, so this basket cannot be accepted with it.',
+      ['symbol'],
+    ),
+    legBlockedTier: tmpl(
+      '{{symbol}} needs a higher risk level than your vault allows now. You can raise it under Settings → Risk access, then come back.',
+      ['symbol'],
+    ),
+    legBlockedAccess: tmpl(
+      'The risk-access rules block {{symbol}} for your account now: it needs a standing acknowledgement this screen cannot collect.',
+      ['symbol'],
+    ),
+    accessClear: 'The access check for each asset passed for the offer creator and for you, as the network stands now.',
+    accessGateOff:
+      'This network has the risk-access check switched off, so no asset was checked against the offer creator’s or your risk level.',
+    approvalsNote:
+      'Your wallet asks you to sign the terms, then to approve each token the loan takes from your wallet, then to send the transaction.',
+    submit: 'Sign and accept',
+    waiting: 'Checking before your wallet opens…',
+    back: 'Back to the Offer Book',
+    doneTitle: 'Basket loan opened',
+    doneBody:
+      'The loan is open. Its collateral assets are in the borrower’s own vault, locked to this loan until it ends.',
+    donePositions: 'See your positions',
+  },
+
   offers: {
     rentalListing: 'NFT rental',
     dailyFeeLoading: 'daily fee loading…',
@@ -5737,6 +6066,12 @@ const copySource = {
     yearly: 'yearly',
     collateralLabel: 'collateral',
     collateralNone: 'none',
+    // #4537 — a basket offer's collateral is two or three assets, never
+    // "none". A lender's basket offer names the assets it accepts; a
+    // borrower's names what it pledges.
+    collateralBasketAccepts: tmpl('a basket of two or three of {{assets}}', ['assets']),
+    collateralBasketPledges: tmpl('a basket of {{legs}}', ['legs']),
+    collateralBasketNotRead: 'a basket (its assets are not read yet)',
     // UX3-007 — shown only when the record positively flags the collateral
     // illiquid; absence is never presented as "liquid".
     // #2378 r2 — the flag is the offer's creation-time record; acceptance
@@ -6044,7 +6379,7 @@ const copySource = {
         '{{rate}} bps · offers #{{lenderId}} × #{{borrowerId}}',
         ['rate', 'lenderId', 'borrowerId'],
       ),
-      body: 'These top-of-book offers can cross. Anyone can execute this match and earn the matcher fee — you pay the network gas to execute it.',
+      body: 'These top-of-book offers can cross. Anyone who is neither the lender nor the borrower can execute this match and earn the matcher fee. You pay the network gas to execute it.',
       amount: tmpl(
         `{{amount}} {{symbol}} would match.`,
         ['amount', 'symbol'],
@@ -6094,9 +6429,20 @@ const copySource = {
       // #3327 — a signed offer whose maker limited who may take it, or
       // that needs a co-signer this app cannot ask yet: depth, no Fill.
       restrictedBadgeTooltip:
-        'A signed offer its maker has limited: it is reserved for one wallet, or each fill needs approval from the maker’s co-signer, which this app can’t request yet. It counts as depth but has no Fill button here.',
+        'A signed offer its maker has limited: it is reserved for wallets its maker chose, or each fill needs approval from the maker’s co-signer, which this app can’t request yet. It counts as depth but has no Fill button here.',
       reservedForOtherTaker:
         'This offer is reserved for another wallet, so it can’t be taken from this one.',
+      // #4810 — an order whose maker chose who may take it first: a named
+      // wallet, then a list, then everyone from a set time. This app sends
+      // no list proof, so a listed wallet waits for the open time too.
+      reservedForChosenTakers:
+        'This offer is open only to wallets its maker chose, and this app can’t yet show that a wallet is one of them, so it can’t be taken here.',
+      opensToAllAt: tmpl(
+        `This offer is open only to wallets its maker chose until {{when}}. From then, any wallet can take it.`,
+        ['when'],
+      ),
+      takerRuleMalformed:
+        'This offer’s rule for who may take it is not one the protocol accepts, so no wallet can take it.',
       needsCoSigner:
         'This offer needs its maker’s co-signer to approve each fill, and this app can’t request that approval yet, so it can’t be taken here.',
       feeAboveCap:
@@ -6864,6 +7210,17 @@ const copySource = {
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
       takeoverOffer:
         'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
+      // #4164 — the platform's exposure limit for the collateral asset.
+      exposureLimitReached:
+        'This offer can’t be taken right now: its collateral would take the total pledged in that asset past the platform’s limit for it. The room can come back as loans in that asset close or as the asset proves deeper markets. Nothing was sent.',
+      // #4399 — the asset's pledged total is short; new loans in it are
+      // stopped until a correction.
+      pledgeRecordShort:
+        'This offer can’t be taken right now: new loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected. Loans already open are not affected. Nothing was sent.',
+      // #4475 — the collateral's opening stamp is outside the bound the
+      // borrower's offer carries; loan creation would refuse it.
+      openingStampOutsideBound:
+        'The collateral’s liquidation line or discount is now outside the limit the borrower set on this request, so the loan would not open. Nothing was sent.',
       // A refusal we have no words for — the app can be older than the
       // deployment it is talking to, and this vocabulary grows by
       // appending. Says only what is certainly true.
@@ -6944,11 +7301,11 @@ const copySource = {
     // lives in a lazy chunk with a default-value fallback; these strings
     // are ABI-free and shared by both).
     faqQuestion: 'What fees does Vaipakam charge?',
-    // #3649 — the initiation fee is TERM-SCALED, so the answer states the
-    // rule with its four live settings, never one flat rate.
+    // #4226 — the opening fee is by the day, so the answer states the rule
+    // with its three live settings, never one flat rate.
     faqAnswer: tmpl(
-      `Vaipakam charges a loan initiation fee on the borrowed amount that depends on the loan’s term: {{basePct}} for a term of up to {{baseDays}} days, rising evenly to {{yearPct}} at {{yearDays}} days, and past {{yearDays}} days {{yearPct}} for every {{yearDays}} days of the term, pro rata. Vaipakam keeps {{yieldPct}} of the interest you earn. Late repayment adds 1% of the outstanding amount after day one, growing 0.5% per day, capped at 5%. Network gas is separate and goes to the blockchain, not to Vaipakam.`,
-      ['basePct', 'baseDays', 'yearPct', 'yearDays', 'yieldPct'],
+      `Vaipakam charges a loan opening fee on the borrowed amount that depends on the loan’s term: {{firstPct}} for a term of {{firstDays}} days, by the day for a shorter term, and past {{firstDays}} days {{firstPct}} plus {{yearPct}} a year for the days beyond, pro rata. Vaipakam keeps {{yieldPct}} of the interest you earn. Late repayment adds 1% of the outstanding amount after day one, growing 0.5% per day, capped at 5%. Network gas is separate and goes to the blockchain, not to Vaipakam.`,
+      ['firstPct', 'firstDays', 'yearPct', 'yieldPct'],
     ),
     // Non-committal variant for the disconnected /help fallback — the
     // exact loan-initiation and interest-fee percentages are live,
@@ -7139,6 +7496,7 @@ const copySource = {
     itemLabel: tmpl(`{{noun}} #{{id}} — {{what}}`, ['noun', 'id', 'what']),
     lenderProceeds: 'your proceeds',
     lenderRentalFeesNft: 'fees + your NFT back',
+    lenderBasketSlices: 'basket collateral still to collect',
     borrowerBufferBack: 'your buffer back',
     borrowerSurplus: 'surplus after liquidation, if any',
     borrowerResidual: 'residual after the internal match',
@@ -7297,7 +7655,6 @@ const copySource = {
       OwedAtDefaultRecorded: 'Amount owed at default recorded',
       OwedAtInternalMatchRecorded: 'Amount cleared by internal matching recorded',
       FallbackShortfallAtInternalMatch: 'Amount left unpaid at internal match recorded',
-      BackstopAbsorbedLoan: 'Loan absorbed by backstop',
       LoanExtended: 'Loan extended',
       LoanRefinanced: 'Loan refinanced',
       RefinancePayoffSettled: 'Loan refinanced',
@@ -7339,6 +7696,10 @@ const copySource = {
       LenderPaymentHeld: 'Payment held for the lender',
       HeldForLenderClaimed: 'Held payment claimed',
       HeldRecommittedToIntent: 'Held payment lent again',
+      ClaimRunConsentSet: 'Collection allowance changed',
+      ClaimRunFor: 'Collected for the holder',
+      GraceSaleOrderPosted: 'Grace-period sale order posted',
+      GraceSaleOrderEnded: 'Grace-period sale order ended',
       SettlementLegParked: 'Payment held in the payer’s vault',
       SettlementLegReleased: 'Held payment delivered',
       TreasuryShareParked: 'Protocol fee held in the vault',
@@ -7347,6 +7708,7 @@ const copySource = {
       HeldLegReleased: 'Held lender payment delivered',
       LenderLegPaid: 'Lender payment made',
       RepaymentPaidFromVault: 'Repayment paid from vault',
+      RepaidWithVaultAsset: 'Repaid by selling a vault token',
       CollateralAddedFromVault: 'Collateral added from vault',
       ForcedSaleFallbackDeferred: 'Collateral sale failed; it can be tried again',
       ExtensionFeeCharged: 'Initiation fee paid for the added term',
@@ -7390,6 +7752,7 @@ const copySource = {
       RewardEntryForfeitSettled: 'Rewards forfeited',
       AutoDailyDeducted: 'Daily rental fee paid',
       AutoExtendBorrowerCapsChanged: 'Automatic extension limits updated',
+      TermAfterContinuingSet: 'Term after continuing set',
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
       AutoListOptedOut: 'Automatic grace-period listing off',
@@ -7414,6 +7777,11 @@ const copySource = {
       BorrowingReserveFunded: 'Borrowing reserve funded',
       BorrowingReserveWithdrawn: 'Borrowing reserve withdrawn',
       BorrowingOpened: 'Borrowing opened',
+      RateAuctionOpened: 'Rate auction opened',
+      AuctionBidPlaced: 'Rate auction bid placed',
+      RateAuctionLoanOpened: 'Loan opened from a rate auction',
+      AuctionFundsHeld: 'Held for a rate auction',
+      AuctionFundsReleased: 'Released from a rate auction',
       BorrowingLoanAdded: 'Loan added to a borrowing',
       BorrowingLoanDropped: 'Loan left a borrowing',
       BorrowingLoanSeparated: 'Loan separated from its borrowing',
@@ -7444,7 +7812,9 @@ const copySource = {
       IntentCalmCheckSet: 'Auto-lend price check changed',
       LenderIntentIntegratorNamed: 'Auto-lend integrator named',
       LenderIntentRateTermsSet: 'Auto-lend rate link set',
+      RelendReturnsSet: 'Auto-lend setting to lend again what comes back changed',
       IntegratorShareSettled: 'Integrator fee share settled',
+      MatcherSliceSettled: 'Matcher fee share settled',
       ReferralShareSettled: 'Referral fee share settled',
       InviterBound: 'Invitation accepted',
       AccountClawedBack: 'Balance moved to the recovery address',
@@ -7452,8 +7822,6 @@ const copySource = {
       RefinancePayoffPermitSet: 'Refinance payoff permit signed',
       RefinancePayoffPermitCleared: 'Refinance payoff permit removed',
       RefinancePayoffPulled: 'Refinance payoff paid',
-      BackstopFilled: 'Funded by the backstop',
-      BackstopLoanClaimed: 'Backstop recovery claimed',
       BorrowerSurplusClaimed: 'Surplus claimed',
       ClaimRetryExecuted: 'Collateral sale retried',
       CollateralConsolidated: 'Collateral consolidated',
@@ -7462,7 +7830,6 @@ const copySource = {
       HFLiquidationTriggered: 'Liquidation triggered',
       IntentMatched: 'Order matched',
       IntentPriorityFill: 'Priority credit used for a fill',
-      LenderBackstopOptInSet: 'Backstop exit choice updated',
       LiquidationDiscounted: 'Liquidated at a discount',
       LiquidationFallback: 'Collateral sale failed',
       LiquidationFallbackOracleUnavailable: 'Collateral sale failed: no price available',
@@ -7471,10 +7838,28 @@ const copySource = {
       LoanFallbackPending: 'Settlement pending after a failed sale',
       LoanKeeperEnabled: 'Keeper permission updated',
       LoanPartiallyLiquidated: 'Loan partly liquidated',
+      BasketSaleSettled: 'Basket collateral sale settled',
+      BasketPeriodicInterestSettled: 'Interest paid from a basket collateral sale',
+      BasketLegSold: 'Basket collateral asset sold',
+      BasketLegReturned: 'Basket collateral asset returned to the vault',
+      BasketLiquidated: 'Basket loan liquidated',
+      BasketDefaulted: 'Basket loan defaulted',
+      BasketReduced: 'Basket loan reduced by a liquidation',
+      BasketReduceSettled: 'Basket loan reduce settled',
+      BasketRepaySettled: 'Basket loan repayment from a collateral sale',
+      BasketExitRun: 'Basket loan exit instruction ran',
+      BasketLegMoved: 'Basket collateral moved to the borrowing’s holder',
+      BasketInKindSplit: 'Basket loan closed out in kind',
+      BasketLegUnsold: 'Basket collateral asset could not be sold',
+      BasketLegSplit: 'Basket collateral asset split in kind',
+      BasketTreasuryShareTaken: 'Protocol share of a basket collateral asset taken',
+      BasketSliceHandedOver: "Basket collateral owed to the lender's side handed over",
+      BasketSliceKept: "Basket collateral owed to the lender's side, waiting for their claim",
+      BasketRestHeld: "Basket collateral held for the borrower's side until their claim",
+      BasketRestReleased: "Basket collateral held for the borrower's side claimed",
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',
-      OfferBackstopEligibilitySet: 'Backstop eligibility set',
       OfferCreatorFullTariffSet: 'Fee choice recorded for the offer',
       OfferKeeperEnabled: 'Keeper permission updated',
       OfferSaleProceedsCredited: 'Sale proceeds credited to the vault',
@@ -7499,6 +7884,9 @@ const copySource = {
       ApprovalForAll: 'Approval for all position NFTs',
       NFTMinted: 'Position NFT minted',
       OfferCreatedDetails: 'Offer created',
+      BasketLegsOffered: 'Offer collateral basket set',
+      BasketLegsOpened: 'Loan collateral basket set',
+      BasketLegsStamped: 'Basket collateral lines recorded',
       OfferCanceledDetails: 'Offer cancelled',
       OfferPriceGuardSet: 'Offer price guard updated',
       UserVaultCreated: 'Vault created',
@@ -7582,6 +7970,8 @@ const copySource = {
       NotificationFeeConsentSet: 'Paid notification billing consent updated',
       LenderIntentSet: 'Standing lending intent set',
       LenderIntentCancelled: 'Standing lending intent cancelled',
+      BasketSlotSet: 'Basket Auto-lend slot set',
+      BasketSlotCancelled: 'Basket Auto-lend slot cancelled',
       LenderIntentPrioritySet: 'Priority routing setting updated',
       LendingBalanceAdded: 'Added to Auto-lend balance',
       LendingBalanceSet: 'Auto-lend balance updated',
@@ -7699,7 +8089,7 @@ const copySource = {
     recourseTestListUpstreamUnread:
       'This wallet is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseOtherList:
-      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
+      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email {{supportEmail}}.',
     recourseBannedSource:
       'None of the lists this deployment screens against flags the wallet itself: it is flagged because the sender it declared when recovering tokens is. The flag lifts on its own once that sender is removed from the list that flags it.',
     // Shown AFTER the wallet's own line, when its declared recovery sender
@@ -7719,7 +8109,7 @@ const copySource = {
     recourseSenderTestListUpstreamUnread:
       'That sender is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseSenderOtherList:
-      'That sender is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
+      'That sender is on a sanctions list this network screens against. If you believe this is an error, email {{supportEmail}}.',
     recourseBannedSourceUnread:
       'This wallet also declared a sender when recovering tokens, and whether that sender is flagged too could not be checked just now. If it is, the wallet stays flagged until that sender is also removed from the list.',
     // The lookup itself failed: not even whether a sender was declared is
@@ -8015,6 +8405,7 @@ const copySource = {
     // tokenSecurity.gate*(leg): "The loan asset …" / "The collateral …".
     securityLegLoanAsset: 'loan asset',
     securityLegCollateral: 'collateral',
+    securityLegBasket: tmpl('collateral asset {{n}}', ['n']),
     counterAssetBorrowed: 'Borrowed asset',
     counterAssetCollateral: 'Collateral asset',
     liveFeesLoaded: 'Live fee terms loaded',
@@ -8231,6 +8622,10 @@ const copySource = {
     leftOut: tmpl(
       'Left out: {{oneAddress}} offers whose first fill was taken by the wallet that posted them, offers made at the moment they filled, and sale, offset and refinance offers.',
       ['oneAddress'],
+    ),
+    leftOutHeld: tmpl(
+      'Also left out: {{count}} signed offers reserved for named wallets that filled, were cancelled or ended before they opened to everyone. A reserved offer counts from when it opens.',
+      ['count'],
     ),
     rule: tmpl('Counted from offers posted in the window, at least {{min}} of them; times read as nearest rank.', ['min']),
     asOf: tmpl('Computed {{when}}.', ['when']),
@@ -8840,19 +9235,17 @@ const copySource = {
     feesHeading: 'Fees',
     treasuryFee: 'Treasury fee',
     treasuryFeeHint: 'Cut of interest at settlement.',
-    // #3649 — the bundle carries the BASE rate of a term-scaled fee.
-    loanInitiationFee: 'Loan initiation fee, base rate',
-    loanInitiationFeeHint: 'Charged once, at accept, for the shortest terms; the rate rises with a longer term.',
-    lifBaseTerm: 'Loan initiation fee, base term',
-    lifBaseTermHint: 'The longest term charged the base rate.',
-    lifYearlyRate: 'Loan initiation fee, yearly rate',
-    lifYearlyRateHint: 'The rate at the one-year point; a longer term pays this rate a year, pro rata. Between the base term and the one-year point the rate rises in a straight line.',
-    lifYearPoint: 'Loan initiation fee, one-year point',
-    lifYearPointHint: 'The term at which the yearly rate is reached.',
+    // #4226 — the bundle carries the FIRST-PERIOD rate of the opening fee.
+    loanInitiationFee: 'Loan opening fee, first-period rate',
+    loanInitiationFeeHint: 'Charged once, at accept: the rate for a loan of the whole first period. A shorter loan pays it by the day.',
+    lifFirstPeriod: 'Loan opening fee, first period',
+    lifFirstPeriodHint: 'The days the first-period rate covers; a loan up to this term pays that rate by the day.',
+    lifYearlyRate: 'Loan opening fee, yearly rate',
+    lifYearlyRateHint: 'Added by the day after the first period: a longer loan pays the first-period rate plus this rate for each year beyond the first period, pro rata.',
     liquidationHandlingFee: 'Liquidation handling fee',
     matcherFee: 'Matcher fee',
     matcherFeeHint:
-      'Paid to whoever submits a match: this rate of the initiation fee’s part above the treasury floor, counted on the fee before any referral cut. A borrower’s own instant borrow pays none.',
+      'Paid only to a third party who submits a match, never to the borrower or the lender of the loan: this share of the opening fee the borrower is charged. Accepting an offer yourself pays none, and neither does a borrower’s own instant borrow.',
     notificationFee: 'Notification fee (per loan side)',
     notificationFeeHint:
       'Charged in VPFI once per loan side, at the first paid-tier notification, to a wallet that agreed to pay it. This is the figure in force, which is the protocol’s default when governance has not set one.',
@@ -9052,6 +9445,12 @@ const copySource = {
     prepayListingBufferHint:
       'How far above the amount owed a listing’s price must be, so interest added before a buyer fills it is still covered.',
     prepayListingBufferUnset: 'not set, so every new listing is refused',
+    claimRun: 'Collection run by another',
+    claimRunHint:
+      'Whether a holder may allow anyone to run their side’s collection into the holder’s own vault after repayment. Off refuses new allowances and every such run; the holder’s own collection stays open.',
+    baskets: 'Basket collateral',
+    basketsHint:
+      'Whether an offer may name a basket: two or three collateral tokens in place of one. Off refuses new basket offers and the opening of a loan from one already posted; basket loans already open keep every step.',
     rewardsHeading: 'VPFI fee tariff and rewards',
     fullTariff: 'Full VPFI fee tariff',
     fullTariffHint:

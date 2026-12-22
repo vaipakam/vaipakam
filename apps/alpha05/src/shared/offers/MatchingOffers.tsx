@@ -10,8 +10,8 @@ import { formatBps, formatUtc } from '../ui/format';
 import { needFromAcceptCode } from '../risk/riskAccess';
 import { acceptErrorText, cadenceText, gateBlockText, stateText } from '../accept/acceptReview';
 import { MATCH_PAGE, type Matches, type MatchRow } from './matches';
-import type { MatcherTerms } from './reads';
 import { applyLimits, parseLimit, rateLadder } from './ladder';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -86,14 +86,12 @@ export interface MatchesView {
 export function OfferRow({
   role,
   row,
-  matcher,
   meta,
   onTake,
   takeDisabled,
 }: {
   role: AcceptRole;
   row: MatchRow;
-  matcher: MatcherTerms | null;
   meta: TokenMetaMap | null;
   onTake: (id: bigint) => void;
   takeDisabled: boolean;
@@ -116,11 +114,11 @@ export function OfferRow({
   else if (blocked?.kind === 'gate') blockedText = gateBlockText(blocked.block, copy, role);
   else if (blocked?.kind === 'moved') blockedText = text('accept.blockPositionMoved');
   else if (blocked?.kind === 'unread') blockedText = blocked.reason;
-  const f = row.preview && matcher !== null ? acceptFigures(row.preview, o.durationDays, matcher) : null;
+  const f = row.preview ? acceptFigures(row.preview, BigInt(offerTermNow(o))) : null;
   // A lender's line needs no protocol share: it states what leaves the
-  // wallet and the fee share that comes back, both from the preview.
+  // wallet and the borrower's fee taken from it, both from the preview.
   const payoff = role === 'lender' ? refinancePayoff(o) : null;
-  const lf = role === 'lender' && row.preview && matcher !== null ? lenderFigures(row.preview, o.durationDays, matcher, 0n) : null;
+  const lf = role === 'lender' && row.preview ? lenderFigures(row.preview, BigInt(offerTermNow(o)), 0n) : null;
 
   return (
     <li className="card offer-row" data-offer-id={o.id.toString()} data-takeable={blocked ? 'false' : 'true'} data-risk-step={ownStep ? 'true' : undefined}>
@@ -129,7 +127,7 @@ export function OfferRow({
           id: o.id.toString(),
           amount: amt(o.lendingAsset, terms.amount),
           rate: formatBps(terms.rateBps),
-          days: o.durationDays.toString(),
+          days: BigInt(offerTermNow(o)).toString(),
         })}
       </h3>
       <p className="tier-b">
@@ -157,7 +155,7 @@ export function OfferRow({
       {role === 'borrower' && f && (!blocked || ownStep) && (
         <p className="tier-b">
           {format('borrow.rowReceive', {
-            amount: amt(o.lendingAsset, f.received),
+            amount: amt(o.lendingAsset, f.toVault),
             fee: amt(o.lendingAsset, f.fee),
           })}
         </p>
@@ -167,7 +165,6 @@ export function OfferRow({
         <p className="tier-b">
           {format('lend.rowLend', {
             amount: amt(o.lendingAsset, lf.principal),
-            back: amt(o.lendingAsset, lf.feeBack),
             fee: amt(o.lendingAsset, lf.fee),
           })}
         </p>
@@ -276,7 +273,7 @@ export function MatchingOffers({
   const hidden = limited.aboveRate + limited.aboveLtv;
   const ladder = borrower ? rateLadder(live) : null;
   const row = (r: MatchRow) => (
-    <OfferRow key={r.offer.id.toString()} role={role} row={r} matcher={m!.matcher} meta={meta} onTake={onTake} takeDisabled={takeDisabled} />
+    <OfferRow key={r.offer.id.toString()} role={role} row={r} meta={meta} onTake={onTake} takeDisabled={takeDisabled} />
   );
 
   return (

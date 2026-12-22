@@ -10,6 +10,7 @@ import {RateModelFacet} from "../src/facets/RateModelFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RateModelMock} from "./mocks/RateModelMock.sol";
 import {RiskPremiumRateModel} from "../src/models/RiskPremiumRateModel.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title RateModelTest
 /// @notice #400 — pluggable quote-time rate model. Asserts the resolver view +
@@ -215,7 +216,7 @@ contract RateModelTest is SetupTest {
         // wallet + standing diamond approval.
         address ln = _provisionFundedActorWithVault("rmLender", mockERC20, 2_000 ether);
         vm.prank(ln);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -247,7 +248,10 @@ contract RateModelTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

@@ -1,8 +1,12 @@
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
+import { formatAbiItem } from 'viem/utils';
 import { PRICE_GUARD } from '../offers/priceGuard';
 import { guardConsequences, guardPostLeg, guardRows, postCall } from './guardPost';
 import { CREATE_ABI } from './postReview';
+import { signedProof } from './vaultCommit';
+
+const PROOF = signedProof(7n, 1_900n, '0xabcd');
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -24,15 +28,17 @@ function zeroParams(): Record<string, unknown> {
 
 describe('postCall', () => {
   it('posts with createOffer alone when no guard is armed', () => {
-    const call = postCall(CREATE_ABI, zeroParams(), null, 1_800n);
+    const call = postCall(CREATE_ABI, zeroParams(), null, 1_800n, PROOF);
     expect(call.functionName).toBe('createOffer');
     expect(call.args[1]).toBe(1_800n);
+    // The vault commitment's proof rides as the third argument (#3379).
+    expect(call.args[2]).toBe(PROOF);
     expect(call.abi).toBe(CREATE_ABI);
   });
 
   it('arms the guard first, then posts, in one batch that fails whole', () => {
     const params = zeroParams();
-    const call = postCall(CREATE_ABI, params, 500, 1_800n);
+    const call = postCall(CREATE_ABI, params, 500, 1_800n, PROOF);
     expect(call.functionName).toBe('multicall');
     const [calls] = call.args as unknown as [{ callData: Hex; allowFailure: boolean }[]];
     expect(calls.map((c) => c.allowFailure)).toEqual([false, false]);
@@ -42,12 +48,14 @@ describe('postCall', () => {
     expect(post.functionName).toBe('createOffer');
     // The deadline rides inside the batch's post step (#3412).
     expect(post.args?.[1]).toBe(1_800n);
+    expect(post.args?.[2]).toMatchObject({ proof: 1, nonce: 7n, deadline: 1_900n, sig: '0xabcd' });
     // Both steps' refusals stay nameable through the batch, each once.
     const errors = (call.abi as Abi).filter((i) => i.type === 'error').map((i) => (i as { name: string }).name);
     expect(errors).toContain('OfferPriceGuardUnpriced');
     expect(errors).toContain('ParameterOutOfRange');
     expect(errors).toContain('AmountMustBePositive');
-    expect(new Set(errors).size).toBe(errors.length);
+    const sigs = (call.abi as Abi).filter((i) => i.type === 'error').map((i) => formatAbiItem(i));
+    expect(new Set(sigs).size).toBe(sigs.length);
   });
 });
 

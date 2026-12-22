@@ -8,11 +8,13 @@ import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibReentrancyGuard, DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -135,11 +137,11 @@ contract PrepayListingFacet is
 
         ctx.status = loan.status;
         ctx.assetType = loan.assetType;
-        ctx.collateralAssetType = loan.collateralAssetType;
+        ctx.collateralAssetType = LibLoanCollateral.assetType(loan);
         ctx.principalAsset = loan.principalAsset;
-        ctx.collateralAsset = loan.collateralAsset;
-        ctx.collateralTokenId = loan.collateralTokenId;
-        ctx.collateralQuantity = loan.collateralQuantity;
+        ctx.collateralAsset = LibLoanCollateral.asset(loan);
+        ctx.collateralTokenId = LibLoanCollateral.tokenId(loan);
+        ctx.collateralQuantity = LibLoanCollateral.quantity(loan);
 
         // Floor legs — the repayment split at `asOfTimestamp`, through
         // `LibCollateralSettlement` (#2740). This call runs inside the
@@ -167,7 +169,7 @@ contract PrepayListingFacet is
         // defense-in-depth. #3205 part 2 — the OFFERER: the vault for an
         // ERC-721, the vault's escrow for this listing for an ERC-1155.
         ctx.borrowerVault = LibListingEscrow.offerer(
-            s.userVaipakamVaults[loan.borrower], loan.collateralAssetType, LibListingEscrow.key(false, loanId)
+            s.userVaipakamVaults[loan.borrower], LibLoanCollateral.assetType(loan), LibListingEscrow.key(false, loanId)
         );
     }
 
@@ -325,14 +327,14 @@ contract PrepayListingFacet is
             if (expected == address(0)) revert ExecutorNotSet();
             if (msg.sender != expected) revert NotExecutor(msg.sender, expected);
             LibVaipakam.Loan storage loan = s.loans[loanId];
-            if (loan.collateralAssetType != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, loanId);
-            return (loan.borrower, loan.collateralAsset, loan.collateralTokenId, loanId);
+            if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, loanId);
+            return (loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), loanId);
         }
         address pinned = s.offerPrepayListingExecutor[offerId];
         if (pinned == address(0) || msg.sender != pinned) revert NotOfferExecutor(offerId, msg.sender);
         LibVaipakam.Offer storage offer = s.offers[offerId];
-        if (offer.collateralAssetType != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, offerId);
-        return (offer.creator, offer.collateralAsset, offer.collateralTokenId, offerId);
+        if (LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC721) return (address(0), address(0), 0, offerId);
+        return (offer.creator, LibLoanCollateral.asset(offer), LibLoanCollateral.tokenId(offer), offerId);
     }
 
     /// @inheritdoc IVaipakamPrepayCallbacks
@@ -479,12 +481,10 @@ contract PrepayListingFacet is
         }
         // #2440 — the tracked balance and the event record what the vault
         // received.
-        amount = LibDelivery.pushMeasured(principalAsset, vaultAddr, amount);
-        LibVaipakam.recordVaultDeposit(borrower, principalAsset, amount);
         // Free balance, as every holder payout is (the policy's holder
         // classes credit the same ledger): it leaves only through the
         // holder's own withdrawal.
-        LibDepositoryLedger.credit(borrower, principalAsset, 0, amount);
+        amount = LibVaultArrival.freeMeasured(borrower, vaultAddr, principalAsset, amount);
         emit OfferSaleProceedsCredited(offerId, borrower, principalAsset, amount);
     }
 
@@ -666,9 +666,9 @@ contract PrepayListingFacet is
         // its listing escrow, which counts as part of the vault until the
         // sale, so the outflow is booked here, once. The listing accepts
         // only ERC-721 and ERC-1155 collateral (`NFTPrepayListingFacet`).
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC1155) {
+        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
             LibVaipakam.recordVaultWithdraw(
-                loan.borrower, loan.collateralAsset, loan.collateralTokenId, loan.collateralQuantity
+                loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), LibLoanCollateral.quantity(loan)
             );
         }
 

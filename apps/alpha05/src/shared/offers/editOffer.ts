@@ -23,7 +23,7 @@
  *   only the owner's own withdrawal reaches a wallet). The rate moves
  *   nothing;
  * - the change restarts the clock takers wait on before the new terms can
- *   be filled, and it ends any backstop eligibility the offer carried.
+ *   be filled.
  */
 import { erc20Abi, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, MetricsDashboardFacetABI, OfferMutateFacetABI } from '@vaipakam/contracts/abis';
@@ -46,6 +46,7 @@ import { FILL_AON } from './acceptTerms';
 import { moved } from './acceptOutcome';
 import { offerState } from './myOffers';
 import { CONFIG, OFFER_CANCEL, mayChangeOffer, tokenAcceptsApproval, type OfferState } from './reads';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -77,11 +78,13 @@ export interface EditOfferRecord {
   collateralAmount: bigint;
   collateralAmountMax: bigint;
   collateralAmountFilled: bigint;
+  /** The stored term; shown only through the one rule with {@link dueBy}. */
   durationDays: bigint;
+  /** #4734 — a dated request's due date; 0 when undated. */
+  dueBy: bigint;
   expiresAt: bigint;
   parallelSaleOrderHash: Hex;
   refinanceTargetLoanId: bigint;
-  backstopEligibleAfter: bigint;
   /** #3635 A — the offer's market link on its rate limit (0 = none) and its
    *  margin. An edit carries them unchanged: this app sets no link. */
   linkKind: number;
@@ -250,10 +253,10 @@ export function recordFrom(raw: Raw): EditOfferRecord {
     collateralAmountMax: raw.collateralAmountMax as bigint,
     collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
+    dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     expiresAt: BigInt(raw.expiresAt as bigint | number),
     parallelSaleOrderHash: raw.parallelSaleOrderHash as Hex,
     refinanceTargetLoanId: raw.refinanceTargetLoanId as bigint,
-    backstopEligibleAfter: BigInt(raw.backstopEligibleAfter as bigint | number),
     linkKind: Number(raw.linkKind ?? 0),
     linkMarginBps: Number(raw.linkMarginBps ?? 0),
   };
@@ -397,7 +400,7 @@ export async function readEditReview(own: OwnStateClient, diamond: Hex, offerId:
 
 const termsKey = (t: EditTerms) => [t.amount, t.amountMax, t.interestRateBps, t.interestRateBpsMax, t.collateralAmount, t.collateralAmountMax].join(',');
 // Every field of the offer, so any change the receipt could state (its terms,
-// what is filled, its backstop opt-in, its expiry) reopens the review.
+// what is filled, its expiry) reopens the review.
 const recordKey = (o: EditOfferRecord) =>
   (Object.keys(o) as (keyof EditOfferRecord)[])
     .sort()
@@ -471,7 +474,7 @@ export function editReceipt(r: EditReview, w: AmountWords, copy: Copy): Receipt 
           return [rangeText(o.collateralAmount, o.collateralAmountMax, coll, copy), rangeText(t.collateralAmount, t.collateralAmountMax, coll, copy)];
         },
       );
-    rows.push({ label: text('offerEdit.rowTerm'), value: { kind: 'text', text: format('offerEdit.termSame', { days: o.durationDays.toString() }) }, binding: false });
+    rows.push({ label: text('offerEdit.rowTerm'), value: { kind: 'text', text: format('offerEdit.termSame', { days: String(offerTermNow(o)) }) }, binding: false });
   }
   const m = r.move;
   if (m === null) rows.push({ label: text('offerEdit.rowMoves'), value: unknown(text('receipt.unknown')), binding: true });
@@ -507,7 +510,6 @@ export function editReceipt(r: EditReview, w: AmountWords, copy: Copy): Receipt 
   if (m?.kind === 'pull') consequences.push(text('offerEdit.pullHeld'));
   if (m?.kind === 'release') consequences.push(...routeNotes(r.route, r.facts.protection, copy));
   consequences.push(r.facts.minTermsAgeSec === null ? text('offerEdit.termsAgeUnread') : format('offerEdit.termsAge', { span: formatSpan(Number(r.facts.minTermsAgeSec)) }));
-  if (o !== null && o.backstopEligibleAfter !== 0n) consequences.push(text('offerEdit.backstopEnds'));
   if (o !== null && o.amountFilled > 0n) consequences.push(text('offerEdit.partFilled'));
   consequences.push(text('offerEdit.termFixed'), text('offerEdit.race'));
   if (r.dryRun === 'after-approval') consequences.push(text('offerEdit.dryRunAfterApproval'));

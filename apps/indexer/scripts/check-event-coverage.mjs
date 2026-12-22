@@ -42,6 +42,10 @@ const CHAIN_INDEXER = join(REPO_ROOT, 'apps', 'indexer', 'src', 'chainIndexer.ts
  *  is a conscious decision; removing the corresponding contract event
  *  later just makes the allowlist entry dead (harmless). */
 const DELIBERATELY_NOT_HANDLED = {
+  BasketSlotSet:
+    "#4537 — a basket Auto-lend slot's terms, link and accepted assets; folded by autoLendBook.ts (recordAutoLendBook, called from chainIndexer.ts) into auto_lend_slot under the zero collateral key and into basket_slot_assets, not by a branch here",
+  BasketSlotCancelled:
+    '#4537 — the basket slot\'s end; folded by autoLendBook.ts as BasketSlotSet is (the slot goes inactive and its accepted assets are removed)',
   LenderIntentRateTermsSet:
     "#3635 A / #3713 — a lender intent slot's market link and warnings mask; the indexer models no per-slot settings, and the app reads the slot's link from the contract",
   LoanInterestPaid:
@@ -92,6 +96,10 @@ const DELIBERATELY_NOT_HANDLED = {
     "#3752 — the run record of a close on the holder's instruction; the loan closes through SwapToRepayExecuted in the same transaction, which the indexer handles. Showing the closing as 'repaid by your instruction' is the indexer follow-up of #3752",
   ExitReductionRun:
     "#3752 — the run record of a reduction on the holder's instruction; the loan's principal and collateral change through SwapToRepayPartialExecuted in the same transaction, which the indexer handles",
+  BasketExitRun:
+    "#4537 C3c — the run record of the exit instruction on a basket loan; the loan closes or is reduced through BasketRepaySettled (kind 6 or 7) in the same transaction, which the indexer handles",
+  RepaidWithVaultAsset:
+    "#4210 — the record of a repayment paid by selling a token from the holder's vault; the loan closes or its principal falls through LoanRepaid / PartialRepaid in the same transaction, which the indexer handles. Showing the sale (token sold, proceeds, leftover) is the indexer follow-up of #4210",
   ExtensionFeeCharged:
     '#3649 — the added initiation fee an extension charges; the term and rate the loans row tracks change through LoanExtended in the same transaction, which the indexer already handles. The fee and the term paid for are not loans-row fields today',
   PartialCollateralWithdrawn:

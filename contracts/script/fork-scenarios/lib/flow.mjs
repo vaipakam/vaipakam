@@ -15,7 +15,7 @@
  *    default path, after which a wall-clock expiry is already in the past and
  *    every later offer dies on `OfferExpiryInPast`.
  */
-import { keccak256, encodeAbiParameters, maxUint256, toFunctionSelector } from 'viem';
+import { keccak256, encodeAbiParameters, getContractAddress, maxUint256, pad, toFunctionSelector } from 'viem';
 import {
   DIAMOND,
   ERC20,
@@ -60,6 +60,8 @@ export const ABIS = {
   // #3410 — the consent and caps setters and readers.
   autoLifecycleSettings: abi('AutoLifecycleSettingsFacet'),
   config: abi('ConfigFacet'),
+  // #4226 — the opening fee's per-day rule and its slices.
+  feeLevels: abi('FeeLevelsFacet'),
   offerCancel: abi('OfferCancelFacet'),
   numeraireConfig: abi('NumeraireConfigFacet'),
   repayPeriodic: abi('RepayPeriodicFacet'),
@@ -230,6 +232,13 @@ export async function offerParams(overrides = {}) {
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
     useFullTermInterest: true,
+    lifecycleFlex: 0,
+    integrator: ZERO,
+    linkKind: 0,
+    linkMarginBps: 0n,
+    rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: 0,
+    maxLiqDiscountBps: 10_000,
     ...overrides,
   };
 }
@@ -249,12 +258,121 @@ const requireAdmissible = (what, reason) => requireEnvelope('admission limits', 
   `the deployment refuses the scenario's ${what} on its own admission limit: ${reason}`);
 const refusalName = (reason) => String(reason ?? '').split('(')[0];
 
+/**
+ * #3379 B3 part 2c — the creator's `OfferPost` commitment, built the way an
+ * app builds it: from the offer's own fields and the set-aside rule
+ * `LibOfferCreate.creatorStake` states, never by asking the Diamond for a
+ * hash. It mirrors `contracts/script/lib/OfferPostCommit.sol`; a drift from
+ * the Diamond's rule makes the vault refuse every post through it, so the copy
+ * checks itself. The EIP-712 type is the header then the offer's fields in
+ * `CreateOfferParams` order, read from the compiled ABI.
+ */
+const OFFER_POST_HEADER = [
+  { name: 'nonce', type: 'uint256' },
+  { name: 'deadline', type: 'uint256' },
+  { name: 'setAsideAsset', type: 'address' },
+  { name: 'setAsideTokenId', type: 'uint256' },
+  { name: 'setAsideAmount', type: 'uint256' },
+];
+const PROOF_SIG = 1;
+const COMMITMENT_DEADLINE_SECONDS = 86_400;
+const LENDER = 0;
+const ERC20_ASSET = 0;
+const ERC721_ASSET = 1;
+const FALLBACK_RENTAL_BUFFER_BPS = 500n;
+
+function offerParamsFields() {
+  const fn = ABIS.offerCreate.find((e) => e.type === 'function' && e.name === 'createOffer');
+  const comps = fn?.inputs?.[0]?.components;
+  if (!comps?.length) throw new Error('fork-scenarios: could not read createOffer\'s params tuple from OfferCreateFacet.json');
+  return comps.map(({ name, type }) => ({ name, type }));
+}
+
+/**
+ * The address `account`'s vault has or will have: the Diamond creates it with
+ * CREATE2, salt = the owner, so it is known before it exists. Read, never
+ * created here, so a dry run for a wallet the Diamond refuses stays a dry run.
+ */
+export async function predictedVaultAddress(account) {
+  const known = await read(ABIS.vaultFactory, 'getUserVaultAddress', [account.address]);
+  if (known !== ZERO) return known;
+  const beacon = await read(ABIS.vaultFactory, 'getVaultBeacon');
+  const bytecodeHash = await pub.readContract({
+    address: beacon,
+    abi: [{ type: 'function', name: 'PROXY_INIT_CODE_HASH', stateMutability: 'view', inputs: [], outputs: [{ type: 'bytes32' }] }],
+    functionName: 'PROXY_INIT_CODE_HASH',
+  });
+  return getContractAddress({ opcode: 'CREATE2', from: DIAMOND, salt: pad(account.address), bytecodeHash });
+}
+
+async function rentalBufferBps() {
+  try {
+    const [, bps] = await read(ABIS.config, 'getRiskConfig');
+    return BigInt(bps);
+  } catch {
+    return FALLBACK_RENTAL_BUFFER_BPS;
+  }
+}
+
+/** `LibAutoRefinanceCheck.isCarryOver`, read from the public views. */
+async function isCarryOver(creator, p) {
+  if (!p.refinanceTargetLoanId) return false;
+  const loan = await read(ABIS.loan, 'getLoanDetails', [p.refinanceTargetLoanId]);
+  if (creator.address.toLowerCase() !== loan.borrower.toLowerCase()) return false;
+  const big = (v) => BigInt(v ?? 0);
+  if (big(p.collateralAmountMax) !== 0n && big(p.collateralAmountMax) !== big(p.collateralAmount)) return false;
+  if (big(p.collateralAmount) !== loan.collateralAmount
+    || BigInt(p.collateralTokenId) !== loan.collateralTokenId
+    || BigInt(p.collateralQuantity) !== loan.collateralQuantity) return false;
+  const lien = await read(ABIS.metrics, 'getLoanCollateralLien', [p.refinanceTargetLoanId]);
+  return lien.user !== ZERO && !lien.released;
+}
+
+/** What posting `p` sets aside: the header's asset, token id and amount. */
+async function offerStake(creator, p) {
+  const big = (v) => BigInt(v ?? 0);
+  const erc20Loan = Number(p.assetType) === ERC20_ASSET;
+  if (Number(p.offerType) === LENDER) {
+    if (erc20Loan) return [p.lendingAsset, 0n, big(p.amountMax) === 0n ? big(p.amount) : big(p.amountMax)];
+    return [p.lendingAsset, big(p.tokenId), Number(p.assetType) === ERC721_ASSET ? 1n : big(p.quantity)];
+  }
+  if (!erc20Loan) {
+    const prepay = big(p.amount) * big(p.durationDays);
+    return [p.prepayAsset, 0n, prepay + (prepay * (await rentalBufferBps())) / 10_000n];
+  }
+  if (Number(p.collateralAssetType) !== ERC20_ASSET) {
+    return [p.collateralAsset, big(p.collateralTokenId),
+      Number(p.collateralAssetType) === ERC721_ASSET ? 1n : big(p.collateralQuantity)];
+  }
+  if (await isCarryOver(creator, p)) return [p.collateralAsset, 0n, 0n];
+  return [p.collateralAsset, 0n, big(p.collateralAmountMax) === 0n ? big(p.collateralAmount) : big(p.collateralAmountMax)];
+}
+
+/**
+ * The full `createOffer` argument list for `creator` posting `p`: the offer,
+ * its `validUntil`, and the creator's signed `OfferPost` commitment in its
+ * vault's EIP-712 domain. Use for every write and dry run of `createOffer`.
+ */
+export async function createOfferArgs(creator, p) {
+  const vault = await predictedVaultAddress(creator);
+  const [setAsideAsset, setAsideTokenId, setAsideAmount] = await offerStake(creator, p);
+  const nonce = BigInt(`0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex')}`);
+  const deadline = BigInt(await chainNow()) + BigInt(COMMITMENT_DEADLINE_SECONDS);
+  const sig = await walletFor(creator).signTypedData({
+    domain: { name: 'Vaipakam Vault', version: '1', chainId: forkChain.id, verifyingContract: vault },
+    types: { OfferPost: [...OFFER_POST_HEADER, ...offerParamsFields()] },
+    primaryType: 'OfferPost',
+    message: { nonce, deadline, setAsideAsset, setAsideTokenId, setAsideAmount, ...p },
+  });
+  return [p, await txValidUntil(), { proof: PROOF_SIG, nonce, deadline, sig }];
+}
+
 export async function createOffer(creator, overrides = {}) {
   const offer = await offerParams(overrides);
-  const deadline = await txValidUntil();
-  const sim = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer', [offer, deadline], creator.address);
+  const args = await createOfferArgs(creator, offer);
+  const sim = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer', args, creator.address);
   if (!sim.ok) { requireAdmissible('offer', sim.name); throw new Error(`createOffer would revert: ${sim.name}`); }
-  const receipt = await tx(creator, { address: DIAMOND, abi: ABIS.offerCreate, functionName: 'createOffer', args: [offer, deadline] }, 'createOffer');
+  const receipt = await tx(creator, { address: DIAMOND, abi: ABIS.offerCreate, functionName: 'createOffer', args }, 'createOffer');
   return { offerId: BigInt(sim.result), offer, gas: receipt.gasUsed };
 }
 
@@ -267,14 +385,16 @@ export async function createOffer(creator, overrides = {}) {
  * `terms` parameter of `acceptOffer` already carries the exact names, types
  * and order the signature needs. Reading them from there means a contract-
  * side struct change reaches this harness through the ABI re-export, instead
- * of silently producing `AcceptSignatureInvalid()` against a stale hand-
- * written copy.
+ * of silently producing a refused signature against a stale hand-written
+ * copy.
  *
- * What this does NOT guard: `LibAcceptTerms`'s typehash STRING is written by
- * hand in Solidity, so it could in principle drift from the struct it
- * describes. That is a contract-side concern and no amount of deriving here
- * would catch it — checked by hand on 2026-09-24, the two agreed field for
- * field. The domain name is likewise not in the ABI and stays literal below.
+ * #3379 B3 part 2c-2: the acceptor's VAULT checks the signature, as an
+ * `Accept` commitment in its own domain: the vault header (the nonce, the
+ * deadline and what the accept sets aside), then every `AcceptTerms` field
+ * but `acceptor`, `nonce` and `deadline`, in struct order
+ * (`LibVaultCommitmentTypes.ACCEPT_TYPE`; `LibAcceptTermsTest` pins the type
+ * string to the encoding). The domain name is not in the ABI and stays
+ * literal below.
  */
 const ACCEPT_TERMS_FIELDS = (() => {
   const fn = ABIS.offerAccept.find((e) => e.type === 'function' && e.name === 'acceptOffer');
@@ -288,7 +408,37 @@ const ACCEPT_TERMS_FIELDS = (() => {
   return terms.components.map(({ name, type }) => ({ name, type }));
 })();
 
-const TYPES = { AcceptTerms: ACCEPT_TERMS_FIELDS };
+const ACCEPT_TYPES = {
+  Accept: [
+    ...OFFER_POST_HEADER,
+    ...ACCEPT_TERMS_FIELDS.filter(({ name }) => !['acceptor', 'nonce', 'deadline'].includes(name)),
+  ],
+};
+
+/** What accepting on `terms` sets aside in the acceptor's vault
+ *  (`LibAcceptTerms.stake`): a borrower's collateral on an ERC-20 loan. */
+function acceptStake(terms) {
+  const big = (v) => BigInt(v ?? 0);
+  if (Number(terms.offerType) !== LENDER || Number(terms.assetType) !== ERC20_ASSET) return [ZERO, 0n, 0n];
+  const t = Number(terms.collateralAssetType);
+  if (t === ERC20_ASSET) return [terms.collateralAsset, 0n, big(terms.collateralAmount)];
+  if (t === ERC721_ASSET) return [terms.collateralAsset, big(terms.collateralTokenId), 1n];
+  return [terms.collateralAsset, big(terms.collateralTokenId), big(terms.collateralQuantity)];
+}
+
+/** The acceptor's signature of its `Accept` commitment to `terms`. */
+export async function signAccept(acceptor, terms) {
+  const [setAsideAsset, setAsideTokenId, setAsideAmount] = acceptStake(terms);
+  return walletFor(acceptor).signTypedData({
+    domain: {
+      name: 'Vaipakam Vault', version: '1', chainId: forkChain.id,
+      verifyingContract: await predictedVaultAddress(acceptor),
+    },
+    types: ACCEPT_TYPES,
+    primaryType: 'Accept',
+    message: { ...terms, setAsideAsset, setAsideTokenId, setAsideAmount },
+  });
+}
 
 export async function acceptTerms(offerId, offer, acceptor, creator, overrides = {}) {
   const now = await chainNow();
@@ -373,12 +523,7 @@ export async function waitOutTermsAge(offerId) {
 export async function acceptOffer(offerId, offer, acceptor, creator, overrides = {}) {
   await waitOutTermsAge(offerId);
   const terms = await acceptTerms(offerId, offer, acceptor, creator, overrides);
-  const signature = await walletFor(acceptor).signTypedData({
-    domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: forkChain.id, verifyingContract: DIAMOND },
-    types: TYPES,
-    primaryType: 'AcceptTerms',
-    message: terms,
-  });
+  const signature = await signAccept(acceptor, terms);
   const sim = await simulate(DIAMOND, ABIS.offerAccept, 'acceptOffer', [offerId, terms, signature], acceptor.address);
   if (!sim.ok) { requireAdmissible('loan', sim.name); return { ok: false, reason: sim.name }; }
   const receipt = await tx(
@@ -514,15 +659,46 @@ export async function dynamicIncentiveBps(collateralAsset, principalAsset, soldC
 
 /** The live fee configuration a loan opened now would stamp. */
 export async function liveFees() {
-  const [treasuryFeeBps, lifBps] = await read(ABIS.config, 'getFeesConfig');
+  const [treasuryFeeBps] = await read(ABIS.config, 'getFeesConfig');
+  const [firstPeriodBps, firstPeriodDays, yearlyBps] = await read(ABIS.feeLevels, 'getLoanInitiationFee');
   const matcherBps = await read(ABIS.config, 'getLifMatcherFeeBps');
-  return { treasuryFeeBps, lifBps, matcherBps: BigInt(matcherBps) };
+  return {
+    treasuryFeeBps,
+    firstPeriodBps: BigInt(firstPeriodBps),
+    firstPeriodDays: BigInt(firstPeriodDays),
+    yearlyBps: BigInt(yearlyBps),
+    matcherBps: BigInt(matcherBps),
+  };
 }
 
-/** Loan-initiation fee on `amount`, and its matcher / treasury split. */
-export function lifSplit(amount, lifBps, matcherBps) {
-  const lif = (amount * BigInt(lifBps)) / 10_000n;
-  const toMatcher = (lif * BigInt(matcherBps)) / 10_000n;
+const LIF_YEAR_DAYS = 365n;
+
+/** #4226 — the opening fee's rate for `termDays` as `num / den` bps
+ *  (LibInitiationFee.rateFraction): the first-period rate by the day up to
+ *  the first period, then plus the yearly rate by the day past it. */
+function lifRateFraction(termDays, fees) {
+  const t = BigInt(termDays);
+  if (t <= fees.firstPeriodDays) return [fees.firstPeriodBps * t, fees.firstPeriodDays];
+  return [fees.firstPeriodBps * LIF_YEAR_DAYS + fees.yearlyBps * (t - fees.firstPeriodDays), LIF_YEAR_DAYS];
+}
+
+/** The rate a loan of `termDays` stamps, whole bps rounded down. */
+export function lifStampBps(termDays, fees) {
+  const [num, den] = lifRateFraction(termDays, fees);
+  return num / den;
+}
+
+/**
+ * The opening fee on `amount` for `termDays`, and its matcher / remainder
+ * split. `thirdPartyMatcher` is false for a direct accept and for a match a
+ * party to the loan sent: no slice is paid to a party (#4226), so the
+ * remainder (treasury and reserve, both paid to the treasury address) is
+ * the whole fee. No integrator or inviter takes part in these scenarios.
+ */
+export function lifSplit(amount, termDays, fees, thirdPartyMatcher = false) {
+  const [num, den] = lifRateFraction(termDays, fees);
+  const lif = (amount * num) / (den * 10_000n);
+  const toMatcher = thirdPartyMatcher ? (lif * fees.matcherBps) / 10_000n : 0n;
   return { lif, toMatcher, toTreasury: lif - toMatcher };
 }
 
@@ -757,11 +933,11 @@ export function termsFromOffer(offer) {
  * configuration, read from its getters, plus the asset-derived risk stamps as
  * the chain reports them for the collateral.
  */
-export async function liveStamps() {
+export async function liveStamps(termDays) {
   const fees = await liveFees();
   const [lenderBonusBps, treasuryBps] = await read(ABIS.config, 'getFallbackSplit');
   return {
-    treasuryFeeBpsAtInit: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: fees.lifBps,
+    treasuryFeeBpsAtInit: fees.treasuryFeeBps, loanInitiationFeeBpsAtInit: lifStampBps(termDays, fees),
     minHealthFactorAtInit: await read(ABIS.risk, 'getMinHealthFactor'),
     fallbackLenderBonusBpsAtInit: lenderBonusBps, fallbackTreasuryBpsAtInit: treasuryBps,
   };

@@ -37,6 +37,13 @@
       "class": "user",
       "why": "an ERC-20 transfer the holder approved"
     },
+    "AutoLifecycleFacet.extendLoanInPlace(uint256)": {
+      "class": "keeper",
+      "pass": "autoLifecycle",
+      "flag": "AUTO_EXTEND_ENABLED",
+      "evidence": "apps/keeper/src/autoLifecycle.ts",
+      "note": "#3934 (K3): open to anyone, rate and term by rule (previewExtension states both and any refusal); once per window, since a run moves the window; no service-capacity charge. The step's stop is the automatic-extension switch (cfgAutoExtendEnabled, AdminFacet.setAutoExtendEnabled): an automated run is refused while it is off; the global keeper pause (keepersPaused) does not reach this step, since no keeper approval is read. The borrower holder's manager may always extend. The keeper pass has its own arming flag, AUTO_EXTEND_ENABLED, shipped disarmed, and does not read keepersPaused"
+    },
     "AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool)": {
       "class": "user",
       "why": "the user's own setting"
@@ -45,21 +52,52 @@
       "class": "user",
       "why": "the user's own setting"
     },
-    "BackstopFacet.backstopFill(uint256)": {
-      "class": "keeper",
-      "pass": "positionUpkeep",
-      "flag": "BACKSTOP_FILL_ENABLED",
-      "evidence": "apps/keeper/src/positionUpkeep.ts",
-      "callerChooses": "which eligible borrower offer the backstop fills, and so which offer uses the day's room in its lending asset (first come, first served; the keeper's own order is oldest eligible first)",
-      "boundedBy": "the backstop's daily limit per lending asset per UTC day, a governed share of its lending capital in the asset (LibBackstopDailyLimit.consume, checked in MarketLedgerFacet.onSlotFilled, #3849); the borrower's own opt-in and its deadline, the offer's whole amount and terms, the pair's funded capital and exposure cap, and the liquidity, oracle-coverage, calm-price and sanctions gates (BackstopFacet.backstopFill, LibIntentFill.admitFill)"
-    },
-    "BackstopVaultImplementation.initialize(address)": {
-      "class": "init",
-      "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
-    },
     "CcipMessenger.initialize(address)": {
       "class": "init",
       "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
+    },
+    "CollateralConcentrationFacet.countPledged(address,uint256)": {
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "PLEDGE_COUNT_ENABLED",
+      "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
+    },
+    "BasketLiquidationFacet.triggerBasketDefault(uint256,uint256[],struct:LibSwap.AdapterCall[][])": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the basket default after grace; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketLiquidationFacet.triggerBasketLiquidation(uint256,struct:BasketSaleFacet.LegQuotes,struct:BasketSaleFacet.LegQuotes)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketOpenStepFacet.settleBasketPeriodicInterest(uint256,struct:BasketSaleFacet.LegQuotes)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the periodic interest sale on a basket loan; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketExitFacet.runBasketExit(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the exit instruction's close on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+    },
+    "BasketExitFacet.runBasketReduce(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the exit instruction's reduce on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+    },
+    "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
+      "class": "keeper",
+      "pass": "matcher",
+      "flag": "BASKET_MATCH_ENABLED",
+      "evidence": "apps/keeper/src/basketMatch.ts",
+      "note": "#4537 part D: the matcher's basket step reads each offer's kind (getOfferCollateral), keeps basket offers out of the single walk, previews with previewBasketMatch and simulates the send before it, because the preview does not run loan creation's own checks; ships disarmed"
+    },
+    "BasketSlotMatchFacet.matchBasketSlot(address,address,uint8,uint256)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the fill of a borrower basket offer from a lender's basket slot; the keeper's basket pass is part D of the basket work and ships disarmed"
     },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
@@ -69,14 +107,33 @@
       "class": "user",
       "why": "the borrower opens its own loan against its own token, under its own signed acceptance"
     },
-    "CollectionOfferFacet.fillSignedCollectionOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,struct:CollectionOfferFacet.SignedTake,struct:LibAcceptTerms.AcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
+    "SignedCollectionOfferFacet.fillSignedCollectionOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,struct:SignedCollectionOfferFacet.SignedTake,struct:LibAcceptTerms.AcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
       "class": "user",
       "why": "the borrower opens its own loan against its own token, from a lender's signed collection offer, under its own signed acceptance"
+    },
+    "ClaimFacet.runClaim(uint256,bool)": {
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "CLAIM_RUN_ENABLED",
+      "evidence": "apps/keeper/src/claimRunUpkeep.ts",
+      "note": "#4738: step 9, nominated by the indexer's ClaimRunConsentSet rows; runs a repaid loan's side whose holder's allowance is in force and whose claim is untaken, into the holder's own vault, paying the keeper nothing (#4736)"
     },
     "CollectionOfferFacet.matchCollectionOffer(uint256,uint256,bytes32[])": {
       "class": "gap",
       "issue": "#3688",
       "why": "pairs a collection offer with a posted borrower offer whose token is in the set, for the usual match share; the keeper matcher does not index collection offers yet"
+    },
+    "ConfidenceTierFacet.callStep(address)": {
+      "class": "keeper",
+      "pass": "liquidityConfidence",
+      "flag": "CONFIDENCE_READING_ENABLED",
+      "evidence": "apps/keeper/src/liquidityConfidence.ts"
+    },
+    "ConfidenceTierFacet.recordReading(address)": {
+      "class": "keeper",
+      "pass": "liquidityConfidence",
+      "flag": "CONFIDENCE_READING_ENABLED",
+      "evidence": "apps/keeper/src/liquidityConfidence.ts"
     },
     "ConsolidationFacet.consolidateCollateralToHolder(uint256)": {
       "class": "user",
@@ -117,6 +174,12 @@
       "pass": "exitRunner",
       "flag": "EXIT_RUNNER_ENABLED",
       "evidence": "apps/keeper/src/exitRunner.ts"
+    },
+    "GraceSaleFacet.postGraceSaleByAnyone(uint256,uint256,uint256,bytes)": {
+      "class": "keeper",
+      "pass": "graceSale",
+      "flag": "GRACE_SALE_ENABLED",
+      "evidence": "apps/keeper/src/graceSale.ts"
     },
     "InteractionRewardsFacet.compactRewardEntryIndex(address,uint256)": {
       "class": "keeper",
@@ -159,9 +222,9 @@
       "pass": "matcher",
       "flag": "HELD_RECOMMIT_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts",
-      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch"
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per held payment (the held amount is taken); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused"
     },
-    "LendingBalanceFacet.addLendingBalance(address,uint256)": {
+    "LendingBalanceFacet.addLendingBalance(address,uint256,uint256,bool,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
       "why": "the caller adds to its own lending balance from its own vault and wallet; nothing is owed to anyone else"
     },
@@ -197,7 +260,7 @@
       "pass": "matcher",
       "flag": "KEEPER_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts",
-      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the repaid loan's lender claims normally instead, and the keeper's matcher should disarm the step at the switch"
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the repaid loan's lender claims normally instead, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per repaid loan (the claim is consumed); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused"
     },
     "LenderIntentFacet.setLenderIntent(address,address,uint8,uint256,uint256,uint16,uint32,uint256,bool,uint64,bool,bool,struct:LibVaipakam.IntentRateTerms,uint64)": {
       "class": "user",
@@ -258,6 +321,34 @@
       "class": "user",
       "why": "the caller's own lender intent slot setting; no step waits on it"
     },
+    "RateAuctionFacet.bidRateAuction(uint256,uint256,uint256,uint256,bool,bool)": {
+      "class": "user",
+      "why": "a lender places its own bid with its own money; it serves that lender alone, so no keeper is owed"
+    },
+    "RateAuctionFacet.openRateAuction(struct:RateAuctionFacet.OpenRequest)": {
+      "class": "user",
+      "why": "a borrower opens its own rate auction with its own collateral; it serves that borrower alone, so no keeper is owed"
+    },
+    "RateAuctionSettleFacet.closeRateAuction(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "records the auction's lapse, or its rate and amount to fill, from the closing time; the keeper close pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.releaseAuctionBid(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "removes a bid's lien in its owner's own vault once the bid may be released (lapse, above the clearing step, or from the end time); the keeper release pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.releaseRateAuctionCollateral(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "removes the auction's collateral lien in the borrower's own vault after a lapse or from the end time; the keeper release pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.settleRateAuction(uint256,uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "opens the loans of the bids the close filled, from the close until the end time; a bid not settled by then is released and its loan never opens, so the keeper settle pass is to be built, disarmed, with the auction's keeper work"
+    },
     "ReferralFacet.bindInviter(address)": {
       "class": "user",
       "why": "the caller binds its own inviter, once, before its first loan as borrower; no step waits on it"
@@ -266,15 +357,11 @@
       "class": "user",
       "why": "arms a price-move guard for the caller's own next offer in this transaction (transient, keyed by the caller); no step waits on it"
     },
-    "OfferCreateFacet.createOffer(struct:LibVaipakam.CreateOfferParams,uint64)": {
+    "OfferCreateFacet.createOffer(struct:LibVaipakam.CreateOfferParams,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
-      "why": "the offer creator's own offer"
+      "why": "the offer creator's own offer, under its own commitment"
     },
-    "OfferCreateFacet.createOfferWithPermit(struct:LibVaipakam.CreateOfferParams,struct:ISignatureTransfer.PermitTransferFrom,bytes,uint64)": {
-      "class": "user",
-      "why": "the offer creator's own offer"
-    },
-    "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64)": {
+    "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
       "why": "the creator posts its own borrower offer, with its own collateral, naming the loan whose obligation it offers to take over; it serves the creator alone, so no keeper is owed"
     },
@@ -472,6 +559,11 @@
       "pass": "sequencerRecord",
       "flag": "SEQUENCER_RECORD_ENABLED",
       "evidence": "apps/keeper/src/sequencerRecord.ts"
+    },
+    "SequencerOutageRecord.record()": {
+      "class": "gap",
+      "issue": "#4455",
+      "why": "brings the platform's own sequencer outage record up to now from the guard's own feed; no one chooses a value. Unrecorded, the outage clock reads the feed's rounds live after the last record, and any history they no longer hold counts as outage for at most the unreadable-state cap. The keeper's sequencer record pass is to call it when the feed has a round newer than the record, shipped disarmed"
     },
     "PriceGuard.recordRate(address,bytes32)": {
       "class": "gap",
@@ -916,6 +1008,10 @@
       "flag": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/protocolUpkeep.ts"
     },
+    "VaultAssetRepayFacet.repayWithVaultAsset(struct:VaultAssetRepayFacet.SaleRepay,struct:LibSwap.AdapterCall[])": {
+      "class": "user",
+      "why": "the borrower-side holder sells their own vault token to repay their own loan; it serves that holder alone, so no keeper is owed"
+    },
     "VaultRecovery.cancelPositionMove(struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
@@ -1023,6 +1119,18 @@
     "VaipakamVaultImplementation.ledger(bytes)": {
       "class": "gated",
       "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
+    },
+    "VaultCommitments.onERC721Received(address,address,uint256,bytes)": {
+      "class": "user",
+      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
+    },
+    "VaultCommitments.onERC1155Received(address,address,uint256,uint256,bytes)": {
+      "class": "user",
+      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
+    },
+    "VaultCommitments.onERC1155BatchReceived(address,address,uint256[],uint256[],bytes)": {
+      "class": "user",
+      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
     },
     "VaultBeacon.cancelPin(address,uint64,bytes)": {
       "class": "gated",
@@ -1174,10 +1282,6 @@
       "class": "gated",
       "gate": "the account itself or one of its active signers (`_requireOwnerOrSigner` refuses any other msg.sender); it only moves Ready back to the Protected balance (#3344)"
     },
-    "BackstopFacet.setOfferBackstopEligible(uint256,uint64)": {
-      "class": "user",
-      "why": "the holder of a borrower offer's position token opts its own offer into backstop eligibility. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
-    },
     "CollectionOfferFacet.reduceCollectionLoans(uint256,uint16)": {
       "class": "user",
       "why": "the holder of a collection offer's position token reduces its own offer's loan count. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
@@ -1230,7 +1334,7 @@
       "class": "user",
       "why": "a preview read by eth_call: it runs the step without the sale and unwinds it, so nothing it does remains"
     },
-    "CollateralSwapFacet.swapCollateral(uint256,address,uint8,uint256,struct:LibSwap.AdapterCall[],uint64)": {
+    "CollateralSwapFacet.swapCollateral(uint256,address,uint8,uint256,struct:LibCollateralStamp.Bound,struct:LibSwap.AdapterCall[],uint64)": {
       "class": "user",
       "why": "the borrower position's manager swaps its own loan's collateral into an asset the lender position holder's slot agreed to (the manager check runs first, in CollateralSwapCheckFacet.requireSwapOpen); no step waits on it"
     },
@@ -1296,6 +1400,26 @@
       "pass": "crossCheckReading",
       "flag": "CROSS_CHECK_READING_ENABLED",
       "evidence": "apps/keeper/src/crossCheckReading.ts"
+    },
+    "BasketOfferFacet.createBasketOffer(struct:LibVaipakam.CreateOfferParams,struct:LibVaipakam.BasketLeg[],uint64)": {
+      "class": "user",
+      "why": "the offer creator's own basket offer"
+    },
+    "BasketAcceptFacet.acceptBasketOffer(uint256,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes)": {
+      "class": "user",
+      "why": "the acceptor's own signed acceptance of a basket offer"
+    },
+    "BasketSignedOfferFacet.acceptSignedBasketOffer(struct:LibSignedOffer.SignedOffer,struct:LibBasketAcceptTerms.CollateralLeg[],bytes,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
+      "class": "user",
+      "why": "the acceptor takes a signed basket offer for itself"
+    },
+    "BasketSlotFacet.setBasketSlot(address,uint8,struct:BasketSlotFacet.BasketSlotTerms,struct:LibVaipakam.BasketLeg[],bool,struct:LibVaipakam.IntentRateTerms,uint64)": {
+      "class": "user",
+      "why": "the lender's own basket Auto-lend slot"
+    },
+    "BasketSlotFacet.cancelBasketSlot(address,uint8)": {
+      "class": "user",
+      "why": "the lender's own basket Auto-lend slot"
     }
   }
 }

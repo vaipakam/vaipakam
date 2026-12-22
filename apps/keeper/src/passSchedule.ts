@@ -51,6 +51,7 @@ import { PASS_CADENCE_SEC as DELIVERY_CONFLICT_CADENCE_SEC, runRewardDeliveryCon
 import { PASS_CADENCE_SEC as RETURN_TRANSPORT_CADENCE_SEC, runRewardReturnTransport } from './rewardReturnTransport';
 import { PASS_CADENCE_SEC as PROTOCOL_UPKEEP_CADENCE_SEC, runProtocolUpkeep } from './protocolUpkeep';
 import { PASS_CADENCE_SEC as PREPAY_AUTO_LIST_CADENCE_SEC, runPrepayAutoList } from './prepayAutoList';
+import { PASS_CADENCE_SEC as GRACE_SALE_CADENCE_SEC, runGraceSale } from './graceSale';
 import { PASS_CADENCE_SEC as PROTECTED_ACCOUNT_CADENCE_SEC, runProtectedAccount } from './protectedAccount';
 import { PASS_CADENCE_SEC as STANDIN_REFRESH_CADENCE_SEC, runSanctionsStandInRefresh } from './sanctionsStandInRefresh';
 import { PASS_CADENCE_SEC as POSITION_UPKEEP_CADENCE_SEC, runPositionUpkeep } from './positionUpkeep';
@@ -166,7 +167,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // misreading (Codex #1913 r1 P1). The 1h TTL that was derived from
     // covers only the off-chain ADVISORY caches, which gate a Tier-3
     // PROMOTION. Demotion is a different path entirely: it re-quotes
-    // 0x/1inch fresh on every invocation and lowers `keeperTier` the
+    // 0x/1inch fresh on every invocation and holds the tier down the
     // moment realized liquidity degrades, with no window at all — the
     // file calls it the fail-safe direction.
     //
@@ -356,6 +357,12 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     run: runPrepayAutoList,
   },
   {
+    name: 'graceSale',
+    cadenceMinutes: GRACE_SALE_CADENCE_SEC / 60,
+    why: 'posts the grace-period sale of ERC-20 collateral; the order runs to the grace end, the shortest grace in the deploy settings is six hours (#4423), and every minute before it is posted is one no buyer can take it (#3334)',
+    run: runGraceSale,
+  },
+  {
     name: 'protectedAccount',
     cadenceMinutes: PROTECTED_ACCOUNT_CADENCE_SEC / 60,
     why: 'releases protected payouts and transfers and applies matured protected-mode changes; each is due the second its delay ends, and every staggered minute of the hour is already taken (#3088)',
@@ -380,7 +387,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // :04, :05, :09 and :10 modulo 15, the other hourly ones on :06, :14, :21,
     // :29, :44, :51 and :59).
     offsetMinutes: 36,
-    why: 'deducts each NFT rental\'s elapsed day, fills opted-in offers the backstop owes, and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day, a backstop deadline is days after opt-in and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
+    why: 'deducts each NFT rental\'s elapsed day and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
     // #3865 — the fallback-end pass (`fallbackEnd.ts`) runs in this slot,
     // after the position steps. Every minute of the hour already carries one
     // staggered pass, so it cannot have a minute of its own, and its finish

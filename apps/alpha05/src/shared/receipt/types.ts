@@ -56,6 +56,10 @@ export interface ReceiptRow {
   /** RB-ICONS: the row moves money or a token out of the wallet, or lets
    *  the protocol do so (an approval); it carries the money-out icon. */
   movesOut?: boolean;
+  /** #4444 — a line shown under the value, always (what a figure leaves out). */
+  note?: ReceiptText;
+  /** #4444 — how a figure is worked out, in words, one tap away. */
+  sum?: { label: string; body: readonly ReceiptText[] };
 }
 
 /** A titled statement on a review. */

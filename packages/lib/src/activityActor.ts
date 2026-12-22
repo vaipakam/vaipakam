@@ -148,9 +148,6 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // names; the action that moved it (liquidation, claim, cure, match)
   // represents the transaction.
   ['FallbackCustodyMoved', arg('counterparty')],
-  // #630 backstop Role B — surface the cash buyout on the loan timeline and
-  // the lender's activity feed. Actor = the paid lender-NFT owner.
-  ['BackstopAbsorbedLoan', arg('lenderNftOwner')],
   // #393 v1-d.2 auto-roll. When the borrower hasn't claimed yet the loan
   // stays Repaid, so this is the only signal the lender side closed (the
   // proceeds were re-liened into the owner's intent capital and the lender
@@ -169,6 +166,9 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // T-034 PR2 — settler / advancer is the meaningful actor.
   ['PeriodicInterestSettled', arg('settler')],
   ['PeriodicInterestAutoLiquidated', arg('settler')],
+  // #4537 C3a — a basket loan's periodic-interest sale: the settler ran it
+  // (and received the reward); the loan stays open.
+  ['BasketPeriodicInterestSettled', arg('settler')],
   // #2795 — the forced-sale breakdown is filed under whoever submitted the
   // sale (and received the bonus); a held extra paid on a handover under
   // the exiting holder it was paid to.

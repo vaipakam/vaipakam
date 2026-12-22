@@ -114,6 +114,12 @@ export const CLASSIFICATION = {
     class: 'born-off-chain',
     reason: 'which build of each service ran from when (#3921): seen as it ran, so no replay recreates it',
   },
+  signed_offer_withdrawals: {
+    class: 'born-off-chain',
+    reason:
+      'orders their makers withdrew from the book (#4810): final, so a restore must keep them, ' +
+      'or the old consent could list a withdrawn order again; no replay recreates them',
+  },
   failed_tx_range: {
     class: 'born-off-chain',
     reason: 'the failed-tx pass\'s checkpoints, gaps, audit windows and replaced ranges (#3918), kept with the records they describe',
@@ -159,6 +165,9 @@ export const CLASSIFICATION = {
   activity_participants: { class: 'replay-derived', reason: 'per-event participants, derived from activity_events (#3677)' },
   activity_participants_state: { class: 'replay-derived', reason: 'backfill watermark over activity_events (#3677)' },
   rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
+  collateral_legs: { class: 'replay-derived', reason: 'basket loan and offer legs, read from the Diamond at a settled block (#4537)' },
+  collateral_leg_reads: { class: 'replay-derived', reason: 'the block each basket holder was last read at (#4537)' },
+  basket_leg_stamps: { class: 'replay-derived', reason: 'each basket loan leg\'s tier and line at opening, from BasketLegsStamped (#4537)' },
   lender_pair_wait_daily: { class: 'replay-derived', reason: 'daily time-to-fill figures per pair, a pure function of offers, signed offers, loans and events (#4145)' },
   loan_principal_at_match: { class: 'replay-derived', reason: 'a loan\'s principal read pinned to each internal-match event\'s block (#4145 part 2b); written by the match handler from the same read #760 makes, so a replay rewrites it' },
   offer_position_token: { class: 'replay-derived', reason: 'each offer\'s position token id, fixed at creation, written by the offer insert and the stub heal and never pruned (#4145 part 2b); a replay rewrites it' },
@@ -166,6 +175,7 @@ export const CLASSIFICATION = {
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
+  basket_slot_assets: { class: 'replay-derived', reason: 'the assets each basket Auto-lend slot accepts with the owner\'s cap, folded from BasketSlotSet / BasketSlotCancelled alone (#4537)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
   user_vaults: {
     class: 'replay-derived',
@@ -196,6 +206,8 @@ export const CLASSIFICATION = {
       'cleared with notifications so band rows re-derive (#1450 r33)',
   },
   swap_to_repay_intents: { class: 'replay-derived', reason: 'chainIndexer-only writes (#1450 r32)' },
+  grace_sale_orders: { class: 'replay-derived', reason: 'grace-period sale orders from GraceSaleOrderPosted / GraceSaleOrderEnded and the intent fill and cancel events (#3334); chainIndexer-only writes' },
+  grace_sale_relay: { class: 'replay-derived', reason: 'the agent\'s relay status per grace-period sale order (#3334); cleared, the agent\'s pass hands every live order to the relay again (an idempotent submission) and records the answer afresh, and an ended order needs no status' },
   position_side_moves: { class: 'replay-derived', reason: 'chainIndexer-only writes from position-NFT Transfer logs (#3205)' },
   loan_orphans: {
     class: 'born-off-chain',
@@ -377,6 +389,11 @@ export const CLASSIFICATION = {
     reason:
       "the fee relayer's private spend ledger (#4201), keeper-private; a restore clears it with the shared queue it settles, so no send is left without its row, and the one cost is that the day's spend and per-signer counts start again from zero (the per-send cap and kept balance still hold). The operator's limits table is not written by any Worker and is not cleared",
   },
+  keeper_due_notice: {
+    class: 'replay-derived',
+    reason:
+      'automatic-step notice record (#4425), keeper-private; an empty table re-sends at most one notice per loan, due date, stage and holder whose moment the watcher still sees',
+  },
   keeper_ops_alert: {
     class: 'replay-derived',
     reason:
@@ -518,9 +535,9 @@ export const CLASSIFICATION = {
   keeper_tier_evidence: {
     class: 'replay-derived',
     reason:
-      'confidence-tier evidence (rule approved 2026-11-29), keeper-PRIVATE (keeper migration 0013) so no ' +
-      'other Worker can forge a step up; an empty table only restarts each asset\'s count toward its next ' +
-      'step (a step down never waits for it), and the chain\'s keeperTier is the record of every tier held',
+      'retired confidence-tier evidence (keeper migration 0013): since #4083 the tier is proven on chain ' +
+      '(ConfidenceTierFacet) and nothing writes this table; kept only because applied migrations are never ' +
+      'edited, and an empty table loses nothing',
   },
   keeper_market_source_answer: {
     class: 'replay-derived',

@@ -18,6 +18,9 @@ const review = (over: Partial<BorrowNowReview>): BorrowNowReview =>
     identity: 'x',
     risk: null,
     lif: null,
+    stamp: { lineBps: 8_000, discountBps: 350 },
+    lendingClass: 'liquid',
+    collateralClass: 'liquid',
     readAt: 0,
     ...over,
   }) as BorrowNowReview;
@@ -44,5 +47,45 @@ describe('borrow now, the wallet-draw ceiling (Codex round 11 on #3767)', () => 
   it('never states a ceiling above the collateral offered', () => {
     expect(walletDrawCeiling(review({ walletPart: 4n, allowance: 50n }))).toBe(10n);
     expect(walletDrawCeiling(review({ walletPart: 4n, allowance: 0n, approvalNeeded: true }))).toBe(4n);
+  });
+});
+
+describe('borrow now, the opening stamp on collateral with no market price (Codex #4490 r5)', () => {
+  it('signs no bound and says the line does not apply, and a changed class asks again', () => {
+    const none = review({ collateralClass: 'illiquid', stamp: null });
+    const rows = borrowNowReceipt(none, A, null, copy).rows.filter((r) => r.label.startsWith('openingStamp.'));
+    expect(rows.map((r) => (r.value.kind === 'text' ? r.value.text : ''))).toEqual(['openingStamp.notLiquid']);
+    expect(borrowNowKey(none)).not.toBe(borrowNowKey(review({})));
+  });
+  it('asks again when the lent asset’s class moves, which changes what the stamp does (Codex #4490 r6)', () => {
+    expect(borrowNowKey(review({ lendingClass: 'distrusted' }))).not.toBe(borrowNowKey(review({})));
+  });
+});
+
+describe('borrow now, each loan all in (#4444)', () => {
+  const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
+  const plan = {
+    fills: [
+      { source: { kind: 0, offerId: 1n }, amount: 600_000_000n, rateBps: 400n, collateral: 1n },
+      { source: { kind: 1, offerId: 2n }, amount: 400_000_000n, rateBps: 500n, collateral: 1n },
+    ],
+    total: 1_000_000_000n,
+    collateralLocked: 2n,
+  };
+  const planned = (lif: typeof LIF | null) => review({ state: { kind: 'plan', plan } as never, lif });
+  it('states one line per fill, each at its own rate', () => {
+    const rows = borrowNowReceipt(planned(LIF), A, null, copy).rows.filter((r) => r.label === 'allIn.rowLoan');
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.value.kind === 'text' && r.sum !== undefined && r.note !== undefined)).toBe(true);
+  });
+  it('an unread fee rule: each line is "not known now"', () => {
+    const rows = borrowNowReceipt(planned(null), A, null, copy).rows.filter((r) => r.label === 'allIn.rowLoan');
+    expect(rows.map((r) => r.value)).toEqual([
+      { kind: 'unknown', why: 'allIn.whyFee' },
+      { kind: 'unknown', why: 'allIn.whyFee' },
+    ]);
+  });
+  it('a fee rule changed between reading and signing asks for a new confirmation', () => {
+    expect(borrowNowKey(planned(LIF))).not.toBe(borrowNowKey(planned({ ...LIF, firstPeriodBps: 30n })));
   });
 });

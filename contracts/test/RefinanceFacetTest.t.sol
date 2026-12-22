@@ -10,6 +10,8 @@ import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
@@ -41,6 +43,8 @@ import {LibRefinancePayoff} from "../src/libraries/LibRefinancePayoff.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {LibIntegrator} from "../src/libraries/LibIntegrator.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
 
 /// @dev Drives {LibRefinanceNetting} directly. Each case runs inside ONE call,
 ///      because the record is transient: it is meant to live for one
@@ -133,19 +137,14 @@ contract RefinanceFacetTest is SetupTest {
     uint256 internal constant COLLATERAL = 1800 ether;
     uint256 internal constant OLD_RATE_BPS = 500;
     uint256 internal constant NEW_RATE_BPS = 400;
-    /// @dev The fee constants the fixture loan is born under (#1352 freeze):
-    ///      2% treasury cut on interest, 0.2% initiation fee, of which the
-    ///      matcher (on a direct accept, the accepting lender) takes 1%.
+    /// @dev The fee constants the fixture loan is born under: the treasury's
+    ///      cut on interest and a 0.2% opening fee for a 30-day loan. A
+    ///      third-party matcher takes a 20% slice of the fee charged; on a
+    ///      direct accept the accepting party made the fill and, being a party
+    ///      to the loan, is paid no slice (#4226).
     uint256 internal constant TREASURY_FEE_BPS = 1000; // #3649
     uint256 internal constant LIF_BPS = 20;
-    uint256 internal constant MATCHER_BPS = 100;
-
-    /// @dev #3649 stage 3 — the matcher's share is sized on the part of the
-    ///      initiation fee above the treasury floor (0.1% of P, rounded up).
-    function _aboveFloor(uint256 lif) internal pure returns (uint256) {
-        uint256 floor = (P * 10 + 9_999) / 10_000;
-        return lif > floor ? lif - floor : 0;
-    }
+    uint256 internal constant MATCHER_BPS = 2000;
 
     address internal newLender;
     uint256 internal newLenderPk;
@@ -167,7 +166,7 @@ contract RefinanceFacetTest is SetupTest {
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
 
         vm.prank(lender);
-        uint256 lenderOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lenderOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, OLD_RATE_BPS, COLLATERAL, 0),
             type(uint64).max
         );
@@ -178,7 +177,7 @@ contract RefinanceFacetTest is SetupTest {
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
         );
         vm.prank(borrower);
-        taggedOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL, oldLoanId),
             type(uint64).max
         );
@@ -238,7 +237,10 @@ contract RefinanceFacetTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -300,7 +302,6 @@ contract RefinanceFacetTest is SetupTest {
         vm.warp(block.timestamp + 15 days);
         (uint256 interest, uint256 treasuryFee, uint256 lenderDue) = _expectedSettlement(15 days);
         uint256 lif = (P * LIF_BPS) / 10_000;
-        uint256 matcherCut = (_aboveFloor(lif) * MATCHER_BPS) / 10_000;
         uint256 net = P - lif;
 
         uint256 oldLenderVaultBefore = _bal(_vault(lender));
@@ -324,8 +325,8 @@ contract RefinanceFacetTest is SetupTest {
         assertEq(_bal(_vault(newLender)), newLenderVaultBefore, "new lender's vault holds nothing afterwards");
         assertEq(
             newLenderWalletBefore - _bal(newLender),
-            P - matcherCut,
-            "new lender's wallet funds the principal and takes back the matcher share"
+            P,
+            "new lender's wallet funds the principal (no matcher slice to a party)"
         );
         assertEq(
             borrowerWalletBefore - _bal(borrower),
@@ -334,7 +335,7 @@ contract RefinanceFacetTest is SetupTest {
         );
         assertEq(
             _treasury() - treasuryBefore,
-            treasuryFee + lif - matcherCut,
+            treasuryFee + lif,
             "treasury accrues the interest cut and its share of the initiation fee"
         );
         // Treasury is the Diamond in this fixture: the Diamond's balance moves
@@ -376,6 +377,50 @@ contract RefinanceFacetTest is SetupTest {
         LibIntegrator.Refusal refusal
     );
 
+    /// @dev #4475 — replace the fixture's refinance request with one that
+    ///      carries the borrower's opening-stamp bound.
+    function _requestWithBound(uint16 minLine, uint16 maxDiscount) internal {
+        vm.warp(vm.getBlockTimestamp() + 1 days); // past the cancel cooldown
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).cancelOffer(taggedOfferId);
+        LibVaipakam.CreateOfferParams memory p =
+            _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL, oldLoanId);
+        p.minLiquidationLtvBps = minLine;
+        p.maxLiqDiscountBps = maxDiscount;
+        vm.prank(borrower);
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        RefinancePayoffPermitHelper.attach(address(diamond), borrower, mockERC20, taggedOfferId);
+        vm.warp(vm.getBlockTimestamp() + 15 days);
+    }
+
+    /// @notice #4475 — the replacement loan's stamp is taken against the
+    ///         bound the refinance request carries: at the bound it opens.
+    function test_4475_refinanceAtTheBoundOpens() public {
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        _requestWithBound(line, discount);
+        uint256 newLoanId = _accept();
+        LibVaipakam.Loan memory ln = LoanFacet(address(diamond)).getLoanDetails(newLoanId);
+        assertEq(ln.liquidationLtvBpsAtInit, line, "line");
+        assertEq(ln.liqDiscountBpsAtInit, discount, "discount");
+    }
+
+    /// @notice #4475 — one step outside the request's bound refuses the
+    ///         whole refinance; the old loan stays open.
+    function test_4475_refinanceLineOneStepBelowTheBoundIsRefused() public {
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        _requestWithBound(line + 1, discount);
+        _acceptExpectingRevert(
+            abi.encodeWithSelector(LibCollateralStamp.OpeningStampBelowBound.selector, line, line + 1, discount, discount)
+        );
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status),
+            uint8(LibVaipakam.LoanStatus.Active),
+            "old loan stays open"
+        );
+    }
+
     /// @notice #3682 — a refinance request naming an integrator pays it when
     ///         the request is accepted, and the settlement event names the
     ///         REPLACEMENT loan the accept opens (not the old one).
@@ -389,7 +434,7 @@ contract RefinanceFacetTest is SetupTest {
             _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL, oldLoanId);
         p.integrator = integ;
         vm.prank(borrower);
-        taggedOfferId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         RefinancePayoffPermitHelper.attach(address(diamond), borrower, mockERC20, taggedOfferId);
         vm.warp(vm.getBlockTimestamp() + 15 days);
 
@@ -513,6 +558,23 @@ contract RefinanceFacetTest is SetupTest {
         );
     }
 
+    /// @notice #3379 B3 part 2c — a carry-over request signed the way the
+    ///         scripts and the app sign it (`OfferPostCommit.post`) names the
+    ///         carry-over header (nothing new set aside), and the creator's
+    ///         vault takes it.
+    function test_CarryOver_SignedRequestPosts() public {
+        vm.warp(block.timestamp + 5 minutes + 1);
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).cancelOffer(taggedOfferId);
+        LibVaipakam.CreateOfferParams memory p =
+            _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL, oldLoanId);
+        assertTrue(OfferPostCommit.carryOver(address(diamond), borrower, p), "builder reads a carry-over");
+        vm.startPrank(borrower);
+        uint256 id = OfferPostCommit.post(borrowerPk, address(diamond), p, type(uint64).max);
+        vm.stopPrank();
+        assertTrue(OfferCancelFacet(address(diamond)).getOfferDetails(id).refinanceCarryOver, "carry-over request");
+    }
+
     /// @notice A request that pledges fresh collateral returns the old
     ///         collateral to the borrower, and the payoff nets the same way.
     function test_FreshPledge_ReturnsOldCollateral() public {
@@ -524,7 +586,7 @@ contract RefinanceFacetTest is SetupTest {
         vm.prank(borrower);
         OfferCancelFacet(address(diamond)).cancelOffer(taggedOfferId);
         vm.prank(borrower);
-        taggedOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        taggedOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, fresh, oldLoanId),
             type(uint64).max
         );
@@ -615,7 +677,7 @@ contract RefinanceFacetTest is SetupTest {
         vm.prank(standing);
         ERC20(mockERC20).approve(_vault(standing), type(uint256).max);
         vm.prank(standing);
-        uint256 lenderOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lenderOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, NEW_RATE_BPS, COLLATERAL, 0),
             type(uint64).max
         );
@@ -630,7 +692,7 @@ contract RefinanceFacetTest is SetupTest {
 
         assertEq(_bal(_vault(lender)) - oldLenderVaultBefore, lenderDue, "old lender paid the due");
         assertEq(borrowerWalletBefore - _bal(borrower), interest + lif, "borrower pays only the difference");
-        assertEq(_bal(address(this)) - matcherBefore, (_aboveFloor(lif) * MATCHER_BPS) / 10_000, "matcher share");
+        assertEq(_bal(address(this)) - matcherBefore, (lif * MATCHER_BPS) / 10_000, "matcher share");
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status),
             uint8(LibVaipakam.LoanStatus.Repaid),
@@ -723,7 +785,7 @@ contract RefinanceFacetTest is SetupTest {
     ///         loan alone.
     function test_UntaggedBorrowerOffer_IsAnOrdinaryLoan() public {
         vm.prank(borrower);
-        uint256 plain = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 plain = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, NEW_RATE_BPS, COLLATERAL, 0),
             type(uint64).max
         );

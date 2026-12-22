@@ -38,7 +38,7 @@ export function useUnrecognised(chain: SupportedChain, account: Hex) {
   const configured = world.indexer.origin !== null;
   const arrivals = useQuery<ArrivalsRead>({
     queryKey: worldKey(chain.chainId, 'vaultArrivals', account.toLowerCase()),
-    queryFn: () => readArrivals(world.indexer, chain.chainId, account),
+    queryFn: () => readArrivals(world.indexerFor(chain.chainId), chain.chainId, account),
     enabled: configured,
     refetchInterval: (q) => {
       const d = q.state.data;

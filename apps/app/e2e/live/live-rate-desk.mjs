@@ -136,7 +136,7 @@ function loadDiamondAbi() {
   const empty = [];
   try {
     for (const f of fs.readdirSync(dir)) {
-      if (!f.endsWith('.json') || f.startsWith('_')) continue;
+      if (!f.endsWith('.json') || (f.startsWith('_') && f !== '_shared.json')) continue;
       const parsed = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
       if (!Array.isArray(parsed) || parsed.length === 0) {
         empty.push(f);

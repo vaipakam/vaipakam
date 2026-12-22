@@ -319,8 +319,7 @@ then deploy.
    >      mirrors only. `ConfigFacet.setKeeperTier` is `KEEPER_ROLE`-gated
    >      and deployed everywhere, and it feeds loan-init LTV limits, so a
    >      retained role on Base is a live risk-affecting write. Also
-   >      `RewardCommitmentFacet.submitCommitmentBatch` and
-   >      `ClaimFacet.claimAsLenderViaBackstop`. Revoke from the old
+   >      `RewardCommitmentFacet.submitCommitmentBatch`. Revoke from the old
    >      address, then grant to the new one, per chain.
    >   2. **`rewardRemittanceKeeper` on Base** — a SEPARATE authority.
    >      `remitRewardBudget` authorises through `_checkRemitter`, which
@@ -551,6 +550,7 @@ then deploy.
       | `REWARD_COMMIT_ENABLED` | commitment-report pass skips | mirror→canonical commitment reporting |
       | `GRACE_DEFAULT_ENABLED` | grace-default pass skips — past-grace loans stay Active until someone else closes them | autonomous `triggerDefault` on past-grace loans (#2483) |
       | `PERIODIC_SETTLE_ENABLED` | periodic settler skips — an overdue periodic-interest period stays open until someone else settles it, so its lender is not paid the period's interest | autonomous `settlePeriodicInterest` on periods past grace, selling only the collateral the contract sizes to the shortfall (#2795) |
+      | `AUTO_EXTEND_ENABLED` | loan-extension pass skips — a loan whose borrower turned on automatic extension is not extended unless someone else (or the borrower) runs the extension, so it runs to its due date | autonomous `extendLoanInPlace` at the rule's rate and term (#3934 K3) |
       | `REWARD_SANCTIONS_KEEPER_ENABLED` | sanctions-hold observer skips — a held reward claimant goes unobserved, so its hold (and the custody-activation block it carries) can run past its window | observing held claimants, the owner settlement and resolving their held staging records (#2450) |
       | `REWARD_DAY_CLOSE_ENABLED` | day-close pass skips — no reward day is reported, finalized or broadcast unless someone makes those calls by hand, so the remit pass has no finalized day to fund and mirror users cannot claim | closing each elapsed reward day on every chain, finalizing it on Base and broadcasting it to the mirrors (#2612) |
       | `REWARD_CLOSE_OUT_ENABLED` | close-out pass skips — no elapsed day is proven closed, no transport remainder is parked, no retired custody era is finalized and no pending surplus is drained unless someone makes those permissionless calls by hand | proving elapsed reward days closed, finalizing retired custody eras, draining pending surplus on an active chain, parking finished transport remainders for the administrator's release and pruning exhausted transport cursors (#2984) |
@@ -566,14 +566,16 @@ then deploy.
       | `TIER_EXCLUSION_REFRESH_ENABLED` | the upkeep pass's tier-exclusion refresh step skips — a loan whose VPFI fee-tier exclusion record no longer matches what its status, position holder and encumbrance records derive keeps that record, so a vault owner can keep fee-tier credit on VPFI owed to another wallet (or lose credit on VPFI that is theirs), until a transfer, a claim or someone's permissionless `refreshTierExclusion` call re-derives it | keeping each loan's fee-tier exclusion derived from the chain's current state (#3097); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `REWARD_INDEX_COMPACT_ENABLED` | the upkeep pass's reward-entry index compaction step skips — settled reward entries stay in a wallet's index until its own claim (which retires at most 256 positions) or someone's permissionless `compactRewardEntryIndex` call, so that wallet's claim, its funding need and the Claim Center countdown keep walking them | keeping each wallet's reward-entry index to its unsettled entries (#3097); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `SANCTIONS_FLAG_REFRESH_ENABLED` | the upkeep pass's sanctions-flag refresh step skips — an address the oracle flags that no other path has registered stays unregistered, so during an oracle outage it can still move a position or receive a payout, and a registered address the oracle has since cleared stays registered, so during an outage it is still refused; loan parties are still re-screened by `rewardSanctionsHold` when that pass is armed | keeping the fail-closed sanctions registry in step with the oracle for vault owners, position recipients, payout recipients, rewarded keepers and refreshed addresses (#3097); needs `PROTOCOL_UPKEEP_ENABLED` too |
+      | `PLEDGE_SHORT_ALERT_ENABLED` | the upkeep pass sends no alert for an asset whose pledged total is short; the stop on new loans in that asset still holds and is still stated in the app and the readings | telling operators an asset's new loans are stopped by a short pledged total (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
+      | `PLEDGE_COUNT_ENABLED` | the upkeep pass makes no count of the live liens, so a short asset stays stopped until someone runs `countPledged` by hand or governance sets the total | correcting a short pledged total so new loans in the asset can open again (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `MATCH_AVAILABILITY_ENABLED` | the liquidator's internal match availability record skips — no window episode is recorded and no weekly report is posted; read-only, so nothing on chain waits on it, and the weeks it missed stay unmeasured |
       | `PREPAY_AUTO_LIST_ENABLED` | grace auto-list pass skips — an NFT-collateral loan in its grace window is not put up for sale at the protocol floor, so the grace window can pass unsold and the lender takes the NFT in kind at default, unless someone makes the permissionless `autoListAtFloorOnGrace` call by hand | listing NFT collateral at the floor during grace (#2984) |
+      | `GRACE_SALE_ENABLED` | grace-period sale pass skips — an ERC-20 loan on ERC-20 collateral in its grace period gets no sale order unless someone makes the permissionless `postGraceSaleByAnyone` call by hand, so the default at the grace end sells or moves the collateral without the earlier market attempt | posting the grace-period sale order of ERC-20 collateral (#3334) |
       | `PROTECTED_ACCOUNT_ENABLED` | protected account pass skips — a protected payout or position transfer past its delay stays queued, and a matured protected-mode change (an unlock, a lowered delay, an allowlist or signer addition, a signer removal, a scheduled replacement) stays pending, until the owner, a signer or someone else makes the permissionless release or finalize call by hand (since #3379 Stage B2 a protected-mode change is finalized on the account's vault, whose finalizer applies the Diamond's side in the same transaction) | releasing protected payouts and applying matured protected-mode changes (#3088) |
       | `PROTECTED_LOCK_ENABLED` | the protected account pass's Telegram LOCK step skips — a `LOCK` an owner sends to the user bot is recorded by the agent but no lock is made, and the request expires unanswered after an hour, so the owner must lock from the app (or have a signer do it) | locking a protected vault from Telegram (#3088) |
       | `PROTECTED_ALERTS_ENABLED` | the protected account pass's owner alerts skip — an owner hears nothing on Telegram or Push when their vault is locked, a payout is queued or a replacement is proposed, and learns of it only from the app (note: since #3379 Stage B2 the lock and proposed-replacement alerts stay silent even when armed, until the indexer reads the vault's events in Stage B4) | protected-mode owner alerts (#3088) |
       | `STANDIN_REFRESH_ENABLED` | the sanctions stand-in refresh pass skips — the testnet stand-in the clearance attestor reads is not re-published, so once it is older than the delisting timelocks' `oracleMaxAge` (7 days) their automated delisting route closes, until the admin calls `markUpdated()` by hand | keeping the testnet sanctions stand-in fresh (#3113) |
       | `POSITION_UPKEEP_ENABLED` | the position upkeep pass skips — no NFT rental's elapsed day is deducted, so a lender is paid the rent only when the renter repays, and a rental whose agreed days are all used is not closed until someone calls `autoDeductDaily` by hand | the daily NFT-rental deduction (#3097) |
-      | `BACKSTOP_FILL_ENABLED` | the position upkeep pass's backstop fill step skips — a borrower offer that opted into the backstop waits past its eligibility time with no fill until someone calls `backstopFill` by hand, and expires unfilled if nobody does | filling opted-in offers from the treasury-seeded backstop (#3097) |
       | `EXPIRED_TEARDOWN_ENABLED` | expired-teardown pass skips — a prepay listing past its loan's grace keeps the borrower position locked and its conduit approval live, a lender-sale listing past its expiry (or on a closed loan) keeps holding the borrower's partial repayment and collateral withdrawal, a swap-to-repay intent past its cancel grace keeps the position locked and the loan out of internal matching, and a listing, intent or vehicle offer (offset, sale, refinance request) whose position moved stays in place until cleared (#3336), unless someone makes the permissionless `cancelExpiredPrepayListing` / `teardownStaleSaleListing` / `cancelExpiredIntent` / `cancelOffer` call by hand (a closing path also clears a prepay listing or an intent) | tearing down expired listings and intents (#3097), and moved-position listings and vehicles (#3336) |
       | `VAULT_BEACON_UPKEEP_ENABLED` | vault-beacon upkeep pass skips — a Timelock current-version or revoke proposal past its delay, a vault owner's signed pin or unpin past its pin delay, and a signed pin-delay lowering past the current delay all stay pending (nothing lapses: each waits for whoever applies it), unless someone makes the permissionless `executeCurrentVersion` / `executeRevoke` / `executePin` / `executePinDelay` call by hand | applying VaultBeacon changes once their delay has passed (#3282) |
       | `PRICE_CHECKPOINT_ENABLED` | price checkpoint pass skips — no hourly price checkpoint is written unless someone calls the permissionless `checkpointHourlyPrices` by hand, so the #3359 forced-sale floor reads no checkpoint and every forced sale uses the full liquidation slippage cap (the behaviour before #3359; nothing is lost, sales just keep the wider floor) | the hourly checkpoints the forced-sale floor's calm test reads (#3384) |
@@ -1364,6 +1366,7 @@ For each table:
    and `failed_tx_range` (absent from pre-#3918 archives),
    `service_build_history` (absent from pre-#3921 archives), and
    `service_errors` and `service_error_hours` (absent from pre-#3922
+   archives), and `signed_offer_withdrawals` (absent from pre-#4810
    archives).
 
    > **The failed transaction record is restored, not replayed** (#3918).
@@ -1565,6 +1568,7 @@ DELETE FROM keeper_horizon_cursor; \
 DELETE FROM keeper_sanctions_screen; \
 DELETE FROM keeper_sanctions_watch; \
 DELETE FROM keeper_ops_alert; \
+DELETE FROM keeper_due_notice; \
 DELETE FROM keeper_private_nonce; \
 DELETE FROM keeper_private_send; \
 DELETE FROM safety_relayer_send; \
@@ -1600,12 +1604,16 @@ DELETE FROM facet_history; \
 DELETE FROM activity_participants; \
 DELETE FROM activity_participants_state; \
 DELETE FROM rate_curve_daily; \
+DELETE FROM collateral_legs; \
+DELETE FROM collateral_leg_reads; \
+DELETE FROM basket_leg_stamps; \
 DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
 DELETE FROM loan_principal_at_match; \
 DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \
+DELETE FROM basket_slot_assets; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \
@@ -1615,6 +1623,8 @@ DELETE FROM rental_rights; \
 DELETE FROM user_vaults; \
 DELETE FROM notifications; \
 DELETE FROM swap_to_repay_intents; \
+DELETE FROM grace_sale_orders; \
+DELETE FROM grace_sale_relay; \
 DELETE FROM position_side_moves; \
 DELETE FROM loan_reconcile_quarantine; \
 DELETE FROM loans; \
@@ -2065,10 +2075,10 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    from the offline record. Either way, BEFORE starting, set
    `KEEPER_ENABLED=false` and every per-pass flag (`REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`,
    `REWARD_COMMIT_ENABLED`,
-   `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`,
+   `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `AUTO_EXTEND_ENABLED`,
    `REWARD_SANCTIONS_KEEPER_ENABLED`,
    `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `ASSET_RANKINGS_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
+   `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `ASSET_RANKINGS_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
    file (`sudo -e /etc/vaipakam/keeper.env`), never by assuming what it held.
    Never paste a value from that file anywhere.
 

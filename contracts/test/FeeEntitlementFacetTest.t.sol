@@ -49,6 +49,7 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  FeeEntitlementFacetTest
@@ -128,7 +129,7 @@ contract FeeEntitlementFacetTest is SetupTest {
     function _createLenderErc20Offer() internal returns (uint256) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -160,7 +161,10 @@ contract FeeEntitlementFacetTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -355,7 +359,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         vm.prank(lender);
         IERC721(mockNft721).setApprovalForAll(address(diamond), true);
         vm.prank(lender);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -387,7 +391,10 @@ contract FeeEntitlementFacetTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -575,7 +582,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         // Name the silent zero: if the holder has no tier the control below
         // fails as "fixture cannot discount", which is indistinguishable from
         // the resolver reading the wrong party.
-        // `getVPFIDiscountTier` is the RAW `tierOf(vaultVpfiBalance)` read: it
+        // `getVPFIDiscountTier` is the plain `tierOf(shownVpfiBalance)` read: it
         // never calls `effectiveTierAndBps`, so it stays green in exactly the
         // silent-zero (unaged stake / cold accumulator) this probe exists to
         // detect. `getEffectiveDiscount` is what the settlement paths gate on,
@@ -736,7 +743,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         vm.warp(block.timestamp + 15 days);
 
         // The raw view is NOT the right probe (Codex #1957 r1 P2).
-        // `getVPFIDiscountTier` is `tierOf(vaultVpfiBalance(user))` — it never
+        // `getVPFIDiscountTier` is `tierOf(shownVpfiBalance(user))` — it never
         // calls `effectiveTierAndBps`, never applies the min-staking window and
         // never touches `VPFIDiscountAccumulatorFacet`, so it stays green in
         // exactly the silent-zero condition this probe exists to detect.
@@ -842,7 +849,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         p.prepayAsset = mockERC20;
         p.fillMode = LibVaipakam.FillMode.Partial;
         vm.prank(lender);
-        oid_ = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        oid_ = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.waitOutTermsAge(address(diamond), oid_);
     }
 
@@ -888,12 +895,12 @@ contract FeeEntitlementFacetTest is SetupTest {
         vm.clearMockedCalls();
         LibVaipakam.FeeEntitlement memory fe = _assertKeptFeeBound(loanId);
         // The figure is the host's measured receipt, clamped to what was handed
-        // to the host: the list fee less the accepting caller's matcher share
-        // (1% of the part above the floor, so the handed amount is at least 99%
-        // of the list fee). Below that the measured figure is recorded as is.
+        // to the host: the whole list fee, since a direct accept pays no
+        // matcher slice (#4226). Up to that the measured figure is recorded
+        // as is.
         assertLe(fe.keptFeeOpen, kept, "never more than the host reported");
         assertLe(fe.keptFeeOpen, listFee, "never more than the list fee");
-        if (kept * 100 <= listFee * 99) assertEq(fe.keptFeeOpen, kept, "the kept fee is the host's measured figure");
+        if (kept <= listFee) assertEq(fe.keptFeeOpen, kept, "the kept fee is the host's measured figure");
     }
 
     /// @dev A real accept with the borrower at a fuzzed hold-discount tier:
@@ -1098,7 +1105,7 @@ contract FeeEntitlementFacetTest is SetupTest {
     function _createBorrowerErc20OfferTargeting(uint256 target) internal returns (uint256) {
         ERC20Mock(mockCollateralERC20).mint(borrower, PRINCIPAL * 2);
         vm.prank(borrower);
-        uint256 oid_ = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 oid_ = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1130,7 +1137,10 @@ contract FeeEntitlementFacetTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

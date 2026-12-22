@@ -15,13 +15,14 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  *           cap from it by self-call;
  *         - `CollateralLienFacet`: every collateral lien change (release,
  *           decrement, increment, re-create) runs there by self-call, split
- *           off `EncumbranceMutateFacet`.
+ *           off `EncumbranceMutateFacet`, and every lien opening states its
+ *           loan to the vault there (#3379 B3 2c-3c).
  *         A Diamond that cuts a caller without them reverts
  *         `FunctionDoesNotExist` at that self-call.
  */
 library LibTestCollateralCut {
     function concentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](20);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -29,16 +30,35 @@ library LibTestCollateralCut {
         s[4] = CollateralConcentrationFacet.getConcentration.selector;
         s[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         s[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        s[7] = CollateralConcentrationFacet.setExposureLimit.selector;
+        s[8] = CollateralConcentrationFacet.getExposure.selector;
+        s[9] = CollateralConcentrationFacet.previewNewExposure.selector;
+        s[10] = CollateralConcentrationFacet.openingCap.selector;
+        s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
+        s[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
+        s[13] = CollateralConcentrationFacet.countPledged.selector;
+        s[14] = CollateralConcentrationFacet.setPledgedAmount.selector;
+        s[15] = CollateralConcentrationFacet.getPledgeRecord.selector;
+        s[16] = CollateralConcentrationFacet.getOpeningStamp.selector;
+        s[17] = CollateralConcentrationFacet.openingStampOutsideBound.selector; // #4475
+        s[18] = CollateralConcentrationFacet.openingStampOutsideBoundOf.selector; // #4475
+        s[19] = CollateralConcentrationFacet.requireHandoverAdmitted.selector; // #4164 / #4475
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](12);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
         s[3] = CollateralLienFacet.recreateCollateralLien.selector;
         s[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
         s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
+        s[6] = CollateralLienFacet.pledgeRecordStep.selector;
+        s[7] = CollateralLienFacet.stateCollateralTerms.selector; // #3379 B3 2c-3c
+        s[8] = CollateralLienFacet.decrementBasketLegLien.selector; // #4537 part B
+        s[9] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
+        s[10] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
+        s[11] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
     }
 
     /// @notice `cuts` with both collateral hosts appended.

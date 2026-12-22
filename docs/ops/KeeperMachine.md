@@ -550,6 +550,140 @@ To stop it, `systemctl disable --now vaipakam-safety-relayer`. Its display
 copy then goes stale, and after ten minutes the agent refuses new messages
 as "not running"; queued messages expire by their own deadline.
 
+## 4c. The auto-pause watcher (#4190)
+
+The watcher reads four signals on every network each minute and, when one of
+them holds long enough to show a real fault, calls the Diamond's
+`autoPause(reason)`: a timed pause that ends by itself. It is a first
+response only. A real fault needs a standing pause by the Pauser Safe before
+the window ends, and every pause alert says when that is.
+
+**What it is.** The keeper's own attested bundle, started as
+`keeper-host.mjs --auto-pause` by `vaipakam-auto-pause.service`, with its own
+env file (`/etc/vaipakam/auto-pause.env`, template `auto-pause.env.example`),
+its own key and its own lease (`auto-pause`). Its key holds the Diamond's
+`WATCHER_ROLE` and nothing else, never `PAUSER_ROLE`; on a network where it
+holds any other role, or not that one, the watcher reads and alerts and sends
+nothing. It refuses to start while `KEEPER_PRIVATE_KEY` or
+`SAFETY_RELAYER_PRIVATE_KEY` is in its environment, and the keeper and the
+fee relayer refuse `AUTO_PAUSE_PRIVATE_KEY` in theirs. The updater installs
+the unit with every kit and restarts it when it is running; it never enables
+it. Its state is in the keeper's private database (migration `0022`); it
+writes nothing to the shared database.
+
+**The four signals.**
+
+1. **Price guard distrusted.** An open pair's asset reads Divergent on the
+   price guard on every read for 15 minutes, over at least 3 reads.
+2. **Withdraw room nearly gone.** An asset's outflow room is below 5% of its
+   capacity on every read for 30 minutes.
+3. **Code changed.** The live code no longer matches the network's
+   storage-layout anchor, the record the bundle carries. A change whose
+   owner-only step was taken by the owner the bundle records (the Timelock's
+   `CallExecuted` on the changed contract, or before handover the recorded
+   admin's own transaction to it) alerts "record update owed" and never
+   pauses. The owner's call must be the change itself: for a proxy upgrade, a
+   call to the proxy, or to the Diamond, whose data names the new
+   implementation; another owner call that only shares the transaction
+   explains nothing. For
+   the vault beacon, whose executions anyone may send after the wait, the
+   step judged is the proposal the execution took, with the owner read at the
+   proposal's block; a guardian revoke onto a
+   registered security successor is explained too. An adapter's migration
+   (the aggregator's own call, or anyone's once a version floor mandates it)
+   is explained by the template: the Diamond moves the adapter only onto the
+   adapter template it names, and that template's publication is judged as
+   its own change. A change without such a
+   step pauses once a later block confirms it, and, where
+   `AUTO_PAUSE_SECOND_RPC_<chainId>` is set, once the second endpoint reads
+   the same code. When the code matches its record again, the clearance is
+   posted.
+   The watcher keeps the last block and fingerprint it verified, and after a
+   restart scans for change transactions only from that block. A network with
+   no anchor, or a change it cannot place (no verified block stored), reports
+   and never pauses on this signal; the launch check refuses arming then.
+4. **A record says more is spoken for than is held.** A vault's liened plus
+   held amount of an asset is above its balance, or, where the Diamond is the
+   treasury, the treasury record is above the Diamond's balance, at two reads
+   at least 5 minutes apart in different blocks. Each run reads the vaults
+   with open signals, the vaults that moved since the last run, and a slice
+   of every vault; the whole sweep completes within a day, and the operators
+   hear when it does not. The assets read are every ERC-20 a loan, an offer
+   (on the book or signed), an Auto-lend slot or a lending balance names, the
+   network's VPFI, and those listed in `AUTO_PAUSE_LEDGER_EXTRA_ASSETS` (a
+   treasury conversion output, for one). A plain deposit opens no lien and no
+   held amount, so an asset only deposited cannot read short. An asset on
+   `AUTO_PAUSE_ALERT_ONLY_ASSETS` (one that rebases or takes a fee in
+   transfer) alerts only.
+
+**Two alerts beside the signals**, neither of which pauses: any ownership
+transfer, or one started, on a watched contract (the Diamond, the vault
+beacon, the anchor's proxies and the Timelock), including a grant or revoke
+of an owner role; and any gap longer than ten minutes in the watcher's own
+runs on a network. Any notice the watcher could not post (no operator
+channel, a failed post, a fenced chain) is kept in its outbox and posted again
+at the start of later runs until it goes out.
+
+The pause itself is a send like any other keeper send: just before signing,
+the watcher checks the epoch fence (the indexer's settled Diamond is still the
+configured one) and sends nothing when it refuses. It is signed under the
+keeper's signing guard: the fee fields must sit within the chain's gas
+ceilings (`GAS_MAX_FEE_PER_GAS_WEI`, `GAS_MAX_PRIORITY_FEE_PER_GAS_WEI`,
+`GAS_MAX_TX_FEE_WEI` in the watcher's own env file, the built-in ceilings
+when unset), and a held pause is posted to the operator chat and tried again
+next run. Like a keeper pass, the run answers for the lease acquisition it
+started under: each signature renews that acquisition and each broadcast
+checks that the broadcast margin is still left, so a run that outlives its
+lease (a suspended machine, a stalled read) discards the signed pause. What the change scan found holds only for the chain it read: the
+last block scanned is kept with its hash, and when a reorg replaces it every
+explanation and unexplained change the scan held is dropped and the range is
+placed again from the last match. The block where the code last matched and
+the ownership scan's last block are kept with their hashes too; when a reorg
+replaces one, that cursor steps back 256 blocks and the range is read again
+from there, so an ownership move a reorg brings in is still posted. Each change log is
+judged on its own, so two upgrades of one proxy in one transaction are two
+changes. A new unexplained change needs its own later-block confirmation.
+
+**Signals 1 and 2 alert only** until the per-asset pause entry (#4498) is on
+chain: pausing the whole platform for one asset is more than either signal
+justifies. They still count and post as the others do.
+
+**Waiting on the keeper.** The watcher writes a network's rows only once the
+keeper has adopted the Diamond the watcher is configured for
+(`keeper_deployment`): the keeper refuses private rows written before its
+record, and it owns the reset when the Diamond changes. Until then the
+watcher reads nothing on that network and posts that it is not watching. It
+also records the Diamond its own rows were written for, and drops them if
+that differs. If the audit record of a send cannot be written, the send's
+alert says so and a later run writes it.
+
+**Settings.** The holds, the reads, the floor and the asset lists are
+settings in the env file, each bounded; a value out of bounds stops the
+service at start-up. The values in force are printed at start-up and posted
+to the ops chat, and so is every change.
+
+**What it never does.** It never sends while not armed, while the platform is
+already paused, while an automatic window is open, before the on-chain
+cooldown ends, or without its lease. Each of those is posted as "TRIPPED ...
+Not sent" with the reason. Every send is recorded with its reason and
+transaction in `keeper_auto_pause_send`.
+
+**Turning it on** (each step needs the owner's OK):
+
+1. Create a fresh account for the watcher, grant it `WATCHER_ROLE` on each
+   network's Diamond (through the Timelock where it owns the roles), and fund
+   it with what one pause send costs.
+2. Write `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
+   with the database settings, the RPCs and, where there is one, a second
+   endpoint per network.
+3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
+   `journalctl -u vaipakam-auto-pause` that it reports itself not armed, the
+   settings, and no key refusal on any network.
+4. Set `AUTO_PAUSE_ENABLED=true` and restart the unit.
+
+To stop it, `systemctl disable --now vaipakam-auto-pause`. Stopping it
+lifts no pause it sent: a window ends by itself.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -584,7 +718,9 @@ journalctl -u vaipakam-keeper -f
 3. **Per-pass flags** are each the owner's decision: `GRACE_DEFAULT_ENABLED`
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
-   re-commit step, #3629), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
+   re-commit step, #3629), `BASKET_MATCH_ENABLED` (the matcher's basket
+   match step, #4537 part D), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
+   loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
    `REWARD_REMIT_ACK_ENABLED` (`remitAck`; its own flag since #3100, so
    disarming remits for the pre-deploy drain leaves the acks running), `REWARD_COMMIT_ENABLED` (`commitmentReport`),
    `REWARD_SANCTIONS_KEEPER_ENABLED` (`rewardSanctionsHold`, hourly) and
@@ -602,12 +738,14 @@ journalctl -u vaipakam-keeper -f
    `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, its tier-push retry step
    `TIER_PUSH_RETRY_ENABLED`, its tier-exclusion refresh step
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
-   `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
-   `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
-   own),
+   `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
+   `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399), and
+   its collection run step `CLAIM_RUN_ENABLED` (#4738); none of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
+   `GRACE_SALE_ENABLED` (`graceSale`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
    alerts `PROTECTED_ALERTS_ENABLED`. Since #3379 Stage B2 protected mode is
@@ -621,9 +759,7 @@ journalctl -u vaipakam-keeper -f
    `STANDIN_REFRESH_ENABLED` (`sanctionsStandInRefresh`, hourly at :21; the
    keeper must also be named the stand-in's refresher),
    `POSITION_UPKEEP_ENABLED` (`positionUpkeep`, hourly at :36: the daily
-   NFT-rental deduction; its backstop fill step also needs
-   `BACKSTOP_FILL_ENABLED`, which lends treasury capital from the backstop
-   vault and is an owner decision of its own),
+   NFT-rental deduction),
    `EXPIRED_TEARDOWN_ENABLED` (`expiredTeardown`, hourly at :06),
    `VAULT_BEACON_UPKEEP_ENABLED` (`vaultBeaconUpkeep`, hourly at :26:
    applies VaultBeacon proposals, pins and pin-delay lowerings once due),
@@ -661,20 +797,27 @@ journalctl -u vaipakam-keeper -f
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`
    arming its `finishFallbackInKind` sends for loans past that end,
+   `AUTOMATION_NOTICE_ENABLED` (inside `preGraceWatcher`, every 15 minutes:
+   tells a borrower once when an automatic step they set has not run as the
+   repayment steps open, and once at the due date; read-only, #4425),
    `ASSET_RANKINGS_ENABLED` (`assetRankings`, hourly at :56: once a UTC day
    per source and mainnet chain, writes the top 500 tokens by market-cap rank
    from two public market-data sources to the shared `asset_ranking` table
    the app's asset trust tiers read; off-chain only, it sends no
    transaction, and while it is unarmed the app shows no tier newer than the
    last list written),
-   `LIQUIDITY_TIER_ENABLED` (the `setKeeperTier` sends of
-   `liquidityConfidence`, the confidence-tier pass; it measures either way,
-   but a step is proven only by sends). **Arm it at every fresh deploy as
-   soon as the Diamond exists, not at launch**, so readings count from hour
-   0. Lending is announced only once each launch asset holds its first two
+   `CONFIDENCE_READING_ENABLED` (the `recordReading` and `callStep` sends of
+   `liquidityConfidence`, the confidence-tier pass, #4083: the chain proves a
+   step only from readings anyone may record, so without them no asset earns
+   a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
+   lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
+   deploy as soon as the Diamond exists, not at launch**, so readings count
+   from hour 0. Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
    lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
-   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,
+   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`, and its alert for hours with
+   no verdict on a held step (as many in a row as a loss needs, #4450) is
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED`,
    `REWARD_STAGING_UPKEEP_ENABLED` (`rewardStagingUpkeep`, hourly at :51:
    moves held reward claim days on to payment; its unwind step also needs
    `REWARD_STAGING_UNWIND_ENABLED`), and

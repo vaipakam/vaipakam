@@ -160,21 +160,24 @@ export default defineConfig(({ mode, command }) => {
           // the boot payload stays small and vendor code stays cacheable
           // across app deploys.
           manualChunks(id: string) {
-            if (/[\\/]packages[\\/]contracts[\\/]src[\\/](abis[\\/]|diamondAbi\.json)/.test(id)) {
-              return 'contract-abis';
+            // A facet's own functions travel with the page that reads them
+            // (#4443), so a page pays only for its own ABIs. The two files
+            // every page shares, the errors and events written once and the
+            // Diamond's whole ABI, each get one long-cached chunk; they change
+            // only on a contract export.
+            if (/[\\/]packages[\\/]contracts[\\/]src[\\/]abis[\\/]_shared\.json/.test(id)) {
+              return 'abi-shared';
             }
-            if (id.includes('node_modules')) {
-              // viem on its own: the read-only link page reads through it
-              // and must not load the wallet libraries (#4207).
-              if (/[\\/]node_modules[\\/](viem|ox|abitype|@noble|@scure)[\\/]/.test(id)) {
-                return 'viem-vendor';
-              }
-              if (/[\\/]node_modules[\\/](wagmi|connectkit|@tanstack[\\/]react-query|@wagmi)[\\/]/.test(id)) {
-                return 'wallet-vendor';
-              }
-              if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {
-                return 'react-vendor';
-              }
+            if (/[\\/]packages[\\/]contracts[\\/]src[\\/]diamondAbi\.json/.test(id)) {
+              return 'abi-diamond';
+            }
+            // React alone is grouped from node_modules: every page needs it.
+            // No other vendor group is forced (#4443): a forced group pulled
+            // modules that only lazy code imports (the wallet picker, the
+            // Safe connector's copy of viem) onto the first screen. Rolldown
+            // splits the rest by who imports them.
+            if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {
+              return 'react-vendor';
             }
             return undefined;
           },

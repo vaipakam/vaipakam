@@ -23,7 +23,7 @@ import {
   encodeAbiParameters,
   keccak256,
 } from 'viem';
-import type { Address, Hex } from 'viem';
+import type { Address, Hex, WalletClient } from 'viem';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -40,6 +40,7 @@ import { readLiveProtocolFees } from '../data/fees';
 import { readSignedOfferCancelFloor, signedTakerRefusalMessage } from '../data/signedTakerRefusal';
 import { isAssetIlliquidLive, isMissingSelectorError } from './preflights';
 import { linkedOfferKind } from './linkedOfferKind';
+import { acceptorBindsStamp, readOpeningStamp, stampBoundToSign } from './openingStamp';
 import {
   illiquidAcknowledgements,
   illiquidLegUnreviewed,
@@ -55,11 +56,17 @@ import { readPositionOwnerOn } from '../contracts/positionNft';
 // One deadline window for every price-exposed transaction (#3412): the
 // signed accept terms, the Permit2 pulls and every `validUntil` share it.
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { termAtFill } from '../lib/dueBy';
+import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
+import { creatorVaultAddress } from './offerPostProof';
 
 
-// EIP-712 type for `AcceptTerms`. Field ORDER + types MUST match
-// `LibAcceptTerms.ACCEPT_TERMS_TYPEHASH` exactly (enums encoded as
-// `uint8`), or the recovered signature won't match on-chain.
+// The `AcceptTerms` struct `acceptOffer` takes, field for field. Field ORDER +
+// types MUST match `LibAcceptTerms.AcceptTerms` (enums encoded as `uint8`).
+// Since #3379 B3 part 2c-2 the signature is NOT over this struct: the
+// acceptor signs an `Accept` commitment in its vault's domain
+// (`@vaipakam/lib/acceptCommitment`), which carries every field here but
+// `acceptor`, `nonce` and `deadline` after the vault header.
 export const ACCEPT_TERMS_TYPES = {
   AcceptTerms: [
     { name: 'acceptor', type: 'address' },
@@ -105,6 +112,12 @@ export const ACCEPT_TERMS_TYPES = {
     // `LibAcceptTerms.ACCEPT_TERMS_TYPEHASH`.
     { name: 'integrator', type: 'address' },
     { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
+    // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
+    { name: 'minLiquidationLtvBps', type: 'uint16' },
+    { name: 'maxLiqDiscountBps', type: 'uint16' },
+    // #4734 — the offer's due-by date (unix seconds, 0 = none), bound by
+    // equality against the offer (`OfferTermsMismatch(25)`).
+    { name: 'dueBy', type: 'uint64' },
   ],
 } as const;
 
@@ -118,6 +131,8 @@ export interface AcceptTerms {
   amount: bigint;
   collateralAmount: bigint;
   interestRateBps: bigint;
+  /** term-at-fill: the term this acceptance binds, the offer's term at the
+   *  fill (`LibDueBy.term`), never a dated request's stored figure. */
   durationDays: bigint;
   tokenId: bigint;
   collateralTokenId: bigint;
@@ -149,6 +164,12 @@ export interface AcceptTerms {
   // #3713 — the acceptor confirmed taking a rate outside the warning band
   // around the term average (needed only when the loan's rate is outside it).
   rateFarFromAverageAcknowledged: boolean;
+  // #4475 — a borrower acceptor's bound on the loan's opening stamp (no
+  // bound = 0 and 10000); a lender acceptor's is not read.
+  minLiquidationLtvBps: number;
+  maxLiqDiscountBps: number;
+  /** #4734 — the offer's due-by date (unix seconds, 0 = none). */
+  dueBy: bigint;
 }
 
 export interface AcceptTermsPayload {
@@ -158,6 +179,9 @@ export interface AcceptTermsPayload {
 
 /** #3682 — this app is the platform's own door, so it names no integrator
  *  when its user accepts. */
+/** The connected chain's read client. */
+type ChainClient = NonNullable<ReturnType<typeof usePublicClient>>;
+
 const NO_INTEGRATOR = '0x0000000000000000000000000000000000000000' as Address;
 
 const ASSET_TYPE_ERC20 = 0; // LibVaipakam.AssetType.ERC20
@@ -226,43 +250,15 @@ export function useAcceptTermsSigning() {
         publicClient.getBlock({ blockTag: 'latest' }),
       ]);
       const chainNow = latestBlock.timestamp;
+      // #4734 — the term this fill binds: the stored term, or on a request due
+      // by a date the whole days left to it at the chain's clock.
+      const storedTermAtFill = termAtFill(
+        o.durationDays as bigint,
+        BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
+        chainNow,
+      );
 
-      // Refuse STALE accepts before any signature or approval: an
-      // already-accepted, expired, or cancelled (storage-deleted →
-      // zero creator) offer can return the same economic terms, so the
-      // caller's reviewed-vs-signed comparison alone wouldn't catch it
-      // and the user would mine an approval tx for a doomed accept.
-      const creator = (o.creator as string).toLowerCase();
-      if (creator === '0x0000000000000000000000000000000000000000') {
-        throw new Error(copy.match.offerGone);
-      }
-      if (Boolean(o.accepted)) {
-        throw new Error(copy.match.offerGone);
-      }
-      const expiresAt = o.expiresAt as bigint;
-      if (expiresAt !== 0n && expiresAt <= chainNow) {
-        throw new Error(copy.match.offerGone);
-      }
-      // A partially matched offer can only be consumed by the matcher
-      // path — direct acceptOffer reverts OfferPartiallyFilled.
-      if ((o.amountFilled as bigint) > 0n) {
-        throw new Error(copy.match.offerGone);
-      }
-      // A Scenario-A parallel sale (markOfferConsumedBySale) is stamped
-      // in a side mapping getOffer doesn't expose — the storage row
-      // still reads open. But that terminal (like cancelOffer) BURNS
-      // the offer's position NFT, so a dead ownerOf is the reliable
-      // signal that acceptOffer would revert on the terminal bit.
-      try {
-        await readPositionOwnerOn(publicClient, diamondAddr, o.positionTokenId as bigint);
-      } catch (e) {
-        const isRevert =
-          e instanceof BaseError &&
-          (e.walk((x) => x instanceof ContractFunctionRevertedError) !== null ||
-            e.walk((x) => x instanceof ContractFunctionZeroDataError) !== null);
-        if (isRevert) throw new Error(copy.match.offerGone);
-        throw e; // transport failure — surface, don't guess
-      }
+      await assertStoredOfferOpen(publicClient, diamondAddr, o, chainNow);
 
       // #729/#735 — the risk-access gate can reject the accept ON-CHAIN
       // after every client check passed: acceptor tier too low, an
@@ -417,80 +413,68 @@ export function useAcceptTermsSigning() {
       const lendingAsset = o.lendingAsset as Address;
       const collateralAsset = o.collateralAsset as Address;
 
-      // Codex #1412 r4 — a stored STRICT creator Full that cannot
-      // complete dooms the accept AFTER the taker signs and approves
-      // (`_fullTariffShouldRun` routes the tariff even while the kill
-      // switch is off). Preflight the deterministic killers — switch
-      // off, unpriceable/illiquid principal, quote over the creator's
-      // ceiling, creator vault short — and abort BEFORE any wallet
-      // prompt. Fail OPEN on transport/missing-selector failures: the
-      // contract enforces regardless; this only saves the taker a
-      // wasted signature + approval. (A pre-#1347 offer struct has no
-      // creatorFull field ⇒ the check self-skips on old deploys.)
+      // Codex #1412 r4 — a stored STRICT creator Full that cannot complete
+      // dooms the accept after the taker signs (see the helper).
       if (
         Boolean(o.creatorFull) &&
         !Boolean(o.creatorAllowFullDowngrade) &&
         isERC20 &&
         !saleLoan
       ) {
-        try {
-          const [enabled] = (await publicClient.readContract({
-            address: diamondAddr,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'getFeeEntitlementConfig',
-          })) as readonly [boolean, bigint, bigint];
-          let blocked = !enabled;
-          let cStar = 0n;
-          if (!blocked) {
-            const [q, numeraireOk] = (await publicClient.readContract({
-              address: diamondAddr,
-              abi: DIAMOND_ABI_VIEM,
-              functionName: 'quoteCStar',
-              args: [lendingAsset, roleAmount, o.durationDays as bigint],
-            })) as readonly [bigint, boolean];
-            cStar = q;
-            const lendingIlliquidNow = await isAssetIlliquidLive({
-              publicClient,
-              diamondAddress: diamondAddr,
-              asset: lendingAsset,
-              failClosed: false,
-            });
-            blocked =
-              !numeraireOk ||
-              lendingIlliquidNow ||
-              cStar > (o.creatorMaxCStar as bigint);
-          }
-          if (!blocked) {
-            const vpfiToken = (await publicClient.readContract({
-              address: diamondAddr,
-              abi: DIAMOND_ABI_VIEM,
-              functionName: 'getVPFIToken',
-            })) as Address;
-            // Codex #1412 r5 — from the RAW protocol-tracked balance, not
-            // the tier stamp (the tier read already nets out frozen
-            // proceeds). The contract's `freeHolding` is exactly that
-            // balance minus liens and minus any payout protected account
-            // mode holds back, which is what the charge can draw.
-            const free = (await publicClient.readContract({
-              address: diamondAddr,
-              abi: DIAMOND_ABI_VIEM,
-              functionName: 'freeHolding',
-              args: [o.creator as Address, 0, vpfiToken, 0n],
-            })) as bigint;
-            blocked = free < cStar;
-          }
-          if (blocked) throw new Error(copy.tariff.creatorFullBlocked);
-        } catch (e) {
-          if (
-            e instanceof Error &&
-            e.message === copy.tariff.creatorFullBlocked
-          ) {
-            throw e;
-          }
-          // Transport / selector-shaped failure — proceed; enforced on-chain.
-        }
+        await assertCreatorFullCanComplete({
+          publicClient,
+          diamondAddress: diamondAddr,
+          offer: { creator: o.creator, creatorMaxCStar: o.creatorMaxCStar },
+          lendingAsset,
+          amount: roleAmount,
+          termAtFill: storedTermAtFill,
+        });
       }
 
+
+      // #2728 — a leg that reads illiquid NOW but was not shown as illiquid
+      // would be signed with no acknowledgement for it, and the in-kind
+      // default it brings was never disclosed. Abort before signing; the
+      // re-review, which reads liquidity live, then shows the warning. Reads
+      // fail CLOSED: an unknown must not sign as "liquid".
+      const [lendingIlliquid, collateralIlliquid] = await Promise.all([
+        isAssetIlliquidLive({
+          publicClient,
+          diamondAddress: diamondAddr,
+          asset: lendingAsset,
+          failClosed: true,
+        }),
+        isAssetIlliquidLive({
+          publicClient,
+          diamondAddress: diamondAddr,
+          asset: collateralAsset,
+          failClosed: true,
+        }),
+      ]);
+      if (
+        illiquidLegUnreviewed(input.expected.illiquidLegs, {
+          lending: lendingIlliquid,
+          collateral: collateralIlliquid,
+        })
+      ) {
+        throw new Error(copy.match.termsChanged);
+      }
+
+      // #4475 — the borrower's bound on the loan's opening stamp: the line and
+      // discount the review showed, refused here if the live figures have
+      // moved against them since (the loan could not open inside the bound).
+      // A lender acceptor, or a collateral that stamps nothing, binds none.
+      // The live read fails CLOSED: nothing is signed on an unknown.
+      const stampBound = await stampBoundToSign({
+        binds: acceptorBindsStamp({
+          offerType: Number(o.offerType),
+          collateralAssetType: Number(o.collateralAssetType),
+          collateralAsset,
+        }),
+        reviewed: input.expected.openingStamp,
+        collateralIlliquidNow: collateralIlliquid,
+        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),
+      });
 
       const terms: AcceptTerms = {
         acceptor: address,
@@ -507,7 +491,7 @@ export function useAcceptTermsSigning() {
           ? saleLoan.collateralAmount
           : (o.collateralAmount as bigint),
         interestRateBps: roleRate,
-        durationDays: saleLoan ? saleLoan.durationDays : (o.durationDays as bigint),
+        durationDays: saleLoan ? saleLoan.durationDays : storedTermAtFill,
         tokenId: o.tokenId as bigint,
         collateralTokenId: o.collateralTokenId as bigint,
         quantity: o.quantity as bigint,
@@ -539,35 +523,9 @@ export function useAcceptTermsSigning() {
         // #3713 — not asked on this screen yet: a rate outside the band is
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
+        ...stampBound,
+        dueBy: BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
       };
-
-      // #2728 — a leg that reads illiquid NOW but was not shown as illiquid
-      // would be signed with no acknowledgement for it, and the in-kind
-      // default it brings was never disclosed. Abort before signing; the
-      // re-review, which reads liquidity live, then shows the warning. Reads
-      // fail CLOSED: an unknown must not sign as "liquid".
-      const [lendingIlliquid, collateralIlliquid] = await Promise.all([
-        isAssetIlliquidLive({
-          publicClient,
-          diamondAddress: diamondAddr,
-          asset: lendingAsset,
-          failClosed: true,
-        }),
-        isAssetIlliquidLive({
-          publicClient,
-          diamondAddress: diamondAddr,
-          asset: collateralAsset,
-          failClosed: true,
-        }),
-      ]);
-      if (
-        illiquidLegUnreviewed(input.expected.illiquidLegs, {
-          lending: lendingIlliquid,
-          collateral: collateralIlliquid,
-        })
-      ) {
-        throw new Error(copy.match.termsChanged);
-      }
 
       // #2725 — reviewed-vs-canonical comparison over EVERY reviewed field
       // (`ACCEPT_TERMS_FIELD_SOURCE`), BEFORE the wallet is asked to sign —
@@ -602,7 +560,7 @@ export function useAcceptTermsSigning() {
         diamondAddress: diamondAddr,
         lendingAsset,
         amount: roleAmount,
-        durationDays: saleLoan ? saleLoan.durationDays : (o.durationDays as bigint),
+        durationDays: saleLoan ? saleLoan.durationDays : storedTermAtFill,
         full: fullTariff.acceptorFull,
         allowDowngrade: fullTariff.acceptorAllowFullDowngrade,
         maxCStar: fullTariff.acceptorMaxCStar,
@@ -610,18 +568,16 @@ export function useAcceptTermsSigning() {
         chainId: walletChain.chainId,
       });
 
-      const signature = (await walletClient.signTypedData({
-        account: address,
-        domain: {
-          name: 'Vaipakam AcceptOffer',
-          version: '1',
-          chainId: walletChain.chainId,
-          verifyingContract: diamondAddr,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message: terms as never,
-      })) as Hex;
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's OWN
+      // vault: an `Accept` commitment in the vault's domain, signed against
+      // the vault the Diamond records or the address the accept creates it at.
+      const signature = await signAcceptCommitment(
+        walletClient,
+        address,
+        terms,
+        walletChain.chainId,
+        await creatorVaultAddress(publicClient, diamondAddr, address),
+      );
 
       return { terms, signature };
     },
@@ -631,12 +587,147 @@ export function useAcceptTermsSigning() {
   return { sign };
 }
 
+/**
+ * Refuse STALE accepts of stored offer `o` (as `getOffer` read it) before
+ * any signature or approval: cancelled, accepted, expired by the chain's
+ * clock, partly filled, or consumed by a sale. Shared by the single and the
+ * basket (#4537) acceptance signers.
+ */
+export async function assertStoredOfferOpen(
+  publicClient: ChainClient,
+  diamondAddr: Address,
+  o: Record<string, unknown>,
+  chainNow: bigint,
+): Promise<void> {
+  // Refuse STALE accepts before any signature or approval: an
+  // already-accepted, expired, or cancelled (storage-deleted →
+  // zero creator) offer can return the same economic terms, so the
+  // caller's reviewed-vs-signed comparison alone wouldn't catch it
+  // and the user would mine an approval tx for a doomed accept.
+  const creator = (o.creator as string).toLowerCase();
+  if (creator === '0x0000000000000000000000000000000000000000') {
+    throw new Error(copy.match.offerGone);
+  }
+  if (Boolean(o.accepted)) {
+    throw new Error(copy.match.offerGone);
+  }
+  const expiresAt = o.expiresAt as bigint;
+  if (expiresAt !== 0n && expiresAt <= chainNow) {
+    throw new Error(copy.match.offerGone);
+  }
+  // A partially matched offer can only be consumed by the matcher
+  // path — direct acceptOffer reverts OfferPartiallyFilled.
+  if ((o.amountFilled as bigint) > 0n) {
+    throw new Error(copy.match.offerGone);
+  }
+  // A Scenario-A parallel sale (markOfferConsumedBySale) is stamped
+  // in a side mapping getOffer doesn't expose — the storage row
+  // still reads open. But that terminal (like cancelOffer) BURNS
+  // the offer's position NFT, so a dead ownerOf is the reliable
+  // signal that acceptOffer would revert on the terminal bit.
+  try {
+    await readPositionOwnerOn(publicClient, diamondAddr, o.positionTokenId as bigint);
+  } catch (e) {
+    const isRevert =
+      e instanceof BaseError &&
+      (e.walk((x) => x instanceof ContractFunctionRevertedError) !== null ||
+        e.walk((x) => x instanceof ContractFunctionZeroDataError) !== null);
+    if (isRevert) throw new Error(copy.match.offerGone);
+    throw e; // transport failure — surface, don't guess
+  }
+}
+
+/**
+ * Codex #1412 r4 — a stored STRICT creator Full that cannot complete dooms
+ * the accept AFTER the taker signs and approves (`_fullTariffShouldRun`
+ * routes the tariff even while the kill switch is off). Preflight the
+ * deterministic killers — switch off, unpriceable/illiquid principal, quote
+ * over the creator's ceiling, creator vault short — and abort BEFORE any
+ * wallet prompt. Fail OPEN on transport/missing-selector failures: the
+ * contract enforces regardless; this only saves the taker a wasted
+ * signature + approval. The caller asks only for a strict Full offer
+ * (`creatorFull` and no downgrade). Shared by the single and the basket
+ * (#4537) acceptance signers.
+ */
+export async function assertCreatorFullCanComplete(args: {
+  publicClient: ChainClient;
+  diamondAddress: Address;
+  /** The creator's side of the stored offer. Only these two fields: the
+   *  term is passed on its own (below), never read from the stored offer. */
+  offer: { creator: unknown; creatorMaxCStar: unknown };
+  lendingAsset: Address;
+  amount: bigint;
+  /** #4734 (Codex #4884 r2) — the term this fill binds (`termAtFill` at the
+   *  chain's clock), which is what the charge is quoted on. A due-by
+   *  request's stored `durationDays` is its term at creation or the last
+   *  fill, so it is deliberately not readable here. */
+  termAtFill: bigint;
+}): Promise<void> {
+  const { publicClient, diamondAddress, offer, lendingAsset, amount, termAtFill: term } = args;
+  try {
+    const [enabled] = (await publicClient.readContract({
+      address: diamondAddress,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getFeeEntitlementConfig',
+    })) as readonly [boolean, bigint, bigint];
+    let blocked = !enabled;
+    let cStar = 0n;
+    if (!blocked) {
+      const [q, numeraireOk] = (await publicClient.readContract({
+        address: diamondAddress,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'quoteCStar',
+        args: [lendingAsset, amount, term],
+      })) as readonly [bigint, boolean];
+      cStar = q;
+      const lendingIlliquidNow = await isAssetIlliquidLive({
+        publicClient,
+        diamondAddress,
+        asset: lendingAsset,
+        failClosed: false,
+      });
+      blocked =
+        !numeraireOk ||
+        lendingIlliquidNow ||
+        cStar > (offer.creatorMaxCStar as bigint);
+    }
+    if (!blocked) {
+      const vpfiToken = (await publicClient.readContract({
+        address: diamondAddress,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'getVPFIToken',
+      })) as Address;
+      // Codex #1412 r5 — from the RAW protocol-tracked balance, not
+      // the tier stamp (the tier read already nets out frozen
+      // proceeds). The contract's `freeHolding` is exactly that
+      // balance minus liens and minus any payout protected account
+      // mode holds back, which is what the charge can draw.
+      const free = (await publicClient.readContract({
+        address: diamondAddress,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'freeHolding',
+        args: [offer.creator as Address, 0, vpfiToken, 0n],
+      })) as bigint;
+      blocked = free < cStar;
+    }
+    if (blocked) throw new Error(copy.tariff.creatorFullBlocked);
+  } catch (e) {
+    if (
+      e instanceof Error &&
+      e.message === copy.tariff.creatorFullBlocked
+    ) {
+      throw e;
+    }
+    // Transport / selector-shaped failure — proceed; enforced on-chain.
+  }
+}
+
 /** #730 — read the live risk-terms HASH. FAIL CLOSED: only a Diamond
  *  with RiskAccessFacet entirely absent may sign the zero hash; a
  *  transient RPC failure or a partial-#730 deploy must throw instead
  *  of silently signing a rejectable ack. Shared by the direct-accept
  *  and signed-offer accept signers. */
-async function readRiskTermsHashFailClosed(
+export async function readRiskTermsHashFailClosed(
   publicClient: NonNullable<ReturnType<typeof usePublicClient>>,
   diamondAddr: Address,
 ): Promise<Hex> {
@@ -758,6 +849,8 @@ export function useSignedOfferAcceptTermsSigning() {
         }) as Promise<boolean>,
       ]);
       const chainNow = latestBlock.timestamp;
+      // #4734 — the term this fill binds (a dated order signs no term).
+      const signedTermAtFill = termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? '0'), chainNow);
       if (filled !== 0n || nonceUsed) {
         throw new Error(copy.desk.signed.gone);
       }
@@ -780,8 +873,13 @@ export function useSignedOfferAcceptTermsSigning() {
         readLiveProtocolFees(publicClient, diamondAddr),
         readSignedOfferCancelFloor(publicClient, diamondAddr, o.signer as Address),
       ]);
-      const refusal = signedOrderTakerRefusal(o, address, { fees: liveFees, cancelFloor });
-      if (refusal !== null) throw new Error(signedTakerRefusalMessage(refusal));
+      const refusal = signedOrderTakerRefusal(o, address, {
+        // #4810 — the taker stages judged on chain time, as the fill is.
+        now: chainNow,
+        fees: liveFees,
+        cancelFloor,
+      });
+      if (refusal !== null) throw new Error(signedTakerRefusalMessage(refusal, o));
 
       // The compact fill confirm has NO surface for the in-kind
       // (illiquid) default disclosure, so it shows no leg as illiquid —
@@ -836,6 +934,21 @@ export function useSignedOfferAcceptTermsSigning() {
       const collateralAsset = o.collateralAsset as Address;
 
 
+      // #4475 — the borrower taker's bound on the opening stamp, as on the
+      // direct accept: the figures the confirm showed, refused if they have
+      // moved against the taker since. A lender taker binds none (the
+      // borrower's signed order carries its own bound).
+      const stampBound = await stampBoundToSign({
+        binds: acceptorBindsStamp({
+          offerType: Number(o.offerType),
+          collateralAssetType: Number(o.collateralAssetType),
+          collateralAsset,
+        }),
+        reviewed: input.reviewed.openingStamp,
+        collateralIlliquidNow: collateralIlliquid,
+        readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),
+      });
+
       // Same live ceiling re-check on the signed-fill path (Codex #1700 r3 F2
       // names both): this submit closure carries its own click-time snapshot.
       await assertAcceptorCeilingLive({
@@ -854,7 +967,7 @@ export function useSignedOfferAcceptTermsSigning() {
         // A signed order carries durationDays as a STRING, unlike the direct
         // path's bigint — the surrounding code uses BigInt(o.amount) for the
         // same reason.
-        durationDays: BigInt(o.durationDays),
+        durationDays: signedTermAtFill,
         full: fullTariff.acceptorFull,
         allowDowngrade: fullTariff.acceptorAllowFullDowngrade,
         maxCStar: fullTariff.acceptorMaxCStar,
@@ -874,7 +987,7 @@ export function useSignedOfferAcceptTermsSigning() {
         amount: roleAmount,
         collateralAmount: BigInt(o.collateralAmount),
         interestRateBps: roleRate,
-        durationDays: BigInt(o.durationDays),
+        durationDays: signedTermAtFill,
         tokenId: BigInt(o.tokenId),
         collateralTokenId: BigInt(o.collateralTokenId),
         quantity: BigInt(o.quantity),
@@ -905,6 +1018,8 @@ export function useSignedOfferAcceptTermsSigning() {
         // #3713 — not asked on this screen yet: a rate outside the band is
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
+        ...stampBound,
+        dueBy: BigInt(o.dueBy ?? '0'),
       };
 
       // #2725 — the confirm showed every term this signs.
@@ -922,18 +1037,16 @@ export function useSignedOfferAcceptTermsSigning() {
         queryClient,
       });
 
-      const signature = (await walletClient.signTypedData({
-        account: address,
-        domain: {
-          name: 'Vaipakam AcceptOffer',
-          version: '1',
-          chainId: walletChain.chainId,
-          verifyingContract: diamondAddr,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message: terms as never,
-      })) as Hex;
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's OWN
+      // vault: an `Accept` commitment in the vault's domain, signed against
+      // the vault the Diamond records or the address the accept creates it at.
+      const signature = await signAcceptCommitment(
+        walletClient,
+        address,
+        terms,
+        walletChain.chainId,
+        await creatorVaultAddress(publicClient, diamondAddr, address),
+      );
 
       return { payload: { terms, signature }, orderHash };
     },
@@ -1169,7 +1282,22 @@ function resolveFullTariffInput(
   };
 }
 
-function randomNonce(): bigint {
+/** #3379 B3 part 2c-2 — the acceptor's signature of its `Accept`
+ *  commitment to `terms`, in the domain of its vault `vault`. */
+async function signAcceptCommitment(
+  walletClient: WalletClient,
+  account: Address,
+  terms: AcceptTerms,
+  chainId: number,
+  vault: Address,
+): Promise<Hex> {
+  return (await walletClient.signTypedData({
+    account,
+    ...acceptTypedData(terms as unknown as AcceptTermsLike, chainId, vault),
+  } as never)) as Hex;
+}
+
+export function randomNonce(): bigint {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   let n = 0n;

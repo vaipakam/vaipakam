@@ -3,10 +3,10 @@
  * row "Default paths"), open-ended unless the lender states a period (#3763,
  * §3.6; renewal shown as not available yet until it is built). The Lend page opens on Auto-lend, pre-selected; its
  * form carries each pre-selected choice as its own switch: re-lending
- * repayments through the platform's keeper, interest by time, and the
- * instant market's three consents. A choice the network cannot take is off
- * and greyed with the reason (here: no platform keeper is named for the
- * test chain, and the instant market's switch is off, its coded default).
+ * repayments (the slot's own setting, no keeper grant), interest by time,
+ * and the instant market's three consents. A choice the network cannot take
+ * is off and greyed with the reason (here: the instant market's switch is
+ * off, its coded default).
  * The ways to lend that hold funds stay visible and off. "Make a one-time
  * offer instead" opens the offer form, and the device remembers that choice
  * on the next visit. The batch itself (terms, funding and the choices in one
@@ -44,10 +44,13 @@ test('the Lend form opens on Auto-lend with its choices pre-selected, each off w
 
   const preset = page.getByTestId('autolend-preset');
   await expect(preset).toContainText('Pre-selected for you. Switch off any you do not want.');
-  // No platform keeper is named for the test chain: re-lending is not offered, and says why.
-  await expect(page.getByTestId('autolend-relend-hint')).toContainText('names no platform keeper', { timeout: 60_000 });
-  await expect(page.getByTestId('autolend-relend')).toBeDisabled();
-  await expect(page.getByTestId('autolend-relend')).not.toBeChecked();
+  // Re-lending is the slot's own setting: no keeper grant is needed, so the line is open.
+  // Whether it starts on depends on the roll runner, so the test switches it off and
+  // reads what that means.
+  const relend = page.getByTestId('autolend-relend');
+  await expect(relend).toBeEnabled({ timeout: 60_000 });
+  if (await relend.isChecked()) await relend.uncheck();
+  await expect(page.getByTestId('autolend-relend-hint')).toContainText('Switched off: each repayment stays in your lending balance');
   // Interest by time is pre-selected.
   await expect(page.getByTestId('autolend-prorata')).toBeChecked();
   // Renewal is not built yet: a line, not a switch (#3763).
@@ -73,16 +76,17 @@ test('the Lend form opens on Auto-lend with its choices pre-selected, each off w
 
   // The review states each choice as the batch carries it.
   await page.getByTestId('autolend-amount').fill('0.5');
+  await page.getByTestId('autolend-renewCeiling').fill('0');
   await page.getByTestId('autolend-rate').fill('5');
   await page.getByTestId('autolend-ltv').fill('50');
   await page.getByTestId('autolend-days').fill('30');
   await page.getByTestId('autolend-review').click();
   const receipt = page.getByTestId('autolend-setup').locator('.receipt');
   await expect(receipt).toContainText('Re-lend repayments for me', { timeout: 60_000 });
-  await expect(receipt).toContainText('Not offered: this network names no platform keeper');
+  await expect(receipt).toContainText('Switched off: each repayment stays in your lending balance');
   await expect(receipt).toContainText('Fill instant borrows');
   await expect(receipt).toContainText('Off: not available on this network now');
-  await expect(receipt).toContainText('comes back to you as a claim instead of being lent again');
+  await expect(receipt).toContainText('Repaid money is not lent again for you');
   await expect(receipt).toContainText('Renew loans this slot made');
   await expect(receipt).toContainText('Not available yet: loans end on their due dates');
   // What open-ended means here, and that no date of return is promised.

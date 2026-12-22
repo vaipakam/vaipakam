@@ -27,6 +27,8 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LaunchFlash} from "../script/lib/LaunchFlash.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 
 /**
  * @title  FlashLoanTest
@@ -101,7 +103,7 @@ contract FlashLoanTest is InstantMarketBase {
         vm.prank(who);
         ERC20(mockERC20).approve(address(diamond), capital);
         vm.prank(who);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, capital);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, capital);
     }
 
     function _one(address who) internal pure returns (address[] memory s) {
@@ -539,9 +541,15 @@ contract FlashLoanTest is InstantMarketBase {
             ),
             allowFailure: false
         });
+        // #3379 B3 — the funding sets the money aside under the lender's own
+        // `LendingBalance` commitment, signed in the lender's vault domain (a
+        // signature proof travels inside the batch; no renewal terms).
+        LibVaultCommitmentTypes.VaultProof memory proof = LibTestOfferPost.signedLendingBalance(
+            address(diamond), lender3, uint256(keccak256(bytes("flashLender3"))), mockERC20, 1_000 ether
+        );
         calls[1] = MulticallFacet.Call({
-            callData: abi.encodeWithSelector(
-                LendingBalanceFacet.addLendingBalance.selector, mockERC20, 1_000 ether
+            callData: abi.encodeCall(
+                LendingBalanceFacet.addLendingBalance, (mockERC20, 1_000 ether, 0, false, 0, proof)
             ),
             allowFailure: false
         });
@@ -667,7 +675,7 @@ contract FlashLoanTest is InstantMarketBase {
         assertEq(inForce, rate);
         assertGt(rate, 400, "the cut below needs room");
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setFeesConfig(400, 0);
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(400);
         (setBps, inForce) = FlashLoanFacet(address(diamond)).getFlashPlatformShare();
         assertEq(setBps, rate, "the setting is kept");
         assertEq(inForce, 400, "a draw takes at most the rate in force");

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -340,6 +342,7 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         nonReentrant
         whenNotPaused
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
             LibVaipakam.assertMayOpenScreen(msg.sender);
@@ -643,10 +646,7 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.assertMayOpenScreen(incoming);
         if (LibVaipakam.positionMovePartyBlocked(holder)) revert LibVaipakam.SanctionedAddress(holder);
         if (LibVaipakam.positionMovePartyBlocked(incoming)) revert LibVaipakam.SanctionedAddress(incoming);
-        LibCompliance.enforceCountryAndKyc(
-            address(this), incoming, borrowerNow, loan.principalAsset, loan.principal,
-            loan.collateralAsset, loan.collateralAmount
-        );
+        LibCompliance.enforceCountryAndKyc(address(this), incoming, borrowerNow, loan);
         if (LibVaipakam.cfgRiskAccessGateEnabled()) {
             LibRiskAccess.assertActorMayTransact(
                 s,
@@ -655,9 +655,9 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
                     lendAsset: loan.principalAsset,
                     lendType: loan.assetType,
                     lendTokenId: loan.tokenId,
-                    collAsset: loan.collateralAsset,
-                    collType: loan.collateralAssetType,
-                    collTokenId: loan.collateralTokenId,
+                    collAsset: LibLoanCollateral.asset(loan),
+                    collType: LibLoanCollateral.assetType(loan),
+                    collTokenId: LibLoanCollateral.tokenId(loan),
                     prepayAsset: loan.prepayAsset
                 })
             );

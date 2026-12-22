@@ -30,7 +30,7 @@ export function LifetimeClaimed({ chainId, chainName, account, amount }: { chain
   const noIndex = world.indexer.origin === null;
   const totals = useQuery({
     queryKey: worldKey(chainId, 'rewardsClaimed', account.toLowerCase()),
-    queryFn: () => readClaimedTotals(world.indexer, chainId, account),
+    queryFn: () => readClaimedTotals(world.indexerFor(chainId), chainId, account),
     enabled: !noIndex,
     refetchInterval: LIFETIME_POLL_MS,
     refetchIntervalInBackground: false,

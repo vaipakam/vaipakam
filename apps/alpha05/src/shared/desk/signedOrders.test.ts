@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, keccak256, type Log } from 'viem';
-import { NO_COLLECTION, NO_RATE_LINK, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
-import { cancelCall, measureSignedCancel, orderSentence, signedCancelBlockers, signedCancelReceipt, targetKey, type SignedCancelReview } from './cancelSigned';
-import { fillable, mySignedOrderFrom, readMySignedOrders, sharedNonces, SIGNED_OFFER, standingOf, type MySignedOrder } from './mySignedOrders';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST, canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { cancelCall, FLOOR_STEP, measureSignedCancel, nextCancelFloor, orderSentence, signedCancelBlockers, signedCancelReceipt, targetKey, type SignedCancelReview } from './cancelSigned';
+import { fillable, mySignedOrderFrom, readMySignedOrders, sharedNonces, SIGNED_OFFER, signedOrderRowFrom, standingOf, type MySignedOrder } from './mySignedOrders';
 import { lapsesAt, orderHashOf, signedStake, signedStakeLeft, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from './signedOrder';
 import { createIndexerClient } from '../reads/world/indexerClient';
 
@@ -57,6 +57,9 @@ function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
     deadline: '2000',
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
+    ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
 }
@@ -116,6 +119,14 @@ describe('your signed orders, from the offer book', () => {
       mySignedOrderFrom({ ...row(order()), order: { ...row(order()).order, lendingAsset: WETH.toUpperCase().replace('0X', '0x') } }, ME, market),
     ).toBeNull();
     expect(mySignedOrderFrom(null, ME, market)).toBeNull();
+  });
+
+  it('places a dated order on the market its term binds at now (#4734)', () => {
+    const now = 1_800_000_000n;
+    const dated = order({ durationDays: '0', dueBy: String(now + 30n * 86_400n + 5n) });
+    expect(signedOrderRowFrom(row(dated), market, ME as Hex, now)).not.toBeNull();
+    // A day later the same order binds 29 days: it leaves the 30-day market.
+    expect(signedOrderRowFrom(row(dated), market, ME as Hex, now + 86_400n)).toBeNull();
   });
 
   it('asks the book scoped to the signer and counts what it could not read', async () => {
@@ -197,8 +208,8 @@ describe('the on-chain cancel', () => {
     target: { kind: 'order', order: o },
     standings: { [o.orderHash]: 'open' },
     filled: { [o.orderHash]: '0' },
-    paused: false,
     dryRun: null,
+    floor: null,
     readAt: 1,
     ...patch,
   });
@@ -217,7 +228,6 @@ describe('the on-chain cancel', () => {
     expect(signedCancelBlockers(review({ target: { kind: 'nonce', nonce: '7', orders: [o] }, standings: { [o.orderHash]: 'used' } }), ME as Hex, copy)).toEqual(
       ['signedCancel.nonceNothingOpen'],
     );
-    expect(signedCancelBlockers(review({ paused: true }), ME as Hex, copy)).toEqual(['signedCancel.paused']);
     expect(signedCancelBlockers(review({ dryRun: 'unread' }), ME as Hex, copy)).toEqual(['signedCancel.dryRunUnread']);
     expect(signedCancelBlockers(review(), ME as Hex, copy)).toEqual([]);
     // A partly filled order is still cancellable: matches can draw the rest.
@@ -252,6 +262,66 @@ describe('the on-chain cancel', () => {
       { status: 'done', label: 'signedCancel.legNonce' },
     ]);
     expect(measureSignedCancel(review({ target: { kind: 'nonce', nonce: '8', orders: [o] } }), [burned], DIAMOND, ME as Hex, copy)[0]!.status).toBe('not-done');
+  });
+});
+
+describe('cancelling every order signed in this app (#4427)', () => {
+  const MAX = (1n << 256n) - 1n;
+  const all = (floor: SignedCancelReview['floor'], patch: Partial<SignedCancelReview> = {}): SignedCancelReview => ({
+    identity: 'id',
+    target: { kind: 'all' },
+    standings: {},
+    filled: {},
+    dryRun: null,
+    floor,
+    readAt: 1,
+    ...patch,
+  });
+
+  it('raises the floor past every nonce the app draws above it, and stops at the top', () => {
+    expect(nextCancelFloor(0n)).toBe(FLOOR_STEP);
+    expect(nextCancelFloor(5n)).toBe(5n + FLOOR_STEP);
+    // Every draw the app makes is the floor plus a number below 2^128.
+    expect(5n + FLOOR_STEP - 1n < nextCancelFloor(5n)!).toBe(true);
+    // Near the top an app nonce can be MAX itself, which no floor passes.
+    expect(nextCancelFloor(MAX - 3n)).toBeNull();
+    expect(nextCancelFloor(MAX - FLOOR_STEP)).toBe(MAX);
+    expect(nextCancelFloor(MAX - FLOOR_STEP + 1n)).toBeNull();
+    expect(nextCancelFloor(MAX)).toBeNull();
+  });
+
+  it('sends the floor its review read, and refuses to guess one', () => {
+    expect(cancelCall({ kind: 'all' }, '42')).toEqual({ functionName: 'cancelSignedOffersBelow', args: [42n] });
+    expect(() => cancelCall({ kind: 'all' })).toThrow();
+    expect(targetKey({ kind: 'all' })).toBe('all');
+  });
+
+  it('needs no listed order, only a floor it can raise', () => {
+    expect(signedCancelBlockers(all('unread'), ME as Hex, copy)).toEqual(['signedCancel.floorUnread']);
+    expect(signedCancelBlockers(all({ now: MAX.toString(), next: null }), ME as Hex, copy)).toEqual(['signedCancel.floorTooHigh']);
+    expect(signedCancelBlockers(all({ now: '0', next: FLOOR_STEP.toString() }, { dryRun: 'unread' }), ME as Hex, copy)).toEqual(['signedCancel.dryRunUnread']);
+    expect(signedCancelBlockers(all({ now: '0', next: FLOOR_STEP.toString() }), ME as Hex, copy)).toEqual([]);
+  });
+
+  it('states both floors and what the cancel cannot reach', () => {
+    const r = signedCancelReceipt(all({ now: '0', next: '9' }), (_a, v) => v.toString(), copy);
+    expect(r.title).toBe('signedCancel.titleAll');
+    expect(r.rows.map((x) => x.label)).toEqual(['signedCancel.rowFloorNow', 'signedCancel.rowFloorNext', 'signedCancel.rowDoes', 'signedCancel.rowMoves']);
+    expect(r.rows[1]!.value).toEqual({ kind: 'text', text: '9' });
+    expect(r.consequences).toEqual(['signedCancel.onlyWay', 'signedCancel.race', 'signedCancel.allReach']);
+  });
+
+  it('is done only when the transaction raised this signer’s floor to the floor reviewed', () => {
+    const raised = (floor: bigint, signer = ME) =>
+      ({
+        address: DIAMOND,
+        topics: encodeEventTopics({ abi: SIGNED_OFFER, eventName: 'SignedOfferCancelFloorRaised', args: { signer } } as never),
+        data: encodeAbiParameters([{ type: 'uint256' }], [floor]),
+      }) as unknown as Log;
+    const r = all({ now: '0', next: '9' });
+    expect(measureSignedCancel(r, [raised(9n)], DIAMOND, ME as Hex, copy)).toEqual([{ status: 'done', label: 'signedCancel.legAll' }]);
+    expect(measureSignedCancel(r, [raised(8n)], DIAMOND, ME as Hex, copy)[0]!.status).toBe('not-done');
+    expect(measureSignedCancel(r, [raised(9n, OTHER)], DIAMOND, ME as Hex, copy)[0]!.status).toBe('not-done');
   });
 });
 

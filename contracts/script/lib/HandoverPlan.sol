@@ -307,7 +307,7 @@ library HandoverPlan {
     ///      Timelock (each has its own leg), or when its owner is:
     ///        - the Diamond: its authority is exercised through Diamond
     ///          code, so it is governed by whoever governs the Diamond (the
-    ///          backstop vault, the aggregator adapter proxies);
+    ///          aggregator adapter proxies);
     ///        - zero: nobody holds it (an implementation contract whose
     ///          initializers are disabled, or renounced ownership).
     ///      Anyone else, the admin before the handover and the Timelock

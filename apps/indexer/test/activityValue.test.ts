@@ -116,6 +116,8 @@ const loanDetails = (d: Partial<Record<string, unknown>>) => ({
   healthFactorAtInit: 0n,
   lenderTokenId: 1n,
   borrowerTokenId: 2n,
+  sourceKind: 0, // #3851: where the loan came from
+  sourceRef: `0x${'0'.repeat(64)}`,
   treasuryFeeBpsAtInit: 200,
   loanInitiationFeeBpsAtInit: 20,
   integrator: '0x0000000000000000000000000000000000000000',
@@ -293,7 +295,7 @@ describe('offer creation and cancellation', () => {
     const h = createSqliteD1(migrations());
     seedOffer(h, 3, { lending_asset: WETH });
     const rows = await record(h, [
-      realLog('OfferModified', { offerId: 3n, creator: A1, amount: 40n, amountMax: 0n, interestRateBps: 1n, interestRateBpsMax: 0n, collateralAmount: 1n, collateralAmountMax: 0n, integrator: '0x0000000000000000000000000000000000000000', linkKind: 0, linkMarginBps: 0, warnings: 0, by: A1 }, 1, 0),
+      realLog('OfferModified', { offerId: 3n, creator: A1, amount: 40n, amountMax: 0n, interestRateBps: 1n, interestRateBpsMax: 0n, collateralAmount: 1n, collateralAmountMax: 0n, integrator: '0x0000000000000000000000000000000000000000', linkKind: 0, linkMarginBps: 0, warnings: 0, by: A1, subject: { lendingAsset: WETH, collateralAsset: WETH, durationDays: 30n } }, 1, 0),
     ]);
     expect(value(rows[0])).toEqual({ asset: WETH, assetType: 0, amount: '40', amountMax: null, tokenId: null, quantity: null });
   });

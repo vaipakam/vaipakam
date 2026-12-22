@@ -12,7 +12,10 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibInteractionRewards} from "./LibInteractionRewards.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibFacet} from "./LibFacet.sol";
+import {LibVaultArrival} from "./LibVaultArrival.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
+import {CollateralLienFacet} from "../facets/CollateralLienFacet.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
 import {LenderIntentFacet} from "../facets/LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "../facets/InteractionRewardsFacet.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -58,6 +61,8 @@ library LibConsolidation {
     }
 
     /// @notice Emitted on a real consolidation (assets moved + re-anchored).
+    ///         For a basket borrower side `asset` is zero and `amount` 0: the
+    ///         basket lien host states each leg it moved (#4537).
     event CollateralConsolidated(
         uint256 indexed loanId,
         bool isLenderSide,
@@ -319,10 +324,17 @@ library LibConsolidation {
         address current,
         address toProxy
     ) private returns (address asset, uint256 amount) {
-        asset = loan.collateralAsset;
-        LibVaipakam.AssetType t = loan.collateralAssetType;
+        // #4537 — a basket's legs and their lien belong to the basket lien
+        // host (part B), which moves every leg and states each move; the
+        // aggregate {CollateralConsolidated} then names no single asset.
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.consolidateBasketLegs, (loanId, current)), bytes4(0));
+            return (address(0), 0);
+        }
+        asset = LibLoanCollateral.asset(loan);
+        LibVaipakam.AssetType t = LibLoanCollateral.assetType(loan);
         if (t == LibVaipakam.AssetType.ERC20) {
-            amount = loan.collateralAmount;
+            amount = LibLoanCollateral.amount(loan);
             if (amount == 0) return (asset, 0);
             uint256 credited = _moveERC20(stored, current, asset, amount, loanId, loan.borrowerTokenId);
             // #2440 — outcome 3 of {LibDelivery} in every flow, voluntary or
@@ -333,16 +345,22 @@ library LibConsolidation {
             // the holder's vault holds, and the calling flow's health-factor
             // and LTV checks run on that figure.
             if (credited < amount) {
-                LibEncumbrance.decrementCollateralLien(loanId, amount - credited);
+                // #4399 — through the lien host, so the eleven facets that
+                // inline this library do not each carry the lien change and
+                // the pledged-total write behind it (EIP-170).
+                LibFacet.crossFacetCall(
+                    abi.encodeWithSelector(CollateralLienFacet.decrementCollateralLien.selector, loanId, amount - credited),
+                    bytes4(0)
+                );
                 LibLoanCollateral.set(loan, credited);
                 amount = credited;
             }
         } else if (t == LibVaipakam.AssetType.ERC721) {
             amount = 1;
-            _moveNFT(s, loanId, stored, current, asset, loan.collateralTokenId, 1, toProxy, true);
+            _moveNFT(s, loanId, stored, current, asset, LibLoanCollateral.tokenId(loan), 1, toProxy, true);
         } else {
             // ERC1155
-            amount = loan.collateralQuantity;
+            amount = LibLoanCollateral.quantity(loan);
             if (amount == 0) return (asset, 0);
             _moveNFT(
                 s,
@@ -350,7 +368,7 @@ library LibConsolidation {
                 stored,
                 current,
                 asset,
-                loan.collateralTokenId,
+                LibLoanCollateral.tokenId(loan),
                 amount,
                 toProxy,
                 false
@@ -461,18 +479,10 @@ library LibConsolidation {
 
         if (is721) {
             LibVaultOutflow.toDiamond(stored, LibVaultOutflow.ERC721, asset, tokenId, 1, loanId, OutflowReason.CONSOLIDATION); // leg 1 → Diamond
-            IERC721(asset).safeTransferFrom(address(this), toProxy, tokenId); // leg 2
-            LibVaipakam.recordVaultDeposit(current, asset, tokenId, 1);
+            LibVaultArrival.heldNFT(current, toProxy, asset, tokenId, 1, true); // leg 2
         } else {
             LibVaultOutflow.toDiamond(stored, LibVaultOutflow.ERC1155, asset, tokenId, amount, loanId, OutflowReason.CONSOLIDATION); // leg 1 → Diamond
-            IERC1155(asset).safeTransferFrom(
-                address(this),
-                toProxy,
-                tokenId,
-                amount,
-                ""
-            ); // leg 2
-            LibVaipakam.recordVaultDeposit(current, asset, tokenId, amount);
+            LibVaultArrival.heldNFT(current, toProxy, asset, tokenId, amount, false); // leg 2
         }
 
         // Defensive: the ReceiverFacet consumes the pin on accept; clear it

@@ -14,12 +14,12 @@ import {
   OfferCancelFacetABI,
   OfferBookFacetABI,
   OfferPreviewFacetABI,
+  CadenceAdmissionFacetABI,
   OracleFacetABI,
   RiskAccessFacetABI,
   RiskPreviewFacetABI,
   IntentPreviewFacetABI,
   ConfigFacetABI,
-  FeeLevelsFacetABI,
   VaultFactoryFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
@@ -34,13 +34,16 @@ export const READY_BALANCE = ReadyBalanceFacetABI as Abi;
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
 export const OFFER_BOOK = OfferBookFacetABI as Abi;
 export const OFFER_PREVIEW = OfferPreviewFacetABI as Abi;
+/** #4475 — the cadence rule's host: its refusals (`CadenceNotAllowed`,
+ *  `PeriodicInterestDisabled`, ...) are declared here, not on the preview
+ *  facet, so the preview's collected revert data decodes against this ABI. */
+export const CADENCE_ADMISSION = CadenceAdmissionFacetABI as Abi;
 export const ORACLE = OracleFacetABI as Abi;
 export const RISK_ACCESS = RiskAccessFacetABI as Abi;
 export const RISK_PREVIEW = RiskPreviewFacetABI as Abi;
 /** `previewIntent` — on IntentPreviewFacet since #3843. */
 export const INTENT_PREVIEW = IntentPreviewFacetABI as Abi;
 export const CONFIG = ConfigFacetABI as Abi;
-export const FEE_LEVELS = FeeLevelsFacetABI as Abi;
 export const VAULT_FACTORY = VaultFactoryFacetABI as Abi;
 
 /** `LibMetricsTypes.OfferState`, by enum position. */
@@ -70,6 +73,12 @@ const SIGNED_ONLY: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** Codes this build reads with `previewAccept` and that call never reports:
@@ -90,6 +99,12 @@ const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErro
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** The refusal as the page states it: a code the preview that was read
@@ -136,6 +151,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     collateralAmountMax: (raw.collateralAmountMax as bigint) === 0n ? (raw.collateralAmount as bigint) : (raw.collateralAmountMax as bigint),
     collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
+    dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     tokenId: raw.tokenId as bigint,
     collateralTokenId: raw.collateralTokenId as bigint,
     quantity: raw.quantity as bigint,
@@ -180,6 +196,30 @@ export async function readOffer(client: PublicClient, diamond: Hex, offerId: big
   })) as Raw;
   return storedOfferFrom(raw);
 }
+
+/** #4734 — the due date of each listed offer, for the lists built on the
+ *  dashboard view, which does not carry it. Only a borrower's ERC-20 request
+ *  can be dated, so every other offer is 0 without a read. A request's date
+ *  is read from its stored record; a failed read is `null` (unknown), never
+ *  0, so a caller never shows the stored term of a dated request as its term. */
+export async function readOfferDueBys(
+  client: PublicClient,
+  diamond: Hex,
+  offers: readonly { id: bigint; offerType: number; assetType: number }[],
+): Promise<(bigint | null)[]> {
+  return Promise.all(
+    offers.map((o) =>
+      o.offerType === OFFER_BORROWER && o.assetType === ASSET_ERC20 && o.id !== 0n
+        ? readOffer(client, diamond, o.id).then(
+            (s) => s.dueBy,
+            () => null,
+          )
+        : Promise.resolve(0n),
+    ),
+  );
+}
+const OFFER_BORROWER = 1;
+const ASSET_ERC20 = 0;
 
 export async function readOfferState(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<OfferState> {
   const s = Number(
@@ -261,13 +301,14 @@ export async function readOfferRouteDead(client: PublicClient, diamond: Hex, off
  *  a strict-mode acknowledgement is missing; 4 = an illiquid pair the signed
  *  acceptance's acknowledgement once covered, which this app treats as 2:
  *  only a pair consent clears it, owner decision 2026-11-06). */
-export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex): Promise<number> {
+export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex, b?: AtBlock): Promise<number> {
   return Number(
     await client.readContract({
       address: diamond,
       abi: RISK_PREVIEW,
       functionName: 'previewOfferAcceptBlock',
       args: [offerId, acceptor],
+      ...at(b),
     }),
   );
 }
@@ -276,13 +317,14 @@ export async function readAcceptGate(client: PublicClient, diamond: Hex, offerId
  *  accept gate re-checks the creator first, and the combined preview returns
  *  the creator's code before the acceptor's), so a page can tell a lender-side
  *  block from one the connected wallet could act on. 0 = none. */
-export async function readCreatorGate(client: PublicClient, diamond: Hex, offerId: bigint): Promise<number> {
+export async function readCreatorGate(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<number> {
   return Number(
     await client.readContract({
       address: diamond,
       abi: RISK_PREVIEW,
       functionName: 'previewCreatorBlock',
       args: [offerId],
+      ...at(b),
     }),
   );
 }
@@ -338,22 +380,6 @@ export async function readTreasuryFeeBps(client: PublicClient, diamond: Hex): Pr
     abi: CONFIG,
     functionName: 'getTreasuryFeeBps',
   })) as bigint;
-}
-
-/** What the protocol pays whoever submits an acceptance or match (#3649):
- *  its rate, applied to the initiation fee's part above the treasury floor,
- *  and that floor, in basis points of the principal. */
-export interface MatcherTerms {
-  bps: bigint;
-  floorBps: bigint;
-}
-
-export async function readMatcherTerms(client: PublicClient, diamond: Hex): Promise<MatcherTerms> {
-  const [bps, floors] = await Promise.all([
-    client.readContract({ address: diamond, abi: CONFIG, functionName: 'getLifMatcherFeeBps' }) as Promise<bigint>,
-    client.readContract({ address: diamond, abi: FEE_LEVELS, functionName: 'getTreasuryFeeFloors' }) as Promise<readonly [bigint, bigint]>,
-  ]);
-  return { bps, floorBps: floors[0] };
 }
 
 export async function readVault(client: PublicClient, diamond: Hex, account: Hex, b?: AtBlock): Promise<Hex> {

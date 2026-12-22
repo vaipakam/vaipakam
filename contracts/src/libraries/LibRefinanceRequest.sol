@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibAutoRefinanceCheck} from "./LibAutoRefinanceCheck.sol";
@@ -225,9 +226,9 @@ library LibRefinanceRequest {
             o.interestRateBpsMax == 0 ? o.interestRateBps : o.interestRateBpsMax,
             o.durationDays,
             o.lendingAsset,
-            o.collateralAsset,
+            LibLoanCollateral.asset(o),
             o.assetType,
-            o.collateralAssetType,
+            LibLoanCollateral.assetType(o),
             o.prepayAsset,
             o.amount,
             o.amountMax == 0 ? o.amount : o.amountMax
@@ -250,10 +251,10 @@ library LibRefinanceRequest {
                 s,
                 loanId,
                 o.creator,
-                o.collateralAmount,
+                LibLoanCollateral.amount(o),
                 o.collateralAmountMax,
-                o.collateralTokenId,
-                o.collateralQuantity
+                LibLoanCollateral.tokenId(o),
+                LibLoanCollateral.quantity(o)
             )
         ) revert IVaipakamErrors.RefinanceRequestNotLive(loanId, offerId);
     }

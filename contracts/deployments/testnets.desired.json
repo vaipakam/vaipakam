@@ -223,6 +223,65 @@
         "2"
       ],
       "source": "design ruling 2026-11-22, instant borrow source cap (designs/notes/2026-11-22-instant-borrow-source-cap.md): 2 on every network until the gas suite shows room; Ethereum's per-transaction cap is the tightest"
+    },
+    {
+      "chains": "all",
+      "setter": "setGraceBuckets((uint256,uint256)[])",
+      "args": [
+        [
+          [
+            "7",
+            "21600"
+          ],
+          [
+            "30",
+            "86400"
+          ],
+          [
+            "90",
+            "259200"
+          ],
+          [
+            "180",
+            "604800"
+          ],
+          [
+            "365",
+            "1209600"
+          ],
+          [
+            "0",
+            "2592000"
+          ]
+        ]
+      ],
+      "getter": "getEffectiveGraceSeconds(uint256)(uint256)",
+      "getterArgs": [
+        "1"
+      ],
+      "expect": [
+        "21600"
+      ],
+      "reads": [
+        {
+          "getterArgs": [
+            "6"
+          ],
+          "expect": [
+            "21600"
+          ]
+        },
+        {
+          "getterArgs": [
+            "7"
+          ],
+          "expect": [
+            "86400"
+          ]
+        }
+      ],
+      "source": "owner decision 2026-12-13 (Raaj, #4423): a loan shorter than 7 days gets 6 hours of grace in place of 1 hour; the longer bands are unchanged",
+      "_what": "The grace schedule, six rows of (loans up to N days, grace seconds), the last the catch-all: under 7 days 6 hours, under 30 days 1 day, under 90 days 3 days, under 180 days 1 week, under 365 days 2 weeks, longer 30 days. Read back at 1, 6 and 7 days. The same schedule is the launch check's expected value (script/launch/launch-settings.json, grace-schedule)."
     }
   ],
   "sanctionsClearance": {
@@ -305,7 +364,7 @@
   "_notDeployedHereWhy": "#3893, design ruling 2026-11-22: the readback refuses a zero answer from a Diamond getter that names a deployment contract, and refuses a revert outright, unless the getter is listed here. byDesign: a zero the canonical/mirror split explains (design checks each). venue: an outside contract absent from the chain, with the venue's published deployment list and the date read; where the venue exists, its address is set instead. On mainnet every entry needs the owner's recorded acceptance. awaitingRuling rows are shown, neither met nor failed, and are refused on mainnet.",
   "manual": [],
   "keeper": {
-    "_why": "BACKSTOP_FILL_ENABLED is not armed anywhere: owner decision (#4137) retires the backstop, so its switches stay off and its vault is neither funded nor seeded.",
+    "_why": "The backstop and its fill flag are gone (#4137): the platform never lends.",
     "armed": {
       "base-sepolia": [
         "KEEPER_ENABLED",

@@ -11,6 +11,7 @@ import { figured, textValue, type Receipt, type ReceiptText } from '../receipt/t
 import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, formatSpan, formatUtc } from '../ui/format';
 import { lifRateText } from '../offers/initiationFee';
+import { allInRow } from '../offers/allInRow';
 import { pageHandoff } from '../../routes/pageMap';
 import { isRanged, postFigures, ZERO, type ParsedPost } from './postModel';
 import { lockedName, ltvText, needsApproval, promptCount, type LtvRead, type PostReview, type StartGate } from './postReview';
@@ -18,6 +19,7 @@ import { tariffConsequences, tariffRows } from './tariffReview';
 import { guardConsequences, guardRows } from './guardPost';
 import { scheduleConsequences, scheduleRows } from './scheduleReview';
 import { loanRiskKey } from '../risk/keyRisks';
+import { stampRows } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -98,6 +100,8 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
       true,
     ),
     textRow('accept.rowDue', format('request.due', { days: String(parsed.durationDays) }), true),
+    // #4475 — the two figures a loan fixes at opening, posted as the bound.
+    ...(h.kind === 'erc20' && r.stampBasis ? stampRows(r.stampBasis, copy, 'later') : []),
     // Not bound by the request or the loan: the grace period is read from the
     // live configuration when it is applied, so it is today's figure.
     textRow('accept.rowGrace', format('accept.grace', { span: formatSpan(Number(r.graceSeconds)) }), false),
@@ -117,6 +121,23 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     ...(largest
       ? [{ label: text(parsed.cadence !== 0 ? 'request.rowOweLargestTotal' : 'request.rowOweLargest'), value: amount(pair.lending, largest.owedAtDue), binding: true }]
       : []),
+    // #4444 — interest and fee together, as one yearly figure, at the asked
+    // rate (the highest the request admits) and today's list fee. The figure
+    // is the same for any amount in a range: both parts scale with it.
+    allInRow(
+      {
+        amount: parsed.amount,
+        interest: f.interest,
+        fee: f.fee,
+        termDays: BigInt(parsed.durationDays),
+        rateBps: parsed.rateBps,
+        feeBasis: 'list',
+        proRata: !parsed.fullTerm,
+        partialRepay: parsed.allowsPartialRepay,
+      },
+      (v, exact) => (exact ? exactTokenAmount(v, pair.lending, meta, format) : tokenAmount(v, pair.lending, meta, format)),
+      copy,
+    ),
     textRow('accept.rowInterest', text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'accept.fullTermPartial' : 'accept.fullTerm') : 'accept.proRata'), true),
     ...scheduleRows(r, meta, copy, advanced, keeper),
     ...tariffRows(r.tariff, parsed, copy),

@@ -72,6 +72,35 @@ export interface DeploymentFacets {
    *  behaviour across a cross-facet call, so they refresh together. */
   offerAcceptFeeFacet?: HexAddress;
   offerAcceptTermsFacet?: HexAddress;
+  /** #3851 — the loan's opening record, split off `loanFacet` for
+   *  EIP-170 headroom; refreshed together with it. */
+  loanOpenRecordFacet?: HexAddress;
+  /** #4475 — the cadence rule's hosts, split off `offerPreviewFacet` for
+   *  EIP-170 headroom. */
+  cadenceAdmissionFacet?: HexAddress;
+  /** #4537 — basket loans: the switch and the collateral reads. */
+  basketFacet?: HexAddress;
+  basketOfferFacet?: HexAddress;
+  /** #4537 A3b — opening a basket loan's collateral, and the basket accept. */
+  basketLoanFacet?: HexAddress;
+  basketAcceptFacet?: HexAddress;
+  /** #4537 A3c — accepting a lender's signed basket offer. */
+  basketSignedOfferFacet?: HexAddress;
+  /** #4537 A3d — a lender's basket Auto-lend slot. */
+  basketSlotFacet?: HexAddress;
+  basketSaleFacet?: HexAddress;
+  basketLiquidationFacet?: HexAddress;
+  basketReduceFacet?: HexAddress;
+  basketOpenSaleFacet?: HexAddress;
+  basketOpenStepFacet?: HexAddress;
+  basketHolderStepFacet?: HexAddress;
+  basketExitFacet?: HexAddress;
+  basketExitPlanFacet?: HexAddress;
+  basketInKindFacet?: HexAddress;
+  signedCollectionOfferFacet?: HexAddress;
+  matchPreviewFacet?: HexAddress;
+  basketMatchFacet?: HexAddress;
+  basketSlotMatchFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the
@@ -181,6 +210,15 @@ export interface DeploymentFacets {
   /** #3410 — split out of `autoLifecycleFacet`. */
   autoLifecycleSettingsFacet?: HexAddress;
   autoExtendChargeFacet?: HexAddress;
+  /** #4132 — the rate auction: borrower and bidder entries. */
+  rateAuctionFacet?: HexAddress;
+  /** #4132 — the rate auction: close, settle and release. */
+  rateAuctionSettleFacet?: HexAddress;
+  /** #3334 — the grace-period sale on the limit-order route. */
+  graceSaleFacet?: HexAddress;
+  /** #3334 — the grace-period sale's reads (order amounts, price, route). */
+  graceSaleQuoteFacet?: HexAddress;
+  /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;
   encumbranceMutateFacet?: HexAddress;
@@ -287,12 +325,13 @@ export interface DeploymentFacets {
   collateralSwapFacet?: HexAddress;
   collateralSwapCheckFacet?: HexAddress;
   treasuryParkFacet?: HexAddress;
+  confidenceTierFacet?: HexAddress;
+  // #4083 — one pool's part in a reading, split off ConfidenceTierFacet.
+  confidenceReadingFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
   saleAdmissionFacet?: HexAddress;
-  /** #3843 — backstop Role B (absorb) governance, split off backstopFacet. */
-  backstopAbsorbFacet?: HexAddress;
   /** #3843 — the standing-intent fill preview, split off riskPreviewFacet. */
   intentPreviewFacet?: HexAddress;
   /** #3752 — sell and repay before liquidation (the exit instruction). */
@@ -311,6 +350,7 @@ export interface DeploymentFacets {
   /** #3748 — flash lending on a lender's lending balance. */
   flashLoanFacet?: HexAddress;
   vaultRepayFacet?: HexAddress;
+  vaultAssetRepayFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */
@@ -326,10 +366,10 @@ export interface DeploymentFacets {
  */
 export const LAUNCH_LIST_ROW_IDS = [
   'platform-token-and-transport',
-  'backstop',
   'rate-reference',
   'flash-lending',
   'internal-match',
+  'vault-signed-collateral',
 ] as const;
 
 /** One launch list row id. */
@@ -366,8 +406,8 @@ export interface Deployment {
    *  Diamond and every vault share (the price guard first). Optional until
    *  each chain's next fresh deploy writes it. */
   protocolRegistry?: HexAddress;
-  /** #3431 — the backstop vault, provisioned by the deploy before the vault
-   *  code, which fixes its address as the only backstop-class owner. */
+  /** Retired (#4137): the platform's own lending vault, present only in
+   *  records from before its removal; no deploy writes it now. */
   backstopVault?: HexAddress;
   /** Deploy step 4: the collateral listing executor proxy (the Seaport zone
    *  the prepay-listing path trusts), bound to the Diamond. */
@@ -391,6 +431,10 @@ export interface Deployment {
    *  sequencer outage time (split from the reader for room). Fixed in the
    *  reader's code: a new clock means a new reader and guard. */
   sequencerOutageClock?: HexAddress;
+  /** #4455 — the platform's own SequencerOutageRecord the clock reads
+   *  outage history from. Anyone may call its `record()`; the keeper's
+   *  sequencer record pass does. Fixed in the clock's code. */
+  sequencerOutageRecord?: HexAddress;
   /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
   aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read

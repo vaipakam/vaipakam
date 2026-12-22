@@ -18,7 +18,10 @@
  * balance the fee-discount tier is worked out from; so is the capital of a
  * standing offer that is still running, because taking it out leaves the
  * offer less to lend. A loan in fallback is collected on its own: its claim
- * runs the protocol's match first, which decides what it pays.
+ * runs the protocol's match first, which decides what it pays. So is a
+ * basket loan closed in kind (#4537 C4): its claim moves each leg on its own
+ * and keeps a share a token refuses, and its own review and outcome state
+ * each one.
  *
  * The protocol takes at most {@link CLAIM_ALL_MAX_CALLS} calls in one batch;
  * beyond that the rest wait for a second transaction rather than one that
@@ -27,7 +30,7 @@
  * Everything here is pure, so the rules are tested once.
  */
 import { decodeErrorResult, encodeFunctionData, parseAbi, parseEventLogs, type Abi, type Log } from 'viem';
-import { ClaimFacetABI, DIAMOND_ABI_VIEM, LendingBalanceFacetABI, PayrollFacetABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
+import { ClaimFacetABI, LendingBalanceFacetABI, PayrollFacetABI, SHARED_ABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { claimVerdict } from '../eligibility/claim';
@@ -103,8 +106,9 @@ export interface ClaimAllLeg {
 export interface ClaimAllGap {
   kind: LegKind;
   /** 'unread': the read failed; 'partial': more exists than one read covers;
-   *  'own': this one is collected on its own (a loan in fallback). */
-  why: 'unread' | 'partial' | 'own';
+   *  'own': this one is collected on its own (a loan in fallback);
+   *  'basket': a basket closed in kind, collected on its own too. */
+  why: 'unread' | 'partial' | 'own' | 'basket';
   /** The loan, for a loan gap. */
   loanId?: bigint;
   side?: ClaimSide;
@@ -197,6 +201,10 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
       if (v.state !== 'open' || r.lanes.length === 0) continue;
       if (r.side === 'lender' && isFallback(Number(r.loan.status))) {
         gaps.push({ kind: 'loan', why: 'own', loanId: r.loanId, side: r.side });
+        continue;
+      }
+      if (r.claim.basket !== null) {
+        gaps.push({ kind: 'loan', why: 'basket', loanId: r.loanId, side: r.side });
         continue;
       }
       // A loan claim pays the holder's own vault, credited as its funds,
@@ -327,7 +335,7 @@ export function claimAllGasLimit(requiredEstimate: bigint): bigint {
 export function refusalFromRevertData(data: Hex): Refusal {
   if (data.length < 10) return refusalFromError(new Error('the call reverted without a reason'));
   try {
-    const d = decodeErrorResult({ abi: DIAMOND_ABI_VIEM as Abi, data });
+    const d = decodeErrorResult({ abi: SHARED_ABI as Abi, data });
     return refusalFromError({ raw: data, data: { errorName: d.errorName } });
   } catch {
     return refusalFromError({ raw: data });
@@ -384,7 +392,7 @@ export function gapText(g: ClaimAllGap, copy: Copy): string {
   const { text, format } = copy;
   if (g.kind === 'loan' && g.loanId !== undefined) {
     const which = format(g.side === 'lender' ? 'claimAll.loanLender' : 'claimAll.loanBorrower', { id: g.loanId.toString() });
-    return format(g.why === 'own' ? 'claimAll.gapFallback' : 'claimAll.gapLoanUnread', { what: which });
+    return format(g.why === 'own' ? 'claimAll.gapFallback' : g.why === 'basket' ? 'claimAll.gapBasket' : 'claimAll.gapLoanUnread', { what: which });
   }
   return text(GAP_KEYS[g.kind][g.why === 'partial' ? 'partial' : 'unread']);
 }

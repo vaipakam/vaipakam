@@ -13,7 +13,7 @@
  *    That is worth observing rather than trusting.
  */
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, STATUS, approveDiamond, txValidUntil, attachPayoffPermitIfRouted, ZERO, acceptOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, STATUS, approveDiamond, txValidUntil, createOfferArgs, attachPayoffPermitIfRouted, ZERO, acceptOffer, claimAndExpect, createOffer, creationFields, delta, expectPosition, liveStamps, mint, openLoan, positionOf, read, snapshot, termsFromOffer, vaultAddressFor, lifSplit, liveFees, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { chainNow, f18 } from '../lib/chain.mjs';
 import { simulate } from '../lib/errors.mjs';
 import { cannotContinue, check, expectEq, expectLedger, expectRefusal } from '../lib/report.mjs';
@@ -93,10 +93,10 @@ export async function run() {
     // part — the terms a third party may move the borrower onto are bounded
     // by something the borrower set first, not by the offer alone.
     const capless = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer',
-      [await (await import('../lib/flow.mjs')).offerParams({
+      await createOfferArgs(borrower, await (await import('../lib/flow.mjs')).offerParams({
         offerType: 1, interestRateBps: 300n, interestRateBpsMax: 300n,
         refinanceTargetLoanId: oldLoanId, fillMode: 1,
-      }), await txValidUntil()], borrower.address);
+      })), borrower.address);
     expectRefusal('A6.6a', 'a refinance-tagged offer is refused until the borrower has set auto-refinance caps', capless, 'RefinanceCapsRequired');
 
     // `maxNewExpiry` must be a FUTURE timestamp when enabling: the setter
@@ -112,18 +112,18 @@ export async function run() {
       args: [oldLoanId, true, 400, capsExpiry],
     }, 'setAutoRefinanceCaps');
     const capsNow = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer',
-      [await (await import('../lib/flow.mjs')).offerParams({
+      await createOfferArgs(borrower, await (await import('../lib/flow.mjs')).offerParams({
         offerType: 1, interestRateBps: 300n, interestRateBpsMax: 300n,
         refinanceTargetLoanId: oldLoanId, fillMode: 1,
-      }), await txValidUntil()], borrower.address);
+      })), borrower.address);
     check('A6.6c', 'once the borrower has capped the rate in advance, a refinance offer within the cap is admitted',
       capsNow.ok, `loanId=${oldLoanId} maxRateBps=400 expiry=+365d gas=${capsReceipt.gasUsed}${capsNow.ok ? '' : ` -> ${capsNow.name}`}`);
 
     const overCap = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer',
-      [await (await import('../lib/flow.mjs')).offerParams({
+      await createOfferArgs(borrower, await (await import('../lib/flow.mjs')).offerParams({
         offerType: 1, interestRateBps: 500n, interestRateBpsMax: 500n,
         refinanceTargetLoanId: oldLoanId, fillMode: 1,
-      }), await txValidUntil()], borrower.address);
+      })), borrower.address);
     expectRefusal('A6.6d', 'an offer above the consented rate cap is refused', overCap, 'RefinanceRateExceedsCap');
 
     await mint(outsider, lending, '100000');
@@ -213,18 +213,19 @@ export async function run() {
         // FULL term's interest on this full-term loan — with the treasury's
         // fee on that interest; no rate-shortfall top-up. The new lender funds
         // the replacement principal, paying the replacement's loan-initiation
-        // fee as any accept does (99% treasury, 1% to the matcher — the new
-        // lender, who called accept). The borrower covers the rest from their
+        // fee as any accept does: the whole fee to the treasury, since the new
+        // lender who called accept is a party and earns no matcher slice
+        // (#4226). The borrower covers the rest from their
         // wallet. This is a carry-over refinance, so no collateral moves.
         const oldInterest = (oldLoan.principal * BigInt(oldLoan.interestRateBps) * BigInt(oldLoan.durationDays)) / (365n * 10_000n);
         const oldCut = (oldInterest * BigInt(oldLoan.treasuryFeeBpsAtInit)) / 10_000n;
-        const { lif: newLif, toMatcher: newLifMatcher } = lifSplit(fresh.principal, fresh.loanInitiationFeeBpsAtInit, (await liveFees()).matcherBps);
+        const { lif: newLif } = lifSplit(fresh.principal, fresh.durationDays, await liveFees());
         const toBorrower = fresh.principal - newLif; // net disbursement, applied to the payoff
         expectLedger('A6.7b', 'the refinance moves exactly: the new lender funds the replacement, the old lender receives principal + full-term interest net of the treasury fee, the borrower covers the difference, and no collateral moves',
           beforeRefi, afterRefi, {
-            'lending.newLenderEOA': -fresh.principal + newLifMatcher,
+            'lending.newLenderEOA': -fresh.principal,
             'lending.lenderVault': oldLoan.principal + oldInterest - oldCut,
-            'lending.treasury': oldCut + newLif - newLifMatcher,
+            'lending.treasury': oldCut + newLif,
             'lending.borrowerEOA': -(oldLoan.principal + oldInterest - toBorrower),
           }, `oldInterest=${f18(oldInterest)} newLIF=${f18(newLif)}`);
 
@@ -247,7 +248,7 @@ export async function run() {
             // stamps are the live configuration; the asset-derived risk stamps are
             // those the ORIGINAL loan carries on the same collateral under the same
             // configuration; an ERC-20 loan carries no rental prepay or buffer.
-            ...termsFromOffer(tagged), ...(await liveStamps()),
+            ...termsFromOffer(tagged), ...(await liveStamps(tagged.durationDays)),
             ...(await creationFields(accepted.receipt, posted.offerId, tagged.durationDays, outsider.address)),
             liquidationLtvBpsAtInit: oldLoan.liquidationLtvBpsAtInit, initLtvCapBpsAtInit: oldLoan.initLtvCapBpsAtInit,
             principalLiquidity: 0, collateralLiquidity: 0, prepayAmount: 0n, bufferAmount: 0n,

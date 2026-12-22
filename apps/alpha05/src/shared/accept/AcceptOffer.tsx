@@ -13,7 +13,8 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { useMode } from '../../app/ModeContext';
-import { ACCEPT_TERMS_DOMAIN_NAME, ACCEPT_TERMS_DOMAIN_VERSION, ACCEPT_TERMS_TYPES, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { acceptSigningRequest, buildAcceptTerms, freshNonce } from '../offers/acceptTerms';
+import { readCommitVault } from '../post/vaultCommit';
 import { deliverySplit, legVerdict, moved, openedLoan } from '../offers/acceptOutcome';
 import { acceptFigures, lenderFigures } from '../offers/model';
 import { readVault } from '../offers/reads';
@@ -29,7 +30,7 @@ import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
 import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
-import type { LegOutcome } from '../tx/outcome';
+import type { LegOutcome, TxPhase } from '../tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
@@ -37,7 +38,8 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { changedBetween, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, termMoved, type AcceptReview } from './acceptReview';
+import { saleCompleted } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { acceptReceipt } from './receipt';
@@ -63,7 +65,8 @@ interface AcceptOfferProps {
   own: OwnStateClient;
   meta: TokenMetaMap | null;
   terms: TermsState | null;
-  onClose: () => void;
+  /** `last`: the transaction's phase before the flow reset (`ActionFlow`). */
+  onClose: (last?: TxPhase) => void;
   /** #3773 — the integrator a kit link named and the reader kept, signed
    *  into the terms. The page states it on the review. */
   integrator?: Hex | null;
@@ -81,8 +84,8 @@ interface AcceptOfferProps {
  * anything stops it after an approval, the approval is put back (best
  * effort, stated either way). The outcome is measured from the
  * transaction's own logs: the loan it opened, and for a borrower what
- * arrived in the wallet and what moved into the vault, for a lender what
- * left the wallet and the fee share that came back.
+ * the vault was credited and the collateral locked in it, for a lender what
+ * left the wallet.
  */
 export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose, integrator = null }: AcceptOfferProps) {
   const copy = useCopy();
@@ -169,24 +172,32 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         riskTermsHash: r.riskTermsHash,
         nonce: freshNonce(),
         deadline: block.value.timestamp + BigInt(stepWindow('acceptOffer', approvalWindow.choice)),
+        // #4734 — a due-by request's term is read at the chain's clock now.
+        now: block.value.timestamp,
         illiquidLending: r.lendingClass === 'illiquid',
         illiquidCollateral: r.collateralClass === 'illiquid',
         // A signed order's fill binds the terms to the order's hash.
         ...(r.source.kind === 'signed' ? { offerKey: r.source.order.orderHash } : {}),
         ...(integrator !== null ? { integrator } : {}),
+        // #4475 — a borrower signs the stamp the receipt showed as its bound.
+        stampBound: acceptStampBound(r),
+        // A sale take signs the running loan's principal, term and collateral
+        // floor, as reviewed (the protocol binds those to the loan).
+        ...(isSaleTake(r) && r.sale !== null
+          ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
+          : {}),
       });
+      // #4734 — a due-by request whose next whole day passed since the
+      // review would sign a term the receipt did not show: stop before any
+      // prompt so the reader reviews the new term.
+      if (!isSaleTake(r) && message.durationDays !== r.offer.durationDays) throw termMoved(copy);
+      // #3379 B3 part 2c-2 — the accept is proven to the acceptor's own
+      // vault: the one the factory records, or the one the accept creates.
+      const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {
         account,
-        domain: {
-          name: ACCEPT_TERMS_DOMAIN_NAME,
-          version: ACCEPT_TERMS_DOMAIN_VERSION,
-          chainId: chain.chainId,
-          verifyingContract: diamond,
-        },
-        types: ACCEPT_TERMS_TYPES,
-        primaryType: 'AcceptTerms',
-        message,
+        ...acceptSigningRequest(message, chain.chainId, vault),
       });
 
       // 2. The approval, for exactly what is locked, when the wallet's
@@ -292,9 +303,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
   });
 
   /** A borrower's acceptance: the loan, the net principal credited to the
-   *  vault, the fee share paid back, and the collateral locked in the vault. */
+   *  vault, and the collateral locked in the vault. */
   const measureBorrower = async (r: AcceptReview, offerId: bigint | null, logs: readonly Log[], at: AnchoredReader): Promise<LegOutcome[]> => {
-    const f = acceptFigures(r.preview, r.offer.durationDays, r.matcher);
+    const f = acceptFigures(r.preview, r.offer.durationDays);
     const legs: LegOutcome[] = [];
     const opened = offerId === null ? null : openedLoan(logs, diamond, offerId, account);
     legs.push(loanLeg(r, opened, 'accept.legLoan'));
@@ -304,9 +315,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
     } catch {
       vault = null;
     }
-    // The net principal credited to the vault, the fee share paid back and
-    // what else left the lender's vault must add up to the principal the
-    // loan recorded, or the split is not substantiated. A figure other than
+    // The net principal credited to the vault, anything else that reached
+    // the borrower and what else left the lender's vault must add up to the
+    // principal the loan recorded, or the split is not substantiated. A figure other than
     // the preview's (the discount tier is read again as the loan opens) is
     // named beside it.
     const lending = r.offer.lendingAsset;
@@ -331,18 +342,6 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         label: shownLabel,
         reason: format('accept.receivedOther', { amount: exact(lending, split.credited), expected: exact(lending, f.toVault) }),
       });
-    }
-    // The fee share paid to the sender: to the wallet, or into the vault
-    // under protected mode (a vault that could not be read is not counted).
-    const back = split?.back ?? moved(logs, lending, null, account);
-    if (f.feeBack > 0n || back > 0n) {
-      const backLabel = format('accept.legFeeBack', { amount: amt(lending, f.feeBack) });
-      const bv = legVerdict(back, f.feeBack);
-      legs.push(
-        bv === 'done'
-          ? { status: 'done', label: backLabel }
-          : { status: bv, label: backLabel, reason: format('accept.feeBackOther', { amount: exact(lending, back), expected: exact(lending, f.feeBack) }) },
-      );
     }
     const collateral = r.offer.collateralAsset;
     const lockLabel = format('accept.legLocked', {
@@ -374,11 +373,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
   };
 
   /** A lender's acceptance: the loan (recorded for the request's creator as
-   *  borrower), what left the wallet, and the fee share that came back. A
-   *  fee share other than the preview's (the borrower's discount or Full
-   *  tariff is settled as the loan opens) is named, never assumed. */
+   *  borrower) and what left the wallet. No part of the borrower's fee comes
+   *  back to the lender (#4226), so nothing else is measured as arriving. */
   const measureLender = (r: AcceptReview, offerId: bigint | null, logs: readonly Log[]): LegOutcome[] => {
-    const f = lenderFigures(r.preview, r.offer.durationDays, r.matcher, 0n);
+    if (isSaleTake(r)) return measureSale(r, logs);
+    const f = lenderFigures(r.preview, r.offer.durationDays, 0n);
     const lending = r.offer.lendingAsset;
     const legs: LegOutcome[] = [loanLeg(r, offerId === null ? null : openedLoan(logs, diamond, offerId, r.offer.creator), 'lendAccept.legLoan')];
     const lent = moved(logs, lending, account, null);
@@ -393,19 +392,30 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
             reason: lv === 'not-done' ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, f.principal) }),
           },
     );
-    const back = moved(logs, lending, null, account);
-    if (f.feeBack > 0n || back > 0n) {
-      const backLabel = format('lendAccept.legFeeBack', { amount: amt(lending, f.feeBack) });
-      legs.push(
-        back === f.feeBack
-          ? { status: 'done', label: backLabel }
-          : {
-              status: back === 0n ? 'not-done' : 'unknown',
-              label: backLabel,
-              reason: format('lendAccept.feeBackOther', { amount: exact(lending, back), expected: exact(lending, f.feeBack) }),
-            },
-      );
-    }
+    return legs;
+  };
+
+  // A sale listing taken: the sale's completion for this buyer, and what
+  // the wallet paid, from the transaction's own logs.
+  const measureSale = (r: AcceptReview, logs: readonly Log[]): LegOutcome[] => {
+    const lending = r.offer.lendingAsset;
+    const pay = r.preview.effectivePrincipal;
+    const soldLabel = format('saleTake.legBought', { id: r.linkedLoanId.toString() });
+    const legs: LegOutcome[] = [
+      saleCompleted(logs, diamond, r.linkedLoanId, account) ? { status: 'done', label: soldLabel } : { status: 'not-done', label: soldLabel, reason: text('saleTake.legMissing') },
+    ];
+    const lent = moved(logs, lending, account, null);
+    const lentLabel = format('saleTake.legPaid', { amount: amt(lending, pay) });
+    const lv = legVerdict(lent, pay);
+    legs.push(
+      lv === 'done'
+        ? { status: 'done', label: lentLabel }
+        : {
+            status: lv,
+            label: lentLabel,
+            reason: lv === 'not-done' ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, pay) }),
+          },
+    );
     return legs;
   };
 
@@ -558,7 +568,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
             ) : (
               review.consent === false && <p className="tier-b">{text(lender ? 'lendAccept.shareOff' : 'accept.feeOff')}</p>
             )}
-            <WhyLink summaryKey={lender ? 'lendAccept.feeSummary' : 'accept.feeSummary'} detailKey={lender ? 'lendAccept.feeWhy' : 'accept.feeWhy'} />
+            {isSaleTake(review) ? (
+              <WhyLink summaryKey="saleTake.feeSummary" detailKey="saleTake.feeWhy" />
+            ) : (
+              <WhyLink summaryKey={lender ? 'lendAccept.feeSummary' : 'accept.feeSummary'} detailKey={lender ? 'lendAccept.feeWhy' : 'accept.feeWhy'} />
+            )}
             <WhyLink summaryKey="accept.signSummary" detailKey={lender ? 'lendAccept.signWhy' : 'accept.signWhy'} />
             <ApprovalWindowChoice step="acceptOffer" chain={chain} state={approvalWindow} />
             {blockers.length === 0 && (
@@ -590,14 +604,14 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
     return m && m.decimals !== null ? { symbol: m.symbol ?? shortAddress(a), decimals: m.decimals } : null;
   };
 
-  const close = () => {
+  const close = (last?: TxPhase) => {
     setReview(null);
     setConsentFor(null);
     setLoanId(null);
     setStep(null);
     setRiskOpen(null);
     setDryRisk(null);
-    onClose();
+    onClose(last);
   };
 
   return (

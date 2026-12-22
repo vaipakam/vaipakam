@@ -3,10 +3,13 @@
 pragma solidity ^0.8.29;
 
 import {LibCarried} from "../src/libraries/LibCarried.sol";
+import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
+import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
+import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
@@ -43,6 +46,7 @@ import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
@@ -94,6 +98,7 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title EarlyWithdrawalFacetTest
@@ -296,7 +301,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // reads to prove a torn-down vehicle drops out of the open-position view.
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](44);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](45);
         cuts[25] = IDiamondCut.FacetCut({
             facetAddress: address(metricsFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -322,6 +327,13 @@ contract EarlyWithdrawalFacetTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(SaleAdmissionFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getSaleAdmissionFacetSelectors()
+        });
+        // #4164 — previewAccept asks the one origination-refusal host
+        // (opening rule, exposure limit, cadence, price guards).
+        cuts[44] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(OfferPriceGuardFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getOfferPriceGuardFacetSelectors()
         });
         // #980 — OfferPreviewFacet (previewAccept split out of OfferAcceptFacet).
         cuts[23] = IDiamondCut.FacetCut({
@@ -479,9 +491,10 @@ contract EarlyWithdrawalFacetTest is Test {
             functionSelectors: helperTest.getReferralFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+        cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
+        cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
-        ); // #3734, #3635 A
+        )); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
@@ -539,7 +552,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // Create active loan: original lender creates offer, borrower accepts
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -571,7 +584,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -580,7 +596,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // New lender creates a buy offer (Lender-type, not yet accepted)
         vm.prank(newLender);
-        buyOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -612,7 +628,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -838,7 +857,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // Borrower authors a standing Lender ("buy") offer mirroring the loan's
         // terms so every #1912 parity check passes and control reaches the guard.
         vm.prank(borrower);
-        uint256 borrowerBuyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 borrowerBuyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -870,7 +889,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1235,7 +1257,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
     function _buyOfferAtRate(uint256 rateBps) internal returns (uint256 id) {
         vm.prank(newLender);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1267,7 +1289,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1824,6 +1849,59 @@ contract EarlyWithdrawalFacetTest is Test {
         EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(activeLoanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max);
     }
 
+    /// @notice PLT-060: a flagged seller's listing is refused naming the
+    ///         seller, and nothing changed: the position stays theirs, the
+    ///         loan's lender is the same, no listing joined the book and no
+    ///         money moved.
+    /// @custom:spec PLT-060 functional flagged-seller
+    function test_PLT060_flaggedSeller_listingRefused_nothingChanged() public {
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(lender, true);
+
+        LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 activeBefore = MetricsFacet(address(diamond)).getActiveOffersCount();
+        uint256 ownedBefore = _owned(lender, mockERC20);
+
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+        EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(activeLoanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max);
+
+        LibVaipakam.Loan memory afterL = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(afterL.lender, before.lender, "the loan's lender is the same");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(before.lenderTokenId), lender, "the seller still holds the position");
+        assertEq(MetricsFacet(address(diamond)).getActiveOffersCount(), activeBefore, "no listing joined the book");
+        assertEq(_owned(lender, mockERC20), ownedBefore, "no money moved");
+    }
+
+    /// @notice PLT-060: a direct sale into a flagged buyer's standing offer is
+    ///         refused naming the incoming lender; the position, the loan and
+    ///         the buyer's offer and money are as before.
+    /// @custom:spec PLT-060 functional flagged-incoming-lender
+    function test_PLT060_flaggedIncomingLender_directSaleRefused_nothingChanged() public {
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(newLender, true);
+        LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
+
+        LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 sellerBefore = _owned(lender, mockERC20);
+        uint256 buyerBefore = _owned(newLender, mockERC20);
+
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, newLender));
+        EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(
+            activeLoanId, buyOfferId, 0, type(uint256).max, type(uint64).max
+        );
+
+        LibVaipakam.Loan memory afterL = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(afterL.lender, before.lender, "the loan's lender is the same");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(before.lenderTokenId), lender, "the seller still holds the position");
+        assertFalse(OfferCancelFacet(address(diamond)).getOffer(buyOfferId).accepted, "the buyer's offer stands");
+        assertEq(_owned(lender, mockERC20), sellerBefore, "nothing paid to the seller");
+        assertEq(_owned(newLender, mockERC20), buyerBefore, "nothing taken from the buyer");
+    }
+
     // ─── createLoanSaleOffer success ─────────────────────────────────────────
 
     function testCreateLoanSaleOfferSuccess() public {
@@ -1968,7 +2046,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // A lender offer as the match counterparty — the sale-vehicle guard fires
         // before overlap, so this just needs to exist.
         vm.prank(newLender);
-        uint256 lenderOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lenderOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2000,7 +2078,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3129,7 +3210,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         uint256 saleOfferId = _listSaleOffer();
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(buyOfferId, saleOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(buyOfferId, saleOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.SaleVehicleTagged),
@@ -3483,7 +3564,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(borrower2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3515,7 +3596,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3798,7 +3882,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // Create buy offer with duration <= remaining (29 days) to satisfy borrower-favorability
         vm.prank(newLender);
-        uint256 localBuyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 localBuyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3830,7 +3914,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3876,7 +3963,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // so newRemainingInterest > originalRemainingInterest → shortfall path
         // and since warp is 0 days, accrued = 0 < shortfall → pays remainingShortfall from lender
         vm.prank(newLender);
-        uint256 highRateBuyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 highRateBuyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3908,7 +3995,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3937,7 +4027,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // Create offer with duration <= remaining (15 days) to satisfy borrower-favorability
         vm.prank(newLender);
-        uint256 slightlyHigherOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 slightlyHigherOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3969,7 +4059,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3994,7 +4087,7 @@ contract EarlyWithdrawalFacetTest is Test {
     function testSellLoanAcruedZeroCallsTransferToTreasuryWithZero() public {
         // Same rate buy offer, no warp (accrued=0), newRemaining==original → no shortfall, transfer 0 to treasury
         vm.prank(newLender);
-        uint256 sameRateOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 sameRateOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4026,7 +4119,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4062,7 +4158,7 @@ contract EarlyWithdrawalFacetTest is Test {
     /// @dev Covers CrossFacetCallFailed("Principal transfer failed") in sellLoanViaBuyOffer.
     function testSellLoanPrincipalTransferFails() public {
         vm.prank(newLender);
-        uint256 buyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4094,7 +4190,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4112,7 +4211,7 @@ contract EarlyWithdrawalFacetTest is Test {
     /// @dev Covers CrossFacetCallFailed("Burn old NFT failed") in sellLoanViaBuyOffer.
     function testSellLoanBurnNFTFails() public {
         vm.prank(newLender);
-        uint256 buyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4144,7 +4243,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4163,7 +4265,7 @@ contract EarlyWithdrawalFacetTest is Test {
     /// @dev Covers CrossFacetCallFailed("Mint new NFT failed") in sellLoanViaBuyOffer.
     function testSellLoanMintNFTFails() public {
         vm.prank(newLender);
-        uint256 buyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4195,7 +4297,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4227,7 +4332,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ERC20(differentAsset).approve(nlVault, type(uint256).max);
 
         vm.prank(newLender);
-        uint256 wrongOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 wrongOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4259,7 +4364,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4273,7 +4381,7 @@ contract EarlyWithdrawalFacetTest is Test {
     /// @dev Covers InvalidSaleOffer when buyOffer.amount < loan.principal
     function testSellLoanRevertsInsufficientPrincipal() public {
         vm.prank(newLender);
-        uint256 lowOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lowOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4305,7 +4413,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4337,7 +4448,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      remain, so a 10-day offer cannot cover the exposure.
     function test_1923_refusesDurationBelowRemainingExposure() public {
         vm.prank(newLender);
-        uint256 shortOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 shortOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4369,7 +4480,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4398,7 +4512,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.warp(block.timestamp + 20 days);
 
         vm.prank(newLender);
-        uint256 longOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 longOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4430,7 +4544,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4587,7 +4704,7 @@ contract EarlyWithdrawalFacetTest is Test {
     /// @dev Covers InvalidSaleOffer when buyOffer.collateralAmount > loan.collateralAmount
     function testSellLoanRevertsCollateralTooHigh() public {
         vm.prank(newLender);
-        uint256 highCollOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 highCollOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4619,7 +4736,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4663,7 +4783,7 @@ contract EarlyWithdrawalFacetTest is Test {
     function testSellLoanNoShortfallLowerRate() public {
         // Use lower rate so no shortfall and no excess deposit
         vm.prank(newLender);
-        uint256 lowRateOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 lowRateOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4695,7 +4815,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4717,7 +4840,7 @@ contract EarlyWithdrawalFacetTest is Test {
     /// @dev Covers Burn offer NFT failed path
     function testSellLoanBurnOfferNFTFails() public {
         vm.prank(newLender);
-        uint256 localBuyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 localBuyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4749,7 +4872,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4791,7 +4917,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // Create offer with different prepay asset
         vm.prank(newLender);
-        uint256 wrongPrepay = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 wrongPrepay = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4823,7 +4949,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4847,7 +4976,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000, 300);
 
         vm.prank(newLender);
-        uint256 wrongColl = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 wrongColl = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4879,7 +5008,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4898,7 +5030,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///      it, so this replaces both of the tests that covered them.
     function test_1923_refusesOverfundedOffer() public {
         vm.prank(newLender);
-        uint256 excessOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 excessOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4930,7 +5062,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -5785,7 +5920,7 @@ contract EarlyWithdrawalFacetTest is Test {
         VaultFactoryFacet(address(diamond)).recordVaultDepositERC20(lender, mockERC20, 100 ether);
 
         vm.prank(newLender);
-        uint256 buyOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 buyOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -5817,7 +5952,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -5849,7 +5987,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // Create a high-rate buy offer with duration fitting remaining
         vm.prank(newLender);
-        uint256 highRateOffer = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 highRateOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -5881,7 +6019,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -6311,7 +6452,7 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(lender);
         ERC20Mock(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        uint256 selfOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 selfOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -6343,7 +6484,10 @@ contract EarlyWithdrawalFacetTest is Test {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -7650,14 +7794,11 @@ contract EarlyWithdrawalFacetTest is Test {
 
     // ─── Inherited FEE snapshot (#1918, design item 18) ────────────────────
 
-    /// @dev Set the live treasury fee, leaving the initiation fee as it is.
-    ///      `setFeesConfig` takes both, so a test that only means to move one
-    ///      still has to restate the other; reading it back rather than
-    ///      hardcoding keeps this from silently re-pricing initiation.
+    /// @dev Set the live treasury fee (#4226: its own setter, so the
+    ///      initiation fee is untouched).
     function _setLiveTreasuryFeeBps(uint16 bps) internal {
-        (, uint256 initFee) = ConfigFacet(address(diamond)).getFeesConfig();
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setFeesConfig(bps, uint16(initFee));
+        ConfigFacet(address(diamond)).setTreasuryFeeBps(bps);
     }
 
     /// @dev A loan keeps the treasury-fee rate it was originated under, and

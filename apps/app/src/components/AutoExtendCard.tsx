@@ -25,18 +25,20 @@ import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamon
 import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
+import { creatorVaultAddress } from '../contracts/offerPostProof';
+import { readTxValidUntil } from '../contracts/txDeadline';
+import { signReserveProof } from '../contracts/vaultFundingProof';
+import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
-import { useKeeperConfig, useLoanKeeperEnables } from '../data/keepers';
-import { ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
+import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
-import { freshData } from '../lib/freshData';
 import {
   capsArgs,
   consentBand,
   fundingCover,
-  keeperVerdict,
+  extendEligibility,
   readAutoExtendState,
   reserveKey,
   setByEarlierHolder,
@@ -58,6 +60,7 @@ import {
   type ExtendCaps,
   type ExtendFunding,
   type ExtendScope,
+  type ConsentBand,
 } from '../data/autoExtend';
 
 type Meta = { decimals: number; symbol: string } | undefined;
@@ -346,7 +349,18 @@ function ReservePanel({
       // #3808 — the extension draws the payment reserve (kind 0) of the
       // loan's borrowing. Naming the loan (borrowing 0) funds the borrowing
       // it counts in, or opens one for it in the same call.
-      await write('fundBorrowingReserve', [0n, BigInt(loanId), PAYMENT_RESERVE, amount]);
+      // #3379 B3 part 2c-3a — the reserve is set aside only under the
+      // holder's own `Reserve` commitment, signed in its vault's domain with
+      // the transaction's deadline: it names the asset, the amount, the loan
+      // (borrowing 0) and the reserve kind exactly as the call sends them.
+      const fundArgs = { asset: funding.asset, amount, borrowingId: 0n, loanId: BigInt(loanId), kind: PAYMENT_RESERVE };
+      const validUntil = await readTxValidUntil(publicClient);
+      const vault = await creatorVaultAddress(publicClient, diamond, owner);
+      const proof = await signReserveProof(
+        { walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil },
+        fundArgs,
+      );
+      await write('fundBorrowingReserve', [...reserveArgs(fundArgs), proof]);
       approving = false;
       setInput('');
       // A deposit makes an earlier withdrawal's outcome stale.
@@ -709,30 +723,29 @@ function LimitsEditor({
   );
 }
 
-/** Whether a keeper the borrower allows can send the extension. */
-function KeeperLine({ loanId, keepersPaused }: { loanId: number; keepersPaused: boolean }) {
-  const config = useKeeperConfig();
-  const cfg = freshData(config);
-  const keepers = (cfg?.keepers ?? []).map((k) => k.keeper);
-  const enables = useLoanKeeperEnables(loanId, keepers, keepers.length > 0);
-  const loanEnables = freshData(enables);
-  // A retired account's keeper grants stay stored but are void: the contract
-  // lets a keeper act only for a holder that is still its own manager.
-  const protection = useProtectedAccount();
-  const eligibility = ownFundingVerdict(protection.data, protection.isError);
+/**
+ * #3934 (K3) — who may send the extension. It needs no keeper permission:
+ * once both sides' limits admit one, anyone may send it while the
+ * automatic-extension switch is on, and the borrower-position holder may
+ * always send it directly. Read from the two consents, the switch and the
+ * borrower account's protection: an automated send skips a locked or
+ * replaced account. Shown only to the borrower-position holder, so that
+ * account is the connected wallet.
+ */
+function ExtendEligibilityLine({ band, switchOn }: { band: ConsentBand; switchOn: boolean }) {
   const a = copy.autoExtend;
-  if (keepersPaused) return <p className="muted">{a.keeperPaused}</p>;
-  if (eligibility.kind === 'retired') return <p className="muted">{a.keeperRetired}</p>;
-  // Unread while still loading says nothing yet; unread after a failed read
-  // (or a record that could not be read) says it could not check.
-  const eligibilityFailed = eligibility.kind === 'unread' && (protection.isError || protection.data !== undefined);
-  if (config.isError || enables.isError || eligibilityFailed) return <p className="muted">{a.keeperUnknown}</p>;
-  if (eligibility.kind === 'unread') return null;
-  if (!cfg || (keepers.length > 0 && !loanEnables)) return null;
-  const verdict = keeperVerdict(cfg, loanEnables ?? {});
+  const protection = useProtectedAccount();
+  const verdict = extendEligibility(band, switchOn, accountHold(protection.data, protection.isError));
+  const text = {
+    anyone: a.extendAnyone,
+    holderOnly: a.extendHolderOnly,
+    accountHeld: a.extendAccountHeld,
+    accountUnknown: a.extendAccountUnknown,
+    needsBoth: a.extendNeedsBoth,
+  }[verdict];
   return (
-    <p className="muted">
-      {verdict === 'ready' ? a.keeperReady : verdict === 'unknown' ? a.keeperUnknown : a.keeperNone}
+    <p className="muted" data-testid="auto-extend-eligibility" data-verdict={verdict}>
+      {text}
     </p>
   );
 }
@@ -978,7 +991,7 @@ function AutoExtendCardBody({
       ))}
       {holdsBorrower ? (
         <>
-          <KeeperLine loanId={loanId} keepersPaused={s.keepersPaused} />
+          <ExtendEligibilityLine band={band} switchOn={s.switchOn} />
           {reservePanel(!s.paused ? 'open' : 'closed', phase ?? 'noWindow')}
         </>
       ) : (

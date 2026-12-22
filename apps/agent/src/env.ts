@@ -186,6 +186,11 @@ interface BaseEnv {
   /** #3422 — the vault code change alerts (`vaultCodeAlerts.ts`). Ships
    *  unset; armed only by `"true"`. */
   VAULT_CODE_ALERTS_ENABLED?: string;
+  /** #3334 — the grace-period sale relay pass (`graceSaleRelay.ts`): hands
+   *  every open grace order to 1inch's order book until acknowledged or
+   *  ended. Ships unset; armed only by `"true"`. The keeper's fast path
+   *  (`POST /keeper/intent/posted`) does not read it. */
+  GRACE_SALE_RELAY_ENABLED?: string;
 
   // Cloudflare built-in rate-limit bindings, configured in
   // wrangler.jsonc. Optional in the type because a deployment can lack

@@ -5,6 +5,26 @@
 **Rate changed 2026-11-17 (owner decision):** the default share is 10% of the above-floor amount, in place of 20%, together with the higher fee levels of `FeeLevelsDesign.md`.
 **Reviewed 2026-11-17:** the additions of #3720 (suspension, declared contracts, public record, a list anyone can check) are in sections 4, 6 and 7; the order of the split and the ceiling follow `ReferralFeeShareDesign.md` 2.1; the matcher's base is settled (section 12).
 
+> **Superseded by #4226 (owner decision 2026-12-02)** where this design sizes any amount on the initiation fee's part above the treasury floor or applies a per-loan ceiling or an order of reduction. Now the opening fee is counted per day (a first-period rate by the day up
+> to a first period, then a yearly rate added by the day past it; defaults
+> 0.2%, 30 days, 0.8%), and it is divided in fixed slices of the fee the
+> borrower is charged (after the holder's discount and the invited
+> reduction): the matcher 20% when a third party made the fill, a named
+> integrator 20%, the inviter 10% during the referral period, and the
+> remainder, never under half of the fee charged, half to the treasury and
+> half to the reserve (the treasury's part bounded 25% to 75%). An invited
+> borrower is charged 10% less (bounded 0 to 30%). Each slice is bounded 0
+> to 30% and the three together at most 50%, checked by every setter; no
+> slice depends on another, and a slice with no payee, refused or
+> undelivered stays in the remainder. Nothing goes to a party to the loan
+> or to a flagged wallet, so a direct accept pays no matcher slice. An
+> extension's added fee carries no slices and is split like a remainder.
+> The 0.1% principal floor on the opening fee, the part above it, the
+> per-loan ceiling and the order of reduction are removed. The treasury's
+> floor on the interest share is unchanged.
+> For this design: the integrator's default slice is 20% of the fee charged, a listed integrator's own rate stays inside it (a lower entry rate is what it is paid; lowering the slice holds every entry to it), and an integrator whose declared addresses include the lender is refused like one that includes the borrower. Section 3 is replaced by this rule; registration, naming, payment, disclosure and the public record stand.
+
+
 ## 1. Why
 
 Most users of on-chain lending do not arrive at a platform's own app. They arrive through a wallet, a portfolio tool or another front end that offers lending inside it. Those front ends choose where to send their users, and the common arrangement is that the venue passes them part of its own fee. The user pays nothing extra.

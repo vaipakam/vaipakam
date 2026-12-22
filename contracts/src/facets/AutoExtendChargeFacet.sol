@@ -269,7 +269,8 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         //    share to the held path
         //    ({SettlementLegFacet.holdLenderResidentOrPark}, #3396) in the same change.
         if (lenderShare > 0) {
-            (uint256 holderShare, uint256 sellersGross) = abi.decode(
+            // The leg books the holder's share as free balance (#2624).
+            (, uint256 sellersGross) = abi.decode(
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
                         SettlementLegFacet.payExtensionInterest,
@@ -291,12 +292,6 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
                 ),
                 (uint256, uint256)
             );
-            if (holderShare > 0) {
-                LibVaipakam.recordVaultDeposit(lenderHolder, principalAsset, holderShare);
-                // Paid outright to the holder (no claim row follows), so it is
-                // theirs to withdraw.
-                LibDepositoryLedger.credit(lenderHolder, principalAsset, 0, holderShare);
-            }
             LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
         } else {
             // Nothing for the lender side: the ledger still records the
@@ -385,9 +380,10 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         loan.lifPaidDays = uint32(newPaidDays);
         if (fee > 0) {
             _drawFromHolder(loan, holder, fee);
-            // #3649 stage 3 — no floor: the reserve's whole.
-            // #3396 — a refused fee goes back into the holder's vault under a
-            // lien for the treasury (source 2).
+            // #4226 — no slices: split between the treasury and the reserve
+            // like an initiation fee's remainder. #3396 — a refused fee goes
+            // back into the holder's vault under a lien for the treasury
+            // (source 2).
             LibFacet.treasuryShareOrPark(2, holder, loan.principalAsset, fee, LibFeeFloor.extension());
         }
         emit ExtensionFeeCharged(loan.id, holder, loan.principalAsset, fee, paidDays, newPaidDays);

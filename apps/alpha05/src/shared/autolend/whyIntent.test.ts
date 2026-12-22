@@ -8,7 +8,7 @@ const slot = { minRateBps: 500n, maxDurationDays: 30, couldFill: 1000n, maxExpos
 
 const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
   ({ id: 7n, amount: 400n, amountMax: 0n, amountFilled: 0n, interestRateBps: 300n, interestRateBpsMax: 450n, durationDays: 60n, ...p }) as StoredOffer;
-const v = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 0n, matchAmount: 0n, ...p });
+const v = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 0n, matchAmount: 0n, reqCollateral: 0n, spendsPriorityCredit: false, ...p });
 const req = (rank: number, p: Partial<SlotRequest> = {}): SlotRequest => ({ rank, offer: offer({ id: BigInt(rank + 1) }), state: 'open', fill: 1n, verdict: v(), ...p });
 const read = (requests: SlotRequest[]): WhyIntentRead => ({ block: 1n, requests, unread: 0 });
 
@@ -86,6 +86,7 @@ describe('refusal words', () => {
     expect(at('CapitalInsufficient')).toBe('whyIntent.intentCapital');
     expect(at('PairNotCalm')).toBe('whyIntent.intentNotCalm');
     expect(at('TakeoverOffer')).toBe('whyIntent.intentTakeover');
+    expect(at('DueByTooClose')).toBe('whyIntent.intentDueByClose');
     expect(at('RetiredVpfiLending')).toBe(`whyIntent.intentOther#${INTENT_ERRORS.indexOf('RetiredVpfiLending')}`);
   });
 });

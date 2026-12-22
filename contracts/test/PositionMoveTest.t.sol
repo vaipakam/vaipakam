@@ -18,6 +18,7 @@ import {RecoveryClawbackFacet} from "../src/facets/RecoveryClawbackFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  PositionMoveTest
@@ -80,7 +81,7 @@ contract PositionMoveTest is SetupTest {
         vm.prank(borrower);
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 offerType: LibVaipakam.OfferType.Lender,
@@ -112,7 +113,10 @@ contract PositionMoveTest is SetupTest {
                 lifecycleFlex: 0,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -352,6 +356,39 @@ contract PositionMoveTest is SetupTest {
     function _replacedPastCooldown() internal {
         _replace();
         _pastCooldown();
+    }
+
+    /// Where the move is asked (a replaced account) no destination and no
+    /// waiting destination exists: the replacement removes the one in force
+    /// and ends the one waiting, and the account adds none after it.
+    /// @custom:spec VLT-452 cannot vlt-458.destination+waiting-destination
+    function testVlt452_noDestinationOrWaitingDestinationWhereTheMoveIsAsked() public {
+        address dest = makeAddr("inForce");
+        address waiting = makeAddr("waiting");
+        P.allow(address(diamond), lender, lender, dest, DELAY);
+        P.call(address(diamond), lender, lender, abi.encodeCall(VaultProtection.addAllowlisted, (waiting, P.direct(lender))));
+        assertTrue(_vault().allowEntry(dest).active, "a destination in force");
+        assertGt(_vault().allowEntry(waiting).readyAt, 0, "a destination waiting");
+
+        _replacedPastCooldown();
+        (, , , , , , address[] memory allowlist) = _vault().protectionState();
+        assertEq(allowlist.length, 0, "none in force");
+        assertFalse(_vault().allowEntry(dest).active);
+        assertEq(_vault().allowEntry(waiting).readyAt, 0, "none waiting");
+
+        bytes memory retired = abi.encodeWithSelector(VaultProtectionBase.RetiredAccount.selector);
+        address[3] memory tries = [dest, waiting, makeAddr("fresh")];
+        VaipakamVaultImplementation v = _vault();
+        for (uint256 i; i < 3; ++i) {
+            bytes memory ask = abi.encodeCall(VaultProtection.addAllowlisted, (tries[i], P.direct(nominee)));
+            vm.prank(nominee);
+            vm.expectRevert(retired);
+            v.protect(ask);
+        }
+        // The place itself is reached: the new owner asks the move.
+        _request(nominee);
+        (, uint64 at) = _vault().positionMoveState();
+        assertGt(at, 0, "the move is asked on the replaced account");
     }
 
     /// A destination in force before the replacement is removed at completion

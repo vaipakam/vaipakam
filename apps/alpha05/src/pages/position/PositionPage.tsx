@@ -29,8 +29,13 @@ import { HeldRecommitCard, useHeldRecommitHeld } from './HeldRecommitCard';
 import { LendAgainCard } from './LendAgainCard';
 import { LoanActions } from './LoanActions';
 import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
+import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
+import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
+import { ExitRunCard, useExitHeld } from './ExitRunCard';
+import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
 import { LoanClaims } from './LoanClaims';
+import { ClaimRunCard } from './ClaimRunCard';
 import { Fact, Facts } from './Facts';
 import { InterestSchedule } from './InterestSchedule';
 import { LenderDiscount } from './LenderDiscount';
@@ -173,6 +178,16 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   // payout may still be frozen.
   const holder = holdsASide(v.holders, account);
   const frozen = useFrozenState(chain.diamondAddress, holder ? account : null);
+  // #4428 — a step anyone may take that the platform's runner has left
+  // overdue, offered to the parties only; a run under way stays through
+  // its outcome, once the step is no longer due.
+  const runHeld = useRunHeld(loanId);
+  const runDue = runHeld ?? (holder ? dueRunStep(v) : null);
+  // #4428 part 2 — the plain steps (payments, a rental's rent, the
+  // borrower's top-up), offered to the parties; a run under way stays.
+  const standingHeld = useStandingHeld(loanId);
+  // #4428 part 3 — the borrower's own exit instruction; a run under way stays.
+  const exitHeld = useExitHeld(loanId);
   // What a running loan already paid that waits for the lender's claim, in
   // the loan's payment token (the principal token, or a rental's prepay
   // token).
@@ -235,6 +250,19 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       )}
 
       <LoanActions loanId={loanId} view={v} role={role} own={own} chain={chain} meta={meta} />
+      {runDue !== null && (
+        <RunItYourselfCard
+          loan={{ id: loanId, principalAsset: l.principalAsset, collateralAsset: l.collateralAsset, assetType: l.assetType, collateralAssetType: l.collateralAssetType }}
+          due={runDue}
+          chain={chain}
+          own={own}
+          meta={meta}
+        />
+      )}
+      {(holder || standingHeld !== null) && (
+        <StandingStepsCard loanId={loanId} chain={chain} own={own} meta={meta} party={holder} borrowerHolder={v.holders.borrower} />
+      )}
+      {(holder || exitHeld !== null) && <ExitRunCard loanId={loanId} chain={chain} own={own} meta={meta} borrowerHolder={v.holders.borrower} />}
       {/* #3865 — a loan in fallback: its dated end, read from the protocol only
           (the date moves with pauses and outages), and the finish anyone may
           take once the protocol allows it. */}
@@ -245,6 +273,9 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
       {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />}
       <LoanClaims loanId={loanId} view={v} own={own} chain={chain} meta={meta} frozen={frozen} />
+      {/* #4739 — a side's collection run by anyone, into its holder's own vault,
+          under the holder's allowance (#4736). */}
+      <ClaimRunCard loanId={loanId} view={v} chain={chain} own={own} meta={meta} />
       {held !== null && (
         <div data-testid="position-held-for-lender">
           <Notice tone="info" tier="A">

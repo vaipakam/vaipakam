@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestVaultEndpoints} from "./LibTestVaultEndpoints.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 import {VaultBeacon} from "../../src/VaultBeacon.sol";
@@ -15,7 +16,6 @@ import {Vm} from "forge-std/Vm.sol";
 ///      a hand-built suite Diamond may route none of them).
 interface IEndpointReads {
     function getTreasury() external view returns (address);
-    function getBackstopVault() external view returns (address);
     function getFusionLimitOrderProtocol() external view returns (address);
     function getCollateralListingExecutor() external view returns (address);
 }
@@ -61,7 +61,7 @@ library LibTestVaultBeacon {
         e.protection = ArtifactDeploy.deploy(
             type(VaultProtection).name, abi.encode(ArtifactDeploy.deploy(type(VaultRecovery).name))
         );
-        address impl = ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(nft, e));
+        address impl = ArtifactDeploy.deploy(type(VaipakamVaultImplementation).name, abi.encode(nft, e, LibTestVaultEndpoints.codeSet()));
         beacon = VaultBeacon(
             ArtifactDeploy.deploy(type(VaultBeacon).name, abi.encode(owner, diamond, owner, impl))
         );
@@ -113,12 +113,12 @@ library LibTestVaultBeacon {
         address impl = _impl(diamond);
         address fresh = ArtifactDeploy.deploy(
             type(VaipakamVaultImplementation).name,
-            abi.encode(VaipakamVaultImplementation(impl).POSITION_NFT(), e)
+            abi.encode(VaipakamVaultImplementation(impl).POSITION_NFT(), e, LibTestVaultEndpoints.codeSet())
         );
         vm.etch(impl, fresh.code);
     }
 
-    /// @notice TEST CONVENIENCE — bring the vault code's backstop, 1inch
+    /// @notice TEST CONVENIENCE — bring the vault code's 1inch
     ///         order protocol and Seaport to what `diamond` is configured with
     ///         now (each read only where the Diamond routes it); the treasury,
     ///         the conduit, its key and the price guard are kept. The treasury
@@ -126,9 +126,6 @@ library LibTestVaultBeacon {
     ///         moves it.
     function sync(address diamond) internal {
         VaultOutflowTypes.VaultEndpoints memory e = endpointsOf(diamond);
-        try IEndpointReads(diamond).getBackstopVault() returns (address b) {
-            e.backstop = b;
-        } catch {}
         try IEndpointReads(diamond).getFusionLimitOrderProtocol() returns (address lop) {
             if (lop != address(0)) e.orderProtocol = lop;
         } catch {}

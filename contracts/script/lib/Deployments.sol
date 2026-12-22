@@ -632,7 +632,6 @@ library Deployments {
     function writeVaultBeacon(address a)    internal { _writeAddr(".vaultBeacon",    a); }
     function writePositionNFT(address a)    internal { _writeAddr(".positionNFT",    a); }
     function writeProtocolRegistry(address a) internal { _writeAddr(".protocolRegistry", a); }
-    function writeBackstopVault(address a)   internal { _writeAddr(".backstopVault",   a); }
     /// @notice Deploy step 4 — the collateral listing executor proxy.
     function writeCollateralListingExecutor(address a) internal { _writeAddr(".collateralListingExecutor", a); }
     function writeVaultProtection(address a) internal { _writeAddr(".vaultProtection", a); }
@@ -645,8 +644,11 @@ library Deployments {
     /// @notice #3437 — the reader whose code answers that guard's price reads.
     function writePriceGuardReader(address a) internal { _writeAddr(".priceGuardReader", a); }
     function writeSequencerOutageClock(address a) internal { _writeAddr(".sequencerOutageClock", a); }
+    /// @notice #4455 — the platform's own sequencer outage record the clock reads.
+    function writeSequencerOutageRecord(address a) internal { _writeAddr(".sequencerOutageRecord", a); }
     /// @notice #3893 — the aggregator adapter feature's shared implementation,
-    ///         deployed once by `initializeAdapterImplementation`.
+    ///         deployed from its artifact and published once by
+    ///         `initializeAdapterImplementation`.
     function writeAggregatorAdapterTemplate(address a) internal { _writeAddr(".aggregatorAdapterTemplate", a); }
     /// @notice #3337 part 1 — the rate reference the registry's
     ///         RATE_REFERENCE pointer names at deploy.
