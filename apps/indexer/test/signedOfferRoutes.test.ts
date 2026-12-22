@@ -44,6 +44,7 @@ import {
   type SignedOrderWire,
 } from '../src/signedOfferEip712';
 import { getChainConfigs, type Env } from '../src/env';
+import { restoreOf } from './helpers/restorable';
 import { TERMS_EVENTS_WIRED } from '../src/termsStanding';
 import { handleSignedOfferStatus, handleSignedOfferWithdrawal, heldStateOf } from '../src/signedOfferPublicationRoutes';
 import { signedOfferPublicationTypedData, type SignedOfferPublicationKind } from '@vaipakam/lib/signedOfferPublication';
@@ -1188,6 +1189,7 @@ function stubRpc(state: {
 /** Real-SQLite env pointed at the fetch-stubbed RPC. */
 function makeChainEnv() {
   const { db, d1 } = createSqliteD1([MIGRATION_0033]);
+  writtenByTheRoutes.push(db);
   const env = {
     DB: d1,
     RPC_BASE_SEPOLIA: RPC_MOCK,
@@ -1195,6 +1197,18 @@ function makeChainEnv() {
   } as unknown as Env;
   return { env, db };
 }
+
+/** #4944 r4 — every row these routes store, whatever the order, the signature
+ *  or the consent, is one the off-chain restore accepts: checked against the
+ *  restore's own rules after each test that posted one. */
+const writtenByTheRoutes: ReturnType<typeof createSqliteD1>['db'][] = [];
+afterEach(() => {
+  for (const db of writtenByTheRoutes.splice(0)) {
+    const count = (db.prepare('SELECT COUNT(*) AS n FROM signed_offers').get() as { n: number }).n;
+    expect(restoreOf(db, 'signed_offers')).toMatchObject({ imported: count, setAside: {} });
+    restoreOf(db, 'signed_offer_withdrawals');
+  }
+});
 
 /** The matcher-sliceable shape: ranged Partial borrower order with the
  *  constant collateral:principal ratio the r3 vet requires. Ceiling 1000. */

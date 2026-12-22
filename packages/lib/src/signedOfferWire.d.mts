@@ -134,6 +134,9 @@ export function canonicalOrderJson(order: SignedOrderWire): string;
 export function parseStoredOrderJson(json: unknown): { order: SignedOrderWire } | { error: string };
 export function signedOfferColumns(order: SignedOrderWire): SignedOfferColumns;
 export function signedOfferPublicFrom(order: SignedOrderWire): number | null;
+/** Whether the order names who may take it first, so the book keeps it only
+ *  with the maker's consent. */
+export function needsPublicationConsent(order: { allowedTaker: string; takerRoot?: string }): boolean;
 export function signedOfferRowProblem(row: Record<string, unknown>): string | null;
 /** The fields this release added to the signed order. */
 export const SIGNED_OFFER_ADDED_FIELDS: readonly string[];

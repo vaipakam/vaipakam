@@ -14,6 +14,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { register } from 'node:module';
 
 import { PK_SCHEME, parseArchiveHeader } from '../src/archiveFormat.ts';
@@ -26,6 +27,10 @@ const { runNightlyBackup } = await import('../src/backup.ts');
 const committed = (await import('../backup-recipients/recipients.json', { with: { type: 'json' } })).default;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
+/** The indexer's migrations, as wrangler records them. */
+const MIGRATIONS = readdirSync(new URL('../../../apps/indexer/migrations', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
+const before = (n) => MIGRATIONS.filter((m) => m < n);
+
 /** The tables a fully migrated database holds, as far as the nightly asks. */
 const LIVE_TABLES = [
   'diag_errors', 'diag_legal_holds', 'diag_legal_hold_audit', 'user_thresholds', 'notify_state', 'pre_grace_notify_state',
@@ -35,14 +40,16 @@ const LIVE_TABLES = [
 ];
 
 /**
- * D1 holding `tables` (name to rows). `applied` answers the migration lookup.
+ * D1 holding `tables` (name to rows). `applied` is the
+ * migration list (null: the database has none).
  * `betweenReads` runs after every round trip that is not the last word: what
  * another writer may do between two of the nightly's reads. Statements in one
  * `batch` see one state, as D1's transaction gives them. `reads` records each
  * round trip's tables.
  */
-function fakeD1(tables, { applied = true, betweenReads = () => {}, fail = () => false } = {}) {
+function fakeD1(tables, { applied = MIGRATIONS, betweenReads = () => {}, fail = () => false } = {}) {
   const reads = [];
+  if (applied !== null) tables = Object.assign(tables, { d1_migrations: applied.map((name, i) => ({ id: i + 1, name })) });
   const answer = (sql) => {
     if (/FROM sqlite_master/.test(sql)) return { results: Object.keys(tables).map((name) => ({ name })) };
     const table = /PRAGMA table_info\((\w+)\)/.exec(sql)?.[1] ?? /FROM (\w+)/.exec(sql)[1];
@@ -60,7 +67,7 @@ function fakeD1(tables, { applied = true, betweenReads = () => {}, fail = () => 
   return {
     reads,
     prepare(sql) {
-      return { sql, bind: () => this.prepare(sql), all: async () => trip([sql])[0], first: async () => ({ n: applied ? 1 : 0 }) };
+      return { sql, bind: () => this.prepare(sql), all: async () => trip([sql])[0], first: async () => trip([sql])[0].results[0] ?? null };
     },
     batch: async (stmts) => trip(stmts.map((s) => s.sql)),
   };
@@ -70,7 +77,7 @@ const oneRowEach = () => Object.fromEntries(LIVE_TABLES.map((t) => [t, [{ id: `$
 const r2 = { list: async () => ({ objects: [], truncated: false }), get: async () => null };
 
 /** Run the nightly at `at`, capturing every PUT it makes. */
-async function nightlyAt(at, d1 = fakeD1(oneRowEach())) {
+async function nightlyAt(at, d1 = fakeD1(oneRowEach()), vault = r2) {
   const puts = [];
   const realFetch = globalThis.fetch;
   const realNow = Date.now;
@@ -81,7 +88,7 @@ async function nightlyAt(at, d1 = fakeD1(oneRowEach())) {
   Date.now = () => at;
   try {
     const out = await runNightlyBackup(
-      { DB_ARCHIVE: d1, R2_LEGAL_VAULT: r2 },
+      { DB_ARCHIVE: d1, R2_LEGAL_VAULT: vault },
       { endpoint: 's3.us-west-004.backblazeb2.com', bucket: 'vaipakam-offchain-data-warm', region: 'us-west-004', accessKeyId: 'k', secretAccessKey: 's' },
     );
     return { out, puts };
@@ -190,7 +197,7 @@ test('tables whose rows depend on each other are read together, and every table 
 
 test('a table whose migration has not run is left out, and the rest of its group is still read', async () => {
   const { signed_offer_withdrawals: _w, failed_tx: _f, ...tables } = oneRowEach();
-  const n = manifestCounts((await nightlyAt(NIGHT, fakeD1(tables, { applied: false }))).puts);
+  const n = manifestCounts((await nightlyAt(NIGHT, fakeD1(tables, { applied: before('0123') }))).puts);
   assert.equal(n.signed_offers, 1);
   assert.equal(n.failed_tx_cursor, 1);
   assert.equal(n.failed_tx_range, 1);
@@ -208,4 +215,42 @@ test('a lost table or a failed read of the record aborts the nightly; a re-deriv
   );
   const n = manifestCounts((await nightlyAt(NIGHT, fakeD1(oneRowEach(), { fail: (t) => t === 'loans' }))).puts);
   assert.ok(!('loans' in n) && n.offers === 1);
+});
+
+test('no migration state it cannot read lets a missing table pass as one not made yet (#4944 r4)', async () => {
+  // One missing table for each gate, with the list unreadable, then gone.
+  const gated = ['support_tickets', 'loan_orphans', 'failed_tx', 'service_build_history', 'service_errors', 'signed_offer_withdrawals'];
+  for (const t of gated) {
+    const without = () => Object.fromEntries(Object.entries(oneRowEach()).filter(([k]) => k !== t));
+    for (const [d1, why] of [
+      [fakeD1(without(), { fail: (x) => x === 'd1_migrations' }), /migration list of vaipakam-warm could not be read/],
+      [fakeD1(without(), { applied: null }), new RegExp(`${t} is missing, and there is no migration list`)],
+      [fakeD1(without()), new RegExp(`${t} is missing on a post-migration DB`)],
+    ]) {
+      let wrote = false;
+      await assert.rejects(nightlyAt(NIGHT, d1).then((r) => { wrote = r.puts.length > 0; }), why);
+      assert.equal(wrote, false, 'no archive and no manifest');
+    }
+  }
+  // Every table there and the list unreadable: still a failed read.
+  await assert.rejects(nightlyAt(NIGHT, fakeD1(oneRowEach(), { fail: (x) => x === 'd1_migrations' })), /could not be read/);
+});
+
+test('a read that answers without rows, or a migration landing part-way, aborts (#4944 r4)', async () => {
+  const d1 = fakeD1(oneRowEach());
+  const noAnswer = { ...d1, prepare: (sql) => d1.prepare(sql), batch: async (st) => (await d1.batch(st)).map((r, i) => (i === 1 ? {} : r)) };
+  await assert.rejects(nightlyAt(NIGHT, noAnswer), /the rows of \w+ gave no answer/);
+  let trip = 0;
+  const moving = fakeD1(oneRowEach(), {
+    applied: before('0165'),
+    betweenReads: (t) => { if (trip++ === 4) t.d1_migrations.push({ id: 999, name: MIGRATIONS.at(-1) }); },
+  });
+  await assert.rejects(nightlyAt(NIGHT, moving), /a migration ran during the backup/);
+});
+
+test('a legal document that is listed and cannot be read aborts, never left out in silence (#4944 r4)', async () => {
+  const listed = { list: async () => ({ objects: [{ key: 'legal-holds/x.pdf' }], truncated: false }), get: async () => null };
+  await assert.rejects(nightlyAt(NIGHT, fakeD1(oneRowEach()), listed), /legal-holds\/x.pdf is listed but could not be read/);
+  const cut = { list: async () => ({ objects: [], truncated: true }), get: async () => null };
+  await assert.rejects(nightlyAt(NIGHT, fakeD1(oneRowEach()), cut), /list stopped part-way/);
 });

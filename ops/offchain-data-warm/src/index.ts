@@ -176,10 +176,10 @@ async function openSupportTicketCount(env: Env): Promise<string> {
       .prepare(`SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'`)
       .first<{ n: number }>();
     return String(row?.n ?? 0);
-  } catch {
-    // Pre-migration-0028 environments have no table yet — say so
-    // rather than reporting a misleading 0.
-    return 'n/a (table missing)';
+  } catch (err) {
+    // Pre-migration-0028 environments have no table yet — say so rather than
+    // reporting a misleading 0. Any other failure is a read that failed.
+    return /no such table/i.test((err as Error)?.message ?? '') ? 'n/a (table missing)' : 'could not be read';
   }
 }
 

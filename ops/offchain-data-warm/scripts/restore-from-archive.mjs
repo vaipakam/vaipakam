@@ -46,7 +46,8 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 // The indexer's statement of a stored signed offer (#1481). A relative path:
 // this script runs under plain Node outside the pnpm workspace.
-import { previousSignedOfferRowProblem, signedOfferRowProblem } from '../../../packages/lib/src/signedOfferWire.mjs';
+import { parseStoredOrderJson, previousSignedOfferRowProblem, signedOfferRowProblem } from '../../../packages/lib/src/signedOfferWire.mjs';
+import { LOAN_ORPHAN_RELATED_TABLES, loanOrphanRelatedKeysProblem } from '../../../packages/lib/src/loanOrphanRelated.mjs';
 
 // ── Constants ─────────────────────────────────────────────────────────
 
@@ -335,14 +336,13 @@ const TRUSTED_UNIQUE_KEYS = {
 // value of any other shape is refused rather than restored.
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // The signed-offer route (apps/indexer/src/signedOfferRoutes.ts) stores the
-// struct hash and the signer lowercased, and refuses a signature that is not
-// 64 or 65 bytes of hex.
+// struct hash and the signer lowercased. The signature columns are judged with
+// the order they belong to (`signedOfferRowProblem`), by the route's own rule.
 const HASH_SHAPE = /^0x[0-9a-f]{64}$/;
 const ADDRESS_SHAPE = /^0x[0-9a-f]{40}$/;
-const SIGNATURE_SHAPE = /^0x(?:[0-9a-fA-F]{128}|[0-9a-fA-F]{130})$/;
 const TRUSTED_COLUMN_SHAPES = {
   loan_orphans: { move_id: UUID_SHAPE },
-  signed_offers: { order_hash: HASH_SHAPE, signer: ADDRESS_SHAPE, signature: SIGNATURE_SHAPE },
+  signed_offers: { order_hash: HASH_SHAPE, signer: ADDRESS_SHAPE },
   // The withdrawal route (apps/indexer/src/signedOfferPublicationRoutes.ts)
   // stores the order hash lowercased, as the book does.
   signed_offer_withdrawals: { order_hash: HASH_SHAPE },
@@ -404,10 +404,9 @@ export const RESTORE_PROJECTIONS = {
 // emitted (#2636 r6). A `loan_orphans` entry is only worth restoring if its
 // payloads can put the withdrawal back: `row_json` is the `loans` row as it
 // stood, so it must be that loan's row with the status the entry says it was
-// withdrawn from, and `related_json` holds exactly the three related tables
-// (src/loanOrphans.ts), each row about the same loan and carrying the rowid
+// withdrawn from, and `related_json` holds exactly the related tables the move
+// writes (`packages/lib/src/loanOrphanRelated.mjs`, shared with it), each row about the same loan and carrying the rowid
 // the move deleted. Returns a problem string, or null.
-const LOAN_ORPHAN_RELATED_TABLES = ['activity_events', 'loan_participants', 'notifications'];
 function loanOrphanRowProblem(row) {
   let loan;
   let related;
@@ -424,11 +423,9 @@ function loanOrphanRowProblem(row) {
   }
   if (loan.status !== row.from_status) return 'row_json status differs from from_status';
   if (!isObject(related)) return 'related_json is not an object';
-  const keys = Object.keys(related).sort();
-  if (JSON.stringify(keys) !== JSON.stringify([...LOAN_ORPHAN_RELATED_TABLES].sort())) {
-    return `related_json must hold exactly ${LOAN_ORPHAN_RELATED_TABLES.join(', ')}`;
-  }
-  for (const t of LOAN_ORPHAN_RELATED_TABLES) {
+  const keysProblem = loanOrphanRelatedKeysProblem(Object.keys(related));
+  if (keysProblem) return keysProblem;
+  for (const t of LOAN_ORPHAN_RELATED_TABLES.filter((x) => Object.hasOwn(related, x))) {
     if (!Array.isArray(related[t])) return `related_json.${t} is not an array`;
     for (const r of related[t]) {
       if (!isObject(r) || !Number.isInteger(r.orphan_rowid)) return `related_json.${t} has a row without its orphan_rowid`;
@@ -442,8 +439,10 @@ function loanOrphanRowProblem(row) {
 const TRUSTED_ROW_CHECKS = {
   loan_orphans: loanOrphanRowProblem,
   // #1481 — the stored order must be one a taker can replay and the book can
-  // read: `order_json` the canonical serialization of a well-formed order, and
-  // every market column the field it copies. The rule is the indexer POST
+  // read: `order_json` the canonical serialization of a well-formed order,
+  // every market column the field it copies, a signature of a shape the route
+  // stores (a contract account's may be any length, `0x` included), and the
+  // maker's consent to list exactly where the order needs it. The rule is the indexer POST
   // route's own (`packages/lib/src/signedOfferWire.mjs`), so an archived row
   // is re-admitted only in the form the route would have written. Whether the
   // signature is the signer's is #2899.
@@ -453,7 +452,7 @@ const TRUSTED_ROW_CHECKS = {
 /**
  * Archived rows a restore leaves out on purpose, each counted under its reason
  * and printed: a row that is real and that nobody could use. Asked before the
- * row's own check, which would refuse the archive over it. Returns the reason,
+ * row's own checks, which would refuse the archive over it. Returns the reason,
  * or null for a row to import. `ctx` holds what the archive's other tables say.
  *
  *   - `signed_offers`, withdrawn (#4810): the maker withdrew the order, and a
@@ -461,22 +460,80 @@ const TRUSTED_ROW_CHECKS = {
  *     the withdrawal and drops the order), so an archive with both was read
  *     while the withdrawal landed: the withdrawal is the later fact. Imported,
  *     the order would be back in the book as live.
- *   - `signed_offers`, the previous release's order: see
+ *   - `signed_offers`, an earlier release's order: see
  *     `previousSignedOfferRowProblem`. It never fills and the book hides it.
+ *     In a backup from before this release's upgrade every order is one
+ *     (`isPreUpgradeOrders`), whichever earlier format it is in.
  */
+const EARLIER_FORMAT = 'signed in an earlier release’s order format, which the contract no longer accepts';
 const SET_ASIDE = {
   signed_offers: (row, ctx) => {
-    if (previousSignedOfferRowProblem(row) === null) return 'signed in the previous release’s order format, which the contract no longer accepts';
+    if (ctx.preUpgradeOrders || previousSignedOfferRowProblem(row) === null) return EARLIER_FORMAT;
     if (signedOfferRowProblem(row) === null && ctx.withdrawnOrders.has(orderKey(row))) return 'withdrawn by its maker';
     return null;
   },
 };
 const orderKey = (row) => JSON.stringify([row.chain_id, row.order_hash]);
 
+/** The columns this release's migrations gave `signed_offers`. */
+const UPGRADE_ORDER_COLUMNS = ['public_from', 'publication_signature', 'min_term_days'];
+const UPGRADE_MIGRATION = '0161';
+
+/**
+ * Whether `signed_offers` was archived before this release's upgrade (#4944
+ * r4): a real backup, and the only one there is if the database is lost
+ * between the upgrade and the first backup after it. Its orders were all
+ * signed in an earlier format, so each is set aside, and the rest of the
+ * archive is restored as usual.
+ *
+ * Decided by what such an archive must be, never by the missing withdrawal
+ * table alone, which a truncated archive lacks too:
+ *   - the withdrawal table and all three columns are absent. Some but not
+ *     others is no release's schema, and goes on to the checks that refuse it;
+ *   - the archive does not say migration 0161 ran. A backup of this release
+ *     states its applied migrations; one from before never did;
+ *   - no order is in the current format. One would mean the schema was cut
+ *     down after the upgrade, and that its withdrawals are unknown.
+ */
+function isPreUpgradeOrders(tables, migrations) {
+  const orders = tables.find((t) => t.name === 'signed_offers');
+  if (!orders || !Array.isArray(orders.schema) || tables.some((t) => t.name === 'signed_offer_withdrawals')) return false;
+  if (orders.schema.some((c) => UPGRADE_ORDER_COLUMNS.includes(c?.name))) return false;
+  if (migrations !== undefined && (migrations === null || migrationRan(migrations, UPGRADE_MIGRATION))) {
+    fail(
+      'archive carries signed_offers without the columns and the withdrawal table of migration 0161, ' +
+        'and does not show that migration as still to run — truncated or hostile archive, refusing',
+    );
+  }
+  for (const [i, row] of (Array.isArray(orders.rows) ? orders.rows : []).entries()) {
+    if ('order' in parseStoredOrderJson(row?.order_json)) {
+      fail(
+        `table signed_offers row ${i}: an order in the current format, in an archive without signed_offer_withdrawals ` +
+          'and the columns added with it — which orders their makers withdrew is unknown; truncated or hostile archive, refusing',
+      );
+    }
+  }
+  return true;
+}
+
+const MIGRATION_NAME = /^\d{4}_[A-Za-z0-9_]+\.sql$/;
+const migrationRan = (migrations, prefix) => migrations.some((m) => m.startsWith(`${prefix}_`));
+
+/** The migrations the archive says had run, `null` when the backup found no
+ *  migration list, `undefined` for an archive from before backups stated them. */
+function archivedMigrations(archive) {
+  const m = archive.d1.migrations;
+  if (m === undefined || m === null) return m;
+  if (!Array.isArray(m) || m.length === 0 || !m.every((x) => typeof x === 'string' && MIGRATION_NAME.test(x))) {
+    fail('d1.migrations is not a list of migration names — refusing');
+  }
+  return m;
+}
+
 /** What one table's rows are judged against from the archive's others. */
-function archiveContext(tables) {
+function archiveContext(tables, preUpgradeOrders = false) {
   const withdrawals = tables.find((t) => t.name === 'signed_offer_withdrawals');
-  return { withdrawnOrders: new Set((Array.isArray(withdrawals?.rows) ? withdrawals.rows : []).map(orderKey)) };
+  return { preUpgradeOrders, withdrawnOrders: new Set((Array.isArray(withdrawals?.rows) ? withdrawals.rows : []).map(orderKey)) };
 }
 
 // The archived legal-hold tables whose rows carry `legal_doc_ref`
@@ -650,15 +707,17 @@ export function tableToBatch(table, ctx = archiveContext([])) {
       }
       seenKeys[k].add(key);
     }
-    for (const [col, shape] of Object.entries(shapes)) {
-      if (typeof row[col] !== 'string' || !shape.test(row[col])) {
-        fail(`table ${name} row ${i}: column ${col} is not the shape the writer produces — refusing to restore it`);
-      }
-    }
+    // First: a row left out is never written, so no writer's shape applies to
+    // it, and one that fails a shape must not stop the whole restore.
     const aside = Object.hasOwn(SET_ASIDE, name) ? SET_ASIDE[name](row, ctx) : null;
     if (aside !== null) {
       setAside[aside] = (setAside[aside] ?? 0) + 1;
       continue;
+    }
+    for (const [col, shape] of Object.entries(shapes)) {
+      if (typeof row[col] !== 'string' || !shape.test(row[col])) {
+        fail(`table ${name} row ${i}: column ${col} is not the shape the writer produces — refusing to restore it`);
+      }
     }
     const problem = TRUSTED_ROW_CHECKS[name]?.(row);
     if (problem) fail(`table ${name} row ${i}: ${problem} — refusing to restore it`);
@@ -784,6 +843,7 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
     fail('archive is missing the required d1.archive section — truncated or not a backup archive');
   }
   const entries = [];
+  const migrations = archivedMigrations(archive);
   // Era-gated tables the archive omits: they still need an explicit clear
   // (see the warning site below) or a selective restore leaves live rows
   // the archive cannot vouch for.
@@ -831,6 +891,7 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
     // batch handling: recognised, accepted only empty, never imported (see
     // RETIRED_ARCHIVE_TABLES). Everything below works on what remains.
     const importable = database === ARCHIVE_DATABASE ? dropRetiredTables(tables) : tables;
+    const preUpgradeOrders = database === ARCHIVE_DATABASE && isPreUpgradeOrders(importable, migrations);
     // Baseline completeness for the main section: every era of the
     // backup carries these even at zero rows, so `[]` or a partial
     // set is a truncated/hostile archive, not a small one.
@@ -844,6 +905,22 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
       }
       for (const [t, since] of Object.entries(ERA_GATED_TABLES)) {
         if (!names.has(t)) {
+          // An archive that states its migrations settles whether the gap is
+          // the era's. The long tiers leave support_tickets out by design.
+          const since0 = /^migration (\d{4})/.exec(since)?.[1];
+          if (Array.isArray(migrations) && t !== 'support_tickets' && (since0 === undefined || migrationRan(migrations, since0))) {
+            fail(`archive lacks ${t}, though it says ${since} had run — truncated or hostile archive, refusing`);
+          }
+          if (t === 'signed_offer_withdrawals') {
+            // Never cleared: a withdrawal is final (#4810), and without its
+            // record the order's old consent could list it again. Keeping one
+            // nobody can vouch for costs its maker a new signature at most.
+            console.warn(
+              `⚠ archive lacks ${t} (added ${since}): expected only from before it. Nothing is written to that table, ` +
+                `so withdrawals the database holds now stay in force.`,
+            );
+            continue;
+          }
           console.warn(`⚠ archive lacks ${t} (added ${since}) — an archive from before that is expected; anything newer is suspicious.`);
           // A warning alone leaves LIVE ROWS UNTOUCHED (Codex #1513 r3 P2).
           // The converter emits no replace batch for a table the archive
@@ -868,7 +945,9 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
         const required = REQUIRED_TABLE_COLUMNS[table.name];
         if (!required) continue; // re-derivable: §6 clear-and-replay is the default
         const archivedCols = new Set((table.schema ?? []).map((c) => c?.name));
-        const missing = required.filter((c) => !archivedCols.has(c));
+        const missing = required.filter(
+          (c) => !archivedCols.has(c) && !(preUpgradeOrders && table.name === 'signed_offers' && UPGRADE_ORDER_COLUMNS.includes(c)),
+        );
         if (missing.length > 0) {
           fail(
             `table ${table.name}: archived schema omits live column(s) ${missing.join(', ')} — ` +
@@ -883,7 +962,9 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
     // table. So such an archive always has both; without the withdrawals,
     // every withdrawn order in it would come back as live, and the era clear
     // would drop the live record that refuses them.
-    if (names.has('signed_offers') && !names.has('signed_offer_withdrawals')) {
+    // The one archive with orders and no withdrawal table is a backup from
+    // before that migration, whose orders are all set aside.
+    if (names.has('signed_offers') && !names.has('signed_offer_withdrawals') && !preUpgradeOrders) {
       fail(
         'archive carries signed_offers but not signed_offer_withdrawals: the backup writes both ' +
           '(migration 0161), so which orders their makers withdrew is unknown — truncated or hostile archive, refusing',
@@ -955,7 +1036,7 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
     // level by level from the outdir down.
     secureStagingDir(path.resolve(outDir));
     secureStagingDir(dir);
-    const ctx = archiveContext(importable);
+    const ctx = archiveContext(importable, preUpgradeOrders);
     for (const table of applyOrder(importable)) {
       const { sql, imported, setAside } = tableToBatch(table, ctx);
       const file = path.join(dir, `${table.name}.sql`);

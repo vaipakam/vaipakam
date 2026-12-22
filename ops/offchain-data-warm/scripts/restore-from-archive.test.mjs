@@ -12,8 +12,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   chmodSync, closeSync, existsSync, fstatSync, mkdtempSync,
-  openSync, readFileSync, statSync, symlinkSync,
+  openSync, readFileSync, readdirSync, statSync, symlinkSync,
 } from 'node:fs';
+import { register } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { NO_COLLECTION, NO_RATE_LINK, NO_TAKER_LIST, SIGNED_OFFER_ADDED_FIELDS, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
 import { createHash } from 'node:crypto';
@@ -510,13 +512,13 @@ test('signed_offers: the signed order is restored, its lifecycle is reset for th
     assert.throws(() => tableToSql(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow(over)])), re);
   bad({ order_hash: `0x${'B'.repeat(64)}` }, /order_hash is not the shape/);
   bad({ signer: "x' OR 1=1 --" }, /signer is not the shape/);
-  bad({ signature: `0x${'d'.repeat(131)}` }, /signature is not the shape/);
+  bad({ signature: `0x${'d'.repeat(131)}` }, /signature is not one the route stores/);
   assert.match(tableToSql(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow({ signature: `0x${'d'.repeat(128)}` })])), /VALUES/);
 });
 
 test('signed_offers: an order held for a named wallet is never restored into the public book (#4810)', () => {
   const held = signedOrder({ allowedTaker: `0x${'e'.repeat(40)}` });
-  const restore = (over) => tableToSql(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow(over, held)]));
+  const restore = (over) => tableToSql(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow({ publication_signature: `0x${'a'.repeat(130)}`, ...over }, held)]));
   // As the route stored it: never public.
   assert.match(restore({}), /VALUES/);
   // An archive that says it was public from the start is refused.
@@ -568,13 +570,50 @@ test('signed_offers: only an order a taker can replay, in the form the route sto
   assert.match(restore(signedOfferRow()), /VALUES/);
 });
 
+test('signed_offers: every signature the route stores is restored, and the consent an order needs is there (#4944 r4)', () => {
+  const restore = (over, order) => tableToBatch(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow(over, order)])).imported;
+  const refused = (over, order, re) => assert.throws(() => restore(over, order), re);
+  const wrapped = `0x${'ab'.repeat(40)}${'6492'.repeat(16)}`;
+  // A contract account's signature: empty, short, long, up to the cap.
+  for (const signature of ['0x', '0xab', `0x${'ab'.repeat(300)}`, `0x${'ab'.repeat(4096)}`]) assert.equal(restore({ signature }), 1);
+  const placement = JSON.stringify({ others: [`0x${'e'.repeat(64)}`], index: 1 });
+  assert.equal(restore({ signature: '0x', offer_set: placement }), 1);
+  for (const signature of ['', '0xa', '0xzz', `0x${'ab'.repeat(4097)}`, wrapped, null]) refused({ signature }, undefined, /signature is not one/);
+  // A named wallet, or a list, opening to all later: NULL is no consent, `0x` is one.
+  for (const held of [
+    signedOrder({ allowedTaker: `0x${'e'.repeat(40)}`, openToAllAt: '2000000000' }),
+    signedOrder({ takerRoot: `0x${'7'.repeat(64)}`, openToAllAt: '2000000000' }),
+  ]) {
+    assert.equal(restore({ publication_signature: '0x' }, held), 1);
+    assert.equal(restore({ publication_signature: `0x${'ab'.repeat(65)}` }, held), 1);
+    refused({ publication_signature: null }, held, /publication_signature is missing/);
+    refused({ publication_signature: wrapped }, held, /publication_signature is not one/);
+  }
+  refused({ publication_signature: '0x' }, undefined, /open to everyone and needs none/);
+});
+
+test('loan_orphans: an entry with the rental rows the move keeps since #3882 is restored, and one from before it (#4944 r4)', () => {
+  const entry = (related) => ({
+    id: 1, move_id: '0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f', chain_id: 1, diamond: '0xd', loan_id: 7, from_status: 'active',
+    observed_block: 9, withdrawn_at: 10, row_json: JSON.stringify({ chain_id: 1, loan_id: 7, status: 'active' }),
+    related_json: JSON.stringify(related), reviewed_at: null,
+  });
+  const restore = (related) => tableToBatch(tableFixture('loan_orphans', Object.keys(entry({})), [entry(related)])).imported;
+  const first = { activity_events: [], loan_participants: [], notifications: [] };
+  assert.equal(restore(first), 1);
+  assert.equal(restore({ ...first, rental_rights: [{ orphan_rowid: 1, chain_id: 1, loan_id: 7 }] }), 1);
+  assert.throws(() => restore({ ...first, rental_rights: [{ orphan_rowid: 1, chain_id: 1, loan_id: 8 }] }), /rental_rights has a row about a different/);
+  assert.throws(() => restore({ ...first, other: [] }), /must hold exactly/);
+  assert.throws(() => restore({ activity_events: [], notifications: [], rental_rights: [] }), /must hold exactly/);
+});
+
 const WITHDRAWAL_COLUMNS = ['chain_id', 'order_hash', 'withdrawn_at'];
 /** The row the release before this one stored: the 49-field order it signed. */
 function previousOfferRow(over = {}, order = signedOrder()) {
   const older = Object.fromEntries(Object.entries(JSON.parse(canonicalOrderJson(order))).filter(([k]) => !SIGNED_OFFER_ADDED_FIELDS.includes(k)));
   return { ...signedOfferRow({ order_hash: `0x${'9'.repeat(64)}` }, order), order_json: JSON.stringify(older), public_from: 0, min_term_days: null, ...over };
 }
-const OLD_FORMAT = 'signed in the previous release’s order format, which the contract no longer accepts';
+const OLD_FORMAT = 'signed in an earlier release’s order format, which the contract no longer accepts';
 
 test('signed_offers: an order the previous release stored is set aside and counted, never a refused restore (#4944 r3)', () => {
   const restore = (rows) => tableToBatch(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, rows));
@@ -594,7 +633,10 @@ test('signed_offers: an order the previous release stored is set aside and count
   assert.throws(() => restore([previousOfferRow({ amount: '9' })]), /refusing to restore it/);
   assert.throws(() => restore([previousOfferRow({ min_term_days: 1 })]), /refusing to restore it/);
   assert.throws(() => restore([previousOfferRow({ order_json: '{"amount":"1"}' })]), /refusing to restore it/);
-  assert.throws(() => restore([previousOfferRow({ signature: '0x' })]), /signature is not the shape/);
+  // A shape no route stores is not the earlier release's row either.
+  assert.throws(() => restore([previousOfferRow({ signature: '0x1' })]), /refusing to restore it/);
+  // A contract account's, `0x` included, is (#4944 r4).
+  assert.equal(restore([previousOfferRow({ signature: '0x' })]).imported, 0);
 });
 
 test('an order its maker withdrew is not restored, though the archive holds both (#4944 r3)', () => {
@@ -1284,4 +1326,101 @@ test('a row over D1\'s statement limit is imported in pieces that each fit, and 
     PRIMARY KEY (chain_id, kind, from_block, to_block))`);
   db.exec(sql);
   assert.equal(db.prepare('SELECT reason FROM failed_tx_range').get().reason, explanation);
+});
+
+// ── Archives on the indexer's real schema (#4944 r4) ─────────────────
+
+const MIGRATIONS_DIR = new URL('../../../apps/indexer/migrations/', import.meta.url);
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
+register('./test-helpers/worker-source-hooks.mjs', import.meta.url);
+const { exportArchiveDb } = await import('../src/backup.ts');
+
+/** A database with `migrations` applied, recorded as wrangler records them. */
+function migrated(migrations = MIGRATIONS) {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)');
+  for (const m of migrations) {
+    db.exec(readFileSync(new URL(m, MIGRATIONS_DIR), 'utf8'));
+    db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(m);
+  }
+  return db;
+}
+const asD1 = (db) => ({
+  prepare: (sql) => ({ sql, all: async () => ({ results: db.prepare(sql).all().map((r) => ({ ...r })) }) }),
+  batch: async (st) => st.map((s) => ({ results: db.prepare(s.sql).all().map((r) => ({ ...r })) })),
+});
+const insert = (db, table, row) =>
+  db.prepare(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).run(...Object.values(row));
+const applyAll = (db, entries) => {
+  for (const e of entries) if (e.tier === 'born-off-chain') db.exec(readFileSync(e.file, 'utf8'));
+};
+const user = (wallet) => ({ wallet, chain_id: 84532, warn_hf: 1.5, alert_hf: 1.2, critical_hf: 1.05, created_at: 1, updated_at: 2 });
+const UPGRADE = '0161';
+/** A backup the release before this one took: its schema, and no migration
+ *  list, which backups did not carry. */
+async function preUpgradeArchive(orders) {
+  const db = migrated(MIGRATIONS.filter((m) => m < UPGRADE));
+  insert(db, 'user_thresholds', user('0xaa'));
+  for (const o of orders) insert(db, 'signed_offers', o);
+  const { archive } = await exportArchiveDb(asD1(db));
+  return { version: 1, d1: { archive } };
+}
+const preUpgradeRow = (over) => {
+  const { public_from: _p, publication_signature: _s, min_term_days: _m, ...row } = previousOfferRow(over);
+  return row;
+};
+
+test('the last backup from before the upgrade is restored: its orders set aside and counted, the rest imported (#4944 r4)', async () => {
+  const h = (c) => `0x${c.repeat(64)}`;
+  const archive = await preUpgradeArchive([
+    preUpgradeRow({ order_hash: h('1') }),
+    preUpgradeRow({ order_hash: h('2'), signature: '0x' }),
+    // Stored by a release further back; as unusable, and as little a reason to stop.
+    preUpgradeRow({ order_hash: h('3'), order_json: '{"offerType":"0","coSigner":"0x"}' }),
+  ]);
+  assert.ok(!archive.d1.archive.some((t) => t.name === 'signed_offer_withdrawals'));
+  const live = migrated();
+  insert(live, 'signed_offer_withdrawals', { chain_id: 84532, order_hash: h('4'), withdrawn_at: 5 });
+  const entries = convertD1(archive, outDir());
+  const signed = entries.find((e) => e.name === 'signed_offers');
+  assert.equal(signed.rowCount, 0);
+  assert.deepEqual(signed.setAside, { [OLD_FORMAT]: 3 });
+  applyAll(live, entries);
+  assert.equal(live.prepare('SELECT COUNT(*) AS n FROM user_thresholds').get().n, 1);
+  assert.equal(live.prepare('SELECT COUNT(*) AS n FROM signed_offers').get().n, 0);
+  // A withdrawal the database holds is final, and this archive cannot speak to it.
+  assert.equal(live.prepare('SELECT COUNT(*) AS n FROM signed_offer_withdrawals').get().n, 1);
+  // The same schema with the list a backup now states, still short of 0161.
+  archive.d1.migrations = MIGRATIONS.filter((m) => m < UPGRADE);
+  assert.equal(convertD1(archive, outDir()).find((e) => e.name === 'signed_offers').rowCount, 0);
+});
+
+test('a current archive cut down to look like one from before the upgrade is refused (#4944 r4)', async () => {
+  const convert = (a) => convertD1(a, outDir());
+  // An order in the current format.
+  const row = signedOfferRow();
+  for (const c of ['public_from', 'publication_signature', 'min_term_days']) delete row[c];
+  const withCurrent = await preUpgradeArchive([row]);
+  assert.throws(() => convert(withCurrent), /an order in the current format/);
+  // It says 0161 ran, or that it could not tell.
+  const stated = await preUpgradeArchive([preUpgradeRow()]);
+  assert.throws(() => convert({ ...stated, d1: { ...stated.d1, migrations: MIGRATIONS } }), /truncated or hostile/);
+  assert.throws(() => convert({ ...stated, d1: { ...stated.d1, migrations: null } }), /truncated or hostile/);
+  assert.throws(() => convert({ ...stated, d1: { ...stated.d1, migrations: ['x'] } }), /not a list of migration names/);
+  // Only some of what the upgrade added.
+  const db = migrated(MIGRATIONS.filter((m) => m < '0162'));
+  const { archive } = await exportArchiveDb(asD1(db));
+  assert.throws(() => convert({ version: 1, d1: { archive } }), /omits live column\(s\) min_term_days/);
+});
+
+test('an archive that states its migrations is refused when a table they made is missing (#4944 r4)', async () => {
+  const { archive, migrations } = await exportArchiveDb(asD1(migrated()));
+  assert.deepEqual(migrations, MIGRATIONS);
+  assert.ok(convertD1({ version: 1, d1: { archive, migrations } }, outDir()).length > 0);
+  for (const t of ['loan_orphans', 'failed_tx', 'service_errors', 'signed_offers', 'signed_offer_withdrawals']) {
+    const cut = archive.filter((x) => x.name !== t);
+    assert.throws(() => convertD1({ version: 1, d1: { archive: cut, migrations } }, outDir()), /truncated or hostile|unknown/, t);
+  }
+  // The monthly and yearly tiers leave support tickets out by design.
+  convertD1({ version: 1, d1: { archive: archive.filter((x) => x.name !== 'support_tickets'), migrations } }, outDir());
 });

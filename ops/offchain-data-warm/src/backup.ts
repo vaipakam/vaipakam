@@ -216,29 +216,36 @@ const SNAPSHOT_GROUPS: readonly (readonly string[])[] = [
 // sequencing already lists it.
 // The value lives in ./limits, shared with the backup watcher (#1473).
 
-/** True when a migration whose name starts with `namePrefix` has
- *  been applied to this DB (wrangler records applied migrations in
- *  its `d1_migrations` bookkeeping table). Used to distinguish the
- *  legitimate pre-migration rollout state from a post-migration
- *  table LOSS: "no such table" is only tolerable in the former
- *  (Codex round-7 P2). A missing `d1_migrations` table itself means
- *  a fresh / pre-migration environment → false. */
-async function migrationApplied(db: D1Database, namePrefix: string): Promise<boolean> {
-  try {
-    const row = await db
-      .prepare(`SELECT COUNT(*) AS n FROM d1_migrations WHERE name LIKE ?`)
-      .bind(`${namePrefix}%`)
-      .first<{ n: number }>();
-    return (row?.n ?? 0) > 0;
-  } catch {
-    return false;
-  }
+/**
+ * The rows of one statement. D1 answers a statement that ran with a `results`
+ * list, so an answer without one is a failed read, never an empty table.
+ */
+function rowsOf<T>(res: { results?: T[] } | null | undefined, what: string): T[] {
+  if (!Array.isArray(res?.results)) throw new Error(`BACKUP ABORT: ${what} gave no answer`);
+  return res.results;
 }
 
 /** The tables the database holds now. */
 async function existingTables(db: D1Database): Promise<Set<string>> {
   const res = await db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all<{ name: string }>();
-  return new Set((res.results ?? []).map((r) => r.name));
+  return new Set(rowsOf(res, 'the list of tables').map((r) => r.name));
+}
+
+/**
+ * The migrations wrangler has recorded as applied, or null when the database
+ * holds no migration list. This is what tells a table whose migration has not
+ * run from one that was lost, so a list that is there and cannot be read stops
+ * the nightly (#4944 r4): read as "nothing applied", it would let a lost table
+ * pass as one not made yet, and the night be reported as a success.
+ */
+async function appliedMigrations(db: D1Database, present: ReadonlySet<string>): Promise<string[] | null> {
+  if (!present.has('d1_migrations')) return null;
+  try {
+    const res = await db.prepare(`SELECT name FROM d1_migrations ORDER BY id`).all<{ name: string }>();
+    return rowsOf(res, 'the migration list').map((r) => r.name);
+  } catch (err) {
+    throw new Error(`BACKUP ABORT: the migration list of vaipakam-warm could not be read: ${(err as Error).message}`);
+  }
 }
 
 /** Export `tables` as of one moment: every statement in one D1 batch, which
@@ -250,10 +257,12 @@ async function exportSnapshot(db: D1Database, tables: readonly string[]): Promis
     tables.flatMap((t) => [db.prepare(`PRAGMA table_info(${t})`), db.prepare(`SELECT * FROM ${t}`)]),
   );
   return tables.map((name, i) => {
-    const rows = (results[2 * i + 1]?.results ?? []) as TableExport['rows'];
+    const rows = rowsOf(results[2 * i + 1], `the rows of ${name}`) as TableExport['rows'];
+    const schema = rowsOf(results[2 * i], `the columns of ${name}`) as TableExport['schema'];
+    if (schema.length === 0) throw new Error(`BACKUP ABORT: ${name} has no columns: it is not there`);
     return {
       name,
-      schema: (results[2 * i]?.results ?? []) as TableExport['schema'],
+      schema,
       rowCount: rows.length,
       rows,
     };
@@ -267,7 +276,9 @@ async function exportR2Bucket(bucket: R2Bucket): Promise<R2Object[]> {
     const list = await bucket.list({ cursor, limit: 1000 });
     for (const obj of list.objects) {
       const got = await bucket.get(obj.key);
-      if (!got) continue;
+      // Listed, then not there to read: a legal document the archive would
+      // lack without a word. Nothing deletes one in normal running.
+      if (!got) throw new Error(`BACKUP ABORT: legal document ${obj.key} is listed but could not be read`);
       const buf = await got.arrayBuffer();
       const bytes = new Uint8Array(buf);
       // Base64-encode for JSON embedding. R2 legal-vault holds
@@ -283,6 +294,7 @@ async function exportR2Bucket(bucket: R2Bucket): Promise<R2Object[]> {
       });
     }
     if (!list.truncated) break;
+    if (!list.cursor) throw new Error('BACKUP ABORT: the legal document list stopped part-way');
     cursor = list.cursor;
   }
   return out;
@@ -325,12 +337,15 @@ export interface BackupRunOutput {
   durationMs: number;
 }
 
-export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<BackupRunOutput> {
-  const startedAt = Date.now();
-
-  // 1. Export the two D1s.
+/**
+ * The database half of an archive: every table it carries, and the migrations
+ * that had run. Aborts on anything it could not read or could not account for,
+ * except a re-derivable table, which costs the restore a shortcut and no record.
+ */
+export async function exportArchiveDb(db: D1Database): Promise<{ archive: TableExport[]; migrations: string[] | null }> {
   const archiveTables: TableExport[] = [];
-  const present = await existingTables(env.DB_ARCHIVE);
+  const present = await existingTables(db);
+  const migrations = await appliedMigrations(db, present);
   const wanted = [
     ...ARCHIVE_TABLES_REQUIRED,
     ...ARCHIVE_TABLES_REQUIRED_ONCE_MIGRATED.map((g) => g.table),
@@ -340,9 +355,14 @@ export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<Backu
   // migration has not run (checked against wrangler's d1_migrations
   // bookkeeping). A missing table on a post-migration DB is a table LOSS, and
   // a "successful" nightly silently missing the durable ticket records is the
-  // failure mode this Worker exists to prevent (Codex rounds 6+7 P2).
+  // failure mode this Worker exists to prevent (Codex rounds 6+7 P2). With no
+  // migration list there is nothing to confirm it by, so that aborts too.
   for (const g of ARCHIVE_TABLES_REQUIRED_ONCE_MIGRATED) {
-    if (!present.has(g.table) && (await migrationApplied(env.DB_ARCHIVE, g.migrationPrefix))) {
+    if (present.has(g.table)) continue;
+    if (migrations === null) {
+      throw new Error(`BACKUP ABORT: vaipakam-warm.${g.table} is missing, and there is no migration list to say it is not due yet`);
+    }
+    if (migrations.some((m) => m.startsWith(`${g.migrationPrefix}_`))) {
       throw new Error(`BACKUP ABORT: vaipakam-warm.${g.table} is missing on a post-migration DB`);
     }
   }
@@ -358,7 +378,7 @@ export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<Backu
     const group = (SNAPSHOT_GROUPS.find((g) => g.includes(t)) ?? [t]).filter((x) => present.has(x));
     for (const x of group) taken.add(x);
     try {
-      archiveTables.push(...(await exportSnapshot(env.DB_ARCHIVE, group)));
+      archiveTables.push(...(await exportSnapshot(db, group)));
     } catch (err) {
       // A re-derivable table is a restore shortcut, so failing to read one
       // costs the shortcut. Anything else is the record itself: a D1 fault,
@@ -391,6 +411,21 @@ export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<Backu
       );
     }
   }
+  // A migration that landed during the reads may have given one table its new
+  // columns and left out another it made, so the archive would be of no one
+  // schema and the restore would refuse it.
+  const after = await appliedMigrations(db, await existingTables(db));
+  if (JSON.stringify(after) !== JSON.stringify(migrations)) {
+    throw new Error('BACKUP ABORT: a migration ran during the backup; run it again');
+  }
+  return { archive: archiveTables, migrations };
+}
+
+export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<BackupRunOutput> {
+  const startedAt = Date.now();
+
+  // 1. Export the database.
+  const { archive: archiveTables, migrations } = await exportArchiveDb(env.DB_ARCHIVE);
   // 2. Export the R2 legal-vault.
   const r2Objects = await exportR2Bucket(env.R2_LEGAL_VAULT);
 
@@ -408,7 +443,9 @@ export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<Backu
       JSON.stringify({
         version: 1,
         createdAt,
-        d1: { archive: tables },
+        // What had run, so a restore can tell a table that was not made yet
+        // from one that is missing.
+        d1: { archive: tables, migrations },
         r2: { bucket: 'vaipakam-legal-vault', objects: r2Objects },
       }),
     );

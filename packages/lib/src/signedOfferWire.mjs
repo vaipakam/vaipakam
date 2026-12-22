@@ -18,8 +18,7 @@
  * the taker cannot replay, or as one market while filling another — so it
  * is refused rather than restored.
  *
- * Plain JavaScript importing only sibling plain modules (`clock.mjs`), never a
- * package, because the converter runs under plain Node outside the pnpm
+ * Plain JavaScript importing only sibling plain modules, never a package, because the converter runs under plain Node outside the pnpm
  * workspace; `signedOfferWire.d.mts` carries the types.
  * What this module does NOT decide is whether the signature is the signer's
  * over this order on this deployment: that needs the EIP-712 domain and is
@@ -28,6 +27,7 @@
 
 import { wholeSeconds } from './clock.mjs';
 import { cadenceMinTermDays } from './cadenceTerm.mjs';
+import { isStoredSignatureShape } from './accountSignatureShape.mjs';
 
 /** The 55 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
@@ -305,17 +305,45 @@ export function signedOfferPublicFrom(order) {
   return order.openToAllAt === '0' ? null : Number(order.openToAllAt);
 }
 
+/** Whether an order names who may take it first, and so needs the maker's
+ *  consent before the book keeps it. `allowedTaker` and `takerRoot` are the
+ *  wire's strings (any case). */
+export function needsPublicationConsent(order) {
+  const named = order.allowedTaker.toLowerCase() !== ZERO_ADDRESS;
+  const listed = order.takerRoot !== undefined && order.takerRoot.toLowerCase() !== ZERO_BYTES32;
+  return named || listed;
+}
+
+/** Why the row's two signatures are not what the POST route stores with this
+ *  order, or null. The order's own is any account signature, `0x` included,
+ *  never a wrapper. The maker's consent to list is there exactly when the
+ *  order needs one: a missing one is NULL, and `0x` is a real one. */
+function signatureProblem(row, order) {
+  if (!isStoredSignatureShape(row.signature)) return 'signature is not one the route stores';
+  const consent = row.publication_signature ?? null;
+  if (!needsPublicationConsent(order)) {
+    return consent === null ? null : 'publication_signature is set, but the order is open to everyone and needs none';
+  }
+  if (consent === null) return 'publication_signature is missing, and the order names who may take it first';
+  return isStoredSignatureShape(consent) ? null : 'publication_signature is not one the route stores';
+}
+
 /**
- * Whether a stored `signed_offers` row is internally consistent: its
- * `order_json` passes `parseStoredOrderJson`, and every promoted column
- * equals the order field it copies. Returns null when it is, else the first
- * problem. The signature and the order hash are not judged here (see the
- * header).
+ * Whether a stored `signed_offers` row is one the route could have written:
+ * its `order_json` passes `parseStoredOrderJson`, every promoted column equals
+ * the order field it copies, and its signatures have the shape and the
+ * presence the route requires. Returns null when it is, else the first
+ * problem. Whether a signature is the signer's, and the order hash, are not
+ * judged here (see the header).
  */
 export function signedOfferRowProblem(row) {
   const parsed = parseStoredOrderJson(row.order_json);
   if ('error' in parsed) return parsed.error;
-  return columnProblem(row, signedOfferColumns(parsed.order)) ?? offerSetProblem(row.offer_set);
+  return (
+    columnProblem(row, signedOfferColumns(parsed.order)) ??
+    offerSetProblem(row.offer_set) ??
+    signatureProblem(row, parsed.order)
+  );
 }
 
 /**
@@ -343,6 +371,7 @@ export function previousSignedOfferRowProblem(row) {
     ...NO_DUE_BY,
     ...NO_TAKER_LIST,
   });
+  if (!isStoredSignatureShape(row.signature)) return 'signature is not one the route stores';
   return columnProblem(row, promoted) ?? offerSetProblem(row.offer_set);
 }
 
