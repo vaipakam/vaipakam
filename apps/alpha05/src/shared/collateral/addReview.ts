@@ -18,6 +18,7 @@ import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNf
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { addCollateralVerdict, checkTopUp, type TopUpCheck } from '../eligibility/addCollateral';
+import { isBasketCollateral } from '../eligibility/singleCollateral';
 import { STATUS_FALLBACK_PENDING } from '../eligibility/repay';
 import type { Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
@@ -80,16 +81,19 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
   });
   const { loan } = facts;
   const asset = loan.collateralAsset;
-  const [balance, allowance] = await r((c) =>
-    Promise.all([
-      c.readContract({ address: asset, abi: erc20Abi, functionName: 'balanceOf', args: [account] }),
-      c.readContract({ address: asset, abi: erc20Abi, functionName: 'allowance', args: [account, diamond] }),
-    ]),
-  );
+  // A basket loan has no single collateral token to read; its verdict refuses.
+  const [balance, allowance] = isBasketCollateral(asset)
+    ? [0n, 0n]
+    : await r((c) =>
+        Promise.all([
+          c.readContract({ address: asset, abi: erc20Abi, functionName: 'balanceOf', args: [account] }),
+          c.readContract({ address: asset, abi: erc20Abi, functionName: 'allowance', args: [account, diamond] }),
+        ]),
+      );
   // The top-up pulls exactly `amount`: a standing approval that covers it is
   // left alone, and a smaller one is raised to exactly the amount.
   const approvalSteps =
-    allowance >= amount ? 0 : (await allowanceSteps({ accepts: (v) => r((c) => tokenAcceptsApproval(c, asset, account, diamond, v)) }, allowance, amount)).length;
+    isBasketCollateral(asset) || allowance >= amount ? 0 : (await allowanceSteps({ accepts: (v) => r((c) => tokenAcceptsApproval(c, asset, account, diamond, v)) }, allowance, amount)).length;
   const readAt = Date.now();
   const verdict = addCollateralVerdict(
     {
@@ -100,6 +104,7 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
       swapOrderDead: facts.swapOrderDead,
       orderByAnyone: facts.orderByAnyone,
       collateralAssetType: loan.collateralAssetType,
+      collateralAsset: loan.collateralAsset,
     },
     account,
     copy,
