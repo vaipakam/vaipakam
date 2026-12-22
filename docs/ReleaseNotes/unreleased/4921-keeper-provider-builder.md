@@ -1,4 +1,4 @@
-## Thread — Keeper: one place builds every chain client (stage 1 of a second read provider)
+## Thread — Keeper: one place builds every chain client (stage 1 of a second read provider) (PR #4925)
 
 The keeper reads each network through a single provider, so when that provider is down or limiting requests, every pass on the network skips its work until it recovers. A second provider needs more than a list of addresses: a pass must not mix one provider's older answers with another's newer ones, and a transaction must not be sent twice because the second provider had not seen it yet.
 
