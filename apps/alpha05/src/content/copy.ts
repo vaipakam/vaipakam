@@ -2380,6 +2380,8 @@ export const copy = {
     amountZero: B('Enter an amount above zero.'),
     balanceUnread: A('Your wallet balance of this token could not be read, so the step is not offered yet.'),
     dryRunUnread: A('The protocol’s own check of this step could not be run, so it is not offered yet. Try again in a moment.'),
+    dryRunRefused: A('The protocol’s own check refused this step, so it was not sent. {{reason}}'),
+    notSent: A('The step was not sent. {{reason}}'),
     changed: B('The top-up for this loan'),
     pickLeg: B('Pick a token.'),
     pickLegLabel: B('Top-up token'),
