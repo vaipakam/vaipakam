@@ -863,6 +863,7 @@ export async function inspect(
     source,
     available,
     hf,
+    afterHealth: purpose==="Partial repayment" ? await openingHealth(read,l.principalAsset,l.principal-part,l.collateralAsset,l.collateralAmount,l.liquidationLtvBpsAtInit) : undefined,
   }
 }
 export type Payment = Awaited<ReturnType<typeof inspect>>

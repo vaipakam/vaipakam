@@ -1,3 +1,4 @@
+import {openingHealth} from "./ltv.ts"
 import { localTime } from './waitTime.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import { requireTokens, legs } from './tokenChecks.ts'
@@ -103,7 +104,7 @@ export async function manage(p: Holding) {
   const active = loan.status === 0,
     fallback = loan.status === 4
   const optional = <T>(name: string, ...args: unknown[]) => read<T>(name, ...args).catch(() => undefined)
-  const [dates, window, options, listing, debt, finish, split, credits, instruction] = await Promise.all([
+  const [dates, window, options, listing, debt, finish, split, credits, instruction, hf, principalHealth] = await Promise.all([
     active ? read<bigint[]>('getLoanDeadlines', id) : undefined,
     active ? optional<[bigint, bigint, Address]>('getAutoExtendWindow', id) : undefined,
     active && !borrower ? optional<Options>('cashOptions', token, account, 0n) : undefined,
@@ -113,6 +114,8 @@ export async function manage(p: Holding) {
     fallback ? optional<Split>('getFallbackSnapshot', id) : undefined,
     [2, 5].includes(loan.status) ? positionCredits(read, p).catch(() => undefined) : undefined,
     active && !borrower ? optional<Instruction>('getSaleInstruction', id) : undefined,
+    active && borrower ? optional<bigint>("calculateHealthFactor", id) : undefined,
+    active && borrower && loan.allowsPartialRepay ? openingHealth(read,loan.principalAsset,loan.principal,loan.collateralAsset,loan.collateralAmount,loan.liquidationLtvBpsAtInit) : undefined,
   ])
   if (options) requireState(options.loanId === id && idOf(options.holder) === idOf(account))
   const stage = dates
@@ -132,6 +135,7 @@ export async function manage(p: Holding) {
     at,
     block,
     dates,
+    hf, principalHealth,
     window,
     options,
     listing,

@@ -64,3 +64,14 @@ export function afterFall(p:Prices,a:bigint,c:bigint,line:number,percent:number)
  if(!Number.isInteger(percent)||percent<=0||percent>=100)return
  return draftMetrics({...p,pledge:[p.pledge[0]*BigInt(100-percent)/100n,p.pledge[1]]},a,c,line)
 }
+
+// Partial repayment settles accrued interest and starts a new interest period.
+// Its base is the health of the principal alone, using the loan's stored line.
+export function positionAmount(adding:boolean,base:bigint,size:bigint,target:bigint){
+ if(!base||target<=base||size<=0n)return
+ const n=adding?ceil(size*(target-base),base):size-size*base/target
+ if(n>0n&&(adding||n<size)&&n<10n**54n)return n
+}
+export function positionEstimate(adding:boolean,base:bigint,size:bigint,n:bigint){
+ if(base>0n&&size>0n&&n>0n&&(adding||n<size))return adding?base*(size+n)/size:base*size/(size-n)
+}
