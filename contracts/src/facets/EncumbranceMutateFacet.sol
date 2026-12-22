@@ -11,6 +11,8 @@ import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibTierExclusion} from "../libraries/LibTierExclusion.sol";
 import {LibOwedAtDefault} from "../libraries/LibOwedAtDefault.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibBasketLegSale} from "../libraries/LibBasketLegSale.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 
@@ -111,6 +113,42 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
             claimed: false
         });
         LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, false);
+    }
+
+    /// @notice #569 / #2795 — an obligation handover gives the exiting
+    ///         borrower back what the open loan held of theirs, before the loan
+    ///         names the incoming borrower. Called by
+    ///         `PrecloseFacet.transferObligationViaOffer` only:
+    ///         1. the loan's collateral lien is released;
+    ///         2. its one collateral, of any kind, leaves the STORED borrower's
+    ///            vault for the current borrower-position holder's (one
+    ///            movement, `COLLATERAL_RELEASE`; a rental has none, #2949);
+    ///         3. a borrower extra held on the loan (a periodic forced sale's)
+    ///            follows it ({LibCloseoutFreeze.payHeldBorrowerExtra}).
+    ///         A basket is not handed over; the read of the one collateral
+    ///         refuses it.
+    /// @param loanId The open loan being handed over.
+    function returnHandedOverCollateral(uint256 loanId) external onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        LibLoanCollateral.Single memory c = LibLoanCollateral.single(loan);
+        address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
+        LibEncumbrance.releaseCollateralLien(loanId);
+        if (loan.assetType == LibVaipakam.AssetType.ERC20) {
+            // The asset type's ordinals are the outflow kind's.
+            bool erc20 = c.assetType == LibVaipakam.AssetType.ERC20;
+            LibVaultOutflow.toPositionHolder(
+                loan.borrower,
+                uint8(c.assetType),
+                c.asset,
+                erc20 ? 0 : c.tokenId,
+                erc20 ? c.amount : (c.assetType == LibVaipakam.AssetType.ERC721 ? 1 : c.quantity),
+                loanId,
+                loan.borrowerTokenId,
+                OutflowReason.COLLATERAL_RELEASE
+            );
+        }
+        LibCloseoutFreeze.payHeldBorrowerExtra(s, loanId, loan, holder);
     }
 
     /// @notice #998 S10 (#1006) — record the fail-closed frozen-claimant marker

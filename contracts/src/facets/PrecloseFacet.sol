@@ -20,7 +20,6 @@ import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
-import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
@@ -1093,61 +1092,16 @@ contract PrecloseFacet is
         }
 
         // ── 3. Release alice's collateral ───────────────────────────────────
-        // #569 §4.4 (2026-06-13) — rekey, release-leg. Drop the exiting
-        // borrower's collateral lien BEFORE returning their collateral,
-        // so the chokepoint guard passes. No-op on NFT rentals (D-1).
-        // The new borrower's lien is created after the loan rewrite
-        // below (rekey create-leg).
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                CollateralLienFacet.releaseCollateralLien.selector,
-                loanId
-            ),
-            bytes4(0)
-        );
-        // #569 Codex #572 round-11 P1 — withdraw the exiting collateral
-        // from the STORED `loan.borrower`'s vault (where the pledged
-        // collateral sits and where the lien just released was keyed),
-        // delivering it to the CURRENT borrower-position NFT holder — NOT
-        // `msg.sender`. `msg.sender` may be the holder's controller
-        // (protected account), and the exiting collateral belongs to the
-        // holder. `migrateBorrowerPosition` (which
-        // re-keys the borrower NFT to the new borrower) runs later, so
-        // `ownerOf(loan.borrowerTokenId)` here is still the EXITING
-        // borrower — the rightful recipient. Common case (the holder calls
-        // directly, `msg.sender == holder == loan.borrower`) is unchanged.
-        // #2949 — a rental carries no collateral (`isErc20` is false), so
-        // there is nothing to return; the zero `collateralAssetType` must not
-        // read as an ERC-20 leg.
+        // #569 §4.4 — rekey, release-leg: the exiting borrower's lien, the
+        // collateral it held and any borrower extra held on the open loan go
+        // to the CURRENT borrower-position holder, who is still the exiting
+        // one here (`migrateBorrowerPosition` re-keys the token later), and
+        // never to `msg.sender`, who may be the holder's controller. One host
+        // makes the three moves. The new borrower's lien is created after the
+        // loan rewrite below (rekey create-leg).
         address exitingBorrowerHolder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        // #3205 part 2 — one holder payout for any collateral kind (the asset
-        // type's ordinals are the outflow kind's).
-        if (isErc20) {
-            LibVaipakam.AssetType t = LibLoanCollateral.assetType(loan);
-            LibVaultOutflow.toPositionHolder(
-                loan.borrower,
-                uint8(t),
-                LibLoanCollateral.asset(loan),
-                t == LibVaipakam.AssetType.ERC20 ? 0 : LibLoanCollateral.tokenId(loan),
-                t == LibVaipakam.AssetType.ERC20
-                    ? LibLoanCollateral.amount(loan)
-                    : (t == LibVaipakam.AssetType.ERC721 ? 1 : LibLoanCollateral.quantity(loan)),
-                loanId,
-                loan.borrowerTokenId,
-                OutflowReason.COLLATERAL_RELEASE
-            );
-        }
-
-        // #2795 — a borrower extra held on this open loan (a periodic forced
-        // sale's extra that could not reach the holder's wallet) came from the
-        // exiting holder's collateral, so it leaves with them too. Paid from
-        // the STORED borrower's vault, before the rewrite below.
         LibFacet.crossFacetCall(
-            abi.encodeCall(
-                EncumbranceMutateFacet.payHeldBorrowerExtra,
-                (loanId, exitingBorrowerHolder)
-            ),
-            bytes4(0)
+            abi.encodeCall(EncumbranceMutateFacet.returnHandedOverCollateral, (loanId)), bytes4(0)
         );
 
         // ── 4. ben's collateral already locked in his vault at offer creation

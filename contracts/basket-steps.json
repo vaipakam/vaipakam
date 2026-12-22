@@ -365,6 +365,9 @@
   "EncumbranceMutateFacet.returnBorrowerCollateral": {
    "class": "internal"
   },
+  "EncumbranceMutateFacet.returnHandedOverCollateral": {
+   "class": "internal"
+  },
   "EncumbranceMutateFacet.syncTierExclusion": {
    "class": "internal"
   },

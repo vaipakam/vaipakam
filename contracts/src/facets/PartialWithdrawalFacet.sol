@@ -64,6 +64,11 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
 
     /// @notice #4537 — the holder released `amount` of `asset` from leg
     ///         `legIndex` of a basket loan into their vault, free to use.
+    ///         The movement itself, with what arrived, is the outflow host's
+    ///         `VaultOutflow` (reason `PARTIAL_WITHDRAWAL`).
+    /// @param borrower The holder: whose vault received it.
+    /// @param vaultOwner Whose vault held it (normally the holder's own; the
+    ///        amount then only becomes free there).
     /// @param newLegAmount The leg's amount after the release.
     /// @param newHf The loan's Health Factor after it (1e18).
     /// @param powerValue What the legs left can borrow (1e18 numeraire).
@@ -78,7 +83,8 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         uint256 newLegAmount,
         uint256 newHf,
         uint256 powerValue,
-        uint256 debtValue
+        uint256 debtValue,
+        address vaultOwner
     );
 
     // Facet-specific errors (shared errors inherited from IVaipakamErrors)
@@ -296,7 +302,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         );
         LibLoanCollateral.reduceLeg(loan, index, amount);
         emit BasketCollateralWithdrawn(
-            loanId, msg.sender, asset, index, amount, left[index], newHf, powerValue, debtValue
+            loanId, msg.sender, asset, index, amount, left[index], newHf, powerValue, debtValue, loan.borrower
         );
     }
 

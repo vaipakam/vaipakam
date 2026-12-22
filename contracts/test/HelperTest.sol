@@ -1874,7 +1874,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](15);
+        selectors = new bytes4[](16);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566) — offer-principal lock (second lien category).
         selectors[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -1901,6 +1901,8 @@ contract HelperTest {
         selectors[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
         // #4537 — a closing repayment's return of the collateral.
         selectors[14] = EncumbranceMutateFacet.returnBorrowerCollateral.selector;
+        // An obligation handover's return to the exiting borrower.
+        selectors[15] = EncumbranceMutateFacet.returnHandedOverCollateral.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.
