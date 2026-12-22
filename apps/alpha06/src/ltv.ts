@@ -47,3 +47,12 @@ export function orderLower(p:Prices,minimum:bigint,c:bigint){
  const m=draftMetrics(p,minimum,c,10000)
  return m?ceil(m.debt*10000n,m.value):1n
 }
+
+export async function openingHealth(read:(name:string,...args:unknown[])=>Promise<unknown>,loan:string,a:bigint,pledge:string,c:bigint,line?:number){
+ if(!line || line<0 || line>10000)return
+ try{
+ const [debt,value]=await Promise.all([read('getNumeraireValue',loan,a,true),read('getNumeraireValue',pledge,c,false)]) as bigint[]
+ if(debt>0n&&value>0n)return value*BigInt(line)/10000n*scale/debt
+ }catch{ /* The optional estimate never substitutes for opening checks. */ }
+}
+export const healthTextAtOpen=(hf?:bigint)=>hf===undefined?'Unavailable':healthLabel(hf)

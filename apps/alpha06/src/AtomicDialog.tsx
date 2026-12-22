@@ -1,3 +1,4 @@
+import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
@@ -161,7 +162,7 @@ export function AtomicDialog({
               </p>
               <p>
                 {exact(o.collateral) + token} collateral · LTV{' '}
-                {r.ltv === undefined ? 'unavailable' : pct(Number(r.ltv))} · Opening fee {estimate(fee) + coin} ·
+                {r.ltv === undefined ? 'unavailable' : pct(Number(r.ltv))} · Est. health {healthTextAtOpen(r.health)} · Opening fee {estimate(fee) + coin} ·
                 Interest {estimate(interest) + coin}
               </p>
               <small>

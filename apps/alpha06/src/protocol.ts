@@ -1,3 +1,4 @@
+import {openingHealth} from "./ltv.ts"
 import { expiredTerm } from './accountFilters.ts'
 import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId,network} from './chains.ts'
@@ -109,6 +110,7 @@ export type Review = {
   risk?: { level: number; nonce: bigint; version: bigint }
   tokenWarning?: string
   warning?: string
+  health?: bigint
   ltv?: bigint
   // Set when this wallet would be the borrower. It signs these as limits.
   stamp?: Stamp
@@ -374,6 +376,8 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     concentrationAtOpen = concentration
     // Every later check compares the digest, so a changed limit needs a new review.
     review.stamp = stamp
+    const previewStamp = stamp ?? await readStamp(read, assets[pair.pledge]).catch(() => undefined)
+    review.health = await openingHealth(read, assets[pair.coin], amount, assets[pair.pledge], collateral, previewStamp?.line)
     review.digest = json([digest, stamp])
     review.ltv = ltv
     review.cap = cap

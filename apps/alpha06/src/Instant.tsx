@@ -1,3 +1,4 @@
+import {healthTextAtOpen} from "./ltv.ts"
 import { refusal } from './waveRefusal.ts'
 import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
@@ -326,7 +327,7 @@ function InstantReview({
               </strong>
               <p>
                 {exact(f.amount) + coin} · {pct(Number(f.rateBps))} APR · {days} days ·{' '}
-                {exact(f.collateral) + token} collateral
+                {exact(f.collateral) + token} collateral · Est. health {healthTextAtOpen(q.health[i])}
               </p>
             </section>
           ))}
