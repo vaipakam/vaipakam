@@ -581,7 +581,7 @@
   "_notDeployedHereWhy": "#3893, design ruling 2026-11-22: the readback refuses a zero answer from a Diamond getter that names a deployment contract, and refuses a revert outright, unless the getter is listed here. byDesign: a zero the canonical/mirror split explains (design checks each). venue: an outside contract absent from the chain, with the venue's published deployment list and the date read; where the venue exists, its address is set instead. On mainnet every entry needs the owner's recorded acceptance. awaitingRuling rows are shown, neither met nor failed, and are refused on mainnet.",
   "manual": [],
   "keeper": {
-    "_why": "The backstop and its fill flag are gone (#4137): the platform never lends.",
+    "_why": "The backstop and its fill flag are gone (#4137): the platform never lends. A flag is set once per keeper machine, for every network it serves, so the lists are the same.",
     "armed": {
       "base-sepolia": [
         "KEEPER_ENABLED",
@@ -596,7 +596,13 @@
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
         "PRICE_CHECKPOINT_ENABLED",
-        "CONFIDENCE_READING_ENABLED"
+        "CONFIDENCE_READING_ENABLED",
+        "PERIODIC_SETTLE_ENABLED",
+        "PREPAY_AUTO_LIST_ENABLED",
+        "EXPIRED_TEARDOWN_ENABLED",
+        "PROTOCOL_UPKEEP_ENABLED",
+        "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
+        "AUTO_EXTEND_ENABLED"
       ],
       "arb-sepolia": [
         "KEEPER_ENABLED",
@@ -611,7 +617,13 @@
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
         "PRICE_CHECKPOINT_ENABLED",
-        "CONFIDENCE_READING_ENABLED"
+        "CONFIDENCE_READING_ENABLED",
+        "PERIODIC_SETTLE_ENABLED",
+        "PREPAY_AUTO_LIST_ENABLED",
+        "EXPIRED_TEARDOWN_ENABLED",
+        "PROTOCOL_UPKEEP_ENABLED",
+        "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
+        "AUTO_EXTEND_ENABLED"
       ],
       "bnb-testnet": [
         "KEEPER_ENABLED",
@@ -626,8 +638,20 @@
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
         "PRICE_CHECKPOINT_ENABLED",
-        "CONFIDENCE_READING_ENABLED"
+        "CONFIDENCE_READING_ENABLED",
+        "PERIODIC_SETTLE_ENABLED",
+        "PREPAY_AUTO_LIST_ENABLED",
+        "EXPIRED_TEARDOWN_ENABLED",
+        "PROTOCOL_UPKEEP_ENABLED",
+        "PREPAY_SALE_SANCTIONS_SYNC_ENABLED",
+        "AUTO_EXTEND_ENABLED"
       ]
-    }
+    },
+    "confidenceExtraAssets": [
+      "liquidToken",
+      "liquidToken2",
+      "mWeth"
+    ],
+    "_confidenceExtraAssetsWhy": "CONFIDENCE_EXTRA_ASSETS on the keeper machines: these testnetMocks of each network's addresses.json, as chainId:address. A fresh network has no offer or loan to name an asset, so the hourly readings start only from this list. The mocks named illiquid have no pool to read and are left out."
   }
 }

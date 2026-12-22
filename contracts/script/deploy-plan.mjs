@@ -309,6 +309,16 @@ export function validate(d, { flags, terms, getters, switches }) {
 
   const armed = d.keeper?.armed ?? {};
   for (const s of slugs) if (!Array.isArray(armed[s])) p.push(`keeper.armed: no list for ${s}`);
+  // The keeper reads one environment for every network it serves, so a flag
+  // armed for one is armed for all: lists that differ describe no machine.
+  const lists = slugs.filter((s) => Array.isArray(armed[s])).map((s) => [s, [...armed[s]].sort().join(' ')]);
+  for (const [s, l] of lists.slice(1)) {
+    if (l !== lists[0][1]) p.push(`keeper.armed.${s}: differs from ${lists[0][0]}'s list; a flag is set once per machine, for every network`);
+  }
+  const extra = d.keeper?.confidenceExtraAssets;
+  if (extra !== undefined && (!Array.isArray(extra) || !extra.length || extra.some((x) => !/^[A-Za-z][A-Za-z0-9]*$/.test(x)))) {
+    p.push('keeper.confidenceExtraAssets must list testnetMocks names from addresses.json');
+  }
   for (const [s, list] of Object.entries(armed)) {
     if (!slugs.includes(s)) p.push(`keeper.armed: ${s} is not one of the file's chains`);
     for (const f of list ?? []) if (!flags.has(f)) p.push(`keeper.armed.${s}: ${f} is not a flag the keeper reads (apps/keeper/src/env.ts)`);
@@ -586,6 +596,9 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
 
   say('Keeper passes to arm on each chain after the deploy (applied on the keeper machine, not here):');
   for (const s of ordered) say(`  ${s}: ${(d.keeper.armed[s] ?? []).join(' ')}`);
+  if (d.keeper.confidenceExtraAssets) {
+    say(`With CONFIDENCE_EXTRA_ASSETS = chainId:address of testnetMocks ${d.keeper.confidenceExtraAssets.join(', ')} on every chain.`);
+  }
   return `${L.join('\n')}\n`;
 }
 

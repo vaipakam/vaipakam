@@ -105,6 +105,8 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { refusalRow(d).refusal.args = ['1;2']; }, /refusal needs call/],
     [(d) => { refusalRow(d).refusal = null; }, /refusal needs call/],
     [(d) => { refusalRow(d).getter = 'getX()(bool)'; }, /not both/],
+    [(d) => { d.keeper.armed['arb-sepolia'].pop(); }, /arb-sepolia: differs from base-sepolia's list/],
+    [(d) => { d.keeper.confidenceExtraAssets = ['0x1;2']; }, /must list testnetMocks names/],
     [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
     [(d) => { delete d.switches['setKeepersPaused(bool)']; }, /setKeepersPaused\(bool\): a switch an admin sets on the Diamond that the file does not state/],
     [(d) => { d.switches['setBasketsEnabled(bool)'] = d.switches['setKeepersPaused(bool)']; }, /switches\.setBasketsEnabled\(bool\): also a settings row on base-sepolia/],
