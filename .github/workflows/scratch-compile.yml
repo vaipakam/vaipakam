@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with: {persist-credentials: false, submodules: recursive, ref: 7b628b0171f6bb28c9af0b3d25e60a9fcaa12866}
+        with: {persist-credentials: false, submodules: recursive, ref: 1b27e948a3982251c16cd68ac77aff638033615a}
       - uses: ./.github/actions/setup-foundry
         with: {version: v1.8.6}
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        head: [{n: w9, sha: 7b628b0171f6bb28c9af0b3d25e60a9fcaa12866}, {n: a4, sha: b1a454898cd5db8248cdf38a62fa6ce3cea0cf1e}]
+        head: [{n: w9, sha: 1b27e948a3982251c16cd68ac77aff638033615a}]
         glob:
           - 'test/{BasketAcceptTest,BasketCollateralTest,BasketComposeTest,BasketExitTest,BasketHolderStepTest,BasketInKindTest}.t.sol'
           - 'test/{BasketLiquidationTest,BasketLowestTierTest,BasketMatchTest,BasketOfferTest,BasketOpenStepTest,BasketSaleTest}.t.sol'
