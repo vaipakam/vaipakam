@@ -4,7 +4,7 @@
  * and each item's outcome is read from the receipt, never assumed.
  */
 import { describe, expect, it } from 'vitest';
-import { encodeEventTopics, encodeAbiParameters, type Abi, type Address, type Hex } from 'viem';
+import { encodeEventTopics, encodeAbiParameters, encodeFunctionResult, type Abi, type Address, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import {
   DEFAULT_MATCH_BUNDLE_GAS_CAP,
@@ -233,6 +233,36 @@ describe('the bundle gas limit', () => {
     expect(await matchBundleChainIO(chain(12_000_000n).ctx, cfg).fits([first], next)).toBe(true);
     expect(await matchBundleChainIO(chain(12_000_001n).ctx, cfg).fits([first], next)).toBe(false);
     expect(await matchBundleChainIO(chain(null).ctx, cfg).fits([first], next)).toBe(false);
+  });
+});
+
+describe('the preview after a queue', () => {
+  const pairs = [{ lenderId: 1n, borrowerId: 2n }, { lenderId: 3n, borrowerId: 4n }];
+  const ctx = (simulateContract: (a: { args: [unknown[]] }) => Promise<unknown>) =>
+    ({
+      chainId: 1,
+      diamond: addr(0xd1a),
+      client: { simulateContract },
+      wallet: { account: { address: addr(0x5e1f) } },
+    }) as unknown as KeeperContext;
+  const cfg = { maxItems: 5, gasCap: 12_000_000n };
+
+  it('encodes and reads the preview with the deployed function', async () => {
+    const result = {
+      errorCode: 0, matchAmount: 7n, matchRateBps: 500n, reqCollateral: 1n, lenderRemainingPostMatch: 3n,
+    };
+    const data = encodeFunctionResult({
+      abi: DIAMOND_ABI_VIEM as Abi, functionName: 'previewMatch', result: result as never,
+    });
+    const io = matchBundleChainIO(
+      ctx(async ({ args }) => ({ result: args[0].map(() => ({ success: true, returnData: data })) })), cfg,
+    );
+    expect(await io.previewAfter([pairs[0]], pairs[1])).toMatchObject({ matchAmount: 7n, lenderRemainingPostMatch: 3n });
+  });
+
+  it('sends nothing when the final simulation is still in flight at the deadline', async () => {
+    const io = matchBundleChainIO(ctx(() => new Promise(() => {})), cfg);
+    expect(await io.send(pairs, Date.now() + 20)).toEqual(['moved', 'moved']);
   });
 });
 

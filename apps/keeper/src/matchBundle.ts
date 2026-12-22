@@ -43,8 +43,9 @@ import {
   type Address,
   type Hex,
 } from 'viem';
-import { DIAMOND_ABI_VIEM, MulticallFacetABI, OfferMatchFacetABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { bestEffortGasEstimate, bestEffortGasLimit, type BestEffortGasNode } from '@vaipakam/lib/bestEffortGas';
+import { settleBy } from './batchRead';
 import { ownReceipt } from './ownReceipt';
 import { reportSendError } from './submissionQueue';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -114,10 +115,14 @@ export function matchBundleConfig(raw: {
   return { maxItems, gasCap };
 }
 
-const BUNDLE_ABI: Abi = [
-  ...(OfferMatchFacetABI as Abi),
-  ...(MulticallFacetABI as Abi),
-];
+/** The functions a bundle calls, taken by name from the combined Diamond ABI
+ *  rather than from the facets that host them: a function that moves to
+ *  another facet (as `previewMatch` did) stays here. Its errors come with it,
+ *  so a refused item's reason decodes. */
+const BUNDLE_FUNCTIONS = ['multicall', 'matchOffers', 'previewMatch'];
+const BUNDLE_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
+  (x) => x.type === 'error' || (x.type === 'function' && BUNDLE_FUNCTIONS.includes(x.name)),
+);
 const OFFER_MATCHED_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
   (x) => x.type === 'event' && x.name === 'OfferMatched',
 );
@@ -264,7 +269,9 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
       // 3. The final simulation: an item it refuses is left out.
       let results: MulticallResult[];
       try {
-        results = await simulate(bundleCalls(pairs));
+        results = await settleBy(simulate(bundleCalls(pairs)), deadlineMs, () => {
+          throw new Error('still in flight at the deadline');
+        });
       } catch (err) {
         console.log(`${tag}: final simulation failed, nothing sent: ${summarizeFailure(err, 200)}`);
         return outcomes;
@@ -280,7 +287,7 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
       }
       const keptPairs = kept.map((i) => pairs[i]!);
       const calls = bundleCalls(keptPairs);
-      const gas = await bestEffortGasLimit(calls, gasNode);
+      const gas = await settleBy(bestEffortGasLimit(calls, gasNode), deadlineMs, () => undefined);
       if (gas === undefined) {
         console.log(`${tag}: no gas figure under which its ${keptPairs.length} item(s) run; nothing sent`);
         return outcomes;

@@ -78,7 +78,7 @@ import {
   freshLaneShare,
   type FreshLaneBudget,
 } from './freshLane';
-import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
+import { priorStageCutoffMs, readCutoffMs, runIndex, walkReadCutoffMs } from './runWindow';
 import { getChainConfigs } from './env';
 import {
   buildKeeperContext,
@@ -1216,14 +1216,6 @@ export function registryReadWindow(
   };
 }
 
-/** When a read phase that feeds sends must stop: the pass's own budget, or
- *  the run's read cutoff (#2572 r8, `runWindow.ts` rule 3), which leaves the
- *  sends it feeds time before the deadline. */
-function readsOver(ctx: KeeperContext, overBudget: () => boolean): () => boolean {
-  const cutoff = readCutoffMs(ctx.notAfterMs);
-  return () => overBudget() || Date.now() >= cutoff;
-}
-
 /** Read a registry view that returns `[rows, total]` per page: a zero-length
  *  read for the size, then every page from a start that moves each run
  *  (#2572 r8/r9, `runWindow.ts` rule 2), until the window closes. From
@@ -2325,7 +2317,7 @@ export interface MatchBundleWalkIO {
   reserveMs: number;
   /** Whether `queued` with `next` appended stays inside the gas cap (true
    *  for an empty queue). */
-  fits(queued: readonly MatchPair[], next: MatchPair): Promise<boolean>;
+  fits(queued: readonly MatchPair[], next: MatchPair, deadlineMs: number): Promise<boolean>;
   /** Sends the bundle; one outcome per pair, in order. Nothing is sent after
    *  `deadlineMs`, and the receipt wait ends there. */
   send(pairs: readonly MatchPair[], deadlineMs: number): Promise<BundleItemOutcome[]>;
@@ -2522,7 +2514,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     if (bundle) {
       if (now() >= queueEnd) return { code: p.errorCode, stop: true };
       const next = { lenderId: L.id, borrowerId: B.id };
-      if (queue.length > 0 && !(await bundle.fits(queuedPairs(), next))) {
+      if (queue.length > 0 && !(await bundle.fits(queuedPairs(), next, queueEnd))) {
         // Past the gas cap with this pair: the queued bundle goes first, and
         // the pair is previewed again on its own (its preview assumed the
         // queued items had run), unless that bundle's outcome has put one of
@@ -2659,7 +2651,8 @@ function matchWalkChainIO(ctx: KeeperContext, bundleCfg: MatchBundleConfig | nul
         ? {
             maxItems: bundleCfg.maxItems,
             reserveMs: MATCH_BUNDLE_RESERVE_MS,
-            fits: (queued, next) => chain.fits(queued, next),
+            // Not known by the deadline is not known to fit.
+            fits: (queued, next, deadlineMs) => beforeDeadline(chain.fits(queued, next), deadlineMs, false),
             send: (pairs, deadlineMs) => chain.send(pairs, deadlineMs),
           }
         : undefined,
@@ -2687,9 +2680,15 @@ async function runOfferMatcherTickForChain(
   const overBudget = () =>
     Date.now() - tickStart > PER_CHAIN_WALL_TIME_BUDGET_MS || Date.now() >= ctx.notAfterMs;
 
-  // Listing and hydration only read, so they stop at the read cutoff and the
-  // pass matches what they reached (#2572 r8/r9, `runWindow.ts` rules 2 and 3).
-  const { offers, listed } = await listActiveOffers(ctx, run, readsOver(ctx, overBudget));
+  const passEnd = Math.min(chainEnd, ctx.notAfterMs);
+
+  // Every read of the book ahead of the walk stops at this one cutoff, and the
+  // pass matches what they reached (#2572 r8/r9, `runWindow.ts` rules 2 and
+  // 3). It is measured from where the walk stops taking new pairs, which with
+  // the bundled send is earlier than the pass's end (#4540).
+  const walkIO = matchWalkChainIO(ctx, bundleCfg);
+  const bookReadCutoff = walkReadCutoffMs(passEnd, walkIO.bundle?.reserveMs ?? 0);
+  const { offers, listed } = await listActiveOffers(ctx, run, () => Date.now() >= bookReadCutoff);
   if (listed === 0) {
     // No open offers to match/fill, but there may still be fully-repaid intent
     // loans to AUTO-ROLL (independent of the offer book) — #625 WI-2c part 2b.
@@ -2698,11 +2697,11 @@ async function runOfferMatcherTickForChain(
   }
   // #4475 — a borrower's offer whose bound the collateral's stamp would miss
   // now cannot be matched or filled; leave it out of this pass's walks.
-  // The read stops at the run's read cutoff, like listing and hydration.
+  // The read stops at the same cutoff as listing and hydration.
   const stamps = await readOpeningStamps(
     ctx,
     offers,
-    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+    bookReadCutoff,
   );
   // #4537 part D — basket offers (a zero single collateral that reads as a
   // basket) leave the ordinary walk, whose single match refuses them, and
@@ -2711,7 +2710,7 @@ async function runOfferMatcherTickForChain(
   const basketLegs = await readBasketLegs(
     ctx,
     offers,
-    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+    bookReadCutoff,
   );
   const basketOffers = offers.filter((o) => basketLegs.has(o.id));
   const { lenders, borrowers } = partitionByBucket(
@@ -2733,7 +2732,7 @@ async function runOfferMatcherTickForChain(
           nowSec,
           await beforeDeadline(
             readMinTermsAgeSec(ctx),
-            Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+            bookReadCutoff,
             DEFAULT_MIN_TERMS_AGE_SEC,
           ),
         )
@@ -2748,7 +2747,6 @@ async function runOfferMatcherTickForChain(
   // and the run's own deadline (#2572) can be shorter than the chain budget.
   // Measured from here, the walk keeps (1 - share) of the time it really has.
   const laneStart = Date.now();
-  const passEnd = Math.min(tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS, ctx.notAfterMs);
   const laneEnd = freshLaneDeadline(share, laneStart, passEnd);
   const walk = await runMatchWalks({
     lenders,
@@ -2759,7 +2757,7 @@ async function runOfferMatcherTickForChain(
     passEndMs: passEnd,
     laneEndMs: laneEnd,
     onEntered: (o) => tracker.markEntered(o, nowSec),
-    io: matchWalkChainIO(ctx, bundleCfg),
+    io: walkIO,
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
   });
   let previewCalls = walk.previews;
