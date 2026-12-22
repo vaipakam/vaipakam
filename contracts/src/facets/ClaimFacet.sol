@@ -253,7 +253,7 @@ contract ClaimFacet is
         // counts the principal in it as back, so no later renewal can count
         // it again (no-op where that vault keeps no record of the loan).
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
-            LibVaultLedger.lienReturnPaid(loan.lender, asset, loanId, amount, loan.principal);
+            LibVaultLedger.lienReturnPaid(loan.lender, asset, loanId, amount);
         }
         LibSanctionedLock.beginMoveOut(s, loan.lender);
         uint256 paid = LibVaultOutflow.toPositionHolder(

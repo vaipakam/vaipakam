@@ -1246,6 +1246,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 // `heldForLender` is the same accumulator Preclose uses; the
                 // adds compose.)
                 LibVaipakam.Storage storage sa = LibVaipakam.storageSlot();
+                LibLenderSide.notePrincipalArrived(sa, loan, lenderProceeds); // #3379
                 lenderProceeds = LibLenderSide.addHeld(sa, loan.id, loan.principalAsset, lenderProceeds);
                 // #998 S10 (#1006) — a PARTIAL internal match parks this leg's
                 // lender proceeds into `heldForLender` for a LATER terminal claim.

@@ -26,10 +26,11 @@ interface IVaultLedgerCode {
     function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
     function lienFunded(address asset, uint256 loanId, uint256 amount, uint256 face) external;
-    function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
+    function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
         external;
     function lienFundingClosed(uint256 loanId) external;
-    function lienReturnPaid(address asset, uint256 loanId, uint256 amount, uint256 principalLeft) external;
+    function lienReturnPaid(address asset, uint256 loanId, uint256 amount) external;
+    function lienPrincipalBack(address asset, uint256 loanId, uint256 amount) external;
     function lienAdvance(address asset, uint256 loanId, uint256 principal, bool taken) external;
     function lienAdvanceOwed(address asset, uint256 loanId, uint256 from, uint256 to) external;
 }
@@ -112,31 +113,40 @@ library LibVaultLedger {
 
     /// @notice #3379 B3 part 2c-3b — renew `amount` the loan `loanId`
     ///         returned into `user`'s lending balance in `asset`, within the
-    ///         standing terms its owner signed. `principalLeft` is what of
-    ///         the loan's principal is still out (the rest of a return beyond
-    ///         the principal it gave back is interest); `closes` ends the
-    ///         loan's record.
-    function lienRenew(address user, address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
+    ///         standing terms its owner signed. The vault counts as principal
+    ///         only what it recorded as arrived ({lienPrincipalBack}); the
+    ///         rest is interest. `closes` ends the loan's record, with
+    ///         `finalPrincipal` the principal its final repayment paid.
+    function lienRenew(address user, address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
         internal
     {
         IVaultLedgerWrite(vaultOf(user)).ledger(
-            abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, principalLeft, closes))
+            abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, finalPrincipal, closes))
         );
     }
 
     /// @notice #3379 B3 part 2c-3b — `amount` the loan `loanId` returned
-    ///         into `user`'s vault was paid out to its holder, not renewed;
-    ///         `principalLeft` as {lienRenew}. The vault counts its principal
-    ///         as accounted for. A loan the vault holds no record of, or a
+    ///         into `user`'s vault was paid out to its holder, not renewed.
+    ///         The vault counts its principal, as {lienRenew} reads it, as
+    ///         accounted for. A loan the vault holds no record of, or a
     ///         user with no vault, is left as it is.
-    function lienReturnPaid(address user, address asset, uint256 loanId, uint256 amount, uint256 principalLeft)
-        internal
-    {
+    function lienReturnPaid(address user, address asset, uint256 loanId, uint256 amount) internal {
         address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
         if (vault == address(0)) return;
         IVaultLedgerWrite(vault).ledger(
-            abi.encodeCall(IVaultLedgerCode.lienReturnPaid, (asset, loanId, amount, principalLeft))
+            abi.encodeCall(IVaultLedgerCode.lienReturnPaid, (asset, loanId, amount))
         );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `amount` of the principal of the loan
+    ///         `loanId` arrived for the lender side, into `user`'s vault. A
+    ///         loan the vault holds no record of, or a user with no vault, is
+    ///         left as it is. Reached only through
+    ///         `LibLenderSide.notePrincipalArrived`.
+    function lienPrincipalBack(address user, address asset, uint256 loanId, uint256 amount) internal {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(abi.encodeCall(IVaultLedgerCode.lienPrincipalBack, (asset, loanId, amount)));
     }
 
     /// @notice #3379 B3 part 2c-3b — `user`, the holder of the loan

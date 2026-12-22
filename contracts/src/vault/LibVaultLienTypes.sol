@@ -130,12 +130,19 @@ library LibVaultLienTypes {
     ///         part of `drew` the holder already received as an advance
     ///         against the position (#3760) and has not repaid themselves:
     ///         the loan repays that principal to the advance, not to them.
+    ///         `back` is the principal of the loan measured as arrived for the
+    ///         lender side since the record opened, in units of `face` and at
+    ///         most `face`. It is written where the money is booked as
+    ///         arrived, never worked out from the debt, so a payment that
+    ///         lowered the debt but has not reached the lender side (one the
+    ///         token refused, parked with its payer) does not count.
     struct Funded {
         bytes32 key;
         uint256 drew;
         uint256 renewed;
         uint256 face;
         uint256 advanced;
+        uint256 back;
     }
 
     /// @notice #3379 B3 part 2c-3b — an advance the lending balance row `key`

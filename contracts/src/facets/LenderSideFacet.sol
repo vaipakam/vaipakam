@@ -24,6 +24,7 @@ import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {SellerClaimFacet} from "./SellerClaimFacet.sol";
@@ -231,6 +232,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
      *         interest that arrived (a token that charges on transfer delivers
      *         less; the interest counts first, at its own net-to-gross
      *         proportion); the holder's record states any short arrival.
+     *         `principal` of what was sent repays the loan's principal
+     *         (#3379): the part of it that arrived, after the interest, is
+     *         stated to the vault that funded the loan.
      * @return kept The holder's part.
      */
     function bookHeldArrival(
@@ -238,9 +242,46 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         address asset,
         uint256 amount,
         uint256 interestGross,
-        uint256 interestNet
+        uint256 interestNet,
+        uint256 principal
     ) external returns (uint256 kept) {
         _onlySelf();
+        return _bookHeldArrival(loanId, asset, amount, interestGross, interestNet, principal);
+    }
+
+    /**
+     * @notice #3396 — a payment parked with `payer` was moved into the stored
+     *         lender's vault: end its record and book the `arrived` amount as
+     *         {bookHeldArrival} books a delivered one.
+     * @dev    #3379 — its principal arrives now. A record parked while another
+     *         lender was stored repays principal the present holder never
+     *         funded, so none is stated for it.
+     */
+    function bookHeldRelease(uint256 loanId, address payer, uint256 arrived) external {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.ParkedLeg memory p = s.parkedHeldLeg[loanId][payer];
+        delete s.parkedHeldLeg[loanId][payer];
+        --s.parkedHeldCount[loanId];
+        _bookHeldArrival(
+            loanId,
+            p.asset,
+            arrived,
+            p.interestGross,
+            p.interestNet,
+            p.lender == s.loans[loanId].lender ? p.principalPart : 0
+        );
+    }
+
+    /// @dev The body of {bookHeldArrival} and {bookHeldRelease}.
+    function _bookHeldArrival(
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        uint256 interestGross,
+        uint256 interestNet,
+        uint256 principal
+    ) private returns (uint256 kept) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (interestGross != 0 && s.sellerInterestClaims[loanId].length != 0) {
@@ -253,6 +294,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         }
         kept = LibCloseoutFreeze.holdActiveLenderShare(s, loanId, loan, asset, amount);
         LibInterestLedger.holderParked(s, loan, interestGross, interestNet, amount, kept, true);
+        // #3379 — a short arrival counts against the principal, never for it.
+        uint256 beyond = amount > interestNet ? amount - interestNet : 0;
+        LibLenderSide.notePrincipalArrived(s, loan, principal < beyond ? principal : beyond);
         // #3396 — the advance's end waited for this record (the last one
         // still parked): it has arrived and paid the advance first, so the
         // end is booked now, in the order of payment (LenderCashOutDesign

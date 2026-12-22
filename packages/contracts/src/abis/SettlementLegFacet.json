@@ -300,6 +300,11 @@
             "name": "inKind",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "lender",
+            "type": "address",
+            "internalType": "address"
           }
         ]
       },
@@ -386,6 +391,11 @@
             "name": "inKind",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "lender",
+            "type": "address",
+            "internalType": "address"
           }
         ]
       }

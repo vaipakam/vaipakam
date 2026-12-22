@@ -589,6 +589,8 @@ contract CollateralSwapTest is InstantMarketBase {
         uint256 loanId = _open(true);
         VaipakamVaultImplementation v =
             VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(lender));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, loanId, 7 ether)));
         LT.Funded memory before = abi.decode(v.ledger(abi.encodeCall(VaultLedger.fundedOf, (loanId))), (LT.Funded));
         uint256 owedBefore = abi.decode(v.ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256));
         assertEq(before.drew, PRINCIPAL, "the fill recorded its draw");
@@ -599,6 +601,7 @@ contract CollateralSwapTest is InstantMarketBase {
         assertEq(afterMove.key, before.key, "record kept");
         assertEq(afterMove.drew, before.drew, "what it drew unchanged");
         assertEq(afterMove.renewed, before.renewed);
+        assertEq(afterMove.back, 7 ether, "and what arrived back");
         assertEq(
             abi.decode(v.ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256)),
             owedBefore,

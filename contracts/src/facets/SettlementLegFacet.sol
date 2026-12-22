@@ -194,7 +194,11 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             t, payer, holderAmount, true, interestGross - sellersGross, interestNet - sellersNet
         );
         LibSanctionedLock.end(s, lender, t.loanId, t.asset, holderAmount);
-        if (!parked) _bookHeld(t.loanId, t.asset, holderAmount, interestGross - sellersGross, interestNet - sellersNet);
+        if (!parked) {
+            _bookHeld(
+                t.loanId, t.asset, holderAmount, interestGross - sellersGross, interestNet - sellersNet, t.principalPart
+            );
+        }
     }
 
     /**
@@ -234,7 +238,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 held;
         if (ok) {
             held = abi.decode(ret, (uint256));
-            _bookHeld(t.loanId, t.asset, held, gross, net);
+            _bookHeld(t.loanId, t.asset, held, gross, net, t.principalPart);
         } else {
             held = _parkFromDiamond(s, parkIn, t.loanId, t.asset, holderAmount, ret);
             _parkHeld(s, t, parkIn, held, gross, net);
@@ -265,7 +269,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _checked(s, t);
         parked = _fromVaultOrPark(s, t, fromUser, true, reason);
-        if (!parked) _bookHeld(t.loanId, t.asset, t.amount, 0, 0);
+        if (!parked) _bookHeld(t.loanId, t.asset, t.amount, 0, 0, t.principalPart);
     }
 
     /**
@@ -845,21 +849,23 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         returns (uint256 arrived)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.ParkedLeg memory p = s.parkedHeldLeg[loanId][payer];
+        LibVaipakam.ParkedLeg storage p = s.parkedHeldLeg[loanId][payer];
         if (p.payer == address(0)) revert NoParkedHeldLeg(loanId, payer);
-        delete s.parkedHeldLeg[loanId][payer];
-        --s.parkedHeldCount[loanId];
-        LibEncumbrance.releaseParkedLeg(payer, p.asset, p.amount);
+        address asset = p.asset;
+        uint256 amount = p.amount;
+        LibEncumbrance.releaseParkedLeg(payer, asset, amount);
         // #4211 (S5) — the release draws the parked leg's lien (a payment the
         // guard already admitted when it was made), so the guard lets it
         // through; the move below consumes the credit or the step reverts.
-        LibLienDraw.credit(payer, p.asset, p.amount);
+        LibLienDraw.credit(payer, asset, amount);
         arrived = _moveToStoredLender(
-            s, s.loans[loanId], loanId, payer, p.asset, LibVaipakam.AssetType.ERC20, 0, p.amount, OutflowReason.REPAYMENT
+            s, s.loans[loanId], loanId, payer, asset, LibVaipakam.AssetType.ERC20, 0, amount, OutflowReason.REPAYMENT
         );
-        // The one booking pays any seller claim a sale opened while this
-        // record was parked before the holder's part (Codex #4405 r1).
-        _bookHeld(loanId, p.asset, arrived, p.interestGross, p.interestNet);
+        // The one booking ends the record and pays any seller claim a sale
+        // opened while it was parked before the holder's part (Codex #4405 r1).
+        LibFacet.crossFacetCall(
+            abi.encodeCall(LenderSideFacet.bookHeldRelease, (loanId, payer, arrived)), bytes4(0)
+        );
         emit HeldLegReleased(loanId, payer, arrived);
     }
 
@@ -903,9 +909,16 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     ///      lender's vault into the held store, as a delivered payment is:
     ///      through {LenderSideFacet.bookHeldArrival}, the held store's own
     ///      host (this facet moves legs; that one books what arrived).
-    function _bookHeld(uint256 loanId, address asset, uint256 amount, uint256 gross, uint256 net) private {
+    function _bookHeld(
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        uint256 gross,
+        uint256 net,
+        uint256 principal
+    ) private {
         LibFacet.crossFacetCall(
-            abi.encodeCall(LenderSideFacet.bookHeldArrival, (loanId, asset, amount, gross, net)),
+            abi.encodeCall(LenderSideFacet.bookHeldArrival, (loanId, asset, amount, gross, net, principal)),
             bytes4(0)
         );
     }
@@ -958,7 +971,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             interestNet: 0,
             purpose: LibVaipakam.LegPurpose.None,
             principalPart: 0,
-            inKind: inKind
+            inKind: inKind,
+            lender: address(0)
         });
         emit SettlementLegParked(loanId, payer, asset, assetType, tokenId, amount);
     }
@@ -984,6 +998,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             p.payer = payer;
             p.asset = asset;
             p.purpose = t.purpose;
+            p.lender = s.loans[loanId].lender;
             ++s.parkedHeldCount[loanId];
         } else if (p.asset != asset || p.purpose != t.purpose) {
             // #3268 — one record carries one asset and one purpose, so it

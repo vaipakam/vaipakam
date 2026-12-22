@@ -405,6 +405,24 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(_owedOut(lender2), 0, "the loan paid the rest");
     }
 
+    /// @dev #3379 B3 part 2c-3b — a part repayment that pays the advance
+    ///      first is still the loan's principal arriving for the lender side:
+    ///      the funding vault counts all of it as back, and nets the advance,
+    ///      so none of it can be renewed as the holder's principal.
+    function test_advance_partRepaymentArrivesWhole() public {
+        _open();
+        _take(300 ether);
+        _harness();
+        LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
+        _fundTaker(2000 ether);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayPartial(loanId, 200 ether);
+        LT.Funded memory f = _funded();
+        assertEq(f.back, 200 ether, "all of it arrived");
+        assertEq(f.advanced, 300 ether, "the advance is already principal back");
+        assertEq(f.renewed, 0);
+    }
+
     function _owedOut(address who) internal returns (uint256) {
         address v = OfferCreateFacet(address(diamond)).getUserVault(who);
         return abi.decode(
