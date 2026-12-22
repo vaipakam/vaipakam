@@ -2859,3 +2859,9 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .management .topicInfo { vertical-align:middle }
 .management .loanClock { grid-template-columns:repeat(2,minmax(0,1fr)) }
 .management fieldset { min-width:0 }
+.releaseLoan { border:1px solid var(--line); border-radius:14px; padding:14px; margin-top:8px; overflow-wrap:anywhere }
+.releaseLoan summary { cursor:pointer; font-weight:600 }
+.releaseLoan[open] { display:grid; gap:10px }
+.releaseLoan[open] > * + * { margin-top:8px }
+.releaseLoan button { width:100%; white-space:normal }
+.releaseLoan small { display:block }

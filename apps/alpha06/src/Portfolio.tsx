@@ -408,6 +408,8 @@ export function Portfolio({
       )}
       {(view !== 'background' || market) && !batch && target && (
         <Manage
+          key={account+":"+target.id}
+          route={(l,action)=>{select(undefined); if(action==='automation') automate(l); else open(l)}}
           combine={
             'borrower' in target && eligible(target)
               ? () => collect({ loans: items?.loans ?? [], first: target })
@@ -429,11 +431,13 @@ function healthText(h?: bigint) {
   return h === undefined ? 'Unavailable' : exact((h / 10n ** 15n) * 10n ** 15n)
 }
 function Manage({
+  route,
   target,
   account,
   close,
   combine,
 }: {
+  route:(l:Holding,action:"automation"|"replace")=>void
   combine?: () => void
   target: Holding | HeldOffer
   account: Address
@@ -769,6 +773,14 @@ function Manage({
                   : 'Check current position'}
               </button>}
               {position.borrower && position.status===0 && state && state.stage!=='Grace ended' && <fieldset className="managementFrame" disabled={busy}><Release s={state} review={operation}/></fieldset>}
+              {position.status===0 && state && state.stage!=='Grace ended' && <fieldset disabled={busy} className="managementFrame">
+                <details className="releaseLoan">
+                  <summary>{position.borrower?'Loan terms and automation':'Renewal settings'}</summary>
+                  <small>These settings open separately. Unsubmitted edits here will close.</small>
+                  <button onClick={()=>route(position,'automation')}>{position.borrower?'Payments, reserves and renewal':'Manage renewal terms'}</button>
+                  {position.borrower && <button onClick={()=>route(position,'replace')}>Conversion and refinancing</button>}
+                </details>
+              </fieldset>}
           </>) : r.l.status === 1 ? (
             <>
               {position.pending && <p role="status"><strong>Available to claim</strong> · {automatic || 'Checking automatic claim status…'}</p>}

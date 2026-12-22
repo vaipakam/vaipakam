@@ -118,7 +118,7 @@ function Exit({ s, review }: Props) {
               >
                 <summary>
                   {label}
-                  <small>{verdict(choice)}</small>
+                  <small>{choice.open?['One buyer takes the entire position','Set terms and wait for a buyer','Receive funds and owe a separate debt'][i]:verdict(choice)}</small>
                 </summary>
                 {choice.open && (
                   <section>
@@ -229,14 +229,14 @@ export function Management({ s, review }: Props) {
               {s.at > dates[2] && <p>Late charges can accrue until settlement.</p>}
               {window ? (
                 <details>
-                  <summary>Renewal window</summary>
+                  <summary>Renewal window<small>{s.at<window[0]?'Opens '+localTime(window[0]):s.at>window[1]?'Window ended':extension?'Terms available':'No verified extension'}</small></summary>
                   <strong>Extension terms <Help topic="portfolio/extension"/></strong>
                   <small>
                     {localTime(window[0])} – {localTime(window[1])}
                   </small>
                   {window[2] !== zeroAddress && <p>An asset is paused.</p>}
                   {extension ? (
-                    <button onClick={() => review({ kind: 'extend' })}>Review extension</button>
+                    <><p>{String(extension.durationDays)} days at {pct(Number(extension.rateBps))} APR · Additional fee capped at {exact(extension.maxExtensionFee)} {p.pair.coin}. Interest and late charges can also apply.</p><button onClick={() => review({ kind: 'extend' })}>Review extension</button></>
                   ) : (
                     <p>No executable extension verified. Both sides’ limits and current funding apply.</p>
                   )}
@@ -257,7 +257,7 @@ export function Management({ s, review }: Props) {
       {loan.status === 4 && (
         <>
           <small>
-            {finish?.[2] ? 'In-kind completion date · ' + localTime(finish[2]) : 'Completion date unavailable'}
+            <Help topic="portfolio/settlement"/> {finish?.[2] ? 'In-kind completion date · ' + localTime(finish[2]) : 'Completion date unavailable'}
           </small>
           <p>
             The lender can claim before that date. A borrower payment or collateral addition can change settlement only
