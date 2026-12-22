@@ -2562,6 +2562,10 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SharedTopUpChangeQueued: 'A setting waiting its delay; moves nothing.',
   SharedTopUpCleared: 'A setting; moves nothing.',
   SharedTopUpMoved: 'Collateral moved between two of the owner’s loans inside its own vault; no token moved.',
+  // #4534 step 3b — the refill of a borrowing's collateral reserve.
+  ReserveRefillRuleSet: 'A setting; moves nothing.',
+  ReserveRefillRun: 'Part of the owner’s own free vault balance set aside in their own reserve; nothing left the vault.',
+  ReserveRefillSkipped: 'A refill that did not run.',
   CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
   // #4211 — beside-events naming the payer's own vault as the source.
   CollateralAddedFromVault: 'Collateral moved inside the borrower’s own vault, beside its CollateralAdded event.',

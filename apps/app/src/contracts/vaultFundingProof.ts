@@ -23,7 +23,7 @@ import {
   type VaultCommitment,
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
-import { reserveCommitment, type ReserveFund } from '@vaipakam/lib/vaultFundingCommitment';
+import { reserveCommitment, reserveRefillCommitment, type ReserveFund, type ReserveRefillSet } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 export interface SignFundingInput {
@@ -51,4 +51,10 @@ async function signCommitment(input: SignFundingInput, c: VaultCommitment): Prom
 /** Sign the `Reserve` commitment for `fund` (proof kind 1). */
 export function signReserveProof(input: SignFundingInput, fund: ReserveFund): Promise<VaultProof> {
   return signCommitment(input, reserveCommitment(fund, { nonce: randomCommitmentNonce(), deadline: input.deadline }));
+}
+
+/** Sign the `ReserveRefill` commitment for `set` (proof kind 1): the rule
+ *  `setRefillRule` records. It sets nothing aside (#4534 step 3b). */
+export function signRefillProof(input: SignFundingInput, set: ReserveRefillSet): Promise<VaultProof> {
+  return signCommitment(input, reserveRefillCommitment(set, { nonce: randomCommitmentNonce(), deadline: input.deadline }));
 }

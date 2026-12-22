@@ -70,6 +70,8 @@ export const RECEIPT_FLOOR_ROOTS: readonly string[] = [
   'extendReserve',
   // A shared top-up (#4534): an own set, change or clear moves it in every tab.
   'sharedTopUp',
+  // The reserve's refill rule and what it did (#4534 step 3b).
+  'reserveRefill',
   // The reward claim-horizon countdown (#1956 RL-3): a claim, a settlement or
   // an expiry changes which entry is soonest, and a card showing a deadline
   // for an entry just claimed is a stale claim (Codex #2489 r4). On the

@@ -123,6 +123,7 @@ import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
 import { SharedTopUpCard } from '../components/SharedTopUpCard';
+import { ReserveRefillCard } from '../components/ReserveRefillCard';
 import { BasketTopUpCard } from '../components/BasketTopUpCard';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
@@ -4999,6 +5000,18 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           loans a borrowing takes. */}
       <SharedTopUpCard
         loanId={row.loanId}
+        active={row.status === 'active' && !closedThisSession}
+        erc20Pair={!isRental && !collateralIsNft}
+        busy={busy}
+        setBusy={setBusy}
+      />
+
+      {/* #4534 — the refill rule on the borrowing's collateral reserve: the
+          owner's own setting, so shown to the borrower-position holder and
+          to whoever may set or end it. */}
+      <ReserveRefillCard
+        loanId={row.loanId}
+        holdsBorrower={freshData(nftOwners) !== undefined && isBorrowerHolder}
         active={row.status === 'active' && !closedThisSession}
         erc20Pair={!isRental && !collateralIsNft}
         busy={busy}

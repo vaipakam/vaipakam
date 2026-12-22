@@ -199,6 +199,10 @@
       "types": "./src/notificationProvenance.ts",
       "default": "./src/notificationProvenance.ts"
     },
+    "./reserveRefillNotifications": {
+      "types": "./src/reserveRefillNotifications.ts",
+      "default": "./src/reserveRefillNotifications.ts"
+    },
     "./rewardOwnerNotifications": {
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"

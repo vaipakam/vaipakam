@@ -25,6 +25,7 @@
  * without this list, reaching the page hands them everything else on it.
  */
 import { decodeFunctionData, toFunctionSelector, type AbiFunction } from 'viem';
+import { VAULT_REFILL_ABI } from '@vaipakam/lib/reserveRefillView';
 import { DIAMOND_ABI_VIEM, VaultProtectionABI, VaultRecoveryABI } from '@vaipakam/contracts/abis';
 
 /**
@@ -205,6 +206,12 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // when the VaultProtection call inside it is itself an exit (see
   // `PROTECT_EXITS`), the way `multicall` is read: the inner call decides.
   'protect',
+  // #4534 — ending the reserve's refill rule, on the owner's own vault through
+  // its one ledger entry, `ledger(bytes)`. It withdraws a standing permission
+  // over the owner's free balance, like `clearSharedTopUp`. The inner call
+  // decides (see `isLedgerExit`): nothing else that entry carries is an exit
+  // this app knows. Signing a rule (`setRefillRule`) stays gated.
+  'ledger',
   // Creating (or returning) the wallet's own vault, which protection now
   // needs before it can be switched on there: the retired
   // `enableProtectedMode` did the same inside its own call. It opens nothing.
@@ -255,6 +262,17 @@ function isProtectExit(data: unknown): boolean {
     return true;
   } catch {
     // Undecodable is not harmless — refuse it.
+    return false;
+  }
+}
+
+/** Whether `data`, the argument of a vault's `ledger(bytes)`, ends a refill
+ *  rule: the one exit that entry carries. Anything else is refused. */
+function isLedgerExit(data: unknown): boolean {
+  if (typeof data !== 'string') return false;
+  try {
+    return decodeFunctionData({ abi: VAULT_REFILL_ABI, data: data as `0x${string}` }).functionName === 'endRefillRule';
+  } catch {
     return false;
   }
 }
@@ -342,6 +360,7 @@ export function isExitWrite(functionName: string, args: readonly unknown[]): boo
   }
 
   if (functionName === 'protect') return isProtectExit(args[0]);
+  if (functionName === 'ledger') return isLedgerExit(args[0]);
   if (functionName !== 'multicall') return true;
 
   const calls = args[0];

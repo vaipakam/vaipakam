@@ -518,7 +518,10 @@
         "protection_lowered": "Ein Schritt in Ihrem Konto hat dessen Schutz verringert.",
         "protection_changed": "Wer Ihr geschütztes Konto steuert, hat sich geändert.",
         "borrowing_gather": "Ein Kredit von Ihnen soll einer Kreditgruppe beitreten.",
-        "protection_step": "Eine Änderung an Ihrem geschützten Konto."
+        "protection_step": "Eine Änderung an Ihrem geschützten Konto.",
+        "refill_rule_set": "Für eine Ihrer Reserven wurde eine Auffüllregel signiert.",
+        "reserve_refilled": "Ihre Reserve wurde aus dem freien Guthaben Ihres Tresors aufgefüllt.",
+        "refill_skipped": "Ein Auffüllen Ihrer Reserve war fällig, lief aber nicht."
       },
       "loanRef": "Kredit #{{loanId}} · antippen zum Anzeigen",
       "unreadBadgeTitle_zero": "{{count}} ungelesene Benachrichtigungen",
@@ -706,6 +709,14 @@
         "payoutCancelled": "Der Vermögenswert der Auszahlung bleibt in Ihrem Tresor. Der Abbruch nennt keinen Betrag.",
         "payoutNotStated": "Betrag: in diesem Eintrag nicht genannt.",
         "by": "Ausgeführt von: {{who}}"
+      },
+      "refill": {
+        "borrowing": "Kreditgruppe #{{id}}",
+        "amount": "Beiseitegelegt: {{value}}",
+        "reserved": "Danach in der Reserve: {{value}}",
+        "nothingLeft": "Nichts hat Ihren Tresor verlassen.",
+        "nextAt": "Es konnte ab {{when}} wieder laufen.",
+        "ruleNotYou": "Wenn Sie diese Regel nicht signiert haben, beenden Sie sie auf der Seite des Kredits und prüfen Sie die Einstellungen Ihres Kontos."
       }
     },
     "errorBoundary": {
@@ -3458,7 +3469,10 @@
         "SharedTopUpSet": "Gemeinsame Aufstockung festgelegt",
         "SharedTopUpChangeQueued": "Änderung der gemeinsamen Aufstockung geplant",
         "SharedTopUpCleared": "Gemeinsame Aufstockung ausgeschaltet",
-        "SharedTopUpMoved": "Sicherheiten zwischen Ihren Krediten verschoben"
+        "SharedTopUpMoved": "Sicherheiten zwischen Ihren Krediten verschoben",
+        "ReserveRefillRuleSet": "Auffüllregel der Reserve festgelegt",
+        "ReserveRefillRun": "Reserve aus Ihrem Tresor aufgefüllt",
+        "ReserveRefillSkipped": "Auffüllen der Reserve lief nicht"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"
@@ -5483,7 +5497,7 @@
         "other": "das Protokoll nannte den Grund {{code}}, den diese Seite nicht benennt."
       },
       "readAt": "Gelesen bei Block {{block}}.",
-      "whoRuns": "Jeder darf das Nachschießen ausführen, sobald es fällig ist; der Keeper der Plattform tut es, wenn er in diesem Netzwerk eingeschaltet ist. Es verschiebt nur, was in Ihrer Reserve liegt, nie Ihr Wallet.",
+      "whoRuns": "Jeder darf das Nachschießen ausführen, sobald es fällig ist; der Keeper der Plattform tut es, wenn er in diesem Netzwerk eingeschaltet ist. Es verschiebt nur, was in Ihrer Reserve liegt, samt dem, was Ihre Auffüllregel hinzufügt, falls Sie eine festgelegt haben, nie Ihr Wallet.",
       "shared": "Dieser Kredit teilt seine Kreditgruppe mit anderen Krediten, daher lässt sich seine Reserve nicht für ihn allein einstellen. Verschieben Sie ihn zuerst in eine eigene Kreditgruppe.",
       "steps": {
         "leg": "Reserve-Vermögenswert wählen",
@@ -5618,6 +5632,114 @@
       "chainOtherVersion": "Die Chain erfasst Version {{version}} als die geltende; diese Seite zeigt Version {{shown}}.",
       "predatesNotice": "Die Chain nennt Version {{version}} der Bedingungen, die neuer ist als diese Kopie der App (sie enthält bis Version {{newest}}); das Akzeptieren wird hier daher nicht angeboten. Dieser Hinweis allein ändert nicht, was diese Wallet jetzt tun kann. Um Version {{version}} zu lesen und zu akzeptieren, nutzen Sie die Hauptseite oder eine neuere Kopie.",
       "mismatchNotice": "Der Text der Bedingungen in dieser Kopie der App stimmt nicht mit Version {{version}} überein, wie die Chain sie speichert; das Akzeptieren wird hier daher nicht angeboten. Dieser Hinweis allein ändert nicht, was diese Wallet jetzt tun kann."
+    },
+    "reserveRefill": {
+      "title": "Auffüllen der Reserve",
+      "lead": "Wenn ein Kredit dieser Kreditgruppe einen Nachschuss von Sicherheiten braucht und die Reserve nicht reicht, kann ein Auffüllen mehr vom selben Vermögenswert aus dem freien Guthaben Ihres Tresors beiseitelegen, innerhalb der Grenzen, die Sie signieren. Nichts verlässt Ihren Tresor.",
+      "namedAsset": "Es füllt nur {{symbol}} auf, den Vermögenswert dieser Reserve. Wenn Sie für die Reserve einen anderen Vermögenswert wählen, endet die Regel.",
+      "unsupported": "Die Verträge dieses Netzwerks enthalten das Auffüllen der Reserve nicht.",
+      "unreadable": "Wir konnten die Auffüllregel dieser Kreditgruppe nicht lesen. Versuchen Sie es in Kürze erneut.",
+      "noBorrowing": "Dieser Kredit gehört noch zu keiner Kreditgruppe. Legen Sie zuerst einen Nachschuss von Sicherheiten dafür fest: Das Auffüllen dient diesem Nachschuss.",
+      "switchOff": "Das Auffüllen der Reserve ist in diesem Netzwerk derzeit ausgeschaltet: Es läuft kein Auffüllen und es lässt sich keine Regel signieren. Eine bestehende Regel können Sie trotzdem beenden.",
+      "status": {
+        "none": "Es ist keine Auffüllregel festgelegt.",
+        "ended": "Ihre letzte Auffüllregel ist beendet.",
+        "expired": "Ihre Auffüllregel endete am {{when}}, ihrem Enddatum.",
+        "recovered": "Ihre Auffüllregel ist vorbei: Ihr Konto wurde auf ein anderes Wallet wiederhergestellt.",
+        "changed": "Ihre Auffüllregel ist vorbei: Nach Ihrer Signatur haben sich Eigentümer oder Unterzeichner Ihres Tresors geändert, oder er hat bei einer Wiederherstellung ausgezahlt.",
+        "locked": "Ihre Auffüllregel ist festgelegt, aber Ihr Tresor ist gesperrt, daher läuft kein Auffüllen. Eine Stunde nach dem Entsperren kann es wieder beginnen.",
+        "afterUnlock": "Ihre Auffüllregel ist festgelegt. Ihr Tresor wurde kürzlich entsperrt, daher kann das nächste Auffüllen ab {{when}} laufen.",
+        "spacing": "Ihre Auffüllregel ist festgelegt. Nach dem letzten Auffüllen kann das nächste ab {{when}} laufen.",
+        "otherAsset": "Ihre Auffüllregel nennt einen anderen Vermögenswert, als die Reserve jetzt hält, daher läuft kein Auffüllen.",
+        "dayUsed": "Ihre Auffüllregel ist festgelegt, aber Ihr Höchstbetrag für 24 Stunden ist vorerst aufgebraucht.",
+        "atFloor": "Ihre Auffüllregel ist festgelegt, aber Ihr freies Guthaben liegt bei oder unter dem Betrag, den Sie behalten.",
+        "noTopUp": "Ihre Auffüllregel ist festgelegt, aber diese Kreditgruppe hat keinen Nachschuss von Sicherheiten, dem sie dienen könnte.",
+        "ready": "Ihre Auffüllregel ist festgelegt.",
+        "other": "Ihre Auffüllregel ist gespeichert, aber derzeit kann kein Auffüllen laufen. Der Vertrag nennt den Grund {{code}}, den diese App nicht benennt."
+      },
+      "facts": {
+        "acts": "Greift unter einem Gesundheitsfaktor von {{trigger}}, bis {{target}}",
+        "perRefill": "Höchstens pro Auffüllen: {{value}}",
+        "perDay": "Höchstens in 24 Stunden: {{value}}",
+        "floor": "Bleibt immer frei: {{value}}",
+        "ends": "Endet: {{when}}",
+        "reserve": "Jetzt in der Reserve: {{value}}",
+        "free": "Jetzt frei in Ihrem Tresor: {{value}}",
+        "freeUnread": "Jetzt frei in Ihrem Tresor: Wir konnten es nicht lesen",
+        "dayLeft": "Rest des 24-Stunden-Höchstbetrags: {{value}}"
+      },
+      "dayShared": "Der 24-Stunden-Höchstbetrag zählt jedes Auffüllen dieses Vermögenswerts in Ihrem Tresor, über alle Ihre Kreditgruppen hinweg. Zwischen zwei Auffüllungen einer Reserve liegt mindestens eine Stunde.",
+      "due": "Würde es jetzt laufen, legte ein Auffüllen {{value}} beiseite. Jeder darf es ausführen, sobald es fällig ist.",
+      "dueBlocked": "Ein Auffüllen ist jetzt fällig, würde beim jetzigen Stand aber nicht laufen.",
+      "dueNoFree": "Ein Auffüllen ist jetzt fällig, aber vom freien Guthaben Ihres Tresors in diesem Vermögenswert lässt sich nichts verwenden.",
+      "skipped": {
+        "noRule": "Es war keine Auffüllregel in Kraft.",
+        "expired": "Die Regel hatte ihr Enddatum überschritten.",
+        "locked": "Ihr Tresor war gesperrt.",
+        "recovered": "Ihr Konto wurde auf ein anderes Wallet wiederhergestellt.",
+        "changed": "Eigentümer oder Unterzeichner Ihres Tresors haben sich nach Ihrer Signatur geändert, oder er hat bei einer Wiederherstellung ausgezahlt.",
+        "unlockWait": "Ihr Tresor wurde weniger als eine Stunde zuvor entsperrt.",
+        "spacing": "Das letzte Auffüllen lag weniger als eine Stunde zurück.",
+        "amount": "Der Betrag war null oder höher, als Ihre Regel pro Auffüllen erlaubt.",
+        "perDayUsed": "Ihr Höchstbetrag für 24 Stunden war bereits aufgebraucht.",
+        "atFloor": "Ihr freies Guthaben lag bei oder unter dem Betrag, den Sie behalten.",
+        "otherAsset": "Die Reserve hielt einen anderen Vermögenswert, als Ihre Regel nennt.",
+        "nothingSpendable": "Vom freien Guthaben Ihres Tresors in diesem Vermögenswert ließ sich nichts verwenden.",
+        "refused": "Der Tresor hat das Auffüllen abgelehnt.",
+        "other": "Der Vertrag nannte den Grund {{code}}, den diese App nicht benennt."
+      },
+      "bound": {
+        "perRefill": "Ihr Höchstbetrag pro Auffüllen hat den Betrag begrenzt.",
+        "perDay": "Ihr Höchstbetrag für 24 Stunden hat den Betrag begrenzt.",
+        "floor": "Was Sie immer frei halten, hat den Betrag begrenzt.",
+        "spendable": "Ihr freies Guthaben hat den Betrag begrenzt."
+      },
+      "refusal": {
+        "notSetter": "Nur {{addr}}, dem diese Kreditgruppe gehört, kann ihre Auffüllregel festlegen.",
+        "noSetter": "Der Eigentümer dieser Kreditgruppe ist zu einem anderen Wallet gewechselt, daher lässt sich für sie keine Auffüllregel festlegen.",
+        "accountLocked": "Ihr Konto ist gesperrt oder wurde ersetzt, daher lässt sich jetzt keine Auffüllregel festlegen.",
+        "noTopUp": "Legen Sie zuerst einen Nachschuss von Sicherheiten für diese Kreditgruppe fest: Das Auffüllen dient ihm.",
+        "legNotNamed": "Wählen Sie zuerst den Vermögenswert, den die Reserve dieses Kredits hält. Ein Auffüllen fügt nur diesen hinzu.",
+        "notPriced": "Die Plattform hat derzeit keinen Preis für diesen Vermögenswert, daher lässt sich dafür keine Auffüllregel festlegen.",
+        "collateralElsewhere": "Die Sicherheiten von Kredit #{{id}} liegen im Tresor von {{addr}}, daher kann ein Auffüllen aus diesem Tresor dieser Kreditgruppe nicht dienen.",
+        "targetAboveMax": "Das Ziel darf höchstens {{max}} sein.",
+        "triggerNotBelowTarget": "Die Startstufe muss unter dem Ziel liegen.",
+        "zeroLimit": "Beide Grenzen müssen über null liegen.",
+        "endPassed": "Wählen Sie ein Enddatum in der Zukunft."
+      },
+      "form": {
+        "set": "Auffüllregel festlegen",
+        "replace": "Regel ersetzen",
+        "replaceHint": "Eine neue Regel ersetzt diese. Die 24-Stunden-Zählung beginnt dadurch nicht neu.",
+        "trigger": "Auffüllen unter einem Gesundheitsfaktor von",
+        "target": "Bis zu einem Gesundheitsfaktor von",
+        "levelsHint": "Ihr Nachschuss beginnt bei {{trigger}} und füllt bis {{target}} auf. Ein Auffüllen geht nie über diese Stufen hinaus. Das höchste erlaubte Ziel ist {{max}}.",
+        "perRefill": "Höchstens pro Auffüllen ({{symbol}})",
+        "perDay": "Höchstens in 24 Stunden ({{symbol}})",
+        "floor": "Immer frei behalten ({{symbol}})",
+        "floorHint": "Geben Sie 0 ein, um nichts zurückzuhalten.",
+        "ends": "Enddatum",
+        "endsHint": "Die Regel endet am {{when}}.",
+        "review": "Regel prüfen",
+        "sign": "Regel signieren",
+        "metaUnread": "Wir konnten die Angaben zu diesem Vermögenswert nicht lesen, daher lässt sich noch kein Betrag eingeben."
+      },
+      "receipt": {
+        "receive": "Jetzt nichts. Wenn ein Auffüllen fällig ist, wächst Ihre Reserve innerhalb dieser Grenzen.",
+        "lock": "Bis zu {{perRefill}} pro Auffüllen und {{perDay}} in 24 Stunden, aus dem freien Guthaben Ihres Tresors in diese Reserve. {{floor}} bleibt immer frei.",
+        "owe": "Nichts. Die Regel fügt keine Schulden hinzu.",
+        "lose": "Was ein Nachschuss einem Kredit hinzufügt, wird dessen Sicherheit und kann verkauft werden, wenn dieser Kredit liquidiert wird. Ein Auffüllen schließt eine Liquidation nicht aus.",
+        "fees": "Nur die Netzwerkgebühr.",
+        "ends": "Am {{when}} oder früher: wenn Sie sie beenden, wenn Ihr Tresor wiederhergestellt wird oder sich Eigentümer oder Unterzeichner ändern, oder wenn ein Kredit dieser Kreditgruppe an einen anderen Inhaber geht."
+      },
+      "end": "Regel beenden",
+      "ending": "Wird beendet…",
+      "endHint": "Das Beenden wirkt sofort, auch wenn die Funktion ausgeschaltet ist. Was in der Reserve liegt, bleibt dort, bis Sie es zurücknehmen.",
+      "onlyEnder": "Nur der Eigentümer des Tresors, {{addr}}, kann diese Regel beenden.",
+      "doneSet": "Fertig. Ihre Auffüllregel ist festgelegt.",
+      "doneEnded": "Fertig. Ihre Auffüllregel ist beendet.",
+      "doneUnread": "Die Transaktion ging durch, aber wir konnten die Änderung daraus nicht bestätigen. Prüfen Sie die Regel oben.",
+      "legWarning": "Sie haben eine Auffüllregel für den jetzt gewählten Vermögenswert. Wenn Sie einen anderen wählen, endet diese Regel."
     }
   },
   "contractError": {
@@ -6118,6 +6240,8 @@
     "ReserveLegNotSet": "Legen Sie fest, welchen Sicherheiten-Vermögenswert die Reserve dieser Korb-Kreditgruppe enthält, bevor Sie das Nachschießen von Sicherheiten einstellen.",
     "ReserveLegInvalid": "Dieser Vermögenswert gehört nicht zu den Sicherheiten des Kredits dieser Korb-Kreditgruppe, oder die Kreditgruppe ist keine Korb-Kreditgruppe.",
     "BasketBorrowingOneLoan": "Eine Korb-Kreditgruppe mit Nachschießen von Sicherheiten enthält nur einen Kredit: Dieser Kredit stünde neben einem anderen, oder die Gruppe enthält keinen Kredit, dessen Vermögenswert benannt werden könnte.",
-    "ReserveLegInUse": "Die Sicherheiten-Reserve enthält noch Mittel. Heben Sie sie ab, bevor Sie ihr einen anderen Sicherheiten-Vermögenswert zuweisen."
+    "ReserveLegInUse": "Die Sicherheiten-Reserve enthält noch Mittel. Heben Sie sie ab, bevor Sie ihr einen anderen Sicherheiten-Vermögenswert zuweisen.",
+    "RefillRuleRefused": "Ihr Tresor hat diese Auffüllregel für die Reserve so abgelehnt. Der Grundcode sagt, warum: Die Regel ist fehlerhaft oder nennt keinen Vermögenswert, ihre Startstufe liegt nicht unter dem Ziel, eine Grenze ist null oder ihre Endzeit ist schon vorbei. Es wurde nichts gespeichert; signieren Sie die Regel mit korrigierten Bedingungen erneut.",
+    "StandingWidenRefused": "Ihr Tresor hat es nach seinen Dauerbedingungen abgelehnt, Geld in einen Auto-lend-Slot zurückzulegen. Der Grundcode sagt, welche Bedingung es gestoppt hat: keine Dauerbedingungen, ihr Enddatum überschritten, der Tresor ist gesperrt oder wurde wiederhergestellt, er wurde seit Ihrer Signatur gesperrt oder ersetzt, der Slot würde Ihre signierte Obergrenze überschreiten, die Bedingungen erlauben keine Erneuerung von Zinsen, das Geld ist nicht frei oder der Kredit wurde nicht aus diesem Slot finanziert. Nichts wurde geändert; das Geld bleibt frei in Ihrem Tresor."
   }
 }

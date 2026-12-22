@@ -51,6 +51,7 @@ import { copy } from '../content/copy';
 import { isReconciledNotification } from '@vaipakam/lib/notificationProvenance';
 import { NotificationTermsDetail } from './NotificationTermsDetail';
 import { NotificationGatherDetail } from './NotificationGatherDetail';
+import { NotificationRefillDetail, REFILL_ROW_KINDS } from './NotificationRefillDetail';
 import { LinkChannelPrompt } from './LinkChannelPrompt';
 import { TERMS_ROW_KINDS, recordPartyOf } from '../lib/termsNotification';
 
@@ -88,6 +89,10 @@ const KIND_ICON: Record<string, LucideIcon> = {
   protection_step: ShieldAlert,
   // #3808 — a loan queued to join a borrowing on a protected account.
   borrowing_gather: Layers,
+  // #4534 — the refill of a borrowing's collateral reserve.
+  refill_rule_set: FileText,
+  reserve_refilled: Coins,
+  refill_skipped: AlertTriangle,
 };
 
 /** RL-3 — a reward-entry row names no loan; it opens the Claim Center, where
@@ -347,6 +352,7 @@ function NotificationRow({
           <span className="notif-row-sub">{sub}</span>
         ) : null}
         {isGather ? <NotificationGatherDetail row={row} /> : null}
+        {REFILL_ROW_KINDS.has(row.kind) ? <NotificationRefillDetail row={row} onNavigate={onNavigate} /> : null}
         {hasTerms ? <NotificationTermsDetail row={row} /> : null}
         {correction ? (
           <span className="notif-row-sub">{copy.notifications.correctionNote}</span>
