@@ -150,7 +150,7 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         BasketSaleFacet.LegQuotes calldata close
     ) external nonReentrant whenNotPaused {
         // The reward goes to the caller: a flagged wallet may not take it.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Loan storage loan = _openBasket(loanId);
         _requireSequencer();
 

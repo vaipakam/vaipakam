@@ -13943,7 +13943,11 @@ library LibVaipakam {
     ///     predicate
     ///   - `VPFIDiscountFacet.depositVPFIToVault` / `withdrawVPFIFromVault`
     ///     (no VPFI accumulates in, or leaves, a sanctioned wallet's vault)
-    ///   - `RiskFacet.triggerLiquidation` (3% liquidator bonus → caller)
+    ///   - every liquidation and every periodic settlement, single-asset or
+    ///     basket (`RiskFacet` and its split, discounted and match siblings,
+    ///     `BasketLiquidationFacet`, `RepayPeriodicFacet`,
+    ///     `BasketOpenStepFacet`): the caller picks the route and may be paid.
+    ///     Screened with {assertRecipientNotBarred} (see the line below)
     ///   - `EarlyWithdrawalFacet.createLoanSaleOffer` /
     ///     `EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer` (lender exits early)
     ///   - `PrecloseFacet.transferObligationViaOffer` (funds + state)
@@ -13967,10 +13971,12 @@ library LibVaipakam {
     /// The line for a step anyone may send (PLT-066): where the caller picks
     /// the sale route, a flagged caller is refused, a party to the loan or
     /// not. The defaults (`DefaultedFacet.triggerDefault`,
-    /// `BasketLiquidationFacet.triggerBasketDefault`) and the exit runs
-    /// (`ExitInstructionFacet` / `BasketExitFacet`) screen `msg.sender` with
+    /// `BasketLiquidationFacet.triggerBasketDefault`), the exit runs
+    /// (`ExitInstructionFacet` / `BasketExitFacet`), the liquidations and the
+    /// periodic settlements screen `msg.sender` with
     /// {assertRecipientNotBarred}: open while the list can't be read, except
-    /// to a wallet already confirmed flagged. They screen the caller only: a
+    /// to a wallet already confirmed flagged (PLT-065). The reward of each is
+    /// decided with its bool twin, {isRecipientBarred}. They screen the caller only: a
     /// flagged lender, borrower or instruction holder never holds back
     /// someone else's call, and what it is owed is held.
     ///

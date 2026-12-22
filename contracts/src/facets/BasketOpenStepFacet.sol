@@ -111,7 +111,7 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
         (uint256 boundary, uint256 shortfall) = LibPeriodicInterest.requireSettleDue(loan, loanId);
         // The caller may earn a reward on the sale: a flagged wallet may not.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         if (shortfall == 0) {
             LibPeriodicInterest.closeCoveredPeriods(loan, loanId, false);
             return;

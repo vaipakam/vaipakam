@@ -2230,10 +2230,15 @@ picks the sale route (PLT-066): the liquidations, the periodic settlements,
 both defaults and the four exit runs. A step whose sender picks nothing and
 is paid nothing stays open (PLT-063: `runPayments`,
 `finishFallbackInKind`). Never screen the holder there: a flagged party must
-not hold back someone else's call. The `_assertNotSanctioned`
-helper in `LibVaipakam` is the canonical gate — when adding a new
-state-creating or fund-receiving facet method, decide Tier-1 or Tier-2
-and gate accordingly.
+not hold back someone else's call. Every such sender,
+and everyone paid a share of somebody else's step (the keeper or matcher, the
+integrator and its payout account, the inviter), is read by the rule that
+REMEMBERS a confirmed flag while the list cannot be read:
+`assertRecipientNotBarred` to refuse, `isRecipientBarred` to pay nothing.
+`_assertNotSanctioned` and `isSanctionedAddress` forget it, so they are only
+for a party closing its own position; `check-sanctions-screens.mjs` refuses
+them in either role. When adding a new state-creating or fund-receiving facet
+method, decide Tier-1 or Tier-2 and gate accordingly.
 
 **Two runtime knobs that must never be flipped on the retail deploy:**
 
