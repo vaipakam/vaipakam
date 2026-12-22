@@ -63,6 +63,10 @@
       "types": "./src/gasLimit.ts",
       "default": "./src/gasLimit.ts"
     },
+    "./bestEffortGas": {
+      "types": "./src/bestEffortGas.ts",
+      "default": "./src/bestEffortGas.ts"
+    },
     "./flashFeesAnswer": {
       "types": "./src/flashFeesAnswer.ts",
       "default": "./src/flashFeesAnswer.ts"

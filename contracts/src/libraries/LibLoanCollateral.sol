@@ -521,13 +521,6 @@ library LibLoanCollateral {
         LibPositionNFT.refreshLoan(loan.id);
     }
 
-    /// @notice #4537 — loan `loanId`'s basket legs as recorded (empty for a
-    ///         loan that holds no basket): the one read of the leg record
-    ///         outside this library's writers.
-    function basketLegs(uint256 loanId) internal view returns (LibVaipakam.BasketLeg[] memory) {
-        return LibVaipakam.storageSlot().loanBasketLegs[loanId];
-    }
-
     /// @notice #4537 A4 — the index of `asset` among `loan`'s basket legs;
     ///         `found` false when no leg holds it (and on a single-asset loan).
     function legIndexOf(LibVaipakam.Loan storage loan, address asset_)
