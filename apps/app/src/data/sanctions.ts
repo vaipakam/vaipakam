@@ -66,8 +66,8 @@ export function useSanctionsCheck(): SanctionsState {
 
 /** The reward claims' bar (#1566), and the sender's bar on a default (#4537)
  *  and an interest settlement (#4944 r7): `ProfileFacet.isRecipientBarred(who)` —
- *  flagged now, OR carrying a committed flag (the #1123 marker) while the
- *  oracle is unreachable. Both reward claim entries refuse exactly this
+ *  flagged now, OR carrying a committed flag (the #1123 marker), its own or
+ *  its declared sender's, while the oracle is unreachable. Both reward claim entries refuse exactly this
  *  predicate, so the reward surfaces read it rather than the plain oracle
  *  answer (Codex #2489 r8): during an outage the plain read falls open for a
  *  MARKED wallet whose claim reverts deterministically, and the set-aside
