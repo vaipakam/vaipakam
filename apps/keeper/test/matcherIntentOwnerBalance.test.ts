@@ -7,7 +7,12 @@
 import { SendBudget } from '../src/sendBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { multicallFromReads } from './helpers/multicallFromReads';
-import { intentFillUnits, runIntentFillPass, sizeIntentFill } from '../src/matcher';
+import { runBasketMatchWalk } from '../src/basketMatch';
+import { TermsNotCurrent } from '../src/termsRefusal';
+import {
+  intentFillUnits, offerMatchUnits, partitionByBucket, runIntentFillPass, sizeIntentFill, termsFit,
+  type MatchPreview, type OfferLite,
+} from '../src/matcher';
 
 const SOLVER = '0x00000000000000000000000000000000000000aa';
 const DIAMOND = '0x00000000000000000000000000000000000000d1';
@@ -82,13 +87,12 @@ function fakeCtx(balance: bigint, mined = true) {
   return { ctx: { client, wallet, diamond: DIAMOND, chainId: 84532 } as never, previews, fills };
 }
 
-async function run(c: ReturnType<typeof fakeCtx>, book: ReturnType<typeof borrower>[]) {
+async function run(c: ReturnType<typeof fakeCtx>, book: ReturnType<typeof borrower>[], budget = new SendBudget(25)) {
   const quiet = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')].map((s) =>
     s.mockImplementation(() => {}),
   );
   const now = vi.spyOn(Date, 'now').mockReturnValue(0);
   try {
-    const budget = new SendBudget(25);
     await runIntentFillPass(c.ctx, book as never, () => false, budget, 0, new Set());
     return budget.used;
   } finally {
@@ -125,6 +129,46 @@ describe('runIntentFillPass — two slots of one owner share one balance', () =>
     const c = fakeCtx(150n, false);
     await run(c, [borrower(1n, 10n, 100n), borrower(2n, 10n, 100n)]);
     expect(c.fills).toEqual([100n, 50n]);
+  });
+});
+
+describe('the run\'s send budget across stages', () => {
+  it('leaves an Auto-lend fill nothing after 24 matches and one basket send still in flight', async () => {
+    const zero = '0x0000000000000000000000000000000000000000';
+    const offer = (id: bigint, offerType: number) =>
+      ({ ...borrower(id, 100n, 100n), offerType, collateralAsset: zero, createdAt: 0n, termsSetAt: 0n,
+        minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 }) as unknown as OfferLite;
+    const book = partitionByBucket([offer(11n, 0), offer(12n, 0), offer(13n, 1), offer(14n, 1)]);
+    const budget = new SendBudget(25);
+    budget.charge(24);
+    let sends = 0;
+    const bw = await runBasketMatchWalk({
+      units: offerMatchUnits(book.lenders, book.borrowers, 0),
+      legs: new Map([11n, 12n, 13n, 14n].map((id) => [id, new Set([COLL])])),
+      termsFit,
+      uncertainBorrowers: new Set(),
+      notCurrent: new TermsNotCurrent(),
+      passEndMs: Date.now() + 60_000,
+      previewsLeft: 100,
+      submitsLeft: budget.left,
+      io: {
+        termsSide: async () => null,
+        preview: async () => ({ errorCode: 0, matchAmount: 100n, matchRateBps: 500n, reqCollateral: 0n, lenderRemainingPostMatch: 0n }) as MatchPreview,
+        submit: async () => {
+          sends += 1;
+          return { kind: 'uncertain' };
+        },
+      },
+      log: () => {},
+    });
+    budget.charge(bw.attempts);
+    expect([sends, bw.submits, bw.attempts, budget.left]).toEqual([1, 0, 1, 0]);
+
+    const c = fakeCtx(150n);
+    expect(await run(c, [borrower(1n, 10n, 100n)], budget)).toBe(25);
+    expect(c.fills).toEqual([]);
+    // With a place left, the same fill goes.
+    expect(await run(fakeCtx(150n), [borrower(1n, 10n, 100n)], new SendBudget(1))).toBe(1);
   });
 });
 
