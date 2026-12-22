@@ -51,7 +51,11 @@ export const BASKET_MATCH_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
   (x) =>
     x.type === 'error' ||
     (x.type === 'function' &&
-      (x.name === 'getOfferCollateral' || x.name === 'previewBasketMatch' || x.name === 'matchBasketOffers')),
+      (x.name === 'getOfferCollateral' ||
+        x.name === 'previewBasketMatch' ||
+        x.name === 'matchBasketOffers' ||
+        x.name === 'getBasketLowestTier' ||
+        x.name === 'getEffectiveLiquidityTier')),
 );
 
 /** `LibVaipakam.CollateralKind.Basket`. */
@@ -125,6 +129,67 @@ export async function readBasketLegs(
     out.set(candidates[i].id, new Set(legs.map((l) => l.asset.toLowerCase())));
   });
   return out;
+}
+
+/**
+ * #4829 — the borrower basket offers a fill could admit now by its assets'
+ * tiers: the one filter both basket steps (the match and the slot fill) take
+ * their borrowers through.
+ *
+ * At every basket fill the contract refuses (`BasketLegTierBelowLowest`) a
+ * pledged asset whose effective liquidity tier
+ * (`OracleFacet.getEffectiveLiquidityTier`) is below the lowest tier allowed
+ * in a basket (`BasketFacet.getBasketLowestTier`, 1 to 3). Neither basket
+ * preview reports it, so without this such an offer spends a preview and a
+ * simulation each run. The contract stays the judge: this only keeps the
+ * budget for offers it could admit. The rule is on what the borrower pledges;
+ * a lender naming a thinner asset too stays in the walk.
+ *
+ * One read under the run's deadline: the setting plus each distinct pledged
+ * asset's tier. An asset whose tier read fails or is still in flight counts as
+ * below (the contract reads a failed tier as 0, below every setting), so its
+ * offers are passed over this run and read again next run. Returns null when
+ * the setting itself could not be read: the caller then runs neither step this
+ * run rather than guess the bound.
+ */
+export async function borrowersWithAdmittedLegs(
+  ctx: Pick<KeeperContext, 'client' | 'diamond' | 'chainId'>,
+  borrowers: readonly OfferLite[],
+  legs: BasketLegs,
+  deadlineMs: number,
+): Promise<OfferLite[] | null> {
+  if (borrowers.length === 0) return [];
+  const assets = [...new Set(borrowers.flatMap((b) => [...(legs.get(b.id) ?? [])]))];
+  let results: Awaited<ReturnType<typeof settledRead>>;
+  try {
+    results = await settledRead(
+      ctx.client,
+      [
+        { address: ctx.diamond, abi: BASKET_MATCH_ABI, functionName: 'getBasketLowestTier' as const, args: [] as const },
+        ...assets.map((a) => ({
+          address: ctx.diamond,
+          abi: BASKET_MATCH_ABI,
+          functionName: 'getEffectiveLiquidityTier' as const,
+          args: [a as Address] as const,
+        })),
+      ],
+      `matcher chain=${ctx.chainId} basketTiers`,
+      deadlineMs,
+    );
+  } catch (err) {
+    console.log(`[matcher] chain=${ctx.chainId} basket tier read failed: ${summarizeFailure(err, 200)}`);
+    return null;
+  }
+  const [lowestRead, ...tiers] = results;
+  if (!lowestRead || lowestRead.status !== 'success') return null;
+  const lowest = Number(lowestRead.result as number | bigint);
+  const admitted = new Set(
+    assets.filter((_, i) => {
+      const r = tiers[i];
+      return r !== undefined && r.status === 'success' && Number(r.result as number | bigint) >= lowest;
+    }),
+  );
+  return borrowers.filter((b) => [...(legs.get(b.id) ?? [])].every((a) => admitted.has(a)));
 }
 
 /**

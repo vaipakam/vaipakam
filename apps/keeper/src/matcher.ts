@@ -92,7 +92,14 @@ import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription'
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
-import { previewBasketMatch, readBasketLegs, runBasketMatchWalk, submitBasketMatch, type BasketLegs } from './basketMatch';
+import {
+  borrowersWithAdmittedLegs,
+  previewBasketMatch,
+  readBasketLegs,
+  runBasketMatchWalk,
+  submitBasketMatch,
+  type BasketLegs,
+} from './basketMatch';
 import {
   isBasketSlot,
   previewBasketSlot,
@@ -2623,6 +2630,27 @@ async function runOfferMatcherTickForChain(
     );
   }
 
+  // #4829 — both basket steps take their borrower offers through one filter:
+  // an offer pledging an asset below the lowest basket tier is refused at
+  // every fill, and neither preview says so. Without the bound neither step
+  // runs this run.
+  const basket = partitionByBucket(basketOffers);
+  const allBasketBorrowers = [...basket.borrowers.values()].flat();
+  let basketBorrowers: OfferLite[] = [];
+  if ((basketArmed || basketSlotArmed) && allBasketBorrowers.length > 0 && !capacitySpent && !overBudget()) {
+    const admitted = await borrowersWithAdmittedLegs(ctx, allBasketBorrowers, basketLegs, passEnd);
+    if (admitted === null) {
+      console.log(`[matcher] chain=${ctx.chainId} basket steps skipped this run: the lowest basket tier could not be read`);
+    } else {
+      basketBorrowers = admitted;
+      if (admitted.length < allBasketBorrowers.length) {
+        console.log(
+          `[matcher] chain=${ctx.chainId} basket steps: ${allBasketBorrowers.length - admitted.length} of ${allBasketBorrowers.length} borrower basket offer(s) passed over, an asset is below the lowest basket tier or its tier was not read`,
+        );
+      }
+    }
+  }
+
   // #4537 part D — the basket match step, disarmed unless BASKET_MATCH_ENABLED.
   // It shares the matcher's per-run limits: what the ordinary walk spent is
   // not available to it, and it does not start when either is used up.
@@ -2630,15 +2658,14 @@ async function runOfferMatcherTickForChain(
   const basketSubmitsLeft = MAX_SUBMITS_PER_TICK - submits;
   if (
     basketArmed &&
-    basketOffers.length > 0 &&
+    basketBorrowers.length > 0 &&
     basketPreviewsLeft > 0 &&
     basketSubmitsLeft > 0 &&
     !capacitySpent &&
     !overBudget()
   ) {
-    const basket = partitionByBucket(basketOffers);
     const bw = await runBasketMatchWalk({
-      units: offerMatchUnits(basket.lenders, basket.borrowers, run),
+      units: offerMatchUnits(basket.lenders, partitionByBucket(basketBorrowers).borrowers, run),
       legs: basketLegs,
       termsFit,
       uncertainBorrowers,
@@ -2669,10 +2696,7 @@ async function runOfferMatcherTickForChain(
   // an offer and an intent could fill the same borrower.
   // #4537 A3d-2 — basket borrower offers the basket match step left open go
   // to the basket slot fill step inside the intent pass (disarmed by default).
-  const basketBorrowers: OfferLite[] = basketSlotArmed
-    ? [...partitionByBucket(basketOffers).borrowers.values()].flat()
-    : [];
-  if (!overBudget() && (borrowers.size > 0 || basketBorrowers.length > 0)) {
+  if (!overBudget() && (borrowers.size > 0 || (basketSlotArmed && basketBorrowers.length > 0))) {
     const allBorrowers: OfferLite[] = [];
     for (const list of borrowers.values()) {
       for (const b of list) allBorrowers.push(b);
