@@ -58,10 +58,8 @@
 // by REWARD_STAGING_UNWIND_ENABLED). Ships disarmed.
 
 import {
-  createPublicClient,
   encodeAbiParameters,
   encodeFunctionData,
-  http,
   keccak256,
   parseEventLogs,
   stringToHex,
@@ -90,6 +88,7 @@ import { pickBatch } from './rotate';
 import { runIndex } from './runWindow';
 import { d1ScanCursors, type ScanCursors } from './scanCursors';
 import { StepSender, type CallResult } from './stepSender';
+import { readClient } from './providers';
 
 const pick = (abi: unknown, names: readonly string[]): Abi =>
   (abi as Abi).filter((x) => (x.type === 'function' || x.type === 'event') && names.includes(x.name)) as Abi;
@@ -284,7 +283,7 @@ export async function runRewardStagingUpkeep(env: Env, tick: PassTick): Promise<
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await stagingUpkeepOnce(chain.id, chain.diamond as Address, {
           client,

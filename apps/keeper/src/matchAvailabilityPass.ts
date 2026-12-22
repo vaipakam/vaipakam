@@ -8,7 +8,7 @@
  * with room for it.
  */
 
-import { createPublicClient, http, type Address } from 'viem';
+import { type Address } from 'viem';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import type { ChainConfig, Env } from './env';
 import { d1EventLedger } from './eventLedger';
@@ -17,6 +17,7 @@ import { HF_LIQUIDATION_THRESHOLD } from './hfLine';
 import { resolveKeeperAccount } from './keeper';
 import { observeMatchAvailability, weeklyMatchAvailabilityReport } from './matchAvailability';
 import { OPS_POST_TIMEOUT_MS, sendOpsNoticeDigest } from './opsAlert';
+import { readClient } from './providers';
 
 export async function runMatchAvailability(
   env: Env,
@@ -36,7 +37,7 @@ export async function runMatchAvailability(
     const deps = {
       keeperDb: env.KEEPER_DB,
       ledger: d1EventLedger(env.DB),
-      client: createPublicClient({ transport: http(chain.rpc) }),
+      client: readClient(chain.providers),
       chainId: chain.id,
       chainName: chain.name,
       diamond: chain.diamond as Address,

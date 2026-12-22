@@ -61,9 +61,7 @@
 // submits posted orders both exist.
 
 import {
-  createPublicClient,
   decodeEventLog,
-  http,
   keccak256,
   type Abi,
   type Address,
@@ -73,6 +71,7 @@ import {
 import { GraceSaleFacetABI, GraceSaleQuoteFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
+import { readClient } from './providers';
 import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
 import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline, settledChunkedRead } from './batchRead';
@@ -218,7 +217,7 @@ export async function runGraceSale(env: Env, tick: PassTick): Promise<void> {
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await graceSaleOnce(chain.id, chain.diamond as Address, {
           client,

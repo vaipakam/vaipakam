@@ -48,7 +48,7 @@
 // (`../stepSender`). Gated by KEEPER_ENABLED + REWARD_ZEROED_DAY_ENABLED.
 // Ships disarmed.
 
-import { createPublicClient, http, zeroAddress, type Abi, type Address, type PublicClient } from 'viem';
+import { zeroAddress, type Abi, type Address, type PublicClient } from 'viem';
 import {
   AdminFacetABI,
   InteractionRewardsLensFacetABI,
@@ -91,6 +91,7 @@ import { StepSender, type SendFeeCeiling } from '../stepSender';
 import { PassReader } from '../passReader';
 import { pagesAfter } from '../rewardCloseOut/plan';
 import { zeroedDayStep, type ZeroedDayState } from './plan';
+import { readClient } from '../providers';
 
 export * from './plan';
 
@@ -197,7 +198,7 @@ export async function runRewardZeroedDay(env: Env, tick: PassTick): Promise<void
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await zeroedDayOnce(chain.id, chain.diamond as Address, {
           client,

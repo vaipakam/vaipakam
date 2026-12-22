@@ -59,7 +59,7 @@
 //
 // Gated by KEEPER_ENABLED + RATE_REFERENCE_UPDATE_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { decodeEventLog, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { RateLinkFacetABI, RateReferenceABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
@@ -71,6 +71,7 @@ import { classify, shortErr } from './callErrors';
 import { readCutoffMs, priorStageCutoffMs, runIndex } from './runWindow';
 import { walkFrom } from './rotate';
 import { StepSender } from './stepSender';
+import { readClient } from './providers';
 
 export const ABI = [...(RateReferenceABI as Abi), ...(RateLinkFacetABI as Abi)] as Abi;
 
@@ -177,7 +178,7 @@ export async function runRateReferenceUpdate(env: Env, tick: PassTick): Promise<
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await updateOnce(chain.id, chain.diamond as Address, {
           client,
