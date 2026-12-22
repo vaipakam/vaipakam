@@ -102,6 +102,9 @@ function nodeFault(): Error {
   return getContractError(rpc as BaseError, { abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral', args: [9n], address: DIAMOND });
 }
 
+const dueIds = async (db: D1Database, holder: 'loan' | 'offer', atBlock: bigint) =>
+  (await selectLegHolders(db, CHAIN, atBlock)).filter((x) => x.holder === holder).map((x) => x.id);
+
 /** A client whose answers are keyed by `${functionName}:${id}`. */
 function stubClient(answers: Record<string, unknown | (() => never)>, calls: string[] = []) {
   return {
@@ -162,7 +165,7 @@ describe('the collateral legs lane', () => {
     seedLoan(h, 3, { is_stub: 1 }); // stub placeholder
     seedLoan(h, 4, { last_event_block: 500 }); // event beyond the settled block
     seedLoan(h, 5, { asset_type: 1 }); // rental: zero collateral, not a basket
-    const ids = await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n);
+    const ids = await dueIds(h.d1 as D1Database, 'loan', 200n);
     expect(ids).toEqual([1]);
   });
 
@@ -198,7 +201,7 @@ describe('the collateral legs lane', () => {
     seedOffer(h, 10);
     const client = stubClient({ 'getOfferCollateral:9': () => { throw notRouted(); }, 'getOfferCollateral:10': () => { throw new Error('fetch failed'); } });
     expect(await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n)).toEqual({ loans: 0, offers: 1 });
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([10]);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toEqual([10]);
     const read = h.db.prepare('SELECT found, read_block FROM collateral_leg_reads WHERE holder_id = 9').get();
     expect(read).toEqual({ found: 'refused', read_block: 200 });
   });
@@ -217,7 +220,7 @@ describe('the collateral legs lane', () => {
     const faulty = stubClient({ 'getOfferCollateral:9': () => { throw nodeFault(); }, 'getOfferCollateral:10': legsAnswer(3) });
     expect(await refreshCollateralLegs(faulty, DIAMOND, CHAIN, env, createBudget(), 250n)).toEqual({ loans: 0, offers: 1 });
     expect(legsOf9()).toEqual(kept);
-    expect(await selectLegHolders(env.DB, CHAIN, 'offer', 250n)).toEqual([9]);
+    expect(await dueIds(env.DB, 'offer', 250n)).toEqual([9]);
 
     // Nor does a refusal replace what a read found.
     await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': () => { throw notRouted(); } }), DIAMOND, CHAIN, env, createBudget(), 250n);
@@ -227,7 +230,61 @@ describe('the collateral legs lane', () => {
 
     await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(3) }), DIAMOND, CHAIN, env, createBudget(), 250n);
     expect(legsOf9()).toHaveLength(3);
-    expect(await selectLegHolders(env.DB, CHAIN, 'offer', 250n)).toEqual([]);
+    expect(await dueIds(env.DB, 'offer', 250n)).toEqual([]);
+  });
+});
+
+describe('the lane takes turns: a holder that keeps failing never blocks the rest (#4944 r5)', () => {
+  const lane = (h: H, answers: Record<string, unknown>, calls: string[] = []) =>
+    refreshCollateralLegs(stubClient(answers, calls), DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n);
+  const failing = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, () => { throw nodeFault(); }]));
+
+  it('reaches the eleventh loan, and an offer, behind ten loans that always fail', async () => {
+    const h = createSqliteD1(migrations());
+    for (let id = 1; id <= 11; id++) seedLoan(h, id);
+    seedOffer(h, 40);
+    const answers = {
+      ...failing(...Array.from({ length: 10 }, (_, i) => `getLoanCollateral:${i + 1}`)),
+      'getLoanCollateral:11': legsAnswer(2),
+      'getOfferCollateral:40': legsAnswer(2),
+    };
+    const calls: string[] = [];
+    for (let tick = 1; tick <= 4; tick++) {
+      calls.length = 0;
+      await lane(h, answers, calls);
+      // A few failures end the lane for the tick, so the other lanes get theirs.
+      expect(calls.filter((c) => c !== 'getLoanCollateral:11@200' && c !== 'getOfferCollateral:40@200').length).toBeLessThanOrEqual(3);
+    }
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).not.toContain(11);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toEqual([]);
+    // The failing ones are still owed a read, never recorded as read or empty,
+    // and come round again.
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).toHaveLength(10);
+    expect(h.db.prepare(`SELECT COUNT(*) AS n FROM collateral_leg_reads WHERE holder_id <= 10`).get()).toEqual({ n: 0 });
+    const healed: string[] = [];
+    const all = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`getLoanCollateral:${i + 1}`, legsAnswer(2)]));
+    await lane(h, all, healed);
+    expect(healed).toHaveLength(10);
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).toEqual([]);
+  });
+
+  it('gives a holder refused after a basket read its turn and no more', async () => {
+    const h = createSqliteD1(migrations());
+    for (let id = 1; id <= 22; id++) seedOffer(h, id);
+    const key = (id: number) => `getOfferCollateral:${id}`;
+    const all = Object.fromEntries(Array.from({ length: 22 }, (_, i) => [key(i + 1), legsAnswer(2)]));
+    await lane(h, all);
+    await lane(h, all);
+    // Twenty stay owed a read however often they are asked; two are behind them.
+    h.db.prepare('UPDATE offers SET last_event_block = 199').run();
+    h.db.prepare('UPDATE collateral_leg_reads SET read_block = 150').run();
+    h.db.prepare(`UPDATE indexer_cursor SET last_block = 0 WHERE kind = 'collateral_leg_rotation'`).run();
+    const refused = { ...all, ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [key(i + 1), () => { throw notRouted(); }])) };
+    await lane(h, refused);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toHaveLength(20);
+    await lane(h, refused);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).not.toContain(21);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).not.toContain(22);
   });
 });
 
@@ -335,7 +392,7 @@ describe('BasketLegsOffered', () => {
       { holder_kind: 'offer', holder_id: 9, leg_index: 0, asset: WETH, amount: '0', opening_cap_bps: 0, lender_cap_bps: 6000, min_line_bps: 0, read_block: 100 },
       { holder_kind: 'offer', holder_id: 9, leg_index: 1, asset: WBTC, amount: '0', opening_cap_bps: 0, lender_cap_bps: 0, min_line_bps: 0, read_block: 100 },
     ]);
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([]);
+    expect(await dueIds(h.d1 as D1Database, 'offer', 200n)).toEqual([]);
   });
 
   it("records a borrower offer's line bound per leg", async () => {
@@ -394,11 +451,11 @@ describe('BasketLegsOpened', () => {
 
     // So the lane reads the loan's view once, which fills every bound, and
     // then leaves it alone.
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 200n)).toEqual([4]);
+    expect(await dueIds(h.d1 as D1Database, 'loan', 200n)).toEqual([4]);
     await refreshCollateralLegs(stubClient({ 'getLoanCollateral:4': legsAnswer(2) }), DIAMOND, CHAIN, env, createBudget(), 200n);
     out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'loan', row);
     expect(out.get(4)).toMatchObject({ state: 'read', readBlock: 200, legs: [{ minLineBps: 8000 }, { minLineBps: 0 }] });
-    expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'loan', 300n)).toEqual([]);
+    expect(await dueIds(h.d1 as D1Database, 'loan', 300n)).toEqual([]);
   });
 
   it('records the stamp of each leg at opening and serves it with the loan legs', async () => {

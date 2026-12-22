@@ -1470,9 +1470,22 @@ For each table:
    > format. Anything short of that is refused as truncated.
    >
    > **A backup taken part-way through the upgrade is refused**: the new
-   > columns with no withdrawal table, which is what the older backup Worker
-   > writes once the migrations have run. Publish the backup Worker with the
-   > release and check that its first nightly completes.
+   > columns with no withdrawal table, which is what a backup Worker from
+   > before the upgrade writes once the migrations have run. Publish the
+   > backup Worker with the release and check that its first nightly
+   > completes.
+   >
+   > **The backup judges the archive by the converter's own rules**
+   > (`ops/offchain-data-warm/src/archiveRules.mjs`, one copy for both). So a
+   > nightly has three outcomes in the ops chat:
+   > - *Failed, "not in a state a restore accepts"*: the database was between
+   >   migrations. Nothing was written and the last archive stands. Finish the
+   >   migrations and check the next nightly.
+   > - *"WRITTEN BUT NOT RESTORABLE as it is"*: the archive is complete, but
+   >   the converter would refuse it over the record the alert names. Repair
+   >   that record in the live database before the next nightly, and until
+   >   then treat the archive before it as the last good one.
+   > - *Completed*: the converter accepts it.
    >
    > **What a restore cannot bring back.** After a total loss, anything since
    > the last nightly is gone. An order withdrawn after it can be listed again

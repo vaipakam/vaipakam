@@ -14,12 +14,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
 import { register } from 'node:module';
 
 import { PK_SCHEME, parseArchiveHeader } from '../src/archiveFormat.ts';
 import { runWatcher } from './backup-ledger.mjs';
 import { fakeB2 } from './test-helpers/fake-b2.mjs';
+import { MIGRATIONS, asD1, insert, migrate, migrated } from './test-helpers/indexer-schema.mjs';
 
 register('./test-helpers/worker-source-hooks.mjs', import.meta.url);
 const { runNightlyBackup } = await import('../src/backup.ts');
@@ -27,8 +27,6 @@ const { runNightlyBackup } = await import('../src/backup.ts');
 const committed = (await import('../backup-recipients/recipients.json', { with: { type: 'json' } })).default;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
-/** The indexer's migrations, as wrangler records them. */
-const MIGRATIONS = readdirSync(new URL('../../../apps/indexer/migrations', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
 const before = (n) => MIGRATIONS.filter((m) => m < n);
 
 /** The tables a fully migrated database holds, as far as the nightly asks. */
@@ -39,8 +37,21 @@ const LIVE_TABLES = [
   'activity_events', 'oracle_snapshot_state', 'indexer_cursor', 'liquidity_confidence',
 ];
 
+/** Each table's columns after `applied`, or after every migration where those
+ *  do not make it: the nightly judges the schema it read (#4944 r5). */
+const columnsAt = new Map();
+function columnsOf(table, applied) {
+  const at = (list) => {
+    if (!columnsAt.has(list.length)) columnsAt.set(list.length, migrated(list));
+    return columnsAt.get(list.length).prepare(`PRAGMA table_info(${table})`).all().map((r) => ({ ...r }));
+  };
+  const then = at(applied ?? MIGRATIONS);
+  return then.length > 0 ? then : at(MIGRATIONS);
+}
+
 /**
- * D1 holding `tables` (name to rows). `applied` is the
+ * D1 holding `tables` (name to rows). The rows are stand-ins, not ones a
+ * writer stores, so what they are judged to be is not what these tests ask. `applied` is the
  * migration list (null: the database has none).
  * `betweenReads` runs after every round trip that is not the last word: what
  * another writer may do between two of the nightly's reads. Statements in one
@@ -55,8 +66,9 @@ function fakeD1(tables, { applied = MIGRATIONS, betweenReads = () => {}, fail = 
     const table = /PRAGMA table_info\((\w+)\)/.exec(sql)?.[1] ?? /FROM (\w+)/.exec(sql)[1];
     if (fail(table)) throw new Error('D1_ERROR: storage fault');
     if (!Object.hasOwn(tables, table)) throw new Error(`D1_ERROR: no such table: ${table}`);
-    if (sql.startsWith('PRAGMA')) return { results: [{ cid: 0, name: 'id', type: 'TEXT', notnull: 1, pk: 1 }] };
-    return { results: structuredClone(tables[table]) };
+    if (sql.startsWith('PRAGMA')) return { results: columnsOf(table, applied) };
+    if (table === 'd1_migrations') return { results: structuredClone(tables[table]) };
+    return { results: tables[table].map((row) => Object.fromEntries(columnsOf(table, applied).map((c) => [c.name, row[c.name] ?? null]))) };
   };
   const trip = (sqls) => {
     reads.push([...new Set(sqls.map((s) => /(?:table_info\(|FROM )(\w+)/.exec(s)[1]))]);
@@ -253,4 +265,54 @@ test('a legal document that is listed and cannot be read aborts, never left out 
   await assert.rejects(nightlyAt(NIGHT, fakeD1(oneRowEach()), listed), /legal-holds\/x.pdf is listed but could not be read/);
   const cut = { list: async () => ({ objects: [], truncated: true }), get: async () => null };
   await assert.rejects(nightlyAt(NIGHT, fakeD1(oneRowEach()), cut), /list stopped part-way/);
+});
+
+// ── The nightly judges by the restore's own rules (#4944 r5) ──────────
+
+const user = (wallet, over = {}) => ({ wallet, chain_id: 84532, warn_hf: 1.5, alert_hf: 1.2, critical_hf: 1.05, created_at: 1, updated_at: 2, ...over });
+
+test('with an upgrade part-way through, nothing is published and the report says why (#4944 r5)', async () => {
+  const db = migrated(before('0161'));
+  insert(db, 'user_thresholds', user('0xaa'));
+  const night = async () => {
+    const puts = [];
+    await nightlyAt(NIGHT, asD1(db)).then((r) => puts.push(...r.puts));
+    return puts;
+  };
+  assert.equal((await night()).length, 2);
+  for (const m of MIGRATIONS.filter((x) => x >= '0161')) {
+    migrate(db, m);
+    if (m < '0165') await assert.rejects(night(), /migrations are only partly applied.*Nothing was written tonight.*min_term_days/, m);
+    else assert.equal((await night()).length, 2, m);
+  }
+});
+
+test('a record the restore would refuse is archived and reported, named without its contents (#4944 r5)', async () => {
+  const bad = {
+    'user_thresholds row 1': (db) => { insert(db, 'user_thresholds', user('0xaa')); insert(db, 'user_thresholds', user('0xsecret', { tg_chat_id: new Uint8Array([1]) })); },
+    'signed_offer_withdrawals row 0': (db) => insert(db, 'signed_offer_withdrawals', { chain_id: 1, order_hash: '0xSECRET', withdrawn_at: 5 }),
+    'the legal hold records (1 of them)': (db) => insert(db, 'diag_legal_hold_audit', { at: 1, action: 'lift', wallet_hash: 'secret', admin_wallet: `0x${'a'.repeat(40)}`, detail: null }),
+  };
+  for (const [where, spoil] of Object.entries(bad)) {
+    const db = migrated();
+    spoil(db);
+    const { out, puts } = await nightlyAt(NIGHT, asD1(db));
+    assert.equal(out.refusedRecord, where);
+    assert.doesNotMatch(JSON.stringify(out), /secret/i);
+    assert.equal(puts.length, 2);
+  }
+  const doc = { list: async () => ({ objects: [{ key: 'legal-holds/x.pdf' }], truncated: false }), get: async () => ({ arrayBuffer: async () => new ArrayBuffer(4) }) };
+  assert.equal((await nightlyAt(NIGHT, asD1(migrated()), doc)).out.refusedRecord, 'legal document legal-holds/x.pdf');
+  assert.equal((await nightlyAt(NIGHT, asD1(migrated()))).out.refusedRecord, null);
+});
+
+test('a re-derivable table the restore would refuse is left out, so it cannot stop the rest (#4944 r5)', async () => {
+  const db = migrated();
+  insert(db, 'user_thresholds', user('0xaa'));
+  insert(db, 'indexer_cursor', { chain_id: 1, kind: new Uint8Array([1]), last_block: 1, updated_at: 1 });
+  const { out, puts } = await nightlyAt(NIGHT, asD1(db));
+  const n = manifestCounts(puts);
+  assert.ok(!('indexer_cursor' in n));
+  assert.equal(n.user_thresholds, 1);
+  assert.equal(out.refusedRecord, null);
 });

@@ -75,7 +75,7 @@ import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } f
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
 import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
-import { signedTakeableSql, signedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { signedTakeableSql, signedTermAtSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
@@ -1378,8 +1378,7 @@ export async function handleSignedOffersGet(
             AND lending_asset = ? AND collateral_asset = ? AND ${BOOK_TERM} = ?
             AND offer_type = ?
             ${signer !== null ? 'AND signer = ?' : ''}
-            AND (expires_at = 0 OR expires_at > ?)
-            AND (deadline = 0 OR deadline > ?)
+            AND ${signedUnexpiredSql('', '?')}
             AND ${signedOfferPublicSql('')}
             ${TAKEABLE}
           ORDER BY ${orderBy}, created_at ASC, order_hash
@@ -1419,8 +1418,7 @@ export async function handleSignedOffersGet(
           AND replay_pending_through IS NOT NULL
           AND lending_asset = ? AND collateral_asset = ? AND ${BOOK_TERM} = ?
           ${signer !== null ? 'AND signer = ?' : ''}
-          AND (expires_at = 0 OR expires_at > ?)
-          AND (deadline = 0 OR deadline > ?)
+          AND ${signedUnexpiredSql('', '?')}
           AND ${signedOfferPublicSql('')}
           ${TAKEABLE}`,
     )

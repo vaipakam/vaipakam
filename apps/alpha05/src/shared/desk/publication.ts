@@ -30,13 +30,20 @@ export function publicationTypedData(kind: SignedOfferPublicationKind, chainId: 
 /** Where the book stands on one order: not kept, kept until it opens,
  *  listed, taken off for good, or being re-checked: the chain replaced some
  *  blocks, so the book leaves the order out until it has read again whether
- *  it was filled or cancelled. */
+ *  it was filled or cancelled. `not-listed`: kept, and the book will not list
+ *  it, for the stated reason. */
 export type Publication =
   | { kind: 'not-held' }
   | { kind: 'scheduled'; from: number | null }
   | { kind: 'listed'; since: number }
   | { kind: 'withdrawn'; at: number }
-  | { kind: 'rechecking' };
+  | { kind: 'rechecking' }
+  | { kind: 'not-listed'; reason: UnlistedReason };
+
+/** Closed on the chain, past its end, signed in an earlier version's format,
+ *  or due sooner than its interest schedule allows. No one can take it. */
+export type UnlistedReason = 'closed' | 'expired' | 'earlier-format' | 'term-too-short';
+const UNLISTED_REASONS: readonly unknown[] = ['closed', 'expired', 'earlier-format', 'term-too-short'] satisfies UnlistedReason[];
 
 /** The status answer read as a publication; null for a shape this app
  *  cannot read. */
@@ -55,6 +62,8 @@ export function publicationFrom(body: unknown): Publication | null {
       return n(b.at) === null ? null : { kind: 'withdrawn', at: n(b.at)! };
     case 'rechecking':
       return { kind: 'rechecking' };
+    case 'not-listed':
+      return UNLISTED_REASONS.includes(b.reason) ? { kind: 'not-listed', reason: b.reason as UnlistedReason } : null;
     default:
       return null;
   }

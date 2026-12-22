@@ -74,3 +74,10 @@ export function storedTakeableSql(p: string, at: string): string {
 export function signedOfferCurrentSql(table: string): string {
   return `${table}.min_term_days IS NOT NULL`;
 }
+
+/** Whether a `signed_offers` row is inside both of its limits at `at`: the
+ *  offer's expiry and the signature's deadline, each 0 for none. `at` is read
+ *  twice, so a placeholder there is bound twice. */
+export function signedUnexpiredSql(p: string, at: string): string {
+  return `((${p}expires_at = 0 OR ${p}expires_at > ${at}) AND (${p}deadline = 0 OR ${p}deadline > ${at}))`;
+}
