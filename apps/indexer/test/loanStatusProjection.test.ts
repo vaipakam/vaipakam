@@ -803,14 +803,16 @@ describe('settleFromLedger — the terminal→Settled edge the ledger and the ch
     expect(row(h, 61)).toBeUndefined();
     expect(h.db.prepare('SELECT from_status FROM loan_orphans WHERE loan_id = 61').get()).toEqual({ from_status: 'settled' });
     expect(h.db.prepare('SELECT * FROM loans WHERE chain_id = ? AND loan_id = 62').get(CHAIN)).toEqual(before62);
-    // A failed read proves nothing: it stops the page, and the pointer stays before it.
+    // A failed read proves nothing: it stops the page, and the row has had its
+    // turn, so the rows behind it are read next (#4944 r5).
     seedLoan(h, 63, 'settled');
     const failing = { reads: [] as Array<{ id: number; block: bigint }> };
     expect(await sweep(chain({}, () => new Error('fetch failed'), failing))).toEqual([]);
     expect(row(h, 63).status).toBe('settled');
     const again = { reads: [] as Array<{ id: number; block: bigint }> };
     await sweep(chain({}, () => 3, again));
-    expect(again.reads[0].id).toBe(62); // resumed where it stopped
+    await sweep(chain({}, () => 3, again));
+    expect(again.reads.map((r) => r.id)).toEqual([63, 62, 63]); // and 62 again on the next lap
   });
 
   it('#2636 r7 — the settled-row sweep still runs on a tick whose ledger heal repaired a row', async () => {

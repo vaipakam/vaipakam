@@ -25,6 +25,7 @@
  * silently re-importing into the wrong shape.
  */
 
+import { RE_DERIVABLE_TABLES, RestoreError, judgeR2Object, judgeRows, judgeSection, legalRecordRefusal, validateR2Key } from './archiveRules.mjs';
 import { PK_SCHEME, sealArchive, type ArchiveTier } from './archiveFormat';
 import { sha256Hex } from './crypto';
 import { recipientSetForRun } from './recipients';
@@ -269,8 +270,22 @@ async function exportSnapshot(db: D1Database, tables: readonly string[]): Promis
   });
 }
 
-async function exportR2Bucket(bucket: R2Bucket): Promise<R2Object[]> {
+/** The record `judge` finds the restore would refuse, named without what it
+ *  holds, or null. Anything but a refusal is a fault and is thrown. */
+function refusedRecord(otherwise: string, judge: () => void): string | null {
+  try {
+    judge();
+    return null;
+  } catch (err) {
+    if (err instanceof RestoreError) return err.where ?? otherwise;
+    throw err;
+  }
+}
+
+/** The bucket's documents, and the first of them the restore would refuse. */
+async function exportR2Bucket(bucket: R2Bucket): Promise<{ objects: R2Object[]; refused: string | null }> {
   const out: R2Object[] = [];
+  let refused: string | null = null;
   let cursor: string | undefined = undefined;
   for (;;) {
     const list = await bucket.list({ cursor, limit: 1000 });
@@ -286,18 +301,18 @@ async function exportR2Bucket(bucket: R2Bucket): Promise<R2Object[]> {
       // bounded by the legal-hold UI's per-file limit.
       let s = '';
       for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-      out.push({
-        key: obj.key,
-        size: bytes.length,
-        sha256: await sha256Hex(bytes),
-        base64Body: btoa(s),
+      const doc = { key: obj.key, size: bytes.length, sha256: await sha256Hex(bytes), base64Body: btoa(s) };
+      refused ??= refusedRecord(`legal document ${obj.key}`, () => {
+        validateR2Key(doc.key);
+        judgeR2Object(doc, bytes, doc.sha256);
       });
+      out.push(doc);
     }
     if (!list.truncated) break;
     if (!list.cursor) throw new Error('BACKUP ABORT: the legal document list stopped part-way');
     cursor = list.cursor;
   }
-  return out;
+  return { objects: out, refused };
 }
 
 /** Compute a stable schema hash so a restore that sees a schema drift
@@ -335,14 +350,29 @@ export interface BackupRunOutput {
   rowsBackedUp: number;
   r2ObjectsBackedUp: number;
   durationMs: number;
+  /**
+   * The first record the restore would refuse, named without its contents, or
+   * null when the archives restore as they are. The archives are written all
+   * the same: they are the evidence of what the record held, and they carry
+   * every other record. But the restore stops at it, so the night is no
+   * success, and the operator hears of it while the database is still there to
+   * correct (#4944 r5).
+   */
+  refusedRecord: string | null;
 }
 
 /**
  * The database half of an archive: every table it carries, and the migrations
  * that had run. Aborts on anything it could not read or could not account for,
- * except a re-derivable table, which costs the restore a shortcut and no record.
+ * except a re-derivable table, which costs the restore a shortcut and no record,
+ * and on a database whose schema the restore would refuse.
  */
-export async function exportArchiveDb(db: D1Database): Promise<{ archive: TableExport[]; migrations: string[] | null }> {
+export async function exportArchiveDb(db: D1Database): Promise<{
+  archive: TableExport[];
+  migrations: string[] | null;
+  /** The first row the restore would refuse, or null. */
+  refused: string | null;
+}> {
   const archiveTables: TableExport[] = [];
   const present = await existingTables(db);
   const migrations = await appliedMigrations(db, present);
@@ -418,16 +448,47 @@ export async function exportArchiveDb(db: D1Database): Promise<{ archive: TableE
   if (JSON.stringify(after) !== JSON.stringify(migrations)) {
     throw new Error('BACKUP ABORT: a migration ran during the backup; run it again');
   }
-  return { archive: archiveTables, migrations };
+  // Judged by the restore's own rules before anything is published (#4944 r5).
+  // The list above can be steady and still stop part-way through an upgrade,
+  // where the tables are of no release's schema: that archive would be stored,
+  // reported as a success, and refused on the day it is needed.
+  const archive = archiveTables.filter((t) => {
+    if (!RE_DERIVABLE_TABLES.has(t.name)) return true;
+    // A shortcut the restore could not take is left out, like one that could
+    // not be read; carried, it would stop the restore of everything else.
+    const bad = refusedRecord(t.name, () => judgeRows(t));
+    if (bad !== null) console.warn(`[backup] skipped vaipakam-warm.${t.name}: the restore would refuse ${bad}`);
+    return bad === null;
+  });
+  let refused: string | null = null;
+  try {
+    const { importable, ctx } = judgeSection(archive, { migrations, warn: () => {} });
+    for (const t of importable) {
+      if (!RE_DERIVABLE_TABLES.has(t.name)) refused ??= refusedRecord(t.name, () => judgeRows(t, ctx));
+    }
+  } catch (err) {
+    if (!(err instanceof RestoreError)) throw err;
+    if (err.where === undefined) {
+      throw new Error(
+        `BACKUP ABORT: vaipakam-warm is not in a state a restore accepts, as while its migrations are only partly applied. ` +
+          `Finish them and run the backup again. Nothing was written tonight; the last archive stands. ${err.message}`,
+      );
+    }
+    refused = err.where;
+  }
+  return { archive, migrations, refused };
 }
 
 export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<BackupRunOutput> {
   const startedAt = Date.now();
 
   // 1. Export the database.
-  const { archive: archiveTables, migrations } = await exportArchiveDb(env.DB_ARCHIVE);
+  const { archive: archiveTables, migrations, refused: refusedRow } = await exportArchiveDb(env.DB_ARCHIVE);
   // 2. Export the R2 legal-vault.
-  const r2Objects = await exportR2Bucket(env.R2_LEGAL_VAULT);
+  const { objects: r2Objects, refused: refusedDocument } = await exportR2Bucket(env.R2_LEGAL_VAULT);
+  // What only the two halves together can say.
+  const legal = legalRecordRefusal({ d1: { archive: archiveTables }, r2: { objects: r2Objects } });
+  const refused = refusedRow ?? refusedDocument ?? (legal && `the legal hold records (${legal.lines.length} of them)`);
 
   // 3+4. Serialize, then seal once per tier. The recipient set is chosen
   //    once, at the start of the run, which is also the time every header
@@ -578,6 +639,7 @@ export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<Backu
     rowsBackedUp,
     r2ObjectsBackedUp: r2Objects.length,
     durationMs: Date.now() - startedAt,
+    refusedRecord: refused,
   };
 }
 

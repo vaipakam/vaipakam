@@ -125,8 +125,9 @@ describe('the range backfill lane (#2382 r1/r2)', () => {
   it('stops starting rows once a row no longer fits either meter (a soft stop)', async () => {
     const h = createSqliteD1(migrations());
     for (let i = 1; i <= 20; i++) seed(h, { offer_id: String(i) });
-    // External: 9 → four rows at 2 chain reads each (the selection is D1).
-    const budget = createBudget('test', { external: 9, d1Queries: 1_000 });
+    // External: 5 → two rows at 2 chain reads each (the selection is D1), under
+    // the few failed rows that end the lane on their own (`workRotation.ts`).
+    const budget = createBudget('test', { external: 5, d1Queries: 1_000 });
     const reads: number[] = [];
     await refreshStubOffers(
       costlyClient(budget, reads),
@@ -136,7 +137,7 @@ describe('the range backfill lane (#2382 r1/r2)', () => {
       budget,
       AT,
     );
-    expect(reads.length).toBe(4);
+    expect(reads.length).toBe(2);
     // D1 queries are a second ceiling (#2382 r2): with none left after the
     // selection, no row starts however many subrequests remain.
     const tight = createBudget('test', { external: 1_000, d1Queries: 1 });

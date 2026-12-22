@@ -1934,6 +1934,55 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     expect(await status(env, hash)).toMatchObject({ publication: 'withdrawn' });
   });
 
+  it('says an order is listed exactly when the public book lists it, and why not otherwise (#4944 r5)', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const openAt = NOW() + 2 * DAY;
+    // Due in ten whole days and an hour, so its term now is 10.
+    const order = makeOrder({
+      offerType: '1', durationDays: '0', dueBy: String(NOW() + 10 * DAY + 3_600), expiresAt: String(NOW() + 8 * DAY),
+      allowedTaker: TAKER, openToAllAt: String(openAt),
+    });
+    const hash = orderHashOf(order);
+    expect((await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order) })).status).toBe(201);
+    const stored = db.prepare(`SELECT * FROM signed_offers WHERE order_hash = ?`).get(hash) as Record<string, string | number | null>;
+    const inBook = async () => {
+      const res = await handleSignedOffersGet(
+        new Request(
+          `http://indexer.test/signed-offers?chainId=${CHAIN_ID}&lendingAsset=${order.lendingAsset}` +
+            `&collateralAsset=${order.collateralAsset}&durationDays=10`,
+        ),
+        env,
+      );
+      expect(res.status).toBe(200);
+      return JSON.stringify(((await res.json()) as { offers: unknown[] }).offers).includes(hash);
+    };
+    const cases: [string, Record<string, string | number | null>, number, Record<string, unknown>][] = [
+      ['open to all', {}, openAt, { publication: 'listed', since: openAt }],
+      ['partly filled', { filled_amount: '1' }, openAt, { publication: 'listed', since: openAt }],
+      ['not open yet', {}, openAt - 1, { publication: 'scheduled', from: openAt }],
+      // Written by the release before between the migrations and the publish.
+      ['an earlier format', { min_term_days: null, public_from: 0 }, openAt, { publication: 'not-listed', reason: 'earlier-format' }],
+      ['a term at the shortest its schedule allows', { min_term_days: 10 }, openAt, { publication: 'listed', since: openAt }],
+      ['a term one day under it', { min_term_days: 11 }, openAt, { publication: 'not-listed', reason: 'term-too-short' }],
+      ['a term too short before it opens', { min_term_days: 11 }, openAt - 1, { publication: 'not-listed', reason: 'term-too-short' }],
+      ['past its expiry', { expires_at: NOW() - 1 }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      ['past its deadline', { deadline: NOW() - 1 }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      ['filled', { status: 'filled' }, openAt, { publication: 'not-listed', reason: 'closed', state: 'filled' }],
+      ['cancelled', { status: 'cancelled' }, openAt, { publication: 'not-listed', reason: 'closed', state: 'cancelled' }],
+      ['re-read after a reorg', { replay_pending_through: 9 }, openAt, { publication: 'rechecking', state: 'unknown' }],
+    ];
+    for (const [name, change, chainTime, answer] of cases) {
+      db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)
+                    ON CONFLICT (chain_id, kind) DO UPDATE SET last_block = excluded.last_block`).run(CHAIN_ID, chainTime);
+      const row = { ...stored, ...change };
+      db.prepare(`UPDATE signed_offers SET ${Object.keys(row).map((c) => `${c} = ?`).join(', ')} WHERE order_hash = ?`).run(...Object.values(row), hash);
+      const said = await status(env, hash);
+      expect(said, name).toMatchObject(answer);
+      expect(said.publication === 'listed', name).toBe(await inBook());
+    }
+  });
+
   it('reads the withdrawal and the order as one state: a withdrawal landing meanwhile never reads as not held', async () => {
     stubRpc({ nonceUsed: false, filled: 0n });
     const { env, db } = makeChainEnv();

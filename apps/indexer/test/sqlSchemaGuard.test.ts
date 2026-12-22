@@ -35,7 +35,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
-import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { signedOfferPublicSql } from '../src/signedOfferPublic';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -94,6 +94,7 @@ function extractPreparedSql(): Extracted[] {
         // #4734 — the takeable-term rule and the current-shape rule, likewise.
         .replace(/\$\{storedTakeableSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => storedTakeableSql(p, at))
         .replace(/\$\{signedTakeableSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedTakeableSql(p, at))
+        .replace(/\$\{signedUnexpiredSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedUnexpiredSql(p, at))
         .replace(/\$\{signedOfferCurrentSql\('(\w+)'\)\}/g, (_, table: string) => signedOfferCurrentSql(table));
       out.push({ file: f, sql, interpolated: sql.includes('${') });
     }

@@ -12,13 +12,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   chmodSync, closeSync, existsSync, fstatSync, mkdtempSync,
-  openSync, readFileSync, readdirSync, statSync, symlinkSync,
+  openSync, readFileSync, statSync, symlinkSync,
 } from 'node:fs';
 import { register } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { NO_COLLECTION, NO_RATE_LINK, NO_TAKER_LIST, SIGNED_OFFER_ADDED_FIELDS, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
 import { createHash } from 'node:crypto';
+import { MIGRATIONS, asD1, insert, migrated } from './test-helpers/indexer-schema.mjs';
 import path from 'node:path';
 
 import {
@@ -1330,27 +1331,9 @@ test('a row over D1\'s statement limit is imported in pieces that each fit, and 
 
 // ── Archives on the indexer's real schema (#4944 r4) ─────────────────
 
-const MIGRATIONS_DIR = new URL('../../../apps/indexer/migrations/', import.meta.url);
-const MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
 register('./test-helpers/worker-source-hooks.mjs', import.meta.url);
 const { exportArchiveDb } = await import('../src/backup.ts');
 
-/** A database with `migrations` applied, recorded as wrangler records them. */
-function migrated(migrations = MIGRATIONS) {
-  const db = new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)');
-  for (const m of migrations) {
-    db.exec(readFileSync(new URL(m, MIGRATIONS_DIR), 'utf8'));
-    db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(m);
-  }
-  return db;
-}
-const asD1 = (db) => ({
-  prepare: (sql) => ({ sql, all: async () => ({ results: db.prepare(sql).all().map((r) => ({ ...r })) }) }),
-  batch: async (st) => st.map((s) => ({ results: db.prepare(s.sql).all().map((r) => ({ ...r })) })),
-});
-const insert = (db, table, row) =>
-  db.prepare(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).run(...Object.values(row));
 const applyAll = (db, entries) => {
   for (const e of entries) if (e.tier === 'born-off-chain') db.exec(readFileSync(e.file, 'utf8'));
 };
@@ -1409,8 +1392,34 @@ test('a current archive cut down to look like one from before the upgrade is ref
   assert.throws(() => convert({ ...stated, d1: { ...stated.d1, migrations: ['x'] } }), /not a list of migration names/);
   // Only some of what the upgrade added.
   const db = migrated(MIGRATIONS.filter((m) => m < '0162'));
-  const { archive } = await exportArchiveDb(asD1(db));
-  assert.throws(() => convert({ version: 1, d1: { archive } }), /omits live column\(s\) min_term_days/);
+  // The nightly publishes no such archive (#4944 r5). One an older backup
+  // Worker wrote is refused here.
+  await assert.rejects(exportArchiveDb(asD1(db)), /omits live column\(s\) min_term_days/);
+  const { archive } = await exportArchiveDb(asD1(migrated()));
+  const older = archive.map((t) => (t.name === 'signed_offers' ? { ...t, schema: t.schema.filter((c) => c.name !== 'min_term_days') } : t));
+  assert.throws(() => convert({ version: 1, d1: { archive: older } }), /omits live column\(s\) min_term_days/);
+});
+
+test('after any number of migrations the nightly publishes only what the restore takes, with what it held (#4944 r5)', async () => {
+  const taken = [];
+  for (let n = 1; n <= MIGRATIONS.length; n++) {
+    const db = migrated(MIGRATIONS.slice(0, n));
+    let out;
+    try {
+      insert(db, 'user_thresholds', user('0xaa'));
+      out = await exportArchiveDb(asD1(db));
+    } catch (e) {
+      assert.match(e.message, /BACKUP ABORT|no such table|no column/);
+      continue;
+    }
+    assert.equal(out.refused, null, MIGRATIONS[n - 1]);
+    const entries = convertD1({ version: 1, d1: { archive: out.archive, migrations: out.migrations } }, outDir());
+    assert.equal(entries.find((e) => e.name === 'user_thresholds').rowCount, 1, MIGRATIONS[n - 1]);
+    taken.push(MIGRATIONS[n - 1].slice(0, 4));
+  }
+  // Refused only while this release's own migrations are part-way.
+  assert.ok(taken.includes('0160') && taken.includes('0165'));
+  assert.deepEqual(taken.filter((m) => m > '0160' && m < '0165'), []);
 });
 
 test('an archive that states its migrations is refused when a table they made is missing (#4944 r4)', async () => {

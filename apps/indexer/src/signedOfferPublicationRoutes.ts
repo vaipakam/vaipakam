@@ -11,7 +11,8 @@
  *     until the maker cancels it on chain.
  *
  *   GET /signed-offers/status?chainId=&orderHash= — the order's publication
- *     (not held, scheduled with its time, listed since, withdrawn at) and, for
+ *     (not held, scheduled with its time, listed since, not listed and why,
+ *     withdrawn at) and, for
  *     a held order, its state from indexed events (open, partly filled with
  *     what remains, filled, cancelled, expired). There is no list of a
  *     signer's orders: the hash can only be computed from the whole order,
@@ -22,7 +23,12 @@
  *     answer never carries a taker list, a proof or a taker. For an order the
  *     book does not hold, the app reads the order's state from the chain.
  *
- * Times are the chain's indexed time (`ingested-before-time`), the clock the
+ * `listed` means the shared book (`GET /signed-offers`) lists the order now.
+ * Each condition of the book is asked here in the book's own SQL, never
+ * restated, so the two cannot disagree (#4944 r5). The book leaves out an
+ * expired order by the server's clock, so this does too.
+ *
+ * Other times are the chain's indexed time (`ingested-before-time`), the clock the
  * hold is released on (`signedOfferPublic.ts`), never the server's.
  */
 import { type Address, type Hex } from 'viem';
@@ -35,12 +41,14 @@ import {
   type AccountCodeReader,
   type HashSignatureChecker,
 } from '@vaipakam/lib/hashSignature';
+import { signedOfferCurrentSql, signedTakeableSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
 import { type Env } from './env';
 import { chainConfig, jsonResponse } from './signedOfferRoutes';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { ceilingOf } from './signedOfferEip712';
 import { marketPairSummaryStatements } from './marketSummary';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
+import { signedOfferPublicSql } from './signedOfferPublic';
 
 const HEX64 = /^0x[0-9a-fA-F]{64}$/;
 
@@ -152,7 +160,13 @@ export type PublicationStatus =
   // `from` is null only for a row stored before the book required an open
   // time: it is never listed.
   | { publication: 'scheduled'; from: number | null }
+  // In the shared book now.
   | { publication: 'listed'; since: number }
+  // Held, and the shared book will not list it: `state` says how it closed,
+  // it expired, it was signed in an earlier release's format, or its due date
+  // is now nearer than its interest schedule allows. The last two can never
+  // be taken again; withdrawing still removes the stored order.
+  | { publication: 'not-listed'; reason: 'closed' | 'expired' | 'earlier-format' | 'term-too-short' }
   // Held, but left out of the shared book until the rebuild has re-read its
   // state from the chain.
   | { publication: 'rechecking' };
@@ -167,8 +181,16 @@ export type HeldOrderState =
   // Its fills and cancels are being re-read after a reorg.
   | { state: 'unknown' };
 
+/** What the book's own SQL says of the order: each is 1 or 0. */
+interface BookVerdict {
+  is_current: number;
+  is_unexpired: number;
+  is_takeable: number | null;
+  is_public: number | null;
+}
+
 /** The columns both answers are read from. */
-interface HeldRow {
+interface HeldRow extends BookVerdict {
   status: string;
   filled_amount: string;
   amount: string;
@@ -188,6 +210,8 @@ export async function handleSignedOfferStatus(req: Request, env: Env): Promise<R
   const hashRaw = url.searchParams.get('orderHash');
   if (hashRaw === null || !HEX64.test(hashRaw)) return jsonResponse({ error: 'bad-order-hash' }, 400);
   const orderHash = hashRaw.toLowerCase();
+  // The book's clock for expiry and term (`GET /signed-offers`).
+  const now = Math.floor(Date.now() / 1000);
   try {
     // One batch, so the withdrawal record, the order and the chain's time are
     // one state: a withdrawal landing between separate reads would drop the
@@ -196,11 +220,16 @@ export async function handleSignedOfferStatus(req: Request, env: Env): Promise<R
       env.DB.prepare(`SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`).bind(chainId, orderHash),
 // signed-offer-read: keyed by the order hash, which only the maker and its
 // link holders can compute (#4810 status route).
+// takeable-term: asked as a column, to say why the book leaves the order out.
       env.DB.prepare(
         `SELECT status, filled_amount, amount, amount_max, expires_at, deadline, public_from, created_at,
-                replay_pending_through
+                replay_pending_through,
+                ${signedOfferCurrentSql('signed_offers')} AS is_current,
+                ${signedUnexpiredSql('', '?')} AS is_unexpired,
+                ${signedTakeableSql('', '?')} AS is_takeable,
+                ${signedOfferPublicSql('')} AS is_public
            FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
-      ).bind(chainId, orderHash),
+      ).bind(now, now, now, chainId, orderHash),
       env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`).bind(chainId, INGESTED_BEFORE_TIME_KIND),
     ])) as [D1Result<{ withdrawn_at: number }>, D1Result<HeldRow>, D1Result<{ last_block: number }>];
     // Final, whatever the chain is being re-read for.
@@ -211,33 +240,32 @@ export async function handleSignedOfferStatus(req: Request, env: Env): Promise<R
     // The chain's indexed time, or null before the indexer has caught up.
     const time = times.results[0];
     const chainTime = time ? Number(time.last_block) : null;
-    return jsonResponse({ chainId, orderHash, chainTime, ...publicationOf(row, chainTime), ...heldStateOf(row, chainTime) });
+    return jsonResponse({ chainId, orderHash, chainTime, ...publicationOf(row), ...heldStateOf(row, chainTime) });
   } catch (err) {
     console.error('[signedOfferPublication] status read failed', redactedError(err));
     return jsonResponse({ error: 'lookup-failed' }, 500);
   }
 }
 
-/** Listed from the open time, or from when the consent arrived (the row's
- *  creation) if that is later. Before the indexer has a chain time, a held
- *  order is scheduled, never listed. */
-export function publicationOf(
-  row: Pick<HeldRow, 'public_from' | 'created_at' | 'replay_pending_through'>,
-  chainTime: number | null,
-): PublicationStatus {
+/** Where the order stands in the book, by the book's own conditions. Listed
+ *  from the open time, or from when the consent arrived (the row's creation)
+ *  if that is later. Before the indexer has a chain time, a held order is
+ *  scheduled, never listed. */
+export function publicationOf(row: Omit<HeldRow, 'filled_amount' | 'amount' | 'amount_max' | 'expires_at' | 'deadline'>): PublicationStatus {
   if (row.replay_pending_through !== null) return { publication: 'rechecking' };
+  if (row.is_current !== 1) return { publication: 'not-listed', reason: 'earlier-format' };
+  if (row.status !== 'active') return { publication: 'not-listed', reason: 'closed' };
+  if (row.is_unexpired !== 1) return { publication: 'not-listed', reason: 'expired' };
+  if (row.is_takeable !== 1) return { publication: 'not-listed', reason: 'term-too-short' };
   if (row.public_from === null) return { publication: 'scheduled', from: null };
   const from = Math.max(Number(row.public_from), Number(row.created_at));
-  if (Number(row.public_from) === 0 || (chainTime !== null && chainTime >= Number(row.public_from))) {
-    return { publication: 'listed', since: from };
-  }
-  return { publication: 'scheduled', from };
+  return row.is_public === 1 ? { publication: 'listed', since: from } : { publication: 'scheduled', from };
 }
 
 /** The state the indexed events give. An order past its expiry or signature
  *  deadline by the chain's indexed time is expired. */
 export function heldStateOf(
-  row: Omit<HeldRow, 'public_from' | 'created_at'>,
+  row: Omit<HeldRow, 'public_from' | 'created_at' | keyof BookVerdict>,
   chainTime: number | null,
 ): HeldOrderState {
   if (row.replay_pending_through !== null) return { state: 'unknown' };
