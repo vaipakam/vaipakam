@@ -130,6 +130,10 @@ describe('borrow now with signed lender orders (#4786 part 2)', () => {
     const rc = borrowNowReceipt(review({ signed: { kind: 'unread', why: 'book' } as never }), A, null, copy);
     expect(rc.rows.find((r) => r.label === 'borrowNow.rowSigned')?.value).toEqual({ kind: 'unknown', why: 'borrowNow.signedUnread' });
   });
+  it('says signed orders are switched off, never leaves them out silently', () => {
+    const rc = borrowNowReceipt(review({ signed: { kind: 'off' } }), A, null, copy);
+    expect(rc.rows.find((r) => r.label === 'borrowNow.rowSigned')?.value).toEqual({ kind: 'text', text: 'borrowNow.signedOff' });
+  });
   it('a changed signed fill asks for a new confirmation', () => {
     expect(borrowNowKey(withSigned())).not.toBe(borrowNowKey(withSigned({ signedFills: [{ ...signedFill, rateBps: 700n }] })));
   });

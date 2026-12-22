@@ -102,3 +102,17 @@ describe('the signed accept terms', () => {
     expect(freshNonce((b) => b.fill(0))).toBe(0n);
   });
 });
+
+describe('a rate-linked offer', () => {
+  const ctx = { acceptor: BORROWER, linkedLoanId: 0n, riskTermsHash: `0x${'00'.repeat(32)}` as Hex, nonce: 1n, deadline: 9n, illiquidLending: false, illiquidCollateral: false };
+  it('is signed at the reviewed rate on either side', () => {
+    expect(buildAcceptTerms(offer({ rateLinked: true }), { ...ctx, reviewedRateBps: 640n }).interestRateBps).toBe(640n);
+    expect(buildAcceptTerms(offer({ rateLinked: true, offerType: OFFER_BORROWER }), { ...ctx, reviewedRateBps: 640n }).interestRateBps).toBe(640n);
+  });
+  it('is never signed without one', () => {
+    expect(() => buildAcceptTerms(offer({ rateLinked: true }), ctx)).toThrow();
+  });
+  it('changes nothing for an offer with no link', () => {
+    expect(buildAcceptTerms(offer(), { ...ctx, reviewedRateBps: 640n }).interestRateBps).toBe(500n);
+  });
+});

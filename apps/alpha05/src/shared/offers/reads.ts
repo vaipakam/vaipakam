@@ -156,6 +156,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     expiresAt: BigInt(raw.expiresAt as bigint | number),
     accepted: Boolean(raw.accepted),
     creatorFull: Boolean(raw.creatorFull),
+    rateLinked: Number(raw.linkKind ?? 0) !== 0,
   };
 }
 

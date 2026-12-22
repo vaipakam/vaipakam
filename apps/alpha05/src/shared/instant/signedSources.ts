@@ -373,9 +373,10 @@ export function gatherSteps(borrowingId: bigint, loanIds: readonly bigint[]): Ba
 }
 
 /** The terms the borrower signs for one signed fill: the order as the fill
- *  stores it, bound to the order's hash. */
-export function signedFillTerms(s: SignedSource, ctx: Omit<AcceptContext, 'offerKey' | 'linkedLoanId' | 'sale'>): AcceptTermsMessage {
-  return buildAcceptTerms(storedOfferFromSigned(s.order.order), { ...ctx, linkedLoanId: 0n, offerKey: s.order.orderHash });
+ *  stores it, bound to the order's hash, at the rate the review showed
+ *  (the preview's, which a rate-linked order's own figure does not give). */
+export function signedFillTerms(s: SignedSource, ctx: Omit<AcceptContext, 'offerKey' | 'linkedLoanId' | 'sale' | 'reviewedRateBps'>): AcceptTermsMessage {
+  return buildAcceptTerms(storedOfferFromSigned(s.order.order), { ...ctx, reviewedRateBps: s.rateBps, linkedLoanId: 0n, offerKey: s.order.orderHash });
 }
 
 // ─── The outcome ──────────────────────────────────────────────────────────

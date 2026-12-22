@@ -16,6 +16,7 @@ import {
   groupingFor,
   instantResultOfBatch,
   signedOutsideBorrowing,
+  signedFillTerms,
   signedSource,
   splitSigned,
   type SignedSource,
@@ -276,5 +277,17 @@ describe('instantResultOfBatch', () => {
     ) as readonly unknown[];
     expect(decoded[0]).toBe(10n);
     expect(instantResultOfBatch([{ success: true, returnData: '0x' }], 1)).toBeNull();
+  });
+});
+
+describe('the rate a signed fill is signed at', () => {
+  const ctx = { acceptor: BORROWER, riskTermsHash: `0x${'00'.repeat(32)}` as Hex, nonce: 1n, deadline: 9n, illiquidLending: false, illiquidCollateral: false };
+  const source = (patch: Partial<SignedOrderWire>, rateBps: bigint): SignedSource =>
+    ({ order: { order: order(patch), orderHash: `0x${'11'.repeat(32)}` }, rateBps, amount: 100n, collateral: 500n, fee: 0n, makerFree: null }) as unknown as SignedSource;
+  it('a rate-linked order is signed at the reviewed rate, not its floor', () => {
+    expect(signedFillTerms(source({ linkKind: '1' } as never, 710n), ctx).interestRateBps).toBe(710n);
+  });
+  it('an order with no link keeps its own rate, which the protocol matches exactly', () => {
+    expect(signedFillTerms(source({}, 710n), ctx).interestRateBps).toBe(625n);
   });
 });

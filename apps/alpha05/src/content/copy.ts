@@ -6258,6 +6258,7 @@ export const copy = {
     // #4786 — signed lender orders taken whole in the same transaction.
     loanSigned: B('{{amount}} at {{rate}}% a year from a signed lender order, locking {{collateral}}'),
     rowSigned: B('Signed lender orders'),
+    signedOff: A('This app has signed lender orders switched off for this borrow, so none was looked for. You can still take one by itself on the Rate desk.'),
     signedUsed: B('{{count}} taken whole, {{amount}} in all'),
     signedNone: B('None on this pair can be taken whole within your terms'),
     signedLeft: A('{{count}} more open signed orders were not checked, so they are not in this borrow.'),

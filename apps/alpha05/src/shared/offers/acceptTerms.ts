@@ -129,6 +129,10 @@ export interface StoredOffer {
   lifecycleFlex: number;
   expiresAt: bigint;
   accepted: boolean;
+  /** The offer's rate follows a market link (#3635 A): its typed rates are
+   *  only bounds, and a fill opens at the rate the protocol's preview gives.
+   *  An offer read before links existed is not linked. */
+  rateLinked?: boolean;
   /** Whether the creator opted into the Full fee tariff (OFF-22). Not in
    *  the signature: the protocol confirms it as the loan opens. */
   creatorFull: boolean;
@@ -161,6 +165,12 @@ export interface AcceptContext {
   riskTermsHash: Hex;
   nonce: bigint;
   deadline: bigint;
+  /** The rate the review showed, from the protocol's preview of this fill.
+   *  On a rate-linked offer it is what the acceptor signs: the protocol
+   *  reads the signed rate there as the acceptor's own limit
+   *  (`RateLinkFacet.originationRate`), so the offer's typed bound would
+   *  refuse the very rate reviewed. Every other offer signs its stored rate. */
+  reviewedRateBps?: bigint;
   /** Which legs the review showed as illiquid. The acknowledgement names an
    *  asset only when the reader was shown that leg as illiquid; a leg the
    *  protocol finds illiquid at accept that the review did not show is
@@ -192,6 +202,9 @@ export interface AcceptContext {
  *  fee tariff is never opted into here (an Advanced option, RW-20). */
 export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTermsMessage {
   const { amount, rateBps } = roleTerms(o);
+  const linked = o.rateLinked === true && o.assetType === ASSET_ERC20;
+  // Never signed at a rate nobody was shown.
+  if (linked && ctx.reviewedRateBps === undefined) throw new Error('a rate-linked offer is accepted at its reviewed rate');
   return {
     acceptor: ctx.acceptor,
     offerCreator: o.creator,
@@ -201,7 +214,7 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     collateralAsset: o.collateralAsset,
     amount: ctx.sale?.principal ?? amount,
     collateralAmount: ctx.sale?.collateralAmount ?? o.collateralAmount,
-    interestRateBps: rateBps,
+    interestRateBps: linked ? ctx.reviewedRateBps! : rateBps,
     durationDays: ctx.sale?.durationDays ?? o.durationDays,
     tokenId: o.tokenId,
     collateralTokenId: o.collateralTokenId,

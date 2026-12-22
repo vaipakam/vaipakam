@@ -219,15 +219,16 @@ const GROUPING_KEY = {
 
 const WHY_KEY = { route: 'borrowNow.signedWhyRoute', 'no-index': 'borrowNow.signedWhyNoIndex', book: 'borrowNow.signedWhyBook' } as const;
 
-/** #4786 — what the review knows of the signed lender orders: nothing when
- *  the switch is off; why none is used when they were not read; otherwise
+/** #4786 — what the review knows of the signed lender orders: that this
+ *  site does not use them, when its switch is off; why none is used when they were not read; otherwise
  *  how many are taken whole, how many were not checked and whether the book
  *  answered in part. */
 function signedStateRows(r: BorrowNowReview, meta: TokenMetaMap | null, copy: CopyAccess): ReceiptRow[] {
   const { text, format } = copy;
   const s = r.signed;
-  if (s === undefined || s.kind === 'off') return [];
+  if (s === undefined) return [];
   const label = text('borrowNow.rowSigned');
+  if (s.kind === 'off') return [{ label, value: { kind: 'text', text: text('borrowNow.signedOff') }, binding: false }];
   if (s.kind === 'unread') return [{ label, value: { kind: 'unknown', why: format('borrowNow.signedUnread', { why: text(WHY_KEY[s.why]) }) }, binding: false }];
   const fills = r.signedFills ?? [];
   const totals = signedTotals(r);
