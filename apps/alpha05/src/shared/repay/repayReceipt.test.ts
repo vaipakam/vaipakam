@@ -107,3 +107,9 @@ describe('repay receipt, a payer who does not hold the borrower position (#3769)
     expect(repayReceipt(review, A, null, fmt, ON).consequences.map(String).some((x) => x.startsWith('repay.loseThirdParty'))).toBe(false);
   });
 });
+
+it('breaks out the excess over principal using the current payoff, not the approval cap', () => {
+  const excess = (r: RepayReview) => repayReceipt(r, A, null, copy, ON).rows.find(row => row.label === 'repay.abovePrincipal');
+  expect(excess(review)?.value).toEqual({ kind: 'amount', asset: A, amount: 1n });
+  expect(excess({ ...review, payoff: { ...review.payoff, now: 100n } })).toBeUndefined();
+});

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { WhyLink } from '../../shared/help/WhyLink';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 
 /** The browser-local record of which cards were dismissed. A per-viewer
@@ -56,8 +57,7 @@ export function FirstRunCards() {
       <ul className="first-run-cards">
         {showing.map((c) => (
           <li key={c.id} className="card" data-card={c.id}>
-            <h3>{text(c.title)}</h3>
-            <p className="tier-b">{text(c.line)}</p>
+            <WhyLink summaryKey={c.title} detailKey={c.line} />
             <button type="button" className="btn" onClick={() => dismiss([c.id])}>
               {text('home.firstRunDismiss')}
             </button>

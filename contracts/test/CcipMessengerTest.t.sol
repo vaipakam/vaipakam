@@ -28,6 +28,12 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
  *         receive→send path the buy flow depends on.
  */
 contract CcipMessengerTest is Test {
+    // The receiver gas each test message carries. The mock router gives the
+    // receiver exactly this, as CCIP does, and the test recipients store what
+    // they receive (and one sends again from inside its callback), so it is
+    // sized for that work; these tests are about routing, not gas.
+    uint256 internal constant RECIPIENT_GAS = 1_000_000;
+
     // Logical chains under test (the messengers actually run on the
     // foundry default chain id; routing keys off the configured selectors).
     uint256 internal constant CHAIN_A = 8453; // "Base"
@@ -110,7 +116,7 @@ contract CcipMessengerTest is Test {
 
         vm.prank(address(handlerA));
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, payload, _noTokens(), 200_000
+            address(messengerA), CHAIN_B, payload, _noTokens(), RECIPIENT_GAS
         );
         assertEq(router.pendingCount(), 1, "one message captured");
 
@@ -136,7 +142,7 @@ contract CcipMessengerTest is Test {
             CHAIN_B,
             abi.encode("buy"),
             _oneToken(address(token), amount),
-            200_000
+            RECIPIENT_GAS
         );
         // The adapter pulled the tokens from the handler.
         assertEq(token.balanceOf(address(handlerA)), 0, "handler debited");
@@ -154,7 +160,7 @@ contract CcipMessengerTest is Test {
 
     function test_QuoteMessageFee_ReturnsRouterFee() public view {
         uint256 q = handlerA.quote(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
         assertEq(q, fee, "quote == router fee");
     }
@@ -174,7 +180,7 @@ contract CcipMessengerTest is Test {
         uint256 overpay = 0.5 ether;
 
         handlerA.send{value: fee + overpay}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
 
         assertEq(
@@ -193,7 +199,7 @@ contract CcipMessengerTest is Test {
             )
         );
         handlerA.send{value: fee - 1}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
     }
 
@@ -207,7 +213,7 @@ contract CcipMessengerTest is Test {
             )
         );
         messengerA.sendMessage{value: fee}(
-            CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
     }
 
@@ -218,7 +224,7 @@ contract CcipMessengerTest is Test {
             )
         );
         handlerA.send{value: fee}(
-            address(messengerA), 999, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), 999, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
     }
 
@@ -240,7 +246,7 @@ contract CcipMessengerTest is Test {
 
     function test_CcipReceive_RevertWhen_UnauthorizedSourceMessenger() public {
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
         // Re-point chain A's messenger to an impostor — the inbound message
         // still carries the real messengerA as its sender. Clear-before-
@@ -262,7 +268,7 @@ contract CcipMessengerTest is Test {
 
     function test_CcipReceive_RevertWhen_UnconfiguredSelector() public {
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
         // Deliver claiming an origin selector messengerB has no mapping for.
         vm.expectRevert(
@@ -275,7 +281,7 @@ contract CcipMessengerTest is Test {
 
     function test_CcipReceive_RevertWhen_UnknownChannel() public {
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
         vm.prank(owner);
         messengerB.registerChannel(CHANNEL, address(0));
@@ -290,7 +296,7 @@ contract CcipMessengerTest is Test {
 
     function test_CcipReceive_RevertWhen_NoChannelPeer() public {
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
         vm.prank(owner);
         messengerB.setChannelPeer(CHANNEL, CHAIN_A, address(0));
@@ -311,13 +317,13 @@ contract CcipMessengerTest is Test {
 
         vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
     }
 
     function test_Pause_FreezesReceive_ThenReExecutable() public {
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
         vm.prank(guardian);
         messengerB.pause();
@@ -366,11 +372,11 @@ contract CcipMessengerTest is Test {
     function test_ReceiveThenSend_NoDeadlock() public {
         // handler B will, inside its inbound callback, send a message back.
         handlerB.armResend(
-            address(messengerB), CHAIN_A, abi.encode("ack"), 100_000, fee
+            address(messengerB), CHAIN_A, abi.encode("ack"), RECIPIENT_GAS, fee
         );
 
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("req"), _noTokens(), 200_000
+            address(messengerA), CHAIN_B, abi.encode("req"), _noTokens(), RECIPIENT_GAS
         );
         router.deliver(0, SEL_A);
 
@@ -688,7 +694,7 @@ contract CcipMessengerTest is Test {
     function test_PeerRotation_StrandedMessageRecoverableByRollback() public {
         // Send under the old peer, then rotate without draining.
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
         address newPeer = address(0xBEEF);
         vm.startPrank(owner);
@@ -753,7 +759,7 @@ contract CcipMessengerTest is Test {
     function test_CcipReceive_SourceSenderIsTheVerifiedOriginator() public {
         bytes memory payload = abi.encode("round-trip");
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, payload, _noTokens(), 100_000
+            address(messengerA), CHAIN_B, payload, _noTokens(), RECIPIENT_GAS
         );
         router.deliver(0, SEL_A);
 
@@ -777,7 +783,7 @@ contract CcipMessengerTest is Test {
         // attributed to a contract that never sent it.
         address rotatedTo = address(0xBEEF);
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("pre-rotation"), _noTokens(), 100_000
+            address(messengerA), CHAIN_B, abi.encode("pre-rotation"), _noTokens(), RECIPIENT_GAS
         );
 
         vm.startPrank(owner);
@@ -858,7 +864,7 @@ contract CcipMessengerTest is Test {
             )
         );
         handlerA.send{value: fee}(
-            address(messengerA), CHAIN_B, abi.encode("x"), dup, 200_000
+            address(messengerA), CHAIN_B, abi.encode("x"), dup, RECIPIENT_GAS
         );
     }
 }

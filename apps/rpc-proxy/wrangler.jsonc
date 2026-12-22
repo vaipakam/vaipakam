@@ -106,7 +106,16 @@
     // from its own hostname until the cutover. An Origin check only stops
     // other sites' pages; a script can send any Origin, which is what the
     // rate limit above is for.
-    "FRONTEND_ORIGIN": "https://app.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
+    //
+    // https://alpha06.vaipakam.com is an EXTERNAL team's app on our
+    // subdomain, not built from this repository. It is listed for the test
+    // networks only (every chain this proxy serves today is a testnet), as a
+    // fallback for its reads when public network endpoints are unavailable,
+    // under the same per-caller rate limit as everyone else. On mainnet the
+    // proxy allows only apps we deploy and control: when mainnet chains join
+    // it, alpha06 stays off unless we have taken it over by then; until
+    // then it is a testnet-only entry.
+    "FRONTEND_ORIGIN": "https://app.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev,https://alpha06.vaipakam.com",
   },
 
   "observability": {

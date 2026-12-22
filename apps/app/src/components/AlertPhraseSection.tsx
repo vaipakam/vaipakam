@@ -17,14 +17,22 @@
  *    the latter the card names the network and offers each other network
  *    where this browser has Telegram linked, one approval each.
  *
- * The wallet signs a fingerprint of the phrase, never the phrase, so a
- * contract wallet's approval does not show it. A request waiting for such an
- * approval is kept in this browser without the phrase; finishing it asks the
- * owner to type the phrase again, checked against what was signed.
+ * #4888 — beside the phrase the owner may pick a marker, an emoji from one
+ * fixed list, shown before the phrase on the same messages. It is a
+ * recognition aid, never proof, and the card says so. The service never says
+ * which marker is set, only whether one is, so the picker starts at "no
+ * marker" and setting the phrase sets the marker with it.
+ *
+ * The wallet signs one fingerprint of the phrase and the marker, never
+ * either, so a contract wallet's approval shows neither. A request waiting
+ * for such an approval is kept in this browser without them; finishing it
+ * asks the owner to type the phrase and pick the marker again, checked
+ * against what was signed.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSwitchChain } from 'wagmi';
+import { ALERT_MARKER_NONE, ALERT_MARKERS } from '@vaipakam/lib/alertsMessage';
 import { chainDisplayName, SUPPORTED_CHAINS } from '../chain/chains';
 import { copy } from '../content/copy';
 import {
@@ -78,6 +86,7 @@ export function AlertPhraseSection({ address, chainId, signMessage, resume, onSe
   // The scope the last request here reported, until the status read says.
   const [lastScope, setLastScope] = useState<AlertPhraseScope | null>(null);
   const [phrase, setPhrase] = useState('');
+  const [marker, setMarker] = useState<number>(ALERT_MARKER_NONE);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setErrorText] = useState<string | null>(null);
@@ -111,17 +120,18 @@ export function AlertPhraseSection({ address, chainId, signMessage, resume, onSe
 
   function submit() {
     if (problem) return;
-    if (retyping && resume && !pendingPhraseMatches(resume, phrase)) {
+    if (retyping && resume && !pendingPhraseMatches(resume, phrase, marker)) {
       setError(copy.alerts.phraseMismatch);
       return;
     }
     void run(async () => {
-      const outcome = await setAlertPhrase(address, chainId, phrase, signMessage, retyping ? (resume ?? undefined) : undefined);
+      const outcome = await setAlertPhrase(address, chainId, phrase, marker, signMessage, retyping ? (resume ?? undefined) : undefined);
       if (outcome.kind === 'no-private-chat') {
         setError(copy.alerts.phraseLinkFirst, outcome.reference);
         return;
       }
       setPhrase('');
+      setMarker(ALERT_MARKER_NONE);
       setLastScope(outcome.scope);
       const saved = outcome.scope === 'network' ? copy.alerts.phraseSavedNetwork(network) : copy.alerts.phraseSaved;
       setNotice(outcome.groupLinked ? `${saved} ${copy.alerts.phraseGroupNote}` : saved);
@@ -175,6 +185,11 @@ export function AlertPhraseSection({ address, chainId, signMessage, resume, onSe
               ? null
               : copy.alerts.phraseStatusUnknown}
       </span>
+      {status.data?.kind === 'set' ? (
+        <span className="muted" data-testid="alert-phrase-marker-status">
+          {status.data.markerSet ? copy.alerts.phraseStatusMarkerSet : copy.alerts.phraseStatusMarkerNone}
+        </span>
+      ) : null}
       {retyping ? <span role="status">{copy.alerts.phraseRetype}</span> : null}
       <label className="stack" style={{ gap: 4 }}>
         <span>{copy.alerts.phraseLabel}</span>
@@ -191,6 +206,35 @@ export function AlertPhraseSection({ address, chainId, signMessage, resume, onSe
         />
       </label>
       <span className="muted" role={problem ? 'alert' : undefined}>{problem ? problemText(problem) : copy.alerts.phraseRules}</span>
+      <div className="stack" style={{ gap: 4 }}>
+        <span id="alert-marker-title">{copy.alerts.markerTitle}</span>
+        <span className="muted">{copy.alerts.markerBody}</span>
+        <div className="cluster" role="group" aria-labelledby="alert-marker-title" data-testid="alert-marker-picker">
+          <button
+            type="button"
+            className={marker === ALERT_MARKER_NONE ? 'btn btn-primary' : 'btn btn-secondary'}
+            aria-pressed={marker === ALERT_MARKER_NONE}
+            onClick={() => setMarker(ALERT_MARKER_NONE)}
+            disabled={disabled}
+          >
+            {copy.alerts.markerNone}
+          </button>
+          {ALERT_MARKERS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={marker === m.id ? 'btn btn-primary' : 'btn btn-secondary'}
+              aria-pressed={marker === m.id}
+              data-marker-id={m.id}
+              onClick={() => setMarker(m.id)}
+              disabled={disabled}
+            >
+              {m.emoji}
+            </button>
+          ))}
+        </div>
+        <span className="muted">{copy.alerts.markerRepick}</span>
+      </div>
       <div className="cluster" style={{ alignItems: 'center' }}>
         <button type="button" className="btn btn-primary" onClick={submit} disabled={disabled || phrase === '' || problem !== null}>
           {isSet ? copy.alerts.phraseChangeButton : copy.alerts.phraseSetButton}

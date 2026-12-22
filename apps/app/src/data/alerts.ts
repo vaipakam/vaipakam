@@ -41,6 +41,7 @@
 import {
   alertPhraseFingerprint,
   alertPhraseProblem,
+  isAlertMarkerId,
   buildAlertPhraseClearMessage,
   buildAlertPhraseMessage,
   buildAlertSettingsMessage,
@@ -59,6 +60,7 @@ import {
   signAndSendAlertRequest,
   type PendingAlertRequest,
 } from './alertRequest';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 /* The four signed messages (link, unlink, save settings, test alert) come from `@vaipakam/lib/alertsMessage`
  * (#2014) — ONE builder per action, imported by both this client and
@@ -145,7 +147,7 @@ export async function fetchPushStatus(): Promise<PushStatus> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${origin}/push/status`, { signal: ctrl.signal });
+    const res = await offChainFetch(`${origin}/push/status`, { signal: ctrl.signal });
     if (!res.ok) return UNKNOWN_PUSH_STATUS;
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     return { rail: parsePushStatus(data), billing: parsePushBilling(data) };
@@ -544,6 +546,32 @@ function signedRequestRefusal(res: PostResult): string | null {
 export interface TelegramLink {
   code: string;
   botUrl: string | null;
+  /** The bot's `@handle`, read from `botUrl`, so the card can say which bot
+   *  to send the code to from another Telegram account. Null when the link
+   *  names none. */
+  botName: string | null;
+}
+
+/** The message that links the account sending it: the bot's own `/start`
+ *  command with the code, exactly what the deep link sends. A Telegram
+ *  command, never translated. */
+export function telegramStartMessage(code: string): string {
+  return `/start ${code}`;
+}
+
+/** The `@handle` a `https://t.me/<handle>?start=…` deep link names, or null
+ *  for anything else. Telegram handles are 5 to 32 letters, digits and
+ *  underscores. */
+export function telegramBotName(botUrl: string | null): string | null {
+  if (!botUrl) return null;
+  try {
+    const u = new URL(botUrl);
+    if (u.protocol !== 'https:' || u.hostname !== 't.me') return null;
+    const name = u.pathname.replace(/^\//, '');
+    return /^[A-Za-z0-9_]{5,32}$/.test(name) ? `@${name}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Start the Telegram handshake: the wallet signs a free ownership
@@ -567,8 +595,9 @@ export async function issueTelegramLink(
   if (typeof code !== 'string' || !code) {
     throw failure(res, 'the alerts backend returned no link code');
   }
-  const botUrl = res.data?.bot_url;
-  return { code, botUrl: typeof botUrl === 'string' ? botUrl : null };
+  const raw = res.data?.bot_url;
+  const botUrl = typeof raw === 'string' ? raw : null;
+  return { code, botUrl, botName: telegramBotName(botUrl) };
 }
 
 /** Result of a test-alert round-trip (UX-012). `sent` proves delivery
@@ -676,8 +705,20 @@ export interface TelegramPendingChange {
 }
 
 /** The Telegram link on one network, as the alert service holds it. */
+/** The linked chat as the alert service last saw it at a handshake: a
+ *  private chat (one Telegram account) or a group, or `unknown` for a chat
+ *  linked before the service kept that record; and its label (the account's
+ *  @username or name, or the group's title), null when none was kept. */
+export interface TelegramLinkedChat {
+  kind: 'private' | 'group' | 'unknown';
+  label: string | null;
+}
+
+/** The Telegram link on one network, as the alert service holds it. `chat`
+ *  is null when the service did not say (an older service, or a status this
+ *  browser set itself after a test alert). */
 export type TelegramLinkStatus =
-  | { kind: 'linked'; linkedAt: number | null; pending: TelegramPendingChange | null }
+  | { kind: 'linked'; linkedAt: number | null; pending: TelegramPendingChange | null; chat: TelegramLinkedChat | null }
   | { kind: 'not-linked' };
 
 const posInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
@@ -699,7 +740,14 @@ export function parseTelegramLinkStatus(data: Record<string, unknown> | null, ch
       delaySeconds: Number.isSafeInteger(p.delay_seconds) && (p.delay_seconds as number) >= 0 ? (p.delay_seconds as number) : null,
     };
   }
-  return { kind: 'linked', linkedAt, pending };
+  let chat: TelegramLinkedChat | null = null;
+  if (data.chat !== null && data.chat !== undefined) {
+    const c = data.chat as Record<string, unknown>;
+    if (c.kind !== 'private' && c.kind !== 'group' && c.kind !== 'unknown') return null;
+    if (!(c.label === null || typeof c.label === 'string')) return null;
+    chat = { kind: c.kind, label: typeof c.label === 'string' && c.label.trim() !== '' ? c.label : null };
+  }
+  return { kind: 'linked', linkedAt, pending, chat };
 }
 
 /** Ask the alert service whether Telegram is linked for the wallet on
@@ -746,7 +794,9 @@ export type AlertPhraseScope = 'all' | 'network';
  *  seconds) and where it applies. The service never returns the phrase
  *  itself. `unknown` when it could not be asked. */
 export type AlertPhraseStatus =
-  | { kind: 'set'; setAt: number; scope: AlertPhraseScope | null }
+  // #4888 — `markerSet` says whether a recognition marker stands beside the
+  // phrase; the service never says which one.
+  | { kind: 'set'; setAt: number; scope: AlertPhraseScope | null; markerSet: boolean }
   | { kind: 'none' }
   | { kind: 'unknown' };
 
@@ -760,12 +810,12 @@ export async function fetchAlertPhraseStatus(wallet: string, chainId: number): P
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${origin}/telegram/phrase?wallet=${encodeURIComponent(wallet)}&chainId=${chainId}`, {
+    const res = await offChainFetch(`${origin}/telegram/phrase?wallet=${encodeURIComponent(wallet)}&chainId=${chainId}`, {
       signal: ctrl.signal,
     });
     if (!res.ok) return { kind: 'unknown' };
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (data?.set === true && typeof data.setAt === 'number') return { kind: 'set', setAt: data.setAt, scope: phraseScopeOf(data.scope) };
+    if (data?.set === true && typeof data.setAt === 'number') return { kind: 'set', setAt: data.setAt, scope: phraseScopeOf(data.scope), markerSet: data.markerSet === true };
     if (data?.set === false) return { kind: 'none' };
     return { kind: 'unknown' };
   } catch {
@@ -790,44 +840,50 @@ export type AlertPhraseOutcome =
 export { alertPhraseProblem };
 
 /**
- * Set the wallet's alert phrase. The wallet signs a text naming the phrase's
- * fingerprint, never the phrase, so a contract wallet's approval (which its
- * other owners and the chain may see) never shows it. A request that waits
- * for such an approval is kept in this browser WITHOUT the phrase: to finish
- * it, the owner types the phrase again and it must match what was signed
- * ({@link pendingPhraseMatches}).
+ * Set the wallet's alert phrase and its recognition marker (#4888; a listed
+ * marker id, or {@link ALERT_MARKER_NONE}). The wallet signs a text naming
+ * one fingerprint of both, never either, so a contract wallet's approval
+ * (which its other owners and the chain may see) shows neither. A request
+ * that waits for such an approval is kept in this browser WITHOUT them: to
+ * finish it, the owner types the phrase and picks the marker again, and both
+ * must match what was signed ({@link pendingPhraseMatches}).
  */
 export async function setAlertPhrase(
   wallet: `0x${string}`,
   chainId: number,
   phrase: string,
+  marker: number,
   signMessage: (message: string) => Promise<string>,
   resume?: PendingAlertRequest,
 ): Promise<AlertPhraseOutcome> {
   if (alertPhraseProblem(phrase)) throw new Error(copy.alerts.phraseInvalid);
+  if (!isAlertMarkerId(marker)) throw new Error(copy.alerts.phraseInvalid);
   let req: PendingAlertRequest;
   if (resume?.kind === 'set-phrase') {
-    if (!pendingPhraseMatches(resume, phrase)) throw new Error(copy.alerts.phraseMismatch);
+    if (!pendingPhraseMatches(resume, phrase, marker)) throw new Error(copy.alerts.phraseMismatch);
     req = resume;
   } else {
     req = newAlertRequest('set-phrase', wallet, chainId, '/telegram/phrase', { wallet, chain_id: chainId }, () => '');
-    const fingerprint = alertPhraseFingerprint(req.requestKey, phrase);
+    const fingerprint = alertPhraseFingerprint(req.requestKey, phrase, marker);
     req = {
       ...req,
       message: buildAlertPhraseMessage(wallet, chainId, fingerprint, req.issuedAt, requestKeyHash(req.requestKey)),
       context: { fingerprint },
     };
   }
-  const res = await signAndSendAlertRequest(req, signMessage, post, req === resume ? 'resume' : 'start', { phrase });
+  const res = await signAndSendAlertRequest(req, signMessage, post, req === resume ? 'resume' : 'start', { phrase, marker });
   if (res.status === 409 && res.data?.error === 'no-private-chat') return { kind: 'no-private-chat', reference: res.reference };
   if (!res.ok) throw failure(res, signedRequestRefusal(res) ?? `setting the alert phrase failed (${res.status})`);
   return { kind: 'set', groupLinked: res.data?.groupLinked === true, scope: phraseScopeOf(res.data?.scope) };
 }
 
-/** Whether `phrase` is the one a waiting set request signed for. */
-export function pendingPhraseMatches(pending: PendingAlertRequest, phrase: string): boolean {
+/** Whether `phrase` and `marker` are the pair a waiting set request signed
+ *  for. A marker off the list never matches. */
+export function pendingPhraseMatches(pending: PendingAlertRequest, phrase: string, marker: number): boolean {
   const fingerprint = (pending.context as { fingerprint?: unknown } | undefined)?.fingerprint;
-  return typeof fingerprint === 'string' && alertPhraseFingerprint(pending.requestKey, phrase) === fingerprint;
+  return (
+    typeof fingerprint === 'string' && isAlertMarkerId(marker) && alertPhraseFingerprint(pending.requestKey, phrase, marker) === fingerprint
+  );
 }
 
 /** Remove the wallet's alert phrase (its own signed text). Returns where

@@ -61,6 +61,9 @@ export interface PostDraft {
   parsed: ParsedPost;
   pair: PostPair;
   expiresAt: bigint;
+  /** #4734 bridge: the latest moment any part is due, for a request posted by
+   *  date; its term and `expiresAt` were set from it at review. */
+  dueBy?: bigint;
   /** #3773 — the integrator a kit link named and the reader kept. */
   integrator?: Hex;
 }

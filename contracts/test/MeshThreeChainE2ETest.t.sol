@@ -46,6 +46,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {MeshBusMessenger} from "./mocks/MeshBusMessenger.sol";
 import {RewardBroadcastV2} from "../src/interfaces/IRewardMessenger.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {CcipGas} from "../script/lib/CcipGas.sol";
 
 /**
  * @title  MeshThreeChainE2ETest
@@ -585,6 +586,68 @@ contract MeshThreeChainE2ETest is Test {
         _broadcast(dayId);
         _deliverBroadcastFor(dayId, ARB);
         _deliverBroadcastFor(dayId, OP);
+    }
+
+    // ─── Receive gas (CcipGas budget) ──────────────────────────────────────
+
+    /// @dev Make `data`'s call to `target` from `caller` with exactly `gas`,
+    ///      as CCIP gives a receiver exactly its message's limit. Run from a
+    ///      test marked `isolate`, so the call is its own transaction and
+    ///      pays cold storage as a live delivery does.
+    function _capped(address caller, address target, bytes memory data, uint256 gas)
+        private
+        returns (bool ok)
+    {
+        vm.prank(caller);
+        (ok,) = target.call{gas: gas}(data);
+    }
+
+    /**
+     * @notice The two receives every reward day makes, on real Diamonds, fit
+     *         the Diamond's share of the deployed CCIP limit with room to
+     *         spare: each mirror's report on Base, and Base's armed-day
+     *         broadcast on each mirror (the heaviest receive, the one that
+     *         ran out of gas on the testnet mirrors under 400,000). The bus
+     *         composes the packet inside the measured call, so the figure
+     *         errs high. The first delivery under a quarter of the budget
+     *         must fail, which shows the cap really binds here.
+     */
+    /// forge-config: default.isolate = true
+    function test_ReceiveGas_ReportAndBroadcastFitTheBudget() public {
+        uint256 gas = CcipGas.diamondTestGas();
+        _seedRecycled(ARB, 8);
+        _seedRecycled(OP, 8);
+        _seedAllInterest(5);
+        _arm(5);
+        _warpPast(6);
+        _allChainsCloseDay(5);
+
+        vm.chainId(BASE);
+        uint256 n = bus.reportCount();
+        assertEq(n, 2, "fixture: one report per mirror");
+        assertFalse(
+            _capped(address(this), address(bus), abi.encodeCall(MeshBusMessenger.deliverReport, (0)), gas / 4),
+            "fixture: a quarter of the budget is too little"
+        );
+        for (uint256 i; i < n; ++i) {
+            assertTrue(
+                _capped(address(this), address(bus), abi.encodeCall(MeshBusMessenger.deliverReport, (i)), gas),
+                "a mirror's report fits Base's receive budget"
+            );
+        }
+
+        _finalize(5);
+        _broadcast(5);
+        for (uint256 k; k < 2; ++k) {
+            uint256 i = bus.findBroadcast(5, k == 0 ? ARB : OP);
+            vm.chainId(bus.broadcastAt(i).destChainId);
+            assertTrue(
+                _capped(address(this), address(bus), abi.encodeCall(MeshBusMessenger.deliverBroadcast, (i)), gas),
+                "Base's broadcast fits the mirror's receive budget"
+            );
+        }
+        // The deliveries landed, not just returned.
+        _assertMirrorsArmedFrom(5);
     }
 
     // ─── Tests ─────────────────────────────────────────────────────────────
@@ -1736,6 +1799,7 @@ contract MeshThreeChainE2ETest is Test {
      *         when the fresh half is -- step 7's case -- short of dust entries
      *         whose floored share rounds to zero, which this scene does not seed.
      */
+    /// forge-config: default.isolate = true
     function test_E2E_1944_TheMirrorsDeliveryWait_IsBasesFundedDayList() public {
         // No arming step: the gate binds on every mirror by role (#1944).
         _arm(4);
@@ -1790,8 +1854,17 @@ contract MeshThreeChainE2ETest is Test {
         assertGt(liabL, 0, "fixture: OP reports a lender liability");
         assertGt(liabB, 0, "fixture: and a borrower liability");
         vm.chainId(BASE);
-        vm.prank(address(bus));
-        RewardAggregatorFacet(baseD).onCommitmentReportReceived(uint32(OP), 4, liabL, liabB);
+        // Delivered under the Diamond's share of the deployed CCIP limit (this
+        // test runs isolated, so the receive pays cold storage).
+        assertTrue(
+            _capped(
+                address(bus),
+                baseD,
+                abi.encodeCall(RewardAggregatorFacet.onCommitmentReportReceived, (uint32(OP), 4, liabL, liabB)),
+                CcipGas.diamondTestGas()
+            ),
+            "a mirror's commitment report fits Base's receive budget"
+        );
 
         _assertDeliveryLockstep(4, OP, true);
     }

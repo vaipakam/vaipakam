@@ -329,6 +329,7 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason: "the fee relayer's display copy (#4201), rewritten by the relayer on every run; its real limits and spend ledger are in the keeper's private database",
   },
+  keeper_step_status: { class: 'replay-derived', reason: 'recent keeper registry observations refreshed by the matcher, stale on restore' },
   push_rail_status: { class: 'replay-derived', reason: "the keeper's Push rail readiness, republished every watcher run; a restored copy would vouch for a stale configuration" },
   recycle_backing_snapshot: { class: 'replay-derived', reason: 'periodic snapshot of live contract state; re-captured by the scheduled pass, and a restored copy would republish a stale backing verdict' },
   recycle_series_state: { class: 'replay-derived', reason: 'one-time activity_events backfill marker; meaningless without the projection it guards' },
@@ -383,6 +384,11 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason:
       'accepted private sends awaiting a possible public copy (#3408); an empty table only forgets the public fallback for sends still pending, which lasts minutes, far less than a restore takes',
+  },
+  keeper_chain_only_journal: {
+    class: 'replay-derived',
+    reason:
+      "chain-only mode's uploaded journal (#4850), an audit copy of what the keeper machine sent while a database was down; the machine's own journal file is the source, and an empty table loses only the copy of past stays, never a send or a nonce",
   },
   safety_relayer_send: {
     class: 'replay-derived',
@@ -493,6 +499,14 @@ export const CLASSIFICATION = {
       'per-week count of what the internal match availability record\'s look limit left unread (#4144, keeper ' +
       'migration 0014), cleared WITH match_availability_episode; an empty table only under-states a past week\'s ' +
       'skipped count in an ops report',
+  },
+  keeper_machine: {
+    class: 'replay-derived',
+    reason:
+      'one status row per keeper machine (#4795), keeper-PRIVATE (keeper migration 0024): its role at its ' +
+      'last tick, build, signer, last update and readiness. Each machine rewrites its own row on every tick, ' +
+      'update and readiness run, so an empty table refills by itself; nothing acts on it but the status ' +
+      'report and the ops alerts, and the lease, not this row, decides which machine runs',
   },
   keeper_pass_run: {
     class: 'replay-derived',

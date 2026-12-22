@@ -12,6 +12,7 @@ import {
   exitBlockers,
   exitCall,
   exitChanged,
+  exitInstructionSet,
   exitOffer,
   exitReceipt,
   measureExit,
@@ -21,6 +22,7 @@ import {
   type ExitReview,
 } from '../../shared/runYourself/exit';
 import { skipText } from '../../shared/runYourself/standing';
+import { RunnerPostureLine } from './RunnerPostureLine';
 import { sendWrite } from '../../shared/tx/send';
 import { askThrough } from '../../shared/tx/simulate';
 import { useStoredValue, useTxNote } from '../../shared/tx/txStore';
@@ -63,7 +65,10 @@ export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder }: ExitRu
   const read = useOwnRead(['position', 'exit', diamond, loanId.toString()], (c) => readExit(c, diamond, loanId), { perBlock: true });
   const [open, setOpen] = useStoredValue<number>(`${exitKey(loanId)}:open`);
   const offer = read.data ? exitOffer(read.data, { account: own.account, borrowerHolder }) : null;
-  if (open === null && read.state !== 'failed' && offer === null) return null;
+  const set = read.data ? exitInstructionSet(read.data) : false;
+  // A live instruction shows the runner's posture even before the run is
+  // due, so the borrower can judge it before relying on it (#4582).
+  if (open === null && read.state !== 'failed' && offer === null && !set) return null;
   return (
     <ExitSection>
       <ReadState read={read}>{() => (offer ? <Offer offer={offer} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
@@ -77,6 +82,7 @@ function ExitSection({ children }: { children: React.ReactNode }) {
   return (
     <section className="home-section position-facts" aria-labelledby="position-exit-run" data-testid="position-exit-run">
       <h2 id="position-exit-run">{text('runYourself.sectionTitle')}</h2>
+      <RunnerPostureLine pass="exitRunner" />
       {children}
     </section>
   );

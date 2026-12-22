@@ -26,7 +26,7 @@ import { encodeWebAuthnSignature, packSafeSignatures, type OwnerSignature, type 
 import { addedOn, planOf, type PasskeyAccountRecord } from './store';
 import { cosigner } from './safeSetup';
 import { PasskeyRefusal } from './errors';
-import { readDelegation } from '../delegation';
+import { blocksSigning, readDelegation } from '../delegation';
 import { withOperationSlot } from './slot';
 import { type SentOperation } from './tracker';
 
@@ -108,7 +108,7 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     const co = cosignerOn(chainId);
     if (co === null) return [];
     const s = await readDelegation((a) => d.client(chainId).getCode(a), chainId, co);
-    if (s.kind === 'unknown') {
+    if (blocksSigning(s)) {
       throw new PasskeyRefusal(`The co-signing wallet is delegated to a contract you have not confirmed here (${s.delegate}), so nothing was signed. If you set it up, connect that wallet in this app and confirm it in the wallet notice.`);
     }
     return s.kind === 'unread' ? [co] : [];

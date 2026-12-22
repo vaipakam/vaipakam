@@ -498,6 +498,14 @@
         "ta",
         "zh"
       ]
+    },
+    "copy.copyTerms.versionLink": {
+      "reason": "\"Version\" is the ordinary French and German word for a document version, spelled as the English one; the sibling copyTerms keys in both bundles are localized.",
+      "source": "Version {{version}}",
+      "locales": [
+        "de",
+        "fr"
+      ]
     }
   }
 }

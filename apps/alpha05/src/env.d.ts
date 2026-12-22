@@ -4,6 +4,8 @@
  *  value is a stated posture (no indexer, no proxy), never a crash, and the
  *  build-time guards in vite.config.ts refuse the combinations that would
  *  ship a key or serve a mainnet unproxied. */
+declare const __DEVELOPER_DIGESTS__: readonly string[];
+
 interface ImportMetaEnv {
   readonly VITE_BUILD_HASH?: string;
   readonly VITE_BUILD_TIME?: string;

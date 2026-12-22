@@ -11,6 +11,7 @@ import { AlertDelivery } from '../src/alertDelivery';
 import type { ChainConfig, Env } from '../src/env';
 import { EpochFenceRefusal, assertEpochsHold, disarmEpochFence } from '../src/epochFence';
 import { putNotifyState } from '../src/db';
+import { reportScan } from '../src/stepStatus';
 import { resetSubmissionQueues, withSubmissionSlot } from '../src/submissionQueue';
 
 /** A run deadline no test reaches. */
@@ -96,11 +97,9 @@ describe('the alert seam', () => {
     });
     const env = { AGENT_ORIGIN: 'https://agent.example', KEEPER_AGENT_TOKEN: 'tok', PUSH_CHANNEL_PK: undefined } as unknown as Env;
     const alert = {
-      telegram: { diamond: OLD, message: { chainId: 84532, wallet: '0x' + 'a'.repeat(40), alert: { kind: 'hf' as const, band: 'warn' as const, loanId: 1, hf: 1.4 } } },
-      pushSubscriber: null,
-      text: 'hi',
-      pushTitle: 't',
-      deepLinkUrl: '',
+      diamond: OLD,
+      message: { chainId: 84532, wallet: '0x' + 'a'.repeat(40), alert: { kind: 'hf' as const, band: 'warn' as const, loanId: 1, hf: 1.4 } },
+      push: null,
     };
     armFenceReading([{ chain_id: 84532, diamond: NEW, reset_pending: 0 }], [CHAIN]);
     const alerts = new AlertDelivery(env);
@@ -168,6 +167,7 @@ describe('the write seam — the guard inside the statement', () => {
     // and its route refuses a request naming another Diamond instead.)
     // (#4201: the fee relayer's display copy and its queue marks join them.)
     expect([...written].sort()).toEqual([
+      'keeper_step_status',
       'notifications',
       'notify_state',
       'oracle_snapshot_state',
@@ -198,4 +198,21 @@ describe('the tick arms the fence for the process', () => {
       expect(s, `${f} does not reach a channel itself`).not.toMatch(/from '\.\/(telegram|push)'/);
     }
   });
+});
+
+it('reports roll scans only for the settled deployment and never overwrites newer observations', async () => {
+  const shared = createSharedD1();
+  const db = shared.d1 as D1Database;
+  const report = (at: number) => reportScan(db, 84532, OLD, 'roll', at, true);
+  const read = () => shared.db.prepare('SELECT diamond, observed_at, armed FROM keeper_step_status').all();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  armHeldFence([CHAIN]);
+  settleIndexer(shared, 84532, NEW);
+  await report(100);
+  expect(read()).toEqual([]);
+  settleIndexer(shared, 84532, OLD);
+  await report(101);
+  await report(103);
+  await report(102);
+  expect(read()).toEqual([{ diamond: OLD, observed_at: 103, armed: 1 }]);
 });

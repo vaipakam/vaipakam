@@ -42,6 +42,7 @@ import {
   type GraceRelayBlock,
   type GraceSaleOrder,
 } from '../data/graceSale';
+import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 type Meta = { decimals: number; symbol: string } | undefined;
 type Confirm = 'cancel' | 'opt' | 'own' | 'anyone' | null;
@@ -191,12 +192,13 @@ export function GraceSaleCard({
   const ownReady =
     typed !== null && typed.lot !== null && typed.start !== null && typed.end !== null && typed.buyer !== 'invalid';
 
-  async function run(fn: () => Promise<void>, message: string) {
+  async function run(fn: (flow: ReadGeneration) => Promise<void>, message: string) {
+    const flow = beginFlow();
     setError(null);
     setDone(null);
     setBusy(true);
     try {
-      await fn();
+      await fn(flow);
       setConfirm(null);
       setDone(message);
       void queryClient.invalidateQueries({ queryKey: ['graceSale'] });
@@ -217,14 +219,14 @@ export function GraceSaleCard({
       setConfirm(null);
       return;
     }
-    return run(async () => {
+    return run(async (flow) => {
       if (!typed || typed.lot === null || typed.start === null || typed.min === null || typed.end === null || typed.buyer === 'invalid') {
         throw new Error(copy.graceSale.formChanged);
       }
       const ext = await extension();
       const namedTaker = typed.buyer;
       const f = freshGraceOrderFields({ deadline: BigInt(typed.end), namedTaker, extension: ext });
-      await write('postGraceSale', [
+      await write(flow, 'postGraceSale', [
         BigInt(loanId),
         {
           lot: typed.lot,
@@ -241,16 +243,16 @@ export function GraceSaleCard({
   };
 
   const postAnyone = () =>
-    run(async () => {
+    run(async (flow) => {
       const ext = await extension();
       const f = freshGraceOrderFields({ deadline: BigInt(g.anyoneDeadline), namedTaker: null, extension: ext });
-      await write('postGraceSaleByAnyone', [BigInt(loanId), f.salt, f.makerTraits, ext]);
+      await write(flow, 'postGraceSaleByAnyone', [BigInt(loanId), f.salt, f.makerTraits, ext]);
     }, copy.graceSale.posted);
 
-  const cancel = () => run(async () => void (await write('cancelGraceSale', [BigInt(loanId)])), copy.graceSale.cancelled);
+  const cancel = () => run(async (flow) => void (await write(flow, 'cancelGraceSale', [BigInt(loanId)])), copy.graceSale.cancelled);
   const toggleOpt = () =>
     run(
-      async () => void (await write(g.optedOut ? 'clearAutoListOptOut' : 'optOutOfAutoList', [BigInt(loanId)])),
+      async (flow) => void (await write(flow, g.optedOut ? 'clearAutoListOptOut' : 'optOutOfAutoList', [BigInt(loanId)])),
       copy.graceSale.optChanged,
     );
 

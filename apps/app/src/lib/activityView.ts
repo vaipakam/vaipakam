@@ -60,6 +60,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // Loan lifecycle
   LoanInitiated: { label: 'Loan started', category: 'loan-open', priority: 90 },
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
+  // #4734 — the term worked out from the request's date, beside LoanInitiated.
+  LoanTermFromDueBy: { label: 'Loan term set by the repay-by date', category: 'loan-open', priority: 10 },
   // #4537 — a basket loan's collateral tokens, stated with its LoanInitiated.
   BasketLegsOpened: { label: 'Loan collateral basket set', category: 'loan-open', priority: 10 },
   // #4537 — each basket leg's tier and liquidation line, recorded at opening.

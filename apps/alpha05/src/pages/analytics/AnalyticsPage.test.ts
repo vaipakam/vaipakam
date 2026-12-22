@@ -79,7 +79,7 @@ describe('AnalyticsView', () => {
     expect(out).toContain('30 s ago');
     expect(out).toContain('Counted since this deployment began at block 7');
     expect(out).toContain(`${chain.blockExplorer}/address/${DIAMOND}`);
-    expect(out).toContain('Nothing on this page comes from the app’s indexer database.');
+    expect(out).toContain('On-chain figures from');
   });
 
   it('never calls a block from the future fresh', () => {

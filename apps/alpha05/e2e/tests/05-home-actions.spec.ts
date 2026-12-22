@@ -1,5 +1,5 @@
 /**
- * Home's writes (matrix ACC-63 faucet, RW-07 fee-discount toggle, ACC-15
+ * Home's faucet (ACC-63) and Settings' fee discount (RW-07, with the ACC-15
  * Terms gate) through the shared signing flow: receipt, re-check, wallet,
  * progress, MEASURED outcome. Runs on the desktop and the phone project; each
  * run puts the state it starts from in place itself (consent reset through
@@ -92,9 +92,9 @@ test('the fee discount turns on and off with a measured outcome; with no Terms i
   await installPlatformToken(sc);
   await sc.diamondWrite('lender', 'setVPFIDiscountConsent', [false]);
   const { page, flags } = await launchWallet('lender');
-  await page.goto('/');
+  await page.goto('/settings#settings-fees');
   await connectWallet(page);
-  const section = page.getByRole('region', { name: 'Fee discount' });
+  const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
   await expect(section).toHaveAttribute('data-consent', 'off', { timeout: 60_000 });
   await expect(section).toContainText('Fee discount on Base Sepolia: off.');
 
@@ -130,12 +130,12 @@ test('with Terms in force, turning the discount on asks for them first; turning 
   const hash = keccak256(toHex('alpha05 e2e Terms v1'));
   await sc.diamondWrite('admin', 'publishTos', [1, hash]);
   const { page } = await launchWallet('borrower');
-  await page.goto('/');
+  await page.goto('/settings#settings-fees');
   await connectWallet(page);
   // Declined at Connect: the wallet keeps only its close-out actions, and
   // every action that takes on more keeps its own Terms gate.
   await closeOutOnly(page);
-  const section = page.getByRole('region', { name: 'Fee discount' });
+  const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
   await expect(section).toHaveAttribute('data-consent', 'off', { timeout: 60_000 });
 
   await section.getByRole('button', { name: 'Turn on' }).click();
@@ -178,9 +178,9 @@ test('a paused protocol closes the toggle in both directions and names the pause
   await sc.diamondWrite('admin', 'pause');
   try {
     const { page, flags } = await launchWallet('lender');
-    await page.goto('/');
+    await page.goto('/settings#settings-fees');
     await connectWallet(page);
-    const section = page.getByRole('region', { name: 'Fee discount' });
+    const section = page.getByTestId('settings-fees').getByRole('region', { name: 'Fee discount', exact: true });
     await expect(section).toContainText('The protocol is paused, so this setting cannot be changed in either direction', { timeout: 60_000 });
     await expect(section).toContainText('Full and partial repayment and adding collateral stay open');
     await expect(section.getByRole('button', { name: /Turn (on|off)/ })).toHaveCount(0);

@@ -220,7 +220,7 @@ test('Terms published while an agreement review is open stop it before the walle
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   // Either the review's own re-check or the app-wide hold stops it first;
   // both send nothing.
-  await expect(page.getByRole('dialog', { name: 'Terms of Service' })).toContainText('Using this app with your wallet needs the Terms of Service', { timeout: 60_000 });
+  await expect(page.getByRole('dialog', { name: 'Terms of Service' })).toContainText('and the risks below. Confirm in your wallet', { timeout: 60_000 });
   expect(flags.sentTransactions).toBe(sent);
   await fitsWidth(page);
 });

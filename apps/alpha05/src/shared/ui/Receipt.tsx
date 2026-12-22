@@ -66,7 +66,14 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
     (receipt.ifWrong !== undefined && textCut(receipt.ifWrong));
   return (
     <section className="receipt" aria-label={receipt.title}>
-      <h2>{receipt.title}</h2>
+      <div className="receipt-heading">
+        <h2>{receipt.title}</h2>
+        <p className="receipt-prompts tier-b">
+          {receipt.afterPrompts
+            ? format('receipt.promptsThen', { count: String(receipt.prompts), after: String(receipt.afterPrompts) })
+            : format('receipt.prompts', { count: String(receipt.prompts) })}
+        </p>
+      </div>
       <dl className="facts">
         {receipt.rows.map((row, i) => {
           const v = values[i]!;
@@ -133,12 +140,7 @@ export function Receipt({ receipt, describeAsset, nowMs }: ReceiptProps) {
           })}
         </ul>
       )}
-      <p className="tier-b">
-        {receipt.afterPrompts
-          ? format('receipt.promptsThen', { count: String(receipt.prompts), after: String(receipt.afterPrompts) })
-          : format('receipt.prompts', { count: String(receipt.prompts) })}{' '}
-        {format('receipt.readAt', { age: formatAge((nowMs - receipt.readAt) / 1000) })}
-      </p>
+      <p className="receipt-read tier-b">{format('receipt.readAt', { age: formatAge((nowMs - receipt.readAt) / 1000) })}</p>
     </section>
   );
 }

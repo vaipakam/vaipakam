@@ -115,8 +115,11 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
 
   return (
     <section className="home-section offer-book" aria-labelledby="offer-book-title" data-testid="offer-book">
-      <h2 id="offer-book-title">{text(rentals ? 'offerBook.rentTitle' : 'offerBook.title')}</h2>
-      <p className="tier-b">{format(rentals ? 'offerBook.rentLead' : 'offerBook.lead', { chain: chain.name })}</p>
+      <div className="offers-heading-label">
+        <h2 id="offer-book-title">{text(rentals ? 'offerBook.rentTitle' : 'offerBook.title')}</h2>
+        <WhyLink summaryKey="offerBook.whySummary" detailKey="offerBook.why" contextId="offer-book-title" />
+      </div>
+      {rentals && <p className="tier-b">{format('offerBook.rentLead', { chain: chain.name })}</p>}
       {!rentals && (
         <div className="offers-filters" role="group" aria-label={text('offerBook.tabLabel')} data-testid="offer-book-tabs">
           {BOOK_TABS.map((t) => (
@@ -126,13 +129,6 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           ))}
         </div>
       )}
-      <div className="offers-filters" role="group" aria-label={text('offerBook.sideLabel')} data-testid="offer-book-sides">
-        {BOOK_SIDES.map((s) => (
-          <button key={s} type="button" aria-pressed={side === s} onClick={() => setSide(s)} data-testid={`offer-book-side-${s}`}>
-            {text((tab === 'rentals' ? RENT_SIDE_KEY : SIDE_KEY)[s])}
-          </button>
-        ))}
-      </div>
       {token !== null && (
         <div className="card" data-testid="offer-book-token" data-token={`${token.asset}:${token.tokenId}`}>
           <p className="tier-a">{format('offerBook.tokenOnly', { token: `${shortAddress(token.asset)} #${token.tokenId.toString()}` })}</p>
@@ -143,10 +139,19 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           )}
         </div>
       )}
-      <label className="choice">
-        <input type="checkbox" checked={hideMine} onChange={(e) => setHideMine(e.target.checked)} data-testid="offer-book-hide-mine" />
-        <span>{text('offerBook.hideMine')}</span>
-      </label>
+      <div className="offer-book-controls">
+        <div className="offers-filters" role="group" aria-label={text('offerBook.sideLabel')} data-testid="offer-book-sides">
+          {BOOK_SIDES.map((s) => (
+            <button key={s} type="button" aria-pressed={side === s} onClick={() => setSide(s)} data-testid={`offer-book-side-${s}`}>
+              {text((tab === 'rentals' ? RENT_SIDE_KEY : SIDE_KEY)[s])}
+            </button>
+          ))}
+        </div>
+        <label className="choice">
+          <input type="checkbox" checked={hideMine} onChange={(e) => setHideMine(e.target.checked)} data-testid="offer-book-hide-mine" />
+          <span>{text('offerBook.hideMine')}</span>
+        </label>
+      </div>
       {failed && fromChain === null && (
         <p className="tier-a" data-testid="offer-book-failed">
           {format(book.data ? 'offerBook.failedCached' : 'offerBook.failed', { reason })}
@@ -202,7 +207,9 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
             <p className="tier-b" data-testid="offer-book-token-none">
               {format('offerBook.tokenNone', { chain: chain.name })}
             </p>
-          ) : empty)}
+          ) : empty ?? (
+            <p className="tier-b home-empty">{format(tab === 'loans' ? 'offerBook.noLoans' : 'offerBook.noRentals', { chain: chain.name })}</p>
+          ))}
           {rows.length === 0 && inTab > 0 && (
             <p className="tier-b" data-testid="offer-book-filtered">
               {text('offerBook.filteredOut')}
@@ -222,7 +229,6 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           )}
         </>
       )}
-      <WhyLink summaryKey="offerBook.whySummary" detailKey="offerBook.why" />
     </section>
   );
 }

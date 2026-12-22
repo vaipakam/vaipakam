@@ -1,0 +1,578 @@
+import { DraftRisk } from './DraftRisk.tsx'
+import { WalletAction } from './walletContext.ts'
+import { Help } from './help/Guide.tsx'
+import {network} from './chains.ts'
+import type { Renewal } from './planning.ts'
+import { schedule, usable, displayTime } from './calendar.ts'
+import { InstantBorrow } from './Instant.tsx'
+import { Allocation } from './Allocation.tsx'
+import { allocate, type Preference } from './routing.ts'
+import { suggestedFill, type PickRate } from './orderBook.ts'
+import { Slider } from './Slider.tsx'
+import { PairAccess, useAccess } from './PairAccess.tsx'
+import { useState, useEffect } from 'react'
+import { ArrowRight } from 'lucide-react'
+import { type Address } from 'viem'
+import { type Pair, type Quote, exact, number, units, parse } from './model.ts'
+import { MarketAuto } from './Auto.tsx'
+import { EndDate } from './EndDate.tsx'
+import { smallerLoan, matches, exclusion, alternatives, utcDate } from './planning.ts'
+import { Token, Pages } from './ui.tsx'
+import { type Trade } from './protocol.ts'
+
+function approx(n: bigint) {
+  const text = number(units(n))
+  return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
+}
+export function Ticket({initialPost,
+  draft,
+  picked,
+  setBudget,
+  pair,
+  lend,
+  set,
+  date,
+  setDate,
+  days: d,
+  orders,
+  account,
+  connect,
+  review,
+}: {
+  initialPost:boolean; draft?: Renewal
+  picked?: PickRate
+  setBudget: (x: { apr: number; amount: bigint }) => void
+  pair: Pair
+  lend: boolean
+  set: (value: boolean) => void
+  date: string
+  setDate: (value: string) => void
+  days: number
+  orders: Quote[]
+  account?: Address
+  connect: () => void
+  review: (trade: Trade) => void
+}) {
+  const access = useAccess(pair, account)
+  const [preference, prefer] = useState<Preference>('balanced')
+  const [find, mode] = useState(!draft&&!initialPost)
+  const [auto, automate] = useState(false)
+  const [principal, amount] = useState(draft ? exact(draft.amount) : ''),
+    [security, lock] = useState(''),
+    [apr, rate] = useState('')
+  const a = parse(principal),
+    c = parse(security),
+    r = Number(parse(apr, 2))
+  const floor = access.data?.minimum ?? 0n
+  const [allow, toggle] = useState(true)
+  const [custom, minimize] = useState('')
+  const split = allow && access.data?.split === true
+  const minimum = custom ? parse(custom) : suggestedFill(a, floor)
+  const partial = split && minimum < a
+  const validMinimum = !split || (minimum >= floor && minimum > 0n && minimum <= a)
+  useEffect(() => {
+    if (!picked) return
+    if (picked.reset) {
+      amount('')
+      lock('')
+      minimize('')
+    }
+    mode(false)
+    automate(false)
+    rate(String(picked.rate / 100))
+  }, [picked])
+  const [fixed, fix] = useState(!!draft)
+  const [before, cutoff] = useState('')
+  const dated = fixed && !find && !lend
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!dated) return
+    const timer = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(timer)
+  }, [dated])
+  const windowEnd = dated ? schedule(date, d, before) : undefined
+  const openWindow = windowEnd && usable(windowEnd, d, BigInt(Math.floor(Date.now() / 1000)), 0n)
+  const ok =
+    (!dated || openWindow) &&
+    validMinimum &&
+    a >= floor &&
+    a > 0n &&
+    c > 0n &&
+    r > 0 &&
+    r <= 10000 &&
+    Number.isInteger(d) &&
+    d > 0 &&
+    d <= 365
+  const valid =
+    (!principal || a > 0n) &&
+    (!security || c > 0n) &&
+    (!apr || (r > 0 && r <= 10000)) &&
+    Number.isInteger(d) &&
+    d >= 0 &&
+    d <= 365
+  useEffect(() => {
+    setBudget({ apr: valid && !lend ? r : 0, amount: valid && !lend ? a : 0n })
+  }, [r, a, valid, lend, setBudget])
+  const query = {
+    lend,
+    pair: pair.id,
+    account,
+    amount: a,
+    collateral: c,
+    apr: r,
+    days: d || (lend ? Infinity : 0),
+  }
+  const now = Date.now() / 1000
+  const directPlan =
+    find && !lend && valid && account && a && access.data?.fee
+      ? allocate(orders, query, now, access.data.fee, preference)
+      : undefined
+  const list = find && valid ? matches(orders, query, now) : []
+  const smaller = find && valid && !list.length ? smallerLoan(orders, query, now) : undefined
+  const nearby = !lend && valid && (dated || (find && !list.length)) ? alternatives(orders, query, now) : []
+  const reasons = new Map<string, number>()
+  if (find && valid)
+    for (const o of orders) {
+      if (o.lender === lend || o.pair !== pair.id) continue
+      const why = exclusion(o, query, now)
+      if (why) reasons.set(why, (reasons.get(why) ?? 0) + 1)
+    }
+  return (
+    <aside className="panel ticket">
+      <div className="switch">
+        {[true, false].map((l) => (
+          <button
+            key={String(l)}
+            aria-pressed={lend === l}
+            onClick={() => {
+              if (l !== lend) {
+                amount('')
+                lock('')
+                rate('')
+                automate(l)
+                minimize('')
+                mode(!l)
+                set(l)
+              }
+            }}
+          >
+            {l ? 'Lend' : 'Borrow'}
+          </button>
+        ))}
+      </div>
+      {lend && network.id===84532 && <a className="privateEntry" href={'#/portfolio/private/'+pair.id}>Lend privately to one wallet →</a>}
+      <PairAccess key={pair.id + account} state={access} account={account} connect={connect} />
+      <div className="switch section">
+        {[true, false].map((x) => (
+          <button
+            key={String(x)}
+            aria-pressed={!auto && x === find}
+            onClick={() => {
+              automate(false)
+              mode(x)
+            }}
+          >
+            {x ? 'Find matches' : lend ? 'One-time' : 'Set rate'}
+          </button>
+        ))}
+        {lend && (
+          <button aria-pressed={auto} onClick={() => automate(true)}>
+            Auto-lend
+          </button>
+        )}
+      </div>
+      {auto ? (
+        account ? (
+          <MarketAuto
+            ready={access.ready}
+            key={account}
+            account={account}
+            pair={pair}
+            date={date}
+            setDate={setDate}
+          />
+        ) : (
+          <>
+            <p>One balance can fund multiple requests up to your deadline.</p>
+            <button className="primary" onClick={connect}>
+              <WalletAction />
+            </button>
+          </>
+        )
+      ) : (
+        <>
+          <h2>
+            {find ? 'Find a ' + (lend ? 'borrower' : 'lender') : lend ? 'New lending offer' : 'New borrow request'}<Help topic={lend ? 'lending/offers' : 'borrowing/routes'}/>
+          </h2>
+          {(pair.pledge === 'WETH' || pair.coin === 'WETH') && (
+            <small>WETH is the configured wrapped asset on {network.name}. Mock mWETH is a separate token.</small>
+          )}
+          {draft && dated && (
+            <p role="status">
+              New draft from expired request #{draft.id}. Only the remaining amount was copied. Check your balance
+              and choose new terms. Cancel the old order separately to release any locked funds.
+            </p>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (find) return
+              if (!account) connect()
+              else if (ok && access.ready)
+                review({
+                  pair,
+                  lend,
+                  amount: a,
+                  collateral: c,
+                  rate: r,
+                  days: d,
+                  limit: true,
+                  schedule: windowEnd,
+                  minimum: partial ? minimum : undefined,
+                })
+            }}
+          >
+            {!lend && !find && (
+              <div className="switch">
+                <button type="button" aria-pressed={!fixed} onClick={() => fix(false)}>
+                  Fixed term
+                </button>
+                <button type="button" aria-pressed={fixed} onClick={() => fix(true)}>
+                  Due on
+                </button>
+              </div>
+            )}
+            {!lend && valid && (dated || (find && !list.length)) && orders.length > 0 && (
+              <details className="dateOffers">
+                <summary>Compare posted amounts by due date</summary>
+                <small>
+                  Direct offers if funded today (UTC). Totals can require several loans. Amount, collateral and
+                  eligibility are checked at review.{' '}
+                  {find ? 'Picking a date sets the minimum term.' : 'Picking a date sets the requested due day.'}
+                </small>
+                {nearby.map((row) => (
+                  <button type="button" key={row.days} onClick={() => setDate(utcDate(Date.now(), row.days))}>
+                    <span>
+                      {utcDate(Date.now(), row.days)} · {row.days}d
+                    </span>
+                    <strong>From {row.best / 100}% APR</strong>
+                    <small>
+                      {approx(row.total)} {pair.coin} posted
+                    </small>
+                  </button>
+                ))}
+                {!nearby.length && <p>No compatible direct offers. Try adjusting your rate or collateral.</p>}
+              </details>
+            )}
+            <EndDate
+              optional={find}
+              date={date}
+              setDate={setDate}
+              label={
+                find
+                  ? lend
+                    ? 'Funds due by'
+                    : 'Borrow until at least'
+                  : dated
+                    ? 'Due on'
+                    : 'Target repayment date'
+              }
+            />
+            <label>
+              {find && lend ? 'Up to · ' : ''}Amount to {lend ? 'lend' : 'borrow'}
+              <span className="input">
+                <input
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={principal}
+                  onChange={(e) => amount(e.target.value)}
+                />
+                <Token coin={pair.coin} />
+                {pair.coin}
+              </span>
+            </label>
+            {!find && !!floor && (
+              <small>
+                Minimum order · {exact(floor)} {pair.coin}
+              </small>
+            )}
+            {lend && access.data && (
+              <Slider
+                label={pair.coin + ' wallet balance'}
+                value={principal}
+                set={amount}
+                min={!find && floor ? floor : 1n}
+                max={access.data.coin}
+              />
+            )}
+            <label>
+              {find ? (lend ? 'Minimum collateral' : 'Maximum collateral') : 'Collateral'}{' '}
+              {!find && (lend ? 'required' : 'to lock')}
+              <span className="input">
+                <input
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={security}
+                  onChange={(e) => lock(e.target.value)}
+                />
+                <Token coin={pair.pledge} />
+                {pair.pledge}
+              </span>
+            </label>
+            {!lend && access.data && (
+              <Slider
+                label={pair.pledge + ' wallet balance'}
+                value={security}
+                set={lock}
+                max={access.data.pledge}
+              />
+            )}
+            {!find && account && a>0n && c>0n && <DraftRisk key={[account,pair.id,lend,a,c].join(':')}
+              account={account} pair={pair} lend={lend} a={a} c={c} set={lend?lock:amount}/>}
+            <label>
+              {lend ? 'Minimum APR' : 'Maximum APR'}
+              <span className="input">
+                <input inputMode="decimal" placeholder="0.00" value={apr} onChange={(e) => rate(e.target.value)} />
+                %
+              </span>
+            </label>
+            <Slider label="Annual rate" value={apr} set={rate} max={10000n} unit="%" />
+            {find ? (
+              <>
+                <p>
+                  Lender offers start with the lowest APR. Borrower requests start with the highest APR. Each review takes one order on its own terms.{' '}
+                  {lend
+                    ? 'A direct take can close a request at its minimum.'
+                    : 'Early repayment reduces interest only on pro-rata loans. Each loan has a due date, even when you search any term.'}
+                </p>
+                {!lend && (
+                  <details className="routingOptions">
+                    <summary>Routing · {preference === 'balanced' ? 'Cost and loan count' : preference === 'fewest' ? 'Fewest loans' : 'Lowest cost'}</summary>
+                    <div className="row">
+                      {(['balanced', 'cost', 'fewest'] as const).map((value, i) => (
+                        <button type="button" key={value} aria-pressed={value === preference}
+                          className={value === preference ? 'primary' : ''} onClick={() => prefer(value)}>
+                          {['Cost and loan count', 'Lowest cost', 'Fewest loans'][i]}
+                        </button>
+                      ))}
+                    </div>
+                    <small>Applies to complete direct and instant routes. Cost and loan count favors fewer loans when each avoided loan costs up to 0.01% of principal extra. Lowest cost compares interest and opening fees. Fewer loans can save gas but may cost more in interest. Gas is estimated after signing.</small>
+                  </details>
+                )}
+                {!lend &&
+                  valid &&
+                  a > 0n &&
+                  account &&
+                  (access.data?.fee ? (
+                    <Allocation pair={pair} plan={directPlan} review={review} />
+                  ) : (
+                    <small>
+                      {access.data || access.failed
+                        ? 'Combined estimate unavailable. Check individual offers.'
+                        : 'Checking fees for combined offers…'}
+                    </small>
+                  ))}
+                {!lend && account && (
+                  <InstantBorrow
+                    key={account + pair.id}
+                    access={access.data}
+                    ready={access.ready && valid}
+                    terms={{ pair, days: d, amount: a, collateral: c, apr: r, orders, preference }}
+                    directPlan={directPlan}
+                    review={review}
+                  />
+                )}
+                {smaller && (
+                  <div className="match">
+                    <b>
+                      {exact(smaller.direct)} {pair.coin} at {smaller.rate / 100}% APR for {smaller.days} days
+                    </b>
+                    <p>
+                      {exact(a - smaller.direct)} {pair.coin} less than requested. Requires{' '}
+                      {exact(smaller.collateral)} {pair.pledge} collateral.
+                    </p>
+                    <button type="button" onClick={() => review(direct(pair, smaller))}>
+                      Review smaller loan
+                    </button>
+                    <button type="button" onClick={() => mode(false)}>
+                      Set rate for original amount
+                    </button>
+                  </div>
+                )}
+                {reasons.size > 0 && (
+                  <details className="match">
+                    <summary>Why some orders don’t match individually</summary>
+                    <small>First difference per order in this book</small>
+                    <dl>
+                      {[...reasons].map(([label, count]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{count}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        amount('')
+                        lock('')
+                        rate('')
+                        setDate('')
+                      }}
+                    >
+                      Clear limits and date
+                    </button>
+                  </details>
+                )}
+                {!lend && valid && d > 0 && (
+                  <p>
+                    Auto-lend estimates appear in the order book. Choose Set rate to reach those lenders. A request may remain unmatched.
+                  </p>
+                )}
+                {valid && !list.length && !smaller && (
+                  <button type="button" onClick={() => mode(false)}>
+                    Set a rate with these limits
+                  </button>
+                )}
+                {!valid ? (
+                  <p role="alert">Check amounts, APR (up to 100%) and term (1–365 days).</p>
+                ) : smaller ? null : !list.length ? (
+                  <p>No single offer matches. Adjust your limits or post an order for matching.</p>
+                ) : (
+                  <>
+                    <b>
+                      {list.length} potential {list.length === 1 ? 'match' : 'matches'}
+                    </b>
+                    <Pages
+                      key={[principal, security, apr, date, lend].join('/')}
+                      rows={list}
+                      size={4}
+                      render={(rows) =>
+                        rows.map((q) => (
+                          <div className="match" key={q.id}>
+                            <div className="between">
+                              <b>
+                                {q.rate / 100}% APR · {q.days} days
+                              </b>
+                              <button type="button" onClick={() => review(direct(pair, q))}>
+                                Review #{q.id}
+                              </button>
+                            </div>
+                            {exact(q.direct)} {pair.coin} · {exact(q.collateral)} {pair.pledge} collateral
+                          </div>
+                        ))
+                      }
+                    />
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                {dated ? (
+                  <div>
+                    <label>
+                      Stop funding earlier today · UTC (optional)
+                      <span className="input">
+                        <input type="time" value={before} onChange={(e) => cutoff(e.target.value)} />
+                      </span>
+                    </label>
+                    {openWindow && windowEnd ? (
+                      <p>
+                        Accept funding before {displayTime(windowEnd.cutoff)}. Every fill is scheduled for {date}{' '}
+                        UTC, at its own funding time.{' '}
+                        <time>{Math.ceil((Number(windowEnd.cutoff) - now) / 60)} min left</time>.
+                      </p>
+                    ) : (
+                      <p role="alert">Choose a future repayment day and a funding cutoff later today.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p>
+                    {d > 0 && d <= 365
+                      ? 'The ' +
+                        d +
+                        '-day term starts at funding. A later fill can move repayment past your target.'
+                      : 'Choose a date in the next 365 days.'}
+                  </p>
+                )}
+                <div className="summary between">
+                  Interest at your limit, full size{' '}
+                  <b>{ok ? approx((a * BigInt(r * d)) / 3650000n) + ' ' + pair.coin : '—'}</b>
+                </div>
+                <div className="fillChoice">
+                  <div className="between"><label className="check">
+                    <input
+                      type="checkbox"
+                      checked={split}
+                      disabled={!access.data?.split}
+                      onChange={(e) => toggle(e.target.checked)}
+                    />{' '}
+                    Allow partial fills · pre-selected when available
+                  </label><Help topic="markets/terms"/></div>
+                  {split && a > 0n && (
+                    <>
+                      <label>
+                        Minimum per loan
+                        <span className="input">
+                          <input
+                            inputMode="decimal"
+                            value={custom}
+                            placeholder={exact(suggestedFill(a, floor))}
+                            onChange={(e) => minimize(e.target.value)}
+                          />
+                          {pair.coin}
+                        </span>
+                      </label>
+                      <Slider
+                        label="Minimum fill"
+                        min={floor || 1n}
+                        max={a}
+                        value={custom || exact(minimum)}
+                        set={minimize}
+                      />
+                      {!validMinimum ? (
+                        <small role="alert">
+                          Enter a positive minimum within the order size and protocol limits.
+                        </small>
+                      ) : partial ? (
+                        <small>
+                          From {exact(minimum)} {pair.coin} per fill. You may {lend ? 'lend' : 'receive'} less than
+                          requested. Each fill creates a separate loan.{' '}
+                          {!lend && 'A lender can take just the minimum and close this request.'}
+                        </small>
+                      ) : (
+                        <small>Minimum equals the full amount. Only a full fill can match.</small>
+                      )}
+                    </>
+                  )}
+                  {!split && (
+                    <small>
+                      One full fill.
+                      {access.data?.split === false
+                        ? ' Partial matching is off.'
+                        : !access.data?.split
+                          ? ' Connect to check partial matching.'
+                          : ''}
+                    </small>
+                  )}
+                  <small>
+                    {dated ? 'Funding today only' : 'Open for 7 days'} · Partial repayments · Interest for time
+                    borrowed
+                  </small>
+                </div>
+                <button className="primary" disabled={!!account && (!access.ready || !ok)}>
+                  {!account ? <WalletAction /> : lend ? 'Review offer' : 'Review request'}
+                  <ArrowRight />
+                </button>
+              </>
+            )}{' '}
+          </form>
+        </>
+      )}
+    </aside>
+  )
+}
+
+export function direct(pair: Pair, q: Quote): Trade {
+  return { pair, lend: !q.lender, amount: q.direct, collateral: q.collateral, rate: q.rate, days: q.days, take: q }
+}

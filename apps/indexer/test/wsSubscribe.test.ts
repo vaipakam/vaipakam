@@ -57,6 +57,15 @@ function subscribe(origin: string | null): Request {
 }
 
 describe('the Worker gates a subscribe before reaching the DO', () => {
+  it('admits the Alpha06 production origin only on an exact match', async () => {
+    const config = readFileSync(resolve(HERE, '..', 'wrangler.jsonc'), 'utf8');
+    const WS_EXTRA_ORIGINS = config.match(/"WS_EXTRA_ORIGINS": "([^"]+)"/)?.[1];
+    const { env, doFetch } = liveEnv({ WS_EXTRA_ORIGINS });
+    await worker.fetch(subscribe('https://alpha06.vaipakam.com'), env, ctx());
+    await worker.fetch(subscribe('https://alpha06.vaipakam.com.example'), env, ctx());
+    expect(doFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('admits a listed origin with a slot', async () => {
     const { env, doFetch } = liveEnv();
     const res = await worker.fetch(subscribe(APP), env, ctx());

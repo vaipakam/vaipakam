@@ -51,7 +51,9 @@
     "discord": "Discord",
     "disclaimer": "Vaipakam ist ein dezentrales, nicht verwahrendes Protokoll. Nutzer sind selbst für die Einhaltung der für sie geltenden Vorschriften verantwortlich.",
     "protocolConsole": "Protokoll-Konsole",
-    "forProjects": "Für Projekte"
+    "forProjects": "Für Projekte",
+    "support": "Support",
+    "incidents": "Vorfälle"
   },
   "languagePicker": {
     "ariaLabel": "Anzeigesprache"
@@ -77,7 +79,8 @@
     "toggleMenu": "Menü umschalten",
     "switchNetwork": "Netzwerk wechseln",
     "switchNetworkAria": "Netzwerk wechseln",
-    "wrongNetwork": "Falsches Netzwerk"
+    "wrongNetwork": "Falsches Netzwerk",
+    "vpfiBuy": "VPFI"
   },
   "settings": {
     "title": "Einstellungen",
@@ -99,7 +102,8 @@
     "keepers": "Keeper",
     "governanceGroupLabel": "Governance",
     "protocolConsole": "Protokoll-Konsole",
-    "vault": "Ihr Vaipakam Vault"
+    "vault": "Ihr Vaipakam Vault",
+    "buyVpfi": "VPFI"
   },
   "dataRights": {
     "title": "Ihre Datenrechte (GDPR / UK GDPR / CCPA)",
@@ -135,8 +139,16 @@
       "discountBullet2": "Kreditnehmer: ein Rabatt auf die Kreditinitiationsgebühr — direkt auf die bei Annahme des Kredits gezahlte Gebühr angewendet, nicht später zurückerstattet.",
       "howTitle": "So funktioniert es",
       "analyticsHint": "Suchen Sie protokollweite Statistiken und den umlaufenden Bestand? Siehe",
-      "analyticsLink": "Analyse-Seite"
-    }
+      "analyticsLink": "Analyse-Seite",
+      "tagline": "Füge VPFI zu deinem Vault hinzu, um bei jedem Darlehen niedrigere Gebühren zu zahlen.",
+      "whatBody1": "VPFI ist der Protokoll-Token von Vaipakam – du kannst ihn am offenen Markt erwerben oder per Bridge übertragen, in deinem Vaipakam Vault halten und auf der gesamten Plattform nutzen. Keine Sperrfrist, frei übertragbar.",
+      "whatBody2": "Wenn du VPFI in deinem Vault hältst, sinken die Gebühren, die Vaipakam dir berechnet (so behältst du mehr von dem, was du verleihst, und zahlst weniger, wenn du leihst – unter den Bedingungen, die in der Rabattkarte unten stehen). Unabhängig davon bringt jedes Darlehen, an dem du beteiligt bist, VPFI-Interaktionsprämien, die sich nach den Zinsen deiner eigenen Darlehen richten.",
+      "whatBody3": "Die beiden Vorteilskarten unten zeigen genau, was dir das Halten von VPFI bringt.",
+      "howBody": "Erwirb VPFI am offenen Markt oder übertrage es per Bridge und füge es dann zu deinem Vault hinzu, um den Gebührenrabatt zu erhalten. Das Cross-Chain-Routing übernehmen wir für dich – VPFI landet auf der Chain, auf die du gebridgt hast. Die Stufe selbst wird aus deinem Vault auf der kanonischen Chain gelesen, füge es also dort hinzu, wenn es zählen soll.",
+      "launchAppCta": "Vaipakam starten, um hinzuzufügen / abzuheben",
+      "launchAppHint": "Öffnet die App in einem neuen Tab. Die Steuerelemente zum Hinzufügen und Abheben findest du dort, sobald deine Wallet verbunden ist."
+    },
+    "title": "VPFI"
   },
   "hero": {
     "brand": "Vaipakam",
@@ -160,7 +172,8 @@
     "demoRentStatus": "Zugeordnet",
     "demoRepayTitle": "Kredit zurückgezahlt",
     "demoRepayMeta": "1,004.11 USDC abgewickelt · Sicherheit freigegeben",
-    "demoRepayStatus": "Geschlossen"
+    "demoRepayStatus": "Geschlossen",
+    "buyVpfi": "VPFI-Vorteile"
   },
   "features": {
     "sectionLabel": "Funktionen",
@@ -297,7 +310,8 @@
       },
       "basics-vpfi-intro": {
         "q": "Was ist VPFI, und brauche ich welche, um die App zu nutzen?",
-        "a1": "VPFI ist der native Plattform-Token von Vaipakam. Es ist <s>nicht</s> erforderlich, VPFI zu besitzen, um zu verleihen oder zu leihen — die App funktioniert vollständig ohne, und alle Kernfunktionen stehen jedem offen."
+        "a1": "VPFI ist der native Plattform-Token von Vaipakam. Es ist <s>nicht</s> erforderlich, VPFI zu besitzen, um zu verleihen oder zu leihen — die App funktioniert vollständig ohne, und alle Kernfunktionen stehen jedem offen.",
+        "a2": "Nützlich wird VPFI für regelmäßige Nutzer. Wenn du es in deinem Vault hältst, sinken die Plattformgebühren – vorbehaltlich der Bedingungen im VPFI-Rabatt-Eintrag weiter unten. Unabhängig davon erhalten aktive Teilnehmer VPFI-Interaktionsprämien, die sich nach ihrer eigenen Darlehensaktivität richten. Sieh es als optionale Treueebene, nicht als Zugangsschranke."
       },
       "assets": {
         "q": "Welche Vermögenswerte kann ich verleihen oder leihen?",
@@ -330,7 +344,7 @@
         "tableLoanTerm": "Kreditlaufzeit",
         "tableGracePeriod": "Karenzzeit",
         "row1Term": "Unter 1 Woche",
-        "row1Grace": "1 Stunde",
+        "row1Grace": "6 Stunden",
         "row2Term": "1 Woche – 1 Monat",
         "row2Grace": "1 Tag",
         "row3Term": "1 – 3 Monate",
@@ -342,7 +356,8 @@
       },
       "chains": {
         "q": "Welche Blockchains werden unterstützt?",
-        "a2": "Das Live-Deployment ist heute <s>Sepolia</s>, während weitere Chains ausgerollt werden. Alle Schritte eines einzelnen Kredits müssen auf demselben Netzwerk stattfinden."
+        "a2": "Das Live-Deployment ist heute <s>Sepolia</s>, während weitere Chains ausgerollt werden. Alle Schritte eines einzelnen Kredits müssen auf demselben Netzwerk stattfinden.",
+        "a1": "Phase 1 zielt auf <s>Base</s>, <s>Polygon</s>, <s>Arbitrum</s>, <s>Optimism</s> und <s>Ethereum Mainnet</s>. Base ist die kanonische Chain für VPFI (dort wird der Token geminted), und VPFI wird über die offizielle Chainlink-CCIP-Bridge auf jede unterstützte Chain übertragen, sodass Nutzer nie das Netzwerk wechseln müssen, nur um VPFI auf ihrer bevorzugten Chain zu halten."
       },
       "sequencer": {
         "q": "Was passiert, wenn der L2-Sequencer ausfällt?",
@@ -389,7 +404,8 @@
       },
       "vpfi-rewards": {
         "q": "Wie kann ich VPFI-Belohnungen verdienen?",
-        "li2": "<s>Interaktionsbelohnungen</s> zahlen VPFI auf gezahlte oder erhaltene Kreditzinsen aus, gedeckelt bei <s2>0,5 VPFI pro 0,001 ETH Zinsen</s2> je Nutzer, gespeist aus dem 30-%-Kontingent für Interaktionsbelohnungen (69 Mio. VPFI). Die Deckelung verhindert Wash-Loan-Farming."
+        "li2": "<s>Interaktionsbelohnungen</s> zahlen VPFI auf gezahlte oder erhaltene Kreditzinsen aus, gedeckelt bei <s2>0,5 VPFI pro 0,001 ETH Zinsen</s2> je Nutzer, gespeist aus dem 30-%-Kontingent für Interaktionsbelohnungen (69 Mio. VPFI). Die Deckelung verhindert Wash-Loan-Farming.",
+        "a1": "Prämien kommen aus einer nutzungsbasierten Quelle, die sich nach deiner Teilnahme richtet:"
       },
       "tokenomics": {
         "q": "Wie sieht die VPFI-Tokenomics aus?",
@@ -402,7 +418,10 @@
         "row6Bucket": "Frühe Beitragende",
         "row7Bucket": "Plattform-Administratoren",
         "row8Bucket": "Sicherheitsauditoren",
-        "row9Bucket": "Bug-Bounty"
+        "row9Bucket": "Bug-Bounty",
+        "a1": "Harte Obergrenze von <s>230 Mio. VPFI</s>. Der Genesis-Mint beträgt <s2>23 Mio. (10 %)</s2> auf Base; das restliche Angebot wird entsprechend Nutzung und Allokationsabrufen freigegeben.",
+        "a2": "Allokationen:",
+        "row10Bucket": "Reserve (Neuzuteilung ausstehend)"
       },
       "nft-positions": {
         "q": "Was sind Vaipakam-Positions-NFT?",
@@ -421,6 +440,15 @@
         "li3": "<c>LoanRepaid</c> — Kredit vollständig zurückgezahlt (eine Teilrückzahlung löst <c>PartialRepaid</c> aus)",
         "li4": "<c>LoanDefaulted</c> — Kredit endete im Ausfall",
         "li5": "<c>LiquidationFallback</c> — keine Swap-Route hat funktioniert; die Sicherheit bleibt im Vault des Kreditnehmers, gesperrt für den Anspruch des Kreditgebers, und der Kreditnehmer kann den Kredit noch heilen"
+      },
+      "fallback-mechanics": {
+        "q": "Wenn die Liquidation in Sachwerten erfolgt, wie entscheidet das Protokoll, wer was bekommt?",
+        "a1": "Der Contract prüft vier Fälle der Reihe nach; der erste Treffer bestimmt die Aufteilung:",
+        "li1": "<s>Oracle verfügbar, Sicherheit ≥ fälliger Betrag:</s> Der Kreditgeber erhält Sicherheiten im Wert von (Kapital + aufgelaufene Zinsen + 3 % Fallback-Bonus) zum Oracle-Preis, die Treasury erhält 2 % des Kapitals in Sicherheiten, und der Kreditnehmer erhält den Rest als echte Rückerstattung.",
+        "li2": "<s>Oracle verfügbar, Sicherheit &lt; fälliger Betrag:</s> Der Kreditgeber erhält ALLE eingezogenen Sicherheiten; Treasury und Kreditnehmer erhalten nichts. Der Kreditgeber trägt den Fehlbetrag.",
+        "li3": "<s>Oracle-Quorum NICHT VERFÜGBAR:</s> Der Kreditgeber erhält ALLE Sicherheiten unabhängig vom berechneten Wert (weil kein Wert vertrauenswürdig ist). Gleiche Auszahlung wie im Unterdeckungsfall, aber es wird ein eigenes Event ausgegeben, damit die nachträgliche Analyse beide Pfade unterscheiden kann.",
+        "li4": "<s>Illiquides Asset auf einer der beiden Seiten:</s> Die gesamte Sicherheit geht in Sachwerten an den Kreditgeber, unabhängig vom Marktwert. Beide Parteien haben dem bei der Angebotserstellung über die Risikohinweise zugestimmt.",
+        "a2": "Vor jedem externen Swap prüft das Protokoll zuerst, ob es ein Darlehen in Gegenrichtung gibt, das dieses ohne jede DEX begleichen kann – interner Abgleich, zum Oracle-Preis, ohne Slippage. Das läuft automatisch bei der HF-Liquidation, beim zeitbasierten Ausfall und beim Claim. Ein Darlehen, das wegen eines vorübergehenden Swap-Fehlers in FallbackPending hängt, ist ein idealer Rettungskandidat, und der Bestand abgleichbarer Darlehen wächst laufend – eine Gegenpartei, die beim ersten Liquidationsfehlschlag noch nicht existierte, kann also bis zu deinem Claim existieren. Gibt es kein Gegendarlehen, geht das Protokoll über zum zweiten Versuch mit dem 4-DEX-Failover (0x → 1inch → Uniswap V3 → Balancer V2). Der Abschnitt „How Liquidation Actually Works\" im Advanced User Guide enthält durchgerechnete Beispiele für jeden Fall."
       }
     }
   },
@@ -539,6 +567,14 @@
     "notFound": {
       "title": "Seite nicht gefunden — Vaipakam",
       "description": "Diese Adresse ist keine Seite auf vaipakam.com."
+    },
+    "support": {
+      "title": "Support und offizielle Kontakte – Vaipakam",
+      "description": "Wie du Hilfe von Vaipakam bekommst, was der Support kann und was nicht, wo du ein Sicherheitsproblem meldest und welche die einzigen offiziellen Vaipakam-Kontakte sind."
+    },
+    "incidents": {
+      "title": "Vorfälle – Vaipakam",
+      "description": "Was bei Vaipakam während eines Vorfalls passiert: wo Updates erscheinen, was eine Pause stoppt und was offen bleibt, wie eine Pause endet und wie du prüfst, ob eine Nachricht offiziell ist."
     }
   },
   "notFound": {

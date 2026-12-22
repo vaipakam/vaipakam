@@ -29,6 +29,7 @@ import { keeperFlagOn, signingKeyProblem } from './keeper';
 import { sendOpsAlert, type OpsAlertOutcome } from './opsAlert';
 import { clearOpsAlert, getOpsAlert } from './db';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { describeSenderPool, resolveSenderPool } from './senderPool';
 
 export const SIGNING_KEY_ALERT_KEY = 'keeper-signing-key';
 /** A condition an operator must fix by hand: re-sent every six hours while it lasts. */
@@ -68,6 +69,38 @@ export async function signingKeyHealth(env: Env, deps: SigningKeyAlertDeps = DEF
     return { kind: 'cleared' };
   } catch (err) {
     console.warn(`[keeper] signing key alert record not read or cleared (${redactedError(err, { stack: false })}); retried next tick`);
+    return { kind: 'ok' };
+  }
+}
+
+/** #4783 — the sender pool's own alert record. */
+export const SENDER_POOL_ALERT_KEY = 'keeper-sender-pool';
+
+export function senderPoolAlertText(problem: string): string {
+  return `⚠️ Keeper machine: SENDER_POOL_ENABLED is on, but the sender pool cannot be used: ${problem}. Every send uses the primary keeper key, as before the pool. Fix KEEPER_SENDER_KEYS in the machine's keeper environment (or switch the pool off) and restart the keeper.`;
+}
+
+/**
+ * #4783 — say once for the machine when the sender pool is armed but
+ * unusable, and log the pool's state each tick. The keeper is then exactly as
+ * it was before the pool (every send on the primary key), so this is an
+ * alert, never a stop. Silent while the keeper itself is off. Never throws.
+ */
+export async function senderPoolHealth(env: Env, deps: SigningKeyAlertDeps = DEFAULT_DEPS): Promise<SigningKeyHealth> {
+  const pool = resolveSenderPool(env);
+  console.log(`[keeper] ${describeSenderPool(pool)}`);
+  if (keeperFlagOn(env) && pool.kind === 'problem') {
+    const outcome = await deps.send(env, SENDER_POOL_ALERT_KEY, senderPoolAlertText(pool.problem), SIGNING_KEY_ALERT_INTERVAL_SEC);
+    if (outcome === 'sent') console.warn(`[keeper] sender pool ${pool.problem}: ops alerted`);
+    return { kind: 'alerted', outcome };
+  }
+  try {
+    if ((await deps.prior(env, SENDER_POOL_ALERT_KEY)) === null) return { kind: 'ok' };
+    await deps.clear(env, SENDER_POOL_ALERT_KEY);
+    console.log('[keeper] sender pool alert cleared');
+    return { kind: 'cleared' };
+  } catch (err) {
+    console.warn(`[keeper] sender pool alert record not read or cleared (${redactedError(err, { stack: false })}); retried next tick`);
     return { kind: 'ok' };
   }
 }

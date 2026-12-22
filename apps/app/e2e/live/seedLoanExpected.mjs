@@ -310,6 +310,7 @@ export function expectedRequestAcceptTerms({ requestId, stored, lender, riskTerm
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: 0, // #4475 — the lender accepts; the request carries the bound
     maxLiqDiscountBps: 10_000,
+    dueBy: 0n, // #4734 — the request names a term, never a due date
   };
 }
 

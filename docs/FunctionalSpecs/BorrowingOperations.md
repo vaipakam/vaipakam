@@ -197,3 +197,40 @@ Approved [canonical sections](../CanonicalSpec/README.md) govern covered rules.
   switches and ship disarmed. [Keeper Operations](KeeperOperations.md) states
   their schedules and limits; deployment or an instruction on chain alone is
   no promise of execution or timely delivery.
+
+## Repayment sources and effective deadlines
+
+The holder of an ERC-20 loan's borrower side can repay in full or part
+from the free balance in their own vault holding the collateral. A
+protected account spends Ready. The same conditions permit selling another
+free vault asset and applying measured proceeds to repayment atomically.
+The sale must meet the owner's minimum and the protocol price floor where
+available. When a price is unavailable, the owner must provide a minimum
+and explicitly accept that condition. Insufficient proceeds undo the sale.
+Surplus is free vault balance in the repayment asset, outside Ready. The
+sale has no platform fee. The flagged holder's wallet repayment remains
+available under its ordinary rules. Wallet repayment requires no holder wait.
+
+A voluntary outflow or allowance against an owned or previously held
+borrower side must wait from the later of loan opening and holder receipt,
+including receipt through recovery. It is refused while locked. The
+account-specific delay applies when set, otherwise the governed delay
+(default 24 hours, bounded from 12 to 72). The read names the blocker and
+when it clears. Returning value to the owner's own side, forced settlement
+and covered servicing keep their exceptions. Reserve draws and parked-leg
+release pass only up to their own lien release. Rental return charges owed
+rent and releases the rest as servicing even while locked. Adding collateral
+from free balance transfers nothing outside the vault and does not wait.
+It requires the holder's own collateral vault and an unlocked account.
+
+Grace ends that fall inside the latest sequencer outage and recovery window
+move to its end. Scheduled due and periodic payment dates do not move for
+that outage. Pauses follow their separate clock rule. Show an unconfirmed
+grace date as movable and hold actions that require a verified boundary
+when its read fails. Late fees exclude all outage and recovery time after
+the effective due date. Known outages count in full. Unread historical time
+counts only up to the configured cap (seven days by default), separate from
+the cap for a current unreadable episode. An estimate that charges for all
+elapsed time must disclose it as an upper bound. Read launch grace from
+the network schedule: under seven days receives six hours where configured,
+and the compiled one-hour value applies only without that setting.

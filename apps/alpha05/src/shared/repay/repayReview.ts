@@ -77,16 +77,16 @@ export interface RepayReview {
 
 /** The loan's own facts: one connection, read together. Shared with the
  *  partial repayment's review, which reads the same loan. */
-export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigint) {
-  const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId] })) as LoanDetails;
+export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint) {
+  const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], blockNumber })) as LoanDetails;
   const [lenderHolder, borrowerHolder, dates, borrowerRoute, refinance] = await Promise.all([
-    readLiveHolderOrNull(c, diamond, loan.lenderTokenId),
-    readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
+    readLiveHolderOrNull(c, diamond, loan.lenderTokenId, blockNumber),
+    readLiveHolderOrNull(c, diamond, loan.borrowerTokenId, blockNumber),
     loan.status === STATUS_FALLBACK_PENDING
       ? null
-      : answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId] }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
-    readBorrowerRoute(c, diamond, loan.borrowerTokenId),
-    answerOrNull(c.readContract({ address: diamond, abi: REFINANCE, functionName: 'getRefinanceRequest', args: [loanId] }) as Promise<readonly [bigint, boolean]>),
+      : answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], blockNumber }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
+    readBorrowerRoute(c, diamond, loan.borrowerTokenId, blockNumber),
+    answerOrNull(c.readContract({ address: diamond, abi: REFINANCE, functionName: 'getRefinanceRequest', args: [loanId], blockNumber }) as Promise<readonly [bigint, boolean]>),
   ]);
   return {
     loan,

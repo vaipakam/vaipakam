@@ -25,11 +25,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
-} from 'viem';
+import { isMissingSelectorError } from '../contracts/preflights';
 import type { Address, PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -219,16 +215,13 @@ export async function readFeeEntitlement(
       args: [BigInt(loanId)],
     })) as typeof fe;
   } catch (err) {
-    // Codex #1412 r2 — a REVERT / zero-data means the selector is
-    // absent (a dark / pre-M2 Diamond): equivalent to "no tariff
-    // record", so consumers (incl. the preclose disclosure gate)
-    // must not strand on it. A transport failure is NOT knowledge
-    // — rethrow so the gate holds in its checking/failed state.
-    const isRevert =
-      err instanceof BaseError &&
-      (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-        err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-    if (!isRevert) throw err;
+    // Codex #1412 r2 — a confirmed missing route (a dark / pre-M2
+    // Diamond answering that it has no such function) is equivalent to
+    // "no tariff record", so consumers (incl. the preclose disclosure
+    // gate) must not strand on it. Any other failure, a revert included
+    // (#4641), is NOT knowledge — rethrow so the gate holds in its
+    // checking/failed state.
+    if (!isMissingSelectorError(err)) throw err;
     return {
       borrowerMode: 0,
       lenderMode: 0,

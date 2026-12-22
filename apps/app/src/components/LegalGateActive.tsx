@@ -19,7 +19,8 @@ import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useTosAcceptance } from '../contracts/useTosAcceptance';
 import { tosGateVerdict } from '../contracts/tosGate';
-import { LEGAL_URLS, termsUrlForVersion } from '../lib/legalUrls';
+import { LEGAL_URLS } from '../lib/legalUrls';
+import { copyTermsRefusal, copyTermsVerdictFor, termsHref } from '../chainOnly/copyTerms';
 import { TermsStatusCard } from './TermsStatusCard';
 import { TosNoticeBanner } from './TosNoticeBanner';
 import { LanguagePicker } from './LanguagePicker';
@@ -104,6 +105,15 @@ export function LegalGateActive({
     );
   }
 
+  // #4431 ruling C — the chain-only copy offers the accept only for Terms
+  // it carries, byte for byte; otherwise it says why. (The write path
+  // refuses the same case: `assertCopyCarriesTerms`.)
+  const copyRefusal = copyTermsRefusal(
+    copyTermsVerdictFor({ version: currentVersion, hash: currentHash }),
+    currentVersion,
+    'gate',
+  );
+
   return (
     <div className="legal-gate">
       <div className="card legal-gate-card">
@@ -146,7 +156,7 @@ export function LegalGateActive({
             will record. */}
         <div className="legal-gate-links">
           <a
-            href={termsUrlForVersion(currentVersion)}
+            href={termsHref(currentVersion)}
             target="_blank"
             rel="noreferrer"
             className="legal-gate-link"
@@ -186,16 +196,22 @@ export function LegalGateActive({
             button risks charging the wallet for a redundant second
             acceptance. The hold is bounded to seconds; `accept()`
             itself carries the racing-click backstop. */}
-        <div className="legal-gate-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void accept()}
-            disabled={submitting || reconciling || !onSupportedChain}
-          >
-            {submitting ? copy.legalGate.signing : copy.legalGate.signAccept}
-          </button>
-        </div>
+        {copyRefusal ? (
+          <div className="banner banner-warn" role="status" data-testid="copy-terms-refusal">
+            {copyRefusal}
+          </div>
+        ) : (
+          <div className="legal-gate-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void accept()}
+              disabled={submitting || reconciling || !onSupportedChain}
+            >
+              {submitting ? copy.legalGate.signing : copy.legalGate.signAccept}
+            </button>
+          </div>
+        )}
 
         <p className="legal-gate-footnote">{copy.legalGate.footnote}</p>
 

@@ -184,3 +184,22 @@ describe('opening a private order to any wallet (#4810)', () => {
     expect(checkTicket({ ...filled }, { ...at, signedFormat: 'earlier' })).toMatchObject({ ok: true });
   });
 });
+
+describe('market page orders', () => {
+  it.each(['borrower', 'lender'] as const)('posts the selected %s terms with flexible repayment', (side) => {
+    const input: TicketInput = { ...filled, side, expiry: '1d', fillMode: 'partial', minFill: '0.5' };
+    const checked = checkTicket(input, ready);
+    if (!checked.ok) throw new Error('expected ok');
+    const draft = ticketDraft(input, checked, market, 100n, true);
+    expect(createParams(draft.parsed, draft.pair, draft.expiresAt, draft.side)).toMatchObject({
+      offerType: side === 'borrower' ? 1 : 0,
+      amount: 5n * 10n ** 17n,
+      amountMax: 15n * 10n ** 17n,
+      durationDays: 30n,
+      useFullTermInterest: false,
+      allowsPartialRepay: true,
+      expiresAt: 86500n,
+    });
+    expect(ticketDraft(input, checked, market, 100n).parsed).toMatchObject({ fullTerm: true, allowsPartialRepay: false });
+  });
+});
