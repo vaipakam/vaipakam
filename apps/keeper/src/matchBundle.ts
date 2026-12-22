@@ -57,8 +57,11 @@ import type { KeeperContext } from './keeper';
 export const MULTICALL_MAX_CALLS = 30;
 /** Items per bundle when `MATCH_BUNDLE_MAX_ITEMS` is unset or unreadable. */
 export const DEFAULT_MATCH_BUNDLE_MAX_ITEMS = 5;
-/** The bundle's gas ceiling when `MATCH_BUNDLE_GAS_CAP` is unset or unreadable. */
-export const DEFAULT_MATCH_BUNDLE_GAS_CAP = 12_000_000n;
+/** The most gas a network takes in one transaction (EIP-7825). */
+export const TRANSACTION_GAS_MAX = 16_777_216n;
+/** The bundle's gas ceiling when `MATCH_BUNDLE_GAS_CAP` is unset or
+ *  unreadable: the limit sent, margin included, so an estimate of 12 million. */
+export const DEFAULT_MATCH_BUNDLE_GAS_CAP = 15_600_000n;
 /** Time the walk keeps in hand before its deadline so the last bundle can
  *  still be sent and its receipt waited on. A wait that still runs out leaves
  *  the bundle uncertain, which the walk handles. */
@@ -96,6 +99,7 @@ export type BundleItemOutcome =
 
 export interface MatchBundleConfig {
   maxItems: number;
+  /** The highest gas limit a bundle is sent with. */
   gasCap: bigint;
 }
 
@@ -103,7 +107,8 @@ export interface MatchBundleConfig {
  * The bundle's limits from the plain vars `MATCH_BUNDLE_MAX_ITEMS` (a whole
  * number from 1 to {@link MULTICALL_MAX_CALLS}; outside the range it is
  * clamped into it) and `MATCH_BUNDLE_GAS_CAP` (a positive whole number of
- * gas). Unset or unreadable values take the defaults.
+ * gas, held to {@link TRANSACTION_GAS_MAX}). The cap is on the gas limit a
+ * bundle is sent with, not on the smaller estimate it comes from. Unset or unreadable values take the defaults.
  */
 export function matchBundleConfig(raw: {
   MATCH_BUNDLE_MAX_ITEMS?: string;
@@ -116,7 +121,9 @@ export function matchBundleConfig(raw: {
   }
   let gasCap = DEFAULT_MATCH_BUNDLE_GAS_CAP;
   const g = raw.MATCH_BUNDLE_GAS_CAP?.trim();
-  if (g !== undefined && /^\d+$/.test(g) && BigInt(g) > 0n) gasCap = BigInt(g);
+  if (g !== undefined && /^\d+$/.test(g) && BigInt(g) > 0n) {
+    gasCap = BigInt(g) < TRANSACTION_GAS_MAX ? BigInt(g) : TRANSACTION_GAS_MAX;
+  }
   return { maxItems, gasCap };
 }
 
@@ -232,6 +239,13 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
     simulate,
   };
 
+  /** The gas limit these pairs would be sent with: the one figure every cap
+   *  check and the send itself use. Undefined when no estimate runs. */
+  const sendLimit = async (pairs: readonly MatchPair[]): Promise<bigint | undefined> => {
+    const estimate = await bestEffortGasEstimate(bundleCalls(pairs), gasNode);
+    return estimate === undefined ? undefined : gasLimitFromEstimate(estimate);
+  };
+
   return {
     async previewAfter(queued, next) {
       try {
@@ -262,7 +276,7 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
     async fits(queued, next) {
       if (queued.length === 0) return true;
       // No figure means not known to fit: the queued bundle goes first.
-      const gas = await bestEffortGasEstimate(bundleCalls([...queued, next]), gasNode);
+      const gas = await sendLimit([...queued, next]);
       return gas !== undefined && gas <= cfg.gasCap;
     },
 
@@ -294,17 +308,17 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
       // earlier state of the chain, and never measures a pair on its own. Past
       // the cap the later half is left out, down to one pair, which is then
       // not sent at all. A pair left out here is tried again next run.
-      let estimate: bigint | undefined;
+      let gas: bigint | undefined;
       let sentCount = kept.length;
       for (;;) {
-        const trial = bundleCalls(kept.slice(0, sentCount).map((i) => pairs[i]!));
+        const trial = kept.slice(0, sentCount).map((i) => pairs[i]!);
         // eslint-disable-next-line no-await-in-loop
-        estimate = await settleBy(bestEffortGasEstimate(trial, gasNode), deadlineMs, () => undefined);
-        if (estimate === undefined || estimate <= cfg.gasCap) break;
+        gas = await settleBy(sendLimit(trial), deadlineMs, () => undefined);
+        if (gas === undefined || gas <= cfg.gasCap) break;
         if (sentCount === 1) {
           const { lenderId, borrowerId } = pairs[kept[0]!]!;
           console.log(
-            `${tag}: lender=${lenderId} borrower=${borrowerId} not sent: alone it needs ${estimate} gas, past the cap of ${cfg.gasCap}`,
+            `${tag}: lender=${lenderId} borrower=${borrowerId} not sent: alone it needs a limit of ${gas} gas, past the cap of ${cfg.gasCap}`,
           );
           return outcomes;
         }
@@ -316,11 +330,10 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
       }
       const keptPairs = kept.map((i) => pairs[i]!);
       const calls = bundleCalls(keptPairs);
-      if (estimate === undefined) {
+      if (gas === undefined) {
         console.log(`${tag}: no gas figure under which its ${keptPairs.length} item(s) run; nothing sent`);
         return outcomes;
       }
-      const gas = gasLimitFromEstimate(estimate);
       if (Date.now() >= deadlineMs) {
         console.log(`${tag}: out of time after the final checks; nothing sent`);
         return outcomes;

@@ -66,7 +66,12 @@ describe('the pre-grace warning', () => {
     const db = sharedDb();
     const c = channel(outcome);
     const env = { DB: db } as Pick<Env, 'DB'>;
-    const look = () => notify(env, c, CHAIN, { kind: 'loan', loanId: 7n, holder: WALLET as `0x${string}`, endTime: NOW + 3600 }, new Map([[WALLET, USER]]), NOW);
+    let holds = false;
+    const look = () => notify(env, c, CHAIN, { kind: 'loan', loanId: 7n, holder: WALLET as `0x${string}`, endTime: NOW + 3600 }, new Map([[WALLET, USER]]), NOW, async () => holds);
+    // What it says is no longer so: neither sent nor stamped.
+    await look();
+    expect(c.sent).toHaveLength(0);
+    holds = true;
     await look();
     c.outcome = { telegram: 'retry', push: 'sent' };
     await look();

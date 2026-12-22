@@ -9,6 +9,7 @@ import { encodeEventTopics, encodeAbiParameters, encodeFunctionResult, type Abi,
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import {
   DEFAULT_MATCH_BUNDLE_GAS_CAP,
+  TRANSACTION_GAS_MAX,
   DEFAULT_MATCH_BUNDLE_MAX_ITEMS,
   MULTICALL_MAX_CALLS,
   bundleCalls,
@@ -138,6 +139,7 @@ describe('matchBundleConfig', () => {
     expect(matchBundleConfig({ MATCH_BUNDLE_MAX_ITEMS: '99' }).maxItems).toBe(MULTICALL_MAX_CALLS);
     expect(matchBundleConfig({ MATCH_BUNDLE_MAX_ITEMS: ' 8 ' }).maxItems).toBe(8);
     expect(matchBundleConfig({ MATCH_BUNDLE_GAS_CAP: '9000000' }).gasCap).toBe(9_000_000n);
+    expect(matchBundleConfig({ MATCH_BUNDLE_GAS_CAP: '30000000' }).gasCap).toBe(TRANSACTION_GAS_MAX);
   });
 });
 
@@ -214,7 +216,7 @@ describe('the bundle gas limit', () => {
     } as unknown as KeeperContext;
     return { ctx, sent };
   }
-  const cfg = { maxItems: 5, gasCap: 12_000_000n };
+  const cfg = { maxItems: 5, gasCap: 15_600_000n };
 
   it('is sized from the form where every item must run, and the items are still sent best-effort', async () => {
     const { ctx, sent } = chain(9_000_000n);
@@ -228,6 +230,14 @@ describe('the bundle gas limit', () => {
     const { ctx, sent } = chain(null);
     expect(await matchBundleChainIO(ctx, cfg).send(pairs, Number.POSITIVE_INFINITY)).toEqual(['unsent', 'unsent']);
     expect(sent).toHaveLength(0);
+  });
+
+  it('never sends a limit past what a network takes, at the highest cap', async () => {
+    const top = { maxItems: 5, gasCap: matchBundleConfig({ MATCH_BUNDLE_GAS_CAP: '99000000' }).gasCap };
+    const over = chain(13_000_000n); // under the cap as an estimate, past it as a limit
+    expect(await matchBundleChainIO(over.ctx, top).send([pairs[0]], Number.POSITIVE_INFINITY)).toEqual(['unsent']);
+    expect(await matchBundleChainIO(over.ctx, top).fits([pairs[0]], pairs[1])).toBe(false);
+    expect(over.sent).toHaveLength(0);
   });
 
   it('refuses a single pair past the gas cap, and takes one exactly at it', async () => {
@@ -267,7 +277,7 @@ describe('the preview after a queue', () => {
       client: { simulateContract },
       wallet: { account: { address: addr(0x5e1f) } },
     }) as unknown as KeeperContext;
-  const cfg = { maxItems: 5, gasCap: 12_000_000n };
+  const cfg = { maxItems: 5, gasCap: 15_600_000n };
 
   it('encodes and reads the preview with the deployed function', async () => {
     const result = {

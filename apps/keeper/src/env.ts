@@ -643,9 +643,9 @@ interface BaseEnv {
    *  default 5, clamped to 1..30 (the Diamond's multicall bound). A plain
    *  var; read only while MATCH_BUNDLE_ENABLED is armed. */
   MATCH_BUNDLE_MAX_ITEMS?: string;
-  /** #4540 — the gas estimate a bundle may not pass before it is sent and
-   *  the next pair starts a new one. A whole number, default 12000000. A
-   *  plain var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  /** #4540 — the highest gas limit a bundle is sent with (margin included);
+   *  past it the bundle goes and the next pair starts a new one. A whole
+   *  number, default 15600000, held to 16777216. A plain var; read only while MATCH_BUNDLE_ENABLED is armed. */
   MATCH_BUNDLE_GAS_CAP?: string;
 }
 

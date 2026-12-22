@@ -99,12 +99,14 @@ export async function chunkedRead<T>(
   items: readonly T[],
   build: (item: T) => unknown,
   label: string,
+  /** Read every chunk at this block (see {@link batchedRead}). */
+  blockNumber?: bigint,
 ): Promise<BatchResult[]> {
   const out: BatchResult[] = [];
   for (let i = 0; i < items.length; i += READ_CHUNK) {
     const chunk = items.slice(i, i + READ_CHUNK);
     // eslint-disable-next-line no-await-in-loop
-    const part = await batchedRead(client, chunk.map(build), `${label} ${i}/${items.length}`);
+    const part = await batchedRead(client, chunk.map(build), `${label} ${i}/${items.length}`, blockNumber);
     out.push(...part);
   }
   return out;
