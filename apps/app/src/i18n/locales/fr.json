@@ -471,7 +471,16 @@
       "markerNone": "Aucun marqueur",
       "phraseStatusMarkerSet": "Un marqueur est défini à côté.",
       "phraseStatusMarkerNone": "Aucun marqueur n’est défini à côté.",
-      "pendingObsolete": "Cette demande a été créée avec une version antérieure du message que signe votre portefeuille ; elle ne peut donc plus être envoyée. Une tentative précédente a pu prendre effet ou non : vérifiez l’état affiché sur cette carte, puis abandonnez la demande et recommencez si nécessaire."
+      "pendingObsolete": "Cette demande a été créée avec une version antérieure du message que signe votre portefeuille ; elle ne peut donc plus être envoyée. Une tentative précédente a pu prendre effet ou non : vérifiez l’état affiché sur cette carte, puis abandonnez la demande et recommencez si nécessaire.",
+      "linkIssuedAccount": "Cela associe le compte Telegram qui envoie le code. « Ouvrir Telegram » l’envoie depuis le compte connecté sur cet appareil, sans demander lequel. Pour associer un autre compte, envoyez le message ci-dessous à notre bot depuis ce compte.",
+      "linkIssuedBotName": "Notre bot est {{bot}}.",
+      "linkStatusChatPrivate": "Compte Telegram associé : {{label}}.",
+      "linkStatusChatPrivateUnnamed": "Associé à une discussion Telegram privée. Telegram n’a envoyé aucun nom.",
+      "linkStatusChatGroup": "Groupe Telegram associé : {{label}}. Tous ses membres peuvent lire les alertes de ce portefeuille, donc la phrase d’alerte n’y est pas affichée.",
+      "linkStatusChatGroupUnnamed": "Associé à un groupe Telegram. Tous ses membres peuvent lire les alertes de ce portefeuille, donc la phrase d’alerte n’y est pas affichée.",
+      "linkStatusChatUnknown": "Cette discussion a été associée avant que le service d’alertes enregistre le nom et le type de chaque discussion : ni l’un ni l’autre n’est connu, et aucune phrase d’alerte ne peut y être définie.",
+      "linkStatusWrongAccount": "Ce n’est pas le bon compte ? Dissociez, associez à nouveau et envoyez le code depuis ce compte.",
+      "privacyChatName": "Il conserve aussi le nom de la discussion tel que Telegram l’envoie (votre @identifiant ou nom, ou le titre d’un groupe), pour qu’une vérification d’état puisse vous montrer quel compte est associé."
     },
     "notifications": {
       "bellLabel": "Notifications",
