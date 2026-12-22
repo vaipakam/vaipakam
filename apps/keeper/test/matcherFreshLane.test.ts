@@ -51,7 +51,7 @@ function refusingIO(code = 4, seen: string[] = []): MatchWalkIO {
       seen.push(`${L.id}:${B.id}`);
       return { errorCode: code, matchAmount: 0n, matchRateBps: 0n, reqCollateral: 0n, lenderRemainingPostMatch: 0n };
     },
-    submit: async () => false,
+    submit: async () => 'uncertain',
   };
 }
 
@@ -182,7 +182,7 @@ describe('runMatchWalks', () => {
       fresh.add(String(100 + i));
     }
     const ok: MatchPreview = { errorCode: 0, matchAmount: 1n, matchRateBps: 0n, reqCollateral: 0n, lenderRemainingPostMatch: 50n };
-    const io: MatchWalkIO = { preview: async () => ok, submit: async () => true };
+    const io: MatchWalkIO = { preview: async () => ok, submit: async () => 'landed' };
     const r = await runMatchWalks(walkArgs(offers, fresh, io));
     expect(r.laneSubmits).toBe(6);
     expect(r.submits).toBe(20); // the walk finished the rest
@@ -200,7 +200,7 @@ describe('runMatchWalks', () => {
     }
     const ok: MatchPreview = { errorCode: 0, matchAmount: 1n, matchRateBps: 0n, reqCollateral: 0n, lenderRemainingPostMatch: 50n };
     let sent = 0;
-    const io: MatchWalkIO = { preview: async () => ok, submit: async () => { sent += 1; return false; } };
+    const io: MatchWalkIO = { preview: async () => ok, submit: async () => { sent += 1; return 'uncertain'; } };
     const r = await runMatchWalks(walkArgs(offers, fresh, io));
     expect(r.laneAttempts).toBe(6);
     expect(r.laneSubmits).toBe(0);
@@ -258,7 +258,7 @@ describe('runMatchWalks', () => {
       submit: async (_L, _B, _p, deadlineMs) => {
         deadlines.push(deadlineMs);
         t = Math.min(t + 30_000, deadlineMs); // the receipt wait ends at its deadline
-        return false; // still uncertain
+        return 'uncertain';
       },
     };
     const offers = [

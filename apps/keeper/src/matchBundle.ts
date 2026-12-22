@@ -44,9 +44,11 @@ import {
   type Hex,
 } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
-import { bestEffortGasEstimate, bestEffortGasLimit, type BestEffortGasNode } from '@vaipakam/lib/bestEffortGas';
+import { bestEffortGasEstimate, type BestEffortGasNode } from '@vaipakam/lib/bestEffortGas';
+import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { settleBy } from './batchRead';
 import { ownReceipt } from './ownReceipt';
+import { knownUnsent } from './sendBudget';
 import { reportSendError } from './submissionQueue';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import type { KeeperContext } from './keeper';
@@ -83,9 +85,12 @@ export interface LandedFill {
 export type BundleItemOutcome =
   /** Its `OfferMatched` event is in the receipt: what the event says. */
   | LandedFill
-  /** Known not to have landed: refused by the final simulation, or the
-   *  transaction mined without its event (or reverted as a whole). */
+  /** Sent and known not to have landed: the transaction mined without its
+   *  event, or reverted as a whole. */
   | 'moved'
+  /** Not sent: refused by the final simulation, past the gas cap, or the
+   *  bundle never went out. */
+  | 'unsent'
   /** Not known: the broadcast failed or no receipt came by the deadline. */
   | 'uncertain';
 
@@ -262,7 +267,7 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
     },
 
     async send(pairs, deadlineMs) {
-      const outcomes: BundleItemOutcome[] = pairs.map(() => 'moved');
+      const outcomes: BundleItemOutcome[] = pairs.map(() => 'unsent');
       const account = ctx.wallet.account;
       if (!account || pairs.length === 0) return outcomes;
 
@@ -285,13 +290,37 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
         console.log(`${tag}: every item refused by the final simulation (${pairs.length}); nothing sent`);
         return outcomes;
       }
+      // The gas cap holds for the bundle actually sent: `fits` measured an
+      // earlier state of the chain, and never measures a pair on its own. Past
+      // the cap the later half is left out, down to one pair, which is then
+      // not sent at all. A pair left out here is tried again next run.
+      let estimate: bigint | undefined;
+      let sentCount = kept.length;
+      for (;;) {
+        const trial = bundleCalls(kept.slice(0, sentCount).map((i) => pairs[i]!));
+        // eslint-disable-next-line no-await-in-loop
+        estimate = await settleBy(bestEffortGasEstimate(trial, gasNode), deadlineMs, () => undefined);
+        if (estimate === undefined || estimate <= cfg.gasCap) break;
+        if (sentCount === 1) {
+          const { lenderId, borrowerId } = pairs[kept[0]!]!;
+          console.log(
+            `${tag}: lender=${lenderId} borrower=${borrowerId} not sent: alone it needs ${estimate} gas, past the cap of ${cfg.gasCap}`,
+          );
+          return outcomes;
+        }
+        sentCount = Math.floor(sentCount / 2);
+      }
+      if (sentCount < kept.length) {
+        console.log(`${tag}: ${kept.length - sentCount} item(s) left for the next run: with them the bundle is past the gas cap`);
+        kept.length = sentCount;
+      }
       const keptPairs = kept.map((i) => pairs[i]!);
       const calls = bundleCalls(keptPairs);
-      const gas = await settleBy(bestEffortGasLimit(calls, gasNode), deadlineMs, () => undefined);
-      if (gas === undefined) {
+      if (estimate === undefined) {
         console.log(`${tag}: no gas figure under which its ${keptPairs.length} item(s) run; nothing sent`);
         return outcomes;
       }
+      const gas = gasLimitFromEstimate(estimate);
       if (Date.now() >= deadlineMs) {
         console.log(`${tag}: out of time after the final checks; nothing sent`);
         return outcomes;
@@ -315,6 +344,7 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
           `broadcast failed: ${summarizeFailure(err)}`,
           console.log,
         );
+        if (knownUnsent(err)) return outcomes;
         for (const i of kept) outcomes[i] = 'uncertain';
         return outcomes;
       }
@@ -324,6 +354,7 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
           hash,
           timeout: Math.max(1, Math.min(BUNDLE_RECEIPT_TIMEOUT_MS, deadlineMs - Date.now())),
         });
+        for (const i of kept) outcomes[i] = 'moved';
         if (receipt.status !== 'success') {
           console.log(`${tag}: transaction reverted as a whole tx=${hash}; no item landed`);
           return outcomes;

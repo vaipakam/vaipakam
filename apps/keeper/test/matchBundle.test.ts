@@ -3,6 +3,7 @@
  * several to a transaction, each previewed after the pairs already queued,
  * and each item's outcome is read from the receipt, never assumed.
  */
+import { SendBudget } from '../src/sendBudget';
 import { describe, expect, it } from 'vitest';
 import { encodeEventTopics, encodeAbiParameters, encodeFunctionResult, type Abi, type Address, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
@@ -21,6 +22,7 @@ import {
 import {
   MAX_PREVIEW_CALLS_PER_TICK,
   partitionByBucket,
+  MAX_SUBMITS_PER_TICK,
   runMatchWalks,
   type MatchBundleWalkIO,
   type MatchPreview,
@@ -224,8 +226,28 @@ describe('the bundle gas limit', () => {
 
   it('sends nothing without a figure under which its items run', async () => {
     const { ctx, sent } = chain(null);
-    expect(await matchBundleChainIO(ctx, cfg).send(pairs, Number.POSITIVE_INFINITY)).toEqual(['moved', 'moved']);
+    expect(await matchBundleChainIO(ctx, cfg).send(pairs, Number.POSITIVE_INFINITY)).toEqual(['unsent', 'unsent']);
     expect(sent).toHaveLength(0);
+  });
+
+  it('refuses a single pair past the gas cap, and takes one exactly at it', async () => {
+    const over = chain(12_000_001n);
+    expect(await matchBundleChainIO(over.ctx, cfg).send([pairs[0]], Number.POSITIVE_INFINITY)).toEqual(['unsent']);
+    expect(over.sent).toHaveLength(0);
+    const at = chain(12_000_000n);
+    await matchBundleChainIO(at.ctx, cfg).send([pairs[0]], Number.POSITIVE_INFINITY);
+    expect(at.sent).toHaveLength(1);
+    expect(at.sent[0].gas).toBe(gasLimitFromEstimate(12_000_000n));
+  });
+
+  it('leaves the later items for the next run when the bundle outgrew the cap', async () => {
+    const { ctx, sent } = chain(0n);
+    (ctx.client as unknown as { estimateContractGas: unknown }).estimateContractGas = async ({ args }: { args: [Call[]] }) =>
+      BigInt(args[0].length) * 8_000_000n;
+    expect(await matchBundleChainIO(ctx, cfg).send(pairs, Number.POSITIVE_INFINITY)).toEqual(['uncertain', 'unsent']);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].args[0]).toHaveLength(1);
+    expect(sent[0].gas).toBe(gasLimitFromEstimate(8_000_000n));
   });
 
   it('measures the gas cap by the same figure', async () => {
@@ -262,7 +284,53 @@ describe('the preview after a queue', () => {
 
   it('sends nothing when the final simulation is still in flight at the deadline', async () => {
     const io = matchBundleChainIO(ctx(() => new Promise(() => {})), cfg);
-    expect(await io.send(pairs, Date.now() + 20)).toEqual(['moved', 'moved']);
+    expect(await io.send(pairs, Date.now() + 20)).toEqual(['unsent', 'unsent']);
+  });
+});
+
+describe('the run\'s send budget', () => {
+  it.each(['moved', 'uncertain'] as const)('stops at the cap when every bundle ends %s, and leaves later stages nothing', async (outcome) => {
+    const rec: Recorder = { previews: [], sends: [] };
+    const budget = new SendBudget(MAX_SUBMITS_PER_TICK);
+    const r = await runMatchWalks({ ...args(book(40), bundleIO(rec, { maxItems: 1, outcome: () => outcome })), budget });
+    expect(rec.sends).toHaveLength(MAX_SUBMITS_PER_TICK);
+    expect(r.submits).toBe(0);
+    expect(budget.left).toBe(0);
+  });
+
+  it('gives back what never went out', async () => {
+    const rec: Recorder = { previews: [], sends: [] };
+    const budget = new SendBudget(MAX_SUBMITS_PER_TICK);
+    await runMatchWalks({ ...args(book(40), bundleIO(rec, { maxItems: 1, outcome: () => 'unsent' })), budget });
+    expect(rec.sends).toHaveLength(40);
+    expect(budget.used).toBe(0);
+  });
+
+  it('settles a queue that holds the last slots before giving up on the rest', async () => {
+    const rec: Recorder = { previews: [], sends: [] };
+    const budget = new SendBudget(3);
+    let n = 0;
+    await runMatchWalks({
+      ...args(book(8), bundleIO(rec, { maxItems: 5, outcome: () => (n++ < 3 ? 'unsent' : 'moved') })),
+      budget,
+    });
+    expect(rec.sends.map((s) => s.length)).toEqual([3, 3]);
+    expect(budget.left).toBe(0);
+  });
+
+  it.each([['uncertain', 25], ['unsent', 40]] as const)('counts single sends that end %s', async (outcome, sends) => {
+    let sent = 0;
+    const io: MatchWalkIO = { preview: async () => ok(10n), submit: async () => { sent += 1; return outcome; } };
+    await runMatchWalks(args(book(40), io));
+    expect(sent).toBe(sends);
+  });
+
+  it('starts from what earlier stages already sent', async () => {
+    const rec: Recorder = { previews: [], sends: [] };
+    const budget = new SendBudget(MAX_SUBMITS_PER_TICK);
+    budget.charge(24);
+    await runMatchWalks({ ...args(book(5), bundleIO(rec, { maxItems: 1, outcome: () => 'moved' })), budget });
+    expect(rec.sends).toHaveLength(1);
   });
 });
 

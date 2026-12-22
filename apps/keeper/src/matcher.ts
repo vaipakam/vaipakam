@@ -87,6 +87,7 @@ import {
   type KeeperContext,
 } from './keeper';
 import { reportSendError } from './submissionQueue';
+import { knownUnsent, SendBudget } from './sendBudget';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
@@ -98,6 +99,7 @@ import {
   basketReadCutoffMs,
   borrowersWithAdmittedLegs,
   previewBasketMatch,
+  basketKindCutoffMs,
   readBasketLegs,
   runBasketMatchWalk,
   submitBasketMatch,
@@ -163,9 +165,10 @@ const HYDRATE_CHUNK = 40;
 /** Per-tick cap on `previewMatch` calls (one `eth_call` each). */
 export const MAX_PREVIEW_CALLS_PER_TICK = 2000;
 
-/** Per-tick cap on `matchOffers` submissions — a busy book shouldn't
- *  burn the keeper's whole gas budget in one cron tick. */
-const MAX_SUBMITS_PER_TICK = 25;
+/** One chain's cap on sends per tick, across every stage of the matcher
+ *  ({@link SendBudget}) — a busy book shouldn't burn the keeper's whole gas
+ *  budget in one cron tick. */
+export const MAX_SUBMITS_PER_TICK = 25;
 
 /** Codex #176 round-2 P2 — per-chain wall-time budget. `submitMatch`
  *  awaits `waitForTransactionReceipt` (up to ~30 s per match post-#172);
@@ -1067,9 +1070,9 @@ async function submitMatch(
   borrowerId: bigint,
   preview: MatchPreview,
   deadlineMs: number,
-): Promise<boolean> {
+): Promise<MatchSendOutcome> {
   const account = ctx.wallet.account;
-  if (!account) return false;
+  if (!account) return 'unsent';
   let hash: Hex;
   try {
     hash = await ctx.wallet.writeContract({
@@ -1100,7 +1103,7 @@ async function submitMatch(
         console.log,
       );
     }
-    return false;
+    return knownUnsent(err) ? 'unsent' : 'uncertain';
   }
 
   // Codex #176 round-1 P1 — wait for inclusion before returning success.
@@ -1127,13 +1130,13 @@ async function submitMatch(
     if (receipt.status !== 'success') {
       // On-chain revert — another keeper / a borrower cancel / a
       // governance flip raced us. Log it; caller breaks the inner
-      // loop on `false` because the lender's state has moved beyond
+      // loop on anything but `landed` because the lender's state has moved beyond
       // what previewMatch predicted, and subsequent submits would
       // likely revert for the same reason.
       console.log(
         `[matcher] chain=${ctx.chainId} matchOffers lender=${Number(lenderId)} borrower=${Number(borrowerId)} reverted on-chain tx=${hash}`,
       );
-      return false;
+      return 'uncertain';
     }
   } catch (err) {
     // Timeout (tx dropped from mempool or RPC slow) — assume in-flight
@@ -1141,13 +1144,13 @@ async function submitMatch(
     console.log(
       `[matcher] chain=${ctx.chainId} matchOffers lender=${Number(lenderId)} borrower=${Number(borrowerId)} receipt wait failed tx=${hash}: ${summarizeFailure(err, 200)}`,
     );
-    return false;
+    return 'uncertain';
   }
 
   console.log(
     `[matcher] chain=${ctx.chainId} matched lender=${Number(lenderId)} borrower=${Number(borrowerId)} tx=${hash} amount=${preview.matchAmount.toString()} rateBps=${Number(preview.matchRateBps)} lenderRemaining=${preview.lenderRemainingPostMatch.toString()}`,
   );
-  return true;
+  return 'landed';
 }
 
 // ─── #625 WI-2c intent-fill helpers ────────────────────────────────────────
@@ -1582,7 +1585,9 @@ export async function runIntentFillPass(
   ctx: KeeperContext,
   borrowers: readonly OfferLite[],
   overBudget: () => boolean,
-  submitsUsed: number,
+  // The chain run's sends, shared with the walks before and the roll pass
+  // after ({@link SendBudget}).
+  budget: SendBudget,
   previewsUsed: number,
   // Codex #748 r2/r3 — borrowers whose submit (matchOffers OR matchIntent) was
   // uncertain this tick. Shared with the matchOffers loop so a borrower left
@@ -1605,9 +1610,7 @@ export async function runIntentFillPass(
   // after the pair walk and under the same limits. Absent or unarmed, basket
   // slots are listed and passed over, as before.
   basketSlots?: BasketSlotStepInput,
-  // #625 WI-2c part 2b — returns the cumulative submit count so the tick can
-  // thread the SHARED per-tick budget on into the roll pass.
-): Promise<number> {
+): Promise<void> {
   // Codex #748 r1/r2 — don't even PAGE the intent registry unless there is
   // budget left to act on it: the wall-time budget, AND the inherited shared
   // preview/submit caps the matchOffers loop may already have drained. Either
@@ -1615,13 +1618,13 @@ export async function runIntentFillPass(
   // would be pure waste (and could themselves blow the 90s budget).
   if (
     overBudget() ||
-    submitsUsed >= MAX_SUBMITS_PER_TICK ||
+    budget.left === 0 ||
     previewsUsed >= MAX_PREVIEW_CALLS_PER_TICK
   ) {
-    return submitsUsed;
+    return;
   }
   const solver = ctx.wallet.account?.address;
-  if (!solver) return submitsUsed;
+  if (!solver) return;
 
   // Codex #748 r3 — self-gate on the OPERATIONAL keeper pause. For OPEN
   // (non-keeper-gated) intents `previewIntent` returns ok even while
@@ -1633,7 +1636,7 @@ export async function runIntentFillPass(
   // flag is re-read immediately before each submit too (Codex r4 P1 race).
   if (await keepersPaused(ctx)) {
     logKeepersPausedOnce(ctx);
-    return submitsUsed;
+    return;
   }
 
   const listed = await listActiveIntents(ctx, registryReadWindow(ctx, overBudget, passEndMs), run);
@@ -1643,14 +1646,13 @@ export async function runIntentFillPass(
   const basketSlotList = listed.filter(isBasketSlot);
   const basketStep =
     basketSlots !== undefined && basketSlots.armed && basketSlots.borrowers.length > 0 && basketSlotList.length > 0;
-  if ((intents.length === 0 || borrowers.length === 0) && !basketStep) return submitsUsed;
+  if ((intents.length === 0 || borrowers.length === 0) && !basketStep) return;
 
   // Codex #748 r1 — CONTINUE the outer tick's RPC/gas budget rather than
   // resetting it: the intent pass shares `MAX_PREVIEW_CALLS_PER_TICK` /
-  // `MAX_SUBMITS_PER_TICK` with the matchOffers loop, so the two passes can't
+  // the send budget with the matchOffers loop, so the two passes can't
   // together exceed the documented per-chain rails on a busy book.
   let previews = previewsUsed;
-  let submits = submitsUsed;
   let intentFills = 0;
   /** #2564 — this solver's capacity is spent. From then on an intent is worth
    *  scanning only when a priority credit unlocks it; the read costs one
@@ -1696,7 +1698,7 @@ export async function runIntentFillPass(
   })) {
     if (
       previews >= MAX_PREVIEW_CALLS_PER_TICK ||
-      submits >= MAX_SUBMITS_PER_TICK ||
+      budget.left === 0 ||
       overBudget()
     ) {
       break;
@@ -1785,7 +1787,7 @@ export async function runIntentFillPass(
           );
           killSwitchLogged.set(ctx.chainId, true);
         }
-        return submits;
+        return;
       }
       // CAPACITY (#2564) — this solver's capacity is spent. It ends THIS
       // intent (no credit covers it: a credit-backed intent previews Ok), and
@@ -1822,7 +1824,7 @@ export async function runIntentFillPass(
     // moments after operators paused for an incident. Fail-closed (terminal).
     if (await keepersPaused(ctx)) {
       logKeepersPausedOnce(ctx);
-      return submits;
+      return;
     }
 
     // Draw the fill from the owner's balance before sending, whatever the
@@ -1836,7 +1838,7 @@ export async function runIntentFillPass(
     const drawn = preview.matchAmount > fillAmount ? preview.matchAmount : fillAmount;
     balanceLeft.set(key, before > drawn ? before - drawn : 0n);
 
-    submits += 1;
+    budget.charge();
     const outcome = await submitIntentFill(ctx, intent, b.id, fillAmount, preview);
     if (outcome !== null) {
       intentFills += 1;
@@ -1874,7 +1876,7 @@ export async function runIntentFillPass(
     basketSlots !== undefined &&
     !capacitySpent &&
     previews < MAX_PREVIEW_CALLS_PER_TICK &&
-    submits < MAX_SUBMITS_PER_TICK &&
+    budget.left > 0 &&
     !overBudget()
   ) {
     const passEnd = Math.min(passEndMs, ctx.notAfterMs);
@@ -1897,7 +1899,7 @@ export async function runIntentFillPass(
       notCurrent,
       passEndMs: passEnd,
       previewsLeft: MAX_PREVIEW_CALLS_PER_TICK - previews,
-      submitsLeft: MAX_SUBMITS_PER_TICK - submits,
+      submitsLeft: budget.left,
       io: {
         preview: (i, B, deadlineMs) => beforeDeadline(previewBasketSlot(ctx, i, B.id), deadlineMs, null),
         keepersPaused: () => keepersPaused(ctx),
@@ -1908,13 +1910,12 @@ export async function runIntentFillPass(
       log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
     });
     previews += bs.previews;
-    submits += bs.attempts;
+    budget.charge(bs.attempts);
     for (const b of bs.uncertainBorrowers) uncertainBorrowers.add(b);
     console.log(
       `[matcher] chain=${ctx.chainId} basket slot fill: ${basketSlotList.length} basket slot(s), ${basketSlots.borrowers.length} borrower basket offer(s), ${bs.previews} preview(s), ${bs.submits} fill(s) of ${bs.attempts} sent, ${bs.refused} refused in simulation`,
     );
   }
-  return submits;
 }
 
 /** #4537 A3d-2 — what the intent pass needs for its basket slot fill step. */
@@ -2191,7 +2192,7 @@ async function submitRoll(
 
 /**
  * Auto-roll pass: page all fully-repaid intent loans + roll each via
- * `rollIntentLoan`. Shares the per-tick submit budget (`submitsUsed`) + wall-time
+ * `rollIntentLoan`. Shares the chain run's send budget + wall-time
  * budget with the match/fill passes. It runs a slot's loans only while that
  * slot lends again what comes back (`getRelendReturns`, read once per slot,
  * #3934 K3); it does not read `keepersPaused`, which no longer gates this open
@@ -2204,13 +2205,13 @@ async function runIntentRollPass(
   ctx: KeeperContext,
   gasReady: Promise<GasPricingRefusal | null>,
   overBudget: () => boolean,
-  submitsUsed: number,
+  budget: SendBudget,
   run = 0,
   recommitArmed = false,
   passEndMs = Number.POSITIVE_INFINITY,
   onScan?: () => void,
 ): Promise<void> {
-  if (overBudget() || submitsUsed >= MAX_SUBMITS_PER_TICK) return;
+  if (overBudget() || budget.left === 0) return;
   if (!ctx.wallet.account) return;
 
   const rollable = await listRollableLoans(ctx, registryReadWindow(ctx, overBudget, passEndMs), run, onScan);
@@ -2239,7 +2240,6 @@ async function runIntentRollPass(
     ctx.wallet.account.address,
   );
 
-  let submits = submitsUsed;
   let rolled = 0;
   let declinedDust = 0;
   let leftToClaim = 0;
@@ -2250,7 +2250,7 @@ async function runIntentRollPass(
   // during the run is set to false too.
   const relendBySlot = new Map<string, boolean | null>();
   for (const loan of rollable) {
-    if (submits >= MAX_SUBMITS_PER_TICK || overBudget()) break;
+    if (budget.left === 0 || overBudget()) break;
     // #3629 — an open loan's held payments are re-committed only when that
     // step is armed; a repaid loan is rolled as before.
     const step = rollStepFor(loan, recommitArmed);
@@ -2358,7 +2358,7 @@ async function runIntentRollPass(
       declinedDust += 1;
       continue;
     }
-    submits += 1;
+    budget.charge();
     const res = await submitRoll(ctx, loan.loanId, route);
     if (res.ok) {
       if (step === 'roll') rolled += 1;
@@ -2405,6 +2405,15 @@ async function readMinTermsAgeSec(ctx: KeeperContext): Promise<number> {
   }
 }
 
+/** What became of one single-pair match send. */
+export type MatchSendOutcome =
+  /** Mined, and it matched. */
+  | 'landed'
+  /** Sent, or possibly sent, without a landed match to show for it. */
+  | 'uncertain'
+  /** Known not to have reached the network. */
+  | 'unsent';
+
 /** The two chain calls the match walks make, passed in so the walks can be
  *  tested without a chain. */
 export interface MatchWalkIO {
@@ -2417,9 +2426,9 @@ export interface MatchWalkIO {
     deadlineMs: number,
     queued?: readonly MatchPair[],
   ): Promise<MatchPreview | null>;
-  /** Submits the match; false when it failed or is still uncertain at
-   *  `deadlineMs` (the receipt wait ends there). Not used with a bundle. */
-  submit(L: OfferLite, B: OfferLite, p: MatchPreview, deadlineMs: number): Promise<boolean>;
+  /** Submits the match; its receipt wait ends at `deadlineMs`. Not used with
+   *  a bundle. */
+  submit(L: OfferLite, B: OfferLite, p: MatchPreview, deadlineMs: number): Promise<MatchSendOutcome>;
   /** #4540 — when present, cleared pairs are queued and sent several to a
    *  transaction ({@link MatchBundleWalkIO}); `submit` is then not called. */
   bundle?: MatchBundleWalkIO;
@@ -2468,16 +2477,20 @@ export interface MatchWalkArgs {
   /** #3734 — the run's record of wallets not current on the Terms, shared
    *  with the intent pass. A fresh one when absent. */
   notCurrent?: TermsNotCurrent;
+  /** The chain run's sends, shared with every later stage. A fresh one when
+   *  absent. */
+  budget?: SendBudget;
 }
 
 export interface MatchWalkResult {
   previews: number;
+  /** Matches that landed. What was SENT is the budget's count. */
   submits: number;
   lanePreviews: number;
   /** Lane matches that landed. */
   laneSubmits: number;
-  /** Lane submissions sent (or queued), landed or not; what the lane's quota
-   *  counts. */
+  /** Lane sends (queued ones included), landed or not; what the lane's quota
+   *  counts. One known not to have gone out is not counted. */
   laneAttempts: number;
   /** #4540 — bundles sent; 0 without a bundle. */
   bundles: number;
@@ -2515,9 +2528,10 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   const laneStop = () => now() >= laneEnd;
   let previews = 0;
   let submits = 0;
-  // Submissions SENT, successful or not: a reverted or uncertain match still
-  // spends gas, so the lane's submission quota counts these (#3622 B2).
-  let attempts = 0;
+  // Sends, successful or not: a reverted or uncertain match still spends gas,
+  // so both the lane's quota (#3622 B2) and the run's cap count these.
+  const budget = args.budget ?? new SendBudget(MAX_SUBMITS_PER_TICK);
+  const budgetAtStart = budget.used;
   let capacitySpent = false; // #1219 — set once a preview says this keeper's fill capacity is spent
   // Codex #748 r3 — borrowers left in-flight by an UNCERTAIN matchOffers submit
   // (broadcast fail / receipt timeout). Shared with the intent-fill pass so it
@@ -2546,7 +2560,8 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   const passedOver = (L: OfferLite, B: OfferLite) => doneLenders.has(L) || uncertainBorrowers.has(B.id.toString());
 
   /** Sends the queued bundle and books each item's outcome. A landed item
-   *  counts as a match; a moved one backs the lender off for the run; an
+   *  counts as a match; a moved or unsent one backs the lender off for the run
+   *  (an unsent one also gives its send back to the budget); an
    *  uncertain one backs the lender off and holds the borrower in flight, as a
    *  single uncertain match does. Each settled item's previewed amount is
    *  taken back, and a borrower with a landed item then holds what the chain
@@ -2570,7 +2585,8 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
         return;
       }
       q.B.amountFilled -= q.p.matchAmount;
-      if (o === 'moved') {
+      if (o === 'unsent') budget.release();
+      if (o === 'moved' || o === 'unsent') {
         doneLenders.add(q.L);
         return;
       }
@@ -2654,7 +2670,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
         }
         return tryPair(L, B, deadlineMs, maxPreviews);
       }
-      attempts += 1;
+      budget.charge();
       queue.push({ L, B, p, lane: inLane });
       // The walk's own snapshot moves as if the item lands, matching what the
       // next preview reads; `flush` undoes it for an item that does not.
@@ -2663,9 +2679,9 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       if (queue.length >= bundle.maxItems) await flush(deadlineMs);
       return { code: p.errorCode, stop: false };
     }
-    attempts += 1;
-    const ok = await io.submit(L, B, p, deadlineMs);
-    if (ok) {
+    budget.charge();
+    const sent = await io.submit(L, B, p, deadlineMs);
+    if (sent === 'landed') {
       submits += 1;
       if (inLane) laneLanded += 1;
       // Keep B's in-memory snapshot live so the later #625 intent-fill pass
@@ -2681,7 +2697,8 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       if (p.lenderRemainingPostMatch === 0n) doneLenders.add(L);
       return { code: p.errorCode, stop: false };
     }
-    // Codex #176 round-2 P1 — `submitMatch` returned false. The three causes
+    if (sent === 'unsent') budget.release();
+    // Codex #176 round-2 P1 — the match did not land. The three causes
     // (broadcast failure, on-chain revert, receipt timeout) all leave L's state
     // uncertain: the tx may still be in flight, or another keeper / a borrower
     // cancel raced us. Back off this lender for the run, so no duplicate match
@@ -2706,7 +2723,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       stop: laneStop,
       maxLive: lane.previews,
     })) {
-      if (previews >= lane.previews || attempts >= lane.submits) break;
+      if (previews >= lane.previews || budget.used - budgetAtStart >= lane.submits || budget.left === 0) break;
       if (laneStop()) break;
       const r = await tryPair(L, B, laneEnd, lane.previews);
       if (r.code !== null && r.code !== MATCH_ERR_TERMS_TOO_FRESH) {
@@ -2718,7 +2735,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   }
   inLane = false;
   const lanePreviews = previews;
-  const laneAttempts = attempts;
+  const laneAttempts = budget.used - budgetAtStart;
 
   // 2. The ordinary walk. #3242 part 2 — the pairs are walked round-robin
   // across pairs of CREATORS ({@link offerMatchUnits}), so one wallet's many
@@ -2733,7 +2750,10 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       maxLive: MAX_PREVIEW_CALLS_PER_TICK,
     })) {
       if (previews >= MAX_PREVIEW_CALLS_PER_TICK) break;
-      if (submits + queue.length >= MAX_SUBMITS_PER_TICK) break;
+      // The queue holds slots its bundle may give back: settle it before
+      // deciding that the run has no send left.
+      if (budget.left === 0) await flush(args.passEndMs);
+      if (budget.left === 0) break;
       if (stop()) break;
       const r = await tryPair(L, B, args.passEndMs, MAX_PREVIEW_CALLS_PER_TICK);
       if (r.stop) break;
@@ -2812,6 +2832,8 @@ async function runOfferMatcherTickForChain(
     Date.now() - tickStart > PER_CHAIN_WALL_TIME_BUDGET_MS || Date.now() >= ctx.notAfterMs;
 
   const passEnd = Math.min(chainEnd, ctx.notAfterMs);
+  // One count of sends for the whole run of this chain, every stage included.
+  const budget = new SendBudget(MAX_SUBMITS_PER_TICK);
 
   // Every read of the book ahead of the walk stops at this one cutoff, and the
   // pass matches what they reached (#2572 r8/r9, `runWindow.ts` rules 2 and
@@ -2819,34 +2841,40 @@ async function runOfferMatcherTickForChain(
   // the bundled send is earlier than the pass's end (#4540).
   const walkIO = matchWalkChainIO(ctx, bundleCfg);
   const bookReadCutoff = walkReadCutoffMs(passEnd, walkIO.bundle?.reserveMs ?? 0);
-  const { offers, listed } = await listActiveOffers(ctx, run, () => Date.now() >= bookReadCutoff);
+  // Listing feeds two later reads (the opening stamps and which offers are
+  // baskets), so it leaves them their time (`priorStageCutoffMs`).
+  const listingCutoff = priorStageCutoffMs(bookReadCutoff);
+  const { offers, listed } = await listActiveOffers(ctx, run, () => Date.now() >= listingCutoff);
   if (listed === 0) {
     // No open offers to match/fill, but there may still be fully-repaid intent
     // loans to AUTO-ROLL (independent of the offer book) — #625 WI-2c part 2b.
-    if (!overBudget()) await runIntentRollPass(ctx, gasReady, overBudget, 0, run, recommitArmed, chainEnd, onScan);
+    if (!overBudget()) await runIntentRollPass(ctx, gasReady, overBudget, budget, run, recommitArmed, chainEnd, onScan);
     return;
   }
   // #4475 — a borrower's offer whose bound the collateral's stamp would miss
   // now cannot be matched or filled; leave it out of this pass's walks.
-  // The read stops at the same cutoff as listing and hydration.
-  const stamps = await readOpeningStamps(
-    ctx,
-    offers,
-    bookReadCutoff,
-  );
   // #4537 part D — basket offers (a zero single collateral that reads as a
   // basket) leave the ordinary walk, whose single match refuses them, and
   // are walked by the basket step when it is armed. An offer whose kind was
-  // not read stays in the ordinary walk, as before.
-  const basketLegs = await readBasketLegs(
-    ctx,
-    offers,
-    basketReadCutoffMs(Date.now(), ctx.notAfterMs, bookReadCutoff),
-  );
+  // not read is walked by neither step this run, and the count is logged.
+  // The two reads need nothing from each other, so they run side by side.
+  const [stamps, basketRead] = await Promise.all([
+    readOpeningStamps(ctx, offers, bookReadCutoff),
+    readBasketLegs(ctx, offers, basketKindCutoffMs(Date.now(), bookReadCutoff)),
+  ]);
+  const { legs: basketLegs, unread: kindUnread } = basketRead;
+  if (kindUnread.size > 0) {
+    console.log(
+      `[matcher] chain=${ctx.chainId} ${kindUnread.size} offer(s) not walked this run: whether they are basket offers could not be read`,
+    );
+  }
   const basketOffers = offers.filter((o) => basketLegs.has(o.id));
   const { lenders, borrowers } = partitionByBucket(
     offers.filter(
-      (o) => !basketLegs.has(o.id) && !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase())),
+      (o) =>
+        !basketLegs.has(o.id) &&
+        !kindUnread.has(o.id) &&
+        !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase())),
     ),
   );
 
@@ -2878,7 +2906,10 @@ async function runOfferMatcherTickForChain(
   // and the run's own deadline (#2572) can be shorter than the chain budget.
   // Measured from here, the walk keeps (1 - share) of the time it really has.
   const laneStart = Date.now();
-  const laneEnd = freshLaneDeadline(share, laneStart, passEnd);
+  // With the bundled send that time ends where the walks stop queueing, ahead
+  // of the bundle's reserve, or the lane's share would include the reserve and
+  // leave the ordinary walk less than its own.
+  const laneEnd = freshLaneDeadline(share, laneStart, passEnd - (walkIO.bundle?.reserveMs ?? 0));
   const walk = await runMatchWalks({
     lenders,
     borrowers,
@@ -2890,9 +2921,9 @@ async function runOfferMatcherTickForChain(
     onEntered: (o) => tracker.markEntered(o, nowSec),
     io: walkIO,
     log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
+    budget,
   });
   let previewCalls = walk.previews;
-  let submits = walk.submits;
   const { uncertainBorrowers, notCurrent } = walk;
   let capacitySpent = walk.capacitySpent;
   if (walk.bundles > 0) {
@@ -2934,12 +2965,11 @@ async function runOfferMatcherTickForChain(
   // It shares the matcher's per-run limits: what the ordinary walk spent is
   // not available to it, and it does not start when either is used up.
   const basketPreviewsLeft = MAX_PREVIEW_CALLS_PER_TICK - previewCalls;
-  const basketSubmitsLeft = MAX_SUBMITS_PER_TICK - submits;
   if (
     basketArmed &&
     basketBorrowers.length > 0 &&
     basketPreviewsLeft > 0 &&
-    basketSubmitsLeft > 0 &&
+    budget.left > 0 &&
     !capacitySpent &&
     !overBudget()
   ) {
@@ -2951,7 +2981,7 @@ async function runOfferMatcherTickForChain(
       notCurrent,
       passEndMs: passEnd,
       previewsLeft: basketPreviewsLeft,
-      submitsLeft: basketSubmitsLeft,
+      submitsLeft: budget.left,
       io: {
         preview: (L, B, deadlineMs) => beforeDeadline(previewBasketMatch(ctx, L.id, B.id), deadlineMs, null),
         submit: (L, B, p, deadlineMs) => submitBasketMatch(ctx, L.id, B.id, p, deadlineMs),
@@ -2961,7 +2991,7 @@ async function runOfferMatcherTickForChain(
       log: (line) => console.log(`[matcher] chain=${ctx.chainId} ${line}`),
     });
     previewCalls += bw.previews;
-    submits += bw.submits;
+    budget.charge(bw.attempts);
     capacitySpent ||= bw.capacitySpent;
     for (const b of bw.uncertainBorrowers) uncertainBorrowers.add(b);
     console.log(
@@ -2982,13 +3012,12 @@ async function runOfferMatcherTickForChain(
     }
     // Hand the matchOffers loop's spent budget + uncertain-borrower set across
     // so the two passes share the per-tick rails and don't double-fill a
-    // borrower left in flight (Codex #748 r1/r3). The fill pass returns the
-    // cumulative submit count so the roll pass below inherits the shared budget.
-    submits = await runIntentFillPass(
+    // borrower left in flight (Codex #748 r1/r3).
+    await runIntentFillPass(
       ctx,
       allBorrowers,
       overBudget,
-      submits,
+      budget,
       previewCalls,
       uncertainBorrowers,
       capacitySpent,
@@ -3001,16 +3030,16 @@ async function runOfferMatcherTickForChain(
   const termsLine = notCurrent.summary();
   if (termsLine !== null) console.log(`[matcher] chain=${ctx.chainId} ${termsLine}`);
 
-  if (submits > 0 || previewCalls > 0) {
+  if (budget.used > 0 || previewCalls > 0) {
     console.log(
-      `[matcher] chain=${ctx.chainId} activeOffers=${offers.length} previewCalls=${previewCalls} submits=${submits} elapsedMs=${Date.now() - tickStart}`,
+      `[matcher] chain=${ctx.chainId} activeOffers=${offers.length} previewCalls=${previewCalls} sends=${budget.used} elapsedMs=${Date.now() - tickStart}`,
     );
   }
 
   // #625 WI-2c part 2b — auto-roll fully-repaid intent loans, sharing the
   // per-tick submit + wall-time budget carried through the match + fill passes.
   if (!overBudget()) {
-    await runIntentRollPass(ctx, gasReady, overBudget, submits, run, recommitArmed, chainEnd, onScan);
+    await runIntentRollPass(ctx, gasReady, overBudget, budget, run, recommitArmed, chainEnd, onScan);
   }
 
   if (overBudget()) {

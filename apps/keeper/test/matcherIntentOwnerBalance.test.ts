@@ -4,6 +4,7 @@
  * that balance, so a second slot is never sized against the whole of it after
  * the first slot drew from it (W2 security review, low).
  */
+import { SendBudget } from '../src/sendBudget';
 import { describe, expect, it, vi } from 'vitest';
 import { multicallFromReads } from './helpers/multicallFromReads';
 import { intentFillUnits, runIntentFillPass, sizeIntentFill } from '../src/matcher';
@@ -87,7 +88,9 @@ async function run(c: ReturnType<typeof fakeCtx>, book: ReturnType<typeof borrow
   );
   const now = vi.spyOn(Date, 'now').mockReturnValue(0);
   try {
-    return await runIntentFillPass(c.ctx, book as never, () => false, 0, 0, new Set());
+    const budget = new SendBudget(25);
+    await runIntentFillPass(c.ctx, book as never, () => false, budget, 0, new Set());
+    return budget.used;
   } finally {
     now.mockRestore();
     for (const s of quiet) s.mockRestore();
