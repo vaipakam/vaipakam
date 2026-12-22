@@ -70,7 +70,7 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
 
   const flow = row.getByTestId(`reserve-panel-${b}`);
   const receipt = flow.locator('.receipt');
-  await expect(receipt).toContainText(`Take back your reserve for borrowing #${b}`, { timeout: 60_000 });
+  await expect(receipt).toContainText(`Take back your payment reserve for borrowing #${b}`, { timeout: 60_000 });
   await expect(receipt).toContainText('Reserved in your vault for this borrowing');
   await expect(receipt).not.toContainText('no longer has this reserve to draw on');
   await expect(receipt).toContainText('Wallet prompts: 1');
