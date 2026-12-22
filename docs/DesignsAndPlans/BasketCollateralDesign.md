@@ -87,7 +87,7 @@ This covers liquidation, the time-based default, the periodic interest sale, swa
 - Off stops only new basket offers, new basket slots and new basket loans. An open basket offer or slot is refused at fill, never cancelled.
 - Every step of an open basket loan stays open while it is off: repay, add collateral, partial withdrawal, the standing top-up, every sale, default, the in-kind close-out, claims and the lender's sale routes the first version carries.
 - `BasketsEnabledSet(enabled, by)` names who changed it and to what. The app and the keeper read it from the chain. The keeper's basket passes check it before any step that opens a loan.
-- Testnets: on. Mainnet at the fresh deploy: **recommended off**, turned on through the timelock once the keeper's basket passes are armed and the first week of single-asset loans has run clean.
+- Testnets and mainnet: off until every basket step in 3.9 is built. After that, mainnet stays **recommended off** at the fresh deploy and is turned on through the timelock once the keeper's basket passes are armed and the first week of single-asset loans has run clean.
 
 **3.9 What the first version carries**
 
