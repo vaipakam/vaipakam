@@ -1141,7 +1141,7 @@ function RentNftFlow() {
         publicClient,
         diamondAddress: walletChain.diamondAddress,
         wallet: address,
-        other: { offerId: BigInt(selected.offerId) },
+        others: [{ offerId: BigInt(selected.offerId) }],
         assets: [reviewedRentTerms.lendingAsset, reviewedRentTerms.prepayAsset],
         pulls: [
           {

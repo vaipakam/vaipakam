@@ -2273,7 +2273,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         publicClient,
         diamondAddress: walletChain.diamondAddress,
         wallet: address,
-        other: { offerId: BigInt(selected.offerId) },
+        others: [{ offerId: BigInt(selected.offerId) }],
         assets: [t.lendingAsset, t.collateralAsset],
         pulls:
           (paysCollateral ? t.collateralAssetType : t.assetType) === AssetType.ERC20

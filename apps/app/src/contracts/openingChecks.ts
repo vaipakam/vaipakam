@@ -2,9 +2,9 @@
  * What an opening step checks live, in one place: everything the contract
  * refuses an opening for that the wallet could otherwise pay for first.
  *
- *  - every party the contract screens: the connected wallet, the offer's
- *    creator, and whoever holds the offer's position token now;
- *  - every asset the opening moves is not paused;
+ *  - every party the contract screens: the connected wallet, and for each
+ *    stored offer its creator and whoever holds its position token now;
+ *  - every asset the step or a stored offer names is not paused;
  *  - the wallet still holds what the opening takes from it.
  *
  * A screen runs {@link checkOpeningStep} before its first prompt. The step
@@ -24,15 +24,20 @@ import { assertAssetNotPausedLive, assertErc20BalanceLive } from './preflights';
 
 type Addr = `0x${string}`;
 
+/** A side of the opening other than the connected wallet: a stored offer (its
+ *  creator, its current holder and its assets), or the signer of an order that
+ *  isn't stored. */
+export type OpeningSide = { offerId: bigint } | { signer: Addr };
+
 export interface OpeningStep {
   publicClient: PublicClient;
   diamondAddress: Addr;
-  /** The connected wallet, which opens the position. */
+  /** The connected wallet, which sends the opening. */
   wallet: Addr;
-  /** The other side: a stored offer (its creator and its current holder), or
-   *  the signer of an order that isn't stored. Absent when the step posts. */
-  other?: { offerId: bigint } | { signer: Addr };
-  /** Every asset the opening names. */
+  /** Every other side: one for an acceptance, both offers for a match, none
+   *  when the step posts. */
+  others?: readonly OpeningSide[];
+  /** Every asset the opening names, beside those of its stored offers. */
   assets: readonly Addr[];
   /** What the opening takes from the wallet. */
   pulls: readonly { token: Addr; amount: bigint; symbol?: string }[];
@@ -40,11 +45,18 @@ export interface OpeningStep {
   also?: () => Promise<void>;
 }
 
+/** What a side brings to the checks. */
+interface SideFacts {
+  parties: Addr[];
+  assets: Addr[];
+}
+
 /** The parties a stored offer opens for: its creator, and the holder of its
- *  position token when that is someone else. A refinance request stays its
+ *  position token when that is someone else; and the assets it names. A refinance request stays its
  *  creator's wherever its token went (`LibOfferRefund.holderOf`). */
-async function offerParties(publicClient: PublicClient, diamond: Addr, offerId: bigint): Promise<Addr[]> {
+async function offerFacts(publicClient: PublicClient, diamond: Addr, offerId: bigint): Promise<SideFacts> {
   let creator: Addr;
+  let assets: Addr[];
   let holder: Addr | 'gone';
   try {
     const o = (await publicClient.readContract({
@@ -52,8 +64,16 @@ async function offerParties(publicClient: PublicClient, diamond: Addr, offerId: 
       abi: DIAMOND_ABI_VIEM,
       functionName: 'getOffer',
       args: [offerId],
-    })) as unknown as { creator: Addr; positionTokenId: bigint; refinanceTargetLoanId: bigint };
+    })) as unknown as {
+      creator: Addr;
+      positionTokenId: bigint;
+      refinanceTargetLoanId: bigint;
+      lendingAsset: Addr;
+      collateralAsset: Addr;
+    };
     creator = o.creator;
+    // A basket offer's collateral is its legs, which the step names.
+    assets = [o.lendingAsset, o.collateralAsset].filter((a) => a !== zeroAddress);
     holder =
       creator === zeroAddress || o.positionTokenId === 0n || o.refinanceTargetLoanId !== 0n
         ? creator
@@ -62,20 +82,27 @@ async function offerParties(publicClient: PublicClient, diamond: Addr, offerId: 
     throw new Error(copy.errors.checkRetry);
   }
   if (creator === zeroAddress || holder === 'gone') throw new Error(copy.match.offerGone);
-  return holder.toLowerCase() === creator.toLowerCase() ? [creator] : [creator, holder];
+  return { parties: [creator, holder], assets };
+}
+
+/** The addresses, each once. */
+function once(addresses: readonly Addr[]): Addr[] {
+  return [...new Map(addresses.map((a) => [a.toLowerCase(), a])).values()];
 }
 
 async function runChecks(s: OpeningStep): Promise<void> {
   const { publicClient, diamondAddress, wallet } = s;
-  const others = !s.other
-    ? []
-    : 'signer' in s.other
-      ? [s.other.signer]
-      : await offerParties(publicClient, diamondAddress, s.other.offerId);
+  const sides = await Promise.all(
+    (s.others ?? []).map((o): Promise<SideFacts> | SideFacts =>
+      'signer' in o ? { parties: [o.signer], assets: [] } : offerFacts(publicClient, diamondAddress, o.offerId),
+    ),
+  );
+  const parties = once(sides.flatMap((o) => o.parties));
+  const assets = once([...s.assets, ...sides.flatMap((o) => o.assets)]);
   await assertMayOpenLive(publicClient, diamondAddress, wallet);
-  await Promise.all(others.map((p) => assertCounterpartyMayOpenLive(publicClient, diamondAddress, p)));
+  await Promise.all(parties.map((p) => assertCounterpartyMayOpenLive(publicClient, diamondAddress, p)));
   await Promise.all([
-    ...s.assets.map((asset) => assertAssetNotPausedLive({ publicClient, diamondAddress, asset })),
+    ...assets.map((asset) => assertAssetNotPausedLive({ publicClient, diamondAddress, asset })),
     ...s.pulls.map((p) => assertErc20BalanceLive({ publicClient, owner: wallet, ...p })),
     s.also?.(),
   ]);

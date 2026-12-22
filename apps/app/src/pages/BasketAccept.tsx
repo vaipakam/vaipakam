@@ -335,7 +335,7 @@ export function BasketAccept() {
         publicClient,
         diamondAddress: walletChain.diamondAddress,
         wallet: address,
-        other: { offerId: BigInt(offerId) },
+        others: [{ offerId: BigInt(offerId) }],
         assets: [o.lendingAsset, ...reviewed.legs.map((l) => l.asset)],
         pulls,
       });

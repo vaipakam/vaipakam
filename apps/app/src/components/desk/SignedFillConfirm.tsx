@@ -239,7 +239,7 @@ export function SignedFillConfirm({
         publicClient,
         diamondAddress: walletChain.diamondAddress,
         wallet: address,
-        other: { signer: signed.signer as `0x${string}` },
+        others: [{ signer: signed.signer as `0x${string}` }],
         assets: [o.lendingAsset as `0x${string}`, o.collateralAsset as `0x${string}`],
         pulls: [{ token: payToken, amount: payAmount, symbol: payMeta.data?.symbol }],
       });

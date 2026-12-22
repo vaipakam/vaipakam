@@ -15,4 +15,12 @@ signed, so nobody signs terms they can't complete. Renting reads the
 rental buffer and the prepayment token before the signature.
 
 This covers posting and accepting offers, desk orders, basket acceptance,
-renting and listing an NFT, offset offers, and adding assets to your vault.
+renting and listing an NFT, offset offers, refinance requests (one loan or
+several at once), and adding assets to your vault.
+
+Running a match on the Rate Desk opens a loan between two posted offers. It
+checks the wallets behind both offers, the assets of both, and that the two
+still match, and asks again after the network fee card closes.
+
+Once a refinance request is posted, the signature that funds its payoff
+completes it, so these checks no longer hold that signature back.

@@ -78,6 +78,13 @@ export function setStepCheck(flow: ApprovalFlow, check: () => Promise<void>): vo
   if (l) l.check = check;
 }
 
+/** The opening is sent: what the step still does completes it, so the checks
+ *  for sending it are no longer asked. */
+export function endStepCheck(flow: ApprovalFlow): void {
+  const l = ledgers.get(flow);
+  if (l) l.check = null;
+}
+
 /** Asks the step's check, right before a wallet prompt. Throws its refusal;
  *  does nothing for a step that set none. */
 export async function runStepCheck(flow: object): Promise<void> {
