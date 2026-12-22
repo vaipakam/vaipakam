@@ -41,6 +41,12 @@ describe('repayVerdict', () => {
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: null }).refusals[0]?.reason).toBe('repay.swapOrderUnread');
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT }).refusals[0]?.reason).toBe('repay.swapOrder');
   });
+  it('is held by the holder’s own order, not by one anyone posted in the grace period', () => {
+    const at = (orderByAnyone: boolean | null) => verdict({ borrowerLock: LOCK_SWAP_INTENT, orderByAnyone });
+    expect(at(true).state).toBe('open');
+    expect(at(false).refusals[0]?.code).toBe('LiveIntentCommit');
+    expect(at(null).state).toBe('unknown');
+  });
   it('does not hold for a lender listing (repayment is never held by one)', () => {
     // LockReason.EarlyWithdrawalSale sits on the LENDER token; the borrower
     // token read here is unlocked, and a borrower-side prepay listing is no

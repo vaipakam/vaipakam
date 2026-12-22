@@ -25,7 +25,9 @@ import {
 import type { AtBlock } from '../tx/anchored';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
 import type { StoredOffer } from './acceptTerms';
-import { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName } from './acceptErrors';
+import { readOpeningState } from '../sanctions/posture';
+import { readOfferSide, type OfferOwnership } from './parties';
+import { ACCEPT_ERRORS, acceptErrorName, SCREEN_UNAVAILABLE, type AcceptErrorName } from './acceptErrors';
 
 type Hex = `0x${string}`;
 
@@ -234,16 +236,32 @@ export async function readOfferState(client: PublicClient, diamond: Hex, offerId
   return OFFER_STATES[s] ?? 'open';
 }
 
+/** `preview` as an acceptance meets it: the protocol's opening screen covers
+ *  every party of the new loan, and a screen that can't be read for one of
+ *  them refuses the acceptance, while the protocol's preview reports only a
+ *  real flag. So each party's opening answer is read beside the preview. One
+ *  that was not read stops the review too: an approval comes before the
+ *  final dry run. */
+export async function withOpeningScreen(client: PublicClient, diamond: Hex, parties: Promise<readonly Hex[]>, preview: Promise<AcceptPreview>, b?: AtBlock): Promise<AcceptPreview> {
+  const answers = parties.then((ws) => Promise.all(ws.map((w) => readOpeningState(client, diamond, w, b?.blockNumber))));
+  const [p, opening] = await Promise.all([preview, answers]);
+  return p.error === 'None' && opening.some((o) => o === 'unavailable' || o === 'unknown') ? { ...p, error: SCREEN_UNAVAILABLE } : p;
+}
+
 export async function readPreview(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex, b?: AtBlock): Promise<AcceptPreview> {
-  return previewFrom(
-    (await client.readContract({
+  const preview = client
+    .readContract({
       address: diamond,
       abi: OFFER_PREVIEW,
       functionName: 'previewAccept',
       args: [offerId, acceptor],
       ...at(b),
-    })) as Raw,
-  );
+    })
+    .then((raw) => previewFrom(raw as Raw));
+  const parties = client
+    .readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [offerId], ...at(b) })
+    .then(async (raw) => [acceptor, ...(await readOfferSide(client, diamond, raw as OfferOwnership, b?.blockNumber))]);
+  return withOpeningScreen(client, diamond, parties, preview, b);
 }
 
 /** #3443 — when an offer's terms become fillable: they must stand the

@@ -44,10 +44,10 @@ interface LoanActionsProps {
  * full repayment's (a reason both share, such as the grace period having
  * ended, is said once). Adding collateral (LN-31) is likewise the borrower
  * position holder's alone; its closed reason is stated only where it is its
- * own (the collateral token paused or unpriced). Taking back collateral
+ * own (the loan is backed by an NFT). Taking back collateral
  * (LN-32) is the borrower position holder's alone too; its closed reason is
  * stated only where no action above already said it (the protocol pause,
- * nothing above the loan's limits, a refinance request or an unpriced token
+ * nothing above the loan's limits, an unpriced token, or a refinance request
  * not already named). The flows never run at once.
  *
  * A rental is never repaid: its renter closes it (NFT-05), paid from the rent
@@ -60,7 +60,7 @@ interface LoanActionsProps {
  *  the page states for it, since every other is already said above. */
 const PARTIAL_ONLY = new Set(['PartialRepayNotAllowed', 'RefinanceRequestLive', 'OffsetLive']);
 /** Refusals of a top-up the page states: those no repayment shares. */
-const ADD_ONLY = new Set(['AssetPaused', 'IlliquidAsset']);
+const ADD_ONLY = new Set(['IlliquidAsset']);
 /** Refusals of a withdrawal the page states, unless an action above already
  *  named the same hold. */
 const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'IlliquidAsset']);
@@ -122,6 +122,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
             graceEnd: v.deadlines?.graceEnd ?? null,
             chainNow: v.chainNow,
             borrowerLock: v.borrowerLock,
+            orderByAnyone: v.orderByAnyone,
           },
           own.account,
           copy,
@@ -139,6 +140,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
             graceEnd: v.deadlines?.graceEnd ?? null,
             chainNow: v.chainNow,
             borrowerLock: v.borrowerLock,
+            orderByAnyone: v.orderByAnyone,
             refinanceLive: v.refinanceLive,
           },
           own.account,
@@ -151,8 +153,8 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       assetType: l.assetType,
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
-      assetPaused: v.collateralPaused,
-      collateralLiquid: v.collateralLiquidNow,
+      orderByAnyone: v.orderByAnyone,
+      collateralAssetType: l.collateralAssetType,
     },
     own.account,
     copy,
@@ -184,9 +186,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
   const takeCode = take.refusals[0]?.code;
   // A hold both actions share is said once, by the action above, in words
   // that name both, so the withdrawal's closed reason is never left unsaid.
-  const unpricedBoth = takeCode === 'IlliquidAsset' && addCode === 'IlliquidAsset';
   const refinanceBoth = takeCode === 'RefinanceRequestOpen' && partialCode === 'RefinanceRequestLive';
-  const takeSaidAbove = unpricedBoth || refinanceBoth;
   const addNote =
     !borrower || !erc20 || add.state === 'open' ? null : add.state === 'unknown' ? (
       <p className="tier-a" data-testid="add-collateral-refusal">
@@ -194,7 +194,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       </p>
     ) : addCode !== undefined && ADD_ONLY.has(addCode) ? (
       <p className="tier-b" data-testid="add-collateral-refusal" data-code={addCode}>
-        {unpricedBoth ? text('addColl.illiquidBoth') : add.refusals[0]?.reason}
+        {add.refusals[0]?.reason}
       </p>
     ) : null;
   const takeNote =
@@ -202,7 +202,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       <p className="tier-a" data-testid="take-back-refusal">
         {text('takeBack.unknown')}
       </p>
-    ) : takeCode !== undefined && TAKE_ONLY.has(takeCode) && !takeSaidAbove ? (
+    ) : takeCode !== undefined && TAKE_ONLY.has(takeCode) && !refinanceBoth ? (
       <p className="tier-b" data-testid="take-back-refusal" data-code={takeCode}>
         {take.refusals[0]?.reason}
       </p>

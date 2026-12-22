@@ -18,7 +18,7 @@ import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { RiskPreviewFacetABI } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
 import type { StoredOffer } from '../offers/acceptTerms';
-import { OFFER_PREVIEW, previewFrom, type AcceptPreview } from '../offers/reads';
+import { OFFER_PREVIEW, previewFrom, withOpeningScreen, type AcceptPreview } from '../offers/reads';
 import { pairFrom, type RiskPair } from '../risk/riskAccess';
 import { SIGNED_OFFER } from './mySignedOrders';
 import type { BookSignedOrder } from './signedBook';
@@ -116,14 +116,16 @@ export function signedPreviewFrom(raw: Raw): SignedFillPreview {
 }
 
 export async function readSignedPreview(c: PublicClient, diamond: Hex, o: BookSignedOrder, acceptor: Hex, b?: AtBlock): Promise<SignedFillPreview> {
-  const raw = (await c.readContract({
+  const fill = c.readContract({
     address: diamond,
     abi: OFFER_PREVIEW,
     functionName: 'previewSignedOfferAccept',
     args: [typedMessage(o.order), o.signature, setArg(o), acceptor, NO_FILL_AUTH],
     ...(b ? { blockNumber: b.blockNumber } : {}),
-  })) as Raw;
-  return signedPreviewFrom(raw);
+  }).then((raw) => signedPreviewFrom(raw as Raw));
+  // The order is stored with its signer holding it, so the signer is its whole side.
+  const accept = await withOpeningScreen(c, diamond, Promise.resolve([acceptor, o.order.signer as Hex]), fill.then((f) => f.accept), b);
+  return { ...(await fill), accept };
 }
 
 /** #3577 — the risk-access gate a fill of `o` by `acceptor` faces, as the

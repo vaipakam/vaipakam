@@ -27,7 +27,7 @@
  * last word: its own refusal is what the reader sees.
  */
 import { erc20Abi, type Abi, type Log, type PublicClient } from 'viem';
-import { LoanFacetABI, StandingInstructionFacetABI } from '@vaipakam/contracts/abis';
+import { BorrowingFacetABI, LoanFacetABI, StandingInstructionFacetABI } from '@vaipakam/contracts/abis';
 import { topUpBoundsRefusal, topUpInstructionInput, topUpSteps, type BoundsRefusal, type TopUpClosed, type TopUpSteps } from '@vaipakam/lib/basketTopUp';
 import {
   collateralFunded,
@@ -64,6 +64,7 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 export const STANDING = StandingInstructionFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
+const BORROWING = BorrowingFacetABI as Abi;
 
 /** One of the top-up's steps, with what the reader chose for it. */
 export type TopUpChoice =
@@ -366,6 +367,18 @@ export function topUpChanged(a: TopUpReview, b: TopUpReview, copy: Pick<CopyAcce
   if (blockerCode(a) !== blockerCode(b) || (ruleRefusal(a) === null && a.dryRun !== b.dryRun && (a.dryRun === null || b.dryRun === null)))
     return copy.text('repay.changedVerdict');
   return null;
+}
+
+/** Whether the loan counts in the borrowing the review names (none, when the
+ *  review opens one), read now. A step on a loan acts on one borrowing, so it
+ *  is asked again right before the wallet is: a loan that counts elsewhere by
+ *  then needs a fresh review. Turning the top-up off and taking the reserve
+ *  back name the borrowing itself, wherever the loan counts, so nothing is
+ *  asked for them. Throws when the chain can't be read. */
+export async function sameBorrowingNow(c: PublicClient, diamond: Hex, r: Pick<TopUpReview, 'choice' | 'loanId' | 'read'>): Promise<boolean> {
+  if (r.choice.action === 'clear' || r.choice.action === 'withdraw') return true;
+  const now = (await c.readContract({ address: diamond, abi: BORROWING, functionName: 'borrowingOf', args: [r.loanId] })) as bigint;
+  return r.read !== null && now === r.read.facts.borrowingId;
 }
 
 /** The wallet prompts the step takes: the approval's steps, the vault
