@@ -32,6 +32,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { friendlyContractError } from '@vaipakam/lib';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
+import { termAtFill } from '../lib/dueBy';
 import { basketAcceptTypedData, type BasketAcceptLike } from '@vaipakam/lib/basketAcceptCommitment';
 import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
@@ -348,6 +349,14 @@ export function useBasketAcceptSigning() {
         publicClient.getBlock({ blockTag: 'latest' }),
       ]);
       const chainNow = latestBlock.timestamp;
+      // #4734 — the term this fill binds (`LibDueBy.term`): the stored term,
+      // or on a due-by request the whole days left to its date now. The
+      // rate, its warning, the fee ceiling and the signed terms all read it.
+      const term = termAtFill(
+        o.durationDays as bigint,
+        BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
+        chainNow,
+      );
       if (!enabled) throw new Error(copy.basketAccept.switchedOff);
       await assertStoredOfferOpen(publicClient, diamond, o, chainNow);
       if (
@@ -376,7 +385,7 @@ export function useBasketAcceptSigning() {
         bounds:
           linkKind === 0
             ? null
-            : await readOfferRateBounds(publicClient, diamond, input.offerId, o.durationDays as bigint),
+            : await readOfferRateBounds(publicClient, diamond, input.offerId, term),
       });
       if (rate === null) throw new Error(copy.match.termsChanged);
       if ('refusal' in rate) throw new Error(copy.errors.acceptBlocked[rate.refusal]);
@@ -388,7 +397,7 @@ export function useBasketAcceptSigning() {
         publicClient,
         diamond,
         o.lendingAsset as Address,
-        o.durationDays as bigint,
+        term,
         roleRate,
       );
       if (rateWarning !== null && !input.rateFarAck) throw new Error(copy.match.termsChanged);
@@ -415,9 +424,10 @@ export function useBasketAcceptSigning() {
         await assertCreatorFullCanComplete({
           publicClient,
           diamondAddress: diamond,
-          offer: o,
+          offer: { creator: o.creator, creatorMaxCStar: o.creatorMaxCStar },
           lendingAsset,
           amount: roleAmount,
+          termAtFill: term,
         });
       }
 
@@ -483,7 +493,7 @@ export function useBasketAcceptSigning() {
         amount: roleAmount,
         collateralAmount: 0n,
         interestRateBps: roleRate,
-        durationDays: o.durationDays as bigint,
+        durationDays: term,
         tokenId: o.tokenId as bigint,
         collateralTokenId: 0n,
         quantity: o.quantity as bigint,
@@ -517,6 +527,8 @@ export function useBasketAcceptSigning() {
         // A basket's bound is per leg; the single bound must be zero.
         minLiquidationLtvBps: 0,
         maxLiqDiscountBps: 0,
+        // #4734 — the offer's due-by date, bound by equality on chain.
+        dueBy: BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
       };
 
       // The signature is the acknowledgement: terms the review did not show
@@ -554,7 +566,7 @@ export function useBasketAcceptSigning() {
         diamondAddress: diamond,
         lendingAsset,
         amount: roleAmount,
-        durationDays: o.durationDays as bigint,
+        durationDays: term,
         full: false,
         allowDowngrade: false,
         maxCStar: 0n,

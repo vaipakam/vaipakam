@@ -124,6 +124,7 @@ import {
 import {
   refreshMarketSummaries,
   MARKET_SWEEP_CURSOR_KIND,
+  MARKET_SWEEP_CHAIN_TIME_KIND,
 } from './marketSummary';
 import {
   materializeNotifications,
@@ -959,11 +960,20 @@ async function sweepMarketSummaries(
   nowSec: number,
 ): Promise<void> {
   try {
-    const sweepRow = await env.DB.prepare(
-      `SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`,
+    // #4810 — the sweep's three watermarks in ONE read: the server-time
+    // window, the chain-time window, and the chain's indexed time. Every
+    // statement counts against the pass's D1 allowance, and a sweep that
+    // spends three where one does leaves the heal lanes after it short.
+    const marks = await env.DB.prepare(
+      `SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?, ?)`,
     )
-      .bind(chainId, MARKET_SWEEP_CURSOR_KIND)
-      .first<{ last_block: number }>();
+      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, MARKET_SWEEP_CHAIN_TIME_KIND, INGESTED_BEFORE_TIME_KIND)
+      .all<{ kind: string; last_block: number }>();
+    const markOf = (kind: string): number | null => {
+      const row = (marks.results ?? []).find((r) => r.kind === kind);
+      return row === undefined ? null : row.last_block;
+    };
+    const sweepMark = markOf(MARKET_SWEEP_CURSOR_KIND);
     // Missing watermark → sweep from 0 (Codex #1288 r6). This is the
     // CORRECTNESS backstop: a `since = 0` window's touched-set covers
     // EVERY market with any row regardless of age, so no matter how
@@ -977,16 +987,25 @@ async function sweepMarketSummaries(
     // signed-POST seed (fresh signed-only chains) are OPTIMIZATIONS
     // that skip this one-time full recompute in the common case — a
     // failed seed is harmless because this fallback still corrects it.
-    const since = sweepRow === null ? 0 : Math.max(0, sweepRow.last_block - 60);
-    await refreshMarketSummaries(env.DB, chainId, since, nowSec);
+    const since = sweepMark === null ? 0 : Math.max(0, sweepMark - 60);
+    // #4810 — the chain-time half: a held signed order joins its market when
+    // the chain's indexed time reaches its open time. Missing watermark →
+    // from 0, the same backstop; no indexed time yet → an empty window.
+    const chainSweepMark = markOf(MARKET_SWEEP_CHAIN_TIME_KIND);
+    const chainTimeMark = markOf(INGESTED_BEFORE_TIME_KIND);
+    const chainSince = chainSweepMark === null ? 0 : chainSweepMark;
+    const chainNow = chainTimeMark === null ? chainSince : Math.max(chainSince, chainTimeMark);
+    await refreshMarketSummaries(env.DB, chainId, since, nowSec, chainSince, chainNow);
+    // Both watermarks advance in one statement, together: a sweep that moved
+    // one without the other would re-cover or skip half its window.
     await env.DB.prepare(
       `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at)
-       VALUES (?, ?, ?, ?)
+       VALUES (?, ?, ?, ?), (?, ?, ?, ?)
        ON CONFLICT (chain_id, kind) DO UPDATE SET
          last_block = excluded.last_block,
          updated_at = excluded.updated_at`,
     )
-      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec)
+      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec, chainId, MARKET_SWEEP_CHAIN_TIME_KIND, chainNow, nowSec)
       .run();
   } catch (err) {
     console.error('[chainIndexer] market_summary sweep failed', redactedError(err));
@@ -3883,6 +3902,8 @@ export async function processOfferLogs(
         fillMode?: number;
         // #2528 — the loan a refinance request is for (0 = not one).
         refinanceTargetLoanId?: bigint;
+        // #4734 — a borrower request's due date (0 = names a term).
+        dueBy?: bigint;
       };
       const result = await env.DB.prepare(
         `INSERT OR IGNORE INTO offers
@@ -3901,11 +3922,11 @@ export async function processOfferLogs(
            creator_current_owner,
            is_stub, collateral_range_stale,
            created_at, expires_at, fill_mode,
-           refinance_target_loan_id, link_kind,
+           refinance_target_loan_id, due_by, link_kind,
            first_seen_block, created_log_index, first_seen_at, updated_at,
            last_event_block, last_event_tx_index, last_event_log_index)
          VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -3932,6 +3953,8 @@ export async function processOfferLogs(
           // the heal lane reads the range at the pass's settled block.
           null,
           null,
+          // The row keeps the stored term beside its due_by; reads go through offerTermSql.
+          // stored-term: written as stored, never read here as the term.
           Number(od.durationDays),
           od.tokenId.toString(),
           od.collateralTokenId.toString(),
@@ -3956,6 +3979,7 @@ export async function processOfferLogs(
           Number(od.expiresAt ?? 0n),
           Number(od.fillMode ?? 0),
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
+          dueByFromDetail(od.dueBy),
           // #4147 — from the companion event, not the unpinned read; null when
           // the batch did not carry it (read as "at least", never as fixed).
           createdLink.get(o.offerId) ?? null,
@@ -4461,6 +4485,7 @@ export async function processSignedOfferLogs(
       // Row-existence check FIRST so an untracked order never spends the
       // block-pinned RPC read (and never trips the fail-closed abort below
       // for an order the book doesn't even carry).
+// signed-offer-read: the indexer's own ingest of a chain event, never served.
       const row = await env.DB.prepare(
         `SELECT amount, amount_max, status FROM signed_offers
          WHERE chain_id = ? AND order_hash = ?`,
@@ -4546,6 +4571,7 @@ export async function processSignedOfferLogs(
       // is normally a no-op; it keeps the row honest if that changes.
       const orderHash = (a.orderHash as string).toLowerCase();
       const row = await env.DB.prepare(
+        // signed-offer-read: the indexer's own ingest of a chain event, never served.
         `SELECT status FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
       )
         .bind(chainId, orderHash)
@@ -4622,6 +4648,7 @@ export async function processSignedOfferLogs(
       const signer = (a.signer as string).toLowerCase();
       const floor = a.floor as bigint;
       const rows = await env.DB.prepare(
+        // signed-offer-read: the indexer's own ingest of a chain event, never served.
         `SELECT order_hash, nonce FROM signed_offers
          WHERE chain_id = ? AND signer = ? AND status = 'active'`,
       )
@@ -4950,6 +4977,8 @@ async function refreshOfferDetails(
     expiresAt?: bigint;
     fillMode?: number;
     refinanceTargetLoanId?: bigint;
+    // #4734 — a borrower request's due date (0 = names a term).
+    dueBy?: bigint;
   };
   // #749 (Codex #768) — re-derive the offer's CURRENT position-NFT holder
   // authoritatively. A stub offer was inserted with `position_token_id = '0'`
@@ -4993,6 +5022,7 @@ async function refreshOfferDetails(
        creator_fallback_consent = ?, allows_partial_repay = ?,
        created_at = ?, expires_at = ?, fill_mode = ?,
        refinance_target_loan_id = COALESCE(?, refinance_target_loan_id),
+       due_by = COALESCE(?, due_by),
        creator_current_owner = COALESCE(?, NULLIF(creator_current_owner, ''), ?),
        is_stub = 0,
        collateral_range_stale = 0,
@@ -5021,6 +5051,8 @@ async function refreshOfferDetails(
       o.collateralAmount.toString(),
       effectiveCollateralMax(o.collateralAmount, o.collateralAmountMax),
       o.collateralAmountFilled === undefined ? null : o.collateralAmountFilled.toString(),
+      // The row keeps the stored term beside its due_by; reads go through offerTermSql.
+      // stored-term: written as stored, never read here as the term.
       Number(o.durationDays),
       o.positionTokenId.toString(),
       o.prepayAsset.toLowerCase(),
@@ -5031,6 +5063,7 @@ async function refreshOfferDetails(
       Number(o.expiresAt ?? 0n),
       Number(o.fillMode ?? 0),
       refinanceTargetFromDetail(o.refinanceTargetLoanId),
+      dueByFromDetail(o.dueBy),
       observedOwner,
       o.creator.toLowerCase(),
       now,
@@ -9065,6 +9098,19 @@ export function effectiveCollateralMax(
  * creation, so a read at any block after it gives the same answer.
  */
 export function refinanceTargetFromDetail(v: bigint | undefined): number | null {
+  if (v === undefined) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * #4734 — `offers.due_by` from a detail read: a borrower request's due date
+ * (unix seconds), 0 when the offer names a term. `undefined` (a read that did
+ * not decode the field) writes NULL, which the column defines as UNKNOWN,
+ * never 0. The date is fixed at creation, so a read at any block after it
+ * gives the same answer.
+ */
+export function dueByFromDetail(v: bigint | undefined): number | null {
   if (v === undefined) return null;
   const n = Number(v);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;

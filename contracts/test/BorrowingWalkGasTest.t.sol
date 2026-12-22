@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {console2} from "forge-std/console2.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -63,7 +64,7 @@ contract BorrowingWalkGasTest is SetupTest {
 
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond),
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -95,7 +96,10 @@ contract BorrowingWalkGasTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -106,7 +110,7 @@ contract BorrowingWalkGasTest is SetupTest {
         ERC20Mock(asset).mint(borrower, amount);
         vm.startPrank(borrower);
         IERC20(asset).approve(address(diamond), amount);
-        _si().fundBorrowingReserve(b, 0, kind, amount);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), b, 0, kind, amount);
         vm.stopPrank();
     }
 

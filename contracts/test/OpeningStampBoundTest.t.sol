@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -106,7 +107,8 @@ contract OpeningStampBoundTest is SetupTest {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: minLine,
-            maxLiqDiscountBps: maxDiscount
+            maxLiqDiscountBps: maxDiscount,
+            dueBy: 0
         });
     }
 
@@ -174,7 +176,7 @@ contract OpeningStampBoundTest is SetupTest {
         uint256 outside = _borrowerOffer(line + 1, discount);
         assertTrue(cc.openingStampOutsideBound(outside), "host: outside");
         assertEq(
-            uint8(OfferMatchFacet(address(diamond)).previewMatch(l, outside, address(this), address(this)).errorCode),
+            uint8(MatchPreviewFacet(address(diamond)).previewMatch(l, outside, address(this), address(this)).errorCode),
             uint8(LibOfferMatch.MatchError.OpeningStampOutsideBound),
             "match preview"
         );
@@ -187,7 +189,7 @@ contract OpeningStampBoundTest is SetupTest {
         uint256 atBound = _borrowerOffer(line, discount);
         assertFalse(cc.openingStampOutsideBound(atBound), "host: at the bound");
         assertTrue(
-            OfferMatchFacet(address(diamond)).previewMatch(l, atBound, address(this), address(this)).errorCode
+            MatchPreviewFacet(address(diamond)).previewMatch(l, atBound, address(this), address(this)).errorCode
                 != LibOfferMatch.MatchError.OpeningStampOutsideBound,
             "match preview at the bound"
         );

@@ -224,6 +224,29 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         return LibVaipakam.storageSlot().signedOfferNonceFloor[signer];
     }
 
+    /// @notice #4810 — the taker rule's one runtime host: whether `taker`
+    ///         (with `proof` of list membership) may take a signed offer with
+    ///         taker fields `r` now. Every fill route and the preview ask it
+    ///         through `LibSignedOffer.takerFailure`. A read; holds nothing.
+    function signedTakerVerdict(LibSignedOffer.TakerRule calldata r, address taker, bytes32[] calldata proof)
+        external
+        view
+        returns (LibSignedOffer.VetFailure)
+    {
+        return LibSignedOffer.takerRule(r, taker, proof);
+    }
+
+    /// @notice #4810 — reverts with the named error for the taker refusal
+    ///         `f` on taker fields `r`; returns only when `f` is not one.
+    ///         `LibSignedOffer.revertFor` asks it, so every route raises the
+    ///         same error.
+    function revertSignedTakerFailure(LibSignedOffer.TakerRule calldata r, address taker, LibSignedOffer.VetFailure f)
+        external
+        pure
+    {
+        LibSignedOffer.revertTakerRule(r, taker, f);
+    }
+
     /// @notice The full EIP-712 digest the signer signs off-chain for `o`.
     function hashSignedOffer(LibSignedOffer.SignedOffer calldata o)
         external

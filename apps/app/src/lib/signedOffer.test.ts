@@ -70,6 +70,7 @@ function payload(p: Partial<CreateOfferPayload> = {}): CreateOfferPayload {
     rateFarFromAverageAcknowledged: false, // #3713
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
+    dueBy: 0n, // #4734 — a term, not a due date
     ...p,
   };
 }
@@ -309,6 +310,13 @@ describe('signedRowToDeskRow', () => {
     expect(row!.durationDays).toBe(30);
   });
 
+  it('shows a dated order at the term a fill now would bind (#4734)', () => {
+    const o = wire({ durationDays: '0', dueBy: String(NOW + 20 * 86_400 + 5) });
+    const row = signedRowToDeskRow(signedRow(o), CHAIN, NOW)!;
+    expect(row.durationDays).toBe(20);
+    expect(row.dueBy).toBe(NOW + 20 * 86_400 + 5);
+  });
+
   it('drops non-active rows and lapsed signature deadlines', () => {
     const o = wire({ deadline: String(NOW - 1) });
     expect(signedRowToDeskRow(signedRow(o), CHAIN, NOW)).toBeNull();
@@ -535,6 +543,30 @@ describe('maker protections (#3327)', () => {
         fees: { treasuryFeeBps: 200, lifTerms: terms(20) },
       }),
     ).toBe('feeAboveCap');
+  });
+
+  it('applies the taker stages (#4810): named or listed taker first, everyone from openToAllAt', () => {
+    const named = wire({ allowedTaker: OTHER.toLowerCase(), openToAllAt: String(NOW + 100) });
+    expect(signedOrderTakerRefusal(named, OTHER, { now: BigInt(NOW) })).toBeNull();
+    expect(signedOrderTakerRefusal(named, MAKER, { now: BigInt(NOW) })).toBe('notYetOpen');
+    expect(signedOrderTakerRefusal(named, MAKER, { now: BigInt(NOW + 100) })).toBeNull();
+    // A taker list: no client can send the proof, so the list stage refuses.
+    const root = `0x${'1'.repeat(64)}`;
+    const listed = wire({ takerRoot: root });
+    expect(signedOrderTakerRefusal(listed, OTHER, { now: BigInt(NOW) })).toBe('listOnly');
+    const listedOpens = wire({ takerRoot: root, openToAllAt: String(NOW + 100) });
+    expect(signedOrderTakerRefusal(listedOpens, OTHER, { now: BigInt(NOW + 100) })).toBeNull();
+    // A malformed stage set refuses whoever takes.
+    expect(signedOrderTakerRefusal(wire({ openToAllAt: String(NOW + 100) }), OTHER, { now: BigInt(NOW) })).toBe('takerRule');
+  });
+
+  it('judges the fee cap at the term a dated order binds at the fill (#4734)', () => {
+    const terms = (firstPeriodBps: number) => ({ firstPeriodBps, firstPeriodDays: 30, yearlyBps: 50 });
+    // Due 31 whole days from now: 31-day rate is above a 20 bps cap; due 30 days out it is not.
+    const dated = (days: number) => wire({ durationDays: '0', dueBy: String(NOW + days * 86_400 + 10) });
+    const fees = { treasuryFeeBps: 200, lifTerms: terms(20) };
+    expect(signedOrderTakerRefusal(dated(31), OTHER, { now: BigInt(NOW), fees })).toBe('feeAboveCap');
+    expect(signedOrderTakerRefusal(dated(30), OTHER, { now: BigInt(NOW), fees })).toBeNull();
   });
 
   it('draws a nonce at or above the cancel floor', () => {

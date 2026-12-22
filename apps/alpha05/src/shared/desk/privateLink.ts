@@ -27,8 +27,12 @@ type Hex = `0x${string}`;
 /** The path the taker's landing lives at. */
 export const PRIVATE_LINK_PATH = '/private';
 
-/** The version of the fragment's format, so a later change can be told apart. */
-const VERSION = '1';
+/** The version of the fragment's format, so a later change can be told apart.
+ *  `2` (#4810): the order carries the taker-list fields (`takerRoot`,
+ *  `listOpenAt`, `openToAllAt`). A `1` link holds an order signed for the
+ *  earlier format, which the chain no longer takes, so it reads as `version`
+ *  and the page says to ask the sender for a new one. */
+const VERSION = '2';
 
 /** The most an order's values may inflate to: far above a real order
  *  (under a kilobyte), so a crafted link cannot make the page inflate

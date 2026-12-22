@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibOfferCreate} from "./LibOfferCreate.sol";
+import {LibDueBy} from "./LibDueBy.sol";
 import {LibOfferAdmission} from "./LibOfferAdmission.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
@@ -85,10 +86,14 @@ library LibBasketOfferCreate {
                 )
         ) revert BasketOfferShapeInvalid();
 
-        if (params.durationDays == 0) revert OfferCreateFacet.InvalidOfferType();
+        // #4734 — the term a basket request is created with: its own, or the
+        // whole days left to its due-by date (the rest of the due-by rule is
+        // applied as it enters the book).
+        uint256 termDays = LibDueBy.createTerm(params.durationDays, params.dueBy);
+        if (termDays == 0 && params.dueBy == 0) revert OfferCreateFacet.InvalidOfferType();
         uint256 maxDuration = LibVaipakam.cfgMaxOfferDurationDays();
-        if (params.durationDays > maxDuration) {
-            revert OfferCreateFacet.OfferDurationExceedsCap(params.durationDays, maxDuration);
+        if (termDays > maxDuration) {
+            revert OfferCreateFacet.OfferDurationExceedsCap(termDays, maxDuration);
         }
         if (params.amount == 0) revert IVaipakamErrors.InvalidAmount();
         LibVaipakam.assertMayOpenScreen(creator);
@@ -101,6 +106,7 @@ library LibBasketOfferCreate {
         );
 
         LibOfferCreate._writeOfferPrincipalFields(offer, creator, params);
+        offer.durationDays = termDays; // #4734 — the term {LibDueBy.createTerm} gave
         _writeBasketCollateralFields(offer, params);
 
         // Every leg is liquid (the admission rule refuses one that is not),

@@ -5,6 +5,10 @@ import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerCl
 import {
   identityOf,
   listSignedOrder,
+  openToAllTime,
+  opensToAll,
+  SIGNED_FILL_SELECTOR,
+  signedFormatOf,
   refusalSentence,
   signBlockers,
   signDraftFrom,
@@ -357,3 +361,72 @@ describe('a private order’s review (#4204)', () => {
   });
 });
 
+describe('a private order that opens to any wallet (#4810)', () => {
+  const FRIEND = '0x00000000000000000000000000000000000000d4' as Hex;
+  const draft = draftOf({ mode: 'private', taker: FRIEND });
+  const opensAt = NOW + 86_400n;
+  const me = identityOf(84532, ME);
+  const read = (chainNow: bigint): SignReview => ({ chainNow, free: { kind: 'read', amount: 10n ** 18n }, readAt: 1 });
+
+  it('signs the open time after the taker, and only with a taker before the lapse', () => {
+    const o = signedOrderFrom(draft, ME, 1n, TERMS, FRIEND, opensAt);
+    expect(o.allowedTaker).toBe(FRIEND);
+    expect(o.openToAllAt).toBe(String(opensAt));
+    expect(opensToAll(o)).toBe(true);
+    expect(openToAllTime(o)).toBe(opensAt);
+    expect(opensToAll(signedOrderFrom(draft, ME, 1n, TERMS, FRIEND))).toBe(false);
+    expect(() => signedOrderFrom(draft, ME, 1n, TERMS, null, opensAt)).toThrow();
+    expect(() => signedOrderFrom(draft, ME, 1n, TERMS, FRIEND, draft.expiresAt)).toThrow();
+  });
+
+  it('publishes only an order that opens, and by default then', () => {
+    expect(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt }).publish).toBe(true);
+    expect(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt, publish: false }).publish).toBe(false);
+    expect(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, publish: true }).publish).toBe(false);
+  });
+
+  it('needs the book only when it is scheduled there, and stops once the open time passed', () => {
+    const scheduled = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
+    const linkOnly = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt, publish: false });
+    expect(signBlockers(scheduled, read(NOW), { identity: me, bookConfigured: false })).toEqual(['no-book']);
+    expect(signBlockers(linkOnly, read(NOW), { identity: me, bookConfigured: false })).toEqual([]);
+    expect(signBlockers(scheduled, read(opensAt), { identity: me, bookConfigured: true })).toEqual(['opened']);
+  });
+
+  it('states the open time as binding and the publication as the maker’s choice, with two prompts when scheduled', () => {
+    const scheduled = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
+    const r = signNewReceipt(scheduled, read(NOW), amount, copy);
+    expect(r.prompts).toBe(2);
+    expect(r.rows.find((x) => x.label === 'signNew.rowOpensToAll')).toMatchObject({ binding: true });
+    expect(r.rows.find((x) => x.label === 'signNew.rowPublication')).toMatchObject({ binding: false, value: { kind: 'text', text: 'signNew.publishScheduled' } });
+    expect(r.consequences).toContain('signNew.publishNote');
+    const linkOnly = signNewReceipt(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt, publish: false }), read(NOW), amount, copy);
+    expect(linkOnly.prompts).toBe(1);
+    expect(linkOnly.consequences).toContain('signNew.privateOpensNote');
+  });
+
+  it('sends the consent with the order, and names the book’s publication refusals', async () => {
+    const sign = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
+    const seen: unknown[] = [];
+    const poster: IndexerPoster = {
+      origin: 'https://index.test',
+      postJson: async (path, body) => {
+        seen.push({ path, body });
+        return { status: 201, body: { orderHash: sign.orderHash }, reference: null };
+      },
+    };
+    const rec = { identity: sign.identity, chainId: 84532, order: sign.order, orderHash: sign.orderHash, signature: '0xabcd' as Hex };
+    await listSignedOrder(poster, rec, '0x1234');
+    expect(seen).toEqual([{ path: '/signed-offers', body: { chainId: 84532, order: sign.order, signature: '0xabcd', publication: '0x1234' } }]);
+    expect(refusalSentence('publication-withdrawn', copy)).toBe('signNew.refusedWithdrawn');
+    expect(refusalSentence('publication-consent-missing', copy)).toBe('signNew.refusedConsent');
+    expect(refusalSentence('bad-publication-signature', copy)).toBe('signNew.refusedConsent');
+  });
+
+  it('reads the signed-order format from the routed accept', () => {
+    expect(signedFormatOf(new Set([SIGNED_FILL_SELECTOR]), null)).toBe('current');
+    expect(signedFormatOf(new Set(['0x12345678']), null)).toBe('earlier');
+    expect(signedFormatOf(null, null)).toBe('reading');
+    expect(signedFormatOf(undefined, 'rpc down')).toEqual({ unread: 'rpc down' });
+  });
+});

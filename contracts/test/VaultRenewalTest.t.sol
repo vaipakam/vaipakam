@@ -157,6 +157,7 @@ contract VaultRenewalTest is SetupTest {
                 collateralAmountMax: 2 * PRINCIPAL,
                 periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
                 expiresAt: 0,
+                dueBy: 0,
                 fillMode: LibVaipakam.FillMode.Partial,
                 refinanceTargetLoanId: 0,
                 useFullTermInterest: !partialRepay,

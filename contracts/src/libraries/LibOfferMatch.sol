@@ -19,6 +19,7 @@ import {RiskPreviewFacet} from "../facets/RiskPreviewFacet.sol";
 import {RateLinkFacet} from "../facets/RateLinkFacet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibIntentTerms} from "./LibIntentTerms.sol";
+import {LibDueBy} from "./LibDueBy.sol";
 
 /**
  * @title LibOfferMatch
@@ -255,7 +256,11 @@ library LibOfferMatch {
         // obligation handover. `executeMatch` reverts
         // `TakeoverOfferNotFillable` on it, so `matchIntent` reverts too.
         // Checked beside `SaleVehicleTagged`. APPENDED.
-        TakeoverOffer
+        TakeoverOffer,
+        // #4734 — the counterparty request names a due-by date with less than
+        // one whole day left; `matchIntent` reverts `LibDueBy.DueByTooClose`.
+        // APPENDED.
+        DueByTooClose
     }
 
     /// @notice Structured outcome of `IntentPreviewFacet.previewIntent`. `ok` is
@@ -563,6 +568,15 @@ library LibOfferMatch {
             r.errorCode = MatchError.OfferExpired;
             return r;
         }
+        // #4734 — a due-by request's term is the whole days left to its date,
+        // taken now ({LibDueBy}); every check below (the term agreement, the
+        // cadence, the rate link's window, the fee) reads it from `B`. The
+        // caller's value is updated in place, so `executeMatchValues` carries
+        // the same term into the accept and the loan. A request that has not
+        // expired always has a whole day left (its end is at least a day
+        // before its date), so none is ever missing past the check above; the
+        // accept's own {LibDueBy.resolve} would refuse it by name.
+        LibDueBy.tryResolve(B);
         // #194 — self-trade short-circuit. Matching two offers from the
         // same creator would land both lender and borrower on a single
         // address; `_acceptOffer` reverts `SelfTradeForbidden(party)`
@@ -919,13 +933,20 @@ library LibOfferMatch {
     /// @dev #3615 — whether the lender offer admits the borrower offer's term,
     ///      which is the term the loan runs for.
     ///      - Full-term interest on either side: the term is a price term (the
-    ///        borrower owes interest for all of it), so the terms must be equal.
+    ///        borrower owes interest for all of it), so the terms must be equal,
+    ///        except under the lender's "this term or shorter" mark below.
     ///      - Pro-rata interest on BOTH sides: interest accrues only for time
     ///        actually held and the borrower may repay at any second, so the
     ///        lender's term is the longest it lends for. A borrower term at or
     ///        below it is inside what both parties agreed to; the borrower gets
     ///        exactly its own term and the lender never lends longer than it
     ///        offered. Nothing is derived or split between the two terms.
+    ///      - Full-term interest on BOTH sides, and the lender offer marked
+    ///        "this term or shorter" ({LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM}):
+    ///        the lender agreed to lend for any term up to its own with
+    ///        interest owed for the term the loan runs. The borrower's shorter
+    ///        term is the loan's term, so the borrower owes interest for
+    ///        exactly the term it asked for.
     ///      A pair that differs on the interest mode with equal terms passes
     ///      here and is refused by {_lifecycleTermsAgree}, as before.
     function _durationsAgree(
@@ -934,7 +955,8 @@ library LibOfferMatch {
     ) internal pure returns (bool) {
         uint256 bTerm = B.durationDays;
         if (L.durationDays == bTerm) return true;
-        return !L.useFullTermInterest && !B.useFullTermInterest && bTerm < L.durationDays;
+        if (bTerm > L.durationDays || L.useFullTermInterest != B.useFullTermInterest) return false;
+        return !L.useFullTermInterest || L.lifecycleFlex & LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM != 0;
     }
 
     /// @dev #3621 — partial repayment and the prepay listing agree when the
@@ -1025,7 +1047,11 @@ library LibOfferMatch {
             return _intentFail(res, IntentError.ExposureExceeded);
         }
 
-        LibVaipakam.Offer storage cp = s.offers[counterpartyOfferId];
+        // #4734 — the request as a value, its term taken now ({LibDueBy}):
+        // the slot's longest term, its lend-until date, the slice and the
+        // match core below all read the same term `matchIntent` fills at.
+        LibVaipakam.Offer memory cp = s.offers[counterpartyOfferId];
+        if (!LibDueBy.tryResolve(cp)) return _intentFail(res, IntentError.DueByTooClose);
         if (cp.durationDays > intent.maxDurationDays) {
             return _intentFail(res, IntentError.DurationTooLong);
         }
@@ -1218,8 +1244,8 @@ library LibOfferMatch {
         uint256 fillAmount,
         uint256 reqColl,
         LibVaipakam.LenderIntent memory intent,
-        LibVaipakam.Offer storage cp
-    ) private view returns (LibVaipakam.Offer memory o) {
+        LibVaipakam.Offer memory cp
+    ) private pure returns (LibVaipakam.Offer memory o) {
         o.creator = creator;
         o.offerType = LibVaipakam.OfferType.Lender;
         o.lendingAsset = lendingAsset;

@@ -362,6 +362,9 @@ library LibOfferMatchExecute {
 
         // Pre-flight via the shared core; map structured errors into
         // typed reverts declared on this library.
+        // #4734 — the preview sets a due-by request's term to the whole days
+        // left now ({LibDueBy}), in `B` itself, so the accept and the loan
+        // below carry that term.
         LibOfferMatch.MatchResult memory mr = LibOfferMatch.previewMatchValues(L, B, borrowerCollFloor);
         if (mr.errorCode != LibOfferMatch.MatchError.Ok) _revertMatchError(mr, L, B);
 

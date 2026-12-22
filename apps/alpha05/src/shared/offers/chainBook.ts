@@ -21,6 +21,7 @@ import { mapLimit } from '../reads/mapLimit';
 import type { BookRow } from './book';
 import { readOffer } from './reads';
 import type { StoredOffer } from './acceptTerms';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -68,7 +69,9 @@ export function chainBookRow(o: StoredOffer): BookRow {
     interestRateBpsMax: o.interestRateBpsMax,
     collateralAmount: o.collateralAmount,
     collateralAmountMax: o.offerType === OFFER_TYPE_LENDER ? o.collateralAmount : o.collateralAmountMax,
-    durationDays: o.durationDays,
+    // #4734 — the term a fill now binds, and the date it is read from.
+    durationDays: BigInt(offerTermNow(o)),
+    dueBy: o.dueBy,
     tokenId: o.tokenId,
     quantity: o.quantity,
     collateralTokenId: o.collateralTokenId,

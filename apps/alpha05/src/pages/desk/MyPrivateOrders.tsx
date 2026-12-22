@@ -3,12 +3,13 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence, targetKey, type CancelTarget } from '../../shared/desk/cancelSigned';
 import { fillable, readSignedStandings, type SignedStanding } from '../../shared/desk/mySignedOrders';
-import { forgetPrivateOffer, usePrivateOffers, type KeptPrivateOffer } from '../../shared/desk/privateOffers';
+import { forgetPrivateOffer, useEarlierFormatCount, usePrivateOffers, type KeptPrivateOffer } from '../../shared/desk/privateOffers';
 import { PrivateLinkShare } from '../../shared/desk/PrivateLinkShare';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { useStoredValue } from '../../shared/tx/txStore';
 import { CancelSigned } from './MySignedOrders';
+import { PrivatePublication } from './PrivatePublication';
 
 type Hex = `0x${string}`;
 
@@ -37,6 +38,7 @@ const SHOWN_KEY = 'desk.privateOrders.shown';
 export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; own: OwnStateClient; copy: CopyAccess }) {
   const { text, format } = copy;
   const kept = usePrivateOffers(own.chainId, own.account);
+  const earlier = useEarlierFormatCount(own.chainId, own.account);
   const assets = kept.flatMap((k) => [k.order.lendingAsset as Hex, k.order.collateralAsset as Hex]);
   const meta = useTokenMeta(assets).data;
   const amount = (asset: Hex, v: bigint, exact = false) => tokenAmount(v, asset, meta, format, exact);
@@ -76,6 +78,7 @@ export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; o
             </button>
           )}
         </p>
+        <PrivatePublication offer={k} diamond={chain.diamondAddress as Hex} own={own} takeable={fillable(s) && !stale} copy={copy} />
         {shown === k.orderHash && <PrivateLinkShare offer={k} copy={copy} />}
         {cancelling && <CancelSigned target={open} chain={chain} own={own} meta={meta} copy={copy} onClose={() => setOpen(null)} />}
       </li>
@@ -86,6 +89,11 @@ export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; o
     <section className="home-section" aria-labelledby="desk-private-title" data-testid="desk-private">
       <h2 id="desk-private-title">{text('privateLink.yoursTitle')}</h2>
       <p className="tier-b">{text('privateLink.yoursLead')}</p>
+      {earlier > 0 && (
+        <p className="tier-a" data-testid="desk-private-earlier">
+          {format('privateLink.earlierFormat', { count: String(earlier) })}
+        </p>
+      )}
       {kept.length === 0 ? (
         <p className="tier-b home-empty" data-testid="desk-private-none">
           {text('privateLink.none')}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {BasketLoanFacet} from "./BasketLoanFacet.sol";
@@ -11,6 +12,7 @@ import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
+import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibAcceptContext} from "../libraries/LibAcceptContext.sol";
@@ -715,6 +717,11 @@ contract OfferAcceptFacet is
             offer.prepayAsset,
             fill.isMatch
         );
+        // #4734 — a due-by request's term is the whole days left to its date,
+        // taken now ({LibDueBy}); from here the value carries that term to the
+        // fee, the cadence admission and the loan. Idempotent on a match's
+        // value, which the match core has already set.
+        LibDueBy.resolve(offer);
 
         // T-086 Round-8 (#358) §19.7b Scenario B — Codex round-3
         // user-directed redesign: KEEP THE PARALLEL-SALE LISTING LIVE
@@ -890,7 +897,7 @@ contract OfferAcceptFacet is
                     : offer.amount));
 
         // Tiered KYC check based on transaction value (per README Section 16)
-        uint256 valueNumeraire = _calculateTransactionValueNumeraire(offer, effectivePrincipal);
+        uint256 valueNumeraire = LibTransactionValue.ofOffer(offer, effectivePrincipal);
         if (
             // #3744 — the one origination rule (creator, the offer token's
             // holder, the acceptor), plus in a match the holder of the lender
@@ -1617,70 +1624,9 @@ contract OfferAcceptFacet is
         });
     }
 
-    /// @dev The KYC transaction value of a loan opening from `offer`: the one
-    ///      rule {LibCompliance.offerValueNumeraire} (#3044). For an ERC-20
-    ///      loan, the liquid principal; for an NFT rental, the whole term's
-    ///      rent (`lendingAmount`, the daily rate, times the duration) in the
-    ///      prepay asset; plus the liquid collateral in both cases. 1e18-scaled
-    ///      through `NumeraireValueFacet` (#2419), an illiquid leg worth 0.
-    ///
-    /// @dev #183 (Canonical Limit-Order Phase 2) — `lendingAmount` is
-    ///      the actual loan principal (role-aware for direct-accept,
-    ///      matcher-midpoint under matchOffers), NOT the raw
-    ///      `offer.amount` (which under Phase 2 is the lender's
-    ///      `minPartialFillAmount` for lender offers, NOT the lent
-    ///      amount). KYC must gate on real value at risk. For a lender-sale
-    ///      vehicle offer (collateralAmount == 0) the live loan's actual
-    ///      collateral is used, so KYC is not undercounted.
-    function _calculateTransactionValueNumeraire(
-        LibVaipakam.Offer memory offer,
-        uint256 lendingAmount
-    ) internal view returns (uint256) {
-        // #4537 — a basket fill: the principal plus every staged leg, valued
-        // by the basket host (only during a basket accept).
-        if (LibLoanCollateral.isBasketMem(offer)) {
-            return BasketLoanFacet(address(this)).basketTransactionValue(offer.id, lendingAmount);
-        }
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 effectiveCollateral = LibLoanCollateral.amountMem(offer);
-        uint256 linkedLoanId = offer.id == 0 ? 0 : s.saleOfferToLoanId[offer.id];
-        if (linkedLoanId != 0 && effectiveCollateral == 0) {
-            effectiveCollateral = LibLoanCollateral.amount(s.loans[linkedLoanId]);
-        }
-        return LibCompliance.offerValueNumeraire(
-            address(this),
-            offer.assetType,
-            offer.lendingAsset,
-            offer.prepayAsset,
-            lendingAmount,
-            offer.durationDays,
-            LibLoanCollateral.assetMem(offer),
-            effectiveCollateral
-        );
-    }
-
-    /// @notice #627 — public view exposing the canonical KYC transaction value
-    ///         (`_calculateTransactionValueNumeraire`) so an off-loan caller can
-    ///         apply the SAME numeraire valuation the accept path uses.
-    /// @dev    Lets the ERC-4626 aggregator adapter screen its real principal's
-    ///         KYC at the EXACT value the Diamond would otherwise apply to the
-    ///         adapter (the resolved acceptor) — closing the clean-adapter KYC
-    ///         bypass without re-deriving (and risking drift from) the oracle
-    ///         valuation. Pure read; no state change.
-    /// @param  offerId The counterparty (borrower) offer being filled.
-    /// @param  lendingAmount The loan principal for this fill (numeraire value
-    ///         folds in the offer's liquid collateral, mirroring the accept path).
-    /// @return valueNumeraire The transaction value, scaled to 1e18.
-    function calculateTransactionValueNumeraire(
-        uint256 offerId,
-        uint256 lendingAmount
-    ) external view returns (uint256 valueNumeraire) {
-        return
-            _calculateTransactionValueNumeraire(
-                LibVaipakam.storageSlot().offers[offerId],
-                lendingAmount
-            );
-    }
+    // #4734 — the KYC transaction value rule is {LibTransactionValue.ofOffer};
+    // its public view `calculateTransactionValueNumeraire` moved to
+    // `OfferAcceptTermsFacet` (selector unchanged) for EIP-170 room.
 
     // ═════════════════════════════════════════════════════════════════
     // previewAccept — direct-accept dry-run for the frontend (#196)
@@ -1923,7 +1869,21 @@ contract OfferAcceptFacet is
         // #4475 — the collateral's opening stamp is outside the bound the
         // borrower offer carries; loan creation reverts
         // `OpeningStampBelowBound`. Appended.
-        OpeningStampOutsideBound
+        OpeningStampOutsideBound,
+        // #4810 — the signed offer names a list of wallets and the acceptor
+        // showed no valid proof it is on it; the fill reverts
+        // `SignedOfferTakerNotListed`. Appended.
+        SignedOfferTakerNotListed,
+        // #4810 — each malformed taker form and the list stage not yet open,
+        // one code per named revert of the fill (`SignedOfferTakerListAndTaker`,
+        // `SignedOfferOpenTimeWithoutTaker`, `SignedOfferListTimeWithoutBoth`,
+        // `SignedOfferOpenTimeNotAfterListTime`, `SignedOfferListNotYetOpen`).
+        // Appended.
+        SignedOfferTakerListAndTaker,
+        SignedOfferOpenTimeWithoutTaker,
+        SignedOfferListTimeWithoutBoth,
+        SignedOfferOpenTimeNotAfterListTime,
+        SignedOfferListNotYetOpen
     }
 
     /// @notice Projection of the loan that would land if the supplied

@@ -25,7 +25,7 @@ import { erc20Abi, parseEther, type Hex } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { orderHashOf, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from '../../src/shared/desk/signedOrder';
 import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { postSignedOrder } from '../lib/stub';
@@ -84,6 +84,8 @@ async function signedLenderOrder(role: Role, tliq: Hex, diamond: Hex, until: str
     ...NO_COLLECTION,
     ...NO_RATE_LINK,
     ...NO_STAMP_BOUND,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
     ...patch,
   };
   const signature = await accountFor(role).signTypedData({

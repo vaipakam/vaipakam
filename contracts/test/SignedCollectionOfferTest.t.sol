@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {SignedCollectionOfferFacet} from "../src/facets/SignedCollectionOfferFacet.sol";
 import {CollectionOfferFacet} from "../src/facets/CollectionOfferFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -75,7 +76,7 @@ contract SignedCollectionOfferTest is SetupTest {
 
     function _noAuth() internal pure returns (LibSignedOffer.FillAuth memory auth) {}
 
-    function _take(uint256 tokenId) internal pure returns (CollectionOfferFacet.SignedTake memory t) {
+    function _take(uint256 tokenId) internal pure returns (SignedCollectionOfferFacet.SignedTake memory t) {
         t.tokenId = tokenId;
     }
 
@@ -90,7 +91,7 @@ contract SignedCollectionOfferTest is SetupTest {
     {
         t.acceptor = borrower;
         t.offerCreator = o.signer;
-        t.offerKey = CollectionOfferFacet(address(diamond)).signedFillKey(_hash(o), tokenId);
+        t.offerKey = SignedCollectionOfferFacet(address(diamond)).signedFillKey(_hash(o), tokenId);
         t.offerType = o.offerType;
         t.lendingAsset = o.lendingAsset;
         t.collateralAsset = o.collateralAsset;
@@ -121,11 +122,11 @@ contract SignedCollectionOfferTest is SetupTest {
         LibSignedOffer.SignedOffer memory o,
         bytes memory sig,
         LibSignedOffer.OfferSet memory set,
-        CollectionOfferFacet.SignedTake memory take
+        SignedCollectionOfferFacet.SignedTake memory take
     ) internal returns (uint256) {
         (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, take.tokenId);
         vm.prank(borrower);
-        return CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(
+        return SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(
             o, sig, set, take, t, acceptSig, _noAuth()
         );
     }
@@ -161,7 +162,7 @@ contract SignedCollectionOfferTest is SetupTest {
         // refused before anything moves.
         vm.expectRevert();
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(4), t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(4), t, acceptSig, _noAuth());
     }
 
     function test_refusesWhenTheVaultIsShort() public {
@@ -171,7 +172,7 @@ contract SignedCollectionOfferTest is SetupTest {
         (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, 3);
         vm.expectRevert();
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
     }
 
     // ─── The set ──────────────────────────────────────────────────────────
@@ -183,14 +184,14 @@ contract SignedCollectionOfferTest is SetupTest {
         (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, 11);
         vm.expectRevert(
             abi.encodeWithSelector(
-                CollectionOfferFacet.SignedCollectionTakeRefused.selector,
+                SignedCollectionOfferFacet.SignedCollectionTakeRefused.selector,
                 _hash(o),
                 uint256(11),
                 CollectionOfferFacet.TakeFailure.NotInSet
             )
         );
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(11), t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(11), t, acceptSig, _noAuth());
     }
 
     function test_exclusionsAreCheckedAgainstTheSignedHash() public {
@@ -202,29 +203,29 @@ contract SignedCollectionOfferTest is SetupTest {
         _fundActorVault(lender, mockERC20, PER);
 
         // The excluded token is refused even though it is in the range.
-        CollectionOfferFacet.SignedTake memory take = _take(5);
+        SignedCollectionOfferFacet.SignedTake memory take = _take(5);
         take.exclusions = excl;
         (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, 5);
         vm.expectRevert(
             abi.encodeWithSelector(
-                CollectionOfferFacet.SignedCollectionTakeRefused.selector,
+                SignedCollectionOfferFacet.SignedCollectionTakeRefused.selector,
                 _hash(o),
                 uint256(5),
                 CollectionOfferFacet.TakeFailure.NotInSet
             )
         );
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), take, t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), take, t, acceptSig, _noAuth());
 
         // Presenting no exclusions does not match the signed hash.
-        CollectionOfferFacet.SignedTake memory bare = _take(6);
+        SignedCollectionOfferFacet.SignedTake memory bare = _take(6);
         (t, acceptSig) = _terms(o, 6);
         vm.expectRevert(LibCollateralSet.CollateralExclusionsMismatch.selector);
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), bare, t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), bare, t, acceptSig, _noAuth());
 
         // With the signed exclusions, another token fills.
-        CollectionOfferFacet.SignedTake memory ok = _take(6);
+        SignedCollectionOfferFacet.SignedTake memory ok = _take(6);
         ok.exclusions = excl;
         _fill(o, sig, _alone(), ok);
     }
@@ -240,7 +241,7 @@ contract SignedCollectionOfferTest is SetupTest {
         bytes memory sig = _sign(o);
         _fundActorVault(lender, mockERC20, PER);
 
-        CollectionOfferFacet.SignedTake memory take = _take(9);
+        SignedCollectionOfferFacet.SignedTake memory take = _take(9);
         take.proof = new bytes32[](2);
         take.proof[0] = leaves[0];
         take.proof[1] = Hashes.commutativeKeccak256(leaves[2], leaves[3]);
@@ -263,7 +264,7 @@ contract SignedCollectionOfferTest is SetupTest {
         (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, 3);
         vm.expectRevert(
             abi.encodeWithSelector(
-                CollectionOfferFacet.SignedCollectionLifetimeInvalid.selector,
+                SignedCollectionOfferFacet.SignedCollectionLifetimeInvalid.selector,
                 o.startTime,
                 o.expiresAt,
                 o.deadline,
@@ -271,7 +272,7 @@ contract SignedCollectionOfferTest is SetupTest {
             )
         );
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
     }
 
     function test_refusesAnOutOfRangeKind() public {
@@ -282,7 +283,7 @@ contract SignedCollectionOfferTest is SetupTest {
         (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, 3);
         vm.expectRevert(CollectionOfferFacet.CollectionOfferShape.selector);
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
     }
 
     // ─── The route rule ───────────────────────────────────────────────────
@@ -308,7 +309,7 @@ contract SignedCollectionOfferTest is SetupTest {
         (LibAcceptTerms.AcceptTerms memory t, bytes memory acceptSig) = _terms(o, 3);
         vm.expectRevert(abi.encodeWithSelector(LibSignedOffer.SignedOfferWrongRoute.selector, uint8(0)));
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, acceptSig, _noAuth());
     }
 
     /// @dev The security review's ask: a set signature whose members include
@@ -347,7 +348,7 @@ contract SignedCollectionOfferTest is SetupTest {
         (LibAcceptTerms.AcceptTerms memory t2, bytes memory acceptSig) = _terms(set[0], 3);
         vm.expectRevert(LibSignedOffer.SignedOfferBadSignature.selector);
         vm.prank(borrower);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(set[0], sig, _alone(), _take(3), t2, acceptSig, _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(set[0], sig, _alone(), _take(3), t2, acceptSig, _noAuth());
     }
 
     function test_signerCannotFillItsOwnOrder() public {
@@ -357,14 +358,14 @@ contract SignedCollectionOfferTest is SetupTest {
         LibAcceptTerms.AcceptTerms memory t;
         vm.expectRevert(
             abi.encodeWithSelector(
-                CollectionOfferFacet.SignedCollectionTakeRefused.selector,
+                SignedCollectionOfferFacet.SignedCollectionTakeRefused.selector,
                 _hash(o),
                 uint256(3),
                 CollectionOfferFacet.TakeFailure.OwnOffer
             )
         );
         vm.prank(lender);
-        CollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, "", _noAuth());
+        SignedCollectionOfferFacet(address(diamond)).fillSignedCollectionOffer(o, sig, _alone(), _take(3), t, "", _noAuth());
     }
 
     /// @dev A four-id standard tree over 7, 9, 11, 13.

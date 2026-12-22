@@ -15,6 +15,7 @@ import type { Address, Hex } from 'viem';
 import { usePublicClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
+import { termAtFill } from '../lib/dueBy';
 import { numeraireOf, type Numeraire } from './numeraire';
 import {
   readBasketAcceptPreview,
@@ -58,6 +59,8 @@ export interface BasketOfferLive {
   /** The rate is outside the term average's warning band (the accept
    *  needs the acceptor's acknowledgement), or null when it is inside. */
   rateWarning: { above: boolean; averageBps: number } | null;
+  /** term-at-fill: the offer's term at the fill, resolved through
+   *  `termAtFill` when the offer is read. */
   durationDays: bigint;
   prepayAsset: Address;
   useFullTermInterest: boolean;
@@ -109,6 +112,14 @@ export function useBasketOfferLive(offerId: number | undefined) {
       ]);
       const isLender = Number(raw.offerType) === 0;
       const linkKind = Number(raw.linkKind ?? 0);
+      // #4734 — the term a fill now binds: the stored term, or on a due-by
+      // request the whole days left to its date at the chain's clock. The
+      // rate, its warning and every figure below are read on it.
+      const term = termAtFill(
+        raw.durationDays as bigint,
+        BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
+        block.timestamp,
+      );
       const rate = acceptRateFor({
         isLenderOffer: isLender,
         linkKind,
@@ -118,11 +129,11 @@ export function useBasketOfferLive(offerId: number | undefined) {
         bounds:
           linkKind === 0
             ? null
-            : await readOfferRateBounds(client, diamond, id, raw.durationDays as bigint),
+            : await readOfferRateBounds(client, diamond, id, term),
       });
       const rateWarning =
         rate !== null && 'rateBps' in rate
-          ? await readRateWarning(client, diamond, raw.lendingAsset as Address, raw.durationDays as bigint, rate.rateBps)
+          ? await readRateWarning(client, diamond, raw.lendingAsset as Address, term, rate.rateBps)
           : null;
       const expiresAt = raw.expiresAt as bigint;
       const open =
@@ -140,7 +151,7 @@ export function useBasketOfferLive(offerId: number | undefined) {
         rateLinked: linkKind !== 0,
         rateRefusal: rate !== null && 'refusal' in rate ? rate.refusal : null,
         rateWarning,
-        durationDays: raw.durationDays as bigint,
+        durationDays: term,
         prepayAsset: raw.prepayAsset as Address,
         useFullTermInterest: Boolean(raw.useFullTermInterest),
         allowsPartialRepay: Boolean(raw.allowsPartialRepay),

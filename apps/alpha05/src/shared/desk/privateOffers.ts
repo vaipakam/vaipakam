@@ -18,12 +18,17 @@ type Hex = `0x${string}`;
 /** Under the app's own prefix, so Settings lists these with the app's
  *  records and "Download the app's records" carries the orders and their
  *  signatures (`dataRights.ts`). */
-const PREFIX = 'alpha05.privateOffers.v1:';
+const PREFIX = 'alpha05.privateOffers.v2:';
+/** Where orders signed for the earlier format were kept (#4810: the order
+ *  gained the taker-list fields). They are left untouched there, so the
+ *  device never drops a record on its own; the chain no longer takes them,
+ *  and the list says how many there are. */
+const EARLIER_PREFIX = 'alpha05.privateOffers.v1:';
 const HASH = /^0x[0-9a-f]{64}$/;
 const SIGNATURE = /^0x(?:[0-9a-f]{2})+$/;
 
-function storeKey(chainId: number, signer: Hex): string {
-  return `${PREFIX}${chainId}:${signer.toLowerCase()}`;
+function storeKey(chainId: number, signer: Hex, prefix: string = PREFIX): string {
+  return `${prefix}${chainId}:${signer.toLowerCase()}`;
 }
 
 function storage(): Storage | null {
@@ -122,7 +127,7 @@ function read(chainId: number, signer: Hex): KeptPrivateOffer[] {
 /** Another tab changed a list: rebuild the view from storage and this
  *  visit's own records. Nothing this visit holds alone is dropped. */
 function onStorage(e: StorageEvent): void {
-  if (e.key !== null && !e.key.startsWith(PREFIX)) return;
+  if (e.key !== null && !e.key.startsWith(PREFIX) && !e.key.startsWith(EARLIER_PREFIX)) return;
   if (e.key === null) snapshots.clear();
   else snapshots.delete(e.key);
   listeners.forEach((l) => l());
@@ -204,6 +209,31 @@ export function usePrivateOffers(chainId: number | null, signer: Hex | null): Ke
     subscribePrivateOffers,
     () => (chainId === null || signer === null ? NONE : read(chainId, signer)),
   );
+}
+
+/** How many rows this device keeps for one wallet on one network in the
+ *  earlier format: orders that can no longer be taken. Counted, not read
+ *  as orders. */
+export function earlierFormatCount(raw: string | null, chainId: number): number {
+  if (raw === null) return 0;
+  try {
+    const rows: unknown = JSON.parse(raw);
+    return Array.isArray(rows) ? rows.filter((r) => r !== null && typeof r === 'object' && (r as Partial<Kept>).chainId === chainId).length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** The earlier-format count for one wallet on one network, as stored now. */
+export function useEarlierFormatCount(chainId: number | null, signer: Hex | null): number {
+  return useSyncExternalStore(subscribePrivateOffers, () => {
+    if (chainId === null || signer === null) return 0;
+    try {
+      return earlierFormatCount(storage()?.getItem(storeKey(chainId, signer, EARLIER_PREFIX)) ?? null, chainId);
+    } catch {
+      return 0;
+    }
+  });
 }
 
 /** Test seam: forget what this module read. */
