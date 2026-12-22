@@ -335,7 +335,7 @@ test('shared funding stays selected when editing an Auto-lend review and needs o
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('1'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, setAside]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, setAside]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, setAside);
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, 0n]);
 
   const { page, flags } = await launchWallet('lender');
