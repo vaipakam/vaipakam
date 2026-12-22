@@ -163,12 +163,18 @@ function tokenLegs(
   return legs;
 }
 
+/** Whether this claim, or this retry, was the last thing the loan waited for. */
+function settledLegs(r: LoanClaimReview, logs: readonly Log[], diamond: Hex, t: OutcomeText): LegOutcome[] {
+  return loanSettled(logs, diamond, r.loanId) ? [{ status: 'done', label: t.copy.text('loanClaim.legSettled') }] : [];
+}
+
 /** #4537 C4 — the retry's outcome: no claim record (the claim already ran),
  *  only the basket shares it handed over or a token refused again. */
 function measureSliceRetry(r: LoanClaimReview, logs: readonly Log[], diamond: Hex, account: Hex, vault: ClaimantVault, t: OutcomeText): LegOutcome[] {
   const byToken: TokenTotals = new Map();
   const legs = basketLegs(r, logs, diamond, byToken, t);
   legs.push(...tokenLegs(r, logs, diamond, account, vault, byToken, false, t));
+  legs.push(...settledLegs(r, logs, diamond, t));
   return legs;
 }
 
@@ -259,7 +265,7 @@ export function measureLoanClaim(
     legs.push(...nftLegs(logs, diamond, account, vault, [r.loanId], l, (n) => t.nft({ ...l, amount: n }), r.protection, t.copy));
   }
 
-  if (loanSettled(logs, diamond, r.loanId)) legs.push({ status: 'done', label: text('loanClaim.legSettled') });
+  legs.push(...settledLegs(r, logs, diamond, t));
   return legs;
 }
 

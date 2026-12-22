@@ -85,7 +85,7 @@ export function loanClaimReceipt(r: LoanClaimReview, meta: TokenMetaMap | null, 
   const fallback = r.side === 'lender' && isFallback(Number(r.loan.status));
   const slices = r.lanes.some((l) => l.kind === 'basketSlice') || (r.claim !== null && slicesUnread(r.side, r.claim));
   const consequences = [
-    text(retry ? 'loanClaim.retryCloses' : 'loanClaim.closes'),
+    text(retry ? 'loanClaim.retryCloses' : slices ? 'loanClaim.closesAfterShares' : 'loanClaim.closes'),
     ...(slices ? [text('loanClaim.slicesKeptNote')] : []),
     ...(fallback ? [text('loanClaim.fallbackEnds')] : []),
     ...(!retry && r.side === 'lender' && r.sellersShare !== null && r.sellersShare > 0n ? [text('loanClaim.sellersNote')] : []),

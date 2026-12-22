@@ -6590,6 +6590,7 @@ export const copy = {
     rowPrincipal: B('Loan principal recorded at default'),
     toWallet: B('Your wallet'),
     closes: A('Claiming closes your side and burns your position token. The loan settles after both sides claim.'),
+    closesAfterShares: A('Your side closes, and your position token is burned, once every basket share has reached your vault. The loan settles after both sides close.'),
     slicesKeptNote: A(
       'Each token of the basket moves on its own. If a token refuses the move, that share stays recorded for you and your position stays open, and you collect it later from this loan.',
     ),

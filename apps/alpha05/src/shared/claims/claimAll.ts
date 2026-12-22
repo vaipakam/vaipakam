@@ -198,7 +198,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
         gaps.push({ kind: 'loan', why: 'unread', loanId: r.loanId, side: r.side });
         continue;
       }
-      if (v.state !== 'open' || r.lanes.length === 0) continue;
+      if (v.state !== 'open') continue;
       if (r.side === 'lender' && isFallback(Number(r.loan.status))) {
         gaps.push({ kind: 'loan', why: 'own', loanId: r.loanId, side: r.side });
         continue;
@@ -207,6 +207,7 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
         gaps.push({ kind: 'loan', why: 'basket', loanId: r.loanId, side: r.side });
         continue;
       }
+      if (r.lanes.length === 0) continue;
       // A loan claim pays the holder's own vault, credited as its funds,
       // whatever the protected mode.
       legs.push(

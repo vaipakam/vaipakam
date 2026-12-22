@@ -47,7 +47,7 @@ import { signTypedDataFor } from '../../shared/tx/walletGuard';
 import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/ActionFlow';
 import { FormField } from '../../shared/ui/FormField';
 import { Notice } from '../../shared/ui/Notice';
-import { formatScaled, shortAddress } from '../../shared/ui/format';
+import { shortAddress } from '../../shared/ui/format';
 
 type Hex = `0x${string}`;
 
@@ -188,7 +188,7 @@ function Facts({ data, meta }: { data: BasketTopUpRead; meta: TokenMetaMap | nul
       <dt>{text('basketTopUp.rowReserved')}</dt>
       <dd data-testid="basket-topup-reserved">{leg === null ? text('basketTopUp.nothingReserved') : w.amount(leg, f.reserved, false)}</dd>
       <dt>{text('basketTopUp.rowLevelsNow')}</dt>
-      <dd>{f.triggerHf === 0n ? text('basketTopUp.levelsOff') : format('basketTopUp.levels', { trigger: formatScaled(f.triggerHf), target: formatScaled(f.targetHf) })}</dd>
+      <dd>{f.triggerHf === 0n ? text('basketTopUp.levelsOff') : format('basketTopUp.levels', { trigger: formatHealthFactor(f.triggerHf), target: formatHealthFactor(f.targetHf) })}</dd>
       {runNow !== null && (
         <>
           <dt>{text('basketTopUp.rowRunNow')}</dt>

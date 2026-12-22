@@ -365,11 +365,15 @@ export async function readStandingReview(own: OwnStateClient, diamond: Hex, loan
   return { identity, step, read, dryRun, readAt: Date.now() };
 }
 
-/** What the walk would move, as a comparable string. */
+/** What the step would move, of which token and for whom, as a comparable
+ *  string: an equal amount of another token is another step. */
 function planKey(step: StandingStep, r: StandingRead): string {
-  if (step === 'deduct') return `${r.rental?.dueAt ?? 'none'}:${r.rental?.dayFee ?? ''}`;
-  const items = step === 'payments' ? (r.plan?.payments ?? []).map((p) => `${p.loanId}/${p.kind}/${p.amount}`) : (r.plan?.topUps ?? []).map((t) => `${t.loanId}/${t.amount}`);
-  return `${r.plan?.borrowingId ?? 0}:${items.join(',')}`;
+  if (step === 'deduct') return `${r.rental?.dueAt ?? 'none'}:${r.rental?.dayFee ?? ''}:${r.rental?.asset.toLowerCase() ?? ''}`;
+  const p = r.plan;
+  if (p === null) return 'none';
+  const asset = step === 'payments' ? p.paymentAsset : p.collateralAsset;
+  const items = step === 'payments' ? p.payments.map((x) => `${x.loanId}/${x.kind}/${x.amount}`) : p.topUps.map((t) => `${t.loanId}/${t.amount}`);
+  return `${p.borrowingId}:${p.owner.toLowerCase()}:${asset.toLowerCase()}:${items.join(',')}`;
 }
 
 /** What a re-read found changed, in words, or null. */
