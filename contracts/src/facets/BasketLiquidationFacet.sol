@@ -202,7 +202,9 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     /**
      * @notice Close basket loan `loanId` once its grace period has ended, by
      *         selling its legs to need. A priced leg with no route follows
-     *         the same fallback gate as {triggerBasketLiquidation}.
+     *         the same fallback gate as {triggerBasketLiquidation}. Anyone may
+     *         send it except a wallet on the sanctions list, a party to the
+     *         loan or not (PLT-066).
      * @param loanId       The basket loan.
      * @param quotes       One amount per leg in the sale's order.
      * @param adapterCalls One failover try-list per leg, in the same order.
@@ -212,9 +214,8 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         uint256[] calldata quotes,
         LibSwap.AdapterCall[][] calldata adapterCalls
     ) external nonReentrant whenNotPaused {
-        // Anyone may close an overdue loan, a flagged wallet included: the
-        // default is a safety step, and the sale pays a flagged caller no
-        // reward. The lender's KYC tier is checked first, as on the
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
+        // The lender's KYC tier is checked before the grace end, as on the
         // single-asset default.
         LibVaipakam.Loan storage loan = _openBasket(loanId);
         if (!_lenderKycAdmitted(loan)) revert KYCRequired();

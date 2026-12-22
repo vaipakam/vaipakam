@@ -111,7 +111,9 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
      *         (the lender's due plus the treasury's share) and no further;
      *         what is left of every leg goes in kind to the holder's vault,
      *         and the loan closes through the one full settlement. The
-     *         caller receives nothing.
+     *         caller receives nothing. A caller on the sanctions list is
+     *         refused (PLT-066), the holder included; a flagged holder's
+     *         instruction still runs when anyone else sends it.
      * @param q          One quote and one failover try-list per leg, in the
      *                   plan's order (`BasketExitPlanFacet.previewBasketExit`).
      * @param validUntil The caller's deadline.
@@ -121,6 +123,7 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibTiming.requireDeadline(validUntil);
         (LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan, address holder) =
             _openForRun(loanId, LibVaipakam.EXIT_FORM_CLOSE);
@@ -164,7 +167,8 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
      *         health factor no lower, and the settlement holds it to what it
      *         was before. A target no sale short of a close reaches reverts
      *         `BasketExitTargetUnreachable`: a reduce never closes. At most
-     *         once per configured interval. The caller receives nothing.
+     *         once per configured interval. The caller receives nothing. A
+     *         caller on the sanctions list is refused, as on {runBasketExit}.
      * @param q          One quote and one failover try-list per leg, in the
      *                   plan's order (`BasketExitPlanFacet.previewBasketExit`).
      * @param validUntil The caller's deadline.
@@ -174,6 +178,7 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibTiming.requireDeadline(validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan, address holder) =
