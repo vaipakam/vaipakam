@@ -2482,6 +2482,64 @@ const copySource = {
     ),
     unknown: 'We couldn’t check whether this loan replaced an earlier one with standing settings. Try again later.',
   },
+  // #4534 — the shared top-up of a borrowing: spare collateral of one of the
+  // owner's loans covers another's top-up, inside the owner's own vault.
+  sharedTopUp: {
+    title: 'Shared top-up',
+    coverOn: tmpl(
+      'The borrower’s shared top-up may move spare collateral from this loan to their other loans in borrowing #{{id}}, while this loan’s health factor stays at or above {{keep}}. It never moves more than a collateral withdrawal could release.',
+      ['id', 'keep'],
+    ),
+    coverOff: 'No shared top-up acts on this loan, so its collateral cannot move to the borrower’s other loans.',
+    coverSwitchOff: 'The shared top-up switch is off on this network now, so no move runs while it stays off.',
+    coverUnknown: 'We couldn’t read whether this loan’s collateral may move to the borrower’s other loans.',
+    unsupported:
+      'This network’s contracts do not include the shared top-up, so this loan’s collateral cannot move to the borrower’s other loans.',
+    noTokensMove: 'A move changes which loan the collateral backs inside the borrower’s own vault. No tokens leave it.',
+    ownerLead: tmpl(
+      'When a loan in borrowing #{{id}} needs a collateral top-up, the shared top-up can cover it with spare collateral from your other loans there ({{count}} count in it now), after your reserve. A move changes which loan the collateral backs inside your vault. No tokens leave it.',
+      ['id', 'count'],
+    ),
+    switchOff:
+      'The shared top-up switch is off on this network, so it can’t be turned on now and no move runs. You can still turn yours off.',
+    needsTopUp: 'Set a collateral top-up on this borrowing first: the shared top-up serves it.',
+    topUpLine: tmpl('Your collateral top-up acts below a health factor of {{trigger}}, back up to {{target}}.', [
+      'trigger',
+      'target',
+    ]),
+    statusOff: 'Off: no collateral moves between your loans.',
+    statusOn: tmpl('On: a loan gives collateral only while its health factor stays at or above {{keep}}.', ['keep']),
+    statusWaiting: tmpl(
+      'A change to keep level {{keep}} waits your protection delay and applies from {{when}}.',
+      ['keep', 'when'],
+    ),
+    statusLapsed: 'A lock of your account ended your shared top-up, so it is off. Set it again to turn it back on.',
+    keepLabel: 'Keep level (health factor)',
+    keepHint: tmpl(
+      'A loan gives collateral only while it stays at or above this level. The lowest you can set now is {{floor}}: your top-up target plus a margin.',
+      ['floor'],
+    ),
+    keepInvalid: 'Enter a health factor such as 1.80.',
+    keepTooLow: tmpl('The keep level must be at least {{floor}}.', ['floor']),
+    willWait: tmpl(
+      'Your account is protected and this turns the shared top-up on or lowers its keep level, so it waits your protection delay ({{delay}}). What is in force now stays meanwhile.',
+      ['delay'],
+    ),
+    locked: 'Your protected vault is locked, so this can’t be set now.',
+    protectionUnread: 'We couldn’t read your protection settings, so we can’t say yet whether this change would wait a delay.',
+    turnOn: 'Turn on',
+    saveKeep: 'Save keep level',
+    saving: 'Saving…',
+    turnOff: 'Turn off',
+    turningOff: 'Turning off…',
+    turnOffHint: 'Turning it off applies at once and drops any waiting change.',
+    notOwner: tmpl('Only the owner of borrowing #{{id}} can change its shared top-up.', ['id']),
+    noBorrowing: 'This loan counts in no borrowing, so its collateral cannot move to another loan.',
+    unknown: 'We couldn’t read the shared top-up of this loan’s borrowing. Try again shortly.',
+    doneOn: 'Done. The shared top-up is on.',
+    doneQueued: 'Done. The change waits your protection delay.',
+    doneOff: 'Done. The shared top-up is off.',
+  },
   refinance: {
     // #126 slice 3 — a loan in its fallback period is not settled, and no
     // request can be posted on it.
@@ -7619,6 +7677,11 @@ const copySource = {
       SellNowSourceSkipped: 'Buyer skipped',
       BorrowingReserveFunded: 'Borrowing reserve funded',
       BorrowingReserveWithdrawn: 'Borrowing reserve withdrawn',
+      BorrowingReserveFundedFromVault: 'Borrowing reserve funded from vault',
+      SharedTopUpSet: 'Shared top-up set',
+      SharedTopUpChangeQueued: 'Shared top-up change scheduled',
+      SharedTopUpCleared: 'Shared top-up turned off',
+      SharedTopUpMoved: 'Collateral moved between your loans',
       BorrowingOpened: 'Borrowing opened',
       RateAuctionOpened: 'Rate auction opened',
       AuctionBidPlaced: 'Rate auction bid placed',

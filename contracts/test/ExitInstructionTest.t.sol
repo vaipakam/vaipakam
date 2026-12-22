@@ -34,6 +34,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /// @title ExitInstructionTest
 /// @notice #3752 — sell and repay before liquidation, the fourth standing
@@ -1268,7 +1269,7 @@ contract ExitInstructionTest is SetupTest {
         _protect();
         address owner = BorrowingFacet(address(diamond)).getBorrowing(_b()).owner;
         // Fill the owner's waiting list (its array length) to the cap.
-        bytes32 slot = keccak256(abi.encode(owner, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 777));
+        bytes32 slot = LibTestStorageSlots.pendingExitChangesLength(owner);
         vm.store(address(diamond), slot, bytes32(LibBorrowing.MAX_PENDING_PER_OWNER));
         vm.prank(borrowerEoa);
         vm.expectRevert(

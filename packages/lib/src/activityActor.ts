@@ -186,7 +186,13 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // ended). Every step of it is filed under them, so the Claims page can find
   // the borrowings they hold a reserve on (`/activity?actor=…&kind=…`).
   ['BorrowingReserveFunded', arg('holder')],
+  // The same funding drawn from the holder's own vault in place of a wallet.
+  ['BorrowingReserveFundedFromVault', arg('holder')],
   ['BorrowingReserveWithdrawn', arg('holder')],
+  // #4534 — a shared top-up move is the owner's own collateral moving between
+  // two of their loans: filed under the owner, not under whoever submitted
+  // it (a keeper or the owner; the caller is a party).
+  ['SharedTopUpMoved', arg('owner')],
   // #3681 — each run of a standing instruction draws the holder's reserve:
   // filed under that holder, not under whoever ran it (the caller is a party).
   ['InterestPaidFromReserve', arg('holder')],

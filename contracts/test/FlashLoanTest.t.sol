@@ -28,6 +28,7 @@ import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LaunchFlash} from "../script/lib/LaunchFlash.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /**
  * @title  FlashLoanTest
@@ -941,10 +942,10 @@ contract FlashLoanTest is InstantMarketBase {
 
     // ─── Gaps named by the test gap report (2026-12-06) ──────────────────
 
-    /// @dev Marks `who` as an aggregator adapter. The mapping sits at
-    ///      member 265 of the Diamond's storage (storage-layout golden file).
+    /// @dev Marks `who` as an aggregator adapter (`Storage.isAggregatorAdapter`,
+    ///      its slot read by name).
     function _markAdapter(address who) internal {
-        bytes32 slot = keccak256(abi.encode(who, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 265));
+        bytes32 slot = LibTestStorageSlots.isAggregatorAdapter(who);
         vm.store(address(diamond), slot, bytes32(uint256(1)));
     }
 

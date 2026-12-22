@@ -6812,6 +6812,26 @@ export async function processLoanLogs(
         .run();
       // RPC read-diet PR 0 — collateral grew without a status flip.
       if ((collateralAdded.meta?.changes ?? 0) > 0) entitlementUpdates++;
+    } else if (log.eventName === 'SharedTopUpMoved') {
+      // #4534 — the owner's shared top-up moved spare collateral from one of
+      // their loans to another in the same borrowing. Both loans stay
+      // Active; each one's collateral is the figure the event states after
+      // the move (never derived here from the amount).
+      const at = Math.floor(Date.now() / 1000);
+      const moveBinds = lastEventBinds(eventPosition(log));
+      const legs: Array<[bigint, bigint]> = [
+        [a.fromLoanId as bigint, a.fromCollateralAfter as bigint],
+        [a.toLoanId as bigint, a.toCollateralAfter as bigint],
+      ];
+      for (const [legLoanId, collateralAfter] of legs) {
+        const moved = await env.DB.prepare(
+          `UPDATE loans SET collateral_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+           WHERE chain_id = ? AND loan_id = ?`,
+        )
+          .bind(String(collateralAfter), at, ...moveBinds, chainId, Number(legLoanId))
+          .run();
+        if ((moved.meta?.changes ?? 0) > 0) entitlementUpdates++;
+      }
     } else if (log.eventName === 'CollateralSwapped') {
       // #4191 — the loan's whole collateral was swapped for another asset;
       // the loan stays Active on the same record. The event carries the new

@@ -1126,6 +1126,42 @@
       "notOwner": "Die Einstellungen von Kredit #{{oldId}} gehören zur Kreditgruppe #{{id}}, die einem anderen Konto gehört, daher können sie von dieser Wallet aus nicht erneut festgelegt werden.",
       "unknown": "Wir konnten nicht prüfen, ob dieser Kredit einen früheren mit Daueraufträgen ersetzt hat. Versuchen Sie es später erneut."
     },
+    "sharedTopUp": {
+      "title": "Geteilter Nachschuss",
+      "coverOn": "Der geteilte Nachschuss des Kreditnehmers kann überschüssige Sicherheiten dieses Kredits auf seine anderen Kredite in Kreditgruppe #{{id}} verschieben, solange der Gesundheitsfaktor dieses Kredits bei {{keep}} oder darüber bleibt. Er verschiebt nie mehr, als eine Entnahme von Sicherheiten freigeben könnte.",
+      "coverOff": "Auf diesen Kredit wirkt kein geteilter Nachschuss, daher können seine Sicherheiten nicht zu den anderen Krediten des Kreditnehmers wechseln.",
+      "coverSwitchOff": "Der Schalter für den geteilten Nachschuss ist in diesem Netzwerk gerade aus, daher läuft keine Verschiebung, solange er aus bleibt.",
+      "coverUnknown": "Wir konnten nicht lesen, ob die Sicherheiten dieses Kredits zu den anderen Krediten des Kreditnehmers wechseln dürfen.",
+      "unsupported": "Die Verträge dieses Netzwerks enthalten den geteilten Nachschuss nicht, daher können die Sicherheiten dieses Kredits nicht zu den anderen Krediten des Kreditnehmers wechseln.",
+      "noTokensMove": "Eine Verschiebung ändert, welchen Kredit die Sicherheiten decken, innerhalb des eigenen Tresors des Kreditnehmers. Keine Token verlassen ihn.",
+      "ownerLead": "Braucht ein Kredit in Kreditgruppe #{{id}} einen Nachschuss von Sicherheiten, kann der geteilte Nachschuss ihn nach Ihrer Reserve mit überschüssigen Sicherheiten Ihrer anderen Kredite dort decken ({{count}} zählen jetzt darin). Eine Verschiebung ändert, welchen Kredit die Sicherheiten decken, in Ihrem Tresor. Keine Token verlassen ihn.",
+      "switchOff": "Der Schalter für den geteilten Nachschuss ist in diesem Netzwerk aus, daher lässt er sich jetzt nicht einschalten und es läuft keine Verschiebung. Ihren eigenen können Sie trotzdem ausschalten.",
+      "needsTopUp": "Legen Sie zuerst einen Nachschuss von Sicherheiten für diese Kreditgruppe fest: Der geteilte Nachschuss dient ihm.",
+      "topUpLine": "Ihr Nachschuss von Sicherheiten greift unter einem Gesundheitsfaktor von {{trigger}}, zurück auf {{target}}.",
+      "statusOff": "Aus: Zwischen Ihren Krediten werden keine Sicherheiten verschoben.",
+      "statusOn": "An: Ein Kredit gibt Sicherheiten nur ab, solange sein Gesundheitsfaktor bei {{keep}} oder darüber bleibt.",
+      "statusWaiting": "Eine Änderung auf die Untergrenze {{keep}} wartet Ihre Schutzfrist ab und gilt ab {{when}}.",
+      "statusLapsed": "Eine Sperre Ihres Kontos hat Ihren geteilten Nachschuss beendet, er ist also aus. Legen Sie ihn erneut fest, um ihn wieder einzuschalten.",
+      "keepLabel": "Untergrenze (Gesundheitsfaktor)",
+      "keepHint": "Ein Kredit gibt Sicherheiten nur ab, solange er bei dieser Untergrenze oder darüber bleibt. Der niedrigste Wert, den Sie jetzt setzen können, ist {{floor}}: Ihr Nachschussziel plus ein Abstand.",
+      "keepInvalid": "Geben Sie einen Gesundheitsfaktor wie 1.80 ein.",
+      "keepTooLow": "Die Untergrenze muss mindestens {{floor}} betragen.",
+      "willWait": "Ihr Konto ist geschützt und dies schaltet den geteilten Nachschuss ein oder senkt seine Untergrenze, daher wartet die Änderung Ihre Schutzfrist ab ({{delay}}). Was jetzt gilt, bleibt bis dahin bestehen.",
+      "locked": "Ihr geschützter Tresor ist gesperrt, daher geht das jetzt nicht.",
+      "protectionUnread": "Wir konnten Ihre Schutzeinstellungen nicht lesen und können daher noch nicht sagen, ob diese Änderung eine Frist abwarten würde.",
+      "turnOn": "Einschalten",
+      "saveKeep": "Untergrenze speichern",
+      "saving": "Wird gespeichert…",
+      "turnOff": "Ausschalten",
+      "turningOff": "Wird ausgeschaltet…",
+      "turnOffHint": "Das Ausschalten gilt sofort und verwirft jede wartende Änderung.",
+      "notOwner": "Nur der Inhaber der Kreditgruppe #{{id}} kann ihren geteilten Nachschuss ändern.",
+      "noBorrowing": "Dieser Kredit zählt in keiner Kreditgruppe, daher können seine Sicherheiten nicht zu einem anderen Kredit wechseln.",
+      "unknown": "Wir konnten den geteilten Nachschuss der Kreditgruppe dieses Kredits nicht lesen. Versuchen Sie es gleich noch einmal.",
+      "doneOn": "Erledigt. Der geteilte Nachschuss ist an.",
+      "doneQueued": "Erledigt. Die Änderung wartet Ihre Schutzfrist ab.",
+      "doneOff": "Erledigt. Der geteilte Nachschuss ist aus."
+    },
     "refinance": {
       "postedButUnconfirmed": "Deine Anfrage wurde gesendet, aber wir konnten nicht bestätigen, ob sie durchgegangen ist. Prüfe deine offenen Anfragen, bevor du es erneut versuchst — falls sie angekommen ist, würde eine zweite Anfrage ein Duplikat erzeugen. Die Ausgabe-Freigabe wurde bewusst beibehalten, weil ein Kreditgeber, der die Anfrage annimmt, sie zum Einzug der Ablösung benötigt.",
       "receiptYouMayOwe": "~{{payoff}}, um diesen Kredit abzulösen, automatisch beglichen, wenn ein Kreditgeber annimmt. Das Geld des neuen Kredits, abzüglich seiner Abschlussgebühr, deckt den Großteil davon; der Rest kommt aus Ihrer Wallet.",
@@ -3245,7 +3281,12 @@
         "AuctionBidPlaced": "Gebot in einer Zinsauktion abgegeben",
         "RateAuctionLoanOpened": "Kredit aus einer Zinsauktion eröffnet",
         "AuctionFundsHeld": "Für eine Zinsauktion zurückgehalten",
-        "AuctionFundsReleased": "Aus einer Zinsauktion freigegeben"
+        "AuctionFundsReleased": "Aus einer Zinsauktion freigegeben",
+        "BorrowingReserveFundedFromVault": "Kreditreserve aus dem Tresor aufgefüllt",
+        "SharedTopUpSet": "Gemeinsame Aufstockung festgelegt",
+        "SharedTopUpChangeQueued": "Änderung der gemeinsamen Aufstockung geplant",
+        "SharedTopUpCleared": "Gemeinsame Aufstockung ausgeschaltet",
+        "SharedTopUpMoved": "Sicherheiten zwischen Ihren Krediten verschoben"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"
@@ -5608,6 +5649,13 @@
     "GraceSalePrices": "Der Startpreis muss größer als null und mindestens so hoch wie der Mindestpreis sein.",
     "GraceSaleDefaultRefused": "Der Ausfall dieses Kredits könnte jetzt nicht stattfinden, daher kann kein Verkauf gestartet werden. Der Kreditnehmer kann weiterhin seinen eigenen starten.",
     "GraceSaleFillRefused": "Dieser Verkauf kann jetzt nicht ausgeführt werden: Er ist beendet, er ist für einen anderen Käufer, der gebotene Preis liegt unter dem aktuellen Preis, der Ausfall des Kredits würde jetzt nur das Nötige verkaufen, oder das Netzwerk erholt sich noch von einem Ausfall.",
-    "GraceSaleNotLive": "Dieser Kredit hat keinen laufenden Verkauf in der Kulanzfrist."
+    "GraceSaleNotLive": "Dieser Kredit hat keinen laufenden Verkauf in der Kulanzfrist.",
+    "SharedTopUpKeepTooLow": "Die Untergrenze muss mindestens das Nachschussziel plus den angezeigten Abstand betragen, damit ein Kredit, der Sicherheiten abgibt, nie gleich danach einen Nachschuss braucht. Nichts wurde geändert.",
+    "SharedTopUpOverLimit": "Eine Verschiebung des geteilten Nachschusses verlangte von einem Kredit mehr, als seine Sicherheiten bei seiner eigenen Beleihungsgrenze freigeben dürfen, daher lief diese Verschiebung nicht. Dafür wurde nichts verschoben.",
+    "SharedTopUpNeedsTopUp": "Der geteilte Nachschuss dient dem Nachschuss von Sicherheiten der Kreditgruppe, legen Sie also zuerst den Nachschuss fest. Nichts wurde geändert.",
+    "SharedTopUpDisabled": "Der geteilte Nachschuss ist in diesem Netzwerk ausgeschaltet und lässt sich daher jetzt nicht einschalten. Ausschalten bleibt möglich. Nichts wurde geändert.",
+    "SharedTopUpNotSet": "Diese Kreditgruppe hat keinen eingeschalteten oder wartenden geteilten Nachschuss, daher gibt es nichts auszuschalten. Nichts wurde geändert.",
+    "ReserveFromVaultTakesNoPermit": "Eine aus Ihrem Tresor finanzierte Reserve nutzt Ihr Tresorguthaben und braucht daher keine Wallet-Freigabe. Finanzieren Sie sie ohne Freigabe aus Ihrem Tresor oder aus Ihrer Wallet.",
+    "ShorterTermNeedsFullTermInterest": "„Diese Laufzeit oder kürzer“ gilt nur für ein Angebot, das Zinsen für die ganze Laufzeit berechnet. Ein Angebot, das Zinsen nur für die gehaltene Zeit berechnet, nimmt kürzere Laufzeiten bereits an. Schalten Sie die Option aus und versuchen Sie es erneut."
   }
 }
