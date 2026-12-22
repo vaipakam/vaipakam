@@ -71,15 +71,60 @@ test('sale permission uses whole hours within maturity and 90 days', () => {
 })
 
 test('partial quote counts the late fee once and refuses inconsistent or refused quotes', () => {
-  const q={interestCharged:7n,lateFee:2n,remainingAfter:60n,payerTotal:47n,refusal:'0x'}
-  assert.equal(installment(100n,40n,q),q)
-  for(const changed of [{interestCharged:1n},{payerTotal:49n},{remainingAfter:59n},{refusal:'0x1234'}])
-    assert.equal(installment(100n,40n,{...q,...changed}),undefined)
-  assert.equal(installment(100n,100n,{...q,remainingAfter:0n,payerTotal:107n}),undefined)
+  const q = { interestCharged: 7n, lateFee: 2n, remainingAfter: 60n, payerTotal: 47n, refusal: '0x' }
+  assert.equal(installment(100n, 40n, q), q)
+  for (const changed of [{ interestCharged: 1n }, { payerTotal: 49n }, { remainingAfter: 59n }, { refusal: '0x1234' }])
+    assert.equal(installment(100n, 40n, { ...q, ...changed }), undefined)
+  assert.equal(installment(100n, 100n, { ...q, remainingAfter: 0n, payerTotal: 107n }), undefined)
 })
-test('collateral release needs a positive verified limit and collateral left on the loan',()=>{
- assert.equal(releaseBalance(100n,25n,25n),75n)
- for(const n of [0n,-1n,26n,100n])assert.equal(releaseBalance(100n,25n,n),undefined)
- assert.equal(releaseBalance(100n,undefined,1n),undefined)
- assert.equal(releaseBalance(100n,100n,100n),undefined)
+test('collateral release needs a positive verified limit and collateral left on the loan', () => {
+  assert.equal(releaseBalance(100n, 25n, 25n), 75n)
+  for (const n of [0n, -1n, 26n, 100n]) assert.equal(releaseBalance(100n, 25n, n), undefined)
+  assert.equal(releaseBalance(100n, undefined, 1n), undefined)
+  assert.equal(releaseBalance(100n, 100n, 100n), undefined)
+})
+
+import { payoffParts } from '../src/positionRules.ts'
+import { extensionChecks, extensionReason } from '../src/extensionChecks.ts'
+import { toFunctionSelector } from 'viem'
+
+test('full repayment groups late charges only after the due second and never guesses a missing quote', () => {
+  assert.deepEqual(payoffParts(100n, 110n, 10n, 10n), { label: 'Interest due', amount: 10n })
+  assert.deepEqual(payoffParts(100n, 112n, 11n, 10n), { label: 'Interest and late charges', amount: 12n })
+  assert.equal(payoffParts(100n, 99n, 10n, 10n), undefined)
+  assert.equal(payoffParts(100n, undefined, 10n, 10n), undefined)
+})
+
+test('renewal separates the first refusal from permissions, missing funding and fee cap', async () => {
+  const cap = { enabled: true, maxExtensionFee: 3n }
+  const values: Record<string, unknown> = {
+    getAutoExtendBorrowerCaps: cap,
+    getAutoExtendLenderCaps: cap,
+    getAutoExtendLendUntil: 0n,
+    previewExtension: [500, 2n, '0x'],
+    quoteExtensionFee: [4n, 3n, 0n, 0n],
+    getExtendFunding: [zeroAddress, 1n, 2n, 3n, 5n],
+  }
+  const run = () =>
+    extensionChecks(
+      async <T>(name: string) => values[name] as T,
+      1n,
+      zeroAddress,
+      100n,
+      zeroAddress,
+      async () => zeroAddress,
+    )
+  assert.equal((await run()).plan?.newEnd, 172900n)
+  values.quoteExtensionFee = [4n, 4n, 0n, 0n]
+  assert.equal((await run()).aboveLimit, true)
+  assert.equal((await run()).plan, undefined)
+  values.quoteExtensionFee = [4n, 2n, 0n, 0n]
+  values.getAutoExtendLenderCaps = { ...cap, enabled: false }
+  assert.equal((await run()).plan, undefined)
+  values.getAutoExtendLenderCaps = cap
+  delete values.getExtendFunding
+  assert.equal((await run()).plan, undefined)
+  values.previewExtension = [0, 0n, toFunctionSelector('BothSideAutoExtendRequired()')]
+  assert.match((await run()).reason!, /Both current permissions/)
+  assert.match(extensionReason('0x00000000')!, /unavailable/)
 })

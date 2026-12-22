@@ -110,7 +110,7 @@ export function Release({ s, review }: { s: State; review: (i: Intent) => void }
   const left = releaseBalance(held, s.releasable, n)
   const token = s.p.pair.pledge
   return (
-    <details className="releaseLoan">
+    <details className="releaseLoan" data-task="collateral">
       <summary>Release collateral to vault</summary>
       <p>
         Releasing collateral lowers health. The loan stays open. <Help topic="borrowing/adjust" />

@@ -1,3 +1,5 @@
+import { RenewalChecks } from './RenewalChecks.tsx'
+import { LoanTasks } from './LoanTasks.tsx'
 import { useField } from './managementDraft.ts'
 import { ListingEstimate, Providers } from './ExitPreview.tsx'
 import { parse } from './model.ts'
@@ -70,7 +72,7 @@ function Exit({ s, review }: Props) {
   return (
     <>
       {listing !== undefined && listing > 0n && (
-        <section>
+        <section data-task="listing" tabIndex={-1}>
           <strong>Listing #{String(listing)}</strong>
           {bounds?.[0] && (
             <small>
@@ -82,7 +84,7 @@ function Exit({ s, review }: Props) {
         </section>
       )}
       {debt?.[0].open && (
-        <section>
+        <section data-task="debt" tabIndex={-1}>
           <strong>
             Advance outstanding <Help topic="lending/advance" />
           </strong>
@@ -103,7 +105,7 @@ function Exit({ s, review }: Props) {
         <small>Early access checks unavailable</small>
       ) : (
         <>
-          <strong>
+          <strong data-task="sale" tabIndex={-1}>
             Lender options <Help topic="lending/exit" />
           </strong>
           {(['sellNow', 'sellAtMyPrice', 'borrowAgainstIt'] as const).map((key, i) => {
@@ -113,6 +115,7 @@ function Exit({ s, review }: Props) {
               <details
                 key={key}
                 name="exit-choice"
+                data-task={i === 2 ? 'advance' : undefined}
                 onToggle={(e) => {
                   if (!e.currentTarget.open) {
                     setRef('')
@@ -126,9 +129,9 @@ function Exit({ s, review }: Props) {
                   <small>
                     {choice.open
                       ? [
-                          'One buyer takes the entire position',
-                          'Set terms and wait for a buyer',
-                          'Receive funds and owe a separate debt',
+                          'Transfer the whole position to one buyer',
+                          'Set a sale rate and an expiry. A buyer may fill the listing.',
+                          'Receive funds in your vault and owe a separate debt',
                         ][i]
                       : verdict(choice)}
                   </small>
@@ -234,6 +237,7 @@ export function Management({ s, review }: Props) {
       {dates && (
         <>
           <LoanSummary s={s} />
+          <LoanTasks s={s} />
           {dates[1] > 0n && <small>Pause credit · {String(dates[1])} seconds</small>}
           {s.at > dates[3] ? (
             <section>
@@ -272,6 +276,7 @@ export function Management({ s, review }: Props) {
                     {localTime(window[0])} – {localTime(window[1])}
                   </small>
                   {window[2] !== zeroAddress && <p>An asset is paused.</p>}
+                  <RenewalChecks s={s} />
                   {extension ? (
                     <>
                       <p>
@@ -281,8 +286,8 @@ export function Management({ s, review }: Props) {
                       </p>
                       <button onClick={() => review({ kind: 'extend' })}>Review extension</button>
                     </>
-                  ) : (
-                    <p>No executable extension verified. Both sides’ limits and current funding apply.</p>
+                  ) : s.checks?.reason || s.checks?.aboveLimit ? null : (
+                    <p>Extension eligibility could not be verified.</p>
                   )}
                 </details>
               ) : (

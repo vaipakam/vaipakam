@@ -92,7 +92,7 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
       <h2>Lending earnings<Help topic="portfolio/interest"/></h2>
       <p>
         30-day gross interest includes held payments, gross former-holder interest and any bundled late fees, before
-        fees and transfer losses. Net former-holder settlements are separate. Current accrual excludes past payments. A
+        fees and transfer losses. Net former-holder settlements are separate. Interest earned on open loans can include interest already held. The two figures can overlap. A
         dash means unavailable.
       </p>
       <div className="funds">
@@ -117,7 +117,7 @@ export function Earnings({ account, loans, refresh }: { account: Address; loans?
                   <dd>{report && seller === undefined ? 'Uncertain' : format(seller)}</dd>
                 </div>
                 <div>
-                  <dt>Accrued on open loans</dt>
+                  <dt>Interest earned on open loans</dt>
                   <dd>{format(gross)}</dd>
                 </div>
                 <div>

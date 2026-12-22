@@ -81,3 +81,8 @@ export function installment(
     return
   return q
 }
+
+export function payoffParts(principal: bigint, total: bigint | undefined, at: bigint, due: bigint) {
+  if (principal <= 0n || total === undefined || total < principal || due <= 0n) return
+  return { label: at > due ? 'Interest and late charges' : 'Interest due', amount: total - principal }
+}

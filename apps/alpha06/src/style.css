@@ -2866,3 +2866,11 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .releaseLoan[open] > * + * { margin-top:8px }
 .releaseLoan button { width:100%; white-space:normal }
 .releaseLoan small { display:block }
+
+.management .loanTasks { display:flex; flex-wrap:wrap; gap:6px; padding-block:6px }
+.management .loanTasks button[type=button]:not(.primary):not(.icon):not(.topicInfo) {
+  flex:1 1 7rem; background:var(--bg); padding:7px; font-size:14px; line-height:1.3
+}
+.management .loanTasks button:hover { border-color:var(--green) }
+.managementFrame :is([data-task],summary) { scroll-margin-top:16px }
+.managementFrame [data-task]:focus-visible { outline:2px solid var(--green); outline-offset:3px }

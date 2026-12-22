@@ -1,3 +1,4 @@
+import {extensionReason} from './extensionChecks.ts'
 import { refusal } from './waveRefusal.ts'
 import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
@@ -547,7 +548,7 @@ function Renewal({ s, review }: Props) {
               preview[1] +
               ' days'
             : preview
-              ? 'Your wallet cannot renew right now.'
+              ? extensionReason(preview[2]) ?? 'Renewal terms unavailable.'
               : 'Eligibility unavailable.'}
       </p>
       {funding && (

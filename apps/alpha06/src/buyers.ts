@@ -1,10 +1,10 @@
 import type { Address } from 'viem'
-import { manage, type Source } from './management.ts'
+import { manage, advanceQuote, type State, type Source } from './management.ts'
 import { buyer } from './positionRules.ts'
 import type { Holding } from './protocol.ts'
 
 type Balance = { owner: Address; lendingAsset: Address; balance: bigint }
-type Slot = { collateralAsset: Address; slot: number }
+type Slot = { collateralAsset: Address; slot: number; minFillAmount: bigint }
 type Offer = { collateralKind: number; id: bigint; offerType: number; creator: Address }
 type Outcome = { filled: boolean; received: bigint }
 export type Quote = { source: Source; received: bigint }
@@ -63,7 +63,6 @@ export async function discover(p: Holding, page = 0) {
   }
 }
 
-import { advanceQuote, type State } from './management.ts'
 export async function advancePage(s: State, n: bigint, page: number) {
   if (!s.options?.borrowAgainstIt.open || n <= 0n) throw Error('Unavailable')
   const { principalAsset: asset, collateralAsset: pledge } = s.loan
@@ -81,9 +80,11 @@ export async function advancePage(s: State, n: bigint, page: number) {
     const slots = await s.read<Slot[]>('getOwnerAssetSlots', b.owner, asset).catch(() => undefined)
     if (!slots) partial = true
     for (const item of slots ?? []) {
-      if (item.collateralAsset.toLowerCase() !== pledge.toLowerCase()) continue
+      if (item.collateralAsset.toLowerCase() !== pledge.toLowerCase() || n < item.minFillAmount) continue
       const source = { kind: 2, ref: b.owner, slot: String(item.slot) }
       try {
+        const slot = await s.read<{ consent: boolean }>('getAdvanceSlot', b.owner, asset, pledge, item.slot)
+        if (!slot.consent) continue
         const q = await advanceQuote(s, source, n)
         if (q) rows.push({ source, q })
       } catch {
