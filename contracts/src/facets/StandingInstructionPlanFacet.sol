@@ -398,35 +398,46 @@ contract StandingInstructionPlanFacet {
         view
         returns (TopUpItem[] memory items, uint256 nItems, WalkSkip[] memory skips, uint256 nSkips)
     {
-        LibVaipakam.Borrowing storage br = s.borrowings[b];
         uint256[] memory loans = LibBorrowing.countedLoans(s, b);
         items = new TopUpItem[](loans.length);
         skips = new WalkSkip[](loans.length);
-        address holder = br.owner;
+        address holder = s.borrowings[b].owner;
         uint8 accountSkip = _accountSkip(holder);
         if (accountSkip == 0 && LibVaipakam.isSanctionedAddress(holder)) accountSkip = SKIP_SANCTIONED;
-        uint256 interval = LibStandingInstructions.cfgInterval(s);
         for (uint256 i; i < loans.length; ++i) {
-            uint256 loanId = loans[i];
-            LibVaipakam.Loan storage loan = s.loans[loanId];
-            if (loan.status != LibVaipakam.LoanStatus.Active) continue;
-            uint64 last = s.loanRunState[loanId].lastTopUpAt;
-            if (last != 0 && block.timestamp < uint256(last) + interval) continue;
-            (bool ok, TopUpItem memory it) = _topUpNeed(br, loanId, loan, br.instructions.topUpTargetHf);
-            uint8 why = accountSkip;
-            if (why == 0) why = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
-            if (why == 0 && !ok) why = SKIP_PRICE_UNAVAILABLE;
-            if (why == 0 && it.healthFactor >= br.instructions.topUpTriggerHf) continue;
-            if (why != 0) {
-                // A loan above its trigger is not due, whatever else holds:
-                // report a skip only for a loan the walk would otherwise run.
-                if (ok && it.healthFactor >= br.instructions.topUpTriggerHf) continue;
-                skips[nSkips++] = WalkSkip({loanId: loanId, reason: why, missing: 0, instruction: INSTRUCTION_TOP_UP});
-                continue;
-            }
-            items[nItems++] = it;
+            (bool due, uint8 why, TopUpItem memory it) = _dueTopUp(s, s.borrowings[b], loans[i], accountSkip);
+            if (!due) continue;
+            if (why == 0) items[nItems++] = it;
+            else skips[nSkips++] = WalkSkip({loanId: loans[i], reason: why, missing: 0, instruction: INSTRUCTION_TOP_UP});
         }
         _sortTopUps(items, nItems);
+    }
+
+    /// @dev One counted loan's place in the top-up walk: `due` false when the
+    ///      walk has nothing to say about it (not active, inside its interval,
+    ///      or read above the trigger); otherwise its need `it`, or in `why`
+    ///      the reason it is skipped. A loan read above its trigger is not
+    ///      due, whatever else holds: a skip is reported only for a loan the
+    ///      walk would otherwise run.
+    function _dueTopUp(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Borrowing storage br,
+        uint256 loanId,
+        uint8 accountSkip
+    ) private view returns (bool due, uint8 why, TopUpItem memory it) {
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (loan.status != LibVaipakam.LoanStatus.Active) return (false, 0, it);
+        uint64 last = s.loanRunState[loanId].lastTopUpAt;
+        if (last != 0 && block.timestamp < uint256(last) + LibStandingInstructions.cfgInterval(s)) {
+            return (false, 0, it);
+        }
+        bool ok;
+        (ok, it) = _topUpNeed(br, loanId, loan, br.instructions.topUpTargetHf);
+        if (ok && it.healthFactor >= br.instructions.topUpTriggerHf) return (false, 0, it);
+        why = accountSkip;
+        if (why == 0) why = LibStandingInstructions.commonSkip(s, loanId, loan, br.owner);
+        if (why == 0 && !ok) why = SKIP_PRICE_UNAVAILABLE;
+        due = true;
     }
 
     /// @dev The refill plan (see {refillPlan}).
