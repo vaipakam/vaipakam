@@ -35,6 +35,7 @@ try {
     const signer = privateKeyToAccount(generatePrivateKey())
     const errors = [],
       paths = []
+    let saves = 0, changeChain = false, wrongChain = false
     let message = '',
       ready = false,
       linkAttempt = 0
@@ -47,11 +48,11 @@ try {
         const headers = {
           'Access-Control-Allow-Origin': origin,
           'Access-Control-Allow-Headers': 'content-type',
-          'Access-Control-Allow-Methods': 'POST,GET,OPTIONS',
+          'Access-Control-Allow-Methods': 'POST,PUT,GET,OPTIONS',
         }
         if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 })
         if (u.pathname === '/thresholds/fields')
-          return route.fulfill({ headers, status: ready ? 200 : 403, json: { fields: [] } })
+          return route.fulfill({ headers, status: ready ? 200 : 403, json: { fields: ['vault-outflow'], sending: {'vault-outflow': false} } })
         const data = req.postDataJSON()
         assert.equal(data.chain_id, 84532)
         assert.equal(data.wallet.toLowerCase(), signer.address.toLowerCase())
@@ -62,6 +63,22 @@ try {
           // #4888 — the marker rides the request; the signed text names neither.
           assert.equal(data.marker, 2)
           assert.ok(!message.includes('\u{1F98A}'))
+        }
+        if (u.pathname === '/thresholds') {
+          assert.equal(req.method(), 'PUT')
+          const {wallet, chain_id, issuedAt, signature, requestKey, ...changes} = data
+          assert.match(message, /Vaipakam — Save alert settings/)
+          if (++saves === 1) {
+            assert.deepEqual(changes, { notify_maturity_approaching: false })
+            assert.match(message, /Due-date payment reminders: off/)
+            assert.match(message, /Health-factor alerts: unchanged/)
+            return route.fulfill({headers, status: 409, json: {error: 'request-superseded'}})
+          }
+          assert.deepEqual(changes, {warn_hf: 2, alert_hf: 1.5, critical_hf: 1.1, notify_vault_outflow: null})
+          assert.match(message, /warn at 2, alert at 1.5, critical at 1.1/)
+          assert.match(message, /Due-date payment reminders: unchanged/)
+          assert.match(message, /Vault outflow alerts: on while protected/)
+          return route.fulfill({headers, json: {ok: true}})
         }
         paths.push(u.pathname)
         if (u.pathname === '/link/telegram') linkAttempt++
@@ -84,9 +101,10 @@ try {
     })
     await page.exposeFunction('rpc', async ({ method, params }) => {
       if (['eth_accounts', 'eth_requestAccounts'].includes(method)) return [signer.address]
-      if (method === 'eth_chainId') return '0x14a34'
+      if (method === 'eth_chainId') return wrongChain ? '0x61' : '0x14a34'
       if (method === 'personal_sign') {
         message = hexToString(params[0])
+        if (changeChain) wrongChain = true
         return signer.signMessage({ message })
       }
       if (method.startsWith('eth_send')) errors.push(method)
@@ -158,6 +176,49 @@ try {
       '/telegram/phrase/clear',
       '/unlink/telegram',
     ])
+    const editor = card.locator('.alertPreferences')
+    await editor.locator('summary').press('Enter')
+    const due = editor.getByLabel('Due-date reminders')
+    const vault = editor.getByLabel('Vault outflows')
+    const review = editor.getByRole('button', {name: 'Review changes'})
+    assert.equal(await due.inputValue(), 'unchanged')
+    assert.ok(await review.isDisabled())
+    await due.selectOption('off')
+    await review.click()
+    assert.equal(saves, 0)
+    await button('Sign and save').click()
+    await editor.getByText(/newer request was saved/).waitFor()
+    await editor.getByRole('button', {name: 'Edit'}).click()
+    assert.equal(await due.inputValue(), 'off')
+    await due.selectOption('unchanged')
+    await editor.getByLabel('Warning', {exact:true}).fill('2')
+    assert.ok(await review.isDisabled())
+    await editor.getByLabel('Alert', {exact:true}).fill('1.5')
+    await editor.getByLabel('Critical').fill('1.1')
+    await vault.selectOption('default')
+    const capture = async name => {
+      assert.ok(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1))
+      if (!process.env.ALPHA06_CHANNEL_SHOTS) return
+      await editor.evaluate(e => e.scrollIntoView({block:'start'}))
+      await page.screenshot({path: join(process.env.ALPHA06_CHANNEL_SHOTS, name + '-' + width + (light ? '-light' : '-dark') + '.png')})
+    }
+    await capture('editor')
+    await review.click()
+    await capture('review')
+    await button('Sign and save').click()
+    await editor.getByText(/saved, not sending yet/).waitFor()
+    await page.waitForFunction(() => document.activeElement?.matches('.alertPreferences [role=status]'))
+    assert.equal(await vault.inputValue(), 'unchanged')
+    if (process.env.ALPHA06_CHANNEL_SHOTS) {
+      await page.screenshot({path: join(process.env.ALPHA06_CHANNEL_SHOTS, 'saved-' + width + (light ? '-light' : '-dark') + '.png')})
+    }
+    await due.selectOption('on')
+    await review.click()
+    changeChain = true
+    await button('Sign and save').click()
+    await editor.getByText(/stopped before submission/).waitFor()
+    assert.ok(wrongChain)
+    assert.equal(saves, 2)
     assert.deepEqual(errors, [])
     assert.ok(await card.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
     await page.close()
