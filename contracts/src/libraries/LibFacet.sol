@@ -58,12 +58,23 @@ library LibFacet {
     ///      liquidation, claim), which never call this.
     function requireLoanAssetsNotPaused(LibVaipakam.Loan storage loan) internal view {
         requireAssetNotPaused(loan.principalAsset);
-        requireAssetNotPaused(LibLoanCollateral.asset(loan));
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loan.id);
+            for (uint256 i; i < legs.length; ++i) requireAssetNotPaused(legs[i].asset);
+        } else {
+            requireAssetNotPaused(LibLoanCollateral.asset(loan));
+        }
     }
 
     /// @dev The predicate {requireLoanAssetsNotPaused} enforces, for views.
     function isLoanAssetPaused(LibVaipakam.Loan storage loan) internal view returns (bool) {
-        return isAssetPaused(loan.principalAsset) || isAssetPaused(LibLoanCollateral.asset(loan));
+        if (isAssetPaused(loan.principalAsset)) return true;
+        if (!LibLoanCollateral.isBasket(loan)) return isAssetPaused(LibLoanCollateral.asset(loan));
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loan.id);
+        for (uint256 i; i < legs.length; ++i) {
+            if (isAssetPaused(legs[i].asset)) return true;
+        }
+        return false;
     }
 
     /// @dev Moves `amount` of `asset` the Diamond holds (a treasury share of

@@ -46,6 +46,13 @@ library LibLoanCollateral {
     ///         it (`msg.sig`), so the refusal names the route.
     error BasketNotSupported(bytes4 route);
 
+    /// @notice A step on a named leg was asked of loan `loanId`, which holds
+    ///         no basket.
+    error NotABasketLoan(uint256 loanId);
+
+    /// @notice `asset` is not one of basket loan `loanId`'s legs.
+    error BasketLegNotFound(uint256 loanId, address asset);
+
     /// @notice #4537 — a basket's legs are malformed: fewer than two or more
     ///         than three, a zero asset, an asset twice, or the lending asset.
     error BasketLegsInvalid();
@@ -532,6 +539,16 @@ library LibLoanCollateral {
         for (uint256 i; i < rec.length; ++i) {
             if (rec[i].asset == asset_) return (true, i);
         }
+    }
+
+    /// @notice #4537 — the index of `asset_` among basket loan `loan`'s legs;
+    ///         refuses a loan that holds no basket and an asset that is not
+    ///         one of its legs. The check every step on a named leg opens with.
+    function requireLeg(LibVaipakam.Loan storage loan, address asset_) internal view returns (uint256 index) {
+        if (!isBasket(loan)) revert NotABasketLoan(loan.id);
+        bool found;
+        (found, index) = legIndexOf(loan, asset_);
+        if (!found) revert BasketLegNotFound(loan.id, asset_);
     }
 
     /// @notice #4537 — the structural rule for a basket's legs: two or three,

@@ -13,6 +13,7 @@ import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibBasketMath} from "../libraries/LibBasketMath.sol";
+import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
@@ -250,7 +251,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     ///         refuses a build that does not set all seven.
     /// @return The carried steps.
     function basketRoutesCarried() external pure returns (uint256) {
-        return (1 << 0) | (1 << 1) | (1 << 4);
+        return (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4);
     }
 
     /// @notice Whether new basket offers and loans are admitted now.
@@ -545,6 +546,102 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         debtValue = NumeraireValueFacet(address(this)).getNumeraireValue(
             loan.principalAsset, LibEntitlement.currentBorrowBalanceOf(loan), true
         );
+    }
+
+    /// @dev The figures {maxBasketWithdrawable} tests each amount against,
+    ///      read once: every leg's value and stamps, the debt, and the
+    ///      released leg's own price.
+    struct ReleaseContext {
+        uint256[] values;
+        uint8[] tiers;
+        uint16[] caps;
+        uint16[] lines;
+        uint256 shareBps;
+        uint256 debtValue;
+        uint256 minHf;
+        uint256 index;
+        uint256 price;
+        uint8 feedDecimals;
+        uint8 tokenDecimals;
+    }
+
+    /**
+     * @notice The most of `asset` that `PartialWithdrawalFacet
+     *         .withdrawBasketCollateral` would release from basket loan
+     *         `loanId` now, on the loan's own figures: zero while the loan is
+     *         not Active, or while the lending asset or any leg is paused or
+     *         any leg that holds something is not liquid.
+     * @dev    The same two tests as the release, on the same arithmetic, with
+     *         every price read once. It does not say whether the caller may
+     *         release now (a sale listing, a live order or a refinance
+     *         request freezes the collateral by its own name).
+     * @param loanId The basket loan.
+     * @param asset  One of its collateral assets.
+     * @return maxAmount The most that may leave that leg.
+     */
+    function maxBasketWithdrawable(uint256 loanId, address asset) external view returns (uint256 maxAmount) {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        uint256 index = LibLoanCollateral.requireLeg(loan, asset);
+        if (loan.status != LibVaipakam.LoanStatus.Active || LibFacet.isLoanAssetPaused(loan)) return 0;
+        LibVaipakam.BasketLeg[] memory legs = _basketLegs(loanId);
+        uint256 high = legs[index].amount;
+        if (high == 0) return 0;
+        uint256 n = legs.length;
+        for (uint256 i; i < n; ++i) {
+            if (legs[i].amount == 0) continue;
+            (bool ok, bytes memory ret) =
+                LibPriceRead.trySelfRead(abi.encodeCall(OracleFacet.checkLiquidity, (legs[i].asset)));
+            if (!ok || abi.decode(ret, (LibVaipakam.LiquidityStatus)) != LibVaipakam.LiquidityStatus.Liquid) return 0;
+        }
+        ReleaseContext memory c = _releaseContext(loan, legs, index);
+        // Both tests only get harder as more leaves, so the largest amount
+        // that passes is found by halving.
+        uint256 held = high;
+        while (maxAmount < high) {
+            uint256 mid = maxAmount + (high - maxAmount + 1) / 2;
+            if (_releasable(c, held - mid)) maxAmount = mid;
+            else high = mid - 1;
+        }
+    }
+
+    /// @dev Reads {ReleaseContext} for a release from leg `index`.
+    function _releaseContext(
+        LibVaipakam.Loan storage loan,
+        LibVaipakam.BasketLeg[] memory legs,
+        uint256 index
+    ) private view returns (ReleaseContext memory c) {
+        uint256 n = legs.length;
+        uint256[] memory amounts = new uint256[](n);
+        c.tiers = new uint8[](n);
+        c.caps = new uint16[](n);
+        c.lines = new uint16[](n);
+        LibVaipakam.BasketLegStamp[] storage stamps = _stamps(loan.id, n);
+        for (uint256 i; i < n; ++i) {
+            // The released leg is valued per amount tested, not here.
+            if (i != index) amounts[i] = legs[i].amount;
+            c.tiers[i] = stamps[i].tier;
+            c.lines[i] = stamps[i].liquidationLineBps;
+            c.caps[i] = legs[i].openingCapBps;
+        }
+        c.values = _legValues(legs, amounts);
+        c.shareBps = LibVaipakam.cfgBasketWeakestLegShareBps();
+        c.debtValue = NumeraireValueFacet(address(this)).getNumeraireValue(
+            loan.principalAsset, LibEntitlement.currentBorrowBalanceOf(loan), true
+        );
+        c.minHf = LibVaipakam.effectiveLoanMinHealthFactor(loan.minHealthFactorAtInit);
+        c.index = index;
+        (c.price, c.feedDecimals) = OracleFacet(address(this)).getAssetPrice(legs[index].asset);
+        c.tokenDecimals = LibNumeraireValue.tokenDecimals(legs[index].asset);
+    }
+
+    /// @dev Whether the loan still passes with `left` in the released leg.
+    function _releasable(ReleaseContext memory c, uint256 left) private pure returns (bool) {
+        c.values[c.index] = left == 0
+            ? 0
+            : LibNumeraireValue.toValue(left, c.price, c.feedDecimals, c.tokenDecimals, false);
+        if (LibBasketMath.healthFactor(LibBasketMath.coverable(c.values, c.lines), c.debtValue) < c.minHf) return false;
+        (uint256 power,,) = LibBasketMath.borrowingPower(c.values, c.tiers, c.caps, c.shareBps);
+        return power >= c.debtValue;
     }
 
     /// @dev The one valuation both health reads share: each leg's value at

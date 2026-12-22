@@ -2,14 +2,12 @@
  "_readme": "One row per entry whose code can refuse a basket loan or offer (LibLoanCollateral.BasketNotSupported), saying what the entry does with a basket. Kept exact by contracts/script/check-basket-steps.mjs, which explains each class. A part of #4537 that carries a step changes its row in the same commit.",
  "rows": {
   "AddCollateralFacet.addCollateral": {
-   "class": "pending",
-   "part": "part 2",
-   "why": "a named leg"
+   "class": "refused",
+   "why": "names no asset; addBasketCollateral is the same step on a named leg"
   },
   "AddCollateralFacet.addCollateralFromVault": {
-   "class": "pending",
-   "part": "part 2",
-   "why": "a named leg"
+   "class": "refused",
+   "why": "names no asset; addBasketCollateralFromVault is the same step on a named leg"
   },
   "AggregatorAdapterFactoryFacet.createAggregatorAdapter": {
    "class": "n/a",
@@ -911,14 +909,12 @@
    "test": "BasketRepayTest.t.sol::test_reads_illiquidLegListed"
   },
   "PartialWithdrawalFacet.calculateMaxWithdrawable": {
-   "class": "pending",
-   "part": "part 2",
-   "why": "a named leg"
+   "class": "refused",
+   "why": "names no asset; BasketFacet.maxBasketWithdrawable is the same step on a named leg"
   },
   "PartialWithdrawalFacet.partialWithdrawCollateral": {
-   "class": "pending",
-   "part": "part 2",
-   "why": "a named leg"
+   "class": "refused",
+   "why": "names no asset; withdrawBasketCollateral is the same step on a named leg"
   },
   "PerkFacet.purchasePerk": {
    "class": "carried",

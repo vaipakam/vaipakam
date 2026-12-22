@@ -3149,7 +3149,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      the weakest-leg share, the opening cap and verdict, the stamps
     ///      and the health and borrowing-power reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](18);
+        s = new bytes4[](19);
         s[0] = BasketFacet.setBasketsEnabled.selector;
         s[1] = BasketFacet.basketsEnabled.selector;
         s[2] = BasketFacet.getLoanCollateral.selector;
@@ -3168,6 +3168,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[15] = BasketFacet.setBasketLowestTier.selector;
         s[16] = BasketFacet.getBasketLowestTier.selector;
         s[17] = BasketFacet.basketRoutesCarried.selector;
+        s[18] = BasketFacet.maxBasketWithdrawable.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the
@@ -4324,9 +4325,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getAddCollateralSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](4);
         s[0] = AddCollateralFacet.addCollateral.selector;
         s[1] = AddCollateralFacet.addCollateralFromVault.selector; // #4211
+        s[2] = AddCollateralFacet.addBasketCollateral.selector;
+        s[3] = AddCollateralFacet.addBasketCollateralFromVault.selector;
     }
 
     function _getTreasurySelectors() internal pure returns (bytes4[] memory s) {
@@ -4527,9 +4530,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getPartialWithdrawalSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = PartialWithdrawalFacet.partialWithdrawCollateral.selector;
         s[1] = PartialWithdrawalFacet.calculateMaxWithdrawable.selector;
+        s[2] = PartialWithdrawalFacet.withdrawBasketCollateral.selector;
     }
 
     function _getPrecloseSelectors() internal pure returns (bytes4[] memory s) {

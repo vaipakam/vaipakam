@@ -19,6 +19,9 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
+import {BasketFacet} from "./BasketFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
@@ -57,6 +60,25 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         uint256 newCollateralAmount,
         uint256 newHf,
         uint256 newLtv
+    );
+
+    /// @notice #4537 — the holder released `amount` of `asset` from leg
+    ///         `legIndex` of a basket loan into their vault, free to use.
+    /// @param newLegAmount The leg's amount after the release.
+    /// @param newHf The loan's Health Factor after it (1e18).
+    /// @param powerValue What the legs left can borrow (1e18 numeraire).
+    /// @param debtValue The debt now (1e18 numeraire), at or below that.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketCollateralWithdrawn(
+        uint256 indexed loanId,
+        address indexed borrower,
+        address indexed asset,
+        uint256 legIndex,
+        uint256 amount,
+        uint256 newLegAmount,
+        uint256 newHf,
+        uint256 powerValue,
+        uint256 debtValue
     );
 
     // Facet-specific errors (shared errors inherited from IVaipakamErrors)
@@ -139,17 +161,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         LibFacet.requireLoanAssetsNotPaused(loan);
 
         // Check liquidity: Must be liquid
-        (bool liqSuccess, bytes memory liqResult) = LibPriceRead.trySelfRead(
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidity.selector,
-                LibLoanCollateral.asset(loan)
-            )
-        );
-        if (
-            !liqSuccess ||
-            abi.decode(liqResult, (LibVaipakam.LiquidityStatus)) !=
-            LibVaipakam.LiquidityStatus.Liquid
-        ) revert IlliquidAsset();
+        _requireLiquid(LibLoanCollateral.asset(loan));
 
         // Simulate post-withdrawal HF and LTV using a single oracle/decimals load
         uint256 tempCollateral = LibLoanCollateral.amount(loan) - amount;
@@ -220,6 +232,82 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
             simulatedHf,
             simulatedLtv
         );
+    }
+
+    /**
+     * @notice Releases `amount` of `asset`, one of basket loan `loanId`'s
+     *         collateral assets, into the borrower position holder's vault.
+     * @dev    {partialWithdrawCollateral} for a loan that holds several
+     *         assets, with the same caller and the same freezes. The whole
+     *         loan is read again at the legs that would be left: every one of
+     *         them must be liquid and priced now, none paused, the health
+     *         factor must stay at or above the loan's opening minimum, and
+     *         what the legs can borrow (their opening limits, the weakest-leg
+     *         share in force) must still cover the debt.
+     *         {BasketFacet.maxBasketWithdrawable} gives the most it allows.
+     * @param loanId The active basket loan.
+     * @param asset  The leg to release from.
+     * @param amount How much to release.
+     */
+    function withdrawBasketCollateral(uint256 loanId, address asset, uint256 amount)
+        external
+        nonReentrant
+        whenNotPaused
+    {
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertNoLiveIntentCommit(loanId);
+        LibRefinanceRequest.assertNone(loanId);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        uint256 index = LibLoanCollateral.requireLeg(loan, asset);
+        if (s.loanToSaleOfferId[loanId] != 0) revert SaleListingActive();
+        LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
+        LibAuth.requireBorrowerNftOwner(loan);
+        if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
+
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
+        if (amount == 0 || amount > legs[index].amount) revert AmountTooHigh();
+        LibFacet.requireLoanAssetsNotPaused(loan);
+        uint256[] memory left = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            if (legs[i].amount != 0) _requireLiquid(legs[i].asset);
+            left[i] = i == index ? legs[i].amount - amount : legs[i].amount;
+        }
+        (uint256 newHf,,) = IBasketHealth(address(this)).basketHealthFactorOf(
+            loanId, left, _calculateCurrentBorrowBalance(loan)
+        );
+        if (newHf < LibVaipakam.effectiveLoanMinHealthFactor(loan.minHealthFactorAtInit)) revert HealthFactorTooLow();
+        (uint256 powerValue, uint256 debtValue) = BasketFacet(address(this)).basketBorrowingPowerOf(loanId, left);
+        if (powerValue < debtValue) revert LTVExceeded();
+
+        // The lien falls first, so the outflow finds the amount free.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(IBasketLienHost.decrementBasketLegLien, (loanId, index, amount)), bytes4(0)
+        );
+        LibVaultOutflow.toPositionHolder(
+            loan.borrower,
+            LibVaultOutflow.ERC20,
+            asset,
+            0,
+            amount,
+            loanId,
+            loan.borrowerTokenId,
+            OutflowReason.PARTIAL_WITHDRAWAL
+        );
+        LibLoanCollateral.reduceLeg(loan, index, amount);
+        emit BasketCollateralWithdrawn(
+            loanId, msg.sender, asset, index, amount, left[index], newHf, powerValue, debtValue
+        );
+    }
+
+    /// @dev Refuse collateral `asset` that is not liquid now, or whose
+    ///      liquidity cannot be read.
+    function _requireLiquid(address asset) private view {
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset));
+        if (!ok || abi.decode(ret, (LibVaipakam.LiquidityStatus)) != LibVaipakam.LiquidityStatus.Liquid) {
+            revert IlliquidAsset();
+        }
     }
 
     /**
