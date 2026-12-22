@@ -3040,6 +3040,7 @@ async function runChainPass(
       logs,
       env,
       chainId,
+      blockTimestamps,
       client,
       diamond,
     );
@@ -3076,6 +3077,7 @@ async function runChainPass(
       logs,
       env,
       chainId,
+      blockTimestamps,
       client,
       diamond,
     );
@@ -3636,6 +3638,7 @@ export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
+  blockTimestamps: ReadonlyMap<bigint, number>,
   client: PublicClient,
   diamond: Address,
 ): Promise<{ newOffers: number; statusUpdates: number }> {
@@ -3649,7 +3652,7 @@ export async function processOfferLogs(
   // each write records as the row's last event (src/lastEvent.ts).
   const created: { offerId: bigint; creator: Address; offerType: number; blockNumber: bigint; logIndex: number; pos: RowPosition }[] = [];
   const accepted: { offerId: bigint; loanId: bigint; pos: RowPosition }[] = [];
-  const cancelled: { offerId: bigint; pos: RowPosition }[] = [];
+  const cancelled: { offerId: bigint; at: number; pos: RowPosition }[] = [];
   // T-086 Round-8 (#358) §19.7e + Codex round-3 P2 #1 — distinct bucket
   // for the no-loan parallel-sale terminal so the D1 row's status flips
   // to 'consumed_by_sale' (NOT 'cancelled'), with its own
@@ -3657,7 +3660,7 @@ export async function processOfferLogs(
   // cancelled-offer retention prune would eventually drop sold-offer
   // history rows the user expects to keep, and the UI couldn't
   // disambiguate "Sold via OpenSea" from a borrower-initiated cancel.
-  const consumedBySale: { offerId: bigint; pos: RowPosition }[] = [];
+  const consumedBySale: { offerId: bigint; at: number; pos: RowPosition }[] = [];
   // #2382 r2 — borrower offers a match consumed part of. Their filled amounts
   // are NOT read here: one RPC read per match inside the scan made a burst of
   // matches spend past the invocation allowance before the cursor write.
@@ -3675,7 +3678,7 @@ export async function processOfferLogs(
     matchAmount: bigint;
     lenderRemainingPostMatch: bigint;
   }[] = [];
-  const closed: { offerId: bigint; reason: number; pos: RowPosition }[] = [];
+  const closed: { offerId: bigint; reason: number; at: number; pos: RowPosition }[] = [];
   // #193 / Codex round-1 P1 — OfferModified and OfferMatched MUST be
   // applied in chain log order (not bucketed by type) because
   // `OfferMatched`'s UPDATE reads `amount_max` from the row at apply
@@ -3777,13 +3780,13 @@ export async function processOfferLogs(
         loanId: a.loanId as bigint,
       });
     } else if (log.eventName === 'OfferCanceled') {
-      cancelled.push({ offerId: a.offerId as bigint, pos: eventPosition(log) });
+      cancelled.push({ offerId: a.offerId as bigint, at: chainTimeOf(blockTimestamps, log.blockNumber), pos: eventPosition(log) });
     } else if (log.eventName === 'OfferConsumedBySale') {
       // T-086 Round-8 (#358) §19.7e + Codex round-3 P2 #1 — Scenario A
       // terminal (buyer-side won the race). Distinct from `cancelled`
       // so the D1 row preserves the "Sold via OpenSea" terminal
       // state + escapes the cancelled-offer retention prune.
-      consumedBySale.push({ offerId: a.offerId as bigint, pos: eventPosition(log) });
+      consumedBySale.push({ offerId: a.offerId as bigint, at: chainTimeOf(blockTimestamps, log.blockNumber), pos: eventPosition(log) });
     } else if (log.eventName === 'OfferMatched') {
       // #193 / Codex round-1 P1 — flow into the log-order pass below
       // (interleaved with OfferModified) instead of the bucketed
@@ -3810,6 +3813,7 @@ export async function processOfferLogs(
       closed.push({
         offerId: a.offerId as bigint,
         reason: Number(a.reason),
+        at: chainTimeOf(blockTimestamps, log.blockNumber),
         pos: eventPosition(log),
       });
     } else if (log.eventName === 'OfferModified') {
@@ -4089,7 +4093,8 @@ export async function processOfferLogs(
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
   for (const c of cancelled) {
-    // Stamp `cancelled_at` alongside `status` so the Dashboard
+    // Stamp `cancelled_at` (the block's time, the clock every reader of it
+    // compares it on, #4944 r7) alongside `status` so the Dashboard
     // "Cancelled" filter can serve the row directly from D1
     // (the contract's `cancelOffer` deletes the storage slot, so
     // a re-read returns the zero creator and a follow-up
@@ -4101,7 +4106,7 @@ export async function processOfferLogs(
       `UPDATE offers SET status = 'cancelled', cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
-      .bind(now, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
+      .bind(c.at, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
       .run();
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
@@ -4119,7 +4124,7 @@ export async function processOfferLogs(
       `UPDATE offers SET status = 'consumed_by_sale', cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
-      .bind(now, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
+      .bind(c.at, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
       .run();
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
@@ -4306,7 +4311,7 @@ export async function processOfferLogs(
         `UPDATE offers SET status = ?, cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND offer_id = ?`,
       )
-        .bind(status, now, now, ...lastEventBinds(cl.pos), chainId, Number(cl.offerId))
+        .bind(status, cl.at, now, ...lastEventBinds(cl.pos), chainId, Number(cl.offerId))
         .run();
       if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
     } else {
@@ -4435,6 +4440,7 @@ export async function processSignedOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
+  blockTimestamps: ReadonlyMap<bigint, number>,
   client: PublicClient,
   diamond: Address,
 ): Promise<number> {
@@ -4493,16 +4499,19 @@ export async function processSignedOfferLogs(
 
   for (const log of relevant) {
     const a = log.args;
+    // `ended_at` is a fact about the chain, so it is the block's time;
+    // `updated_at` stays this pass's own clock (#4944 r7).
+    const blockAt = chainTimeOf(blockTimestamps, log.blockNumber);
     if (log.eventName === 'SignedOfferFilled') {
       const orderHash = (a.orderHash as string).toLowerCase();
       const r = await env.DB.prepare(
         `UPDATE signed_offers
          SET status = 'filled',
              filled_amount = CASE WHEN amount_max = '0' THEN amount ELSE amount_max END,
-             updated_at = ?, ${LAST_EVENT_SET}
+             ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4584,13 +4593,13 @@ export async function processSignedOfferLogs(
       const r = await env.DB.prepare(
         fullyFilled
           ? `UPDATE signed_offers
-             SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+             SET status = 'filled', filled_amount = ?, ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
           : `UPDATE signed_offers
              SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(absFilled.toString(), now, ...lastEventBinds(filledAt), chainId, orderHash)
+        .bind(absFilled.toString(), ...(fullyFilled ? [blockAt] : []), now, ...lastEventBinds(filledAt), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedCollectionOfferFilled') {
@@ -4633,23 +4642,23 @@ export async function processSignedOfferLogs(
       const done = Number(a.loansLeft) === 0;
       const r = await env.DB.prepare(
         done
-          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
           : `UPDATE signed_offers SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
         // #3921 B2 — the filled amount is read at the event's block (its
         // end), so the row names that read.
-        .bind(absFilled.toString(), now, ...lastEventBinds(readPosition(log.blockNumber)), chainId, orderHash)
+        .bind(absFilled.toString(), ...(done ? [blockAt] : []), now, ...lastEventBinds(readPosition(log.blockNumber)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedOfferCancelled') {
       const orderHash = (a.orderHash as string).toLowerCase();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'cancelled', updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE signed_offers SET status = 'cancelled', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4662,10 +4671,10 @@ export async function processSignedOfferLogs(
       const signer = (a.signer as string).toLowerCase();
       const nonce = (a.nonce as bigint).toString();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE signed_offers SET status = 'nonce_burned', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND signer = ? AND nonce = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, signer, nonce)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, signer, nonce)
         .run();
       const changed = r.meta?.changes ?? 0;
       if (changed > 0) {
@@ -4689,11 +4698,11 @@ export async function processSignedOfferLogs(
       const below = (rows.results ?? []).filter((r) => BigInt(r.nonce) < floor);
       if (below.length > 0) {
         const stmt = env.DB.prepare(
-          `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
+          `UPDATE signed_offers SET status = 'nonce_burned', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
            WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
         );
         const at = lastEventBinds(eventPosition(log));
-        const results = await env.DB.batch(below.map((r) => stmt.bind(now, ...at, chainId, r.order_hash)));
+        const results = await env.DB.batch(below.map((r) => stmt.bind(blockAt, now, ...at, chainId, r.order_hash)));
         for (const r of results) updates += r.meta?.changes ?? 0;
       } else {
         console.log(

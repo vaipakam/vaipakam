@@ -15,7 +15,7 @@ import { useClaimPayoutText } from '../data/useClaimPayout';
 import { useHeldReward, useInteractionRewards } from '../data/rewards';
 import { inFinalNotice, useRewardExpiryCountdown } from '../data/rewardExpiry';
 import { useNowSec } from '../hooks/useNowSec';
-import { assertRewardRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
 import { EmptyState, UnavailableState } from '../components/EmptyState';
@@ -69,7 +69,7 @@ function RewardsCard() {
     if (!address || !walletChain || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
-    await assertRewardRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
+    await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
   }
 
   async function claimHeld() {

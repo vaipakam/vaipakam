@@ -387,7 +387,7 @@ describe('BasketLegsOffered', () => {
     seedOffer(h, 9, { last_event_block: 100 });
     const env = { DB: h.d1 as D1Database } as unknown as Env;
     const client = stubClient({});
-    await processOfferLogs([log(9, 100n, [WETH.toUpperCase().replace('0X', '0x'), WBTC], [0n, 0n], [6000, 0])], env, CHAIN, client, DIAMOND);
+    await processOfferLogs([log(9, 100n, [WETH.toUpperCase().replace('0X', '0x'), WBTC], [0n, 0n], [6000, 0])], env, CHAIN, new Map([[100n, 1_000]]), client, DIAMOND);
     expect(legRows(h)).toEqual([
       { holder_kind: 'offer', holder_id: 9, leg_index: 0, asset: WETH, amount: '0', opening_cap_bps: 0, lender_cap_bps: 6000, min_line_bps: 0, read_block: 100 },
       { holder_kind: 'offer', holder_id: 9, leg_index: 1, asset: WBTC, amount: '0', opening_cap_bps: 0, lender_cap_bps: 0, min_line_bps: 0, read_block: 100 },
@@ -399,7 +399,7 @@ describe('BasketLegsOffered', () => {
     const h = createSqliteD1(migrations());
     seedOffer(h, 9, { offer_type: 1, last_event_block: 100 });
     const env = { DB: h.d1 as D1Database } as unknown as Env;
-    await processOfferLogs([log(9, 100n, [WETH, WBTC], [5n, 7n], [0, 0], [8000, 0])], env, CHAIN, stubClient({}), DIAMOND);
+    await processOfferLogs([log(9, 100n, [WETH, WBTC], [5n, 7n], [0, 0], [8000, 0])], env, CHAIN, new Map([[100n, 1_000]]), stubClient({}), DIAMOND);
     expect((legRows(h) as { min_line_bps: number | null }[]).map((r) => r.min_line_bps)).toEqual([8000, 0]);
     const out = await collateralLegsJson(h.d1 as D1Database, CHAIN, 'offer', [{ id: 9, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 100 }]);
     expect(out.get(9)).toMatchObject({ state: 'read', legs: [{ minLineBps: 8000 }, { minLineBps: 0 }] });
@@ -410,7 +410,7 @@ describe('BasketLegsOffered', () => {
     seedOffer(h, 9, { last_event_block: 100 });
     const env = { DB: h.d1 as D1Database } as unknown as Env;
     await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(3) }), DIAMOND, CHAIN, env, createBudget(), 200n);
-    await processOfferLogs([log(9, 100n, [WETH], [1n], [0])], env, CHAIN, stubClient({}), DIAMOND);
+    await processOfferLogs([log(9, 100n, [WETH], [1n], [0])], env, CHAIN, new Map([[100n, 1_000]]), stubClient({}), DIAMOND);
     const rows = legRows(h) as { read_block: number }[];
     expect(rows).toHaveLength(3);
     expect(rows.every((r) => r.read_block === 200)).toBe(true);
