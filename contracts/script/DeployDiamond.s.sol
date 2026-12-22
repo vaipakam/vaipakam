@@ -69,6 +69,7 @@ import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
 import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
+import {StandingInstructionStepFacet} from "../src/facets/StandingInstructionStepFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
@@ -835,6 +836,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
             GraceSaleQuoteFacet(ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name));
         SharedTopUpFacet sharedTopUpFacet = SharedTopUpFacet(ArtifactDeploy.deploy(type(SharedTopUpFacet).name));
         ReserveRefillFacet reserveRefillFacet = ReserveRefillFacet(ArtifactDeploy.deploy(type(ReserveRefillFacet).name));
+        StandingInstructionStepFacet standingInstructionStepFacet =
+            StandingInstructionStepFacet(ArtifactDeploy.deploy(type(StandingInstructionStepFacet).name));
         RateAuctionSettleFacet rateAuctionSettleFacet =
             RateAuctionSettleFacet(ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name));
         VaultAssetRepayFacet vaultAssetRepayFacet =
@@ -893,7 +896,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](189);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](190);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1133,6 +1136,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[187] = _buildCut(address(sharedTopUpFacet), _getSharedTopUpSelectors());
         // #4534 step 3b - the reserve refill (VLT-168).
         cuts[188] = _buildCut(address(reserveRefillFacet), _getReserveRefillSelectors());
+        cuts[189] = _buildCut(address(standingInstructionStepFacet), _getStandingInstructionStepSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -2027,6 +2031,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("graceSaleQuoteFacet", address(graceSaleQuoteFacet));
         Deployments.writeFacet("sharedTopUpFacet", address(sharedTopUpFacet));
         Deployments.writeFacet("reserveRefillFacet", address(reserveRefillFacet));
+        Deployments.writeFacet("standingInstructionStepFacet", address(standingInstructionStepFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -3218,21 +3223,27 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `StandingInstructionFacet` (#3681) — the loan
     ///      reserve, the standing instructions, their executors and views.
     function _getStandingInstructionSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](11);
         s[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
         s[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         s[2] = StandingInstructionFacet.setStandingInstructions.selector;
         s[3] = StandingInstructionFacet.clearStandingInstructions.selector;
         s[4] = StandingInstructionFacet.requireInstructionsCarriable.selector;
         s[5] = StandingInstructionFacet.runCollateralTopUp.selector;
-        s[6] = StandingInstructionFacet.topUpLoan.selector;
-        s[7] = StandingInstructionFacet.runPayments.selector;
-        s[8] = StandingInstructionFacet.payInterestFromReserve.selector;
-        s[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
-        s[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
-        s[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
-        s[12] = StandingInstructionFacet.fundCollateralReserveFromVault.selector; // #4534
-        s[13] = StandingInstructionFacet.setReserveLeg.selector; // #4537 A4
+        s[6] = StandingInstructionFacet.runPayments.selector;
+        s[7] = StandingInstructionFacet.getStandingInstructionConfig.selector;
+        s[8] = StandingInstructionFacet.setStandingInstructionConfig.selector;
+        s[9] = StandingInstructionFacet.fundCollateralReserveFromVault.selector; // #4534
+        s[10] = StandingInstructionFacet.setReserveLeg.selector; // #4537 A4
+    }
+
+    /// @dev Selectors for `StandingInstructionStepFacet` — the per-loan steps, split off
+    ///      `StandingInstructionFacet` (EIP-170). Diamond-only self-calls.
+    function _getStandingInstructionStepSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = StandingInstructionStepFacet.topUpLoan.selector;
+        s[1] = StandingInstructionStepFacet.payInterestFromReserve.selector;
+        s[2] = StandingInstructionStepFacet.payRepaymentFromReserve.selector;
     }
 
     /// @dev Selectors for `LoanClockFacet` (#3410) — the loan clock's

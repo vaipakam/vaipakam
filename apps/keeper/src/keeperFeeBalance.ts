@@ -40,7 +40,7 @@
 // it needs no reserve). Ships disarmed.
 
 import { resolveSenderPool, signingAccounts } from './senderPool';
-import { createPublicClient, formatEther, formatGwei, http, type Address, type PublicClient } from 'viem';
+import { formatEther, formatGwei, type Address, type PublicClient } from 'viem';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { passIsArmed, resolveKeeperAccount } from './keeper';
@@ -50,6 +50,7 @@ import { clearOpsAlert, getOpsAlert } from './db';
 import { txFeeModel } from './txFee';
 import { shortErr } from './callErrors';
 import { deadlineClient } from './batchRead';
+import { readClient } from './providers';
 
 /** Liquidations the reserve covers by default: the liquidator sends at most
  *  12 a chain a tick by default (`LIQ_MAX_SUBMITS_PER_TICK`), so 20 is a busy tick and
@@ -304,7 +305,7 @@ export async function runKeeperFeeBalance(env: Env, tick: PassTick): Promise<voi
   const clientFor = (chain: ChainConfig): PublicClient => {
     let c = clients.get(chain.id);
     if (!c) {
-      c = deadlineClient(createPublicClient({ transport: http(chain.rpc) }) as PublicClient, tick.deadlineMs);
+      c = deadlineClient(readClient(chain.providers), tick.deadlineMs);
       clients.set(chain.id, c);
     }
     return c;

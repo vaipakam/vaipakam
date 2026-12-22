@@ -66,6 +66,7 @@ import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {CollateralConcentrationFacet} from "../../src/facets/CollateralConcentrationFacet.sol";
 import {CollateralLienFacet} from "../../src/facets/CollateralLienFacet.sol";
 import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFacet.sol";
+import {StandingInstructionStepFacet} from "../../src/facets/StandingInstructionStepFacet.sol";
 import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
 import {HelperTest} from "../HelperTest.sol";
 import {MockSwapAdapter} from "../mocks/MockSwapAdapter.sol";
@@ -227,7 +228,7 @@ contract InvariantBase is Test {
         TestMutatorFacet mutatorFacet = new TestMutatorFacet();
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](54);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](55);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[17] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -511,6 +512,13 @@ contract InvariantBase is Test {
             facetAddress: ArtifactDeploy.deploy(type(BorrowingFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getBorrowingFacetSelectors()
+        });
+        // The standing instructions' per-loan steps, split off
+        // StandingInstructionFacet (EIP-170).
+        cuts[54] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(StandingInstructionStepFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getStandingInstructionStepFacetSelectors()
         });
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split

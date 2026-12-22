@@ -41,6 +41,7 @@
     "GraceSaleQuoteFacet",
     "SharedTopUpFacet",
     "ReserveRefillFacet",
+    "StandingInstructionStepFacet",
     "EncumbranceMutateFacet",
     "IntentConfigFacet",
     "DefaultedFacet",

@@ -222,6 +222,7 @@ export interface DeploymentFacets {
   sharedTopUpFacet?: HexAddress;
   /** #4534 step 3b — the reserve refill (VLT-168). */
   reserveRefillFacet?: HexAddress;
+  standingInstructionStepFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;

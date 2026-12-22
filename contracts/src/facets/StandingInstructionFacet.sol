@@ -2,7 +2,6 @@
 pragma solidity ^0.8.29;
 
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
-import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
@@ -11,37 +10,26 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibLienDraw} from "../libraries/LibLienDraw.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
-import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
-import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
-import {LibInterestPayment, IInterestPaymentHost} from "../libraries/LibInterestPayment.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
-import {RiskFacet} from "./RiskFacet.sol";
-import {CollateralLienFacet} from "./CollateralLienFacet.sol";
-import {ConsolidationFacet} from "./ConsolidationFacet.sol";
-import {SettlementLegFacet} from "./SettlementLegFacet.sol";
-import {TreasuryParkFacet} from "./TreasuryParkFacet.sol";
 import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFacet.sol";
 import {SharedTopUpFacet} from "./SharedTopUpFacet.sol";
 import {ReserveRefillFacet} from "./ReserveRefillFacet.sol";
+import {StandingInstructionStepFacet} from "./StandingInstructionStepFacet.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
 import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibReserveFromVault} from "../libraries/LibReserveFromVault.sol";
-import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
-import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title StandingInstructionFacet — standing instructions on a borrowing (#3681, Borrowing A).
@@ -93,7 +81,11 @@ import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
  *         reserve), the ordinary repayment with the owner's payment reserve
  *         as the payer. The walks hold no Diamond guard of their own: each
  *         loan's step takes it, and a transient walk lock stops a second walk
- *         starting inside a step.
+ *         starting inside a step. The steps themselves (one loan's top-up,
+ *         one interest payment, the legs of a due repayment) are on
+ *         `StandingInstructionStepFacet`, split off for EIP-170 room; their
+ *         events are declared here and emitted there by name. The two are
+ *         refreshed together.
  */
 contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     // ─── Types ───────────────────────────────────────────────────────
@@ -305,8 +297,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     // ─── Constants ───────────────────────────────────────────────────
 
     uint8 internal constant RESERVE_PAYMENT = 0;
-    /// @dev `SettlementLegFacet`'s source for a share already in a vault.
-    uint8 private constant FROM_VAULT = 1;
     uint8 internal constant RESERVE_COLLATERAL = 1;
 
     uint8 internal constant INSTRUCTION_TOP_UP = LibStandingInstructions.INSTRUCTION_TOP_UP;
@@ -317,7 +307,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     uint8 internal constant SKIP_RESERVE_SHORT = LibStandingInstructions.SKIP_RESERVE_SHORT;
     uint8 internal constant SKIP_PRICE_UNAVAILABLE = LibStandingInstructions.SKIP_PRICE_UNAVAILABLE;
     uint8 internal constant SKIP_ACCOUNT_LOCKED = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
-    uint8 internal constant SKIP_NOT_CONSOLIDATED = LibStandingInstructions.SKIP_NOT_CONSOLIDATED;
     uint8 internal constant SKIP_LEG_REFUSED = LibStandingInstructions.SKIP_LEG_REFUSED;
     uint8 internal constant SKIP_SANCTIONED = LibStandingInstructions.SKIP_SANCTIONED;
 
@@ -688,7 +677,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         }
         for (uint256 i; i < items.length; ++i) {
             (bool ok, bytes memory ret) = _attempt(
-                abi.encodeCall(this.topUpLoan, (borrowingId, items[i].loanId, items[i].amount, items[i].healthFactor))
+                abi.encodeCall(StandingInstructionStepFacet.topUpLoan, (borrowingId, items[i].loanId, items[i].amount, items[i].healthFactor))
             );
             if (!ok) {
                 _failed(items[i].loanId, INSTRUCTION_TOP_UP, ret);
@@ -714,78 +703,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             (SharedTopUpFacet.Move[], SharedTopUpFacet.Skip[])
         );
         return moves.length != 0;
-    }
-
-    /// @notice One loan's top-up. Self-only, run by {runCollateralTopUp} as
-    ///         one attempt under the Diamond guard. A moved position is
-    ///         consolidated into the owner's vault first; one that cannot be
-    ///         returns {SKIP_NOT_CONSOLIDATED} with nothing moved.
-    function topUpLoan(uint256 borrowingId, uint256 loanId, uint256 amount, uint256 hfBefore)
-        external
-        nonReentrant
-        returns (uint8)
-    {
-        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        address holder = s.borrowings[borrowingId].owner;
-        if (loan.borrower != holder) {
-            LibFacet.crossFacetCall(
-                abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0)
-            );
-            if (loan.borrower != holder) return SKIP_NOT_CONSOLIDATED;
-        }
-        s.loanRunState[loanId].lastTopUpAt = uint64(block.timestamp);
-        if (LibLoanCollateral.isBasket(loan)) return _topUpBasketLeg(borrowingId, loanId, holder, amount, hfBefore);
-        // The reserve leaves the encumbrance and joins the loan's collateral
-        // lien, in the same vault: no tokens move.
-        uint256 left = LibEncumbrance.unlienBorrowingReserve(
-            borrowingId, holder, RESERVE_COLLATERAL, LibLoanCollateral.asset(loan), amount
-        );
-        LibLoanCollateral.add(loan, amount);
-        LibFacet.crossFacetCall(abi.encodeCall(CollateralLienFacet.incrementCollateralLien, (loanId, amount)), bytes4(0));
-        (, uint256 hfAfter) = _healthFactor(loanId);
-        emit CollateralTopUpRun(
-            loanId, borrowingId, holder, amount, LibLoanCollateral.amount(loan), hfBefore, hfAfter, left, msg.sender
-        );
-        return 0;
-    }
-
-
-    /// @dev #4537 A4 — one basket loan's top-up: the named leg's asset leaves
-    ///      the borrowing's collateral reserve and joins that leg's record and
-    ///      its lien (part B's `incrementBasketLegLien`), in the same vault: no
-    ///      tokens move. Until part B routes the lien entry the self-call
-    ///      reverts and the whole attempt unwinds (fail-closed).
-    function _topUpBasketLeg(uint256 borrowingId, uint256 loanId, address holder, uint256 amount, uint256 hfBefore)
-        private
-        returns (uint8)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        address asset = s.borrowings[borrowingId].reserveLegAsset;
-        (bool found, uint256 idx) = LibLoanCollateral.legIndexOf(loan, asset);
-        if (!found) revert ReserveLegInvalid(borrowingId, asset);
-        uint256 left = LibEncumbrance.unlienBorrowingReserve(borrowingId, holder, RESERVE_COLLATERAL, asset, amount);
-        LibLoanCollateral.addToLeg(loan, idx, amount);
-        LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.incrementBasketLegLien, (loanId, idx, amount)), bytes4(0));
-        (bool ok, bytes memory ret) =
-            LibPriceRead.trySelfRead(abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId)));
-        uint256 hfAfter = ok && ret.length >= 32 ? abi.decode(ret, (uint256)) : 0;
-        emit BasketLegTopUpRun(
-            loanId,
-            borrowingId,
-            holder,
-            asset,
-            idx,
-            amount,
-            LibLoanCollateral.legs(loan)[idx].amount,
-            hfBefore,
-            hfAfter,
-            left,
-            msg.sender
-        );
-        return 0;
     }
 
     /// @notice Instructions 2 and 3 over a borrowing, as ONE walk (the design's
@@ -821,94 +738,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         LibBorrowing.exitWalk();
     }
 
-
-    /// @notice One interest payment: drawn from the owner's payment reserve
-    ///         for the borrowing, booked once, and the periods it covers
-    ///         closed (#3779).
-    ///         Self-only, run by {runPayments} as one attempt under the
-    ///         Diamond guard, so a delivery the token refuses undoes the whole
-    ///         payment and the loan is skipped by name.
-    function payInterestFromReserve(uint256 borrowingId, uint256 loanId, address holder, uint256 amount)
-        external
-        nonReentrant
-    {
-        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        _drawPayment(borrowingId, loanId, holder, loan.principalAsset, amount);
-        // The one interest booking, shared with the periodic forced sale.
-        (, uint256 settled) = abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeCall(
-                    IInterestPaymentHost.bookInterestPayment,
-                    (loanId, amount, amount, LibInterestPayment.SOURCE_PAYMENT_RESERVE, holder)
-                ),
-                bytes4(0)
-            ),
-            (uint256, uint256)
-        );
-        // The period is credited only with interest that arrived.
-        if (settled != amount) revert IVaipakamErrors.TokenDeliveryShort(loan.principalAsset, amount, settled);
-        // #3779 — the settled interest is the period's record: every period
-        // that is over and now has nothing short closes inline, through the
-        // one close rule.
-        LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
-    }
-
-    /// @notice The reserve-paid legs of a due repayment: the borrowing's
-    ///         payment reserve is released for exactly `treasuryShare +
-    ///         lenderDue`, then the treasury share goes through the fee host
-    ///         and the lender's due into the stored lender's vault, each
-    ///         refused unless it all arrives. A refused leg parks in
-    ///         `holder`'s vault under a lien, as after a hand repayment.
-    /// @dev    Reached only by self-call from `RepayFacet.repayLoan` on the
-    ///         reserve path, which computed both amounts and books the
-    ///         repayment. The borrowing is the loan's: the walk bound the
-    ///         repayment only to a loan that counts in it.
-    /// @param  t     #3268 — the lender's due as a lender leg: its amount is
-    ///               the due and its principal part what it repays.
-    /// @param  basis The treasury share's fee basis (#3649 stage 3).
-    /// @return lenderParked Whether the lender's due was parked.
-    function payRepaymentFromReserve(
-        LibVaipakam.LegTerms calldata t,
-        address holder,
-        uint256 treasuryShare,
-        ITreasuryFeeHost.FeeBasis calldata basis
-    ) external returns (bool lenderParked) {
-        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 loanId = t.loanId;
-        address asset = t.asset;
-        uint256 lenderDue = t.amount;
-        // The reserve is reduced by the whole amount whatever happens next,
-        // so a parked leg is never "unused reserve" its depositor could take.
-        LibEncumbrance.unlienBorrowingReserve(
-            s.borrowingOf[loanId], holder, RESERVE_PAYMENT, asset, treasuryShare + lenderDue
-        );
-        // #4211 (S5) — the proof that the lender's due draws the reserve's
-        // lien, consumed by the outflow policy's guard on the delivery. The
-        // treasury share names no loan and needs none.
-        LibLienDraw.credit(holder, asset, lenderDue);
-        bool treasuryParked;
-        if (treasuryShare != 0) {
-            (, treasuryParked) = abi.decode(
-                LibFacet.crossFacetCallReturn(
-                    abi.encodeCall(
-                        TreasuryParkFacet.treasuryShareOrPark, (FROM_VAULT, holder, asset, treasuryShare, basis)
-                    ),
-                    IVaipakamErrors.TreasuryTransferFailed.selector
-                ),
-                (uint256, bool)
-            );
-        }
-        lenderParked = abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeCall(SettlementLegFacet.deliverLenderDueFromVaultOrPark, (t, holder)),
-                IVaipakamErrors.VaultDepositFailed.selector
-            ),
-            (bool)
-        );
-        emit RepaymentLegsFromReserve(loanId, holder, treasuryShare, lenderDue, treasuryParked, lenderParked);
-    }
 
     // ─── Views ───────────────────────────────────────────────────────
 
@@ -964,7 +793,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         uint256 shortfall = LibPeriodicInterest.currentShortfall(loan);
         uint64 checkpoint = loan.lastPeriodicInterestSettledAt;
         (bool ok, bytes memory ret) =
-            _attempt(abi.encodeCall(this.payInterestFromReserve, (b, it.loanId, holder, it.amount)));
+            _attempt(abi.encodeCall(StandingInstructionStepFacet.payInterestFromReserve, (b, it.loanId, holder, it.amount)));
         if (!ok) {
             _failed(it.loanId, INSTRUCTION_PAY_INTEREST, ret);
             return;
@@ -1096,30 +925,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         return ok && ret.length >= 32 &&
             abi.decode(ret, (LibVaipakam.LiquidityStatus)) == LibVaipakam.LiquidityStatus.Liquid;
     }
-
-    function _healthFactor(uint256 loanId) private view returns (bool ok, uint256 hf) {
-        bytes memory ret;
-        (ok, ret) = LibPriceRead.trySelfRead(abi.encodeCall(RiskFacet.calculateHealthFactor, (loanId)));
-        if (ok && ret.length >= 32) hf = abi.decode(ret, (uint256));
-        else ok = false;
-    }
-
-
-
-    /// @dev The payment reserve's draw for an interest payment: released from
-    ///      the reserve, then out of the owner's vault to the Diamond, refused
-    ///      unless all of it arrives.
-    function _drawPayment(uint256 b, uint256 loanId, address holder, address asset, uint256 amount) private {
-        LibEncumbrance.unlienBorrowingReserve(b, holder, RESERVE_PAYMENT, asset, amount);
-        // #4211 (S5) — the proof that this draw is the reserve's.
-        LibLienDraw.credit(holder, asset, amount);
-        // Paying interest stays open to a flagged owner, as repaying does.
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibSanctionedLock.beginMoveOut(s, holder);
-        LibVaultOutflow.toDiamondExact(holder, asset, amount, loanId, OutflowReason.STANDING_INSTRUCTION);
-        LibSanctionedLock.endMoveOut(s);
-    }
-
 
     function _checkTopUpBounds(uint64 trigger, uint64 target) private view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();

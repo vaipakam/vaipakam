@@ -32,7 +32,6 @@ import {
   type Abi,
   type Address,
   createWalletClient,
-  http,
   type PublicClient,
   type WalletClient,
 } from 'viem';
@@ -81,6 +80,7 @@ import {
   sellAmountForFractionBps,
   normalizeCloseFactorCapBps,
 } from './partialResize';
+import { sendTransport } from './providers';
 
 function parsePosIntEnv(v: string | undefined, dflt: number): number {
   if (!v) return dflt;
@@ -1259,7 +1259,7 @@ export function buildKeeperContext(
   const wallet = queuedWallet(
     createWalletClient({
       account,
-      transport: http(chain.rpc, fetchFn ? { fetchFn } : undefined),
+      transport: sendTransport(chain.providers, fetchFn ? { fetchFn } : undefined),
     }),
     chain.id,
     notAfterMs,

@@ -53,6 +53,7 @@ import {
 import { resolveOpsAlert, sendOpsAlert } from '../src/opsAlert';
 import { MIN_COUNT_ANSWERS, NONCE_CHECK_RPCS_VAR, readNonceCheckRpcs } from '../src/nonceTakeover';
 import { LEASE_NAME } from '../src/runnerLease';
+import { providerChainProblems, rpcChainProblem } from '../src/providers';
 import { switchStates } from '../src/tick';
 import { buildHostEnv } from './hostEnv';
 import { checkPrivateDb } from './privateDbGate';
@@ -66,7 +67,6 @@ export const LEASE_LAPSED_ALERT_KEY = 'keeper-lease-lapsed';
 export const LEASE_LAPSED_ALERT_INTERVAL_SEC = 60 * 60;
 /** An updater record older than this reads as stopped (four runs missed). */
 export const UPDATE_FRESH_MS = 4 * UPDATE_INTERVAL_MS;
-const RPC_TIMEOUT_MS = 10_000;
 /**
  * How far back the keeper's own run record is read for the networks it
  * serves. Passes run every tick, so an hour holds every network served now
@@ -191,25 +191,6 @@ export function assessReadiness(f: ReadinessFacts): ReadinessVerdict {
   return { ready: problems.length === 0, note, leaseLapsed };
 }
 
-/** Ask one RPC for its chain id. The reason never names the URL (it carries a key). */
-export async function rpcChainProblem(url: string, expected: number, fetchFn: typeof fetch = fetch): Promise<string | null> {
-  try {
-    const res = await fetchFn(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
-      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-    });
-    if (!res.ok) return `answered HTTP ${res.status}`;
-    const body = (await res.json()) as { result?: unknown };
-    if (typeof body.result !== 'string') return 'gave no chain id';
-    const got = Number.parseInt(body.result, 16);
-    return got === expected ? null : `names chain ${got}`;
-  } catch (err) {
-    return `did not answer (${err instanceof Error && err.name === 'TimeoutError' ? 'timed out' : 'request failed'})`;
-  }
-}
-
 export async function readLease(db: D1Database): Promise<ReadinessFacts['lease']> {
   try {
     const row = await db
@@ -306,7 +287,9 @@ export async function gatherReadiness(
   const checks = readNonceCheckRpcs(resolved.NONCE_CHECK_RPCS);
   const networks = await Promise.all(
     chains.map(async (c) => {
-      const problem = await rpcChainProblem(c.rpc, c.id, deps.fetchFn);
+      // Positions, never URLs, as for the check RPCs below.
+      const own = await providerChainProblems(c.providers, c.id, deps.fetchFn);
+      const problem = own.flatMap((p, i) => (p === null ? [] : [own.length === 1 ? p : `provider ${i + 1} ${p}`])).join('; ') || null;
       const extra = 'rpcs' in checks ? (checks.rpcs.get(c.id) ?? []) : [];
       // Entries are named by position, never by URL: a URL can carry a key.
       const extraProblems = await Promise.all(extra.map((url) => rpcChainProblem(url, c.id, deps.fetchFn)));

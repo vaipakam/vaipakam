@@ -40,7 +40,7 @@
 //
 // Gated by KEEPER_ENABLED + VAULT_BEACON_UPKEEP_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, parseAbiItem, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, parseAbiItem, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { VaultBeaconABI, VaultFactoryFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env, KeeperD1 } from './env';
 import { getChainConfigs } from './env';
@@ -52,6 +52,7 @@ import { shortErr } from './callErrors';
 import { deploymentFloor, enqueueWork, finishWork, getWorkCursor, listOpenWorkPage, putWorkCursor, touchOpenWork, type WorkItem } from './db';
 import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
 import { StepSender } from './stepSender';
+import { readClient } from './providers';
 
 export const ABI = [...(VaultBeaconABI as Abi), ...(VaultFactoryFacetABI as Abi)] as Abi;
 
@@ -168,7 +169,7 @@ export async function runVaultBeaconUpkeep(env: Env, tick: PassTick): Promise<vo
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const diamond = chain.diamond as Address;
         const report = await beaconUpkeepOnce(chain.id, diamond, {
