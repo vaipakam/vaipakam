@@ -71,7 +71,7 @@ function SearchBox({ q, set, placeholder }: { q: string; set: (s: string) => voi
 export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books; side?: string }) {
   const [q, set] = useState(''),
     [tab, choose] = useState('Active'),
-    [sort, order] = useState(() => {
+    [sort, setSort] = useState(() => {
       const value = readMarketPreference('alpha06:sort')[0]
       return ['Name', 'Recent loans'].includes(value) ? value : 'Orders'
     })
@@ -79,6 +79,10 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
   const [loan, setLoan] = useState('')
   const [pledge, setPledge] = useState('')
   const [temporary, warn] = useState(false)
+  function order(value: string) {
+    setSort(value)
+    if (!persistMarketPreference('alpha06:sort', [value])) warn(true)
+  }
   const opened = readMarketPreference('alpha06:opened')
   const rows = books.flatMap(({ id, feed }) =>
     pairs.map((pair) => ({
@@ -144,10 +148,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <SearchBox q={q} set={set} placeholder={t('Search markets')} />
           <label className="sort">
             <ArrowDownUp />
-            <select value={sort} aria-label="Sort markets" onChange={(e) => {
-              order(e.target.value)
-              if (!persistMarketPreference('alpha06:sort', [e.target.value])) warn(true)
-            }}>
+            <select value={sort} aria-label="Sort markets" onChange={(e) => order(e.target.value)}>
               {['Orders', 'Name', 'Recent loans'].map((x) => (
                 <option key={x}>{x}</option>
               ))}
@@ -288,7 +289,7 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
   const [q, set] = useState(''),
     [side, choose] = useState('All'),
     [term, days] = useState(''),
-    [sort, order] = useState('APR by side')
+    [sort, setSort] = useState('APR by side')
   const list = rows
     .filter(
       (o) =>
