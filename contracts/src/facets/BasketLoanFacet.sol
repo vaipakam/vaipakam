@@ -289,6 +289,8 @@ contract BasketLoanFacet is IVaipakamErrors {
      *         borrower's `amount`). Not checked here: the acceptor's
      *         signature and nonce, the offer being open, funding, and the
      *         illiquid acknowledgement (no illiquid leg is admitted).
+     *         A listing of an open basket loan's position is previewed against
+     *         that loan instead ({_previewSale}).
      *         Block codes: 0 = clear or gate off, 1 = tier too low,
      *         2 = illiquid pair needs a standing consent, 3 = strict-mode
      *         mid-tier pair needs a fresh acknowledgement.
@@ -370,9 +372,10 @@ contract BasketLoanFacet is IVaipakamErrors {
 
     /// @dev {previewBasketAccept} for a listed position: the loan's live legs,
     ///      the buyer's block for each pair (the exiting seller is exempt), the
-    ///      loan's borrowing power and health factor now, and the first thing
-    ///      that would refuse the purchase: a leg that does not fit what the
-    ///      buyer signs, or the position no longer fit for a new lender.
+    ///      loan's borrowing power and health factor now, and in `refusal` a
+    ///      paused asset or the position no longer fit for a new lender. A leg
+    ///      that does not fit what the buyer would sign reverts by name, as a
+    ///      leg an offer does not allow does.
     function _previewSale(uint256 loanId, address acceptor, LibVaipakam.BasketLeg[] memory signed)
         private
         view
@@ -399,11 +402,15 @@ contract BasketLoanFacet is IVaipakamErrors {
         });
         for (uint256 i; i < n; ++i) {
             amounts[i] = held[i].amount;
+            if (p.refusal.length == 0 && LibFacet.isAssetPaused(held[i].asset)) {
+                p.refusal = abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, held[i].asset);
+            }
             if (gated) {
                 pair.collAsset = held[i].asset;
                 p.acceptorBlock[i] = LibRiskAccess.previewActorBlock(s, acceptor, pair);
             }
         }
+        if (p.refusal.length != 0) return p;
         (bool ok, bytes memory r) =
             LibPriceRead.trySelfRead(abi.encodeCall(SaleExitVerdictFacet.requireSaleAdmission, (loanId)));
         if (!ok) {

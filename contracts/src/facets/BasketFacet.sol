@@ -243,15 +243,17 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         }
     }
 
-    /// @notice Which steps of an open basket loan this build carries, one bit
-    ///         each, set in the change that makes the step work:
+    /// @notice What an open basket loan needs that this build carries, one
+    ///         bit each, set in the change that makes it work:
     ///         0 full repayment, 1 part repayment, 2 adding collateral by
     ///         hand, 3 partial withdrawal, 4 preclose, 5 the lender's direct
-    ///         sale, 6 the lender's listed sale. The mainnet launch check
-    ///         refuses a build that does not set all seven.
-    /// @return The carried steps.
+    ///         sale, 6 the lender's listed sale, 7 payments from the reserve
+    ///         (interest, and repayment on the due date), 8 the public reads
+    ///         that failed while a basket loan was open. The mainnet launch
+    ///         check refuses a build that does not set all nine.
+    /// @return The carried bits.
     function basketRoutesCarried() external pure returns (uint256) {
-        return (1 << 7) - 1;
+        return (1 << 9) - 1;
     }
 
     /// @notice Whether new basket offers and loans are admitted now.

@@ -298,6 +298,13 @@ contract BasketLenderSaleTest is BasketLiveLoanBase {
         assertGt(p.healthFactor, 1.5e18);
         assertGt(p.powerValue, 0);
 
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pauseAsset(tokB);
+        p = BasketLoanFacet(address(diamond)).previewBasketAccept(id, buyer, b.legs);
+        assertEq(p.refusal, abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, tokB));
+        vm.prank(owner);
+        AdminFacet(address(diamond)).unpauseAsset(tokB);
+
         _price(tokA, 100 * 1e8);
         p = BasketLoanFacet(address(diamond)).previewBasketAccept(id, buyer, b.legs);
         assertGt(p.refusal.length, 0, "a fallen basket refuses");

@@ -26,6 +26,7 @@ options offer the sale to an offer only, and an advance is refused by name,
 where before the reads failed. Selling to an Auto-lend slot and taking an
 advance stay refused on a basket.
 
-With this part a build carries all seven basic steps of a basket loan.
+With this part a build carries everything an open basket loan needs: the seven
+steps, the payments from the reserve and the public reads.
 
 Advances #4537.

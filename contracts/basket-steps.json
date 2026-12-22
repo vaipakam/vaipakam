@@ -698,7 +698,7 @@
   },
   "MetricsFacet.getLoanSummary": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+   "test": "BasketRepayTest.t.sol::test_reads_loanSummary"
   },
   "MetricsFacet.getMatchEligibleLoans": {
    "class": "refused",
@@ -706,11 +706,11 @@
   },
   "MetricsFacet.getProtocolTVL": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+   "test": "BasketRepayTest.t.sol::test_reads_protocolTVL"
   },
   "MetricsFacet.getTreasuryMetrics": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+   "test": "BasketRepayTest.t.sol::test_reads_treasuryMetrics"
   },
   "MetricsFacet.getUserAllOffersWithDetails": {
    "class": "carried",
@@ -718,15 +718,15 @@
   },
   "MetricsFacet.getUserNFTsInVault": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+   "test": "BasketRepayTest.t.sol::test_reads_userNFTsInVault"
   },
   "MetricsFacet.getUserSummary": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+   "test": "BasketRepayTest.t.sol::test_reads_userSummary"
   },
   "MetricsFacet.getVaultStats": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+   "test": "BasketRepayTest.t.sol::test_reads_vaultStats"
   },
   "MetricsFacet.hasInternalMatchCandidate": {
    "class": "refused",
@@ -953,7 +953,7 @@
   },
   "PositionWorthFacet.getNFTPositionSummary": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_summaryAndTokenURI"
+   "test": "BasketRepayTest.t.sol::test_reads_positionSummary"
   },
   "PositionWorthFacet.positionWorth": {
    "class": "carried",
@@ -1374,7 +1374,7 @@
   },
   "VaipakamNFTMetadataFacet.tokenURI": {
    "class": "carried",
-   "test": "BasketRepayTest.t.sol::test_reads_summaryAndTokenURI"
+   "test": "BasketRepayTest.t.sol::test_reads_tokenURI"
   },
   "VaultAssetRepayFacet.payPartialFromSale": {
    "class": "internal"

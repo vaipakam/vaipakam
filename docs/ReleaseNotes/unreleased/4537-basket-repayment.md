@@ -29,8 +29,8 @@ follow.
 
 A new check lists every step whose code can refuse a basket and requires a
 recorded decision for each one, so a step cannot be left out unnoticed again.
-A network can also be asked which of the seven basic basket steps its build
-carries. Baskets stay switched off everywhere until all seven are carried.
+A network can also be asked which of the nine things an open basket loan needs its build
+carries. Baskets stay switched off everywhere until all nine are carried.
 
 Advances #4537.
 

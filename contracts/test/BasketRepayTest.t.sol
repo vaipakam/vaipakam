@@ -279,10 +279,10 @@ contract BasketRepayTest is BasketLiveLoanBase {
         EncumbranceMutateFacet(address(diamond)).returnBorrowerCollateral(LOAN);
     }
 
-    /// @notice The build reports the steps it carries: full and part
-    ///         repayment, adding, part withdrawal, preclose.
+    /// @notice The build reports everything an open basket loan needs: the
+    ///         seven steps, the reserve's payments and the public reads.
     function test_routesCarried() public view {
-        assertEq(BasketFacet(address(diamond)).basketRoutesCarried(), (1 << 5) - 1);
+        assertEq(BasketFacet(address(diamond)).basketRoutesCarried(), (1 << 9) - 1);
     }
 
     // ─── Settings a basket can never run ──────────────────────────────────
@@ -317,27 +317,56 @@ contract BasketRepayTest is BasketLiveLoanBase {
         return NumeraireValueFacet(address(diamond)).getNumeraireValue(asset, amount, false);
     }
 
-    /// @notice The network's and the wallet's figures count every leg.
-    function test_reads_networkAndWallet_countEveryLeg() public {
-        uint256 legs = _value(tokA, PLEDGED_A) + _value(tokB, PLEDGED_B);
-        MetricsFacet m = MetricsFacet(address(diamond));
-        (, uint256 tvl, uint256 nfts) = m.getProtocolTVL();
-        assertEq(tvl, legs, "TVL");
+    // Eleven public reads failed while a basket loan was open; each has its
+    // own test (the launch list's ninth bit stands for all of them).
+
+    function _legsValue() internal view returns (uint256) {
+        return _value(tokA, PLEDGED_A) + _value(tokB, PLEDGED_B);
+    }
+
+    /// @notice The network's total counts every leg, and no NFT.
+    function test_reads_protocolTVL() public view {
+        (, uint256 tvl, uint256 nfts) = MetricsFacet(address(diamond)).getProtocolTVL();
+        assertEq(tvl, _legsValue());
         assertEq(nfts, 0, "a basket is no NFT");
-        (, uint256 coll,,) = m.getProtocolHealth();
-        assertEq(coll, legs, "health");
-        (,, uint256 ltv) = m.getLoanSummary();
+    }
+
+    /// @notice The network's health counts every leg.
+    function test_reads_protocolHealth() public view {
+        (, uint256 coll,,) = MetricsFacet(address(diamond)).getProtocolHealth();
+        assertEq(coll, _legsValue());
+    }
+
+    /// @notice The average loan-to-value states the basket's ratio.
+    function test_reads_loanSummary() public view {
+        (,, uint256 ltv) = MetricsFacet(address(diamond)).getLoanSummary();
         (,, uint256 debt) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
-        assertEq(ltv, (debt * 10_000) / legs, "the average states the basket's ratio");
-        (uint256 inVault,,) = m.getVaultStats();
+        assertEq(ltv, (debt * 10_000) / _legsValue());
+    }
+
+    /// @notice The vault totals answer, and count no NFT for a basket.
+    function test_reads_vaultStats() public view {
+        (uint256 inVault,,) = MetricsFacet(address(diamond)).getVaultStats();
         assertEq(inVault, 0, "no NFT held");
-        m.getTreasuryMetrics();
-        (uint256 mine,,, uint256 hf, uint256 n) = m.getUserSummary(borrower);
+    }
+
+    /// @notice The treasury figures answer.
+    function test_reads_treasuryMetrics() public view {
+        MetricsFacet(address(diamond)).getTreasuryMetrics();
+    }
+
+    /// @notice A wallet's summary counts every leg and the basket's health.
+    function test_reads_userSummary() public view {
+        (uint256 mine,,, uint256 hf, uint256 n) = MetricsFacet(address(diamond)).getUserSummary(borrower);
         (uint256 want,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
-        assertEq(mine, legs, "the wallet's collateral");
+        assertEq(mine, _legsValue(), "the wallet's collateral");
         assertEq(hf, want, "the wallet's lowest health");
         assertEq(n, 1);
-        assertEq(m.getUserNFTsInVault(borrower).length, 0);
+    }
+
+    /// @notice A wallet's NFT list answers, with none for a basket.
+    function test_reads_userNFTsInVault() public view {
+        assertEq(MetricsFacet(address(diamond)).getUserNFTsInVault(borrower).length, 0);
     }
 
     /// @notice An asset with no market is listed once, as a leg.
@@ -378,9 +407,9 @@ contract BasketRepayTest is BasketLiveLoanBase {
         assertFalse(w.riskKnown, "nor its health");
     }
 
-    /// @notice The position's summary and picture state each leg while the
-    ///         loan is open, and still render once it is repaid.
-    function test_reads_summaryAndTokenURI() public {
+    /// @notice The position's summary states each leg while the loan is open,
+    ///         and still answers once it is repaid.
+    function test_reads_positionSummary() public {
         uint256 token = _loan().borrowerTokenId;
         PositionWorthFacet.NFTPositionSummary memory v =
             PositionWorthFacet(address(diamond)).getNFTPositionSummary(token);
@@ -392,15 +421,26 @@ contract BasketRepayTest is BasketLiveLoanBase {
         assertEq(v.collateralLegs[1].asset, tokB);
         assertEq(v.collateralLegs[1].symbol, "BLB");
         assertEq(v.collateralLegs[1].decimals, 18);
-        assertGt(bytes(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(token)).length, 0);
 
+        _repayWhole();
+        v = PositionWorthFacet(address(diamond)).getNFTPositionSummary(token);
+        assertEq(v.collateralLegs.length, 2, "the assets stay stated");
+        assertEq(v.collateralLegs[0].amount, 0, "nothing is left on the loan");
+    }
+
+    /// @notice The position's picture and description render while the loan
+    ///         is open and once it is repaid.
+    function test_reads_tokenURI() public {
+        uint256 token = _loan().borrowerTokenId;
+        assertGt(bytes(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(token)).length, 0);
+        _repayWhole();
+        assertGt(bytes(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(token)).length, 0);
+    }
+
+    function _repayWhole() internal {
         _later(1 days);
         _walletMoney(borrower, _due());
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(LOAN);
-        v = PositionWorthFacet(address(diamond)).getNFTPositionSummary(token);
-        assertEq(v.collateralLegs.length, 2, "the assets stay stated");
-        assertEq(v.collateralLegs[0].amount, 0, "nothing is left on the loan");
-        assertGt(bytes(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(token)).length, 0);
     }
 }

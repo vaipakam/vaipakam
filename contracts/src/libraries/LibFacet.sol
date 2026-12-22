@@ -58,21 +58,16 @@ library LibFacet {
     ///      liquidation, claim), which never call this.
     function requireLoanAssetsNotPaused(LibVaipakam.Loan storage loan) internal view {
         requireAssetNotPaused(loan.principalAsset);
-        if (LibLoanCollateral.isBasket(loan)) {
-            LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loan.id);
-            for (uint256 i; i < legs.length; ++i) requireAssetNotPaused(legs[i].asset);
-        } else {
-            requireAssetNotPaused(LibLoanCollateral.asset(loan));
-        }
+        address[] memory held = LibLoanCollateral.assets(loan);
+        for (uint256 i; i < held.length; ++i) requireAssetNotPaused(held[i]);
     }
 
     /// @dev The predicate {requireLoanAssetsNotPaused} enforces, for views.
     function isLoanAssetPaused(LibVaipakam.Loan storage loan) internal view returns (bool) {
         if (isAssetPaused(loan.principalAsset)) return true;
-        if (!LibLoanCollateral.isBasket(loan)) return isAssetPaused(LibLoanCollateral.asset(loan));
-        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loan.id);
-        for (uint256 i; i < legs.length; ++i) {
-            if (isAssetPaused(legs[i].asset)) return true;
+        address[] memory held = LibLoanCollateral.assets(loan);
+        for (uint256 i; i < held.length; ++i) {
+            if (isAssetPaused(held[i])) return true;
         }
         return false;
     }
