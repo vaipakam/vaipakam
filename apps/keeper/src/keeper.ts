@@ -26,7 +26,7 @@
  */
 
 import { resolveSenderPool, senderForLoan, type SenderPool } from './senderPool';
-import { isSendPastDeadline, queuedWallet, reportSendError } from './submissionQueue';
+import { isSendDeferred, queuedWallet, reportSendError } from './submissionQueue';
 import { attemptErrorReason } from './keeperSend';
 import {
   type Abi,
@@ -774,10 +774,10 @@ export async function maybeAutonomousLiquidate(
           }),
         reQuote: reQuotePartial,
         readCloseFactorCapBps,
-        // #2572 — a deadline refusal ends the attempt: every later send this
-        // run would be refused too. Rethrown to the outer catch, which logs it
+        // #2572 — a deferral ends the attempt: no later send of it may go out
+        // this run. Rethrown to the outer catch, which logs it
         // as a deferral rather than as this route's failure.
-        isFatal: isSendPastDeadline,
+        isFatal: isSendDeferred,
         log: (line) => console.log(`[keeper] loan=${loanId} chain=${chain.name} ${line}`),
       });
       if (outcome.kind === 'submitted') {
@@ -832,10 +832,10 @@ export async function maybeAutonomousLiquidate(
         );
         return true;
       } catch (splitErr) {
-        // #2572 — a deadline refusal ends the attempt: every later send this run
-        // would be refused too. Rethrown to the outer catch, which logs it
+        // #2572 — a deferral ends the attempt: no later send of it may go out this
+        // run. Rethrown to the outer catch, which logs it
         // as a deferral rather than as this route's failure.
-        if (isSendPastDeadline(splitErr)) throw splitErr;
+        if (isSendDeferred(splitErr)) throw splitErr;
         console.log(
           `[keeper] loan=${loanId} chain=${chain.name} split-reverted (${redactedError(splitErr, { stack: false }).slice(0, 140)}) — falling back to full liquidation`,
         );
@@ -857,7 +857,7 @@ export async function maybeAutonomousLiquidate(
     );
     return true;
   } catch (err) {
-    // #2572 — a deadline refusal came before broadcast (no nonce spent, nothing
+    // #2572 — a deferral came before broadcast (no nonce spent, nothing
     // sent) and is reported as a deferral. Any other failure here is
     // non-fatal — we logged + dedupe'd, so the watcher won't hammer the same
     // loan in this tick. The most common cause is "another keeper got there
@@ -1398,10 +1398,10 @@ async function tryFlashLoanDiscountedPath(
     );
     return true;
   } catch (err) {
-    // #2572 — refused past the run's deadline: rethrown so the caller's outer
-    // catch logs one deferral instead of falling through to legacy branches
-    // whose sends would be refused the same way.
-    if (isSendPastDeadline(err)) throw err;
+    // #2572 — put off by the slot: rethrown so the caller's outer catch logs one
+    // deferral instead of falling through to legacy branches, whose sends must
+    // not go out this run either.
+    if (isSendDeferred(err)) throw err;
     console.error(
       `[keeper] loan=${loanId} chain=${chain.name} flash-loan-submit-failed ` +
         `err=${redactedError(err, { stack: false }).slice(0, 250)}`,

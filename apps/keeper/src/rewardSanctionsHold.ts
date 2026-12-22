@@ -1467,7 +1467,7 @@ async function send(
     } as never)) as Hex;
   } catch (err) {
     budget.writes = 0;
-    // A deadline refusal is a deferral, said as one (nothing was sent), and
+    // A send the slot put off is said as one (nothing was sent), and
     // counts as skipped; anything else is a failed send (#2572 r6).
     const deferred = reportSendError(
       `[keeper] rewardSanctionsHold ${fn} owner=${owner}`,

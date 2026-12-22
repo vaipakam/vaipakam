@@ -24,7 +24,7 @@ import { PastRunDeadline } from './batchRead';
 import { classify, revertArgs, revertSelector, shortErr } from './callErrors';
 import { keeperTxPending } from './keeperSend';
 import type { KeeperContext } from './keeper';
-import { isDefinitiveRejection, reportSendError } from './submissionQueue';
+import { isDefinitiveRejection, reportSendError, sendDeferral } from './submissionQueue';
 import { recordDecision, withSubject, type DecisionOutcome } from './decisionRecord';
 
 /** 'landed'; 'skipped' (not sent: budget, deadline, a race, no key, or the
@@ -338,8 +338,10 @@ export class StepSender {
         ctx.wallet.writeContract({ address: to ?? this.config.target ?? ctx.diamond, abi, functionName, args, value, chain: undefined, account: ctx.wallet.account ?? null } as never),
       )) as Hex;
     } catch (err) {
-      // A deferral at the deadline sent nothing, and says so.
-      if (reportSendError(label, err, `send failed: ${shortErr(err)}`)) return this.stopAt(key, 'deadline', "past the run's send deadline before the send's turn; nothing sent, next run");
+      // A deferral sent nothing, and says so.
+      const deferral = sendDeferral(err);
+      reportSendError(label, err, `send failed: ${shortErr(err)}`);
+      if (deferral) return this.stopAt(key, deferral.slug, `${deferral.because}; nothing sent, next run`);
       // Only a send the node did not answer may have gone out (a timeout, a
       // lost response, a nonce already taken): one the node refused outright
       // (insufficient funds, a coded RPC refusal) left nothing.

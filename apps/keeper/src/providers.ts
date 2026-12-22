@@ -299,6 +299,8 @@ const isSend = (method: string): boolean => method.startsWith('eth_send');
 class Binding {
   /** The provider held, or null before the first request and after a fault. */
   held: number | null = null;
+  /** The span in force ({@link SendSession.hold}), or null. */
+  #span: Span | null = null;
   readonly #requests = new Map<number, RequestFn>();
 
   constructor(
@@ -309,6 +311,22 @@ class Binding {
 
   hold(): number {
     return (this.held ??= pick(this.list, this.now()));
+  }
+
+  /** Binds every request to the provider held now until released. */
+  span(): { readonly position: number; release(): void } {
+    const before = this.#span;
+    const mine: Span = { index: before?.index ?? this.hold(), spent: null, before, released: false };
+    this.#span = mine;
+    return {
+      position: mine.index,
+      release: () => {
+        mine.released = true;
+        // Holds may be let go in any order: one already released is never put
+        // back in force.
+        while (this.#span?.released) this.#span = this.#span.before;
+      },
+    };
   }
 
   /** Lets go of `index`, unless the session has already moved on from it. */
@@ -350,14 +368,41 @@ class Binding {
 
   /** A plain session's request, on the provider it holds. */
   readonly request: RequestFn = async (args) => {
-    const index = this.hold();
+    const span = this.#span;
+    if (span === null) return this.#serve(this.hold(), args);
+    if (span.spent) throw spentFault(this.list.chainId, span.index, span.spent.by);
+    try {
+      return await this.#serve(span.index, args);
+    } catch (err) {
+      if (err instanceof ProviderFault || classifyProviderError(err).kind !== 'answer') span.spent ??= { by: err };
+      throw err;
+    }
+  };
+
+  async #serve(index: number, args: Request): Promise<unknown> {
     const result = await this.ask(index, args);
-    if (args.method === 'eth_blockNumber' && typeof result === 'string') {
-      const lag = noteHead(this.list.chainId, BigInt(result), this.now());
+    const head = headIn(args, result);
+    if (head !== null) {
+      const lag = noteHead(this.list.chainId, head, this.now());
       if (lag !== null && this.list.served > 1) throw this.lagging(index, behind(lag));
     }
     return result;
-  };
+  }
+}
+
+/** One provider for a run of requests; `spent` once it faulted. */
+type Span = { readonly index: number; spent: { by: unknown } | null; readonly before: Span | null; released: boolean };
+
+function spentFault(chainId: number, index: number, by: unknown): ProviderFault {
+  return new ProviderFault(chainId, index, 'spent', 'faulted earlier in this decision', by);
+}
+
+/** The head a request asked for and got, or null when it asked for none. */
+function headIn(args: Request, result: unknown): bigint | null {
+  if (args.method === 'eth_blockNumber') return typeof result === 'string' ? BigInt(result) : null;
+  if (args.method !== 'eth_getBlockByNumber' || !Array.isArray(args.params) || args.params[0] !== 'latest') return null;
+  const n = (result as { number?: unknown } | null)?.number;
+  return typeof n === 'string' ? BigInt(n) : null;
 }
 
 function behind(lag: bigint): string {
@@ -370,10 +415,11 @@ function behind(lag: bigint): string {
  * provider transport's own retries, and wrap its errors a second time. It
  * carries no URL.
  */
-function transportOf(request: RequestFn): Transport {
+function transportOf(request: RequestFn, sendSession?: SendSession): Transport {
   return () => ({
     config: { key: 'keeperProvider', name: 'Keeper provider session', type: 'keeperProvider', request: request as never, retryCount: 0 },
     request: request as never,
+    ...(sendSession ? { value: { keeperSendSession: sendSession } } : {}),
   });
 }
 
@@ -428,13 +474,39 @@ export function readClient(list: ProviderList, options?: ProviderTransportOption
 }
 
 /**
+ * What a send needs to know of the provider session under its wallet
+ * (`publicSends.ts` holds the send rules themselves).
+ */
+export interface SendSession {
+  /** How many providers the network serves. */
+  readonly served: number;
+  /** The provider the session holds now, as an index that means nothing outside comparison. */
+  position(): number;
+  /**
+   * Hold the session to one provider until `release()`: a send's nonce, gas
+   * and fees come from one provider or from none. A fault inside the span
+   * fails every later request of it.
+   */
+  hold(): { readonly position: number; release(): void };
+}
+
+/** A client whose transport is not the builder's (a test's) has one provider and nothing to hold. */
+const ONE_PROVIDER: SendSession = { served: 1, position: () => 0, hold: () => ({ position: 0, release: () => {} }) };
+
+/** The send session under `client`'s transport. */
+export function sendSessionOf(client: { transport?: unknown }): SendSession {
+  return (client.transport as { keeperSendSession?: SendSession } | undefined)?.keeperSendSession ?? ONE_PROVIDER;
+}
+
+/**
  * The transport a wallet client sends through: the same session rules as a
- * read, and the provider's own errors, which the submission queue reads to
- * tell a refused send from one that may have been relayed. Stage 2 of #4921
- * adds the send rules.
+ * read, the provider's own errors, which the submission queue reads to tell a
+ * refused send from one that may have been relayed, and the session itself
+ * ({@link sendSessionOf}) for the send rules in `publicSends.ts`.
  */
 export function sendTransport(list: ProviderList, options?: ProviderTransportOptions): Transport {
-  return transportOf(new Binding(list, options, Date.now).request);
+  const session = new Binding(list, options, Date.now);
+  return transportOf(session.request, { served: list.served, position: () => session.hold(), hold: () => session.span() });
 }
 
 /** One decision's requests: one provider, one block, spent by its first fault. */
@@ -445,7 +517,7 @@ function decisionRequest(session: Binding): RequestFn {
   let pin: Promise<string> | null = null;
 
   const ask: RequestFn = async (args) => {
-    if (spent) throw new ProviderFault(list.chainId, index, 'spent', 'faulted earlier in this decision', spent.by);
+    if (spent) throw spentFault(list.chainId, index, spent.by);
     try {
       return await session.ask(index, args);
     } catch (err) {
