@@ -99,9 +99,10 @@ describe('the signed order', () => {
     expect(signedStake(order({ offerType: '1', collateralAmountMax: '0' }))).toEqual({ asset: LIQ, amount: 500_000_000n });
   });
 
-  it('lapses at the earlier of its expiry and its deadline, or never', () => {
-    expect(lapsesAt(order({ expiresAt: '3000', deadline: '2500' }))).toBe(2500);
-    expect(lapsesAt(order({ expiresAt: '0', deadline: '2500' }))).toBe(2500);
+  it('ends at its expiry, or just after its deadline’s own second, whichever is first, or never', () => {
+    expect(lapsesAt(order({ expiresAt: '3000', deadline: '2500' }))).toBe(2501);
+    expect(lapsesAt(order({ expiresAt: '0', deadline: '2500' }))).toBe(2501);
+    expect(lapsesAt(order({ expiresAt: '2500', deadline: '2500' }))).toBe(2500);
     expect(lapsesAt(order({ expiresAt: '0', deadline: '0' }))).toBeNull();
   });
 });
@@ -160,12 +161,15 @@ describe('where the chain stands', () => {
     expect(standingOf(order(), 100000000000000000n, true, 9999)).toBe('used');
     expect(standingOf(order(), 200000000000000000n, false, 1)).toBe('used');
     expect(standingOf(order(), 0n, true, 9999)).toBe('nonce-cancelled');
-    expect(standingOf(order(), 0n, false, 2001)).toBe('lapsed');
-    expect(standingOf(order(), 0n, false, 2000)).toBe('open');
+    expect(standingOf(order(), 0n, false, 2000)).toBe('lapsed');
+    expect(standingOf(order(), 0n, false, 1999)).toBe('open');
+    // A deadline still counts during its own second.
+    expect(standingOf(order({ expiresAt: '0' }), 0n, false, 2000)).toBe('open');
+    expect(standingOf(order({ expiresAt: '0' }), 0n, false, 2001)).toBe('lapsed');
     expect(standingOf(order(), null, false, 1)).toBe('unread');
     // #3327 — nonce 7 sits below a floor of 8, at the floor it does not.
-    expect(standingOf(order(), 0n, false, 2000, 8n)).toBe('floor-cancelled');
-    expect(standingOf(order(), 0n, false, 2000, 7n)).toBe('open');
+    expect(standingOf(order(), 0n, false, 1999, 8n)).toBe('floor-cancelled');
+    expect(standingOf(order(), 0n, false, 1999, 7n)).toBe('open');
     expect(standingOf(order(), 200000000000000000n, false, 1, 8n)).toBe('used');
   });
 

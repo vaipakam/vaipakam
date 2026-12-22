@@ -32,29 +32,22 @@ function chain(status: number, registered: boolean, answers: Record<string, unkn
 
 describe('whether this wallet may send a step', () => {
   it('bars a flagged wallet, and in an outage only one confirmed flagged before', () => {
-    expect(senderBar('default', 'flagged')).toBe('flagged');
-    expect(senderBar('exit', 'flagged')).toBe('flagged');
-    expect(senderBar('settle', 'flagged')).toBe('flagged');
-    expect(senderBar('default', 'outage')).toBe('outage');
-    expect(senderBar('exit', 'outage')).toBe('outage');
-  });
-  it('leaves a settlement open to every wallet while the screen cannot be read', async () => {
-    expect(senderBar('settle', 'outage')).toBeNull();
-    await expect(readSenderBar(chain(2, true).client, 'settle', DIAMOND, ME, 9n)).resolves.toBeNull();
+    expect(senderBar('flagged')).toBe('flagged');
+    expect(senderBar('outage')).toBe('outage');
   });
   it('bars nobody on an unread standing', () => {
-    expect(senderBar('default', 'unknown')).toBeNull();
-    expect(senderBar('default', undefined)).toBeNull();
-    expect(senderBar('default', null)).toBeNull();
+    expect(senderBar('unknown')).toBeNull();
+    expect(senderBar(undefined)).toBeNull();
+    expect(senderBar(null)).toBeNull();
   });
   it('reads the wallet’s own standing at the review’s block', async () => {
     const flagged = chain(1, true);
-    await expect(readSenderBar(flagged.client, 'default', DIAMOND, ME, 9n)).resolves.toBe('flagged');
+    await expect(readSenderBar(flagged.client, DIAMOND, ME, 9n)).resolves.toBe('flagged');
     expect(flagged.seen.every((s) => s.block === 9n)).toBe(true);
     expect(flagged.seen.find((s) => s.fn === 'sanctionsStatus')?.args).toEqual([ME]);
-    await expect(readSenderBar(chain(0, false).client, 'default', DIAMOND, ME, 9n)).resolves.toBeNull();
-    await expect(readSenderBar(chain(2, true).client, 'default', DIAMOND, ME, 9n)).resolves.toBe('outage');
-    await expect(readSenderBar(chain(2, false).client, 'default', DIAMOND, ME, 9n)).resolves.toBeNull();
+    await expect(readSenderBar(chain(0, false).client, DIAMOND, ME, 9n)).resolves.toBeNull();
+    await expect(readSenderBar(chain(2, true).client, DIAMOND, ME, 9n)).resolves.toBe('outage');
+    await expect(readSenderBar(chain(2, false).client, DIAMOND, ME, 9n)).resolves.toBeNull();
   });
 });
 
@@ -65,6 +58,11 @@ describe('the reviews carry the bar', () => {
     expect((await readRunGate(def.own, DIAMOND, { ...quote, step: 'default' })).senderBar).toBe('flagged');
     const settle = chain(1, true);
     expect((await readRunGate(settle.own, DIAMOND, { ...quote, step: 'settle' })).senderBar).toBe('flagged');
+  });
+  it('a settlement follows the same outage rule: only a wallet confirmed flagged before is barred', async () => {
+    const at = async (registered: boolean) => (await readRunGate(chain(2, registered).own, DIAMOND, { ...quote, step: 'settle' })).senderBar;
+    expect(await at(true)).toBe('outage');
+    expect(await at(false)).toBeNull();
   });
   it('an exit run by a flagged wallet carries the bar and tries no route or dry run', async () => {
     const preview = { set: true, due: true, skip: 0, form: 1, healthFactor: 1n, collateralToSell: 5n, minProceeds: 1n, debtToPay: 1n, calm: 0, waitOff: false, targetUsed: 0n, targetIsLtvCap: false, toleranceBps: 100, notBefore: 0n };
