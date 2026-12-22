@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BorrowNowTerms, Candidate } from './borrowNow';
-import { planBorrow, walletNeed, withinRoom } from './borrowPlan';
+import { planBorrow, planChoice, walletNeed, withinRoom } from './borrowPlan';
 import type { SignedSource, SignedState } from './signedSources';
 
 type Hex = `0x${string}`;
@@ -33,7 +33,7 @@ describe('planBorrow: the market switch (#4886 review)', () => {
     expect(planBorrow(terms(), read([signed(500n, 300n, 900n)]), cheap, on).signedFills).toHaveLength(0);
     const off = planBorrow(terms(), read([signed(500n, 300n, 900n)]), cheap, { ...on, enabled: false });
     expect(off.signedFills).toHaveLength(1);
-    expect(off.standing).toEqual([]);
+    expect(off.sources).toEqual([]);
     expect(off.instantWanted).toBe(false);
   });
 });
@@ -76,6 +76,44 @@ describe('planBorrow: one maker’s orders share one free balance', () => {
   });
   it('orders of two makers each draw their own', () => {
     expect(planBorrow(terms({ amount: 200n }), read(pair(M2)), [], on).signedFills).toHaveLength(2);
+  });
+});
+
+describe('planBorrow: one walk in the borrower’s chosen order (#4886 review)', () => {
+  const fewest = { kind: 'fewest-lenders' as const, spreadBps: 100n };
+  const three = [signed(400n, 100n, 1n), signed(410n, 100n, 1n), signed(420n, 100n, 1n)];
+  it('fewest lenders takes the one standing source over three cheaper signed orders', () => {
+    const p = planBorrow(terms({ order: fewest }), read(three), [standing(450n, 300n)], on);
+    expect(p.signedFills).toHaveLength(0);
+    expect(p.instantFills).toHaveLength(1);
+    expect(planBorrow(terms(), read(three), [standing(450n, 300n)], on).signedFills).toHaveLength(3);
+  });
+  it('fewest lenders takes one large signed order over cheaper small standing sources', () => {
+    const small = [standing(400n, 100n, 1n), standing(410n, 100n, 2n), standing(420n, 100n, 3n)];
+    const p = planBorrow(terms({ order: fewest }), read([signed(450n, 300n, 1n)]), small, on);
+    expect(p.signedFills).toHaveLength(1);
+    expect(p.fills).toHaveLength(1);
+  });
+  it('the band is measured from the cheapest of both kinds, and the instant borrow keeps the walk’s order', () => {
+    const p = planBorrow(terms({ amount: 400n, order: { kind: 'fewest-lenders', spreadBps: 50n } }), read([signed(400n, 100n, 1n)]), [standing(460n, 100n, 1n), standing(480n, 300n, 2n)], on);
+    // 460 and 480 are both past 450, so they follow cheapest first.
+    expect(p.sources.map((c) => c.source.offerId)).toEqual([1n, 2n]);
+  });
+  it('counts on no more standing sources than one borrow may name', () => {
+    const p = planBorrow(terms({ amount: 200n }), read([signed(500n, 100n, 1n)]), [standing(400n, 100n, 1n), standing(410n, 100n, 2n)], { ...on, maxSources: 1 });
+    expect(p.sources).toHaveLength(1);
+    expect(p.signedFills).toHaveLength(1);
+  });
+  it('passes over a signed order whose collateral the wallet does not hold', () => {
+    expect(planBorrow(terms(), read([signed(400n, 100n, 500n)]), [standing(600n, 1000n)], on, 499n).signedFills).toHaveLength(0);
+    expect(planBorrow(terms(), read([signed(400n, 100n, 500n)]), [standing(600n, 1000n)], on, 500n).signedFills).toHaveLength(1);
+  });
+  it('states what each order gives over the whole borrow, signed orders included', () => {
+    const t = terms();
+    const planIn = (x: BorrowNowTerms) => planBorrow(x, read(three), [standing(450n, 300n)], on);
+    const c = planChoice(planIn(t), t, 100n, planIn);
+    expect(c.chosen).toMatchObject({ lenders: 3, covered: 300n });
+    expect(c.other.estimate).toMatchObject({ lenders: 1, covered: 300n });
   });
 });
 

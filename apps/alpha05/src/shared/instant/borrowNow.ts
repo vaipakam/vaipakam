@@ -64,6 +64,9 @@ export interface Candidate {
    *  amount, in one fill or not at all, so the protocol refuses it once
    *  less than that is still wanted. */
   whole?: true;
+  /** Set on a lender offer filled in parts: the least it lends in one fill,
+   *  below which the protocol's match refuses it. */
+  least?: bigint;
 }
 
 /** An owner's one lending balance on an asset, as a slot draws on it. */
@@ -165,9 +168,21 @@ export interface RequestedTerms {
  * collateral-sale listing (or "either") and no interest schedule, since the
  * instant request carries neither. An offer the match would refuse is left
  * out before the list is cut to the protocol's limit, so it cannot crowd
- * out one that can fill.
+ * out one that can fill. `at` is the chain's time: an offer past its own
+ * expiry stays listed until someone removes it, and is no source. Omitted
+ * only where the caller has the chain's own standing of the order.
  */
-export function offerCandidate(offerId: bigint, o: StoredOffer, lending: Hex, collateral: Hex, borrower: Hex, maxRateBps: bigint, want: RequestedTerms): Candidate | null {
+export function offerCandidate(
+  offerId: bigint,
+  o: StoredOffer,
+  lending: Hex,
+  collateral: Hex,
+  borrower: Hex,
+  maxRateBps: bigint,
+  want: RequestedTerms,
+  at?: bigint,
+): Candidate | null {
+  if (at !== undefined && o.expiresAt !== 0n && at >= o.expiresAt) return null;
   if (o.accepted || o.offerType !== 0 || o.assetType !== 0) return null;
   if (!same(o.lendingAsset as Hex, lending) || !same(o.collateralAsset as Hex, collateral)) return null;
   if (same(o.creator, borrower) || o.useFullTermInterest) return null;
@@ -182,8 +197,9 @@ export function offerCandidate(offerId: bigint, o: StoredOffer, lending: Hex, co
   if (o.fillMode === FILL_AON) return o.amount === 0n ? null : { source, rateBps: o.interestRateBps, room: o.amount, whole: true };
   const cap = o.amountMax === 0n ? o.amount : o.amountMax;
   const room = cap > o.amountFilled ? cap - o.amountFilled : 0n;
-  if (room === 0n) return null;
-  return { source, rateBps: o.interestRateBps, room };
+  // Less left than the least it lends in one fill: no fill fits any more.
+  if (room === 0n || room < o.amount) return null;
+  return { source, rateBps: o.interestRateBps, room, least: o.amount };
 }
 
 /**
@@ -205,7 +221,6 @@ export function withOrder(t: BorrowNowTerms): BorrowNowTerms {
 }
 
 const byRate = (a: Candidate, b: Candidate) => (a.rateBps !== b.rateBps ? (a.rateBps < b.rateBps ? -1 : 1) : a.room > b.room ? -1 : a.room < b.room ? 1 : 0);
-const byRoom = (a: Candidate, b: Candidate) => (a.room !== b.room ? (a.room > b.room ? -1 : 1) : a.rateBps < b.rateBps ? -1 : a.rateBps > b.rateBps ? 1 : 0);
 
 /** The sources in the chosen order, at most `maxSources`: the most one
  *  borrow may name on this network now (`getInstantSourceLimit`, #3985),
@@ -213,12 +228,14 @@ const byRoom = (a: Candidate, b: Candidate) => (a.room !== b.room ? (a.room > b.
  *  Each fill is priced at its own source's rate. Every source stays in the
  *  list, a lender's sibling slots included: one the protocol refuses (its
  *  smallest fill no longer fits) is skipped and the next tried, so a sibling
- *  is the fallback for it. */
-export function orderSources(cands: readonly Candidate[], order: SourceOrder, maxSources: number): Candidate[] {
+ *  is the fallback for it. `wanted` is the amount asked: past it a larger
+ *  room makes no fewer lenders, so there the cheaper source comes first. */
+export function orderSources(cands: readonly Candidate[], order: SourceOrder, maxSources: number, wanted?: bigint): Candidate[] {
   const cheap = [...cands].sort(byRate);
   if (order.kind === 'best-rate' || cheap.length === 0) return cheap.slice(0, maxSources);
   const ceiling = cheap[0]!.rateBps + order.spreadBps;
-  const within = cheap.filter((c) => c.rateBps <= ceiling).sort(byRoom);
+  const useful = (c: Candidate) => (wanted !== undefined && c.room > wanted ? wanted : c.room);
+  const within = cheap.filter((c) => c.rateBps <= ceiling).sort((a, b) => (useful(a) !== useful(b) ? (useful(a) > useful(b) ? -1 : 1) : byRate(a, b)));
   const beyond = cheap.filter((c) => c.rateBps > ceiling);
   return [...within, ...beyond].slice(0, maxSources);
 }
@@ -227,6 +244,61 @@ export function orderSources(cands: readonly Candidate[], order: SourceOrder, ma
 export interface ReplayedFill {
   candidate: Candidate;
   amount: bigint;
+}
+
+/** What a source would lend once `left` is still wanted and its owner's
+ *  shared balance has given `drawn`: zero when it is refused. The one sizing
+ *  rule of the replay. */
+function offeredNow(c: Candidate, left: bigint, drawn: ReadonlyMap<string, bigint>): bigint {
+  if (c.whole && c.room > left) return 0n;
+  let take = c.room < left ? c.room : left;
+  if (c.least !== undefined && take < c.least) return 0n;
+  if (c.shared !== undefined) {
+    const used = drawn.get(c.shared.key) ?? 0n;
+    const balanceLeft = c.shared.balance > used ? c.shared.balance - used : 0n;
+    if (balanceLeft < take) take = balanceLeft;
+    if (take < c.shared.minFill) return 0n;
+  }
+  return take;
+}
+
+/** One source, as the protocol tells sources apart. */
+export function sourceKey(s: InstantSource): string {
+  return s.kind === 0 ? `slot:${s.owner.toLowerCase()}:${s.slot}` : `offer:${s.offerId}`;
+}
+
+/**
+ * The candidates corrected by what the protocol answered for the list
+ * `named`: a source it passed over although, as read, it had something to
+ * lend is taken out (it cannot fill now, whatever the reason), and one it
+ * filled at another rate or amount carries what it filled at. The same array
+ * when the answer agrees with the read, so a caller knows nothing was learned.
+ */
+export function learnFrom(cands: readonly Candidate[], named: readonly Candidate[], fills: readonly PlannedFill[], amount: bigint, maxFills: number): readonly Candidate[] {
+  const filled = new Map(fills.map((f) => [sourceKey(f.source), f]));
+  const drawn = new Map<string, bigint>();
+  const now = new Map<string, Candidate | null>();
+  let left = amount;
+  let made = 0;
+  for (const c of named) {
+    if (left <= 0n || made >= maxFills) break;
+    const key = sourceKey(c.source);
+    const expected = offeredNow(c, left, drawn);
+    const f = filled.get(key);
+    if (f === undefined) {
+      if (expected > 0n) now.set(key, null);
+      continue;
+    }
+    made += 1;
+    left -= f.amount;
+    if (c.shared !== undefined) drawn.set(c.shared.key, (drawn.get(c.shared.key) ?? 0n) + f.amount);
+    if (f.rateBps !== c.rateBps || f.amount !== expected) now.set(key, { ...c, rateBps: f.rateBps, room: f.amount !== expected ? f.amount : c.room });
+  }
+  if (now.size === 0) return cands;
+  return cands.flatMap((c) => {
+    const known = now.get(sourceKey(c.source));
+    return known === undefined ? [c] : known === null ? [] : [known];
+  });
 }
 
 /**
@@ -248,14 +320,7 @@ export function replayFills(ordered: readonly Candidate[], amount: bigint, maxFi
   let left = amount;
   for (const c of ordered) {
     if (left === 0n || out.length >= maxFills) break;
-    if (c.whole && c.room > left) continue;
-    let take = c.room < left ? c.room : left;
-    if (c.shared !== undefined) {
-      const used = drawn.get(c.shared.key) ?? 0n;
-      const balanceLeft = c.shared.balance > used ? c.shared.balance - used : 0n;
-      if (balanceLeft < take) take = balanceLeft;
-      if (take < c.shared.minFill) continue;
-    }
+    const take = offeredNow(c, left, drawn);
     if (take === 0n) continue;
     if (c.shared !== undefined) drawn.set(c.shared.key, (drawn.get(c.shared.key) ?? 0n) + take);
     left -= take;
@@ -278,7 +343,11 @@ export interface SourceEstimate {
 }
 
 export function estimateFills(ordered: readonly Candidate[], amount: bigint, maxFills: number = Number.POSITIVE_INFINITY): SourceEstimate | null {
-  const fills = replayFills(ordered, amount, maxFills);
+  return estimateOf(replayFills(ordered, amount, maxFills));
+}
+
+/** {@link SourceEstimate} of fills already worked out. */
+export function estimateOf(fills: readonly ReplayedFill[]): SourceEstimate | null {
   if (fills.length === 0) return null;
   let covered = 0n;
   let low = fills[0]!.candidate.rateBps;
@@ -297,20 +366,12 @@ export function estimateFills(ordered: readonly Candidate[], amount: bigint, max
 /** The chosen list's estimate beside the other order's, so the review can
  *  say what choosing the other way would change. Each order is built from
  *  the same candidates and replayed on its own, so neither estimate inherits
- *  the other's draw on a shared lending balance. */
+ *  the other's draw on a shared lending balance. Both cover the whole borrow,
+ *  signed orders included (`planChoice`). */
 export interface SourceChoice {
   order: SourceOrder;
   chosen: SourceEstimate | null;
   other: { order: SourceOrder; estimate: SourceEstimate | null };
-}
-
-export function sourceChoice(cands: readonly Candidate[], amount: bigint, order: SourceOrder, otherSpreadBps: bigint, limit: InstantLimit): SourceChoice {
-  const otherOrder: SourceOrder = order.kind === 'best-rate' ? { kind: 'fewest-lenders', spreadBps: otherSpreadBps } : BEST_RATE;
-  return {
-    order,
-    chosen: estimateFills(orderSources(cands, order, limit.maxSources), amount, limit.maxFills),
-    other: { order: otherOrder, estimate: estimateFills(orderSources(cands, otherOrder, limit.maxSources), amount, limit.maxFills) },
-  };
 }
 
 /** What the borrower states, parsed. */

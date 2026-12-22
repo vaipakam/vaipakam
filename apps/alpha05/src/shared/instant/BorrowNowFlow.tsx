@@ -492,7 +492,6 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
             <SourceChoiceLines
               choice={review.choice}
               maxFills={review.maxFills}
-              signed={{ count: review.signedFills?.length ?? 0, amount: signedTotals(review).amount }}
               amount={review.terms.amount}
               show={(v) => tokenAmount(v, review.terms.lending, meta, format)}
             />
@@ -654,14 +653,11 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
 function SourceChoiceLines({
   choice,
   maxFills,
-  signed,
   amount,
   show,
 }: {
   choice: SourceChoice | undefined;
   maxFills: number;
-  /** The signed orders taken beside this list; they count against the bound. */
-  signed: { count: number; amount: bigint };
   amount: bigint;
   show: (v: bigint) => string;
 }) {
@@ -670,14 +666,12 @@ function SourceChoiceLines({
   const chosen = choice.chosen;
   // #4067: the fill bound is stated, and where the lenders it allows cover
   // less than the borrow, the estimate says how much, not that it all fills.
-  const short = chosen !== null && chosen.covered + signed.amount < amount && chosen.lenders + signed.count >= maxFills;
+  const short = chosen !== null && chosen.covered < amount && chosen.lenders >= maxFills;
   const line = (e: SourceEstimate) => ({ lenders: String(e.lenders), low: formatBps(e.lowBps), high: formatBps(e.highBps), across: formatBps(e.acrossBps) });
   const other = choice.other;
   return (
     <div data-testid="borrownow-choice" data-order={choice.order.kind} data-lenders={choice.chosen?.lenders ?? 0}>
-      {(choice.chosen !== null || signed.count === 0) && (
-        <p className="tier-b">{choice.chosen ? format('borrowNow.choiceChosen', line(choice.chosen)) : text('borrowNow.choiceNone')}</p>
-      )}
+      <p className="tier-b">{chosen ? format('borrowNow.choiceChosen', line(chosen)) : text('borrowNow.choiceNone')}</p>
       {other.estimate && (
         <p className="tier-b" data-testid="borrownow-choice-other">
           {other.order.kind === 'fewest-lenders'
@@ -690,7 +684,7 @@ function SourceChoiceLines({
       </p>
       {short && (
         <p className="tier-b" data-testid="borrownow-fill-limit-short">
-          {format('borrowNow.fillLimitCovers', { count: String(maxFills), covered: show(chosen.covered + signed.amount), amount: show(amount) })}
+          {format('borrowNow.fillLimitCovers', { count: String(maxFills), covered: show(chosen.covered), amount: show(amount) })}
         </p>
       )}
       <p className="tier-b">{text('borrowNow.choiceEstimate')}</p>

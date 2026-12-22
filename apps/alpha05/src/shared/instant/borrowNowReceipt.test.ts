@@ -66,8 +66,8 @@ describe('borrow now, each loan all in (#4444)', () => {
   const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
   const plan = {
     fills: [
-      { source: { kind: 0, offerId: 1n }, amount: 600_000_000n, rateBps: 400n, collateral: 1n },
-      { source: { kind: 1, offerId: 2n }, amount: 400_000_000n, rateBps: 500n, collateral: 1n },
+      { source: { kind: 0, owner: '0x0000000000000000000000000000000000000000', slot: 0, offerId: 1n }, amount: 600_000_000n, rateBps: 400n, collateral: 1n },
+      { source: { kind: 1, owner: '0x0000000000000000000000000000000000000000', slot: 0, offerId: 2n }, amount: 400_000_000n, rateBps: 500n, collateral: 1n },
     ],
     total: 1_000_000_000n,
     collateralLocked: 2n,
@@ -93,7 +93,7 @@ describe('borrow now, each loan all in (#4444)', () => {
 describe('borrow now with signed lender orders (#4786 part 2)', () => {
   const H = `0x${'11'.repeat(32)}` as `0x${string}`;
   const signedFill = { order: { orderHash: H } as never, rateBps: 625n, amount: 3n, collateral: 6n, fee: 0n, makerFree: null };
-  const instantPlan = { fills: [{ source: { kind: 0, offerId: 1n }, amount: 2n, rateBps: 500n, collateral: 4n }], total: 2n, collateralLocked: 4n };
+  const instantPlan = { fills: [{ source: { kind: 0, owner: '0x0000000000000000000000000000000000000000', slot: 0, offerId: 1n }, amount: 2n, rateBps: 500n, collateral: 4n }], total: 2n, collateralLocked: 4n };
   const withSigned = (over: Partial<BorrowNowReview> = {}) =>
     review({
       state: { kind: 'plan', plan: instantPlan } as never,

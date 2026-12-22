@@ -30,7 +30,7 @@ import { buildAcceptTerms, type AcceptContext, type AcceptTermsMessage } from '.
 import { SIGNED_LENDER, signedStakeLeft } from '../desk/signedOrder';
 import type { BatchStep } from '../tx/batch';
 import { routeState, selectorOf } from '../capability/routes';
-import { offerCandidate, replayFills, type BorrowNowTerms, type Candidate, type InstantBorrowRequest, type InstantSource, type RequestedTerms } from './borrowNow';
+import { BEST_RATE, offerCandidate, orderSources, replayFills, type BorrowNowTerms, type Candidate, type InstantBorrowRequest, type InstantSource, type ReplayedFill, type RequestedTerms, type SourceOrder } from './borrowNow';
 import type { PublicClient } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { IndexerClient } from '../reads/world/indexerClient';
@@ -127,9 +127,13 @@ export function signedSource(o: BookSignedOrder, open: boolean, lending: Hex, co
   return { order: o, rateBps: stored.interestRateBps, amount, collateral: stored.collateralAmount, fee: null, makerFree: null };
 }
 
-/** The most signed orders one review previews: the cheapest, since only
- *  those the replay can reach before the standing sources matter. */
+/** The most signed orders one review uses, taken in the borrower's chosen
+ *  order, since only those the replay reaches first matter. */
 export const SIGNED_PREVIEW_MAX = 6;
+
+/** The most it previews to find them: an order the preview refuses is
+ *  replaced by the next, up to here. */
+export const SIGNED_PREVIEW_ASKED = 2 * SIGNED_PREVIEW_MAX;
 
 /** What the review knows of the signed orders on the pair. */
 export type SignedState =
@@ -138,9 +142,9 @@ export type SignedState =
   /** The routes or the order book could not be read: no signed order is
    *  used, and the review says why. */
   | { kind: 'unread'; why: 'route' | 'no-index' | 'book' }
-  /** The candidates the preview accepted, cheapest first, and the grouping
+  /** The candidates the preview accepted, and the grouping
    *  this network allows. `left` counts open orders the review did not
-   *  preview (past {@link SIGNED_PREVIEW_MAX}); `bookPartial` says the
+   *  preview; `bookPartial` says the
    *  book answered with only part of its list. `capacity` is the most loans
    *  the one borrowing they join may hold (`getBorrowingConfig`), or null
    *  where the loans stay separate, with no borrowing to fill. */
@@ -184,25 +188,38 @@ export async function readSignedSources(
   }
   if (book.asks.length === 0) return { kind: 'read', grouping, capacity, sources: [], left: 0, bookPartial: book.truncated || book.unread > 0 };
   const chain = (await own.read((c) => readSignedBookChain(c, diamond, book.asks))).value;
-  const open = book.asks
+  const covered = book.asks
     .filter((o) => makerCover(o.order, chain.standings.get(o.orderHash) ?? 'unread', chain.filled.get(o.orderHash), chain.free.get(freeKey(o.order.signer, signedStakeLeft(o.order, 0n).asset))).kind === 'covers')
     .map((o) => signedSource(o, chain.standings.get(o.orderHash) === 'open', t.lending, t.collateral, own.account, t.maxRateBps, t))
     .filter((x): x is SignedSource => x !== null)
-    .map((s) => ({ ...s, makerFree: chain.free.get(freeKey(s.order.order.signer, t.lending)) ?? null }))
-    .sort((a, b) => (a.rateBps === b.rateBps ? 0 : a.rateBps < b.rateBps ? -1 : 1));
-  const asked = open.slice(0, SIGNED_PREVIEW_MAX);
-  const previewed = await Promise.all(
-    asked.map((s) =>
-      own
-        .read((c) => readSignedPreview(c, diamond, s.order, own.account))
-        .then(
-          (x): SignedSource | null =>
-            x.value.accept.error !== 'None' ? null : { ...s, rateBps: x.value.accept.interestRateBps, amount: x.value.accept.effectivePrincipal, collateral: x.value.accept.collateralAmount, fee: x.value.accept.lifEstimate },
-          () => null,
-        ),
-    ),
-  );
-  return { kind: 'read', grouping, capacity, sources: previewed.filter((x): x is SignedSource => x !== null), left: open.length - asked.length, bookPartial: book.truncated || book.unread > 0 };
+    .map((s) => ({ ...s, makerFree: chain.free.get(freeKey(s.order.order.signer, t.lending)) ?? null }));
+  const open = inOrder(covered, t);
+  const preview = (s: SignedSource) =>
+    own
+      .read((c) => readSignedPreview(c, diamond, s.order, own.account))
+      .then(
+        (x): SignedSource | null =>
+          x.value.accept.error !== 'None' ? null : { ...s, rateBps: x.value.accept.interestRateBps, amount: x.value.accept.effectivePrincipal, collateral: x.value.accept.collateralAmount, fee: x.value.accept.lifEstimate },
+        () => null,
+      )
+      // The rate the fill would lend at is the preview's; it may be above the
+      // rate the order states, and the borrower's limit holds either way.
+      .then((x) => (x !== null && x.rateBps <= t.maxRateBps ? x : null));
+  const sources: SignedSource[] = [];
+  let asked = 0;
+  while (sources.length < SIGNED_PREVIEW_MAX && asked < Math.min(open.length, SIGNED_PREVIEW_ASKED)) {
+    const next = open.slice(asked, Math.min(asked + SIGNED_PREVIEW_MAX - sources.length, SIGNED_PREVIEW_ASKED));
+    asked += next.length;
+    sources.push(...(await Promise.all(next.map(preview))).filter((x): x is SignedSource => x !== null));
+  }
+  return { kind: 'read', grouping, capacity, sources, left: open.length - asked, bookPartial: book.truncated || book.unread > 0 };
+}
+
+/** The signed orders in the borrower's chosen order. One larger than the
+ *  amount asked can never fill (it is taken whole), so it is left out. */
+export function inOrder(signed: readonly SignedSource[], t: Pick<BorrowNowTerms, 'order' | 'amount'>): SignedSource[] {
+  const of = new Map(signed.filter((s) => s.amount <= t.amount).map((s) => [asCandidate(s), s]));
+  return orderSources([...of.keys()], t.order, of.size, t.amount).map((c) => of.get(c)!);
 }
 
 /** A signed source as the replay walks it: whole, at its own rate, drawing
@@ -224,13 +241,29 @@ export interface SignedSplit {
   signedCollateral: bigint;
   restAmount: bigint;
   restCollateral: bigint;
+  /** The standing sources the instant borrow names, in the walk's order. */
+  sources: Candidate[];
+  /** Every fill the walk expects, signed and standing. */
+  fills: ReplayedFill[];
+}
+
+/** What {@link splitSigned} walks by, beside the amounts. */
+export interface SplitRule {
+  /** The borrower's chosen order (BorrowingDesign §12), over both kinds. */
+  order: SourceOrder;
+  /** The most standing sources the instant borrow may name. */
+  maxSources: number;
+  /** The collateral the wallet holds: a signed fill takes all of its own from
+   *  there, so one it does not cover cannot fill. */
+  walletHas: bigint | null;
 }
 
 /**
  * Which signed orders the borrow takes. The signed and standing sources are
- * walked together in rate order by the one replay ({@link replayFills}), so a
- * signed order is taken only where it is at least as cheap as the standing
- * source it displaces, and the walk stops where the loan bound stops. A
+ * put in one list by the borrower's chosen order ({@link orderSources}) and
+ * walked once by the one replay ({@link replayFills}), so neither kind goes
+ * first for being its kind, and the walk stops where the loan bound stops.
+ * The instant borrow then names the standing sources in that same order. A
  * maker's orders draw one free balance between them. A signed order
  * whose collateral is more than the borrower has left to offer is passed
  * over, as is one whose whole amount is more than is still wanted.
@@ -241,6 +274,7 @@ export function splitSigned(
   amount: bigint,
   collateralOffered: bigint,
   maxFills: number,
+  { order, maxSources, walletHas }: SplitRule = { order: BEST_RATE, maxSources: Number.POSITIVE_INFINITY, walletHas: null },
 ): SignedSplit {
   const tagged = new Map<Candidate, SignedSource>();
   const merged: Candidate[] = [...standing];
@@ -249,18 +283,26 @@ export function splitSigned(
     tagged.set(c, s);
     merged.push(c);
   }
-  merged.sort((a, b) => (a.rateBps !== b.rateBps ? (a.rateBps < b.rateBps ? -1 : 1) : 0));
   // The replay decides which sources fill; a signed pick also needs its
   // collateral within what is left, or it is dropped and the walk redone
   // without it, so the standing sources take that part. Each pass drops one
   // source, so the loop ends.
   let picked: SignedSource[] = [];
   let pool = merged;
+  let fills: ReplayedFill[] = [];
+  let sources: Candidate[] = [];
+  const signedMost = walletHas !== null && walletHas < collateralOffered ? walletHas : collateralOffered;
   for (;;) {
     picked = [];
-    let collateralLeft = collateralOffered;
+    let collateralLeft = signedMost;
     let blocked: Candidate | null = null;
-    for (const f of replayFills(pool, amount, maxFills)) {
+    // Past the most standing sources one borrow may name, a source cannot be
+    // counted on, whatever the order.
+    let named = 0;
+    const walk = orderSources(pool, order, pool.length, amount).filter((c) => tagged.has(c) || ++named <= maxSources);
+    sources = walk.filter((c) => !tagged.has(c));
+    fills = replayFills(walk, amount, maxFills);
+    for (const f of fills) {
       const s = tagged.get(f.candidate);
       if (s === undefined) continue;
       if (s.collateral > collateralLeft) {
@@ -281,6 +323,8 @@ export function splitSigned(
     signedCollateral,
     restAmount: amount > signedAmount ? amount - signedAmount : 0n,
     restCollateral: collateralOffered - signedCollateral,
+    sources,
+    fills,
   };
 }
 
