@@ -109,10 +109,22 @@ contract LaunchListStubDiamond {
 contract LaunchListStubVaultCode {
     uint8 public rule = 1;
     bool public statesNoRule;
+    uint8 public renewalRule;
 
     function setRule(uint8 r, bool none) external {
         rule = r;
         statesNoRule = none;
+    }
+
+    /// @dev 0 = the ledger code states no renewal terms rule.
+    function setRenewalRule(uint8 r) external {
+        renewalRule = r;
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function RENEWAL_TERMS_RULE() external view returns (uint8) {
+        require(renewalRule != 0, "no rule");
+        return renewalRule;
     }
 
     function implementation() external view returns (address) {
@@ -199,12 +211,13 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 5);
+        assertEq(r.length, 6);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.On);
+        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.On);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -214,6 +227,7 @@ contract LaunchListTest is Test {
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.Off);
+        _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -401,6 +415,7 @@ contract LaunchListTest is Test {
         assertTrue(r[2].compared && r[2].agrees, "flash lending on");
         assertTrue(r[3].compared && r[3].agrees, "internal match off");
         vaultCode.setRule(2, false);
+        vaultCode.setRenewalRule(1);
         r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[4].compared && r[4].agrees, "every collateral lien bound to signed terms");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
@@ -422,6 +437,26 @@ contract LaunchListTest is Test {
         vaultCode.setRule(1, false);
         r = h.compare(list, NONE_DECLARED, address(diamond), false);
         assertTrue(r[4].compared && r[4].agrees, "rule 1 expected on a test network");
+    }
+
+    /// @notice #3379 B3 part 2c-3b — a main network is refused while the
+    ///         vault code does not apply the owner's renewal terms; a test
+    ///         network expects that and agrees.
+    function test_Compare_VaultSignedRenewals() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[5].compared && !r[5].agrees, "refused on a main network");
+        assertEq(h.publicLine(r[5]), "vault-signed-renewals: expected on, observed off");
+        vaultCode.setRenewalRule(1);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[5].compared && r[5].agrees, "bound renewals agree");
+        vm.chainId(TESTNET);
+        vaultCode.setRenewalRule(0);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[5].compared && r[5].agrees, "expected off on a test network");
+        diamond.setVaultBeacon(address(0xBEEF));
+        (LaunchRows.Observed o,) = h.read(LaunchRows.VAULT_SIGNED_RENEWALS, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "an unreadable beacon is unknown");
     }
 
     /// @notice The vault row reads the beacon's current implementation's
