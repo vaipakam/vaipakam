@@ -136,6 +136,13 @@ test('one private order for two contacts: one signature, a link each, and only t
   await expect(accept.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   expect(await sc.read<bigint>('signedOfferFilledAmount', [carried.orderHash])).toBe(free);
 
+  // The other contact's link now says the order is gone, and offers nothing.
+  await taker.page.goto('/');
+  await taker.page.goto(`${forRavi.pathname}${forRavi.hash}`);
+  await expect(taker.page.getByTestId('private-standing')).toContainText('already taken or cancelled', { timeout: 60_000 });
+  await expect(taker.page.getByTestId('private-stage')).toHaveCount(0);
+  await expect(taker.page.getByTestId('private-review')).toHaveCount(0);
+
   // The maker's list keeps who it was for, and reads it as taken.
   await made.getByTestId('desk-sign-done').click();
   const mine = maker.page.getByTestId('desk-private').locator(`[data-order-hash="${carried.orderHash}"]`);
