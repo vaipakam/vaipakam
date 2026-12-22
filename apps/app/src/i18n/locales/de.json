@@ -4953,6 +4953,7 @@
         "collateralBought": "Sicherheit gekauft",
         "collateralHandedOver": "Sicherheit übergeben",
         "collateralHandedOverMatch": "Sicherheit übergeben (Abgleich)",
+        "collateralLostInTransfer": "Sicherheit bei der Übertragung verloren",
         "collateralMovedToNewHolder": "Sicherheit an den neuen Inhaber der Kreditaufnahme übertragen",
         "collateralReceived": "Sicherheit erhalten",
         "collateralReceivedInstead": "Stattdessen Sicherheit erhalten",

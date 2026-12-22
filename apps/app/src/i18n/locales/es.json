@@ -4953,6 +4953,7 @@
         "collateralBought": "Garantía comprada",
         "collateralHandedOver": "Garantía entregada",
         "collateralHandedOverMatch": "Garantía entregada (emparejamiento)",
+        "collateralLostInTransfer": "Garantía perdida en la transferencia",
         "collateralMovedToNewHolder": "Garantía trasladada al nuevo titular del préstamo",
         "collateralReceived": "Garantía recibida",
         "collateralReceivedInstead": "Garantía recibida en su lugar",

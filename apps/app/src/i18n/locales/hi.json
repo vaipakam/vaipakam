@@ -4953,6 +4953,7 @@
         "collateralBought": "कोलैटरल खरीदा",
         "collateralHandedOver": "कोलैटरल सौंपा",
         "collateralHandedOverMatch": "कोलैटरल सौंपा (मिलान)",
+        "collateralLostInTransfer": "ट्रांसफ़र में घटा कोलैटरल",
         "collateralMovedToNewHolder": "कोलैटरल उधार के नए धारक को भेजा",
         "collateralReceived": "कोलैटरल प्राप्त",
         "collateralReceivedInstead": "बदले में कोलैटरल प्राप्त",

@@ -4953,6 +4953,7 @@
         "collateralBought": "购入抵押品",
         "collateralHandedOver": "交出抵押品",
         "collateralHandedOverMatch": "交出抵押品（撮合）",
+        "collateralLostInTransfer": "转账中损失的抵押品",
         "collateralMovedToNewHolder": "抵押品转给借款的新持有人",
         "collateralReceived": "收到抵押品",
         "collateralReceivedInstead": "改为收到抵押品",

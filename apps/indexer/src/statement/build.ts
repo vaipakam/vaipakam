@@ -218,8 +218,6 @@ const FEE_UNSTATED_RULES = new Set([
   'LoanInterestPaid.gross',
   'LoanPartiallyLiquidated.interestRepaid',
   'ForcedSaleSettled.lenderPaid',
-  'BasketSaleSettled.lenderPaid',
-  'BasketReduceSettled.interestPaid',
   'LiquidationDiscounted.totalDebt',
   'LoanRepaid.rent',
   'LoanRepaid.lateFee',
@@ -980,7 +978,18 @@ function rowsOf(
       const net = (typeof ref === 'string' ? toBigInt(ev.args[ref]) : diffOf(ref.diff, ev.args)) - sellersNet;
       const received = toBigInt(ev.args[rule.shortDelivery.received]) - sellersNet;
       if (received < net) {
-        note = [note, `The vault received ${received} of the ${net} due after the fee; the rest was lost in the transfer.`]
+        // A plain move (what was sent is the whole figure, with no fee in it):
+        // the receiving row is what arrived, and the sender's stays at what
+        // left. A gross figure with a fee keeps its own meaning and only says
+        // the shortfall.
+        const plainMove = 'arg' in rule.amount && rule.amount.arg === ref;
+        if (plainMove && amount !== null) amount -= net - received;
+        note = [
+          note,
+          plainMove
+            ? `The vault sent ${net}; ${received} arrived, the rest was lost in the transfer.`
+            : `The vault received ${received} of the ${net} due after the fee; the rest was lost in the transfer.`,
+        ]
           .filter(Boolean)
           .join(' ');
       }

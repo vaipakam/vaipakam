@@ -4953,6 +4953,7 @@
         "collateralBought": "담보 매입",
         "collateralHandedOver": "담보 인도",
         "collateralHandedOverMatch": "담보 인도(매칭)",
+        "collateralLostInTransfer": "이전 중 줄어든 담보",
         "collateralMovedToNewHolder": "담보를 차입의 새 보유자에게 이전",
         "collateralReceived": "담보 수령",
         "collateralReceivedInstead": "대신 담보 수령",

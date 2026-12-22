@@ -10069,6 +10069,7 @@ const copySource = {
       collateralBought: 'Collateral bought',
       collateralHandedOver: 'Collateral handed over',
       collateralHandedOverMatch: 'Collateral handed over (match)',
+      collateralLostInTransfer: 'Collateral lost in transfer',
       collateralMovedToNewHolder: 'Collateral moved to the new holder of the borrowing',
       collateralReceived: 'Collateral received',
       collateralReceivedInstead: 'Collateral received instead',

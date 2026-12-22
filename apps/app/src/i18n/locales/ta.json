@@ -4953,6 +4953,7 @@
         "collateralBought": "பிணையம் வாங்கப்பட்டது",
         "collateralHandedOver": "பிணையம் ஒப்படைக்கப்பட்டது",
         "collateralHandedOverMatch": "பிணையம் ஒப்படைக்கப்பட்டது (பொருத்தம்)",
+        "collateralLostInTransfer": "பரிமாற்றத்தில் இழந்த பிணையம்",
         "collateralMovedToNewHolder": "பிணையம் கடன் பெறுதலின் புதிய உரிமையாளருக்கு மாற்றப்பட்டது",
         "collateralReceived": "பிணையம் பெறப்பட்டது",
         "collateralReceivedInstead": "பதிலாகப் பிணையம் பெறப்பட்டது",
