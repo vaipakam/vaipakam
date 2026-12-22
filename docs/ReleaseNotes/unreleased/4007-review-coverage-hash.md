@@ -12,8 +12,8 @@ for each. Each mark names the contract it was made in, and the report lists
 every other place the same code sits.
 
 The main storage record is longer than one review may be, so it is reviewed
-in parts, cut at its fields. It counts as reviewed when every part carries
-every mark, and an edit to one field asks for all of them again. A function
+in parts, cut at its fields. It counts as reviewed when every part is
+reviewed and one reader has read the whole, and an edit to one field asks for all of them again. A function
 that is too long is still refused: it is split in the source.
 
 The pre-deploy check confirms every recorded mark against the code at the

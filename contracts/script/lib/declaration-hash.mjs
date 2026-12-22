@@ -233,7 +233,11 @@ export function declarationHashes(units, read) {
     return out;
   };
 
-  /** Where a name leads, for code of `fromOwner` carried by contract `cid`: a declaration and the contract that carries it. */
+  /**
+   * Where a name leads, for code of `fromOwner` carried by contract `cid`: a
+   * declaration and the contract that carries it. A base's constructor is no
+   * exception: Solidity runs the most derived override from there too.
+   */
   const lead = ({ id, how }, fromOwner, cid) => {
     const lineage = lineageOf(cid);
     let { node, owner } = decl.get(id);

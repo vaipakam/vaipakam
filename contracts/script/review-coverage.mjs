@@ -270,7 +270,9 @@ export const limitOf = (ledger) => ledger?.sizeLimit?.lines ?? DEFAULT_LIMIT;
  * Which marks a piece carries. Its own entry gives them; a struct's field also
  * takes a mark from any part it was reviewed in, whatever the size limit was
  * then, as long as that part was cut from the struct's present text. So the
- * marks outlive a change of the limit and never an edit.
+ * marks outlive a change of the limit and never an edit. The cross review is
+ * the closing read of the whole struct by one reader (design §3.2), so it is
+ * taken from the struct's own entry only, never put together from parts.
  */
 export function marksReader(entries = {}) {
   const parts = new Map(); // whole hash → [{ first, last, e }]
@@ -283,12 +285,13 @@ export function marksReader(entries = {}) {
     const whole = piece.of ?? piece.hash;
     const [first, last] = piece.range ?? [1, piece.fields?.length ?? 0];
     const inParts = (m) => {
+      if (m === 'crossReview') return false;
       const reviewed = (parts.get(whole) ?? []).filter((p) => p.e[m]);
       if (!reviewed.length || last < first) return false;
       for (let i = first; i <= last; i++) if (!reviewed.some((p) => p.first <= i && i <= p.last)) return false;
       return true;
     };
-    return Object.fromEntries(MARKS.map((m) => [m, Boolean(entries[piece.hash]?.[m] || entries[whole]?.[m] || inParts(m))]));
+    return Object.fromEntries(MARKS.map((m) => [m, Boolean((!(piece.of && m === 'crossReview') && entries[piece.hash]?.[m]) || entries[whole]?.[m] || inParts(m))]));
   };
 }
 
@@ -449,11 +452,19 @@ export function printReport(r, log = console.log) {
  * contract each mark names; `declsAt(commit)` returns that tree's declarations
  * (or throws when the commit cannot be read). A reader mark whose reading
  * thread is the thread that wrote the fix under review is refused, and so is a
- * reviewer mark recorded while the latest planted-fault run has a miss.
+ * reviewer mark recorded while the latest planted-fault run has a miss. A
+ * cross-review mark sits on a whole declaration, never on a struct's part, and
+ * its thread is none of those that read the declaration or a part of it first.
  */
 export function ledgerProblems(ledger, declsAt) {
   const problems = [];
   const entries = ledger?.entries ?? {};
+  const readers = new Map(); // declaration hash → the threads that read it, or a part of it
+  for (const [hash, e] of Object.entries(entries)) {
+    const whole = e.of ?? hash;
+    if (!readers.has(whole)) readers.set(whole, new Set());
+    if (e.readerThread) readers.get(whole).add(e.readerThread);
+  }
   const cache = new Map();
   const planted = ledger?.plantedRuns ?? [];
   const latestMiss = planted.length && planted[planted.length - 1].missed > 0 ? planted[planted.length - 1] : null;
@@ -466,7 +477,8 @@ export function ledgerProblems(ledger, declsAt) {
     if (!MARKS.some((m) => e[m])) problems.push(`entry ${hash.slice(0, 12)}: carries no mark`);
     for (const k of Object.keys(e)) if (![...MARKS, 'commit', 'readerThread', 'fixThread', 'crossReviewThread', 'recordedAt', 'contracts', 'of', 'fields'].includes(k)) problems.push(`entry ${hash.slice(0, 12)}: unknown field ${k} (the ledger holds marks only)`);
     if (e.crossReview && !e.crossReviewThread) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark names no thread`);
-    if (e.crossReview && e.crossReviewThread && e.crossReviewThread === e.readerThread) {
+    if (e.crossReview && e.of !== undefined) problems.push(`entry ${hash.slice(0, 12)}: a cross-review mark on a part: the closing read is of the whole struct, so its mark goes on the struct's own entry`);
+    if (e.crossReview && e.crossReviewThread && readers.get(e.of ?? hash).has(e.crossReviewThread)) {
       problems.push(`entry ${hash.slice(0, 12)}: the cross review was made by the thread that made the first reader pass`);
     }
     if (e.reader && e.readerThread && e.fixThread && e.readerThread === e.fixThread) {

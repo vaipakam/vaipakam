@@ -626,22 +626,36 @@ test('parts: a struct over the limit is cut at its fields, in order, whole and o
 });
 
 const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
-const FOUR = ['reader', 'reviewer', 'specification', 'crossReview'];
+const THREE = ['reader', 'reviewer', 'specification'];
+/** The closing read of the whole struct: one entry, on the struct itself. */
+const closing = (d, thread = 'X1') => [d.hash, { crossReview: 'C1', crossReviewThread: thread, commit: 'abcdef1', ...made('LibStore', 'crossReview') }];
 
 test('parts: not covered while any part lacks a mark, nor after an edit to any field (§10.34)', () => {
   const ledger = (entries) => ({ sizeLimit: { lines: 4 }, entries: Object.fromEntries(entries) });
   const rows = (list, l) => buildReport(list, l, {}).uncovered.filter((u) => u.declaration.includes(':LibStore.Big'));
   const count = partsOf(BIG, 4).length;
   assert.equal(rows(BEFORE, ledger([])).length, count, 'the report counts the parts');
-  assert.equal(rows(BEFORE, ledger([part(BIG, 1, 2, FOUR)])).length, count - 1);
-  assert.ok(rows(BEFORE, ledger([part(BIG, 1, 2, FOUR), part(BIG, 3, 5, FOUR.slice(0, 3))])).length > 0, 'one mark missing');
-  const all = ledger([part(BIG, 1, 2, FOUR), part(BIG, 3, 5, FOUR)]);
+  assert.equal(rows(BEFORE, ledger([part(BIG, 1, 2, THREE), closing(BIG)])).length, count - 1);
+  assert.ok(rows(BEFORE, ledger([part(BIG, 1, 2, THREE), part(BIG, 3, 5, THREE.slice(0, 2)), closing(BIG)])).length > 0, 'one mark missing');
+  const all = ledger([part(BIG, 1, 2, THREE), part(BIG, 3, 5, THREE), closing(BIG)]);
   assert.deepEqual(rows(BEFORE, all), []);
   assert.equal(rows(EDITED, all).length, count, 'an edit to one field takes every part\'s marks');
 });
 
+test('parts: the cross review is one closing read of the whole, never put together from parts (§3.2)', () => {
+  const four = [...THREE, 'crossReview'];
+  const parts = [part(BIG, 1, 2, four), part(BIG, 3, 5, four)];
+  const marks = marksReader(Object.fromEntries(parts));
+  for (const p of partsOf(BIG, 4)) assert.equal(marks(p).crossReview, false, p.label);
+  const p = (...entries) => lp({ entries: Object.fromEntries(entries) }, () => BEFORE).join('\n');
+  assert.match(p([parts[0][0], { ...parts[0][1], crossReviewThread: 'X1' }]), /cross-review mark on a part/);
+  const read = (first, last, thread) => { const [k, e] = part(BIG, first, last, THREE); return [k, { ...e, readerThread: thread }]; };
+  assert.equal(p(read(1, 2, 'T1'), read(3, 5, 'T2'), closing(BIG)), '');
+  assert.match(p(read(1, 2, 'T1'), read(3, 5, 'T2'), closing(BIG, 'T2')), /made by the thread that made the first reader pass/);
+});
+
 test('parts: marks outlive a change of the size limit', () => {
-  const entries = Object.fromEntries([part(BIG, 1, 2, FOUR), part(BIG, 3, 5, FOUR)]);
+  const entries = Object.fromEntries([part(BIG, 1, 2, THREE), part(BIG, 3, 5, THREE), closing(BIG)]);
   const marks = marksReader(entries);
   for (const limit of [1000, 7, 3]) for (const p of partsOf(BIG, limit)) assert.ok(marks(p).reader && marks(p).crossReview, `${limit}: ${p.label}`);
 });

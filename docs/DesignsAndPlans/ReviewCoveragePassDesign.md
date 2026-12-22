@@ -259,7 +259,9 @@ part inside the limit), and the ledger holds it as its parts:
   to one field changes the whole declaration's hash, and with it every
   part's standing, because a storage layout is read as one thing.
 - Its cross review is the closing read of the whole (section 3.6), by one
-  reader, which looks for what the parts cannot show each other.
+  reader, which looks for what the parts cannot show each other. Its mark is
+  recorded on the whole struct, never on a part, and the reader is none of
+  the threads that read a part first.
 
 Each part takes as many fields as the limit in force allows, and its entry
 records which fields it held. A mark therefore stands for those fields, not
