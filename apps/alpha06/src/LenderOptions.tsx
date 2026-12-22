@@ -1,3 +1,5 @@
+import { ListingEstimate, Providers } from "./ExitPreview.tsx"
+import {parse} from "./model.ts"
 import { LoanSummary } from './LoanSummary.tsx'
 import { SalePermission } from './SalePermission.tsx'
 import { BuyerSearch } from './BuyerSearch.tsx'
@@ -21,7 +23,7 @@ const labels = new Map<string, string>([
   [toFunctionSelector('EnforcedPause()'), 'Protocol paused'],
 ])
 function verdict(choice: Choice) {
-  if (choice.open && !choice.refusals.length) return 'Position checks passed'
+  if (choice.open && !choice.refusals.length) return 'Eligible for a quote'
   return (
     choice.refusals
       .map(
@@ -159,6 +161,7 @@ function Exit({ s, review }: Props) {
                           setHours(x)
                           agree(false)
                         })}
+                        <ListingEstimate s={s} rate={rate} hours={hours}/>
                         <label>
                           <input type="checkbox" checked={consent} onChange={(e) => agree(e.target.checked)} /> I accept
                           the risks and terms of listing my whole position, including a possible discount and transfer
@@ -175,11 +178,13 @@ function Exit({ s, review }: Props) {
                           Ceiling {exact(options.advanceCeiling)} {coin} before slot checks. An advance creates debt and
                           restricts sales.
                         </small>
-                        {address}
                         {field('Advance amount · ' + coin, amount, setAmount)}
+                        <Providers key={amount} s={s} n={parse(amount)} review={review}/>
+                        <details><summary>Enter provider details manually</summary>{address}
                         <button onClick={() => review({ kind: 'advance', amount, source: { kind: 2, ref, slot } })}>
                           Review advance
                         </button>
+                        </details>
                       </>
                     )}
                   </section>

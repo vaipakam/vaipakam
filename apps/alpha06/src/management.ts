@@ -357,18 +357,11 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     }
     case 'advance': {
       requireState(!borrower && options?.borrowAgainstIt.open)
-      const { slotOwner, slot } = buyer(2, intent.source.ref, intent.source.slot)
       const amount = parse(intent.amount)
       requireState(amount > 0n)
-      const q = await read<{
-        amount: bigint
-        rateBps: bigint
-        received: bigint
-        fee: bigint
-        interestToGraceEnd: bigint
-        refusals: unknown[]
-      }>('previewAdvance', token, account, slotOwner, slot, amount)
-      if (q.refusals.length || q.amount !== amount || !q.received) throw Error('The slot cannot fund this advance.')
+      const q=await advanceQuote(s,intent.source,amount)
+      if(!q)throw Error('The slot cannot fund this advance.')
+      const {slotOwner,slot}=q
       method = 'takeAdvance'
       args = [token, slotOwner, slot, amount, q.rateBps, q.received, deadline]
       title = 'Take advance'
@@ -523,4 +516,9 @@ export async function submitManagement(r: Review, progress: Progress) {
     undefined,
     abi,
   )(next.method, next.args)
+}
+export async function advanceQuote(s:State,source:Source,amount:bigint){
+ const {slotOwner,slot}=buyer(2,source.ref,source.slot)
+ const q=await s.read<{amount:bigint;rateBps:bigint;received:bigint;fee:bigint;interestToGraceEnd:bigint;refusals:unknown[]}>('previewAdvance',s.token,s.p.account,slotOwner,slot,amount)
+ return !q.refusals.length&&amount>0n&&q.amount===amount&&q.received>0n?{...q,slotOwner,slot}:undefined
 }

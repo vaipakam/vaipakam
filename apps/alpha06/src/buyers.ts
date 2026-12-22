@@ -61,3 +61,27 @@ export async function discover(p: Holding, page = 0) {
     more: !!((orders && orders[1] > offset + 16n) || (balances && balances[1] > offset + 16n)),
   }
 }
+
+import {advanceQuote,type State} from './management.ts'
+export async function advancePage(s:State,n:bigint,page:number){
+ if(!s.options?.borrowAgainstIt.open||n<=0n)throw Error('Unavailable')
+ const {principalAsset:asset,collateralAsset:pledge}=s.loan
+ const offset=BigInt(page)*8n
+ const [balances,total]=await s.read<[Balance[],bigint]>('getFundedBalances',offset,8n)
+ const rows=[]
+ let partial=false
+ for(const b of balances){
+  if(b.balance<n || b.lendingAsset.toLowerCase()!==asset.toLowerCase()||b.owner.toLowerCase()===s.p.account.toLowerCase())continue
+  const slots=await s.read<Slot[]>('getOwnerAssetSlots',b.owner,asset).catch(()=>undefined)
+  if(!slots)partial=true
+  for(const item of slots??[]){
+   if(item.collateralAsset.toLowerCase()!==pledge.toLowerCase())continue
+   const source={kind:2,ref:b.owner,slot:String(item.slot)}
+   try {
+    const q=await advanceQuote(s,source,n)
+    if(q)rows.push({source,q})
+   }catch{partial=true}
+  }
+ }
+ return {rows,partial,more:total>offset+8n}
+}
