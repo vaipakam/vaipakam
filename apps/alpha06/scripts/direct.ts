@@ -298,7 +298,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     await sender(admin,local.provider,()=>{})('setAdvancesEnabled',[true],diamond,abi)
     await sender(admin,local.provider,()=>{})('setMinIntentFillNumeraire',[parseEther('20')],diamond,abi)
     const data=await automatic({...buyer,coin:'mUSDC'})
-    const rule={kind:'Create rule' as const,plan:{pair,continuous:false,days:5,until:data.timestamp+864000n,cap:amount,min:amount/2n,rate:550,ltv:4500}}
+    const rule={kind:'Create rule' as const,plan:{pair,continuous:false,days:5,until:data.timestamp+864000n,cap:amount,min:amount/2n,rate:550,ltv:data.limits[assets.WETH.toLowerCase()]}}
     await sendAuto(data,rule,await previewAuto(data,rule),()=>{})
     for(let i=0;i<2;i++){
       const d=await automatic({...buyer,coin:'mUSDC'})
@@ -310,6 +310,25 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     await provider.request({method:'anvil_mine',params:['0x30','0xa']} as never)
     const free=async()=>(await balances(seller.account,seller.provider)).tokens.find(t=>t.coin==='mUSDC')!.free
     const initial=await free()
+    await isolated(async()=>{
+      const slotAbi=parseAbi(['function setBuyingSlot(address,address,uint8,bool)','function sellToSlot(uint256,address,uint8,uint256,uint64) returns(uint256)'])
+      const send=sender(buyer.account,buyer.provider,()=>{},false,undefined,slotAbi)
+      await send('setBuyingSlot',[assets.mUSDC,assets.WETH,0,true])
+      await provider.request({method:'anvil_mine',params:['0x30','0xa']} as never)
+      const q=await discover(sellerLoan)
+      assert.ok(q.quotes.some(item=>item.source.kind===2&&item.source.ref.toLowerCase()===buyer.account.toLowerCase()),'Missing buying slot')
+      const end=(await manage(sellerLoan)).at+3600n
+      const runSale=()=>send('sellToSlot',[BigInt(id),buyer.account,0,0n,end])
+      await assert.rejects(runSale())
+      const permission=await reviewManagement(sellerLoan,{kind:'setRule',mode:2,price:'98.5',earliest:0n,end,consent:true})
+      await submitManagement(permission,()=>{})
+      await runSale()
+      assert.equal(await free(),initial+parseEther('98.5'))
+      const holder=(await inventory(buyer.account,buyer.provider)).loans.find(x=>x.id===id&&!x.borrower)
+      assert.ok(holder)
+      assert.equal((await manage(holder)).instruction?.[1],false)
+      console.log('Verified funded slot discovery and third-party instructed sale')
+    })
     const reviewed=await reviewManagement(sellerLoan,advance)
     await provider.request({method:'evm_mine'} as never)
     await submitManagement(reviewed,()=>{})
