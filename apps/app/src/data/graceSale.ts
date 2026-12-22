@@ -12,12 +12,12 @@ import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { Address, PublicClient } from 'viem';
 import {
-  graceStandingBlocks,
+  gracePostureBlock,
   graceWillRetry,
   parseGraceRelayPosture,
   type GraceRelayPosture,
   type GraceRelayStatus,
-  type GraceStandingBlock,
+  type GracePublicBlock,
 } from '@vaipakam/lib/graceRelay';
 import { graceShownToBuyers, type GraceShownToBuyers } from '@vaipakam/lib/graceSaleOrder';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -283,11 +283,11 @@ export async function readGraceRelayPosture(
 /** Why this service may not send an order on `chainId` to the order relay:
  *  a standing reason, its automatic sending switched off, or `unknown` when
  *  its posture could not be read; null when nothing stops it. */
-export type GraceRelayBlock = GraceStandingBlock | 'retry_off' | 'unknown' | null;
+export type GraceRelayBlock = GracePublicBlock | 'retry_off' | 'unknown' | null;
 
 export function graceRelayBlock(posture: GraceRelayPostureRead | undefined, chainId: number): GraceRelayBlock {
   if (posture === undefined || posture === 'absent' || posture === 'unread') return 'unknown';
-  return graceStandingBlocks(posture, chainId)[0] ?? (posture.retryPassArmed ? null : 'retry_off');
+  return gracePostureBlock(posture, chainId) ?? (posture.retryPassArmed ? null : 'retry_off');
 }
 
 /** What the card says about buyers seeing one order, from its hash, the
@@ -315,7 +315,7 @@ export function graceOrderSending(
     shown,
     lastError,
     block: over ? null : graceRelayBlock(posture, chainId),
-    retried: known !== null && graceWillRetry(status, known.retryPassArmed, graceStandingBlocks(known, chainId)),
+    retried: known !== null && graceWillRetry(status, known.retryPassArmed, gracePostureBlock(known, chainId) !== null),
   };
 }
 

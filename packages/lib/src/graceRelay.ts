@@ -23,9 +23,27 @@ export const GRACE_STANDING_BLOCKS = [
 ] as const;
 export type GraceStandingBlock = (typeof GRACE_STANDING_BLOCKS)[number];
 
+/** What a public answer says of a standing reason: whether the relay serves
+ *  the network at all, or this service is not set up for it. Which part of the
+ *  set-up is missing stays in the logs, the record and the keeper's answer. */
+export const GRACE_PUBLIC_BLOCKS = ['network_not_served', 'not_set_up_here'] as const;
+export type GracePublicBlock = (typeof GRACE_PUBLIC_BLOCKS)[number];
+
+/** The public form of a standing reason. */
+export function gracePublicBlock(b: GraceStandingBlock): GracePublicBlock {
+  return b === 'network_not_served' ? b : 'not_set_up_here';
+}
+
+/** The public form of a recorded error: every public read of the record
+ *  states this one, never the recorded code itself. */
+export function gracePublicError(recorded: string | null): string | null {
+  return oneOf(GRACE_STANDING_BLOCKS, recorded) ? gracePublicBlock(recorded) : recorded;
+}
+
 /** The reasons that belong to one attempt. */
 export type GracePassingError =
   | 'relay_budget' // the shared relay budget refused the call
+  | 'time_ran_out' // no time was left to call the relay, so it was not called
   | 'chain_unreadable' // the order could not be read from the chain
   | 'order_not_live' // the chain read does not show an order buyers can fill
   | 'relay_unreachable' // no answer, or a server error, from the relay
@@ -45,12 +63,14 @@ export interface GraceHandoff {
 /** `GET /intent/grace/relay-posture`. A network not listed is not served. */
 export interface GraceRelayPosture {
   retryPassArmed: boolean;
-  chains: { chainId: number; blocks: GraceStandingBlock[] }[];
+  chains: { chainId: number; block: GracePublicBlock | null }[];
 }
 
-/** What stops `chainId`'s orders for good, by the posture. */
-export function graceStandingBlocks(posture: GraceRelayPosture, chainId: number): GraceStandingBlock[] {
-  return posture.chains.find((c) => c.chainId === chainId)?.blocks ?? ['network_not_served'];
+/** What stops `chainId`'s orders for good, by the posture; null when nothing
+ *  does. */
+export function gracePostureBlock(posture: GraceRelayPosture, chainId: number): GracePublicBlock | null {
+  const c = posture.chains.find((x) => x.chainId === chainId);
+  return c ? c.block : 'network_not_served';
 }
 
 /** Whether an order with this status is sent without anyone asking; `null` is
@@ -58,9 +78,10 @@ export function graceStandingBlocks(posture: GraceRelayPosture, chainId: number)
 export function graceWillRetry(
   status: GraceRelayStatus | null,
   retryPassArmed: boolean,
-  blocks: readonly GraceStandingBlock[],
+  /** A standing reason stops the order's network. */
+  stopped: boolean,
 ): boolean {
-  return retryPassArmed && blocks.length === 0 && (status === null || status === 'sent' || status === 'failed');
+  return retryPassArmed && !stopped && (status === null || status === 'sent' || status === 'failed');
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -84,13 +105,8 @@ export function parseGraceRelayPosture(body: unknown): GraceRelayPosture | null 
   if (!isRecord(body) || typeof body.retryPassArmed !== 'boolean' || !Array.isArray(body.chains)) return null;
   const chains: GraceRelayPosture['chains'] = [];
   for (const c of body.chains as unknown[]) {
-    if (!isRecord(c) || !Number.isSafeInteger(c.chainId) || !Array.isArray(c.blocks)) return null;
-    const blocks: GraceStandingBlock[] = [];
-    for (const b of c.blocks as unknown[]) {
-      if (!oneOf(GRACE_STANDING_BLOCKS, b)) return null;
-      blocks.push(b);
-    }
-    chains.push({ chainId: c.chainId as number, blocks });
+    if (!isRecord(c) || !Number.isSafeInteger(c.chainId) || (c.block !== null && !oneOf(GRACE_PUBLIC_BLOCKS, c.block))) return null;
+    chains.push({ chainId: c.chainId as number, block: c.block });
   }
   return { retryPassArmed: body.retryPassArmed, chains };
 }

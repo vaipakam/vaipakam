@@ -499,13 +499,8 @@ export function relayBlockLine(block: GraceRelayBlock): string | null {
       return null;
     case 'network_not_served':
       return copy.graceSale.relayNotServed;
-    case 'deployment_missing':
-    case 'rpc_missing':
-      return copy.graceSale.relayNoNetwork;
-    case 'relay_key_missing':
-      return copy.graceSale.relayNoKey;
-    case 'limiter_missing':
-      return copy.graceSale.relayNoLimit;
+    case 'not_set_up_here':
+      return copy.graceSale.relayNotSetUp;
     case 'retry_off':
       return copy.graceSale.relayRetryOff;
     case 'unknown':

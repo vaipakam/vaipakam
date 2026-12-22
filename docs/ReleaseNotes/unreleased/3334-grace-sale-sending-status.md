@@ -6,7 +6,7 @@ An order has one submission at a time. A submission takes the order for a minute
 
 Before an order is sent, one call to the network answers whether it is live, what it holds and whether the borrower position it is bound to has moved. An order whose position moved is not sent. A buyback order's record and its validity are answered by one call as well.
 
-The hand-off answers whether the agent will send the order again by itself. The public read lists each network the relay serves with what stops the agent there: no contracts in its build, no connection to that network, no relay key, or no limit set for relay calls.
+The hand-off answers whether the agent will send the order again by itself. The public read lists each network the relay serves and whether the agent is set up to send there, and the loan's own record says the same. The keeper's answer names the exact reason.
 
 The loan page says what stops the sending before anyone posts an order, and beside an open order whether it is sent again. It promises that only when the agent will do it. The texts are in all ten languages. Advances #3334.
 

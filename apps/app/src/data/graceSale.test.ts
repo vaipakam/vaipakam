@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { getDeployment } from '@vaipakam/contracts/deployments';
-import { GRACE_RELAY_STATUSES, graceStandingBlocks, graceWillRetry } from '@vaipakam/lib/graceRelay';
+import { GRACE_RELAY_STATUSES, gracePostureBlock, graceWillRetry } from '@vaipakam/lib/graceRelay';
 import { copy } from '../content/copy';
 import { renderMarkup } from '../components/analytics/staticMarkup';
 import { graceOrderSending, graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceOrderSending, type GraceSaleOrder } from './graceSale';
@@ -104,7 +104,7 @@ describe('grace sale relay posture (#3334)', () => {
   const ok = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
 
   it('reads a well-formed posture and refuses anything else', async () => {
-    const p = { retryPassArmed: true, chains: [{ chainId: 8453, blocks: [] }] };
+    const p = { retryPassArmed: true, chains: [{ chainId: 8453, block: null }] };
     expect(await readGraceRelayPosture('https://agent', ok(p))).toEqual(p);
     expect(await readGraceRelayPosture('https://agent', ok({ retryPassArmed: true }))).toBe('unread');
     expect(await readGraceRelayPosture(null, ok(p))).toBe('absent');
@@ -112,10 +112,10 @@ describe('grace sale relay posture (#3334)', () => {
     expect(await readGraceRelayPosture('https://agent', failing)).toBe('unread');
   });
 
-  const base = { retryPassArmed: true, chains: [{ chainId: 8453, blocks: [] }, { chainId: 1, blocks: ['rpc_missing' as const] }] };
+  const base = { retryPassArmed: true, chains: [{ chainId: 8453, block: null }, { chainId: 1, block: 'not_set_up_here' as const }] };
   it('names what stops the sending, and unknown when the posture is unread', () => {
     expect(graceRelayBlock(base, 8453)).toBeNull();
-    expect(graceRelayBlock(base, 1)).toBe('rpc_missing');
+    expect(graceRelayBlock(base, 1)).toBe('not_set_up_here');
     expect(graceRelayBlock(base, 84532)).toBe('network_not_served');
     expect(graceRelayBlock({ ...base, retryPassArmed: false }, 8453)).toBe('retry_off');
     expect(graceRelayBlock('unread', 8453)).toBe('unknown');
@@ -124,7 +124,7 @@ describe('grace sale relay posture (#3334)', () => {
 
   it('gives every reason its own line, and none when nothing stops it', () => {
     expect(relayBlockLine(null)).toBeNull();
-    for (const b of ['network_not_served', 'deployment_missing', 'rpc_missing', 'relay_key_missing', 'limiter_missing', 'retry_off', 'unknown'] as const) {
+    for (const b of ['network_not_served', 'not_set_up_here', 'retry_off', 'unknown'] as const) {
       expect(relayBlockLine(b), b).toBeTruthy();
     }
   });
@@ -145,7 +145,7 @@ describe('grace sale relay posture (#3334)', () => {
     for (const status of [...GRACE_RELAY_STATUSES, null]) {
       for (const posture of [base, { ...base, retryPassArmed: false }]) {
         expect(graceOrderSending(status ? row(status) : null, HASH, posture, 8453).retried).toBe(
-          graceWillRetry(status, posture.retryPassArmed, graceStandingBlocks(posture, 8453)),
+          graceWillRetry(status, posture.retryPassArmed, gracePostureBlock(posture, 8453) !== null),
         );
       }
     }

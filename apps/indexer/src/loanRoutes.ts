@@ -23,6 +23,7 @@ import {
 } from '@vaipakam/lib/loanClock';
 import { readLoanClockSnapshot, type LoanClockSnapshotRead } from '@vaipakam/lib/loanClockSnapshot';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { gracePublicError } from '@vaipakam/lib/graceRelay';
 import { chainNotServed, parseChainId, requestedChainId } from './servedChain';
 import { CURSOR_KIND } from './chainIndexer';
 import { PENDING_MAX_ROWS, readPendingLane, type PendingLaneJson } from './pendingLane';
@@ -483,7 +484,7 @@ async function readGraceSaleOf(db: D1Database, chainId: number, loanId: number) 
               attempts: grace.relay_attempts ?? 0,
               lastAttemptAt: grace.relay_last_attempt_at,
               acknowledgedAt: grace.relay_acknowledged_at,
-              lastError: grace.relay_last_error,
+              lastError: gracePublicError(grace.relay_last_error),
             }
           : null,
       }

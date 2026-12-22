@@ -41,6 +41,7 @@ import {
   VaipakamNFTFacetABI,
 } from '@vaipakam/contracts/abis';
 import {
+  gracePublicBlock,
   graceWillRetry,
   type GraceHandoff,
   type GraceRelayError,
@@ -291,6 +292,10 @@ export async function relayGraceOrder(
   // and does not lengthen the wait.
   if (!(await deps.takeSlot())) {
     await finish(deps.db, o, at, { status: 'failed', lastError: 'relay_budget' }, deps.now());
+    return recorded(false);
+  }
+  if (deadline.aborted) {
+    await finish(deps.db, o, at, { status: 'failed', lastError: 'time_ran_out' }, deps.now());
     return recorded(false);
   }
   // Counted before the call, so an attempt this Worker does not live to
@@ -579,19 +584,23 @@ export async function handOffGraceOrder(
   return {
     status,
     lastError,
-    willRetry: graceWillRetry(status, isArmed(env.GRACE_SALE_RELAY_ENABLED), deps.blocks(req.chainId)),
+    willRetry: graceWillRetry(status, isArmed(env.GRACE_SALE_RELAY_ENABLED), deps.blocks(req.chainId).length > 0),
   };
 }
 
 /** What `GET /intent/grace/relay-posture` answers: whether this service
  *  sends grace orders to the order relay on its own (the retry pass is
- *  armed), and for each network the relay serves what stops it there. The
+ *  armed), and for each network the relay serves whether it is set up there,
+ *  never which part is missing (`gracePublicBlock`). The
  *  app states it before an order is posted and beside one that is open, so
  *  an order nobody will send never reads as merely "not yet". Spends nothing. */
 export function graceRelayPosture(env: Env): GraceRelayPosture {
   return {
     retryPassArmed: isArmed(env.GRACE_SALE_RELAY_ENABLED),
-    chains: [...RELAY_SERVED_CHAIN_IDS].map((chainId) => ({ chainId, blocks: graceRelayBlocks(env, chainId) })),
+    chains: [...RELAY_SERVED_CHAIN_IDS].map((chainId) => {
+      const [block] = graceRelayBlocks(env, chainId);
+      return { chainId, block: block ? gracePublicBlock(block) : null };
+    }),
   };
 }
 

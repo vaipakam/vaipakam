@@ -392,6 +392,19 @@ describe('the hand-off deadline', () => {
     }
   });
 
+  it('says failed, not sent, when the slot took all the time and the relay was never called', async () => {
+    const t = setup();
+    const c = clocks();
+    try {
+      const takeSlot = async () => (c.made.get(RELAY_CALLS_MS)!.abort(), true);
+      expect(await handOffGraceOrder(armed, req, { ...t.deps, takeSlot })).toEqual({ status: 'failed', lastError: 'time_ran_out', willRetry: true });
+      expect(t.posts).toEqual([]);
+      expect(t.row()).toMatchObject({ attempts: 0 });
+    } finally {
+      c.restore();
+    }
+  });
+
   it('ends a read at its own share or at the deadline, and sends nothing', async () => {
     for (const ms of [RELAY_READ_MS, RELAY_CALLS_MS]) {
       const t = setup();
@@ -527,6 +540,10 @@ describe('what stops a network, and what is promised (#3334)', () => {
     const p = graceRelayPosture(env());
     expect(p.retryPassArmed).toBe(true);
     expect(p.chains.map((c) => c.chainId)).toEqual([1, 8453, 42161, 10, 56, 137]);
+    // One code for any part of the set-up that is missing.
+    for (const over of [{ RPC_BASE: undefined }, { ONEINCH_API_KEY: undefined }, { ONEINCH_UPSTREAM_RATELIMIT: undefined }]) {
+      expect(graceRelayPosture(env(over)).chains.find((c) => c.chainId === CHAIN)).toEqual({ chainId: CHAIN, block: 'not_set_up_here' });
+    }
     const res = handleGraceRelayPosture(env(), 'https://app.example');
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://app.example');
     const body = await res.text();
