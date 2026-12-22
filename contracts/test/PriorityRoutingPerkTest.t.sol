@@ -34,6 +34,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  PriorityRoutingPerkTest
@@ -167,7 +168,7 @@ contract PriorityRoutingPerkTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _setPriority(bool enabled) internal {
@@ -223,7 +224,7 @@ contract PriorityRoutingPerkTest is SetupTest {
     function _postBorrower(string memory name) internal returns (uint256 offerId) {
         address creator = _newBorrower(name);
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -255,7 +256,10 @@ contract PriorityRoutingPerkTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

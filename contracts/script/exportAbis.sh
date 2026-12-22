@@ -123,7 +123,8 @@ FACETS=(
   "OfferCreateFacet"  # createOffer / getUserVault
   "OfferAcceptFacet"  # acceptOffer / acceptOfferInternal
   "OfferCancelFacet"  # getOffer (offer hydration in offerMatcher detector — moved from OfferFacet in EIP-170 split)
-  "OfferMatchFacet"   # previewMatch, matchOffers — current home of the matcher selectors after the facet split
+  "OfferMatchFacet"   # matchOffers — current home of the matcher write selector after the facet split
+  "MatchPreviewFacet" # #4734 — previewMatch (the matcher detector's pre-submit check), moved off OfferMatchFacet
   "ConfigFacet"       # getInternalMatchConfigBundle — kill-switch + tunables read by the internalMatcher detector
   "AdminFacet"        # T-092 #518 — getAutoExtendEnabled (admin kill switch read by autoExtendDetector)
   "AutoLifecycleFacet" # T-092 #518 — extendLoanInPlace / getAutoExtendWindow (autoExtendDetector)

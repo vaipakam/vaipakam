@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibRefinanceRequest} from "./LibRefinanceRequest.sol";
@@ -119,11 +120,8 @@ library LibAutoRefinanceCheck {
         // identity gate, so a mismatched offer must take the legacy
         // fresh-pledge path (where any compatible collateral is allowed)
         // rather than be advertised as an unfillable carry-over.
-        if (
-            collateralAmount != loan.collateralAmount ||
-            collateralTokenId != loan.collateralTokenId ||
-            collateralQuantity != loan.collateralQuantity
-        ) {
+        (uint256 loanAmount, uint256 loanTokenId, uint256 loanQuantity) = LibLoanCollateral.amountTokenQuantity(loan);
+        if (collateralAmount != loanAmount || collateralTokenId != loanTokenId || collateralQuantity != loanQuantity) {
             return false;
         }
         // (5) #576 Codex P2 — the old loan's collateral lien must be LIVE to
@@ -209,11 +207,14 @@ library LibAutoRefinanceCheck {
         uint256 effMax = offer.amountMax == 0 ? offer.amount : offer.amountMax;
         if (offer.amount != effMax) return false;
         if (offer.amount != oldLoan.principal) return false;
+        // #4537 — the offer's one collateral asset and its type, read once.
+        address cAsset = LibLoanCollateral.asset(offer);
+        LibVaipakam.AssetType cType = LibLoanCollateral.assetType(offer);
         // Asset continuity (inlined to avoid a circular LibOfferMatch import).
         if (
             offer.lendingAsset != oldLoan.principalAsset ||
-            offer.collateralAsset != oldLoan.collateralAsset ||
-            offer.collateralAssetType != oldLoan.collateralAssetType ||
+            cAsset != LibLoanCollateral.asset(oldLoan) ||
+            cType != LibLoanCollateral.assetType(oldLoan) ||
             offer.prepayAsset != oldLoan.prepayAsset ||
             offer.assetType != LibVaipakam.AssetType.ERC20 ||
             oldLoan.assetType != LibVaipakam.AssetType.ERC20
@@ -243,10 +244,10 @@ library LibAutoRefinanceCheck {
                 s,
                 oldLoanId,
                 offer.creator,
-                offer.collateralAmount,
+                LibLoanCollateral.amount(offer),
                 offer.collateralAmountMax,
-                offer.collateralTokenId,
-                offer.collateralQuantity
+                LibLoanCollateral.tokenId(offer),
+                LibLoanCollateral.quantity(offer)
             )
         ) return false;
         // #595 round-2/3 — the atomic refinance runs the new loan's
@@ -257,7 +258,7 @@ library LibAutoRefinanceCheck {
         // enrolled loan can carry illiquid ERC20 / NFT collateral, and either
         // asset can lose its liquidity/depth after origination).
         if (
-            OracleFacet(address(this)).checkLiquidity(offer.collateralAsset) !=
+            OracleFacet(address(this)).checkLiquidity(cAsset) !=
             LibVaipakam.LiquidityStatus.Liquid ||
             OracleFacet(address(this)).checkLiquidity(offer.lendingAsset) !=
             LibVaipakam.LiquidityStatus.Liquid
@@ -270,23 +271,23 @@ library LibAutoRefinanceCheck {
         // ERC20 `collateralAmount` (which is structurally 0 for NFT collateral),
         // so compare against the encoded value, not the raw `collateralAmount`.
         uint256 expectedLienAmount;
-        if (offer.collateralAssetType == LibVaipakam.AssetType.ERC721) {
+        if (cType == LibVaipakam.AssetType.ERC721) {
             expectedLienAmount = 1;
         } else if (
-            offer.collateralAssetType == LibVaipakam.AssetType.ERC1155
+            cType == LibVaipakam.AssetType.ERC1155
         ) {
-            expectedLienAmount = offer.collateralQuantity;
+            expectedLienAmount = LibLoanCollateral.quantity(offer);
         } else {
-            expectedLienAmount = offer.collateralAmount;
+            expectedLienAmount = LibLoanCollateral.amount(offer);
         }
         LibVaipakam.Encumbrance storage lien = s.loanCollateralLien[oldLoanId];
         if (
             lien.released ||
             lien.user != offer.creator ||
-            lien.asset != offer.collateralAsset ||
-            lien.tokenId != offer.collateralTokenId ||
+            lien.asset != cAsset ||
+            lien.tokenId != LibLoanCollateral.tokenId(offer) ||
             lien.amount != expectedLienAmount ||
-            lien.assetType != offer.collateralAssetType
+            lien.assetType != cType
         ) return false;
         return true;
     }
@@ -365,10 +366,11 @@ library LibAutoRefinanceCheck {
         // `LibOfferMatch.assertAssetContinuity`; a mismatch would
         // surface as a delayed refinance failure with the new loan
         // already created.
+        (address loanCollateral, LibVaipakam.AssetType loanCollateralType) = LibLoanCollateral.assetAndType(loan);
         if (
             offerLendingAsset != loan.principalAsset ||
-            offerCollateralAsset != loan.collateralAsset ||
-            offerCollateralAssetType != loan.collateralAssetType ||
+            offerCollateralAsset != loanCollateral ||
+            offerCollateralAssetType != loanCollateralType ||
             offerAssetType != LibVaipakam.AssetType.ERC20 ||
             offerPrepayAsset != loan.prepayAsset
         ) {

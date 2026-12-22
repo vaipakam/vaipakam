@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -251,7 +252,7 @@ contract PrecloseOffsetFacet is
         if (loan.assetType != LibVaipakam.AssetType.ERC20)
             revert InvalidOfferTerms();
         // Enforce same asset types as original loan (README General Rules)
-        if (collateralAsset != loan.collateralAsset) revert InvalidOfferTerms();
+        if (collateralAsset != LibLoanCollateral.asset(loan)) revert InvalidOfferTerms();
         if (prepayAsset != loan.prepayAsset) revert InvalidOfferTerms();
         // #1032 (L-c) — seconds-precise maturity bound (not the up-rounded
         // whole-day `_remainingDays`): the replacement term must not carry the
@@ -268,7 +269,7 @@ contract PrecloseOffsetFacet is
                 > LibLoanClock.maturity(loan)
         ) revert InvalidOfferTerms();
         // Lender-favorability: collateral from new borrower must not be less than original
-        if (collateralAmount < loan.collateralAmount)
+        if (collateralAmount < LibLoanCollateral.amount(loan))
             revert InsufficientCollateral();
     }
 
@@ -611,9 +612,9 @@ contract PrecloseOffsetFacet is
         params.quantity = loan.quantity;
         params.creatorRiskAndTermsConsent = creatorRiskAndTermsConsent;
         params.prepayAsset = prepayAsset;
-        params.collateralAssetType = loan.collateralAssetType;
-        params.collateralTokenId = loan.collateralTokenId;
-        params.collateralQuantity = loan.collateralQuantity;
+        params.collateralAssetType = LibLoanCollateral.assetType(loan);
+        params.collateralTokenId = LibLoanCollateral.tokenId(loan);
+        params.collateralQuantity = LibLoanCollateral.quantity(loan);
         // #183 (PR #187 Codex P1) — Phase 2 OfferCreateFacet rejects
         // `amountMax == 0` / `interestRateBpsMax == 0` (and
         // `collateralAmountMax == 0` for ERC20+ERC20 non-sale-vehicle
@@ -830,11 +831,11 @@ contract PrecloseOffsetFacet is
 
         // Record borrower's claimable (collateral stays in borrower's vault)
         s.borrowerClaims[originalLoanId] = LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
-            amount: loan.collateralAmount,
-            assetType: loan.collateralAssetType,
-            tokenId: loan.collateralTokenId,
-            quantity: loan.collateralQuantity,
+            asset: LibLoanCollateral.asset(loan),
+            amount: LibLoanCollateral.amount(loan),
+            assetType: LibLoanCollateral.assetType(loan),
+            tokenId: LibLoanCollateral.tokenId(loan),
+            quantity: LibLoanCollateral.quantity(loan),
             claimed: false
         });
         // #998 S10 (#1006 / #1132) — Class A: the lender side is registered by

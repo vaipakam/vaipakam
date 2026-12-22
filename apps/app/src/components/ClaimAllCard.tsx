@@ -34,7 +34,7 @@ import type { ClaimableLoan } from '../data/claimables';
 import { useInteractionRewards } from '../data/rewards';
 import { useClaimPayoutText } from '../data/useClaimPayout';
 import { useVpfi } from '../data/vpfi';
-import { assertRewardRecipientNotBarredLive, useRewardBarCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import {
   buildClaimAllItems,
   claimAllView,
@@ -79,7 +79,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
   // or marked while the oracle is unreachable; Codex #2489 r8), since the
   // batch's reward leg refuses exactly that; the live re-read below answers
   // the same way at submit time.
-  const sanctions = useRewardBarCheck();
+  const sanctions = useRecipientBarCheck();
   const sanctionsClear = sanctions.ready && !sanctions.barred;
 
   // Protected account mode: where what this batch pays lands, and whether
@@ -278,7 +278,7 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       // an unmarked wallet here while the contract would pay it, and a marked
       // wallet is refused here as it would be there. The re-read only spares a
       // doomed signature.
-      await assertRewardRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
+      await assertRecipientNotBarredLive(publicClient, walletChain.diamondAddress, address);
       const chosen = items.filter((i) => isSelected(i.key));
       if (chosen.length === 0) return;
       const calls = encodeClaimAllCalls(chosen);
@@ -295,6 +295,10 @@ export function ClaimAllCard({ loans }: { loans: ClaimableLoan[] }) {
       // Post-receipt re-derivation surfaces per-item outcome: claimed
       // items disappear from these lists; skipped items remain.
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
+      // #4537 C4 — a borrower claim also releases a basket's held rest.
+      void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
+      // A lender claim or its retry also moves basket slices (Codex #4824 r7).
+      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
       void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
     } catch (err) {

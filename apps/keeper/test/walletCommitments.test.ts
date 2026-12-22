@@ -127,22 +127,35 @@ describe('readWalletCommitments', () => {
 describe('d1SignedOfferSigners', () => {
   it('names the signers with an offer that can still fill, reading a long list in chunks', async () => {
     const { d1 } = createSharedD1();
-    const put = (n: number, status: string, expiresAt: number, deadline: number) =>
-      d1
-        .prepare(
-          `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type, lending_asset, collateral_asset,
-             duration_days, asset_type, collateral_asset_type, interest_rate_bps, interest_rate_bps_max, amount, amount_max,
-             collateral_amount, collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at)
-           VALUES (1, ?1, ?2, '{}', '0x', 0, '0x1', '0x2', 30, 0, 0, 100, 0, '1', '0', '1', '0', 0, ?3, ?4, '0', ?5, 0, 0)`,
-        )
-        .bind(`0x${n.toString(16).padStart(64, '0')}`, addr(n), expiresAt, deadline, status)
+    /** An order as the current route stores it, unless `over` says otherwise. */
+    const put = (n: number, status: string, expiresAt: number, deadline: number, over: Record<string, unknown> = {}) => {
+      const row: Record<string, unknown> = {
+        chain_id: 1, order_hash: `0x${n.toString(16).padStart(64, '0')}`, signer: addr(n), order_json: '{}', signature: '0x',
+        offer_type: 0, lending_asset: '0x1', collateral_asset: '0x2', duration_days: 30, asset_type: 0, collateral_asset_type: 0,
+        interest_rate_bps: 100, interest_rate_bps_max: 0, amount: '1', amount_max: '0', collateral_amount: '1', collateral_amount_max: '0',
+        fill_mode: 0, expires_at: expiresAt, deadline, nonce: '0', status, created_at: 0, updated_at: 0, public_from: 0, min_term_days: 1,
+        ...over,
+      };
+      return d1
+        .prepare(`INSERT INTO signed_offers (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`)
+        .bind(...Object.values(row))
         .run();
+    };
+    const dated = (daysLeft: number, minTerm: number) => ({
+      offer_type: 1, duration_days: 0, min_term_days: minTerm, order_json: JSON.stringify({ dueBy: String(NOW + daysLeft * 86_400) }),
+    });
     await put(1, 'active', 0, 0);
     await put(2, 'active', NOW - 1, 0); // expired
     await put(3, 'active', 0, NOW - 1); // signature past its deadline
     await put(4, 'filled', 0, 0);
+    await put(5, 'active', 0, 0, { min_term_days: null }); // stored in an older release's shape: never fills
+    await put(6, 'active', 0, 0, dated(30, 31)); // its term no longer admits its monthly schedule
+    await put(7, 'active', 0, 0, dated(31, 31)); // still does
+    await put(8, 'active', 0, 0, { public_from: null }); // held for a named wallet, which can fill it
+    await put(9, 'active', 0, 0, { public_from: NOW + 999 }); // open to its list now, to all later
+    await put(10, 'active', 0, 0, { replay_pending_through: 5 }); // its signature may still be good
     await put(150, 'active', NOW + 10, NOW + 10);
     const wallets = Array.from({ length: 200 }, (_, i) => addr(i + 1).toUpperCase().replace('0X', '0x'));
-    expect([...(await d1SignedOfferSigners(d1 as never, 1, wallets, NOW))!].sort()).toEqual([addr(1), addr(150)]);
+    expect([...(await d1SignedOfferSigners(d1 as never, 1, wallets, NOW))!].sort()).toEqual([1, 7, 8, 9, 10, 150].map(addr).sort());
   });
 });

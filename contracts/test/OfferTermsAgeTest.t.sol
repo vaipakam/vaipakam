@@ -10,11 +10,13 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title  OfferTermsAgeTest
 /// @notice #3443 — an offer can be filled only once its terms have stood the
@@ -80,7 +82,10 @@ contract OfferTermsAgeTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
@@ -123,13 +128,16 @@ contract OfferTermsAgeTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
     function _createLender(uint64 expiresAt) internal returns (uint256) {
         vm.prank(lender);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildLenderParams(expiresAt),
             type(uint64).max
         );
@@ -137,7 +145,7 @@ contract OfferTermsAgeTest is SetupTest {
 
     function _createBorrower(uint64 expiresAt) internal returns (uint256) {
         vm.prank(borrower);
-        return OfferCreateFacet(address(diamond)).createOffer(
+        return LibTestOfferPost.poster().createOffer(address(diamond), 
             _buildBorrowerParams(expiresAt),
             type(uint64).max
         );
@@ -277,7 +285,7 @@ contract OfferTermsAgeTest is SetupTest {
         uint256 freshId,
         uint256 freshAt
     ) internal {
-        LibOfferMatch.MatchResult memory r = OfferMatchFacet(address(diamond))
+        LibOfferMatch.MatchResult memory r = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderId, borrowerId, address(this), address(this));
         assertEq(
             uint256(r.errorCode),
@@ -292,7 +300,7 @@ contract OfferTermsAgeTest is SetupTest {
         OfferMatchFacet(address(diamond)).matchOffers(lenderId, borrowerId);
 
         vm.warp(freshAt + AGE);
-        r = OfferMatchFacet(address(diamond))
+        r = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderId, borrowerId, address(this), address(this));
         assertTrue(
             r.errorCode != LibOfferMatch.MatchError.TermsTooFresh,

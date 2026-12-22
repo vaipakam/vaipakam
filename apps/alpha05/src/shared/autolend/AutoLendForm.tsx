@@ -135,6 +135,11 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   const unavailable = mode === 'market' && duration > 0 &&
     (rates.error !== null || !rates.data?.some(r => r.bps !== null));
   const errors = parsed && !parsed.ok ? parsed.errors : {};
+  // #3379 B3 part 2c-3a — money added is signed with the renewal terms the
+  // balance will stand under; the owner types the limit (never pre-filled).
+  // A change that adds nothing signs nothing, so it asks for none.
+  const adds = !replaces || !/^\s*0*\.?0*\s*$/.test(input.amount);
+  const renews = !/^\s*0*\.?0*\s*$/.test(input.renewCeiling ?? '');
 
   const errorText = (field: AutoLendField, e: AutoLendError | undefined): string | null => {
     if (e === undefined || !show(field)) return null;
@@ -295,6 +300,37 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
         </div>
       ) : (
         field('days', text('autoLend.daysLabel'), format('autoLend.daysHint', { max: String(maxDays ?? '…') }), input.days, (v) => set({ days: v }), 'numeric')
+      )}
+      {adds && (
+        <fieldset className="advanced-set" data-testid="autolend-renewal">
+          <legend>{text('autoLend.renewTitle')}</legend>
+          {field('renewCeiling', format('autoLend.renewCeilingLabel', { symbol }), text('autoLend.renewCeilingHint'), input.renewCeiling ?? '', (v) => set({ renewCeiling: v }))}
+          {renews && (
+            <>
+              <div className="field field-check">
+                <label>
+                  <input type="checkbox" checked={input.renewInterest === true} onChange={(e) => set({ renewInterest: e.target.checked })} data-testid="autolend-renewInterest" />
+                  <span>{text('autoLend.renewInterestLabel')}</span>
+                </label>
+              </div>
+              <FormField label={text('autoLend.renewUntilLabel')} hint={text('autoLend.renewUntilHint')} error={errorText('renewUntil', errors.renewUntil)}>
+                {({ id, describedBy, invalid }) => (
+                  <input
+                    id={id}
+                    type="date"
+                    min={today}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    value={input.renewUntil ?? ''}
+                    onChange={(e) => set({ renewUntil: e.target.value })}
+                    onBlur={() => leave('renewUntil')}
+                    data-testid="autolend-renewUntil"
+                  />
+                )}
+              </FormField>
+            </>
+          )}
+        </fieldset>
       )}
       {isChange ? (
         <div className="field field-check">

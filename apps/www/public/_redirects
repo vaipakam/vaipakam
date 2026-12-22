@@ -46,3 +46,10 @@
 /ta/whitepaper /ta/help/technical 301
 /ko/overview /ko/help/overview 301
 /ko/whitepaper /ko/help/technical 301
+
+# /license/grants → the Licensor's grants list (#4447). LICENSE's Additional
+# Use Grant points here; the list itself is licensing/additional-grants.md on
+# the main branch, which can only widen (licensing/check-licenses.mjs holds
+# this line to licensing.json). 302, not 301: the address may later serve a
+# page of its own.
+/license/grants https://github.com/vaipakam/vaipakam/blob/main/licensing/additional-grants.md 302

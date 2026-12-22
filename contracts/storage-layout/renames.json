@@ -792,6 +792,22 @@
       "from": "terminalBadOrSettledCount",
       "to": "retiredTerminalBadOrSettledCount",
       "reason": "#3616 (fresh deploy only): the counter counted every loan that reached Settled, so a repaid and claimed loan read as a default. The default rate now reads the appended loansEndedBadlyCount. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 190,
+      "offset": 0,
+      "from": "cfgIntentAllowedPrincipalTokens",
+      "to": "retiredCfgIntentAllowedPrincipalTokens",
+      "reason": "#4572 (fresh deploy only): the intent route's admin token lists are removed; the route measures every amount it moves (the lot at the pre-hook, the proceeds at the post-hook, each payout leg), so a fee-on-transfer or rebasing token is handled by measurement instead of by a list. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 191,
+      "offset": 0,
+      "from": "cfgIntentAllowedCollateralTokens",
+      "to": "retiredCfgIntentAllowedCollateralTokens",
+      "reason": "#4572 (fresh deploy only): the intent route's admin token lists are removed; the route measures every amount it moves (the lot at the pre-hook, the proceeds at the post-hook, each payout leg), so a fee-on-transfer or rebasing token is handled by measurement instead of by a list. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
     }
   ]
 }

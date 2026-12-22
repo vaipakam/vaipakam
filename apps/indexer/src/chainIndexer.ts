@@ -57,7 +57,7 @@ import {
   type ReconcileOptions,
   type ReconcileReport,
 } from './loanReconcile';
-import { orphanMoveAffordable, withdrawOrphanLoan } from './loanOrphans';
+import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanOrphans';
 // #762/#766 — the terminal end-of-block states an `InternalMatchExecuted`
 // block-pinned read can land on. ONE definition, shared with the repair pass;
 // see the module for why the copy it replaced was a defect (#2190 round 3).
@@ -92,6 +92,7 @@ import {
   type RpcIdentityVerdict,
 } from '@vaipakam/lib/rpcIdentity';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
+import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
 import { activityValue, collectBatch, type ActivityValueContext } from './activityValue';
 import { PENDING_MAX_BLOCKS, PENDING_MAX_ROWS, writePendingLane, type PendingEventRow } from './pendingLane';
 import {
@@ -124,6 +125,7 @@ import {
 import {
   refreshMarketSummaries,
   MARKET_SWEEP_CURSOR_KIND,
+  MARKET_SWEEP_CHAIN_TIME_KIND,
 } from './marketSummary';
 import {
   materializeNotifications,
@@ -178,6 +180,7 @@ import {
 } from './reorgGuard';
 import { activityRefs } from '@vaipakam/lib/activityRefs';
 import { activityActor } from '@vaipakam/lib/activityActor';
+import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
 import {
   ensureActivityParticipantsBackfill,
   eventParticipants,
@@ -207,7 +210,16 @@ import {
 } from './userVaults';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
 import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
-import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
+import {
+  LISTING_SWEEP_ROTATION_KIND,
+  LOAN_HEAL_ROTATION_KIND,
+  MAX_FAILED_ROWS,
+  OFFER_HEAL_ROTATION_KIND,
+  saveRotation,
+  withRotationSave,
+} from './workRotation';
+import { recordBasketLegStamps, recordLegRead, refreshCollateralLegs, type CollateralLeg } from './collateralLegs';
+import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type PositionedLog, type RowPosition } from './lastEvent';
 
 /** Resolve a chain's deployBlock from the consolidated deployments
  *  JSON — the indexer's first-run fallback when no cursor exists. */
@@ -773,6 +785,9 @@ export async function runChainIndexer(
  * rather than racing the scan for it — the condition #2194 recorded, where
  * the sweep's 35 and the scan's ~38 were drawn concurrently from one 50.
  */
+/** The sweep covers every chain in one page, so its rotation pointer is keyed
+ *  on no chain, as the chain round robin's is. */
+const ALL_CHAINS_ID = 0;
 /** One sweep row: seven chain reads (the live-listing check first, #1481) and
  *  the OpenSea POST, then the marker write. A bound, because the sweep's
  *  client does not retry. */
@@ -789,9 +804,10 @@ export async function sweepUnpublishedListings(
   const SWEEP_BATCH = 5;
   const SWEEP_MIN_AGE_S = 60; // give the inline publish a minute.
   const cutoff = Math.floor(Date.now() / 1000) - SWEEP_MIN_AGE_S;
-  // Cap by the union of supported chain ids — a row whose chain_id
-  // is no longer in the operator's RPC set gets skipped (we can't
-  // build a client for it).
+  // Only the supported chains: a row whose chain is no longer in the
+  // operator's RPC set has no client to be read with. Asked in the selection,
+  // like everything else that makes a row untryable, so no such row takes a
+  // place in the page (#4944 r5).
   const chains = getChainConfigs(env);
   if (chains.length === 0) return;
   const chainById = new Map(chains.map((c) => [c.id, c]));
@@ -808,7 +824,7 @@ export async function sweepUnpublishedListings(
   const nowSec = Math.floor(Date.now() / 1000);
   if (!affords(budget, { external: 0, d1Queries: 1 })) return;
   const rows = await env.DB.prepare(
-    `SELECT chain_id, loan_id, order_hash, ask_price, conduit_key,
+    `SELECT rowid AS turn, chain_id, loan_id, order_hash, ask_price, conduit_key,
             salt, executor, tx_hash, fee_legs_json,
             end_ask_price, auction_end_time, auction_mode
        FROM prepay_listings
@@ -816,11 +832,14 @@ export async function sweepUnpublishedListings(
         AND posted_at <= ?
         AND (auction_mode IS NULL OR auction_mode != 1
              OR auction_end_time IS NULL OR auction_end_time > ?)
-      ORDER BY posted_at ASC
+        AND chain_id IN (SELECT value FROM json_each(?))
+        AND conduit_key IS NOT NULL AND salt IS NOT NULL AND executor IS NOT NULL
+      ORDER BY (rowid > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, rowid ASC
       LIMIT ?`,
   )
-    .bind(cutoff, nowSec, SWEEP_BATCH)
+    .bind(cutoff, nowSec, JSON.stringify([...chainById.keys()]), ALL_CHAINS_ID, LISTING_SWEEP_ROTATION_KIND, SWEEP_BATCH)
     .all<{
+      turn: number;
       chain_id: number;
       loan_id: number;
       order_hash: string;
@@ -837,110 +856,118 @@ export async function sweepUnpublishedListings(
 
   if (!rows.results || rows.results.length === 0) return;
 
-  for (const row of rows.results) {
-    const chain = chainById.get(row.chain_id);
-    if (!chain) continue;
-    // Backfill rows from before step-14 won't have conduit_key /
-    // salt / executor — skip them. The proper migration window for
-    // those is the original-tx redrive, which is out of scope here.
-    if (!row.conduit_key || !row.salt || !row.executor) continue;
-    if (!affords(budget, SWEEP_ROW_COST)) {
-      console.warn(
-        `[chainIndexer] listing sweep stopped at loan ${row.loan_id} on chain ${row.chain_id}: ` +
-          `this invocation cannot afford another row; the rest wait for the next tick`,
+  // The rows are taken in rotation, so listings whose publish keeps failing
+  // never hold the others back.
+  let lastTried: number | null = null;
+  try {
+    for (const row of rows.results) {
+      const chain = chainById.get(row.chain_id);
+      // Backfill rows from before step-14 have no conduit_key / salt / executor
+      // and the selection leaves them out. The proper migration window for
+      // those is the original-tx redrive, which is out of scope here.
+      if (!chain || !row.conduit_key || !row.salt || !row.executor) continue;
+      if (!affords(budget, withRotationSave(SWEEP_ROW_COST))) {
+        console.warn(
+          `[chainIndexer] listing sweep stopped at loan ${row.loan_id} on chain ${row.chain_id}: ` +
+            `this invocation cannot afford another row; the rest wait for the next tick`,
+        );
+        break;
+      }
+      lastTried = row.turn;
+      const client = createChainClient(chain.rpc, env.fetchFn, { retryCount: 0 });
+      // T-086 Round-5 Block A (#313) — decode the recorded fee
+      // legs from D1 back into the shape the JS reconstruction
+      // needs. Rows from before this migration have NULL
+      // fee_legs_json (= treat as fee-free for sweep purposes).
+      let feeLegs: { recipient: string; startAmount: bigint; endAmount: bigint }[] = [];
+      if (row.fee_legs_json) {
+        try {
+          const parsed = JSON.parse(row.fee_legs_json) as Array<{
+            recipient: string; startAmount: string; endAmount: string;
+          }>;
+          feeLegs = parsed.map((l) => ({
+            recipient: l.recipient,
+            startAmount: BigInt(l.startAmount),
+            endAmount: BigInt(l.endAmount),
+          }));
+        } catch {
+          // Malformed JSON should never happen (we wrote it), but
+          // fall back to fee-free rather than crashing the sweep.
+          feeLegs = [];
+        }
+      }
+      // T-086 Round-5 Block B (#309) — Dutch params from D1. Rows
+      // from before migration 0018 have NULL columns; treat them
+      // as fixed-price (mode=0 sentinel) for sweep purposes.
+      const dutch =
+        row.auction_mode === 1 && row.end_ask_price && row.auction_end_time
+          ? {
+              startAskPrice: BigInt(row.ask_price),
+              endAskPrice: BigInt(row.end_ask_price),
+              auctionEndTime: BigInt(row.auction_end_time),
+            }
+          : undefined;
+      const result = await indexerPublishPrepayListing(
+        {
+          publicClient: client,
+          diamondAddress: chain.diamond as `0x${string}`,
+          chainId: chain.id,
+          loanId: BigInt(row.loan_id),
+          txHash: row.tx_hash as `0x${string}`,
+          askPrice: BigInt(row.ask_price),
+          salt: BigInt(row.salt),
+          conduitKey: row.conduit_key as `0x${string}`,
+          executor: row.executor as `0x${string}`,
+          expectedOrderHash: row.order_hash as `0x${string}`,
+          feeLegs,
+          dutch,
+        },
+        env,
       );
-      break;
-    }
-    const client = createChainClient(chain.rpc, env.fetchFn, { retryCount: 0 });
-    // T-086 Round-5 Block A (#313) — decode the recorded fee
-    // legs from D1 back into the shape the JS reconstruction
-    // needs. Rows from before this migration have NULL
-    // fee_legs_json (= treat as fee-free for sweep purposes).
-    let feeLegs: { recipient: string; startAmount: bigint; endAmount: bigint }[] = [];
-    if (row.fee_legs_json) {
-      try {
-        const parsed = JSON.parse(row.fee_legs_json) as Array<{
-          recipient: string; startAmount: string; endAmount: string;
-        }>;
-        feeLegs = parsed.map((l) => ({
-          recipient: l.recipient,
-          startAmount: BigInt(l.startAmount),
-          endAmount: BigInt(l.endAmount),
-        }));
-      } catch {
-        // Malformed JSON should never happen (we wrote it), but
-        // fall back to fee-free rather than crashing the sweep.
-        feeLegs = [];
+      if (result.published) {
+        const now = Math.floor(Date.now() / 1000);
+        // #757 (Codex #764) — atomic published-marker. Guard the write on the
+        // SAME `order_hash` the sweep just published. If a concurrent re-price
+        // (PrepayListingUpdated) rotated the row to a new order between our SELECT
+        // and here — resetting `opensea_published_at` to NULL for the NEW order —
+        // this UPDATE matches 0 rows, so we never falsely mark the new, still-
+        // unpublished order as published; the next sweep republishes it. This
+        // closes the read-modify-write race on BOTH the legacy and DO ingest
+        // paths (the sweep has always run concurrently with the scan via
+        // `ctx.waitUntil`), which is why the sweep no longer needs to be gated
+        // off when DO ingest is enabled.
+        await env.DB.prepare(
+          `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
+             SET opensea_published_at = ?
+           WHERE chain_id = ? AND loan_id = ? AND order_hash = ?`,
+        )
+          .bind(now, chain.id, row.loan_id, row.order_hash)
+          .run();
+      } else if (result.error?.startsWith('unsupported-chain')) {
+        // Terminal sentinel — chain isn't in `OPENSEA_CHAINS` (post
+        // 2025-07-23 testnet sunset). Set `opensea_published_at = 0`
+        // so the row stops appearing in the NULL-only sweep query
+        // and doesn't starve real mainnet retries by occupying the
+        // batch budget every tick (Codex P1 on PR #315).
+        await env.DB.prepare(
+          `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
+             SET opensea_published_at = 0
+           WHERE chain_id = ? AND loan_id = ?`,
+        )
+          .bind(chain.id, row.loan_id)
+          .run();
+      } else {
+        // Transient publish failure on a supported chain — leave
+        // NULL so the next tick retries.
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[chainIndexer] sweep retry failed loan=${row.loan_id} chain=${chain.id}: ${result.error}`,
+        );
       }
     }
-    // T-086 Round-5 Block B (#309) — Dutch params from D1. Rows
-    // from before migration 0018 have NULL columns; treat them
-    // as fixed-price (mode=0 sentinel) for sweep purposes.
-    const dutch =
-      row.auction_mode === 1 && row.end_ask_price && row.auction_end_time
-        ? {
-            startAskPrice: BigInt(row.ask_price),
-            endAskPrice: BigInt(row.end_ask_price),
-            auctionEndTime: BigInt(row.auction_end_time),
-          }
-        : undefined;
-    const result = await indexerPublishPrepayListing(
-      {
-        publicClient: client,
-        diamondAddress: chain.diamond as `0x${string}`,
-        chainId: chain.id,
-        loanId: BigInt(row.loan_id),
-        txHash: row.tx_hash as `0x${string}`,
-        askPrice: BigInt(row.ask_price),
-        salt: BigInt(row.salt),
-        conduitKey: row.conduit_key as `0x${string}`,
-        executor: row.executor as `0x${string}`,
-        expectedOrderHash: row.order_hash as `0x${string}`,
-        feeLegs,
-        dutch,
-      },
-      env,
-    );
-    if (result.published) {
-      const now = Math.floor(Date.now() / 1000);
-      // #757 (Codex #764) — atomic published-marker. Guard the write on the
-      // SAME `order_hash` the sweep just published. If a concurrent re-price
-      // (PrepayListingUpdated) rotated the row to a new order between our SELECT
-      // and here — resetting `opensea_published_at` to NULL for the NEW order —
-      // this UPDATE matches 0 rows, so we never falsely mark the new, still-
-      // unpublished order as published; the next sweep republishes it. This
-      // closes the read-modify-write race on BOTH the legacy and DO ingest
-      // paths (the sweep has always run concurrently with the scan via
-      // `ctx.waitUntil`), which is why the sweep no longer needs to be gated
-      // off when DO ingest is enabled.
-      await env.DB.prepare(
-        `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
-           SET opensea_published_at = ?
-         WHERE chain_id = ? AND loan_id = ? AND order_hash = ?`,
-      )
-        .bind(now, chain.id, row.loan_id, row.order_hash)
-        .run();
-    } else if (result.error?.startsWith('unsupported-chain')) {
-      // Terminal sentinel — chain isn't in `OPENSEA_CHAINS` (post
-      // 2025-07-23 testnet sunset). Set `opensea_published_at = 0`
-      // so the row stops appearing in the NULL-only sweep query
-      // and doesn't starve real mainnet retries by occupying the
-      // batch budget every tick (Codex P1 on PR #315).
-      await env.DB.prepare(
-        `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
-           SET opensea_published_at = 0
-         WHERE chain_id = ? AND loan_id = ?`,
-      )
-        .bind(chain.id, row.loan_id)
-        .run();
-    } else {
-      // Transient publish failure on a supported chain — leave
-      // NULL so the next tick retries.
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[chainIndexer] sweep retry failed loan=${row.loan_id} chain=${chain.id}: ${result.error}`,
-      );
-    }
+  } finally {
+    // Also when a row threw: it has had its turn.
+    if (lastTried !== null) await saveRotation(env.DB, ALL_CHAINS_ID, LISTING_SWEEP_ROTATION_KIND, lastTried);
   }
 }
 
@@ -956,40 +983,56 @@ export async function sweepUnpublishedListings(
  * `now` stamp and the sweep's read) and advances ONLY after a
  * successful sweep, so a failed window is re-covered next scan.
  */
-async function sweepMarketSummaries(
+export async function sweepMarketSummaries(
   env: Env,
   chainId: number,
   nowSec: number,
 ): Promise<void> {
   try {
-    const sweepRow = await env.DB.prepare(
-      `SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`,
+    // #4810 — the sweep's three watermarks in ONE read: the server-time
+    // window, the chain-time window, and the chain's indexed time. Every
+    // statement counts against the pass's D1 allowance, and a sweep that
+    // spends three where one does leaves the heal lanes after it short.
+    const marks = await env.DB.prepare(
+      `SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?, ?)`,
     )
-      .bind(chainId, MARKET_SWEEP_CURSOR_KIND)
-      .first<{ last_block: number }>();
+      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, MARKET_SWEEP_CHAIN_TIME_KIND, INGESTED_BEFORE_TIME_KIND)
+      .all<{ kind: string; last_block: number }>();
+    const markOf = (kind: string): number | null => {
+      const row = (marks.results ?? []).find((r) => r.kind === kind);
+      return row === undefined ? null : row.last_block;
+    };
+    const sweepMark = markOf(MARKET_SWEEP_CURSOR_KIND);
     // Missing watermark → sweep from 0 (Codex #1288 r6). This is the
     // CORRECTNESS backstop: a `since = 0` window's touched-set covers
     // EVERY market with any row regardless of age, so no matter how
     // the watermark came to be absent — chain empty at migration, or a
-    // best-effort seed that failed open — the first sweep provably
+    // release that changed the counting rules (the kind names their
+    // revision) — the first sweep provably
     // reflects reality and then persists the watermark. It is bounded
     // because the sweep is ONE atomic set-based batch (2 statements,
     // constant D1 cost) whatever the touched-set size (Codex #1288 r1);
     // the SQL compute is the same one-time recompute the 0037 backfill
-    // already does. The migration seed (existing chains) and the
-    // signed-POST seed (fresh signed-only chains) are OPTIMIZATIONS
-    // that skip this one-time full recompute in the common case — a
-    // failed seed is harmless because this fallback still corrects it.
-    const since = sweepRow === null ? 0 : Math.max(0, sweepRow.last_block - 60);
-    await refreshMarketSummaries(env.DB, chainId, since, nowSec);
+    // already does.
+    const since = sweepMark === null ? 0 : Math.max(0, sweepMark - 60);
+    // #4810 — the chain-time half: a held signed order joins its market when
+    // the chain's indexed time reaches its open time. Missing watermark →
+    // from 0, the same backstop; no indexed time yet → an empty window.
+    const chainSweepMark = markOf(MARKET_SWEEP_CHAIN_TIME_KIND);
+    const chainTimeMark = markOf(INGESTED_BEFORE_TIME_KIND);
+    const chainSince = chainSweepMark === null ? 0 : chainSweepMark;
+    const chainNow = chainTimeMark === null ? chainSince : Math.max(chainSince, chainTimeMark);
+    await refreshMarketSummaries(env.DB, chainId, since, nowSec, chainSince, chainNow);
+    // Both watermarks advance in one statement, together: a sweep that moved
+    // one without the other would re-cover or skip half its window.
     await env.DB.prepare(
       `INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at)
-       VALUES (?, ?, ?, ?)
+       VALUES (?, ?, ?, ?), (?, ?, ?, ?)
        ON CONFLICT (chain_id, kind) DO UPDATE SET
          last_block = excluded.last_block,
          updated_at = excluded.updated_at`,
     )
-      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec)
+      .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec, chainId, MARKET_SWEEP_CHAIN_TIME_KIND, chainNow, nowSec)
       .run();
   } catch (err) {
     console.error('[chainIndexer] market_summary sweep failed', redactedError(err));
@@ -1851,7 +1894,7 @@ export async function _runLoanReconcilePass(input: {
         diamond,
         head,
         headAt: Number(settled.timestamp),
-        canStartOrphanMove: () => orphanMoveAffordable(tickBudget, reconcileAfterOrphanMoveReserve(budget)),
+        canAffordOrphanMove: orphanMoveAffords(tickBudget, reconcileAfterOrphanMoveReserve(budget)),
         readContract: (args) =>
           reconcileClient.readContract(args as never) as Promise<unknown>,
         metricsAbi: DIAMOND_METRICS_ABI,
@@ -2997,6 +3040,7 @@ async function runChainPass(
       logs,
       env,
       chainId,
+      blockTimestamps,
       client,
       diamond,
     );
@@ -3033,6 +3077,7 @@ async function runChainPass(
       logs,
       env,
       chainId,
+      blockTimestamps,
       client,
       diamond,
     );
@@ -3589,10 +3634,11 @@ export interface DecodedLog {
   logIndex: number;
 }
 
-async function processOfferLogs(
+export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
+  blockTimestamps: ReadonlyMap<bigint, number>,
   client: PublicClient,
   diamond: Address,
 ): Promise<{ newOffers: number; statusUpdates: number }> {
@@ -3606,7 +3652,7 @@ async function processOfferLogs(
   // each write records as the row's last event (src/lastEvent.ts).
   const created: { offerId: bigint; creator: Address; offerType: number; blockNumber: bigint; logIndex: number; pos: RowPosition }[] = [];
   const accepted: { offerId: bigint; loanId: bigint; pos: RowPosition }[] = [];
-  const cancelled: { offerId: bigint; pos: RowPosition }[] = [];
+  const cancelled: { offerId: bigint; at: number; pos: RowPosition }[] = [];
   // T-086 Round-8 (#358) §19.7e + Codex round-3 P2 #1 — distinct bucket
   // for the no-loan parallel-sale terminal so the D1 row's status flips
   // to 'consumed_by_sale' (NOT 'cancelled'), with its own
@@ -3614,7 +3660,7 @@ async function processOfferLogs(
   // cancelled-offer retention prune would eventually drop sold-offer
   // history rows the user expects to keep, and the UI couldn't
   // disambiguate "Sold via OpenSea" from a borrower-initiated cancel.
-  const consumedBySale: { offerId: bigint; pos: RowPosition }[] = [];
+  const consumedBySale: { offerId: bigint; at: number; pos: RowPosition }[] = [];
   // #2382 r2 — borrower offers a match consumed part of. Their filled amounts
   // are NOT read here: one RPC read per match inside the scan made a burst of
   // matches spend past the invocation allowance before the cursor write.
@@ -3632,7 +3678,7 @@ async function processOfferLogs(
     matchAmount: bigint;
     lenderRemainingPostMatch: bigint;
   }[] = [];
-  const closed: { offerId: bigint; reason: number; pos: RowPosition }[] = [];
+  const closed: { offerId: bigint; reason: number; at: number; pos: RowPosition }[] = [];
   // #193 / Codex round-1 P1 — OfferModified and OfferMatched MUST be
   // applied in chain log order (not bucketed by type) because
   // `OfferMatched`'s UPDATE reads `amount_max` from the row at apply
@@ -3686,9 +3732,33 @@ async function processOfferLogs(
   // companion (same transaction as OfferCreated). Written with the row; a
   // later OfferModified in the batch replays over it in log order.
   const createdLink = new Map<bigint, number>();
+  // #4537 — a basket offer's legs, from BasketLegsOffered (same step as
+  // OfferCreated, whose companions name no collateral). An offer leg's
+  // opening cap is always zero (it is stamped only when a loan opens), so the
+  // event states the whole record `getOfferCollateral` would answer,
+  // including each leg's line bound (0 on a lender's leg).
+  const basketLegsOffered: { offerId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
   for (const log of logs) {
     const a = log.args;
-    if (log.eventName === 'OfferCreatedDetails') {
+    if (log.eventName === 'BasketLegsOffered') {
+      const assets = a.assets as readonly Address[];
+      const amounts = a.amounts as readonly bigint[];
+      const caps = a.lenderCapsBps as readonly (number | bigint)[];
+      const lines = a.minLinesBps as readonly (number | bigint)[] | undefined;
+      basketLegsOffered.push({
+        offerId: a.offerId as bigint,
+        blockNumber: log.blockNumber,
+        legs: assets.map((asset, i) => ({
+          asset: asset.toLowerCase(),
+          amount: BigInt(amounts[i] ?? 0n),
+          openingCapBps: 0,
+          lenderCapBps: Number(caps[i] ?? 0),
+          // An event without the fifth argument states no bound: unknown,
+          // so the legs lane reads the offer's view again.
+          minLineBps: lines?.[i] === undefined ? null : Number(lines[i]),
+        })),
+      });
+    } else if (log.eventName === 'OfferCreatedDetails') {
       createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
     } else if (log.eventName === 'OfferCreated') {
       created.push({
@@ -3710,13 +3780,13 @@ async function processOfferLogs(
         loanId: a.loanId as bigint,
       });
     } else if (log.eventName === 'OfferCanceled') {
-      cancelled.push({ offerId: a.offerId as bigint, pos: eventPosition(log) });
+      cancelled.push({ offerId: a.offerId as bigint, at: chainTimeOf(blockTimestamps, log.blockNumber), pos: eventPosition(log) });
     } else if (log.eventName === 'OfferConsumedBySale') {
       // T-086 Round-8 (#358) §19.7e + Codex round-3 P2 #1 — Scenario A
       // terminal (buyer-side won the race). Distinct from `cancelled`
       // so the D1 row preserves the "Sold via OpenSea" terminal
       // state + escapes the cancelled-offer retention prune.
-      consumedBySale.push({ offerId: a.offerId as bigint, pos: eventPosition(log) });
+      consumedBySale.push({ offerId: a.offerId as bigint, at: chainTimeOf(blockTimestamps, log.blockNumber), pos: eventPosition(log) });
     } else if (log.eventName === 'OfferMatched') {
       // #193 / Codex round-1 P1 — flow into the log-order pass below
       // (interleaved with OfferModified) instead of the bucketed
@@ -3743,6 +3813,7 @@ async function processOfferLogs(
       closed.push({
         offerId: a.offerId as bigint,
         reason: Number(a.reason),
+        at: chainTimeOf(blockTimestamps, log.blockNumber),
         pos: eventPosition(log),
       });
     } else if (log.eventName === 'OfferModified') {
@@ -3863,6 +3934,10 @@ async function processOfferLogs(
         fillMode?: number;
         // #2528 — the loan a refinance request is for (0 = not one).
         refinanceTargetLoanId?: bigint;
+        // #4734 — a borrower request's due date (0 = names a term).
+        dueBy?: bigint;
+        // The interest schedule: sets the shortest term the offer is takeable at.
+        periodicInterestCadence?: number;
       };
       const result = await env.DB.prepare(
         `INSERT OR IGNORE INTO offers
@@ -3881,11 +3956,11 @@ async function processOfferLogs(
            creator_current_owner,
            is_stub, collateral_range_stale,
            created_at, expires_at, fill_mode,
-           refinance_target_loan_id, link_kind,
+           refinance_target_loan_id, due_by, min_term_days, link_kind,
            first_seen_block, created_log_index, first_seen_at, updated_at,
            last_event_block, last_event_tx_index, last_event_log_index)
          VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -3912,6 +3987,8 @@ async function processOfferLogs(
           // the heal lane reads the range at the pass's settled block.
           null,
           null,
+          // The row keeps the stored term beside its due_by; reads go through offerTermSql.
+          // stored-term: written as stored, never read here as the term.
           Number(od.durationDays),
           od.tokenId.toString(),
           od.collateralTokenId.toString(),
@@ -3936,6 +4013,8 @@ async function processOfferLogs(
           Number(od.expiresAt ?? 0n),
           Number(od.fillMode ?? 0),
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
+          dueByFromDetail(od.dueBy),
+          minTermFromDetail(od.periodicInterestCadence),
           // #4147 — from the companion event, not the unpinned read; null when
           // the batch did not carry it (read as "at least", never as fixed).
           createdLink.get(o.offerId) ?? null,
@@ -3995,6 +4074,14 @@ async function processOfferLogs(
     if ((result.meta?.changes ?? 0) > 0) newOffers++;
   }
 
+  // #4537 — record each basket offer's legs at the event's block. The
+  // collateral-legs lane then finds the read as current (its block is the
+  // offer's last event) and makes no chain read for it. A replay of an older
+  // range never overwrites legs a later read recorded.
+  for (const b of basketLegsOffered) {
+    await recordLegRead(env.DB, chainId, 'offer', Number(b.offerId), b.blockNumber, { kind: 'basket', legs: b.legs }, now);
+  }
+
   let statusUpdates = 0;
   for (const a of accepted) {
     const r = await env.DB.prepare(
@@ -4006,7 +4093,8 @@ async function processOfferLogs(
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
   for (const c of cancelled) {
-    // Stamp `cancelled_at` alongside `status` so the Dashboard
+    // Stamp `cancelled_at` (the block's time, the clock every reader of it
+    // compares it on, #4944 r7) alongside `status` so the Dashboard
     // "Cancelled" filter can serve the row directly from D1
     // (the contract's `cancelOffer` deletes the storage slot, so
     // a re-read returns the zero creator and a follow-up
@@ -4018,7 +4106,7 @@ async function processOfferLogs(
       `UPDATE offers SET status = 'cancelled', cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
-      .bind(now, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
+      .bind(c.at, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
       .run();
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
@@ -4036,7 +4124,7 @@ async function processOfferLogs(
       `UPDATE offers SET status = 'consumed_by_sale', cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
-      .bind(now, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
+      .bind(c.at, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
       .run();
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
@@ -4223,7 +4311,7 @@ async function processOfferLogs(
         `UPDATE offers SET status = ?, cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND offer_id = ?`,
       )
-        .bind(status, now, now, ...lastEventBinds(cl.pos), chainId, Number(cl.offerId))
+        .bind(status, cl.at, now, ...lastEventBinds(cl.pos), chainId, Number(cl.offerId))
         .run();
       if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
     } else {
@@ -4352,6 +4440,7 @@ export async function processSignedOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
+  blockTimestamps: ReadonlyMap<bigint, number>,
   client: PublicClient,
   diamond: Address,
 ): Promise<number> {
@@ -4410,16 +4499,19 @@ export async function processSignedOfferLogs(
 
   for (const log of relevant) {
     const a = log.args;
+    // `ended_at` is a fact about the chain, so it is the block's time;
+    // `updated_at` stays this pass's own clock (#4944 r7).
+    const blockAt = chainTimeOf(blockTimestamps, log.blockNumber);
     if (log.eventName === 'SignedOfferFilled') {
       const orderHash = (a.orderHash as string).toLowerCase();
       const r = await env.DB.prepare(
         `UPDATE signed_offers
          SET status = 'filled',
              filled_amount = CASE WHEN amount_max = '0' THEN amount ELSE amount_max END,
-             updated_at = ?, ${LAST_EVENT_SET}
+             ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4433,6 +4525,7 @@ export async function processSignedOfferLogs(
       // Row-existence check FIRST so an untracked order never spends the
       // block-pinned RPC read (and never trips the fail-closed abort below
       // for an order the book doesn't even carry).
+// signed-offer-read: the indexer's own ingest of a chain event, never served.
       const row = await env.DB.prepare(
         `SELECT amount, amount_max, status FROM signed_offers
          WHERE chain_id = ? AND order_hash = ?`,
@@ -4500,13 +4593,13 @@ export async function processSignedOfferLogs(
       const r = await env.DB.prepare(
         fullyFilled
           ? `UPDATE signed_offers
-             SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+             SET status = 'filled', filled_amount = ?, ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
           : `UPDATE signed_offers
              SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(absFilled.toString(), now, ...lastEventBinds(filledAt), chainId, orderHash)
+        .bind(absFilled.toString(), ...(fullyFilled ? [blockAt] : []), now, ...lastEventBinds(filledAt), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedCollectionOfferFilled') {
@@ -4518,6 +4611,7 @@ export async function processSignedOfferLogs(
       // is normally a no-op; it keeps the row honest if that changes.
       const orderHash = (a.orderHash as string).toLowerCase();
       const row = await env.DB.prepare(
+        // signed-offer-read: the indexer's own ingest of a chain event, never served.
         `SELECT status FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
       )
         .bind(chainId, orderHash)
@@ -4548,23 +4642,23 @@ export async function processSignedOfferLogs(
       const done = Number(a.loansLeft) === 0;
       const r = await env.DB.prepare(
         done
-          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
           : `UPDATE signed_offers SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
         // #3921 B2 — the filled amount is read at the event's block (its
         // end), so the row names that read.
-        .bind(absFilled.toString(), now, ...lastEventBinds(readPosition(log.blockNumber)), chainId, orderHash)
+        .bind(absFilled.toString(), ...(done ? [blockAt] : []), now, ...lastEventBinds(readPosition(log.blockNumber)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedOfferCancelled') {
       const orderHash = (a.orderHash as string).toLowerCase();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'cancelled', updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE signed_offers SET status = 'cancelled', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4577,10 +4671,10 @@ export async function processSignedOfferLogs(
       const signer = (a.signer as string).toLowerCase();
       const nonce = (a.nonce as bigint).toString();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE signed_offers SET status = 'nonce_burned', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND signer = ? AND nonce = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, signer, nonce)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, signer, nonce)
         .run();
       const changed = r.meta?.changes ?? 0;
       if (changed > 0) {
@@ -4594,6 +4688,8 @@ export async function processSignedOfferLogs(
       const signer = (a.signer as string).toLowerCase();
       const floor = a.floor as bigint;
       const rows = await env.DB.prepare(
+        // signed-offer-read: the indexer's own ingest of a chain event, never served.
+        // takeable-term: the event ends every order it names, takeable or not.
         `SELECT order_hash, nonce FROM signed_offers
          WHERE chain_id = ? AND signer = ? AND status = 'active'`,
       )
@@ -4602,11 +4698,11 @@ export async function processSignedOfferLogs(
       const below = (rows.results ?? []).filter((r) => BigInt(r.nonce) < floor);
       if (below.length > 0) {
         const stmt = env.DB.prepare(
-          `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
+          `UPDATE signed_offers SET status = 'nonce_burned', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
            WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
         );
         const at = lastEventBinds(eventPosition(log));
-        const results = await env.DB.batch(below.map((r) => stmt.bind(now, ...at, chainId, r.order_hash)));
+        const results = await env.DB.batch(below.map((r) => stmt.bind(blockAt, now, ...at, chainId, r.order_hash)));
         for (const r of results) updates += r.meta?.changes ?? 0;
       } else {
         console.log(
@@ -4700,6 +4796,17 @@ export async function runHealLanes(
       // the values are immutable for the loan's lifetime; the next tick
       // skips them via the `lender_token_id = '0'` predicate.
       loanDetailRefreshes = await refreshStubLoans(client, diamond, chainId, env, budget, atBlock);
+      // #4537 part E — the legs of basket loans and offers an event has
+      // touched since their last read, at the same settled block. After the
+      // stub heals, because a stub's empty collateral is a placeholder, not a
+      // basket. See collateralLegs.ts.
+      // A leg read changes what the loan and offer routes serve, so it counts
+      // as a detail refresh: the push frame then carries the coarse
+      // `offer.changed` / `loan.changed` keys, truncated like a stub heal
+      // (the holders are not enumerated), and clients refetch.
+      const legReads = await refreshCollateralLegs(client, diamond, chainId, env, budget, atBlock);
+      detailRefreshes += legReads.offers;
+      loanDetailRefreshes += legReads.loans;
     } else {
       console.warn(`[chainIndexer] stub heals NOT RUNNING on chain ${chainId}: the head is a guess, not a settled block`);
     }
@@ -4748,8 +4855,9 @@ function healRowAffordable(budget: TickBudget, cost: Cost): boolean {
  * the pass — after the cursor write — so running out can no longer freeze a
  * chain; the soft stop just avoids spending a backlog's worth of requests
  * into the ceiling. A migration that newly qualifies every active offer (0054
- * did) is that backlog for a while; the rest wait for later ticks, oldest
- * first.
+ * did) is that backlog for a while; the rest wait for later ticks, in
+ * rotation, so an offer whose read keeps failing never holds the others back
+ * (`workRotation.ts`).
  */
 export async function refreshStubOffers(
   client: PublicClient,
@@ -4797,17 +4905,27 @@ export async function refreshStubOffers(
     `SELECT offer_id FROM offers
      WHERE chain_id = ? AND (is_stub = 1 OR collateral_range_stale = 1
             OR (status = 'active' AND refinance_target_loan_id IS NULL))
-     ORDER BY updated_at ASC
+     ORDER BY (offer_id > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, offer_id ASC
      LIMIT ?`,
   )
-    .bind(chainId, DETAILS_REFRESH_BATCH)
+    .bind(chainId, chainId, OFFER_HEAL_ROTATION_KIND, DETAILS_REFRESH_BATCH)
     .all<{ offer_id: number }>();
   let refreshed = 0;
+  let failed = 0;
+  let lastTried: number | null = null;
   for (const row of stale.results ?? []) {
-    if (!healRowAffordable(budget, OFFER_DETAIL_REFRESH_COST)) break;
-    const ok = await refreshOfferDetails(client, diamond, chainId, row.offer_id, env, atBlock);
-    if (ok) refreshed++;
+    if (failed >= MAX_FAILED_ROWS || !healRowAffordable(budget, withRotationSave(OFFER_DETAIL_REFRESH_COST))) break;
+    lastTried = row.offer_id;
+    // A write that throws is this row's failure too: the lane goes on, and
+    // still says how far it got.
+    const outcome = await refreshOfferDetails(client, diamond, chainId, row.offer_id, env, atBlock).catch((err: unknown) => {
+      console.error(`[chainIndexer] offer ${row.offer_id} heal on chain ${chainId} failed`, redactedError(err));
+      return 'failed' as const;
+    });
+    if (outcome === 'healed') refreshed++;
+    else if (outcome === 'failed') failed++;
   }
+  if (lastTried !== null) await saveRotation(env.DB, chainId, OFFER_HEAL_ROTATION_KIND, lastTried);
   return refreshed;
 }
 
@@ -4833,7 +4951,7 @@ async function refreshOfferDetails(
    *  `scanTo` the row reflects exactly the events this pass processed; a
    *  later event updates it when the scan reaches it. */
   atBlock: bigint,
-): Promise<boolean> {
+): Promise<'healed' | 'gone' | 'failed'> {
   let detail: Record<string, unknown> | null = null;
   try {
     detail = (await client.readContract({
@@ -4845,17 +4963,16 @@ async function refreshOfferDetails(
     })) as Record<string, unknown>;
   } catch (err) {
     console.error(`[chainIndexer] getOfferDetails(${offerId}) failed`, redactedError(err));
-    return false;
+    return 'failed';
   }
-  if (!detail) return false;
+  if (!detail) return 'failed';
   const now = Math.floor(Date.now() / 1000);
   // #763 (Codex #767) — a GENUINELY-DELETED offer (a zero-fill cancel runs
   // `delete s.offers[offerId]`) returns a ZERO struct, not a revert. Don't
   // overwrite the row with a zero creator/assets — that would blank out the
   // event-derived creator on the cancelled row. Instead clear `is_stub` so this
   // permanently-unhealable row drops OUT of the `refreshStubOffers` queue
-  // (which orders by `updated_at ASC`) instead of sitting at its head and
-  // starving real stubs every tick. Terminal offers that still HAVE storage
+  // instead of taking a turn in it for good. Terminal offers that still HAVE storage
   // (partial-fill cancels, `consumed_by_sale`) read real data and fall through
   // to the normal heal below. Shares the inline OfferCreated-path guard.
   if (
@@ -4865,17 +4982,21 @@ async function refreshOfferDetails(
     // #2382 r4 — and a fill of 0 where none is recorded: the protocol deletes
     // an offer's struct only on a ZERO-fill cancel, so 0 is what it consumed,
     // and recording it keeps the row from being re-selected for an unread fill.
+    // #4944 r5 — and for a row still marked active, the refinance tag: an offer
+    // the chain does not have targets no loan, and a NULL would re-select it
+    // every turn and take the budget the loans behind this lane need.
     await env.DB.prepare(
       `UPDATE offers SET is_stub = 0,
               collateral_amount_filled = COALESCE(collateral_amount_filled, '0'),
               collateral_range_stale = 0,
+              refinance_target_loan_id = CASE WHEN status = 'active' THEN COALESCE(refinance_target_loan_id, 0) ELSE refinance_target_loan_id END,
               updated_at = ?,
               ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
       .bind(now, ...lastEventBinds(readPosition(atBlock)), chainId, offerId)
       .run();
-    return false;
+    return 'gone';
   }
   const o = detail as {
     creator: Address;
@@ -4911,6 +5032,10 @@ async function refreshOfferDetails(
     expiresAt?: bigint;
     fillMode?: number;
     refinanceTargetLoanId?: bigint;
+    // #4734 — a borrower request's due date (0 = names a term).
+    dueBy?: bigint;
+    // The interest schedule: sets the shortest term the offer is takeable at.
+    periodicInterestCadence?: number;
   };
   // #749 (Codex #768) — re-derive the offer's CURRENT position-NFT holder
   // authoritatively. A stub offer was inserted with `position_token_id = '0'`
@@ -4954,6 +5079,8 @@ async function refreshOfferDetails(
        creator_fallback_consent = ?, allows_partial_repay = ?,
        created_at = ?, expires_at = ?, fill_mode = ?,
        refinance_target_loan_id = COALESCE(?, refinance_target_loan_id),
+       due_by = COALESCE(?, due_by),
+       min_term_days = COALESCE(?, min_term_days),
        creator_current_owner = COALESCE(?, NULLIF(creator_current_owner, ''), ?),
        is_stub = 0,
        collateral_range_stale = 0,
@@ -4982,6 +5109,8 @@ async function refreshOfferDetails(
       o.collateralAmount.toString(),
       effectiveCollateralMax(o.collateralAmount, o.collateralAmountMax),
       o.collateralAmountFilled === undefined ? null : o.collateralAmountFilled.toString(),
+      // The row keeps the stored term beside its due_by; reads go through offerTermSql.
+      // stored-term: written as stored, never read here as the term.
       Number(o.durationDays),
       o.positionTokenId.toString(),
       o.prepayAsset.toLowerCase(),
@@ -4992,6 +5121,8 @@ async function refreshOfferDetails(
       Number(o.expiresAt ?? 0n),
       Number(o.fillMode ?? 0),
       refinanceTargetFromDetail(o.refinanceTargetLoanId),
+      dueByFromDetail(o.dueBy),
+      minTermFromDetail(o.periodicInterestCadence),
       observedOwner,
       o.creator.toLowerCase(),
       now,
@@ -5002,7 +5133,7 @@ async function refreshOfferDetails(
       offerId,
     )
     .run();
-  return true;
+  return 'healed';
 }
 
 // ──────────────────────────────────────────────────────────────────
@@ -5320,11 +5451,12 @@ export async function settleFromLedger(
       if (Number(detail.id ?? 0) === 0) {
         // #2636 r3 — the move's whole cost (both of its batches, every
         // statement in them) and still the rotation write after it.
-        if (!orphanMoveAffordable(budget, { external: 0, d1Queries: SETTLE_HEAL_POINTER_D1_QUERIES })) {
+        const canAfford = orphanMoveAffords(budget, { external: 0, d1Queries: SETTLE_HEAL_POINTER_D1_QUERIES });
+        if (!canAfford(ORPHAN_MOVE_COST)) {
           reached = before;
           break;
         }
-        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, row.status, atBlock, Math.floor(Date.now() / 1000))) {
+        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, row.status, atBlock, Math.floor(Date.now() / 1000), canAfford)) {
           withdrawn.push(row.loan_id);
         }
         continue;
@@ -5438,7 +5570,9 @@ const SETTLED_EXISTENCE_POINTER_D1_QUERIES = 2;
  * Last of the heal lanes and small (`SETTLED_EXISTENCE_BATCH` reads), so it
  * spends what the tick has left rather than competing with the heals that
  * correct a status. A lap has a fixed end, as the settlement heal's does.
- * A read that fails stops the page there; the pointer stays before that row.
+ * A read that fails stops the page there, and the next page starts after that
+ * row: a row that keeps failing costs its turn once a lap, and the rows behind
+ * it are still read (#4944 r5).
  *
  * Returns the ids it withdrew, for the caller to report and hint.
  */
@@ -5497,17 +5631,20 @@ export async function sweepSettledExistence(
         blockNumber: atBlock,
       })) as { id?: number | bigint };
     } catch (err) {
-      console.warn(`[chainIndexer] settled-row existence sweep: loan ${row.loan_id} on chain ${chainId} unread; retried next tick`, redactedError(err));
+      console.warn(`[chainIndexer] settled-row existence sweep: loan ${row.loan_id} on chain ${chainId} unread; retried next lap`, redactedError(err));
+      reached = row.loan_id;
       break;
     }
     if (Number(detail.id ?? 0) === 0) {
-      if (!orphanMoveAffordable(budget, { external: 0, d1Queries: SETTLED_EXISTENCE_POINTER_D1_QUERIES })) break;
+      const canAfford = orphanMoveAffords(budget, { external: 0, d1Queries: SETTLED_EXISTENCE_POINTER_D1_QUERIES });
+      if (!canAfford(ORPHAN_MOVE_COST)) break;
       try {
-        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, 'settled', atBlock, Math.floor(Date.now() / 1000))) {
+        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, 'settled', atBlock, Math.floor(Date.now() / 1000), canAfford)) {
           withdrawn.push(row.loan_id);
         }
       } catch (err) {
         console.warn(`[chainIndexer] settled-row existence sweep: loan ${row.loan_id} on chain ${chainId} not withdrawn; retried next lap`, redactedError(err));
+        reached = row.loan_id;
         break;
       }
     }
@@ -5732,12 +5869,16 @@ async function refreshStubLoans(
   const stale = await env.DB.prepare(
     `SELECT loan_id FROM loans
      WHERE chain_id = ? AND is_stub = 1
-     ORDER BY loan_id DESC LIMIT ?`,
+     ORDER BY (loan_id > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, loan_id ASC
+     LIMIT ?`,
   )
-    .bind(chainId, LOAN_TOKEN_ID_BATCH)
+    .bind(chainId, chainId, LOAN_HEAL_ROTATION_KIND, LOAN_TOKEN_ID_BATCH)
     .all<{ loan_id: number }>();
+  let failed = 0;
+  let lastTried: number | null = null;
   for (const row of stale.results ?? []) {
-    if (!healRowAffordable(budget, LOAN_DETAIL_REFRESH_COST)) break;
+    if (failed >= MAX_FAILED_ROWS || !healRowAffordable(budget, withRotationSave(LOAN_DETAIL_REFRESH_COST))) break;
+    lastTried = row.loan_id;
     try {
       const detail = (await client.readContract({
         address: diamond,
@@ -5814,9 +5955,11 @@ async function refreshStubLoans(
       if ((updated.meta?.changes ?? 0) > 0) healed++;
     } catch (err) {
       console.error(`[chainIndexer] getLoanDetails(${row.loan_id}) failed`, redactedError(err));
-      // Soft-skip: leave row at is_stub = 1, next tick retries.
+      // Soft-skip: leave row at is_stub = 1, retried on its next turn.
+      failed++;
     }
   }
+  if (lastTried !== null) await saveRotation(env.DB, chainId, LOAN_HEAL_ROTATION_KIND, lastTried);
   return healed;
 }
 
@@ -6025,8 +6168,44 @@ export async function processLoanLogs(
   // it first, so a fresh token's holder comes from the mint, never from
   // token-id reuse.
   const mintedTo = new Map<string, string>();
+  // #4537 — a basket loan's legs, from BasketLegsOpened (emitted with its
+  // LoanInitiated, which names collateral 0 for a basket, while
+  // LoanInitiatedDetails leaves the single collateral fields empty). The
+  // event is the basket loan's collateral statement: every leg with the
+  // opening cap it opened under and the lender's stated cap. It does not
+  // carry the borrower's line bound, so each leg's bound is written unknown
+  // and the legs lane reads it from `getLoanCollateral` (collateralLegs.ts).
+  const basketLegsOpened: { loanId: bigint; blockNumber: bigint; legs: CollateralLeg[] }[] = [];
+  // #4537 part E — each basket loan leg's tier and line at opening, from
+  // BasketLegsStamped (the same step). Written once; never changes after.
+  const basketLegsStamped: { loanId: number; pos: RowPosition; tiers: number[]; lines: number[] }[] = [];
   for (const log of logs) {
-    if (log.eventName === 'LoanInitiatedDetails') {
+    if (log.eventName === 'BasketLegsStamped') {
+      const sa = log.args as Record<string, unknown>;
+      basketLegsStamped.push({
+        loanId: Number(sa.loanId as bigint),
+        pos: eventPosition(log),
+        tiers: (sa.tiers as readonly (number | bigint)[]).map(Number),
+        lines: (sa.linesBps as readonly (number | bigint)[]).map(Number),
+      });
+    } else if (log.eventName === 'BasketLegsOpened') {
+      const ba = log.args as Record<string, unknown>;
+      const assets = ba.assets as readonly Address[];
+      const amounts = ba.amounts as readonly bigint[];
+      const opening = ba.openingCapsBps as readonly (number | bigint)[];
+      const lender = ba.lenderCapsBps as readonly (number | bigint)[];
+      basketLegsOpened.push({
+        loanId: ba.loanId as bigint,
+        blockNumber: log.blockNumber,
+        legs: assets.map((asset, i) => ({
+          asset: asset.toLowerCase(),
+          amount: BigInt(amounts[i] ?? 0n),
+          openingCapBps: Number(opening[i] ?? 0),
+          lenderCapBps: Number(lender[i] ?? 0),
+          minLineBps: null,
+        })),
+      });
+    } else if (log.eventName === 'LoanInitiatedDetails') {
       const la = log.args as Record<string, unknown>;
       const det = la.details as Record<string, unknown> | undefined;
       if (det) loanDetailsByLoanId.set(Number(la.loanId as bigint), det);
@@ -6519,6 +6698,9 @@ export async function processLoanLogs(
       // intent DELETE this branch used to carry is inside it. The
       // `committed_by` read above still happens first, which is the one
       // ordering constraint `_clearClosedLoanSideTables` documents.
+      // #3334 — a grace-period sale order fills through the same route, so
+      // name its end before the close-out's catch-all would call it closed.
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, 'filled', null, log, blockTimestamps);
       await _clearClosedLoanSideTables(env, chainId, loanId);
     } else if (log.eventName === 'SwapToRepayIntentCancelled') {
       // T-090 v1.1 Sub 2 — borrower cancel OR permissionless
@@ -6527,6 +6709,9 @@ export async function processLoanLogs(
       // moves, the lot never left the borrower vault). Delete the intent row — and ONLY that: this is
       // not a close, so the loan's prepay listing survives it.
       await _deleteSwapToRepayIntent(env, chainId, Number(a.loanId as bigint));
+      // #3334 — an expired grace-period sale order is torn down by the same
+      // permissionless cancel; only a row with this order hash is touched.
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, 'cancelled', a.cancelledBy as string, log, blockTimestamps);
     } else if (log.eventName === 'SwapToRepayIntentForceCancelled') {
       // T-090 v1.1 Sub 2 — HF-liquidation OR time-default path
       // force-cancelled the intent. The lender-protection action
@@ -6535,6 +6720,51 @@ export async function processLoanLogs(
       // the loan-side flip and its cleanup. Here we just delete the
       // intent row.
       await _deleteSwapToRepayIntent(env, chainId, Number(a.loanId as bigint));
+      // #3334 — the default at grace end force-cancels a grace-period sale
+      // order the same way.
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, 'force_cancelled', null, log, blockTimestamps);
+    } else if (log.eventName === 'GraceSaleOrderPosted') {
+      // #3334 — a grace-period sale order: the holder's own, or the one
+      // anyone may post inside grace. Nothing about the loan changes until a
+      // fill, which closes it through SwapToRepayIntentFilled. One row per
+      // order hash, replaced whole (a reorg replay writes the same row).
+      const namedTaker = (a.namedTaker as string).toLowerCase();
+      await env.DB.prepare(
+        `INSERT OR REPLACE INTO grace_sale_orders
+           (chain_id, order_hash, loan_id, poster, lot, start_price,
+            min_price, start_time, end_time, named_taker, by_anyone, route,
+            sizing, posted_tx_hash, posted_block, posted_log_index,
+            ended_at, end_reason, ended_by, ended_tx_hash,
+            last_event_block, last_event_tx_index, last_event_log_index)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 NULL, NULL, NULL, NULL, ?, ?, ?)`,
+      )
+        .bind(
+          chainId,
+          (a.orderHash as string).toLowerCase(),
+          Number(a.loanId as bigint),
+          (a.poster as string).toLowerCase(),
+          String(a.lot as bigint),
+          String(a.startPrice as bigint),
+          String(a.minPrice as bigint),
+          Number(a.startTime as bigint),
+          Number(a.endTime as bigint),
+          /^0x0{40}$/.test(namedTaker) ? null : namedTaker,
+          (a.byAnyone as boolean) ? 1 : 0,
+          Number(a.route),
+          Number(a.sizing),
+          log.transactionHash,
+          Number(log.blockNumber),
+          Number(log.logIndex),
+          ...lastEventBinds(eventPosition(log)),
+        )
+        .run();
+    } else if (log.eventName === 'GraceSaleOrderEnded') {
+      // #3334 — the order was taken down without a fill: by the holder
+      // (reason 0), or by a repayment or a cure (reason 1). The loan does not
+      // change here; a repayment that closes it has its own event.
+      const reason = Number(a.reason) === 0 ? 'holder_cancelled' : 'paid_or_cured';
+      await _endGraceSaleOrder(env, chainId, a.orderHash as string, reason, a.by as string, log, blockTimestamps);
     } else if (log.eventName === 'LoanPreclosedDirect') {
       // Preclose Option 1 — borrower closes early. Transition Active→Repaid.
       const r = await flipLoanStatus(env, chainId, a, log, 'repaid');
@@ -6767,6 +6997,22 @@ export async function processLoanLogs(
         .run();
       // RPC read-diet PR 0 — collateral grew without a status flip.
       if ((collateralAdded.meta?.changes ?? 0) > 0) entitlementUpdates++;
+    } else if (log.eventName === 'BasketLegTopUpRun') {
+      // #4537 A4 — the standing top-up on a basket loan moved collateral
+      // from the borrowing's collateral reserve into one leg, in the same
+      // vault. A basket loan's single-collateral columns stay empty, and its
+      // legs are read from the chain by the legs lane (collateralLegs.ts),
+      // which reads a loan again once its last event passes its last read.
+      // So the only write is the last event: the lane then reads the raised
+      // leg at a settled block. The amounts are the event's own and stay in
+      // the activity ledger; nothing here guesses a leg figure.
+      const legTouched = await env.DB.prepare(
+        `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+         WHERE chain_id = ? AND loan_id = ?`,
+      )
+        .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, Number(a.loanId as bigint))
+        .run();
+      if ((legTouched.meta?.changes ?? 0) > 0) entitlementUpdates++;
     } else if (log.eventName === 'CollateralSwapped') {
       // #4191 — the loan's whole collateral was swapped for another asset;
       // the loan stays Active on the same record. The event carries the new
@@ -7112,6 +7358,140 @@ export async function processLoanLogs(
       const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
       if (r) statusUpdates++;
       await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'BasketLiquidated' || log.eventName === 'BasketDefaulted') {
+      // #4537 part E — a basket loan closed by the basket liquidation entry
+      // (either form, `escalated` included) or by the basket default after
+      // grace. Both terminalize Active → Defaulted through
+      // `EncumbranceMutateFacet.terminalize` and emit only their own event
+      // (no LoanDefaulted, no HFLiquidationTriggered), so without this branch
+      // the loan would sit `active`. The sale's figures are BasketLegSold and
+      // BasketSaleSettled in the same transaction, recorded by the activity
+      // ledger; the legs left over went back in kind (BasketLegReturned).
+      // `flipLoanStatus` is guarded on `status = 'active'`, so a re-scan is a
+      // no-op.
+      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
+      if (r) statusUpdates++;
+      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (log.eventName === 'BasketLegMoved') {
+      // #4537 part B — one leg of a basket loan's collateral moved between
+      // vaults, measured (`asked`, `arrived`). Reason 15 (consolidation): the
+      // loan is open and its legs followed the borrower position to its new
+      // holder's vault, still under the loan's lien. Reason 7 (collateral
+      // release): the loan has closed and the rest of the leg went free to
+      // the borrower position holder. Neither changes the loan's status or
+      // principal; the amounts are the event's own, recorded by the activity
+      // ledger. Moving the row's last event makes the legs lane read the leg
+      // record again at this block.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketInKindSplit') {
+      // #4537 C4 — a basket loan closed out in kind: one leg found no sale
+      // route on a liquidation or a default, nothing more was sold, and the
+      // rest of the debt was split over what is left of every leg. The loan
+      // ends Defaulted, and the same transaction's BasketLiquidated or
+      // BasketDefaulted flips it too; this branch flips it on its own as well
+      // (guarded on `status = 'active'`, so whichever comes first wins and a
+      // re-scan is a no-op), so the close never rests on the companion alone.
+      //
+      // THE SPLIT IS NOT RECORDED HERE. Each leg's three parts are
+      // BasketLegSplit's arguments, recorded by the activity ledger; the
+      // treasury share and the borrower's rest left the leg record in the same
+      // call (BasketTreasuryShareTaken, BasketLegReturned). What stays in the
+      // leg record is the lender's side's slices, under the lien until the
+      // lender's claim. The row's last event moves to this block in any case,
+      // so the legs lane reads the leg record again: on a Defaulted basket loan
+      // a leg with an amount left is a slice owed to the lender's side, waiting
+      // for their claim, never the borrower's collateral.
+      const loanId = Number(a.loanId as bigint);
+      const r = await flipLoanStatus(env, chainId, a, log, 'defaulted');
+      if (r) statusUpdates++;
+      else await touchLoanLastEvent(env, chainId, loanId, log);
+      await _clearClosedLoanSideTables(env, chainId, loanId);
+    } else if (log.eventName === 'BasketSliceHandedOver') {
+      // #4537 C4 — one lender slice of a basket closed in kind left the stored
+      // borrower's vault for the lender position holder's vault, at the
+      // lender's claim or a later `claimBasketSlices`. The loan is already
+      // Defaulted; only its leg record changed (that leg is now empty). The
+      // amounts are the event's own, recorded by the activity ledger. Moving
+      // the row's last event makes the legs lane read the leg record again, so
+      // the slice no longer shows as waiting for the claim.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRestHeld' || log.eventName === 'BasketRestReleased') {
+      // #4537 C4 round 2 — a borrower rest of a basket closed in kind, held
+      // under the lien because the borrower position's holder was flagged at
+      // the close-out (BasketRestHeld, in the split's transaction), then
+      // released at the holder's borrower claim, `claimAsBorrower` (BasketRestReleased). The
+      // loan is already Defaulted; only its leg record changed (a held rest
+      // stays in the leg record until it is claimed). The amounts are the
+      // events' own, recorded by the activity ledger. Moving the row's last
+      // event makes the legs lane read the leg record again.
+      await touchLoanLastEvent(env, chainId, Number(a.loanId as bigint), log);
+    } else if (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'close') {
+      // #4537 C3b — the holder's full swap-to-repay on a basket loan
+      // (`BasketHolderStepFacet.swapToRepayBasketFull`, kind 4), and (C3c) the
+      // exit instruction's close run for the holder (`runBasketExit`, kind 6;
+      // its run record is BasketExitRun). The settlement moves
+      // the loan Active → Repaid through `EncumbranceMutateFacet.terminalize`
+      // and emits neither LoanRepaid nor SwapToRepayExecuted, so without this
+      // branch the loan would sit `active`. The division (lender, treasury,
+      // borrower) is this event's own arguments, recorded by the activity
+      // ledger; the sale figures are the BasketLegSold rows and the unsold
+      // legs went back in kind (BasketLegReturned). The flip is guarded on
+      // `status = 'active'`, so a re-scan is a no-op.
+      const r = await flipLoanStatus(env, chainId, a, log, 'repaid');
+      if (r) statusUpdates++;
+      await _clearClosedLoanSideTables(env, chainId, Number(a.loanId as bigint));
+    } else if (
+      log.eventName === 'BasketReduced' ||
+      (log.eventName === 'BasketRepaySettled' && basketSettlementForm(a.kind) === 'partial')
+    ) {
+      // #4537 part E — the reducing form left the basket loan open with a
+      // lower principal and lower legs, and restarted its accrual. Like the
+      // partial swap-to-repay, the post-state is read from the chain at the
+      // event's block and written as absolute values, so a retried range
+      // writes the same figures. The row's last event moves to this block,
+      // which makes the legs lane read the lowered legs again.
+      //
+      // #4537 C3b — the holder's partial swap-to-repay on a basket loan
+      // (`swapToRepayBasketPartial`, BasketRepaySettled kind 5) has the same
+      // shape: the loan stays open with a lower principal, lower legs and a
+      // restarted accrual, and no SwapToRepayPartialExecuted is emitted. So
+      // it takes this same read, and so does the exit instruction's reduce
+      // (C3c, kind 7). Which kinds close and which reduce is read in one place,
+      // `basketSettlementForm`; any other kind falls through to no loan change.
+      //
+      // Block-order guard (Codex #4563): a replay of this event after the row
+      // has recorded a LATER block must not write this older read over the
+      // newer principal. The write applies only while the row's last event is
+      // at or before this block (or unknown); a re-scan of the same block
+      // writes the same read again.
+      const loanId = Number(a.loanId as bigint);
+      const detail = (await client.readContract({
+        address: diamond,
+        abi: DIAMOND_LOAN_DETAILS_ABI,
+        functionName: 'getLoanDetails',
+        args: [BigInt(loanId)],
+        blockNumber: log.blockNumber,
+      })) as { principal: bigint; startTime: bigint };
+      const reduced = await env.DB.prepare(
+        `UPDATE loans
+           SET principal = ?,
+               start_time = ?,
+               updated_at = ?,
+               ${LAST_EVENT_SET}
+         WHERE chain_id = ? AND loan_id = ?
+           AND (last_event_block IS NULL OR last_event_block <= ?)`,
+      )
+        .bind(
+          detail.principal.toString(),
+          Number(detail.startTime),
+          now,
+          ...lastEventBinds(readPosition(log.blockNumber)),
+          chainId,
+          loanId,
+          Number(log.blockNumber),
+        )
+        .run();
+      if ((reduced.meta?.changes ?? 0) > 0) entitlementUpdates++;
     } else if (log.eventName === 'FallbackFinishedInKind') {
       // #3865 — a loan left in the fallback state past its dated end was
       // finished in kind by anyone (`FallbackCustodyFacet.finishFallbackInKind`).
@@ -7170,7 +7550,11 @@ export async function processLoanLogs(
     } else if (
       log.eventName === 'PeriodicInterestSettled' ||
       log.eventName === 'PeriodicInterestAutoLiquidated' ||
-      log.eventName === 'RepayPartialPeriodAdvanced'
+      log.eventName === 'RepayPartialPeriodAdvanced' ||
+      // #4537 C3a — a basket loan's periodic-interest sale closes one period
+      // the same way (the loan stays open); its sale figures are stated by
+      // BasketLegSold and BasketSaleSettled (kind PeriodicSettlement).
+      log.eventName === 'BasketPeriodicInterestSettled'
     ) {
       // T-034 PR2 — advance the mirrored `last_period_settled_at` to
       // match the on-chain advance. The on-chain advance is exactly
@@ -7978,8 +8362,20 @@ export async function processLoanLogs(
       .run();
   }
 
+  // #4537 — record each basket loan's legs at the event's block, after the
+  // loan rows are written. The collateral-legs lane then finds the read as
+  // current (its block is the loan's opening event) and makes no chain read
+  // for it; a later leg change moves the loan's last event past this block
+  // and the lane reads the legs again. A replay of an older range never
+  // overwrites legs a later read recorded.
+  for (const b of basketLegsOpened) {
+    await recordLegRead(env.DB, chainId, 'loan', Number(b.loanId), b.blockNumber, { kind: 'basket', legs: b.legs }, now);
+  }
+  for (const st of basketLegsStamped) await recordBasketLegStamps(env.DB, chainId, st.loanId, st.tiers, st.lines, st.pos);
+
   return { newLoans, statusUpdates, entitlementUpdates, ownershipTransfers };
 }
+
 
 async function flipLoanStatus(
   env: Env,
@@ -8394,6 +8790,41 @@ async function _deletePrepayListing(
 ///      Extracted from the three intent handlers that each carried this
 ///      DELETE inline, so the close-out helper below can reuse it rather
 ///      than growing a fourth copy.
+/// @dev #3334 — the end of a grace-period sale order, named by the event
+///      that ended it. Keyed by ORDER HASH, never by loan: an intent event
+///      for a swap-to-repay commit carries a hash no grace row has, so it
+///      touches nothing here. A row already ended keeps its first end (a
+///      replay of the same events writes the same one).
+async function _endGraceSaleOrder(
+  env: Env,
+  chainId: number,
+  orderHash: string,
+  reason: string,
+  by: string | null,
+  log: PositionedLog & { blockNumber: bigint; transactionHash: string },
+  blockTimestamps: ReadonlyMap<bigint, number>,
+): Promise<void> {
+  // Every ending event indexes its order hash; a log without one names no
+  // order, so there is nothing to end.
+  if (typeof orderHash !== 'string') return;
+  await env.DB.prepare(
+    `UPDATE grace_sale_orders
+        SET ended_at = ?, end_reason = ?, ended_by = ?, ended_tx_hash = ?,
+            ${LAST_EVENT_SET}
+      WHERE chain_id = ? AND order_hash = ? AND ended_at IS NULL`,
+  )
+    .bind(
+      chainTimeOf(blockTimestamps, log.blockNumber),
+      reason,
+      by ? by.toLowerCase() : null,
+      log.transactionHash,
+      ...lastEventBinds(eventPosition(log)),
+      chainId,
+      orderHash.toLowerCase(),
+    )
+    .run();
+}
+
 async function _deleteSwapToRepayIntent(
   env: Env,
   chainId: number,
@@ -8502,9 +8933,10 @@ export function _closedLoanSideTableStatements(
  * THE LIST of a loan's side tables — the rows that exist only while the loan
  * is running and publish an action against it (a live prepay listing, a
  * pending swap-to-repay intent). `_closedLoanSideTableStatements` adds the
- * close-out's quarantine release to it; the orphan withdrawal (#2197) takes
- * the list alone, because an orphan's marker must outlive the move. One list,
- * so the two cannot come to name different tables.
+ * close-out's quarantine release to it; the orphan withdrawal (#2197) clears
+ * these tables and every other one that names the loan, under its own move
+ * guard (`LOAN_TABLES` in `loanOrphans.ts`, which a test holds against the
+ * migrated schema).
  */
 export function _loanSideTableStatements(
   env: Env,
@@ -8518,6 +8950,17 @@ export function _loanSideTableStatements(
     env.DB.prepare(
       `DELETE FROM swap_to_repay_intents WHERE chain_id = ? AND loan_id = ?`,
     ).bind(chainId, loanId),
+    // #3334 — a grace-period sale order still open on a closed loan is not
+    // live. Every route that ends one names its own end first (the fill, the
+    // cancels, GraceSaleOrderEnded); this is the catch-all for a close by
+    // any other route, so the app never offers a dead order as live. Kept as
+    // a row, not deleted: the relay pass reads the end to stop retrying.
+    env.DB.prepare(
+      `UPDATE grace_sale_orders
+          SET ended_at = CAST(strftime('%s', 'now') AS INTEGER), end_reason = 'loan_closed'
+        WHERE chain_id = ? AND loan_id = ? AND ended_at IS NULL
+        /* last-event: unchanged — the loan's own closing event is the record; this marks only that the order stopped with it */`,
+    ).bind(chainId, loanId),
   ];
 }
 
@@ -8527,6 +8970,23 @@ export function _loanSideTableStatements(
  */
 export function _resetQuarantineWriteProbe(): void {
   _resetQuarantineAvailability();
+}
+
+/**
+ * #4537 C4 — move a loan row's last event to `log` and change nothing else.
+ * For an event that changes only what a lane reads from the chain (a basket
+ * loan's leg record after its in-kind close-out or a slice hand-over): the
+ * legs lane reads a row again once its last event is past its last read.
+ * {@link LAST_EVENT_SET} keeps the later position, so a replay of an older
+ * event never moves the row backwards.
+ */
+async function touchLoanLastEvent(env: Env, chainId: number, loanId: number, log: DecodedLog): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE loans SET updated_at = ?, ${LAST_EVENT_SET}
+      WHERE chain_id = ? AND loan_id = ?`,
+  )
+    .bind(Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, loanId)
+    .run();
 }
 
 async function _clearClosedLoanSideTables(
@@ -8729,6 +9189,29 @@ export function refinanceTargetFromDetail(v: bigint | undefined): number | null 
   if (v === undefined) return null;
   const n = Number(v);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * #4734 — `offers.due_by` from a detail read: a borrower request's due date
+ * (unix seconds), 0 when the offer names a term. `undefined` (a read that did
+ * not decode the field) writes NULL, which the column defines as UNKNOWN,
+ * never 0. The date is fixed at creation, so a read at any block after it
+ * gives the same answer.
+ */
+export function dueByFromDetail(v: bigint | undefined): number | null {
+  if (v === undefined) return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * `offers.min_term_days` from a detail read: the shortest term the offer's
+ * interest schedule admits. A schedule the read did not decode, or one this
+ * build does not know, writes NULL, which the column defines as UNKNOWN. The
+ * schedule is fixed at creation.
+ */
+export function minTermFromDetail(cadence: number | undefined): number | null {
+  return cadence === undefined ? null : cadenceMinTermDays(cadence);
 }
 
 /**

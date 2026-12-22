@@ -96,14 +96,8 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         // Scaffold an Active ERC20-on-ERC20 loan
         _scaffoldLoan(LOAN_ID);
 
-        // v1.1 config — enable surface + allowlist + bounds.
+        // v1.1 config — enable surface + bounds (#4572: no token lists).
         IntentConfigFacet(address(diamond)).setIntentSwapToRepayEnabled(true);
-        IntentConfigFacet(address(diamond)).setIntentAllowedPrincipalToken(
-            address(principalAsset), true
-        );
-        IntentConfigFacet(address(diamond)).setIntentAllowedCollateralToken(
-            address(collateralAsset), true
-        );
         IntentConfigFacet(address(diamond)).setIntentMinCommitHF(1.2e18);
         IntentConfigFacet(address(diamond)).setIntentMinOutputBufferBps(200);
         IntentConfigFacet(address(diamond)).setIntentAuctionSecondsBounds(60, 600);
@@ -132,18 +126,6 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         );
     }
 
-    function test_Config_AllowlistsPersisted() public view {
-        assertTrue(
-            IntentConfigFacet(address(diamond)).getIntentAllowedPrincipalToken(address(principalAsset))
-        );
-        assertTrue(
-            IntentConfigFacet(address(diamond)).getIntentAllowedCollateralToken(address(collateralAsset))
-        );
-        assertFalse(
-            IntentConfigFacet(address(diamond)).getIntentAllowedPrincipalToken(address(0xCAFE))
-        );
-    }
-
     // ══════════════════════════════════════════════════════════════
     //  Commit-side revert coverage
     // ══════════════════════════════════════════════════════════════
@@ -160,42 +142,12 @@ contract SwapToRepayIntentFacetTest is SetupTest {
     ///      exactly as the commit does, so it never quotes a lot for a
     ///      capability this deployment has turned off.
     function test_Preview_RevertWhen_MasterSwitchOff() public {
-        _armHappyCommit(); // prices + allowlists, so the switch is the only gate left
+        _armHappyCommit(); // prices, so the switch is the only gate left
         (uint256 lot,) = SwapToRepayIntentFacet(address(diamond)).previewSwapToRepayIntentLot(LOAN_ID);
         assertGt(lot, 0, "precondition: the preview quotes while the switch is on");
         IntentConfigFacet(address(diamond)).setIntentSwapToRepayEnabled(false);
         vm.expectRevert(SwapToRepayIntentFacet.IntentSurfaceDisabled.selector);
         SwapToRepayIntentFacet(address(diamond)).previewSwapToRepayIntentLot(LOAN_ID);
-    }
-
-    function test_Commit_RevertWhen_PrincipalTokenNotAllowed() public {
-        IntentConfigFacet(address(diamond)).setIntentAllowedPrincipalToken(
-            address(principalAsset), false
-        );
-        SwapToRepayIntentFacet.FusionOrderParams memory params = _validParams();
-        vm.prank(borrowerEoa);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                SwapToRepayIntentFacet.IntentTokenNotAllowed.selector,
-                address(principalAsset)
-            )
-        );
-        SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(LOAN_ID, params);
-    }
-
-    function test_Commit_RevertWhen_CollateralTokenNotAllowed() public {
-        IntentConfigFacet(address(diamond)).setIntentAllowedCollateralToken(
-            address(collateralAsset), false
-        );
-        SwapToRepayIntentFacet.FusionOrderParams memory params = _validParams();
-        vm.prank(borrowerEoa);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                SwapToRepayIntentFacet.IntentTokenNotAllowed.selector,
-                address(collateralAsset)
-            )
-        );
-        SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(LOAN_ID, params);
     }
 
     function test_Commit_RevertWhen_DeadlineBeyondAuctionMax() public {
@@ -655,7 +607,6 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         ERC20Mock coarse = new ERC20Mock("Coarse", "CRS", 0);
         coarse.mint(borrowerVault, 2);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(borrowerEoa, address(coarse), 2);
-        IntentConfigFacet(address(diamond)).setIntentAllowedCollateralToken(address(coarse), true);
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN_ID);
         l.collateralAsset = address(coarse);
         l.collateralAmount = 2;

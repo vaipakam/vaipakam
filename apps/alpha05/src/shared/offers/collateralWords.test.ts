@@ -38,6 +38,7 @@ describe('offerLine', () => {
         amountMax: 10n,
         interestRateBps: 0n,
         interestRateBpsMax: 0n,
+        dueBy: 0n,
         durationDays: 7n,
         tokenId: 9n,
         quantity: 4n,

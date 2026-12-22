@@ -32,11 +32,13 @@ import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
 import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
 import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
 import { ExitRunCard, useExitHeld } from './ExitRunCard';
+import { BasketTopUpCard } from './BasketTopUpCard';
 import { StandingReserveCard } from './StandingReserveCard';
 import { RepayAllCard, useRepayAllHeld } from './RepayAllCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
 import { LoanClaims } from './LoanClaims';
+import { ClaimRunCard } from './ClaimRunCard';
 import { Fact, Facts } from './Facts';
 import { InterestSchedule } from './InterestSchedule';
 import { LenderDiscount } from './LenderDiscount';
@@ -190,6 +192,9 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   // #4428 part 3 — the borrower's own exit instruction; a run under way stays.
   const exitHeld = useExitHeld(loanId);
   const repayAllHeld = useRepayAllHeld(loanId);
+  // #4537 A4 — a basket loan's collateral top-up: name the token, add to its
+  // reserve, set the levels. The card reads whether the loan is a basket and
+  // shows nothing for a single-collateral loan.
   // What a running loan already paid that waits for the lender's claim, in
   // the loan's payment token (the principal token, or a rental's prepay
   // token).
@@ -260,13 +265,27 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           chain={chain}
           own={own}
           meta={meta}
+          frozen={frozen}
         />
       )}
       {holder && <StandingReserveCard loanId={loanId} chain={chain} meta={meta} />}
       {(holder || standingHeld !== null) && (
         <StandingStepsCard loanId={loanId} chain={chain} own={own} meta={meta} party={holder} borrowerHolder={v.holders.borrower} />
       )}
-      {(holder || exitHeld !== null) && <ExitRunCard loanId={loanId} chain={chain} own={own} meta={meta} borrowerHolder={v.holders.borrower} />}
+      {(holder || exitHeld !== null) && <ExitRunCard loanId={loanId} chain={chain} own={own} meta={meta} borrowerHolder={v.holders.borrower} frozen={frozen} />}
+      {/* Any viewer: a former holder may still own a reserve to take back,
+          and the card shows nothing to a wallet with no step and nothing reserved. */}
+      {erc20 && (
+
+        <BasketTopUpCard
+          loanId={loanId}
+          chain={chain}
+          own={own}
+          borrowerHolder={v.holders.borrower}
+          active={l.status === LOAN_STATUS_ACTIVE}
+          lendingAsset={l.principalAsset}
+        />
+      )}
       {/* #3865 — a loan in fallback: its dated end, read from the protocol only
           (the date moves with pauses and outages), and the finish anyone may
           take once the protocol allows it. */}
@@ -277,6 +296,9 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
       {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />}
       <LoanClaims loanId={loanId} view={v} own={own} chain={chain} meta={meta} frozen={frozen} />
+      {/* #4739 — a side's collection run by anyone, into its holder's own vault,
+          under the holder's allowance (#4736). */}
+      <ClaimRunCard loanId={loanId} view={v} chain={chain} own={own} meta={meta} />
       {held !== null && (
         <div data-testid="position-held-for-lender">
           <Notice tone="info" tier="A">

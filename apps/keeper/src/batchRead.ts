@@ -84,6 +84,32 @@ export async function batchedRead(
   }
 }
 
+/** Reads per `aggregate3` in {@link chunkedRead}: the watcher's and the
+ *  liquidator's bound. */
+export const READ_CHUNK = 100;
+
+/**
+ * One `aggregate3` per {@link READ_CHUNK} over a list of items, flattened back
+ * into results positionally aligned with `items`. Per-entry failure isolation
+ * as in {@link batchedRead}. (Moved here from the pre-grace watcher, #4425, so
+ * its automatic-step notices share it.)
+ */
+export async function chunkedRead<T>(
+  client: ReadClient,
+  items: readonly T[],
+  build: (item: T) => unknown,
+  label: string,
+): Promise<BatchResult[]> {
+  const out: BatchResult[] = [];
+  for (let i = 0; i < items.length; i += READ_CHUNK) {
+    const chunk = items.slice(i, i + READ_CHUNK);
+    // eslint-disable-next-line no-await-in-loop
+    const part = await batchedRead(client, chunk.map(build), `${label} ${i}/${items.length}`);
+    out.push(...part);
+  }
+  return out;
+}
+
 /**
  * Did the `aggregate3` call ITSELF fail, rather than the reads inside it?
  *

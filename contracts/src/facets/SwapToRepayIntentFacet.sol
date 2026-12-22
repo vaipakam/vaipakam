@@ -3,34 +3,25 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibCollateralSettlement} from "../libraries/LibCollateralSettlement.sol";
-import {LibSettlement} from "../libraries/LibSettlement.sol";
-import {LibLifecycle} from "../libraries/LibLifecycle.sol";
-import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
-import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
-import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IPreInteraction} from "@1inch/limit-order-protocol/contracts/interfaces/IPreInteraction.sol";
 import {IPostInteraction} from "@1inch/limit-order-protocol/contracts/interfaces/IPostInteraction.sol";
-import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
-import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
-import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {Address} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
-import {MakerTraits} from "@1inch/limit-order-protocol/contracts/libraries/MakerTraitsLib.sol";
+import {LibIntentCommit} from "../libraries/LibIntentCommit.sol";
 
 /**
  * @title SwapToRepayIntentFacet
@@ -223,9 +214,6 @@ contract SwapToRepayIntentFacet is
 
     /// @dev §5.6 master switch is OFF on this chain.
     error IntentSurfaceDisabled();
-    /// @dev Codex round-8 P1 #6 — neither leg can enter the surface
-    ///      until its token is admin-allowlisted.
-    error IntentTokenNotAllowed(address token);
     /// @dev §5.5 — no-double-commit guard.
     error IntentAlreadyCommitted(uint256 loanId);
     /// @dev Codex round-2 P1 #6 — reverse-index uniqueness; the same
@@ -299,55 +287,10 @@ contract SwapToRepayIntentFacet is
     ///      borrower's intent.
     error OnlyDiamondInternal();
 
-    // ──────────────────────────────────────────────────────────────
-    //  1inch LOP v4 makerTraits bit constants (per
-    //  `lib/limit-order-protocol/contracts/libraries/MakerTraitsLib.sol`
-    //  — recorded inline so the bit checks at §5.1 step 2 are
-    //  self-contained and audit-greppable).
-    // ──────────────────────────────────────────────────────────────
-    uint256 private constant _NO_PARTIAL_FILLS_FLAG = 1 << 255;
-    uint256 private constant _ALLOW_MULTIPLE_FILLS_FLAG = 1 << 254;
-    uint256 private constant _PRE_INTERACTION_CALL_FLAG = 1 << 252;
-    uint256 private constant _POST_INTERACTION_CALL_FLAG = 1 << 251;
-    uint256 private constant _HAS_EXTENSION_FLAG = 1 << 249;
-    uint256 private constant _USE_PERMIT2_FLAG = 1 << 248;
-    /// @dev LOP v4 rejects any fill that combines epoch-manager
-    ///      checking with the bit-invalidator path. Our orders use
-    ///      the bit-invalidator path (no partial / no multiple
-    ///      fills), so accepting `needCheckEpochManager` would
-    ///      produce an unfillable order. Codex round-2 PR #420 P2.
-    uint256 private constant _NEED_CHECK_EPOCH_MANAGER_FLAG = 1 << 250;
-    /// @dev LOP v4 bit 247: when set on a WETH taker asset, the
-    ///      protocol unwraps WETH and sends native ETH to the
-    ///      `receiver` (the diamond). `postInteraction` then
-    ///      measures `IERC20(loan.principalAsset).balanceOf(this)`
-    ///      which would see ZERO (the ETH lives in the diamond's
-    ///      contract balance, not the ERC20 balance) and revert
-    ///      `IntentDeliveredBelowLiveFloor` even though the resolver
-    ///      paid in full. Codex round-3 PR #420 P2.
-    uint256 private constant _UNWRAP_WETH_FLAG = 1 << 247;
-    /// @dev Expiration sub-field: bits 80-119 (40-bit uint).
-    uint256 private constant _EXPIRATION_OFFSET = 80;
-    uint256 private constant _UINT40_MASK = (1 << 40) - 1;
-
-    /// @dev Field-identifier hashes used in `IntentOrderFieldsMismatch`
-    ///      reverts so an off-chain decoder can map back to the
-    ///      specific failed field. Kept as constants (not strings)
-    ///      so the calldata-side decoder is deterministic across
-    ///      bytecode changes.
+    /// @dev Field hash named by `IntentOrderFieldsMismatch` for a deadline
+    ///      outside this route's window. The order-shape checks and their
+    ///      hashes live in `LibIntentCommit` (#3334).
     bytes32 private constant _FIELD_DEADLINE = keccak256("deadline");
-    bytes32 private constant _FIELD_SALT_EXTENSION = keccak256("salt-extension-binding");
-    bytes32 private constant _FIELD_EXTENSION_LAYOUT = keccak256("extension-layout");
-    bytes32 private constant _FIELD_NONCE_REUSED = keccak256("makerTraits-nonce-reused");
-    bytes32 private constant _REASON_HAS_EXTENSION = keccak256("hasExtension");
-    bytes32 private constant _REASON_PRE_INTERACTION = keccak256("needPreInteractionCall");
-    bytes32 private constant _REASON_POST_INTERACTION = keccak256("needPostInteractionCall");
-    bytes32 private constant _REASON_PARTIAL_FILLS = keccak256("allowPartialFills");
-    bytes32 private constant _REASON_MULTIPLE_FILLS = keccak256("allowMultipleFills");
-    bytes32 private constant _REASON_USE_PERMIT2 = keccak256("usePermit2");
-    bytes32 private constant _REASON_NEED_CHECK_EPOCH_MANAGER = keccak256("needCheckEpochManager");
-    bytes32 private constant _REASON_UNWRAP_WETH = keccak256("unwrapWeth");
-    bytes32 private constant _REASON_EXPIRATION_MISMATCH = keccak256("expiration-mismatch");
 
     // ══════════════════════════════════════════════════════════════
     //  Borrower-facing entry points
@@ -402,16 +345,12 @@ contract SwapToRepayIntentFacet is
             revert IVaipakamErrors.InvalidLoanStatus();
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
         ) revert UnsupportedLoanShape();
         if (
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert UnsupportedLoanShape();
-        if (!s.cfgIntentAllowedPrincipalTokens[loan.principalAsset])
-            revert IntentTokenNotAllowed(loan.principalAsset);
-        if (!s.cfgIntentAllowedCollateralTokens[loan.collateralAsset])
-            revert IntentTokenNotAllowed(loan.collateralAsset);
         LibAuth.requireBorrowerNftOwner(loan);
         LibAuth.requireNotLenderSide(loan);
         // #3887 — no priced collateral close while the holder is Held.
@@ -433,62 +372,12 @@ contract SwapToRepayIntentFacet is
             params.deadline > block.timestamp + maxAuctionSec ||
             uint256(params.deadline) > graceEnd
         ) revert IntentOrderFieldsMismatch(_FIELD_DEADLINE);
-        // makerTraits bits (Codex round-8 P1 #1 + round-10 P2 #3/#4):
-        uint256 mt = params.makerTraits;
-        if ((mt & _HAS_EXTENSION_FLAG) == 0)
-            revert IntentMakerTraitsMismatch(_REASON_HAS_EXTENSION);
-        if ((mt & _PRE_INTERACTION_CALL_FLAG) == 0)
-            revert IntentMakerTraitsMismatch(_REASON_PRE_INTERACTION);
-        if ((mt & _POST_INTERACTION_CALL_FLAG) == 0)
-            revert IntentMakerTraitsMismatch(_REASON_POST_INTERACTION);
-        // `allowPartialFills()` returns TRUE when the NO_PARTIAL bit
-        // is CLEAR — we require partial-fills DISALLOWED so the
-        // NO_PARTIAL flag must be SET.
-        if ((mt & _NO_PARTIAL_FILLS_FLAG) == 0)
-            revert IntentMakerTraitsMismatch(_REASON_PARTIAL_FILLS);
-        if ((mt & _ALLOW_MULTIPLE_FILLS_FLAG) != 0)
-            revert IntentMakerTraitsMismatch(_REASON_MULTIPLE_FILLS);
-        if ((mt & _USE_PERMIT2_FLAG) != 0)
-            revert IntentMakerTraitsMismatch(_REASON_USE_PERMIT2);
-        if ((mt & _NEED_CHECK_EPOCH_MANAGER_FLAG) != 0)
-            revert IntentMakerTraitsMismatch(_REASON_NEED_CHECK_EPOCH_MANAGER);
-        if ((mt & _UNWRAP_WETH_FLAG) != 0)
-            revert IntentMakerTraitsMismatch(_REASON_UNWRAP_WETH);
-        // makerTraits expiration sub-field must match `params.deadline`
-        // (Codex round-8 P1 #5 — without this, Fusion can fill past
-        // our Vaipakam-side gate).
-        if (((mt >> _EXPIRATION_OFFSET) & _UINT40_MASK) != uint256(params.deadline))
-            revert IntentMakerTraitsMismatch(_REASON_EXPIRATION_MISMATCH);
-        // salt low-160 bits == keccak256(extension) (Codex round-8
-        // P1 #1 — LOP v4's extension-binding rule).
-        bytes32 extensionHash = keccak256(params.extension);
-        if ((params.salt & ((1 << 160) - 1)) != uint256(uint160(uint256(extensionHash))))
-            revert IntentOrderFieldsMismatch(_FIELD_SALT_EXTENSION);
-        // Extension-layout validation (Codex round-1 PR #420 P1 #1)
-        // — extension bytes MUST bytewise match the canonical
-        // layout {canonicalExtension} returns. Without this a
-        // borrower can supply extension bytes whose hash matches
-        // the salt but whose pre+post-interaction targets point at
-        // a malicious contract, causing LOP to call into that
-        // contract on fill.
-        if (extensionHash != keccak256(canonicalExtension()))
-            revert IntentOrderFieldsMismatch(_FIELD_EXTENSION_LAYOUT);
-        // Nonce uniqueness (Codex round-1 PR #420 P1 #2) —
-        // makerTraits.nonceOrEpoch field (bits 120-159, uint40) is
-        // the LOP bit-invalidator slot key for our no-partial /
-        // no-multi orders, together with the maker. Two live commits
-        // of ONE maker sharing a nonce land in the same bit-slot and
-        // the first fill invalidates BOTH; refuse reuse. Scoped per
-        // maker (the borrower's vault, the order's maker below), as
-        // 1inch scopes it: a global record let one borrower's nonce
-        // refuse every other borrower's order (2026-11-11 review).
-        {
-            address nonceMaker = s.userVaipakamVaults[loan.borrower];
-            uint40 nonce = uint40((params.makerTraits >> 120) & ((1 << 40) - 1));
-            if (s.intentNonceUsedByMaker[nonceMaker][nonce])
-                revert IntentMakerTraitsMismatch(_FIELD_NONCE_REUSED);
-            s.intentNonceUsedByMaker[nonceMaker][nonce] = true;
-        }
+        // #3334 — the order shape (makerTraits bits, expiration, salt and
+        // extension binding, the canonical layout) is the intent route's one
+        // commit rule, shared with the grace-period sale (LibIntentCommit).
+        bytes32 extensionHash = LibIntentCommit.requireOrderShape(
+            params.makerTraits, params.deadline, params.salt, params.extension, canonicalExtension()
+        );
 
         // ── §5.1 step 4: pre-commit HF gate (Codex round-10 P1 #1
         //    — HF_SCALE-scaled comparison) ────────────────────────────
@@ -500,24 +389,6 @@ contract SwapToRepayIntentFacet is
         // gate (Codex round-1 PR #420 P2 #4).
         uint256 minHF = LibVaipakam.cfgIntentMinCommitHFEffective();
         if (currentHF < minHF) revert IntentBlockedHFTooLow(currentHF, minHF);
-
-        // ── §5.1 step 5: no-double-commit ───────────────────────────
-        if (s.intentCommits[loanId].orderHash != bytes32(0))
-            revert IntentAlreadyCommitted(loanId);
-        // #2322 — lock the borrower position for the life of the commit. The
-        // commit consolidated the borrower side to the current holder above,
-        // and the part of the collateral the auction does not take stays in
-        // THAT holder's vault, liened, until the fill. Borrower-side
-        // consolidation is skipped while an intent is live and is a no-op once
-        // the fill has closed the loan, so a transfer mid-auction would leave
-        // the remainder — and any VPFI fee-tier credit on it — anchored to a
-        // departed holder. The protocol's native position lock (the one the
-        // offset and lender-sale flows use) keeps the holder fixed instead of
-        // repairing the anchor afterwards; `_lock` refuses if another flow
-        // already holds the lock, so a commit cannot overwrite it. Every
-        // teardown (cancel, expired cancel, both force-cancels) and the fill
-        // settlement release it.
-        LibPositionNFT.openRoute(loan.borrowerTokenId, LibPositionNFT.RouteReason.SwapToRepayIntent, true);
 
         // ── §5.1 step 7: minOutput floor (Codex round-10 P1 #5 +
         //    round-11 P1 #3 — must add late fee on top of getPrepayContext) ─
@@ -565,76 +436,26 @@ contract SwapToRepayIntentFacet is
         // writes it (0 = vault-held), and both ways out refuse a non-zero
         // one (owner decision O1: fresh deploy only).
 
-        // ── §5.1 step 9 (#3431): the vault hashes its own order ─────
-        // The maker is `loan.borrower`'s vault, read from storage (no
-        // sanctions screen: a must-complete close-out). The vault checks it
-        // is the maker and asks the 1inch order protocol fixed in its code
-        // for the hash, so it answers ERC-1271 only for this order and only
-        // to that protocol. The pinned protocol must be the vault's, or the
-        // fill could never verify: refused by name rather than committed.
-        address vault = s.userVaipakamVaults[loan.borrower];
-        if (VaipakamVaultImplementation(vault).ORDER_PROTOCOL() != s.cfgFusionLimitOrderProtocol)
-            revert IntentOrderProtocolMismatch(s.cfgFusionLimitOrderProtocol);
-        bytes32 orderHash = VaipakamVaultImplementation(vault).registerLimitOrder(
-            IOrderMixin.Order({
+        // ── §5.1 steps 5, 6, 9-11 (#3334: LibIntentCommit) ──────────
+        // One live order per loan, the maker's nonce used once, the borrower
+        // position locked for the order's life (#2322), the vault (the maker,
+        // #1566 S3e) registering the order with the pinned protocol (#3431),
+        // the order hash unique across kinds, and the commit row, kind and
+        // extension bytes recorded. The commit moves nothing: the lot leaves
+        // the vault only inside its own fill (#1566 slice 3).
+        bytes32 orderHash = LibIntentCommit.register(
+            loanId,
+            LibIntentCommit.Order({
                 salt: params.salt,
-                maker: Address.wrap(uint256(uint160(vault))),                // maker = the borrower's vault
-                receiver: Address.wrap(uint256(uint160(address(this)))),     // receiver = diamond
-                makerAsset: Address.wrap(uint256(uint160(loan.collateralAsset))),
-                takerAsset: Address.wrap(uint256(uint160(loan.principalAsset))),
-                makingAmount: lot,                                           // the lot the LOP takes from the vault
-                takingAmount: params.takerAmount,
-                makerTraits: MakerTraits.wrap(params.makerTraits)
-            })
+                makerTraits: params.makerTraits,
+                deadline: params.deadline,
+                lot: lot,
+                takerAmount: params.takerAmount,
+                extensionHash: extensionHash
+            }),
+            params.extension,
+            msg.sender
         );
-
-        // ── §5.1 step 6 (deferred): orderHash uniqueness ────────────
-        if (s.orderHashToLoanId[orderHash] != 0)
-            revert IntentOrderHashAlreadyInUse(orderHash);
-        // T-087 Sub 3.B round-2 P1 #2 — also check the shared
-        // discriminator slot. A swap orderHash that happens to
-        // collide with a live BUYBACK orderHash would otherwise
-        // overwrite the BUYBACK kind here, mis-routing future
-        // callbacks for that hash into the swap-to-repay arm.
-        if (s.orderHashKind[orderHash] != bytes32(0))
-            revert IntentOrderHashAlreadyInUse(orderHash);
-
-        // ── §5.1 step 10 (#1566 S3e, #3431): the vault signs ─────────
-        // The vault registered the order in step 9. #3205 part 2 — no
-        // allowance is set here: the fill's pre-hook grants exactly the lot
-        // for that one transaction and its post-hook closes it, so the vault
-        // holds no allowance between transactions.
-
-        // ── §5.1 step 11: record commit + reverse index + extension
-        //    bytes + bump live count + emit ─────────────────────────────
-        s.intentCommits[loanId] = LibVaipakam.SwapToRepayIntentCommit({
-            orderHash: orderHash,
-            deadline: params.deadline,
-            makerAmount: lot,
-            takerAmount: params.takerAmount,
-            salt: params.salt,
-            makerTraits: params.makerTraits,
-            extensionHash: extensionHash,
-            custodialCollateral: 0, // #1566 slice 3: vault-held; a new commit never writes the stamp
-            committedByForRecord: msg.sender,
-            lopAtCommit: s.cfgFusionLimitOrderProtocol
-        });
-        s.orderHashToLoanId[orderHash] = loanId;
-        // T-087 Sub 3.B — stamp the kind discriminator so
-        // `IntentDispatchFacet` routes Fusion's preInteraction /
-        // postInteraction / isValidSignature callbacks for this
-        // orderHash into `LibSwapToRepayIntentSettlement`. Cleared
-        // at every teardown path (cancel / expired-cancel / force-
-        // cancel / library's postInteraction settlement).
-        s.orderHashKind[orderHash] = LibVaipakam.ORDER_KIND_SWAP_TO_REPAY;
-        // Refcount per extension hash (Codex round-1 PR #420 P2 #3).
-        // First commit at this hash stores the bytes; subsequent
-        // commits sharing the same hash just bump the counter.
-        if (s.intentExtensionBytesRefCount[extensionHash] == 0) {
-            s.intentExtensionBytes[extensionHash] = params.extension;
-        }
-        s.intentExtensionBytesRefCount[extensionHash] += 1;
-        s.intentLiveCommitCount += 1;
 
         emit SwapToRepayIntentCommitted(
             loanId,
@@ -673,17 +494,7 @@ contract SwapToRepayIntentFacet is
     ///         borrower-supplied `params.extension` matches the
     ///         canonical layout this returns.
     function canonicalExtension() public view returns (bytes memory) {
-        // Codex round-2 PR #420 P1 — LOP v4's `OffsetsLib.get`
-        // decodes each field's end-offset with `bitShift = index *
-        // 32`, NOT `* 28`. The round-1 fix used the wrong slot
-        // width which would have made LOP decode the
-        // PreInteractionData / PostInteractionData targets at the
-        // wrong byte offsets, calling random bytes as if they were
-        // addresses.
-        uint256 offsets = (uint256(20) << (6 * 32))
-                        | (uint256(40) << (7 * 32))
-                        | (uint256(40) << (8 * 32));
-        return abi.encodePacked(offsets, address(this), address(this));
+        return LibIntentCommit.fixedPriceExtension();
     }
 
     /**
@@ -855,87 +666,13 @@ contract SwapToRepayIntentFacet is
     ///      the vault.
     ///      Returns the orderHash so the caller can emit the right event.
     function _teardownCommit(
-        LibVaipakam.Storage storage s,
+        LibVaipakam.Storage storage,
         uint256 loanId,
-        LibVaipakam.SwapToRepayIntentCommit storage commit
+        LibVaipakam.SwapToRepayIntentCommit storage
     ) private returns (bytes32 orderHash) {
-        // ── 1. O1: a commit recorded under the old custody is refused ──
-        // Its lot is in the Diamond; it is refused by name rather than
-        // paid out of the Diamond's balance (fresh deploy only).
-        if (commit.custodialCollateral != 0) revert IntentCustodyNotVaultHeld(loanId);
-        // ── 1b. Already-filled check: the order's nonce bit ─────────
-        // A swap-to-repay order is a bit-invalidator order (no partial
-        // fills), and the LOP marks it spent by setting its nonce bit
-        // BEFORE the pre-hook; it never writes the remaining-amount slot,
-        // so the `rawRemainingInvalidatorForOrder` read this replaces could
-        // not see a fill (#1566 slice 3, K10). `bitInvalidatorForOrder`
-        // takes the nonce and shifts it itself. Buyback orders use the
-        // remaining-amount invalidator (they allow several fills), so no
-        // buyback order can set this bit.
-        // The maker, whose bit the LOP sets, is the borrower's vault (S3e).
-        address vault = s.userVaipakamVaults[s.loans[loanId].borrower];
-        uint256 nonce = (commit.makerTraits >> 120) & ((1 << 40) - 1);
-        if (
-            IOrderMixin(commit.lopAtCommit).bitInvalidatorForOrder(vault, nonce)
-                & (1 << (nonce & 0xff)) != 0
-        ) revert IntentAlreadyFilled();
-
-        // ── 2. The vault stops signing for the order (#1566 S3e) ────
-        // Without the registration the vault's ERC-1271 refuses the order,
-        // and with the allowance lowered below (step 4) the LOP could not
-        // take the lot either. No LOP-side cancel is needed (only the
-        // maker could send one).
-        VaipakamVaultImplementation(vault).revokeListingOrderHash(commit.orderHash);
-
-        // ── 3. Nothing to return (#1566 slice 3) ────────────────────
-        // The lot never left `loan.borrower`'s vault: a teardown moves no
-        // tokens, leaves the lien at the whole collateral and needs no
-        // VPFI restamp. That also closes #658 for every commit: a borrower
-        // flagged after the commit no longer blocks the cancel or the
-        // lender-protection force-cancel, because nothing is credited to
-        // their vault.
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-
-        // ── 4. The live count ───────────────────────────────────────
-        // #3205 part 2 — no allowance to lower: the vault grants the lot
-        // only inside a fill.
-        s.intentLiveCommitCount -= 1;
-
-        // ── 5. Storage cleanup ──────────────────────────────────────
-        orderHash = commit.orderHash;
-        bytes32 extensionHash = commit.extensionHash;
-        delete s.orderHashToLoanId[orderHash];
-        // T-087 Sub 3.B — clear the kind discriminator so the
-        // dispatcher can't route a Fusion callback for this
-        // orderHash post-teardown.
-        delete s.orderHashKind[orderHash];
-        // Refcount-aware delete (Codex round-1 PR #420 P2 #3) — only
-        // the LAST teardown for this extensionHash deletes the bytes.
-        s.intentExtensionBytesRefCount[extensionHash] -= 1;
-        if (s.intentExtensionBytesRefCount[extensionHash] == 0) {
-            delete s.intentExtensionBytes[extensionHash];
-        }
-        delete s.intentCommits[loanId];
-        // #2322 — release the borrower-position lock the commit took. Reason-
-        // checked: a commit made before the lock existed never took it, and
-        // must not clear another flow's lock (e.g. a live prepay listing's).
-        LibPositionNFT.closeRouteIfHeldBy(loan.borrowerTokenId, LibPositionNFT.RouteReason.SwapToRepayIntent);
-
-        // #594 — every teardown (borrower cancel, permissionless cancel,
-        // force-cancel via HF / past-default) leaves the whole collateral in
-        // `loan.borrower`'s vault, liened there (since #1566 slice 3 the lot
-        // never left it), and a transferred position would leave it stranded
-        // on the stored borrower. Hooking the consolidation HERE — not in
-        // `_executeCancel` — covers the force-cancel paths that call
-        // `_teardownCommit` directly (Codex #655 PR-2 Msj/7dw). The intent is
-        // cleared above (`delete s.intentCommits`), so the loan is no longer the
-        // live-intent D-3 exclusion; consolidate the borrower side so the
-        // collateral moves to the current holder. Self-resolving +
-        // skip-not-block makes it safe regardless of caller.
-        LibConsolidation.consolidateToHolder(
-            loanId, false, LibConsolidation.Ctx.Tier2CloseOut
-        );
-
+        // #3334 — one teardown for every order on the intent route
+        // (LibIntentCommit), which also clears a grace-period sale's terms.
+        return LibIntentCommit.teardown(loanId);
     }
 
 
@@ -964,7 +701,7 @@ contract SwapToRepayIntentFacet is
         LibVaipakam.Loan storage loan = s.loans[loanId];
         order.maker       = s.userVaipakamVaults[loan.borrower]; // #1566 S3e: the vault is the maker
         order.receiver    = address(this);
-        order.makerAsset  = loan.collateralAsset;
+        order.makerAsset  = LibLoanCollateral.asset(loan);
         order.takerAsset  = loan.principalAsset;
         order.makerAmount = commit.makerAmount;
         order.takerAmount = commit.takerAmount;
@@ -1025,7 +762,7 @@ contract SwapToRepayIntentFacet is
             revert IVaipakamErrors.InvalidLoanStatus();
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20 ||
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 ||
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert UnsupportedLoanShape();
@@ -1059,10 +796,10 @@ contract SwapToRepayIntentFacet is
     {
         bool covers;
         (covers, lot, minTaker) = LibSaleSizing.sizeSale(
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             loan.principalAsset,
             minOut,
-            loan.collateralAmount,
+            LibLoanCollateral.amount(loan),
             LibVaipakam.cfgMaxSwapToRepaySlippageBps()
         );
         if (!covers) revert IntentCollateralCannotCoverDebtFloor(minOut);

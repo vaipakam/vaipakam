@@ -106,6 +106,7 @@ Record the branch, block, transaction links, observed amounts, remaining allowan
 
 ### Safe receipts
 
+- An opening receipt encoded with the exported event, including where the loan came from (`sourceKind`, `sourceRef`), must decode to the right coin, days and rate (`tests/openings.test.ts`).
 - The access suite checks indexed and legacy Safe execution events, wrong Safe or proposal, failed execution, reverted outer calls, direct injected receipts and activity reconciliation by chain hash.
 - The fork suite runs a disposable single-owner Safe 1.4.1 approval through the app sender. It checks the executed token allowance and receipt participants, then restores the snapshot. The provider emulates Safe Apps hash mapping. Live multisig coordination still needs an actual Safe.
 

@@ -131,7 +131,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         // (`msg.sender == loan.borrower == NFT owner`) is unchanged.
         LibAuth.requireBorrowerNftOwner(loan);
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
-        if (amount == 0 || amount > loan.collateralAmount)
+        if (amount == 0 || amount > LibLoanCollateral.amount(loan))
             revert AmountTooHigh();
         // #3887 — the amount that may leave is sized from the loan's two
         // readings, so it is refused while either asset is paused (a paused
@@ -142,7 +142,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         (bool liqSuccess, bytes memory liqResult) = LibPriceRead.trySelfRead(
             abi.encodeWithSelector(
                 OracleFacet.checkLiquidity.selector,
-                loan.collateralAsset
+                LibLoanCollateral.asset(loan)
             )
         );
         if (
@@ -152,7 +152,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         ) revert IlliquidAsset();
 
         // Simulate post-withdrawal HF and LTV using a single oracle/decimals load
-        uint256 tempCollateral = loan.collateralAmount - amount;
+        uint256 tempCollateral = LibLoanCollateral.amount(loan) - amount;
         ValuationContext memory ctx = _loadValuationContext(loan);
         uint256 collateralUsd = _collateralValue(ctx, tempCollateral);
 
@@ -168,7 +168,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         // per-asset cap, so a depth-tiered loan can't shed its tier buffer.
         uint256 loanInitMaxLtvBps = LibVaipakam.effectiveLoanInitLtvCapBps(
             loan.initLtvCapBpsAtInit,
-            LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset)
+            LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
         );
         if (simulatedLtv > loanInitMaxLtvBps) revert LTVExceeded();
 
@@ -200,7 +200,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         LibVaultOutflow.toPositionHolder(
             loan.borrower,
             LibVaultOutflow.ERC20,
-            loan.collateralAsset,
+            LibLoanCollateral.asset(loan),
             0,
             amount,
             loanId,
@@ -216,7 +216,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
             loanId,
             msg.sender,
             amount,
-            loan.collateralAmount,
+            LibLoanCollateral.amount(loan),
             simulatedHf,
             simulatedLtv
         );
@@ -240,7 +240,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         // Quick checks
         if (
             loan.status != LibVaipakam.LoanStatus.Active ||
-            loan.collateralAmount == 0
+            LibLoanCollateral.amount(loan) == 0
         ) return 0;
         // #3887 — nothing may be withdrawn while either asset is paused.
         if (LibFacet.isLoanAssetPaused(loan)) return 0;
@@ -249,7 +249,7 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         (bool success, bytes memory result) = LibPriceRead.trySelfRead(
             abi.encodeWithSelector(
                 OracleFacet.checkLiquidity.selector,
-                loan.collateralAsset
+                LibLoanCollateral.asset(loan)
             )
         );
         if (
@@ -268,14 +268,14 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         // loan), not the looser live per-asset cap.
         uint256 loanInitMaxLtvBps = LibVaipakam.effectiveLoanInitLtvCapBps(
             loan.initLtvCapBpsAtInit,
-            LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset)
+            LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan))
         );
 
         uint256 low = 0;
-        uint256 high = loan.collateralAmount;
+        uint256 high = LibLoanCollateral.amount(loan);
         while (low < high) {
             uint256 mid = (low + high + 1) / 2; // Ceiling
-            uint256 tempCollateral = loan.collateralAmount - mid;
+            uint256 tempCollateral = LibLoanCollateral.amount(loan) - mid;
             uint256 collateralUsd = _collateralValue(ctx, tempCollateral);
 
             uint256 simHf = _hfFromContext(ctx, collateralUsd);
@@ -325,10 +325,10 @@ contract PartialWithdrawalFacet is DiamondReentrancyGuard, DiamondPausable, IVai
         );
 
         (uint256 collateralPrice, uint8 collateralFeedDecimals) = OracleFacet(address(this))
-            .getAssetPrice(loan.collateralAsset);
+            .getAssetPrice(LibLoanCollateral.asset(loan));
         ctx.collateralPrice = collateralPrice;
         ctx.collateralFeedDecimals = collateralFeedDecimals;
-        ctx.collateralTokenDecimals = LibNumeraireValue.tokenDecimals(loan.collateralAsset);
+        ctx.collateralTokenDecimals = LibNumeraireValue.tokenDecimals(LibLoanCollateral.asset(loan));
 
         // PR2 of internal-match work (2026-05-14): per-asset
         // `liqThresholdBps` was retired in favour of per-tier values

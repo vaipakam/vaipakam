@@ -36,10 +36,11 @@
  *
  * ## The read that is allowed to fail
  *
- * `calculateLTV` is expected to revert for illiquid collateral, so its
- * failure is reported as `undefined` rather than surfaced. That is safe
- * only because `decideForcedClose` reaches the LTV question ONLY after
- * establishing the collateral is liquid — where a revert is genuinely
+ * `calculateLTV` is expected to revert for a loan illiquid at opening (and
+ * without both prices), so its failure is reported as `undefined` rather
+ * than surfaced. That is safe only because `decideForcedClose` reaches the
+ * LTV question ONLY after establishing the loan was liquid at opening and
+ * its pair is priced — where a revert is genuinely
  * abnormal and `undefined` correctly becomes `unknown`. If that
  * ordering ever changes, this leniency has to be revisited with it.
  */
@@ -47,6 +48,8 @@ import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { multicall3Of, readAggregate } from '../contracts/aggregate';
+import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
+import type { PairPrice } from './forcedClose';
 import { forcedCloseFacts, forcedCloseReadPlan } from './forcedCloseReads';
 
 /** Poll cadence. The interesting transitions here are slow — a grace
@@ -73,7 +76,10 @@ export interface ForcedCloseReads {
    *  the aggregate (#2082). Not a decision input — the card's disclosure
    *  only; see `ForcedCloseFacts.internalMatchEnabled`. */
   internalMatchEnabled: boolean | undefined;
-  collateralIlliquid: boolean | undefined;
+  /** Both legs Liquid at opening, from the loan struct (#4474). */
+  liquidAtOpening: boolean | undefined;
+  /** The pair's price as the default's route rule reads it (#4474). */
+  pairPrice: PairPrice | undefined;
   ltvCollapsed: boolean | undefined;
   /** The block every fact above was evaluated at — `block.number` of
    *  the aggregate's own execution, not a sighting taken beside it.
@@ -110,11 +116,12 @@ export interface ForcedCloseReads {
 
 export function useForcedCloseReads(opts: {
   loanId: string | number | undefined;
-  /** The loan's collateral asset. `undefined` while the loan read is
-   *  in flight — the liquidity read is left out of the aggregate rather
-   *  than asked of a zero address, which `checkLiquidityOnActiveNetwork`
-   *  rejects outright with `InvalidAsset`. */
+  /** The loan's ERC-20 collateral and principal assets. Either one
+   *  `undefined` (the loan read in flight, a rental, NFT collateral)
+   *  leaves the pair's price reads out of the aggregate rather than
+   *  asking them of a zero address. */
   collateralAsset: `0x${string}` | undefined;
+  principalAsset: `0x${string}` | undefined;
   /** Only mount these reads for a lender looking at an Active loan.
    *  Everything else pays RPC for an answer nothing renders. */
   enabled: boolean;
@@ -133,10 +140,29 @@ export function useForcedCloseReads(opts: {
       readChain.chainId,
       String(loanId),
       opts.collateralAsset ?? '',
+      opts.principalAsset ?? '',
     ],
     enabled: on,
     refetchInterval: REFETCH_MS,
     queryFn: async () => {
+      // The price guard the Diamond reads, for the close-out answers of a
+      // distrusted leg (#4009). The aggregate reads the pointer again and
+      // keeps those answers only when the two agree, so a pointer that
+      // moved in between leaves the pair unread, never misattributed. A
+      // failed pointer read leaves them out the same way.
+      let priceGuard: `0x${string}` | undefined;
+      if (opts.collateralAsset !== undefined && opts.principalAsset !== undefined) {
+        try {
+          const g = (await publicClient!.readContract({
+            address: diamond,
+            abi: DIAMOND_ABI_VIEM,
+            functionName: 'getPriceGuard',
+          })) as `0x${string}`;
+          priceGuard = /^0x0{40}$/i.test(g) ? undefined : g;
+        } catch {
+          priceGuard = undefined;
+        }
+      }
       const plan = forcedCloseReadPlan({
         diamond,
         // A chain without Multicall3 throws here: a second code path that
@@ -145,6 +171,8 @@ export function useForcedCloseReads(opts: {
         multicall3: multicall3Of(publicClient!),
         loanId: BigInt(loanId!),
         collateralAsset: opts.collateralAsset,
+        principalAsset: opts.principalAsset,
+        priceGuard,
       });
       // One `eth_call`, so the block slot dates every fact; a provider
       // failure rejects (a query error) instead of failing every slot.
@@ -175,7 +203,8 @@ export function useForcedCloseReads(opts: {
     consentFromBoth: facts?.consentFromBoth,
     internalMatchCandidate: facts?.internalMatchCandidate,
     internalMatchEnabled: facts?.internalMatchEnabled,
-    collateralIlliquid: facts?.collateralIlliquid,
+    liquidAtOpening: facts?.liquidAtOpening,
+    pairPrice: facts?.pairPrice,
     ltvCollapsed: facts?.ltvCollapsed,
     block: facts?.block,
     updatedAt: Math.max(reads.dataUpdatedAt, reads.errorUpdatedAt),

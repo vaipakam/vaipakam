@@ -12,7 +12,8 @@
  * of a standing intent (`OfferMatchIntentFacet.matchIntent`, which
  * Auto-lend, the keeper's fills and the aggregator
  * adapters reach), an instant-market fill from a slot
- * (`InstantFillFacet.fillInstant`, through `_drawSlot`) and the instant
+ * (`InstantFillFacet.fillInstant`, through `_drawSlot`), a basket request's
+ * match with a slot (`BasketSlotMatchFacet.matchBasketSlot`) and the instant
  * takeover (`InstantTakeoverFacet`, through its admission). A second writer,
  * or a new caller of the helper, would open intent loans the checks never
  * saw, so this fails on either. A `delete` (the origin released at a loan's
@@ -48,6 +49,11 @@ export const CALLERS = [
     site: 'src/facets/OfferMatchIntentFacet.sol:OfferMatchIntentFacet.matchIntent',
     calls: 1,
     reason: 'The standing-intent match: LibIntentFill.admitFill runs every slot check first.',
+  },
+  {
+    site: 'src/facets/BasketSlotMatchFacet.sol:BasketSlotMatchFacet.matchBasketSlot',
+    calls: 1,
+    reason: 'The basket match from a slot (#4537): requireSlotLive, the owner\'s keeper consent, LibIntentFill.admitTerms and the calm check on every leg run first, then the fill under the slot\'s per-asset limits.',
   },
   {
     site: 'src/facets/InstantFillFacet.sol:InstantFillFacet.fillInstant',

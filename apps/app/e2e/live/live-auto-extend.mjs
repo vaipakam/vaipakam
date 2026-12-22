@@ -26,8 +26,10 @@
 //   3. Borrower: after a fresh page load bracketed by two chain reads, the
 //      reserve panel (data-testid extend-reserve) shows the chain's figures,
 //      reserved 0, naming a charge "now" only while the window is open. A small reserve is added through its
-//      six-row receipt (the exact amount stated): approve if needed, then
-//      fundBorrowingReserve(0, loanId, 0, amount) (#3808: the reserve is the
+//      six-row receipt (the exact amount stated): approve if needed, sign
+//      the Reserve commitment in the borrower's vault domain (#3379 B3 part
+//      2c-3a), then fundBorrowingReserve(0, loanId, 0, amount, proof) carrying
+//      exactly that signature (#3808: the reserve is the
 //      loan's borrowing's, opened for the loan by the deposit if it is in
 //      none); getBorrowingReserve shows it reserved and the receipt carries
 //      BorrowingReserveFunded.
@@ -57,8 +59,9 @@
 // WRITE DISCIPLINE (the seed and refinance drives', reused):
 //   (A) ONE ORDERED WRITE PLAN (writePlan.mjs), every step a COMPLETE
 //       expected object (autoExtendExpected.mjs):
-//         b-caps → l-caps → b-approve-reset? → b-approve-set? → b-fund →
-//         b-withdraw → b-approve-reset-2? → b-approve-set-2? → b-fund-2 →
+//         b-caps → l-caps → b-approve-reset? → b-approve-set? →
+//         b-reserve-sign → b-fund → b-withdraw → b-approve-reset-2? →
+//         b-approve-set-2? → b-reserve-sign-2 → b-fund-2 →
 //         b-withdraw-2
 //       Anything else is refused and latches the plan.
 //   (B) THE PLAN IS CLOSED UNTIL ARMED: each role is armed immediately before
@@ -106,6 +109,7 @@ import { awaitSurface, notReadyReason } from './readiness.mjs';
 import { createManifest, runVerdict } from './outcomeManifest.mjs';
 import { createWritePlan } from './writePlan.mjs';
 import { decodeTxForComparison } from './refinanceExpected.mjs';
+import { creatorVaultAddress } from './offerPostExpected.mjs';
 import { nonceBaseline, reconcileNonce } from './noWriteSettlement.mjs';
 import { readPinned } from './pinnedRead.mjs';
 import { splitBlocked } from './readOnlyFindings.mjs';
@@ -187,6 +191,7 @@ if (typeof DIAMOND !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(DIAMOND)) {
   blockedSync(`deployments bundle ${CHAIN_ID}.diamond is not an address: ${JSON.stringify(DIAMOND)}`);
 }
 const DIAMOND_ABI = readJson('packages/contracts/src/diamondAbi.json');
+const BEACON_ABI = readJson('packages/contracts/src/abis/VaultBeacon.json');
 const EN = readJson('apps/app/src/i18n/locales/en.json')?.copy ?? {};
 const AE = EN.autoExtend;
 const R = AE?.reserve;
@@ -416,7 +421,7 @@ const MANIFEST = createManifest({
     },
     {
       id: 'fund',
-      claim: 'a reserve is added through its receipt as fundBorrowingReserve(0, loanId, 0, amount), after at most an exact approval',
+      claim: 'a reserve is added through its receipt as fundBorrowingReserve(0, loanId, 0, amount, proof) carrying the signed Reserve commitment, after at most an exact approval',
       checks: {
         receipt: SIX,
         added: 'the page says the reserve was added',
@@ -537,29 +542,64 @@ const stop = (why) => {
   throw new Stop(why);
 };
 const abiFor = (to) => (eq(to, DIAMOND) ? DIAMOND_ABI : eq(to, pre.asset) ? erc20Abi : null);
+/**
+ * The borrower's vault (#3379 B3 part 2c-3a): each reserve deposit is
+ * signed as a `Reserve` commitment in its EIP-712 domain. Read once, before
+ * the first borrower request is judged; null until read, which refuses the
+ * sign step.
+ */
+let BORROWER_VAULT = null;
+async function refreshBorrowerVault() {
+  if (BORROWER_VAULT) return;
+  try {
+    BORROWER_VAULT = await creatorVaultAddress({ pub, diamond: DIAMOND, diamondAbi: DIAMOND_ABI, beaconAbi: BEACON_ABI, owner: BORROWER });
+  } catch (e) {
+    console.log(`(the borrower's vault could not be read yet: ${describeErr(e)})`);
+  }
+}
+/** The consumed record of plan step `id`, or null. */
+const signedRecord = (id) => PLAN?.steps().find((st) => st.id === id && st.status === 'consumed')?.record ?? null;
 function signingGateFor(role) {
   return async (method, params) => {
     let why = null;
     let v = null;
+    let kind = 'tx';
+    if (role === 'borrower') await refreshBorrowerVault();
     if (HALT) why = `halted — ${HALT}`;
-    else if (method !== 'eth_sendTransaction') why = `unexpected wallet method ${method}`;
-    else {
+    else if (method === 'eth_sendTransaction') {
       v = PLAN.offer(role, 'tx', decodeTxForComparison(params?.[0] ?? {}, abiFor));
       if (!v.ok) why = v.why;
-    }
+    } else if (method === 'eth_signTypedData_v4') {
+      kind = 'typed';
+      let actual = null;
+      try {
+        actual = { signer: params?.[0], typedData: JSON.parse(params?.[1]) };
+      } catch {
+        why = 'unparseable typed data';
+      }
+      if (actual) {
+        v = PLAN.offer(role, 'typed', actual);
+        if (!v.ok) why = v.why;
+      }
+    } else why = `unexpected wallet method ${method}`;
     if (why) {
       refusals.push(`${role}: ${method} — ${why}`);
       console.log(`GATE  refused ${role} ${method}: ${why}`);
       if (!HALT) HALT = `the ${role} page asked to sign something the plan does not allow next (${method})`;
       return { ok: false, why };
     }
-    PLAN.record(v.index, { outcome: 'awaiting provider' });
+    PLAN.record(v.index, { outcome: 'awaiting provider', ...(kind === 'typed' ? { params } : {}) });
     console.log(`GATE  allowed ${role}: ${v.step.id} — ${v.step.purpose}`);
     return {
       ok: true,
-      onResult: (hash) => {
-        PLAN.record(v.index, { hash, outcome: 'hash returned' });
-        console.log(`TX    ${role} ${v.step.id}: ${hash}`);
+      onResult: (result) => {
+        if (kind === 'typed') {
+          PLAN.record(v.index, { signature: result, outcome: 'signed' });
+          console.log(`SIG   ${role} ${v.step.id}`);
+          return;
+        }
+        PLAN.record(v.index, { hash: result, outcome: 'hash returned' });
+        console.log(`TX    ${role} ${v.step.id}: ${result}`);
       },
       onError: (err) => PLAN.record(v.index, { outcome: `provider rejected: ${describeErr(err)}` }),
     };
@@ -920,6 +960,8 @@ try {
       chainId: CHAIN_ID,
       borrowerCaps: { rateBps: B_RATE_BPS, latestEnd: B_END },
       lenderCaps: { rateBps: L_RATE_BPS, latestEnd: L_END },
+      vault: () => BORROWER_VAULT,
+      signed: signedRecord,
     }),
   );
   console.log(`\nplan  ${PLAN.steps().map((s) => `${s.id}${s.optional ? '?' : ''}`).join(' → ')}`);

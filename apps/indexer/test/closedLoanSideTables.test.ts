@@ -48,6 +48,7 @@ import {
   QUARANTINE_STALE_SECONDS,
 } from '../src/loanQuarantine';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
+import { restoreOf } from './helpers/restorable';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const ALL_MIGRATIONS = readdirSync(MIGRATIONS_DIR)
@@ -144,13 +145,24 @@ describe('a close clears every side table', () => {
   // One case per close-out shape that reaches the helper by a different
   // route: a specific handler, and the deferred `LoanStatusChanged` safety
   // net that fills a gap after the log loop.
-  for (const eventName of ['HFLiquidationTriggered', 'LiquidationDiscounted']) {
+  for (const [eventName, extra] of [
+    ['HFLiquidationTriggered', {}],
+    ['LiquidationDiscounted', {}],
+    ['BasketLiquidated', {}],
+    ['BasketDefaulted', {}],
+    // #4537 C3b — the holder's full basket swap-to-repay.
+    ['BasketRepaySettled', { kind: 4 }],
+    // #4537 C3c — the exit instruction's full close.
+    ['BasketRepaySettled', { kind: 6 }],
+    // #4537 C4 — the in-kind close-out of a basket loan.
+    ['BasketInKindSplit', {}],
+  ] as const) {
     it(`${eventName} clears the listing AND the intent`, async () => {
       const h = createSqliteD1(ALL_MIGRATIONS);
       seedActiveLoan(h, 7);
       seedListing(h, 7);
       seedIntent(h, 7);
-      await run(h, [log(eventName, 7)]);
+      await run(h, [log(eventName, 7, extra)]);
       expect(hasListing(h, 7)).toBe(false);
       expect(hasIntent(h, 7)).toBe(false);
     });
@@ -340,7 +352,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => true,
+        canAffordOrphanMove: () => true,
         readContract: readTerminal as never,
         metricsAbi: [],
         loanAbi: [],
@@ -465,7 +477,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => true,
+        canAffordOrphanMove: () => true,
         readContract: (async (args: Record<string, unknown>) =>
           args.functionName === 'getActiveLoansCount'
             ? 1n
@@ -506,7 +518,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => true,
+        canAffordOrphanMove: () => true,
         // The zero struct: the chain has never heard of loan 23.
         readContract: (async (args: Record<string, unknown>) =>
           args.functionName === 'getActiveLoansCount'
@@ -535,6 +547,8 @@ describe('reconcileAfterScan against a real database', () => {
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatchObject({ chain_id: CHAIN, loan_id: 23, from_status: 'active', observed_block: 100 });
     expect(JSON.parse(kept[0].row_json)).toEqual(before);
+    // The off-chain restore accepts the entry as the move wrote it (#4944 r4).
+    expect(restoreOf(h.db, 'loan_orphans').imported).toBe(1);
   });
 
   it('#2636 r4 — starts no move the invocation cannot finish: the row stays published and named', async () => {
@@ -547,7 +561,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => false,
+        canAffordOrphanMove: () => false,
         readContract: (async (args: Record<string, unknown>) =>
           args.functionName === 'getActiveLoansCount'
             ? 0n

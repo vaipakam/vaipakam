@@ -96,6 +96,7 @@ import {
   PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS,
   PRIVATE_ROUTE_FLOOR_TTL_MS,
   PRIVATE_TX_FALLBACK_VAR,
+  privateOnlyScope,
   type AcceptedPrivateSend,
   type PrivateEndpoint,
 } from './submissionRoute';
@@ -270,6 +271,7 @@ export async function withSubmissionSlot<T>(
     // that cannot be read send nothing.
     const route = armedSubmissionRoute(chainId);
     if ('unread' in route) throw new SubmissionRouteUnread(`send refused: ${route.unread}`);
+    refuseUnlessPrivate(route, chainId);
     // A private broadcast is invisible to the pending count until it is
     // mined, and this process's memory does not survive a restart, so the
     // nonce record (`privateNonce.ts`) is read too, and a record that cannot
@@ -420,6 +422,15 @@ export async function broadcastSigned(
   }
 }
 
+/** Inside a private-only scope (#4451), refuse a route that is not private,
+ *  before anything is read, signed or sent. */
+function refuseUnlessPrivate(route: { kind: 'public' | 'private' }, chainId: number): void {
+  const what = privateOnlyScope();
+  if (what !== null && route.kind !== 'private') {
+    throw new SubmissionRouteUnread(`send refused: ${what} goes only by a private route, and chain ${chainId} has none`);
+  }
+}
+
 /** Whether a broadcast that threw may still have reached the network. */
 function mayHaveLeft(err: unknown): boolean {
   return (
@@ -453,7 +464,12 @@ async function broadcastSignedOnce(
 ): Promise<Hex> {
   const route = armedSubmissionRoute(chainId);
   if ('unread' in route) throw new SubmissionRouteUnread(`send refused: ${route.unread}`);
+  refuseUnlessPrivate(route, chainId);
   const isPrivate = route.kind === 'private';
+  // #4451 — a private-only send (`withPrivateOnly`) never goes public: no
+  // fallback after every private endpoint fails, and no public copy of an
+  // accepted send that stays unmined.
+  const fallback = isPrivate && route.fallback && privateOnlyScope() === null;
 
   // One rule for the nonce record, on every route (Codex #3275 r1, r2, r4,
   // r5, r7, r8). A row for this nonce is written BEFORE the bytes leave the
@@ -551,7 +567,7 @@ async function broadcastSignedOnce(
     if (lapsed) throw lapsed;
     try {
       const hash = await sendPrivately(wallet, endpoint, serialized);
-      if (route.fallback && address && nonce !== undefined && reservedAtMs !== undefined) {
+      if (fallback && address && nonce !== undefined && reservedAtMs !== undefined) {
         await recordAccepted({ chainId, address, nonce, hash, serialized, atMs: now(), reservedAtMs });
       }
       return hash;
@@ -567,7 +583,7 @@ async function broadcastSignedOnce(
   // The error a failed private broadcast throws: one that may have relayed
   // keeps the nonce reserved and the hash findable, so it outranks a refusal.
   const privateErr = failures.find((e) => !isDefinitiveRejection(e)) ?? failures[failures.length - 1];
-  if (!route.fallback) {
+  if (!fallback) {
     await release(privateErr);
     throw privateErr;
   }

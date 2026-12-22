@@ -59,11 +59,13 @@
   "state",
   "statements",
   "stats",
+  "status",
   "steps",
   "terms",
   "thresholds",
   "timeseries",
   "v1",
   "wait",
+  "withdrawal",
   "ws"
 ]

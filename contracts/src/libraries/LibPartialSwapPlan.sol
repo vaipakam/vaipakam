@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibFallback} from "./LibFallback.sol";
@@ -127,7 +128,7 @@ library LibPartialSwapPlan {
         p.refusal = _gateRefusal(loanId, loan, collateralAmount);
         if (p.refusal.length != 0) return p;
         p.expectedProceeds = LibFallback.expectedSwapOutput(
-            address(this), loan.collateralAsset, loan.principalAsset, collateralAmount
+            address(this), LibLoanCollateral.asset(loan), loan.principalAsset, collateralAmount
         );
         p.minProceeds = (p.expectedProceeds * (LibVaipakam.BASIS_POINTS - LibVaipakam.cfgMaxSwapToRepaySlippageBps()))
             / LibVaipakam.BASIS_POINTS;
@@ -168,14 +169,14 @@ library LibPartialSwapPlan {
         }
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralAssetType != LibVaipakam.AssetType.ERC20 ||
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 ||
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) return abi.encodeWithSelector(SwapToRepayPartialFacet.UnsupportedLoanShape.selector);
         if (!loan.allowsPartialRepay) {
             return abi.encodeWithSelector(SwapToRepayPartialFacet.PartialRepayNotAllowed.selector);
         }
-        if (amount == 0 || amount > loan.collateralAmount) {
+        if (amount == 0 || amount > LibLoanCollateral.amount(loan)) {
             return abi.encodeWithSelector(IVaipakamErrors.InvalidAmount.selector);
         }
         if (block.timestamp > LibLoanClock.graceEnd(loan)) {
