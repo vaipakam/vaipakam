@@ -9,6 +9,7 @@ import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibRiskAccess} from "./LibRiskAccess.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibAssetKind} from "./LibAssetKind.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
@@ -98,6 +99,7 @@ library LibBasketOfferCreate {
         if (params.amount == 0) revert IVaipakamErrors.InvalidAmount();
         LibVaipakam.assertMayOpenScreen(creator);
         LibPositionNFT.requireNotPositionToken(params.lendingAsset);
+        LibAssetKind.requireFungible(params.lendingAsset);
         LibFacet.requireAssetNotPaused(params.lendingAsset);
 
         // The legs: the switch, the shape, each leg's price, pause and terms.

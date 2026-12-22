@@ -8,6 +8,7 @@
 {"type":"error","name":"AmountMaxMustBePositive","inputs":[]},
 {"type":"error","name":"AmountMustBePositive","inputs":[]},
 {"type":"error","name":"AonRequiresSingleValueAmount","inputs":[]},
+{"type":"error","name":"AssetNotOfStatedKind","inputs":[{"name":"asset","type":"address","internalType":"address"},{"name":"kind","type":"uint8","internalType":"uint8"}]},
 {"type":"error","name":"AssetPaused","inputs":[{"name":"asset","type":"address","internalType":"address"}]},
 {"type":"error","name":"AttributionCapAboveCeiling","inputs":[{"name":"chainId","type":"uint32","internalType":"uint32"},{"name":"cap","type":"uint256","internalType":"uint256"},{"name":"ceiling","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"AttributionCapUnderLiveKeeperBps","inputs":[{"name":"chainId","type":"uint32","internalType":"uint32"},{"name":"bps","type":"uint16","internalType":"uint16"}]},

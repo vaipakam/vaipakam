@@ -9,6 +9,7 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -132,6 +133,9 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
         LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
         if (amount == 0 || lendingAsset == address(0)) revert LendingBalanceInvalidAmount();
         LibFacet.requireAssetNotPaused(lendingAsset);
+        // Asked here as well as on the deposit: free vault balance is drawn
+        // first, and token #0 of a held collection shares an ERC-20's key.
+        LibAssetKind.requireFungible(lendingAsset);
         uint256 fromWallet = proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT
             ? amount
             : _fund(msg.sender, lendingAsset, amount);

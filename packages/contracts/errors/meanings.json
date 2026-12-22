@@ -1924,16 +1924,16 @@
     },
     "CommitmentNotProven": {
       "actor": "user",
-      "message": "Your vault could not find your approval for this action: no signature from your wallet, no authorization in this transaction, or no NFT you sent naming it. Sign or send again and retry. Nothing was changed."
+      "message": "Your vault could not find your approval for this action: no signature from your wallet and no authorization in this transaction. Sign again and retry. Nothing was changed."
     },
     "CommitmentProofUnknown": {
       "actor": "nobody",
       "internal": true,
       "message": "Something went wrong inside the platform: a vault was asked to accept a commitment with a kind of proof it does not know. Nothing was changed."
     },
-    "CommitmentNftMismatch": {
+    "AssetNotOfStatedKind": {
       "actor": "user",
-      "message": "The NFT you sent to your vault does not match what this action commits: a different collection, token or amount. Send the right token naming this action and retry. Nothing was changed."
+      "message": "This asset is not the kind this action needs: an NFT was given where a token counted in amounts is expected, or the other way round. Check the asset's address and try again. Nothing was changed."
     },
     "CommitmentNotFree": {
       "actor": "user",
@@ -1967,10 +1967,6 @@
     "CommitmentPullShort": {
       "actor": "user",
       "message": "Your wallet sent less of the token than the amount you signed for; the token may charge a fee on transfers, which the platform does not accept. Nothing was changed."
-    },
-    "CommitmentBatchSend": {
-      "actor": "user",
-      "message": "A batch transfer of several NFTs to your vault cannot name an action. Send the token for the action on its own and retry. Nothing was changed."
     },
     "CommitmentKindUnknown": {
       "actor": "nobody",
