@@ -44,6 +44,7 @@ import { InterestSchedule } from './InterestSchedule';
 import { LenderDiscount } from './LenderDiscount';
 import { TokenApprovalCard, useApprovalFlowHeld } from '../../shared/positions/TokenApprovalCard';
 import { SharedTopUpCard } from './SharedTopUpCard';
+import { RefillRuleCard, useRefillHeld } from './RefillRuleCard';
 
 /** What the page says when the timing allows a default but another gate
  *  of `triggerDefault` refuses it. */
@@ -193,6 +194,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   // #4428 part 3 — the borrower's own exit instruction; a run under way stays.
   const exitHeld = useExitHeld(loanId);
   const repayAllHeld = useRepayAllHeld(loanId);
+  const refillHeld = useRefillHeld(loanId);
   // #4537 A4 — a basket loan's collateral top-up: name the token, add to its
   // reserve, set the levels. The card reads whether the loan is a basket and
   // shows nothing for a single-collateral loan.
@@ -296,6 +298,9 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           this loan's collateral may move to the borrower's other loans; to the
           borrowing owner's manager, the setting itself. */}
       {erc20 && l.status === LOAN_STATUS_ACTIVE && <SharedTopUpCard loanId={loanId} chain={chain} own={own} />}
+      {/* #4534 step 3b — the refill rule on that borrowing's reserve, to the
+          wallet that may set or end it; it shows nothing to anyone else. */}
+      {erc20 && (l.status === LOAN_STATUS_ACTIVE || refillHeld) && <RefillRuleCard loanId={loanId} chain={chain} own={own} />}
       {erc20 && live && role?.borrower === true && <LoanLinkCard loanId={loanId} chainId={chain.chainId} />}
       {erc20 && ((l.status === LOAN_STATUS_ACTIVE && role?.lender === true) || giving !== null) && <GiveLoanCard loanId={loanId} chain={chain} own={own} meta={meta} />}
       {l.status === LOAN_STATUS_ACTIVE && v.holders.lender !== null && v.holders.borrower !== null && !holder && <WatchLoanCard loanId={loanId} chainId={chain.chainId} wallet={account} />}

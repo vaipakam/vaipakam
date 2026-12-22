@@ -90,6 +90,7 @@ export const TX_STEPS = {
   flashConsent: FIXED,
   refinancePayoffPermit: FIXED,
   fundReserve: FIXED,
+  setRefillRule: FIXED,
   // A live price.
   borrowInstant: LIVE,
   directSale: LIVE,

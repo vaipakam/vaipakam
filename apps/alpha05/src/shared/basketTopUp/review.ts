@@ -407,6 +407,8 @@ export function topUpReceipt(r: TopUpReview, w: TopUpWords, copy: Copy): Receipt
     case 'leg':
       rows.push({ label: text('basketTopUp.rowLeg'), value: { kind: 'text', text: w.symbol(c.asset) }, binding: true }, borrowing);
       consequences.push(text('basketTopUp.legLocked'));
+      // #4534 step 3b: another leg than the named one ends its refill rule.
+      if (f?.reserveLeg && f.reserveLeg.toLowerCase() !== c.asset.toLowerCase()) consequences.push(text('basketTopUp.legEndsRefill'));
       break;
     case 'fund':
       rows.push(
