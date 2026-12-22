@@ -27,8 +27,10 @@ silences it, the holder's due-date opt-out applies, and nothing is sent while
 a pause is in force.
 
 Each notice is recorded once per loan, due date, stage and holder in the
-keeper's private database (migration 0023). A notice no channel took is not
-recorded and is tried on the next run. The notices are read-only and ship
+keeper's private database (migration 0023). A notice no channel took,
+whatever the reason, is not recorded and is tried on the next run while it
+still holds, so an owner who links a chat meanwhile gets it; one a channel took
+is never sent twice for the other. The notices are read-only and ship
 disarmed behind `AUTOMATION_NOTICE_ENABLED`.
 
 Advances #4425.

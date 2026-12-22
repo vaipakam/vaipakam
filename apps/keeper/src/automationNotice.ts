@@ -68,7 +68,8 @@ import { fundingVerdict } from './autoLifecycle';
 import { TERMS_REFUSAL } from './termsRefusal';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond } from './positionNft';
 import type { AlertDelivery, DeliveryOutcome } from './alertDelivery';
-import { worthRetrying } from './alertDelivery';
+import { delivered, worthRetrying } from './alertDelivery';
+import { walkFrom } from './rotate';
 import type { UserThresholds } from './db';
 import type { ChainConfig } from './env';
 
@@ -261,10 +262,15 @@ export interface DueNoticeReport {
   chainId: number;
   planned: number;
   staged: number;
+  /** Notices a channel took, and so recorded. */
   sent: number;
   already: number;
   optedOut: number;
+  /** Notices no channel took this run; not recorded, tried again next run. */
   retry: number;
+  /** The same, where no channel can take one as things stand (no chat linked
+   *  or Push subscription, or a channel off): it goes once one can. */
+  unreachable: number;
   unread: string[];
   capped: number;
 }
@@ -277,6 +283,7 @@ export function describeDueNoticeReport(r: DueNoticeReport): string {
     `already-sent=${r.already}`,
     `opted-out=${r.optedOut}`,
     `retry=${r.retry}`,
+    `no-channel=${r.unreachable}`,
   ];
   if (r.capped > 0) parts.push(`left-for-next-run=${r.capped}`);
   if (r.unread.length > 0) parts.push(`unread: ${r.unread.slice(0, 5).join('; ')}${r.unread.length > 5 ? ` (+${r.unread.length - 5})` : ''}`);
@@ -316,7 +323,7 @@ const ok = (r: BatchResult | undefined): r is BatchResult & { status: 'success' 
  * for loans in a notice window, the holder and the reasons.
  */
 export async function automationNoticesOnce(chainId: number, diamond: Address, d: DueNoticeDeps): Promise<DueNoticeReport> {
-  const report: DueNoticeReport = { chainId, planned: 0, staged: 0, sent: 0, already: 0, optedOut: 0, retry: 0, unread: [], capped: 0 };
+  const report: DueNoticeReport = { chainId, planned: 0, staged: 0, sent: 0, already: 0, optedOut: 0, retry: 0, unreachable: 0, unread: [], capped: 0 };
   const label = `${chainId} automation notices`;
   if (d.loanIds.length === 0) return report;
 
@@ -444,11 +451,10 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   });
 
   // 4. Drop what went already or what the holder opted out of, then cap.
-  // The walk starts at a point that moves each minute, so notices that keep
-  // failing to send at the head of the list cannot hold the rest past the
-  // cap for ever (Codex #4449).
-  const start = candidates.length === 0 ? 0 : Math.floor(d.nowSec / 60) % candidates.length;
-  const rotated = [...candidates.slice(start), ...candidates.slice(0, start)];
+  // The walk starts at a point that moves each run and spreads over the whole
+  // list, so notices that keep failing to send, or that nobody can receive,
+  // cannot hold the rest past the cap (Codex #4449).
+  const rotated = walkFrom(candidates, Math.floor(d.nowSec / 60));
   const todo: { s: (typeof staged)[number]; holder: Address; key: DueNoticeKey }[] = [];
   for (const c of rotated) {
     const sub = d.subsByWallet.get(c.holder.toLowerCase());
@@ -473,8 +479,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   // 5. Each step's reason, as the contract states it now.
   const reasons = await readReasons(d.client, diamond, todo.map((t) => ({ loanId: t.s.loanId, holder: t.holder, steps: t.s.steps, borrowingId: borrowingOf.get(t.s.loanId) ?? 0n })), d.running, d.extendCaller, label);
 
-  // 6. Send; a notice is stamped once a channel took it, or none can on
-  // another try.
+  // 6. Send; a notice is recorded only once a channel took it.
   for (const t of todo) {
     const notice: DueNotice = {
       holder: t.holder,
@@ -486,8 +491,9 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
     };
     // eslint-disable-next-line no-await-in-loop
     const outcome = await d.notify(notice);
-    if (worthRetrying(outcome)) {
-      report.retry += 1;
+    if (!delivered(outcome)) {
+      if (worthRetrying(outcome)) report.retry += 1;
+      else report.unreachable += 1;
       continue;
     }
     // eslint-disable-next-line no-await-in-loop
