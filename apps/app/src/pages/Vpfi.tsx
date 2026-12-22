@@ -28,7 +28,7 @@ import { formatExactSpan, shortAddress } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useLatestAttempt } from '../lib/useLatestAttempt';
 import { assertMayOpenLive, assertRecipientNotBarredLive, openingNotice, useSanctionsCheck } from '../data/sanctions';
-import { assertErc20BalanceLive } from '../contracts/preflights';
+import { checkOpeningStep } from '../contracts/openingChecks';
 import { readVpfiTokenLive, useVpfi, useVpfiTierTable, VPFI_DECIMALS, clearVpfiTokenCache } from '../data/vpfi';
 import {
   DIAMOND_ABI_VIEM,
@@ -40,7 +40,7 @@ import type { TxSimInput } from '../contracts/useTxSimulation';
 import { ensureAllowance } from '../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
-  disablePermit2ForSession,
+  permit2SendFailed,
   usePermit2Signing,
 } from '../contracts/usePermit2Signing';
 import { permit2RouteOpen } from '../lib/submitProgress';
@@ -265,12 +265,12 @@ export function Vpfi() {
         // The Max/over-max gates use the CACHED snapshot balance —
         // re-read live so funds moved after review fail before the
         // approval can mine.
-        await assertErc20BalanceLive({
+        await checkOpeningStep(flow, {
           publicClient,
-          token: snapshot.token,
-          owner: address,
-          amount: amountWei,
-          symbol: 'VPFI',
+          diamondAddress: walletChain.diamondAddress,
+          wallet: address,
+          assets: [],
+          pulls: [{ token: snapshot.token, amount: amountWei, symbol: 'VPFI' }],
         });
         // Permit2 first (#1038): one gasless signature instead of the
         // approval transaction — only when an approval would be
@@ -319,7 +319,7 @@ export function Vpfi() {
                 ]);
                 deposited = true;
               } catch (permitErr) {
-                disablePermit2ForSession();
+                permit2SendFailed(flow, permitErr);
                 throw permitErr;
               }
             }

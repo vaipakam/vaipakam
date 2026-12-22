@@ -40,12 +40,10 @@ import {
 import { ensureAllowance, useTokenMeta } from '../../contracts/erc20';
 import { type ApprovalFlow, withApprovals } from '../../contracts/approvalFlow';
 import {
-  assertAssetNotPausedLive,
-  assertErc20BalanceLive,
   assertSignedFillKycEligibleLive,
   assertSignedFillRiskAccessLive,
 } from '../../contracts/preflights';
-import { assertCounterpartyMayOpenLive, assertMayOpenLive } from '../../data/sanctions';
+import { checkOpeningStep } from '../../contracts/openingChecks';
 import { ConsentLabel } from '../ConsentLabel';
 import { useReviewConsent } from '../../hooks/useReviewConsent';
 import { ConsentWithdrawnNote } from '../ConsentWithdrawnNote';
@@ -210,16 +208,6 @@ export function SignedFillConfirm({
         throw new Error(copy.wallet.connectFirst);
       }
       if (own) throw new Error(copy.match.ownOffer);
-      // Re-screen the CONNECTED wallet live before any approval mines;
-      // the maker is screened too (the fill Tier-1-gates both parties
-      // on-chain — fail before the taker spends anything). Both are
-      // opening screens: a screen that can't be read refuses too.
-      await assertMayOpenLive(
-        publicClient,
-        walletChain.diamondAddress,
-        address,
-      );
-      await assertCounterpartyMayOpenLive(publicClient, walletChain.diamondAddress, signed.signer as `0x${string}`);
       // MAKER-FUNDING preflight: the vault-backed fill moves the
       // maker's leg from their vault FREE balance
       // (`SignedOfferInsufficientFreeBalance` otherwise), and nothing
@@ -244,27 +232,17 @@ export function SignedFillConfirm({
       if (makerFree < stakeAmount) {
         throw new Error(text.makerNotFunded);
       }
-      // Paused legs + the taker's own balance, one live round-trip —
-      // same trio the direct accept re-checks before its approval.
-      await Promise.all([
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: o.lendingAsset as `0x${string}`,
-        }),
-        assertAssetNotPausedLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: o.collateralAsset as `0x${string}`,
-        }),
-        assertErc20BalanceLive({
-          publicClient,
-          token: payToken,
-          owner: address,
-          amount: payAmount,
-          symbol: payMeta.data?.symbol,
-        }),
-      ]);
+      // Both parties' screens (the fill refuses either), the legs' pauses and
+      // the taker's own balance, read live before the signature and again
+      // before every later prompt.
+      await checkOpeningStep(flow, {
+        publicClient,
+        diamondAddress: walletChain.diamondAddress,
+        wallet: address,
+        other: { signer: signed.signer as `0x${string}` },
+        assets: [o.lendingAsset as `0x${string}`, o.collateralAsset as `0x${string}`],
+        pulls: [{ token: payToken, amount: payAmount, symbol: payMeta.data?.symbol }],
+      });
       // KYC gate (Codex #1145 round-3 P2): the materialized fill runs
       // `_acceptOffer`'s `meetsKYCRequirement` for BOTH parties at the
       // deal's numeraire value and reverts `KYCRequired` — preview it
