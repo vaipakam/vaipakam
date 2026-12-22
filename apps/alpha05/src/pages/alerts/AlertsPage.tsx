@@ -9,6 +9,8 @@ import { inboxReason, useInbox, useInboxNewer } from '../../shared/inbox/useInbo
 import { formatUtc } from '../../shared/ui/format';
 import { AlertChannels } from './AlertChannels';
 import { PaidPush } from './PaidPush';
+import { refillSkipText } from '../../shared/reserveRefill/refill';
+import { tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { positionTokenText, type ReadNetwork } from '../../shared/positions/positionTokenText';
 
 /**
@@ -28,6 +30,7 @@ export function AlertsPage() {
   const { chain, account, indexed, query } = useInbox();
   const pages = query.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.rows);
+  const meta = useTokenMeta(rows.flatMap((r) => (r.refill?.moved ? [r.refill.moved.asset] : []))).data ?? null;
   const unreadable = pages.reduce((n, p) => n + p.unreadable, 0);
   const identity = chain && account ? `${chain.chainId}:${account.toLowerCase()}` : null;
 
@@ -112,7 +115,7 @@ export function AlertsPage() {
           {rows.length > 0 && (
             <ul className="rows alerts-list" data-testid="alerts-rows">
               {rows.map((r) => (
-                <AlertRow key={r.id} row={r} fresh={seenAtOpen !== null && r.id > seenAtOpen} copy={copy} on={chain} />
+                <AlertRow key={r.id} row={r} fresh={seenAtOpen !== null && r.id > seenAtOpen} copy={copy} on={chain} meta={meta} />
               ))}
             </ul>
           )}
@@ -141,10 +144,10 @@ export function AlertsPage() {
   );
 }
 
-function AlertRow({ row: r, fresh, copy, on }: { row: InboxRow; fresh: boolean; copy: CopyAccess; on: ReadNetwork }) {
+function AlertRow({ row: r, fresh, copy, on, meta }: { row: InboxRow; fresh: boolean; copy: CopyAccess; on: ReadNetwork; meta: TokenMetaMap | null }) {
   const { text, format } = copy;
   const id = r.loanId?.toString() ?? '';
-  const line = r.kind === null ? format('inbox.unknownKind', { kind: r.rawKind }) : format(`inbox.${r.kind}` as CopyKey, { id, entry: r.entryId ?? '' });
+  const line = r.kind === null ? format('inbox.unknownKind', { kind: r.rawKind }) : format(`inbox.${r.kind}` as CopyKey, { id, entry: r.entryId ?? '', borrowing: r.refill?.borrowingId ?? '' });
   const to = inboxTarget(r);
   return (
     <li className="card alert-row" data-alert={r.rawKind} data-fresh={fresh} data-testid={`alert-${r.id}`}>
@@ -160,6 +163,19 @@ function AlertRow({ row: r, fresh, copy, on }: { row: InboxRow; fresh: boolean; 
           </code>
         </p>
       )}
+      {r.refill?.moved && (
+        <p className="tier-b" data-testid={`alert-${r.id}-refilled`}>
+          {format('inbox.refilledRef', {
+            amount: tokenAmount(r.refill.moved.amount, r.refill.moved.asset, meta, format),
+            reserved: tokenAmount(r.refill.moved.reserved, r.refill.moved.asset, meta, format),
+          })}
+        </p>
+      )}
+      {r.refill?.skipped && (
+        <p className="tier-b" data-testid={`alert-${r.id}-skipped`}>
+          {format('inbox.skippedRef', { reason: refillSkipText(r.refill.skipped.reason, r.refill.skipped.nextAt, copy) })}
+        </p>
+      )}
       <p className="tier-b">
         {r.reconciled ? (
           <span data-testid={`alert-${r.id}-found`}>{format('inbox.found', { time: formatUtc(r.createdAt) })}</span>
@@ -170,7 +186,7 @@ function AlertRow({ row: r, fresh, copy, on }: { row: InboxRow; fresh: boolean; 
           <>
             {' · '}
             <Link to={to}>
-              {r.approval !== null ? text('inbox.openPositions') : r.loanId !== null && to.startsWith('/positions/') ? format('inbox.openLoan', { id }) : text('inbox.openClaims')}
+              {r.approval !== null || r.refill !== null ? text('inbox.openPositions') : r.loanId !== null && to.startsWith('/positions/') ? format('inbox.openLoan', { id }) : text('inbox.openClaims')}
             </Link>
           </>
         )}

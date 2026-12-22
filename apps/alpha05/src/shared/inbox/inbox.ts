@@ -7,9 +7,11 @@
  * leaves its grace period, or crosses a health band, and when a reward
  * entry nears or reaches its claim deadline. Since #3721 it also writes one
  * to a position token's owner when that token is approved for transfer to
- * an address, or every token of the owner is opened to an operator. A row
- * is a pointer, never a figure: the page each row opens reads the loan from
- * the chain.
+ * an address, or every token of the owner is opened to an operator, and
+ * since #4534 one to a borrowing's owner when a reserve refill rule is set,
+ * runs, or was due and did not run. A row is a pointer: the page each row
+ * opens reads the loan from the chain. A refill that ran also states what
+ * moved, which is over and no page reads back.
  *
  * Every answer is checked against what was asked (the network and the
  * wallet); a row whose shape cannot be read is counted and the count stated,
@@ -17,6 +19,7 @@
  * shown as such.
  */
 import { isReconciledNotification } from '@vaipakam/lib/notificationProvenance';
+import { RESERVE_REFILL_NOTIF_MAP, type ReserveRefillNotifKind } from '@vaipakam/lib/reserveRefillNotifications';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 
 type Hex = `0x${string}`;
@@ -42,6 +45,9 @@ export const INBOX_KINDS = [
   'reward_expired',
   'position_approved',
   'position_approved_all',
+  'refill_rule_set',
+  'reserve_refilled',
+  'refill_skipped',
 ] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
 
@@ -67,6 +73,10 @@ export interface InboxRow {
    *  whole because a look-alike shortened address is exactly what the owner
    *  checking it must not be shown. Null on every other kind. */
   approval: { tokenId: string | null; to: Hex } | null;
+  /** #4534 step 3b — what a reserve refill row names: the borrowing (these
+   *  rows name no loan), what a run moved and what the reserve then held, or
+   *  why a due refill did not run. Null on every other kind. */
+  refill: { borrowingId: string; moved: { asset: Hex; amount: bigint; reserved: bigint } | null; skipped: { reason: number; nextAt: number } | null } | null;
 }
 
 export interface InboxPage {
@@ -107,15 +117,39 @@ export function parseInboxRow(raw: unknown): InboxRow | null {
   const entry = data?.entryId;
   const entryId = typeof entry === 'string' && /^\d+$/.test(entry) ? entry : wholeNumber(entry) !== null ? String(entry) : null;
   const approval = kind === 'position_approved' || kind === 'position_approved_all' ? approvalOf(kind, data) : null;
-  // A loan row names its loan, a reward row its entry and an approval row
-  // its address (and token); one that does not has nothing to say.
+  // A loan row names its loan, a reward row its entry, an approval row its
+  // address (and token) and a refill row its borrowing; one that does not has nothing to say.
   if (approval === undefined) return null;
-  if (kind !== null && !reward && approval === null && loanId === null) return null;
+  const refill = kind !== null && REFILL_KINDS.has(kind) ? refillOf(kind as ReserveRefillNotifKind, data) : null;
+  if (refill === undefined) return null;
+  if (kind !== null && !reward && approval === null && refill === null && loanId === null) return null;
   if (reward && entryId === null) return null;
-  return { id, kind, rawKind: r.kind, loanId, createdAt, entryId, reconciled: isReconciledNotification(typeof r.eventKind === 'string' ? r.eventKind : null), approval };
+  return { id, kind, rawKind: r.kind, loanId, createdAt, entryId, reconciled: isReconciledNotification(typeof r.eventKind === 'string' ? r.eventKind : null), approval, refill };
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+const REFILL_KINDS = new Set<string>(Object.values(RESERVE_REFILL_NOTIF_MAP));
+const DIGITS = /^\d{1,78}$/;
+
+/** A refill row's borrowing and outcome, or undefined when its data does not
+ *  carry what the row states. */
+function refillOf(kind: ReserveRefillNotifKind, data: Record<string, unknown> | null): InboxRow['refill'] | undefined {
+  const text = (v: unknown): string | null => (typeof v === 'string' && DIGITS.test(v) ? v : null);
+  const borrowingId = text(data?.borrowingId);
+  if (borrowingId === null) return undefined;
+  if (kind === 'refill_rule_set') return { borrowingId, moved: null, skipped: null };
+  if (kind === 'refill_skipped') {
+    const reason = wholeNumber(data?.reason);
+    const nextAt = wholeNumber(data?.nextAt);
+    return reason === null || nextAt === null ? undefined : { borrowingId, moved: null, skipped: { reason, nextAt } };
+  }
+  const amount = text(data?.amount);
+  const reserved = text(data?.reserved);
+  const asset = data?.asset;
+  if (amount === null || reserved === null || typeof asset !== 'string' || !ADDRESS.test(asset)) return undefined;
+  return { borrowingId, moved: { asset: asset as Hex, amount: BigInt(amount), reserved: BigInt(reserved) }, skipped: null };
+}
 
 /** An approval row's token and address, or undefined when its data does not
  *  carry what the row names. */
@@ -191,11 +225,13 @@ export async function readInboxNewer(indexer: IndexerClient, chainId: number, ac
 }
 
 /** Where a row points: its loan's page, Claims for a reward entry, or the
- *  positions for a token approval. */
+ *  positions for a token approval or a refill row. */
 export function inboxTarget(row: InboxRow): string | null {
   if (row.kind === 'reward_final_notice' || row.kind === 'reward_expired') return '/claims';
   // An approval names a token, not a loan; each position shows its token's
   // approval with the step that removes it.
   if (row.approval !== null) return '/positions';
+  // A refill row names a borrowing; its rule is on each of its loans' pages.
+  if (row.refill !== null) return '/positions';
   return row.loanId === null ? null : `/positions/${row.loanId.toString()}`;
 }

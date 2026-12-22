@@ -142,6 +142,12 @@ const SKIP_KEY: Readonly<Record<RefillSkip, CopyKey>> = {
   refused: 'refill.skipRefused',
 };
 
+/** Why no refill ran, by the contract's code, in words. */
+export function refillSkipText(code: number, nextAt: number | bigint, copy: Copy): string {
+  const skip = refillSkip(code);
+  return skip === null ? copy.format('refill.skipOther', { code: String(code) }) : copy.format(SKIP_KEY[skip], { when: formatUtc(nextAt) });
+}
+
 /** What a refill would do if it ran now, by the platform's own plan; null
  *  while the switch is off or no rule is in force (the plan is empty then,
  *  which is not "nothing is due"). */
@@ -158,8 +164,7 @@ export function refillNowText(f: RefillFacts, amount: AmountText, copy: Copy): s
       limit: copy.text(b === null ? 'refill.bindOther' : BINDING_KEY[b]),
     });
   }
-  const skip = refillSkip(plan.reason);
-  const reason = skip === null ? copy.format('refill.skipOther', { code: String(plan.reason) }) : copy.format(SKIP_KEY[skip], { when: formatUtc(plan.nextAt) });
+  const reason = refillSkipText(plan.reason, plan.nextAt, copy);
   return copy.format('refill.nowSkipped', { gap: amount(rule.asset, plan.gap, false), reason });
 }
 

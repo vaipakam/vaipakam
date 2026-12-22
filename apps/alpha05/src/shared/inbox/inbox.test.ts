@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NOTIF_EVENT_KIND_RECONCILED } from '@vaipakam/lib/notificationProvenance';
+import { planReserveRefillNotifications } from '@vaipakam/lib/reserveRefillNotifications';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 import { INBOX_PAGE, inboxTarget, parseInboxRow, readInboxNewer, readInboxPage } from './inbox';
 
@@ -25,7 +26,7 @@ function answer(notifications: unknown[], nextBefore: string | null = null, over
 
 describe('parseInboxRow', () => {
   it('reads a loan row and a reward row', () => {
-    expect(parseInboxRow(row())).toEqual({ id: 7, kind: 'loan_repaid', rawKind: 'loan_repaid', loanId: 3n, createdAt: 1_800_000_000, entryId: null, reconciled: false, approval: null });
+    expect(parseInboxRow(row())).toEqual({ id: 7, kind: 'loan_repaid', rawKind: 'loan_repaid', loanId: 3n, createdAt: 1_800_000_000, entryId: null, reconciled: false, approval: null, refill: null });
     expect(parseInboxRow(row({ kind: 'reward_expired', loanId: null, data: { entryId: 12 } }))?.entryId).toBe('12');
   });
 
@@ -49,6 +50,34 @@ describe('parseInboxRow', () => {
     ['a short address', { kind: 'position_approved_all', loanId: null, data: { operator: '0xBb' } }],
   ])('refuses an approval row with %s', (_why, over) => {
     expect(parseInboxRow(row(over))).toBeNull();
+  });
+
+  it('reads the refill rows as the index plans them, though they name no loan', () => {
+    const owner = '0x00000000000000000000000000000000000000Aa';
+    const asset = '0x00000000000000000000000000000000000000Cc';
+    const base = { owner, borrowingId: 9n };
+    const logs = [
+      { eventName: 'ReserveRefillRuleSet', args: { ...base, asset, triggerHf: 1n, targetHf: 2n, floor: 0n, maxPerRefill: 3n, maxPerWindow: 4n, endsAt: 5n } },
+      { eventName: 'ReserveRefillRun', args: { ...base, asset, amount: 6n, reserved: 7n, binding: 2 } },
+      { eventName: 'ReserveRefillSkipped', args: { ...base, reason: 7, nextAt: 8n, gap: 9n } },
+    ].map((l, logIndex) => ({ ...l, blockNumber: 1n, logIndex }));
+    const got = planReserveRefillNotifications(84532, logs, new Map(), 1_800_000_000).map((r, i) =>
+      parseInboxRow({ id: i + 1, kind: r.kind, loanId: r.loanId, eventKind: r.eventKind, data: JSON.parse(r.dataJson), createdAt: r.createdAt }),
+    );
+    expect(got.map((r) => r?.refill)).toEqual([
+      { borrowingId: '9', moved: null, skipped: null },
+      { borrowingId: '9', moved: { asset: asset.toLowerCase(), amount: 6n, reserved: 7n }, skipped: null },
+      { borrowingId: '9', moved: null, skipped: { reason: 7, nextAt: 8 } },
+    ]);
+    for (const r of got) expect(inboxTarget(r!)).toBe('/positions');
+  });
+
+  it.each([
+    ['no borrowing', { kind: 'refill_rule_set', data: {} }],
+    ['no amount', { kind: 'reserve_refilled', data: { borrowingId: '9', asset: '0x00000000000000000000000000000000000000Cc', reserved: '1' } }],
+    ['no reason', { kind: 'refill_skipped', data: { borrowingId: '9', nextAt: 0 } }],
+  ])('refuses a refill row with %s', (_why, over) => {
+    expect(parseInboxRow(row({ loanId: null, ...over }))).toBeNull();
   });
 
   it('keeps a kind it has no words for, naming it', () => {

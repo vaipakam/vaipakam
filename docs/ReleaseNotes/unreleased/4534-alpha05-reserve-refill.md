@@ -6,6 +6,8 @@ Setting a rule takes one signature for the owner's vault and one transaction, an
 
 The card states the rule's state with its reason and any wait, what is left of the 24-hour limit, and what a refill would do now by the platform's own plan. While the network has refills switched off, it says so, offers no new rule, and still lets the owner end one. A read that fails is stated as a failure, never as "no rule". On a basket loan, the card and the top-up token step both say that naming a different token ends the rule.
 
+The Alerts page reads the three new refill alerts: a rule was set, a refill ran (with the amount and what the reserve then held), and a due refill did not run, with the reason. They name a borrowing rather than a loan, so they open the owner's positions.
+
 The read and the rules behind it are one shared module that the connected app uses too.
 
 Advances #4534.
