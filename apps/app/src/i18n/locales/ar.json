@@ -5697,7 +5697,6 @@
     "NotDailyYet": "الخصم اليومي غير مستحق بعد — انتظر مرور 24 ساعة.",
     "NotNFTRental": "هذا الإجراء ينطبق فقط على NFT rental loans.",
     "BasketSlicesNone": "لا توجد في هذا القرض حصة ضمان محفوظة لمُقرضه، لذا لا شيء للمطالبة به هنا.",
-    "PartialRepayWorsensHealthFactor": "هذا السداد الجزئي سيخفض health factor بدلا من تحسينه. يجب ألا يسيء partial repay إلى HF — عدل المبلغ وحاول مرة أخرى.",
     "PartialSwapWorsensHealthFactor": "هذا collateral swap-to-repay سيخفض health factor بدلا من تحسينه. عدل swap حتى لا يسيء إلى HF.",
     "BasketNotSupported": "يحتفظ هذا القرض أو العرض أو موضع Auto-lend بسلة من عدة أصول ضمان، وهذه الخطوة تعمل فقط مع أصل ضمان واحد.",
     "NotDefaultedYet": "loan لم يتعثر بعد — grace period لم تنته.",

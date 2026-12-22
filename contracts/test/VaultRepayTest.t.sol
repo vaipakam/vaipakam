@@ -34,6 +34,10 @@ import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
+import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title VaultRepayTest
@@ -427,6 +431,82 @@ contract VaultRepayTest is SetupTest {
         assertEq(_loan().principal, 800 ether, "part applied");
         assertEq(IERC20(mockERC20).balanceOf(borrower), walletBefore, "no wallet outflow");
         assertEq(own0 - _own(borrower, mockERC20), paid, "the vault paid exactly the wallet figure");
+    }
+
+    /// @dev Every price read of `asset`, and the health factor, refuse.
+    function _refusePrices(address asset) internal {
+        address guard = LibTestPriceGuard.guardOf(address(diamond));
+        bytes4[7] memory reads = [
+            IPriceGuard.getAssetPrice.selector,
+            IPriceGuard.getAssetPriceStatus.selector,
+            IPriceGuard.tryGetAssetPrice.selector,
+            IPriceGuard.getAssetPriceCloseOut.selector,
+            IPriceGuard.getAssetPriceAt.selector,
+            IPriceGuard.getAssetPriceStatusAt.selector,
+            IPriceGuard.tryGetAssetPriceAt.selector
+        ];
+        for (uint256 i; i < reads.length; ++i) {
+            vm.mockCallRevert(guard, abi.encodeWithSelector(reads[i], asset), "price refused");
+        }
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), "hf refused"
+        );
+    }
+
+    /// @dev One part repayment from each source; both must be accepted.
+    function _repayPartsFromBothSources() internal {
+        uint256 collateral = _loan().collateralAmount;
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayPartial(loanId, 200 ether);
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, 300 ether);
+        vm.stopPrank();
+        assertEq(_loan().principal, 500 ether, "both parts applied");
+        assertEq(_loan().collateralAmount, collateral, "collateral unchanged");
+    }
+
+    /// @custom:spec PLT-041 extra
+    function test_partRepayment_readsNoPrice_lendingAsset() public {
+        _refusePrices(mockERC20);
+        _repayPartsFromBothSources();
+    }
+
+    /// @custom:spec PLT-041 extra
+    function test_partRepayment_readsNoPrice_collateralAsset() public {
+        _refusePrices(mockCollateralERC20);
+        _repayPartsFromBothSources();
+    }
+
+    /// @dev Over any amount and either source: what the preview accepts, the
+    ///      step takes, the debt falls by exactly that part and the collateral
+    ///      stays where it is; what the preview refuses, the step refuses.
+    /// @custom:spec PRC-340 extra
+    function testFuzz_partRepayment_debtFalls_collateralStays(uint256 part, uint32 waited, bool fromVault) public {
+        part = bound(part, 0, 1_100 ether);
+        vm.warp(block.timestamp + bound(waited, 0, 80 days));
+        _refusePrices(mockERC20);
+        _refusePrices(mockCollateralERC20);
+        _addToVault(borrower, mockERC20, 200 ether);
+        // The added balance waits like any other; the wait is not under test.
+        vm.warp(block.timestamp + 1 days);
+
+        bytes memory refusal = RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, part).refusal;
+        LibVaipakam.Loan memory before = _loan();
+        uint256 dueBefore = _due();
+        uint256 heldBefore = IERC20(mockCollateralERC20).balanceOf(_vault(borrower));
+
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        if (refusal.length != 0) vm.expectRevert(refusal);
+        if (fromVault) VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, part);
+        else RepayFacet(address(diamond)).repayPartial(loanId, part);
+        vm.stopPrank();
+
+        uint256 applied = refusal.length == 0 ? part : 0;
+        assertEq(_loan().principal, before.principal - applied, "the debt falls by the part");
+        if (applied != 0) assertLt(_due(), dueBefore, "less is due");
+        assertEq(_loan().collateralAmount, before.collateralAmount, "collateral unchanged");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(_vault(borrower)), heldBefore, "collateral stays in the vault");
     }
 
     function test_partialFromVault_shortBalanceRefused() public {

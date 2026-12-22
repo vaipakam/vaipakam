@@ -41,7 +41,6 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
 import {VaultRepayFacet} from "./VaultRepayFacet.sol";
 import {VaultAssetRepayFacet} from "./VaultAssetRepayFacet.sol";
-import {RiskFacet} from "./RiskFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
 
@@ -208,13 +207,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
     ///         is consent to the borrower's create-time request).
     ///         Default-false: every loan must opt in explicitly.
     error PartialRepayNotAllowed();
-    /// @notice Pass-2 A2 (#1190) — reverted when a partial repayment would
-    ///         LOWER the loan's health factor. A partial reduces principal and
-    ///         resets accrued interest with collateral still liened, so HF
-    ///         strictly improves in practice; this is a defensive monotonicity
-    ///         guard replacing the old (inverted) `HF >= 1.5 admission floor`
-    ///         gate, which blocked exactly the deleveraging the lender wants.
-    error PartialRepayWorsensHealthFactor(uint256 hfBefore, uint256 hfAfter);
 
     /**
      * @notice Repays an active loan in full.
@@ -710,7 +702,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
      *      Distributes accrued fees. After the due date it also charges the
      *      late fee on the principal it retires ({LibVaipakam.lateFeeOnPrincipal}),
      *      split like interest; the rest of the principal keeps its own.
-     *      Checks post-HF >= min. Reverts if insufficient or past grace.
+     *      Reads no price: the debt falls and the collateral stays where it
+     *      is, so the outcome depends on none. Reverts if past grace.
      *      Emits PartialRepaid.
      *      ERC20: callable by anyone not on the lender side (#3779); NFT rental: the renter only.
      *      Open during a global pause (#668 / #935, owner decision D2):
@@ -758,32 +751,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // are the one rule in {LibPartialRepay}, which `previewPartialRepay`
         // reports, so the preview and this entry cannot disagree.
         LibPartialRepay.revertFor(LibPartialRepay.refusal(loan, partialAmount));
-
-        // Pass-2 A2 (#1190) — capture the PRE-partial health factor for the
-        // monotonicity gate at the end. Only liquid-on-both-legs loans carry an
-        // HF (illiquid/NFT-rental legs have none), matching the post-repay gate.
-        //
-        // #3410 — not inside a sequencer outage or its recovery window. The
-        // price read refuses there, and the grace end that fell inside the
-        // window has moved to the window's end so the borrower can still repay
-        // in full or in part. The gate is defensive only: a partial lowers the
-        // debt and leaves the collateral where it is, so it raises the HF at
-        // any price, and its verdict never depends on the price it cannot
-        // read. Skipping it while the read refuses keeps the repayment the
-        // window exists for open; everywhere else the gate runs as before.
-        bool hfGated = loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            !LibLoanClock.inOutageWindow();
-        uint256 hfBefore;
-        if (hfGated) {
-            hfBefore = abi.decode(
-                LibFacet.crossFacetStaticCall(
-                    abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-                    HealthFactorCalculationFailed.selector
-                ),
-                (uint256)
-            );
-        }
 
         uint256 accrued;
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
@@ -1011,28 +978,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 LibVaipakam.remainingRentalDays(loan),
                 /* accruedInterest */ 0
             );
-        }
-
-        if (hfGated) {
-            // Pass-2 A2 (#1190) — MONOTONICITY gate, not an admission floor. The
-            // old check reverted unless post-repay HF >= the 1.5 ADMISSION floor,
-            // which was INVERTED: a partial reduces principal + resets accrued
-            // interest with collateral still liened, so HF strictly improves —
-            // the floor could only bind when the loan was already sub-1.5 and the
-            // partial didn't fully restore it, blocking exactly the deleveraging
-            // the lender most wants (HF 1.2 → a partial lifting it to 1.4 would
-            // revert). Spec §1161-1164 grants partial repayment with no
-            // post-payment HF condition; §1362's directional rule is "strictly
-            // improve HF", never re-admit at 1.5. So assert only that the partial
-            // does not WORSEN HF (defensive; it never should in practice).
-            uint256 hfAfter = abi.decode(
-                LibFacet.crossFacetStaticCall(
-                    abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-                    HealthFactorCalculationFailed.selector
-                ),
-                (uint256)
-            );
-            if (hfAfter < hfBefore) revert PartialRepayWorsensHealthFactor(hfBefore, hfAfter);
         }
     }
 
