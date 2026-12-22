@@ -8,20 +8,21 @@ permissions:
   contents: read
 jobs:
   suites:
+    name: "${{ matrix.n }} ${{ matrix.glob }}"
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        head: [{n: fwd, sha: 964cc587a8c8795267cabba845b37e98f97e82eb}]
-        glob:
-          - 'test/{SharedTopUpTest,StandingInstructionTest,ExitInstructionTest,BorrowingFacetTest,FallbackDatedEndTest,NumeraireValueTest,RateModelTest}.t.sol'
-          - 'test/{BasketAcceptTest,BasketCollateralTest,BasketComposeTest,BasketExitTest,BasketHolderStepTest,BasketInKindTest,BasketLiquidationTest,BasketLowestTierTest}.t.sol'
-          - 'test/{BasketMatchTest,BasketOfferTest,BasketOpenStepTest,BasketSaleTest,BasketSignedOfferTest,BasketSlotTest,BasketTopUpTest,BasketValueTest}.t.sol'
-          - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest,RefreshScriptFacetParityTest,RedeploySelectorParityTest}.t.sol'
+        include:
+          - {n: fwd, sha: e8319e3b1c386c58eb56cc9d4177fa74acb47830, glob: 'test/{SharedTopUpTest,StandingInstructionTest,BorrowingFacetTest,BorrowingWalkGasTest,BasketTopUpTest}.t.sol'}
+          - {n: fwd, sha: e8319e3b1c386c58eb56cc9d4177fa74acb47830, glob: 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest,RefreshScriptFacetParityTest,RedeploySelectorParityTest}.t.sol'}
+          - {n: 3b, sha: 52555ae9a1f88e8202ddd5fbb57906b6ed7f5b21, glob: 'test/{SharedTopUpTest,StandingInstructionTest,BorrowingFacetTest,BorrowingWalkGasTest,BasketTopUpTest}.t.sol'}
+          - {n: 3b, sha: 52555ae9a1f88e8202ddd5fbb57906b6ed7f5b21, glob: 'test/{ReserveRefillTest,VaultReserveRefillTest,ExitInstructionTest}.t.sol'}
+          - {n: 3b, sha: 52555ae9a1f88e8202ddd5fbb57906b6ed7f5b21, glob: 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest,RefreshScriptFacetParityTest,RedeploySelectorParityTest}.t.sol'}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with: {persist-credentials: false, submodules: recursive, ref: "${{ matrix.head.sha }}"}
+        with: {persist-credentials: false, submodules: recursive, ref: "${{ matrix.sha }}"}
       - uses: ./.github/actions/setup-foundry
         with: {version: v1.8.6}
       - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
