@@ -6,7 +6,7 @@ import { RepayFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { moved } from '../offers/acceptOutcome';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
@@ -124,11 +124,9 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
         approvalLeft.current = { token: asset, prior, amount, since };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved) throw new StatedRefusal({ code: 'RepayStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(asset, prior, amount, since);
-        throw new StatedRefusal({ code: 'RepayStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('RepayStopped', reason);
       };
 
       // #3769 — a payer who does not hold the borrower position pays only for
@@ -153,7 +151,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder, show
       try {
         return await sendWrite(config, { address: diamond, abi: REPAY_ABI, functionName: 'repayLoan', args: [loanId], chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('repay.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('RepayStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
     // A sent repayment that did not take effect used none of the approval.

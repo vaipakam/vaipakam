@@ -7,7 +7,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { checkPartialAmount } from '../eligibility/partialRepay';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { moved } from '../offers/acceptOutcome';
 import { parseAmount } from '../post/postModel';
@@ -242,11 +242,9 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
         approvalLeft.current = { token: asset, prior, amount: reach, since };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved) throw new StatedRefusal({ code: 'PartialStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(asset, prior, reach, since);
-        throw new StatedRefusal({ code: 'PartialStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('PartialStopped', reason);
       };
 
       // The dry run: the protocol's own verdict on this payment, now.
@@ -259,7 +257,7 @@ function PartialFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose
       try {
         return await sendWrite(config, { address: diamond, abi: REPAY_ABI, functionName: 'repayPartial', args, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('repay.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('PartialStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
     unwind: async () => {

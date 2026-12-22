@@ -4,7 +4,7 @@ import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { legVerdict, moved } from '../offers/acceptOutcome';
 import { readVault } from '../offers/reads';
 import { parseAmount } from '../post/postModel';
@@ -152,7 +152,6 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       if (!review) throw new Error('no step under review');
       const d = review.draft;
       approvalLeft.current = null;
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       let n = 0;
@@ -172,14 +171,11 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
           const since = await approveExactly(io, lending, walletPart, prior);
           approvedAt = since;
           approvalLeft.current = { prior, amount: walletPart, since };
-          putItBack = () => putBack(lending, prior, walletPart, since);
         }
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'ManageStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'ManageStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('ManageStopped', reason);
       };
       // An addition carries the owner's LendingBalance commitment (#3379 B3
       // part 2c-3a): the wallet signs exactly the amount and the renewal
@@ -220,7 +216,7 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('ManageStopped', e, (reason) => format('autoLend.stoppedAfterApproval', { reason }));
       }
     },
     unwind: async () => {

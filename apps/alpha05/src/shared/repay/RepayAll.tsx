@@ -5,7 +5,7 @@ import { sendWrite } from '../tx/send';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { moved } from '../offers/acceptOutcome';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
@@ -100,11 +100,9 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
         approvalLeft.current = { token: asset, prior, amount, since };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved) throw new StatedRefusal({ code: 'RepayAllStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(asset, prior, amount, since);
-        throw new StatedRefusal({ code: 'RepayAllStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('RepayAllStopped', reason);
       };
 
       // At or after the approval's block: every reviewed part must still be
@@ -123,7 +121,7 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
       try {
         return await sendWrite(config, { address: diamond, ...repayAllCall(ids), chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('repay.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('RepayAllStopped', e, (reason) => format('repay.stoppedAfterApproval', { reason }));
       }
     },
     unwind: async () => {

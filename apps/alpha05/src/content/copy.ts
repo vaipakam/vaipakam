@@ -1268,6 +1268,10 @@ export const copy = {
     replaced: A('Your wallet replaced this transaction with a different one, so the change was not made through it. The replacing transaction:'),
     earlierSteps: A('The earlier steps of this action did take effect:'),
     notSent: A('Not sent. {{reason}}'),
+    submissionUnknown: A(
+      'Your wallet did not say whether it sent this ({{detail}}), so it may still go through. Check your wallet’s activity before you try again.',
+    ),
+    approvalLeft: A('An approval given for this step was left in place, because the step may still use it. Settings › Approvals lists what stands.'),
     queuePending: A('Your account wallet has {{count}} pending transaction(s) to this platform on {{chain}}. Each completes only when the wallet executes it; open the wallet’s queue to approve or reject.'),
     queueUnread: A('We cannot see your account wallet’s pending transactions right now. Its own queue shows them.'),
     queuePartial: A('Your account wallet’s queue is longer than this page reads: at least {{count}} pending transaction(s) to this platform on {{chain}}. The wallet’s own queue shows them all.'),
@@ -7013,6 +7017,9 @@ export const copy = {
     stateNeedsApproval: A(
       'What this block gives cannot be read until your approval is in place, so no figure is shown. Approving exactly {{amount}} lets the review read it; nothing is borrowed until you sign again.',
     ),
+    approvalStands: A(
+      'This approval stands until you borrow with it or withdraw it in Settings › Approvals. If the borrow does not go through, the app asks your wallet to put it back.',
+    ),
     stateRefused: A('The protocol refuses this borrow as stated: {{reason}}'),
     coverAll: B('The lenders ready now cover the whole amount.'),
     coverPart: A('The lenders ready now cover {{part}} of the {{amount}} you asked for.'),
@@ -9403,7 +9410,7 @@ export const copy = {
     stale: B('Showing the last reading: the latest one failed ({{reason}}).'),
     none: A('No standing approval to the protocol was found among the {{count}} assets checked.'),
     scope: A(
-      'Checked {{count}} assets: the suggested ones on this network and every asset your deposits, loans and offers here name. An approval for any other token is not found here; add it below, or check it in your wallet.',
+      'Checked {{count}} assets: the suggested ones on this network, every asset your deposits, loans and offers here name, and those this app asked you to approve on this device. An approval for any other token is not found here; add it below, or check it in your wallet.',
     ),
     incomplete: A('Some of your records here could not be read to the end, so an asset, and its approval, may be missing from this list.'),
     unreadable: A('{{count}} assets did not answer, so whether they carry an approval is unknown.'),
@@ -9446,7 +9453,7 @@ export const copy = {
     back: B('Back to Settings'),
     whySummary: B('Why approvals matter'),
     why: C(
-      'A token approval lets a contract move that token from your wallet without asking you again, up to the amount approved. This app asks for an exact approval when an action needs one and puts back what that action did not use, so a standing approval here is usually left from another app or an action that did not finish. Withdrawing one moves no funds and costs one transaction. No chain read lists every approval a wallet has given, so this list checks the assets your records on this network name; your wallet or a block explorer can show the rest.',
+      'A token approval lets a contract move that token from your wallet without asking you again, up to the amount approved. This app asks for an exact approval when an action needs one and puts back what that action did not use, so a standing approval here is usually left from another app or an action that did not finish. Withdrawing one moves no funds and costs one transaction. No chain read lists every approval a wallet has given, so this list checks the assets your records on this network name and those this app asked for on this device; your wallet or a block explorer can show the rest.',
       'settings',
     ),
   },
@@ -9664,6 +9671,9 @@ export const copy = {
       'The step that sets your approval for this token to zero was sent ({{hash}}), but whether it landed could not be read, so nothing else was sent. If it lands, your approval reads zero; if not, it is unchanged.',
     ),
     notSet: A('The approval did not reach {{amount}}, so nothing else was sent. Your approval for this token now reads {{now}}.'),
+    maybeSent: A(
+      'Your wallet did not say whether it sent the approval step that sets {{amount}}, so nothing else was sent. Your approval for this token now reads {{now}}, and the step may still land.',
+    ),
     allowanceUnknown: B('an amount that could not be read'),
     restored: A('The approval was put back to {{amount}}.'),
     notRestored: A('The approval was not put back ({{why}}): it still lets the protocol pull {{amount}} from your wallet. You can lower it from your wallet.'),
@@ -9673,6 +9683,7 @@ export const copy = {
       'Whether the approval was put back could not be confirmed ({{why}}), and what it allows now could not be read. Check it in your wallet and lower it there if it is still set.',
     ),
     restoreRefused: B('the approval reset could not be sent'),
+    restoreMaybeSent: B('your wallet did not say whether it sent the reset'),
     restoreNotLanded: B('the reset did not land on the chain'),
     legBack: B('Approval put back to {{amount}}, since the transaction did not go through'),
   },
@@ -9690,6 +9701,7 @@ export const copy = {
     restoreChanged: A('The NFT approval was not put back: something else changed it since. Check it in your wallet.'),
     restorePending: A('Whether the NFT approval was put back could not be read (transaction {{hash}}). Check it in your wallet and clear it there if it is still set.'),
     restoreNotLanded: A('The NFT approval was not put back: the reset did not land. It still lets the protocol move this one NFT; you can clear it from your wallet.'),
+    restoreMaybeSent: A('Your wallet did not say whether it sent the step that puts the NFT approval back. Settings › Approvals shows whether it still stands.'),
     restoreFailed: A('The NFT approval was not put back ({{reason}}). It may still let the protocol move this one NFT; check it in your wallet.'),
     legBack: B('NFT approval put back, since the transaction did not go through'),
   },
@@ -9705,6 +9717,9 @@ export const copy = {
     revoked: A("The protocol's approval over your {{collection}} tokens is taken back."),
     revokePending: A(
       'Whether the approval over your {{collection}} tokens was taken back could not be read (transaction {{hash}}). Check it in your wallet and revoke it there if it is still set.',
+    ),
+    revokeMaybeSent: A(
+      'Your wallet did not say whether it sent the step that takes back the approval over your {{collection}} tokens. Settings › Approvals shows whether it still stands.',
     ),
     revokeNotLanded: A(
       'The approval over your {{collection}} tokens was not taken back: the revoke did not land. It still lets the protocol move every {{collection}} token you hold; revoke it from your wallet.',
@@ -10459,6 +10474,7 @@ export const copy = {
     resultOut: B('Request #{{id}}: sent, no receipt read yet.'),
     resultNotSent: B('Request #{{id}}: {{why}}'),
     resultFailed: B('not sent; it failed or was refused.'),
+    resultMaybeSent: A('Request #{{id}}: {{why}}'),
     resultNone: B('not sent.'),
     resultSigning: B('Request #{{id}}: with your wallet when you stopped; it may still be sent.'),
     resultUnknown: B('Request #{{id}}: sent, but its receipt could not be read; it may still run.'),

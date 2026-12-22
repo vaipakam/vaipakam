@@ -9,6 +9,8 @@ import { hashMessage, hashTypedData, type TypedData, type TypedDataDefinition } 
 import type { Config } from 'wagmi';
 import { requireAccountCode, settleAccountSignature } from './accountWallet';
 import { requireKnownDelegationFor } from './delegation';
+import type { LegOutcome } from './outcome';
+import { submissionUnknown } from './submission';
 import { getAccount, signMessage, signTypedData, type SignMessageParameters, type SignTypedDataParameters } from 'wagmi/actions';
 
 type Hex = `0x${string}`;
@@ -82,13 +84,17 @@ export async function signMessageFor(config: Config, chainId: number, parameters
 export async function sendReviewed<F extends { identity: string }>(o: {
   frozen: F;
   liveIdentity: () => string | null;
-  apply: (e: { type: 'sign' } | { type: 'failed'; message: string }) => void;
+  apply: (e: { type: 'sign' } | { type: 'failed'; message: string; maybeSent?: true; unwound?: readonly LegOutcome[] }) => void;
   save: (frozen: F) => void;
   send: () => Promise<Hex>;
   failure: (e: unknown) => string;
   /** Checks after the identity and before the record and the prompt; a
    *  throw stops the send (#3770: an account wallet's code on the network). */
   precheck?: () => Promise<void>;
+  /** Puts back what `send` set up before its call. It runs only when `send`
+   *  proves the call was not sent; a call that may have been sent may still
+   *  use it, so then it is left and the failure says so. */
+  cleanUp?: () => Promise<readonly LegOutcome[]>;
 }): Promise<Hex | null> {
   o.apply({ type: 'sign' });
   if (o.liveIdentity() !== o.frozen.identity.toLowerCase()) {
@@ -105,7 +111,8 @@ export async function sendReviewed<F extends { identity: string }>(o: {
   try {
     return await o.send();
   } catch (e) {
-    o.apply({ type: 'failed', message: o.failure(e) });
+    if (submissionUnknown(e)) o.apply({ type: 'failed', message: o.failure(e), maybeSent: true });
+    else o.apply({ type: 'failed', message: o.failure(e), unwound: (await o.cleanUp?.()) ?? [] });
     return null;
   }
 }

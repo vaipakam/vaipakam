@@ -25,7 +25,7 @@ import {
   type TopUpWords,
 } from '../../shared/basketTopUp/review';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { proveReserve } from '../../shared/basketTopUp/reserveCommit';
 import { parseAmount } from '../../shared/post/postModel';
@@ -409,11 +409,9 @@ function TopUpFlow({
           approvalLeft.current = { token: asset, prior, amount, since };
         }
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (!approved || !asset) throw new StatedRefusal({ code: 'BasketTopUpStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putBack(asset, prior, (r.choice as { amount: bigint }).amount, since);
-        throw new StatedRefusal({ code: 'BasketTopUpStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('BasketTopUpStopped', reason);
       };
       // The step acts on the borrowing the review names, so the loan's place
       // in it is asked again before the wallet signs or sends anything on it.
@@ -460,7 +458,7 @@ function TopUpFlow({
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account } as never);
       } catch (e) {
-        return stop(format('basketTopUp.notSent', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('BasketTopUpStopped', e, (reason) => format('basketTopUp.notSent', { reason }));
       }
     },
     // A sent step that did not take effect used none of the approval.

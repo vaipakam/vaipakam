@@ -5,7 +5,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
 import { useCapabilities } from '../capability/CapabilityContext';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { legVerdict, moved } from '../offers/acceptOutcome';
@@ -114,7 +114,6 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       // 1. The approval, when needed: exactly the wallet's part, judged by
       //    the allowance each step leaves. Read again first, so a change
       //    since the review stops before any prompt.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       const io = allowanceIo(token, (amount, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('approval.step', { amount: exact(token, amount) })));
@@ -125,13 +124,10 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
         const since = await approveExactly(io, token, fund, prior);
         approvedAt = since;
         approvalLeft.current = { token, prior, amount: fund, since };
-        putItBack = () => putBack(token, prior, fund, since);
       }
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'SetupStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'SetupStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('SetupStopped', reason);
       };
 
       // 2. The deadline the commitment and the write carry, read from the
@@ -183,7 +179,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       try {
         return await sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('SetupStopped', e, (reason) => format('autoLend.stoppedAfterApproval', { reason }));
       }
     },
     unwind: async () => {

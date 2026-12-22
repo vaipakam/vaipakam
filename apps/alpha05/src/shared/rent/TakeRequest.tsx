@@ -8,7 +8,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useMode } from '../../app/ModeContext';
 import { useCopy } from '../copy/useCopy';
-import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
+import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { GUIDE_ORIGIN, guideUrl } from '../help/guide';
 import { quantityMoved, tokenMoved } from '../nft/nft';
@@ -160,7 +160,6 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
 
       // 2. The approval: the one ERC-721 token, or for an ERC-1155 token the
       //    operator approval for this rental alone.
-      let putItBack: (() => Promise<{ sentence: string }>) | null = null;
       // The block the approval landed in: the dry run is asked at or after it.
       let approvedAt: bigint | null = null;
       if (needed && ap721 && now721) {
@@ -168,23 +167,16 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
         const since = await ap721.approve(now721.approved);
         approvedAt = since;
         approvalLeft.current = { token: o.lendingAsset, tokenId: o.tokenId, prior: now721.approved, since };
-        putItBack = () => ap721.putBack(now721.approved, since);
       } else if (needed && ap1155) {
         say(format('operatorApproval.step', { collection: assetName(o.lendingAsset, meta) }));
         const since = await ap1155.grant();
         approvedAt = since;
         grantLeft.current = { token: o.lendingAsset, tokenId: o.tokenId, since };
-        putItBack = () => {
-          grantLeft.current = null;
-          return ap1155.revoke(since);
-        };
       }
 
-      const stop = async (reason: string): Promise<never> => {
-        if (putItBack === null) throw new StatedRefusal({ code: 'TakeStopped', reason, reopensAt: null, remedy: null });
-        approvalLeft.current = null;
-        const after = await putItBack();
-        throw new StatedRefusal({ code: 'TakeStopped', reason: `${reason} ${after.sentence}`, reopensAt: null, remedy: null });
+      // What was approved is put back by the tracker, on every ending.
+      const stop = (reason: string): never => {
+        throw stopped('TakeStopped', reason);
       };
 
       // 3. The dry run with the real signature and the approval in place:
@@ -198,7 +190,7 @@ export function TakeRequest({ offerId, chain, own, meta, terms, onClose }: TakeR
       try {
         return await sendWrite(config, { address: diamond, abi: ACCEPT_ABI, functionName: 'acceptOffer', args: [offerId, message, signature], chainId: chain.chainId, account });
       } catch (e) {
-        return stop(format('accept.stoppedAfterApproval', { reason: refusalFromError(e).reason }));
+        throw stoppedSend('TakeStopped', e, (reason) => format('accept.stoppedAfterApproval', { reason }));
       }
     },
     unwind: async () => {
