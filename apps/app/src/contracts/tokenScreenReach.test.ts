@@ -34,7 +34,9 @@ const IMPORTERS: Record<string, string> = {
   'contracts/acceptTokenScreen.ts': 'the gate itself',
   'contracts/openingRule.ts': 'the opening rule at the write path, every opening step (Security rule C)',
   'contracts/useAcceptTerms.ts': 'the accept signer (opening)',
+  'contracts/useBasketAcceptTerms.ts': 'the basket accept signer (opening)',
   'data/assetTrust.ts': 'whether a token is curated (no gate)',
+  'pages/BasketAccept.tsx': 'accepting a basket offer (opening)',
   'pages/Offers.tsx': 'offer book badges (no gate)',
   'pages/Rent.tsx': 'starting a rental (opening)',
 };

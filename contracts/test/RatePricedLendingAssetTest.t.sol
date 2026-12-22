@@ -11,6 +11,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  RatePricedLendingAssetTest
@@ -35,7 +36,7 @@ contract RatePricedLendingAssetTest is OfferBookBoundsTest {
         _markRatePriced(mockERC20);
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(LibPriceGuard.RatePricedLendingAsset.selector, mockERC20));
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, mockERC20, 100e18, 200e18), type(uint64).max
         );
     }

@@ -10,7 +10,7 @@ import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
-import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
+import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -29,7 +29,7 @@ import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaipakamNFTMetadataFacet} from "../src/facets/VaipakamNFTMetadataFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
-import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
@@ -156,9 +156,9 @@ contract RedeployFacets is Script {
     /// @notice The target Diamond predates the split of the fallback record's
     ///         side of a match leg; see {_requireFallbackMatchLegHost}.
     error PredatesFallbackMatchLegHost(address diamond);
-    /// @notice W6b - the target Diamond predates the opened-loan record host
-    ///         LoanFacet self-calls; see {_requireOpenedLoanRecordHost}.
-    error PredatesOpenedLoanRecordHost(address diamond);
+    /// @notice #3851 stage 2 - the target Diamond predates loan creation from
+    ///         an offer value; see {_requireSameCallStage2}.
+    error PredatesSameCallStage2(address diamond);
 
     function run() external {
         // Read from deployments/<chain>/addresses.json with chain-prefixed
@@ -219,7 +219,8 @@ contract RedeployFacets is Script {
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
         _requireFallbackMatchLegHost(diamond);
-        _requireOpenedLoanRecordHost(diamond);
+        // #3851 stage 2 - and one from before loan creation took an offer value.
+        _requireSameCallStage2(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
         // #666 - and one whose OracleFacet cannot answer the fallback's
@@ -631,9 +632,14 @@ contract RedeployFacets is Script {
         IDiamondCut.FacetCut[] memory verdictCuts =
             _concatCuts(
                 _concatCuts(_saleExitVerdictCuts(diamond), _intentPreviewCuts(diamond)),
-                // #3902 - the listed sale's settlement left EarlyWithdrawalFacet;
-                // its two routed selectors move to the new host by Replace.
-                _earlyWithdrawalSettleCuts(diamond)
+                _concatCuts(
+                    // #3902 - the listed sale's settlement left EarlyWithdrawalFacet;
+                    // its two routed selectors move to the new host by Replace.
+                    _earlyWithdrawalSettleCuts(diamond),
+                    // #3851 - the loan's opening record left LoanFacet (cut
+                    // above), which self-calls it for every loan it opens.
+                    _loanOpenRecordCuts(diamond)
+                )
             );
 
         uint256 nExtra = sellCuts.length + verdictCuts.length +
@@ -1008,18 +1014,6 @@ contract RedeployFacets is Script {
         }
     }
 
-    /// @dev W6b - LoanFacet.initiateLoan self-calls
-    ///      `OfferAcceptFeeFacet.recordOpenedLoan` to emit LoanInitiatedDetails
-    ///      and settle the acceptance charge's hand-over. This curated set
-    ///      refreshes LoanFacet but not OfferAcceptFeeFacet, so on a Diamond
-    ///      that does not route the host every loan creation would revert.
-    ///      Crossing the move is a fresh deploy or the all-facets refresh.
-    function _requireOpenedLoanRecordHost(address diamond) internal view {
-        if (IDiamondLoupe(diamond).facetAddress(OfferAcceptFeeFacet.recordOpenedLoan.selector) == address(0)) {
-            revert PredatesOpenedLoanRecordHost(diamond);
-        }
-    }
-
     /// @dev #3412 - refuse a Diamond from before the required transaction
     ///      deadline. #3412 re-signed thirteen price-exposed entries (each now
     ///      takes `validUntil`) and retired the two unbound sale entries. This
@@ -1042,6 +1036,23 @@ contract RedeployFacets is Script {
     function _requireFallbackMatchLegHost(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(FallbackMatchLegFacet.settleMatchLeg.selector) == address(0)) {
             revert PredatesFallbackMatchLegHost(diamond);
+        }
+    }
+
+    /// @dev #3851 stage 2 - loan creation takes the fill as a value whose
+    ///      shape changed, so `LoanFacet.initiateLoan` has a new selector, and
+    ///      its callers (the accept, the match core, the slot and instant
+    ///      fills) moved to the new shape in the same change. This curated set
+    ///      refreshes LoanFacet but not OfferAcceptFacet or the fill hosts, so
+    ///      on a Diamond from before the change its fixed LoanFacet Replace
+    ///      would revert on the unrouted selector, and the accept left on old
+    ///      code would call the old one. Crossing is a fresh deploy or the
+    ///      all-facets refresh. The marker is the routing of the compiled
+    ///      `initiateLoan`. Called before the broadcast starts, so a refused
+    ///      run sends nothing.
+    function _requireSameCallStage2(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(LoanFacet.initiateLoan.selector) == address(0)) {
+            revert PredatesSameCallStage2(diamond);
         }
     }
 
@@ -1258,7 +1269,8 @@ contract RedeployFacets is Script {
     ///      the cadence admission host. LoanFacet re-admits the cadence of
     ///      every loan it opens, and OfferMatchFacet previews the same answer,
     ///      through a self-call to `requireOriginationCadenceAdmitted`, a
-    ///      selector only OfferPreviewFacet carries. This curated set refreshes
+    ///      selector OfferPreviewFacet carried until #4475 moved it, unchanged,
+    ///      to CadenceAdmissionFacet. This curated set refreshes
     ///      LoanFacet and OfferMatchFacet but not OfferPreviewFacet, so run on
     ///      an older Diamond it would leave every loan creation reverting
     ///      `FunctionDoesNotExist`. Crossing the boundary is a fresh deploy,
@@ -1268,7 +1280,7 @@ contract RedeployFacets is Script {
     ///      selectors. Called before the broadcast starts.
     function _requireCadenceAdmissionHost(address diamond) internal view {
         if (
-            IDiamondLoupe(diamond).facetAddress(OfferPreviewFacet.requireOriginationCadenceAdmitted.selector)
+            IDiamondLoupe(diamond).facetAddress(CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector)
                 == address(0)
         ) revert PredatesCadenceAdmissionHost(diamond);
     }
@@ -1296,9 +1308,12 @@ contract RedeployFacets is Script {
     ///      `SaleFloorFacet.saleFloorBps`, which in turn reads OracleFacet's
     ///      close-out depth tier; this script carries neither of those hosts,
     ///      so against an older Diamond every forced sale and partial
-    ///      liquidation would revert `FunctionDoesNotExist`. The crossing is a
-    ///      fresh deploy or `RefreshAllFacetsInPlace`. Called before the
-    ///      broadcast starts.
+    ///      liquidation would revert `FunctionDoesNotExist`. #4422 changed
+    ///      the selector (the floor now takes the loan id), so a Diamond
+    ///      that routes only the older four-argument floor is refused here
+    ///      too. The crossing is a fresh deploy or `RefreshAllFacetsInPlace`
+    ///      (whose stale-route sweep removes the old selector). Called before
+    ///      the broadcast starts.
     function _requireSaleFloorRule(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(SaleFloorFacet.saleFloorBps.selector) == address(0)) {
             revert PredatesSaleFloorRule(diamond);
@@ -1615,6 +1630,37 @@ contract RedeployFacets is Script {
         if (toAdd.length > 0) out[i++] = _add(host, toAdd);
     }
 
+    /// @dev #3851 - the loan's opening record, split off LoanFacet: its one
+    ///      selector is new on a Diamond that predates the split (an Add) and
+    ///      routed on one that does not (a Replace). Refreshed with LoanFacet,
+    ///      which self-calls it for every loan it opens. The record's earlier
+    ///      host, `OfferAcceptFeeFacet.recordOpenedLoan` (W6b), is retired:
+    ///      where it is still routed it is removed, so no stale copy stays
+    ///      reachable.
+    function _loanOpenRecordCuts(address diamond)
+        internal
+        returns (IDiamondCut.FacetCut[] memory out)
+    {
+        address host = ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name);
+        console.log("LoanOpenRecord:       ", host);
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = LoanOpenRecordFacet.recordLoanOpened.selector;
+        (bytes4[] memory toAdd, bytes4[] memory toReplace) = _partitionByRouting(diamond, sels);
+        bytes4 retired = bytes4(keccak256("recordOpenedLoan(uint256,uint256,address)"));
+        bool removeRetired = IDiamondLoupe(diamond).facetAddress(retired) != address(0);
+        out = new IDiamondCut.FacetCut[](
+            (toAdd.length > 0 ? 1 : 0) + (toReplace.length > 0 ? 1 : 0) + (removeRetired ? 1 : 0)
+        );
+        uint256 i;
+        if (toReplace.length > 0) out[i++] = _replace(host, toReplace);
+        if (toAdd.length > 0) out[i++] = _add(host, toAdd);
+        if (removeRetired) {
+            bytes4[] memory gone = new bytes4[](1);
+            gone[0] = retired;
+            out[i++] = _remove(gone);
+        }
+    }
+
     /// @dev `a` followed by `b`, in order.
     function _concatCuts(IDiamondCut.FacetCut[] memory a, IDiamondCut.FacetCut[] memory b)
         internal
@@ -1709,13 +1755,19 @@ contract RedeployFacets is Script {
     }
 
     function _claimSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](10);
         s[0] = ClaimFacet.claimAsLender.selector;
         s[1] = ClaimFacet.claimAsBorrower.selector;
         s[2] = ClaimFacet.claimAsLenderWithRetry.selector;
         // #3629 — the mid-loan claims of held payments.
         s[3] = ClaimFacet.claimHeldForLender.selector;
         s[4] = ClaimFacet.claimHeldForBorrower.selector;
+        // #4736 — a side's collection run by another, into the holder's vault.
+        s[5] = ClaimFacet.setClaimRunEnabled.selector;
+        s[6] = ClaimFacet.claimRunEnabled.selector;
+        s[7] = ClaimFacet.setClaimRunConsent.selector;
+        s[8] = ClaimFacet.getClaimRunConsent.selector;
+        s[9] = ClaimFacet.runClaim.selector;
     }
 
     /// @dev The claim reads, mirrors `DeployDiamond._getClaimViewSelectors`.

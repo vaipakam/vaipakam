@@ -3,6 +3,8 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionTokenId} from "../libraries/LibPositionTokenId.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
@@ -20,7 +22,6 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
-import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {LibTierRecord} from "../libraries/LibTierRecord.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -31,9 +32,10 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
-import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
-import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
+import {LoanOpenRecordFacet} from "./LoanOpenRecordFacet.sol";
+import {BasketLoanFacet} from "./BasketLoanFacet.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 
 
@@ -144,6 +146,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // current NFT holder is then tracked via ERC-721 Transfer.
         uint256 lenderTokenId;
         uint256 borrowerTokenId;
+        // #3851 — where the loan came from and its reference
+        // ({LibVaipakam.LoanSource}): a loan opened from an offer that was
+        // never stored carries offer id 0, so this names its origin.
+        LibVaipakam.LoanSource sourceKind;
+        bytes32 sourceRef;
         // #957 (#921 item 6) — the fee bps this loan was ORIGINATED under,
         // snapshotted at init. Carried on the companion event so event-sourced
         // consumers (frontend IndexedDB, watcher D1, subgraph) reconstruct the
@@ -255,7 +262,15 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // #951 v2 (Codex #959) — reject a cancelled offer (defense-in-depth; the
         // accept path already screens `offerCancelled`, but initiateLoan is the
         // load-bearing loan-creation chokepoint).
-        if (offer.id == 0 || offer.accepted || s.offerCancelled[offerId]) revert InvalidOffer();
+        // #3851 — id 0 is a side built in the call (the accept refuses it
+        // outside a match): it has no record, so no row keyed by its id is
+        // read for it here or below. A value with no creator is no offer at
+        // all (an id that was never written reads back empty), so it is
+        // refused as one before anything else reads it.
+        if (
+            offer.creator == address(0) || offer.accepted
+                || (offerId != 0 && s.offerCancelled[offerId])
+        ) revert InvalidOffer();
         // Protected account mode — a locked or retired account takes no new
         // position on either side, whichever route opens the loan.
         LibProtectedAccount.requireCanOpen(offer.creator);
@@ -280,12 +295,23 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // borrower position — it has zero collateral and exists only to
         // transfer the lender relationship.  Skip liquidity, mixed-collateral,
         // and LTV/HF checks for these.
-        bool isLenderSaleVehicle = s.saleOfferToLoanId[offerId] != 0;
+        bool isLenderSaleVehicle = offerId != 0 && s.saleOfferToLoanId[offerId] != 0;
         // #3683 — whatever route opened it, a new loan never lends a token
         // priced by an exchange rate. A sale vehicle carries an existing
         // loan's principal, which this rule already admitted.
         if (!isLenderSaleVehicle && offer.assetType == LibVaipakam.AssetType.ERC20) {
             LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
+        }
+        // PLT-110 — and both sides of a new loan are the kinds they are
+        // stated to be. Every route opens here, one that never posted an offer (an
+        // Auto-lend slot's fill, an instant borrow, a rate auction) included.
+        // A sale vehicle opens no loan, so a lender's exit is never refused
+        // for it. A basket's own legs are asked where they are admitted.
+        if (!isLenderSaleVehicle) {
+            LibLoanCollateral.Single memory coll = LibLoanCollateral.openingFieldsCd(offer);
+            LibAssetKind.requireSides(
+                offer.assetType, offer.lendingAsset, coll.assetType, coll.asset, offer.prepayAsset
+            );
         }
         // #3734 / #3864 — the opening rule, whichever route opens a new loan:
         // the network is open, and both parties have accepted the Terms in
@@ -349,9 +375,13 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // price: Illiquid, as at create. Its acknowledged-illiquid identity is
         // then `address(0)`, the empty leg itself, so no acceptor has to name
         // an asset the rental never uses.
+        // #4537 — whether the accepted offer holds a basket, read from the
+        // offer's own leg record, never from the caller. Each leg's liquidity
+        // is read by the basket host instead.
+        bool basket = LibLoanCollateral.isBasketCd(offer);
         LibVaipakam.LiquidityStatus collateralLiquidity =
-            offer.assetType == LibVaipakam.AssetType.ERC20
-                ? OracleFacet(address(this)).checkLiquidity(offer.collateralAsset)
+            offer.assetType == LibVaipakam.AssetType.ERC20 && !basket
+                ? OracleFacet(address(this)).checkLiquidity(LibLoanCollateral.assetCd(offer))
                 : LibVaipakam.LiquidityStatus.Illiquid;
 
         if (!isLenderSaleVehicle) {
@@ -367,12 +397,14 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         unchecked {
             loanId = ++s.nextLoanId;
         }
-        s.offerIdToLoanId[offerId] = loanId;
+        // #3851 — a never-stored offer has id 0: no id-keyed row is written
+        // for it (the 0 row stays empty for every reader).
+        if (offerId != 0) s.offerIdToLoanId[offerId] = loanId;
 
         // Pack call-site parameters into a struct so the downstream helper
         // takes one arg instead of six — keeps stack pressure manageable
         // under `forge coverage --ir-minimum` (optimizer off).
-        _finalizeLoanCreation(InitCtx({
+        uint256 healthFactorAtInit = _finalizeLoanCreation(InitCtx({
             loanId: loanId,
             offerId: offerId,
             acceptor: acceptor,
@@ -381,33 +413,14 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             collateralLiquidity: collateralLiquidity,
             isLenderSaleVehicle: isLenderSaleVehicle,
             fill: fill,
-            offerHolder: offerHolder
+            offerHolder: offerHolder,
+            basket: basket
         }), offer);
 
-        // Phase-2 reward accrual hook (docs/TokenomicsTechSpec.md §4).
-        // Skip for lender-sale vehicles — they are bookkeeping loans
-        // forged by the early-withdrawal flow to transfer a lender
-        // position, not real interest-bearing exposure. The real loan's
-        // existing reward entries (registered at its original init) are
-        // updated by EarlyWithdrawalFacet via {transferLenderEntry}.
-        if (!isLenderSaleVehicle) {
-            LibVaipakam.Loan storage loanRef = s.loans[loanId];
-            // #3744 — the entries belong to the wallets that hold the two
-            // position tokens as the loan opens (an offer's token holder, or
-            // the acceptor's side owner in a match), not to the vaults that
-            // fund it: `loan.lender` / `loan.borrower` stay the custody
-            // anchors only. An entry keyed to a funding creator who never held
-            // the position would earn on, or be frozen by, the wrong wallet.
-            LibInteractionRewards.registerLoan(
-                loanId,
-                LibPositionNFT.ownerOf(loanRef.lenderTokenId),
-                LibPositionNFT.ownerOf(loanRef.borrowerTokenId),
-                loanRef.principalAsset,
-                loanRef.principal,
-                loanRef.interestRateBps,
-                loanRef.durationDays
-            );
-        }
+        // Phase-2 reward accrual hook (docs/TokenomicsTechSpec.md §4): the
+        // loan's reward entries are registered by the opening record's host
+        // (LoanOpenRecordFacet.recordLoanOpened, #4537 moved it there for
+        // EIP-170 room), which a lender-sale vehicle never reaches.
 
         // #1503 item 26 — the lender-sale vehicle announces NOTHING here.
         // `LoanInitiated`(+Details) is what indexers build `loans` rows from,
@@ -417,22 +430,30 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // the offer-side events plus `LoanSaleOfferLinked` (listing) and
         // `LoanSaleCompleted` (settlement), which carry the REAL loan id.
         if (!isLenderSaleVehicle) {
-            emit LoanInitiated(
-                loanId,
-                offerId,
-                s.loans[loanId].lender,
-                s.loans[loanId].borrower,
-                s.loans[loanId].principal,
-                s.loans[loanId].collateralAmount,
-                LibPositionNFT.ownerOf(s.loans[loanId].lenderTokenId),
-                LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId)
+            // The opening record (the `LoanInitiated` event and its
+            // `LoanInitiatedDetails` companion, the rate warnings, the
+            // integrator's record) is stated by its own host (#3851), from
+            // the fill's charge and the health factor the opening gate
+            // computed.
+            LibFacet.crossFacetCall(
+                abi.encodeCall(
+                    LoanOpenRecordFacet.recordLoanOpened,
+                    (
+                        loanId,
+                        LibCarried.OpenRecord({
+                            chargeLoanId: fill.chargeLoanId,
+                            integrator: fill.integrator,
+                            healthFactorAtInit: healthFactorAtInit,
+                            sourceKind: fill.sourceKind,
+                            // A direct accept names the offer it accepted.
+                            sourceRef: fill.sourceKind == LibVaipakam.LoanSource.Accept
+                                ? bytes32(offerId)
+                                : fill.sourceRef
+                        })
+                    )
+                ),
+                OpenedLoanRecordFailed.selector
             );
-
-            // §3.6 — companion event with the full loan row. Best-effort HF
-            // computation via staticcall (mirrors AddCollateralFacet's
-            // pattern); reverts cleanly to 0 for illiquid loans without
-            // failing the init.
-            _emitLoanInitiatedDetails(loanId, fill.chargeLoanId, fill.integrator);
         }
 
         // #407 (2026-06-12) — Vault encumbrance sub-ledger. Create
@@ -466,7 +487,13 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // collateral and DO need their own lien (legacy path).
         // Reads the PERSISTED create-time decision on the offer — never
         // re-derives from the (mutable) target loan + lien state.
-        if (!offer.refinanceCarryOver) {
+        // #4537 — a basket's one lien over every leg was taken by the basket
+        // host ({BasketLoanFacet.openBasketCollateral}), before its gate and
+        // before the position tokens; part B states its loan to the vault
+        // now, once both tokens exist, as a single lien's opening does.
+        if (basket) {
+            LibEncumbrance.stateBasketTerms(loanId);
+        } else if (!offer.refinanceCarryOver) {
             LibEncumbrance.createCollateralLien(loanId, s.loans[loanId]);
         }
 
@@ -491,6 +518,8 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // on this 100%-loss tail risk. Sophisticated borrowers can
         // still call `setAutoRefinanceCaps(loanId, ...)` explicitly
         // — that path is unchanged.
+        // A basket loan takes no auto-refinance default (refinance is not a
+        // basket route, #4537): its `collateralLiquidity` here is Illiquid.
         LibVaipakam.Loan storage initiatedLoan = s.loans[loanId];
         if (
             s.autoOptInOnNewLoan[initiatedLoan.borrower] &&
@@ -515,22 +544,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
     }
 
-    /// @dev Emits the {LoanInitiatedDetails} companion through
-    ///      {OfferAcceptFeeFacet.recordOpenedLoan}, which also settles the
-    ///      acceptance charge's hand-over (the charged loan id and the
-    ///      integrator named on the accept, carried here as values, #3851).
-    ///      Moved there whole for EIP-170 room (W6b); the event and its
-    ///      payload struct stay declared here, so the topic and this facet's
-    ///      ABI are unchanged.
-    function _emitLoanInitiatedDetails(uint256 loanId, uint256 chargedFor, address integrator) internal {
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                OfferAcceptFeeFacet.recordOpenedLoan.selector, loanId, chargedFor, integrator
-            ),
-            OpenedLoanRecordFailed.selector
-        );
-    }
-
     struct InitCtx {
         uint256 loanId;
         uint256 offerId;
@@ -543,6 +556,8 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         /// The holder of the offer's position token as the loan opens
         /// ({LibOfferRefund.holderOf}), read once.
         address offerHolder;
+        /// #4537 — the accepted offer holds a basket (its own leg record).
+        bool basket;
     }
 
     /**
@@ -551,7 +566,10 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
      *      Extracted from `initiateLoan` to split local-variable stack usage
      *      across two frames — required for `forge coverage --ir-minimum`.
      */
-    function _finalizeLoanCreation(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private {
+    function _finalizeLoanCreation(InitCtx memory ctx, LibVaipakam.Offer calldata offer)
+        private
+        returns (uint256 healthFactorAtInit)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _copyOfferIntoLoan(s.loans[ctx.loanId], offer, ctx);
 
@@ -567,13 +585,14 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // match previews ask the same entry for the same answer. The lender-sale
         // vehicle is exempt, as at create: it carries the live loan's cadence
         // and opens no new position.
-        if (!ctx.isLenderSaleVehicle) {
-            OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(
+        // #4537 — a basket's cadence is admitted per leg by the basket host.
+        if (!ctx.isLenderSaleVehicle && !ctx.basket) {
+            CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(
                 LibCarried.CadenceTerms({
                     lendingAsset: offer.lendingAsset,
                     assetType: offer.assetType,
-                    collateralAsset: offer.collateralAsset,
-                    collateralAssetType: offer.collateralAssetType,
+                    collateralAsset: LibLoanCollateral.assetCd(offer),
+                    collateralAssetType: LibLoanCollateral.assetTypeCd(offer),
                     durationDays: offer.durationDays,
                     cadence: offer.periodicInterestCadence,
                     principal: s.loans[ctx.loanId].principal
@@ -624,7 +643,23 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
 
         _applyRentalPrepayIfNft(ctx.loanId, offer);
-        _maybeRunInitialRiskGates(ctx, offer);
+        // The participants' gates run for every loan, single or basket, before
+        // its collateral opens (#4537 Codex #4563): the acceptor's
+        // acknowledged-illiquid identities and both parties' risk access, the
+        // latter once per collateral asset the loan opens with.
+        _requireParticipantGates(ctx, offer);
+        // #4537 — a basket opens through its own host: the leg record, the one
+        // lien over every leg, the basket's opening limit and health factor,
+        // the exposure room and the cadence per leg. Nothing is skipped.
+        healthFactorAtInit = ctx.basket
+            ? abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(BasketLoanFacet.openBasketCollateral, (ctx.loanId, ctx.offerId)),
+                    BasketOpenFailed.selector
+                ),
+                (uint256)
+            )
+            : _maybeRunInitialRiskGates(ctx);
         _mintCounterpartyPosition(ctx, offer.positionTokenId, offer.offerType == LibVaipakam.OfferType.Lender);
 
         // Register the fully-populated loan in the MetricsFacet O(1)
@@ -686,13 +721,14 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
     }
 
     /**
-     * @dev LTV/HF gating skipped for lender-sale vehicles and, by the one
-     *      rule {LibInitRiskGate.applies}, for any pair that is not liquid on
-     *      both legs (admitted on the illiquid consent every loan carries
-     *      instead, #2956). Split out so the caller's stack frame doesn't
-     *      carry these locals.
+     * @dev The participants' gates, for every loan (single or basket) before
+     *      its collateral opens: the acceptor's acknowledged-illiquid
+     *      identities, then (gate on, direct accept) both parties' risk access
+     *      for every pair the loan opens, one per collateral asset. A lender
+     *      sale vehicle gates only its buyer, against the linked loan's pair.
+     *      The keeper match asks each creator at the matcher instead.
      */
-    function _maybeRunInitialRiskGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private view {
+    function _requireParticipantGates(InitCtx memory ctx, LibVaipakam.Offer calldata offer) private view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #662 (Codex #724 r1 P1 + r2 P2) — enforce the acceptor's signed
         // acknowledged-illiquid identities for EVERY acceptor-path loan, against
@@ -711,11 +747,15 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             ) {
                 revert IlliquidAssetNotAcknowledged(offer.lendingAsset);
             }
+            // A basket has no single collateral identity to acknowledge: each
+            // leg is admitted only when guard-priced (BasketFacet), so no
+            // illiquid leg can open.
             if (
+                !ctx.basket &&
                 ctx.collateralLiquidity == LibVaipakam.LiquidityStatus.Illiquid &&
-                s.acceptAckIlliquidColl != offer.collateralAsset
+                s.acceptAckIlliquidColl != LibLoanCollateral.assetCd(offer)
             ) {
-                revert IlliquidAssetNotAcknowledged(offer.collateralAsset);
+                revert IlliquidAssetNotAcknowledged(LibLoanCollateral.assetCd(offer));
             }
         }
         if (ctx.isLenderSaleVehicle) {
@@ -736,9 +776,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                         lendAsset: soldLoan.principalAsset,
                         lendType: soldLoan.assetType,
                         lendTokenId: soldLoan.tokenId,
-                        collAsset: soldLoan.collateralAsset,
-                        collType: soldLoan.collateralAssetType,
-                        collTokenId: soldLoan.collateralTokenId,
+                        collAsset: LibLoanCollateral.asset(soldLoan),
+                        collType: LibLoanCollateral.assetType(soldLoan),
+                        collTokenId: LibLoanCollateral.tokenId(soldLoan),
                         prepayAsset: soldLoan.prepayAsset
                     })
                 );
@@ -759,48 +799,69 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // keeper-match path (`acceptAckActive == false`) re-asserts each offer's
         // own creator at the matcher (#728 PR-2b).
         if (s.acceptAckActive && LibVaipakam.cfgRiskAccessGateEnabled()) {
-            // The pair as loan creation just copied it from the offer.
+            // The pair as loan creation just copied it from the offer; a
+            // basket's pairs are the lending asset with each leg it opens
+            // (#4537): the same rule asked once per collateral asset, so a
+            // basket can never open on a pair a party may not enter.
             LibVaipakam.Loan storage pl = s.loans[ctx.loanId];
+            address acceptingParty = offer.creator == pl.lender ? pl.borrower : pl.lender;
             LibRiskAccess.PairId memory pair = LibRiskAccess.PairId({
                 lendAsset: pl.principalAsset,
                 lendType: pl.assetType,
                 lendTokenId: pl.tokenId,
-                collAsset: pl.collateralAsset,
-                collType: pl.collateralAssetType,
-                collTokenId: pl.collateralTokenId,
+                collAsset: address(0),
+                collType: LibVaipakam.AssetType.ERC20,
+                collTokenId: 0,
                 prepayAsset: pl.prepayAsset
             });
-            // (Codex #729 r3) Re-gate the offer CREATOR against the LIVE
-            // tier/consent state. The create-time chokepoint gated the creator
-            // when the offer was authored, but that snapshot goes stale: the gate
-            // may have flipped on after create, or the creator may since have
-            // down-tiered, revoked the pair consent, or gone stale after a terms
-            // bump. Re-asserting here closes that window before the loan is
-            // admitted. Standing consent only — the creator signs no #662 accept
-            // ack, so there is nothing to substitute.
-            // #3744 — the owner of the creator's side is the holder of the
-            // offer's token.
-            RiskAccessFacet(address(this)).requireActorMayTransact(ctx.offerHolder, pair);
-            LibVaipakam.Loan storage gateLoan = s.loans[ctx.loanId];
-            address acceptingParty = offer.creator == gateLoan.lender
-                ? gateLoan.borrower
-                : gateLoan.lender;
-            // The acceptor faces the SAME rule as the creator (#3231): an
-            // illiquid pair needs a standing per-pair consent armed before the
-            // deal. Nothing signed at accept time substitutes for it — a
-            // consent recorded in the accept transaction would otherwise skip
-            // the cooldown that lets the owner notice and revoke it.
-            RiskAccessFacet(address(this)).requireActorMayTransact(acceptingParty, pair);
+            address[] memory collAssets;
+            if (ctx.basket) {
+                collAssets = BasketLoanFacet(address(this)).basketLegAssets(ctx.offerId);
+            } else {
+                collAssets = new address[](1);
+                collAssets[0] = LibLoanCollateral.asset(pl);
+                pair.collType = LibLoanCollateral.assetType(pl);
+                pair.collTokenId = LibLoanCollateral.tokenId(pl);
+            }
+            for (uint256 i; i < collAssets.length; ++i) {
+                pair.collAsset = collAssets[i];
+                // (Codex #729 r3) Re-gate the offer CREATOR against the LIVE
+                // tier/consent state: the create-time snapshot goes stale (the
+                // gate may have flipped on after create, or the creator may
+                // since have down-tiered, revoked the pair consent, or gone
+                // stale after a terms bump). Standing consent only. #3744 —
+                // the owner of the creator's side is the holder of the offer's
+                // token.
+                RiskAccessFacet(address(this)).requireActorMayTransact(ctx.offerHolder, pair);
+                // The acceptor faces the SAME rule as the creator (#3231): an
+                // illiquid pair needs a standing per-pair consent armed before
+                // the deal; nothing signed at accept time substitutes for it.
+                RiskAccessFacet(address(this)).requireActorMayTransact(acceptingParty, pair);
+            }
         }
+    }
+
+    /**
+     * @dev LTV/HF gating of a single-collateral loan, skipped for lender-sale
+     *      vehicles and, by the one rule {LibInitRiskGate.applies}, for any
+     *      pair that is not liquid on both legs (admitted on the illiquid
+     *      consent every loan carries instead, #2956). A basket's opening
+     *      health factor is its host's. Split out so the caller's stack frame
+     *      doesn't carry these locals.
+     */
+    function _maybeRunInitialRiskGates(InitCtx memory ctx) private view returns (uint256 healthFactorAtInit) {
+        if (ctx.isLenderSaleVehicle) return 0;
         // #2956 — the one rule every admitting path and preview reads. The
         // illiquid consent is not a term of it: `initiateLoan` has already
         // refused a loan without both parties' consent.
-        if (!LibInitRiskGate.applies(ctx.lendingAssetLiquidity, ctx.collateralLiquidity)) return;
-        address collateralAsset = LibVaipakam
+        if (!LibInitRiskGate.applies(ctx.lendingAssetLiquidity, ctx.collateralLiquidity)) return 0;
+        address collateralAsset = LibLoanCollateral.asset(LibVaipakam
             .storageSlot()
-            .loans[ctx.loanId]
-            .collateralAsset;
-        LibNewLoanRisk.requireAdmissible(ctx.loanId, collateralAsset);
+            .loans[ctx.loanId]);
+        // The figure the floor was checked against is the loan's opening
+        // health factor (#3851): the opening record states it, never priced
+        // again.
+        healthFactorAtInit = LibNewLoanRisk.requireAdmissible(ctx.loanId, collateralAsset);
     }
 
     /**
@@ -823,10 +884,16 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
         uint256 creatorTokenId;
-        if (ctx.fill.isMatch) {
+        // #3851 — a side built in the call has no offer token: its loan token
+        // is minted fresh to its creator, as a match's is to the offer
+        // token's holder.
+        if (ctx.fill.isMatch || offerTokenId == 0) {
             creatorTokenId = LibPositionTokenId.next(s);
             _mintPosition(
-                LibPositionNFT.ownerOf(offerTokenId), creatorTokenId, ctx, creatorIsLender
+                offerTokenId == 0 ? ctx.offerHolder : LibPositionNFT.ownerOf(offerTokenId),
+                creatorTokenId,
+                ctx,
+                creatorIsLender
             );
         } else {
             creatorTokenId = offerTokenId;
@@ -894,9 +961,17 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             loan,
             offer,
             ctx.acceptorRiskAndTermsConsent,
-            ctx.lendingAssetLiquidity,
-            ctx.collateralLiquidity
+            ctx.lendingAssetLiquidity
         );
+        // The collateral's risk stamps (liquidation loan-to-value, opening
+        // cap, concentration level, discounted-liquidation tier) through the
+        // one rule the collateral swap re-stamps with (#4191), so the two
+        // cannot differ. Each is immutable for the loan's life on this
+        // collateral; a later admin retune applies to new loans only. #4475 —
+        // taken inside the borrower's bound ({_stampBound}).
+        // #4537 — a basket loan's limits are per leg (the caps its host
+        // stamps on each leg), not one asset's tier stamps.
+        if (!ctx.basket) LibCollateralStamp.stamp(loan, ctx.collateralLiquidity, true, _stampBound(offer, ctx));
         _copyPartyFields(loan, offer, ctx.acceptor);
         _snapshotLenderDiscount(loan);
         _snapshotBorrowerDiscount(loan);
@@ -921,7 +996,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
         // #3744 — the offer's keepers were chosen by its token's holder, from
         // that holder's own approved list.
-        _latchOfferKeepersToLoan(loan.id, offerId, ctx.offerHolder);
+        if (offerId != 0) _latchOfferKeepersToLoan(loan.id, offerId, ctx.offerHolder);
     }
 
     /// @dev #957 (#921 item 6) — freeze the treasury-fee + LIF BPS the loan is
@@ -1028,7 +1103,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // The rate agreed before the link is applied; written once, below.
         uint256 agreedRateBps;
         // The sale link this offer opens a lender-sale vehicle for (0 = none).
-        uint256 saleLoanId = LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
+        uint256 saleLoanId = offerId == 0 ? 0 : LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
         if (fill.isMatch) {
             loan.principal = fill.amount;
             agreedRateBps = fill.rateBps;
@@ -1074,7 +1149,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             agreedRateBps = isERC20
                 ? (isLender ? offer.interestRateBps : offer.interestRateBpsMax)
                 : offer.interestRateBps;
-            loan.collateralAmount = offer.collateralAmount;
+            loan.collateralAmount = LibLoanCollateral.openingFieldsCd(offer).amount;
             // matcher stamped by the legacy `_acceptOffer` post-init
             // hook (already in PR3-A).
         }
@@ -1101,31 +1176,47 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             );
     }
 
+    /// @dev #4475 — the borrower's bound on the opening stamp, always from the
+    ///      borrower's side of the step that opens the loan: a borrower's
+    ///      offer carries its own (a posted or signed offer, every match side,
+    ///      an instant borrow's built side, a refinance request); a lender's
+    ///      offer is accepted by its borrower, whose signed acceptance terms
+    ///      the accept carried in the fill. A lender-sale vehicle binds no
+    ///      borrower (its record carries the sold loan's terms), so it takes
+    ///      the bound of none.
+    function _stampBound(LibVaipakam.Offer calldata offer, InitCtx memory ctx)
+        private
+        pure
+        returns (LibCollateralStamp.Bound memory b)
+    {
+        if (ctx.isLenderSaleVehicle) return LibCollateralStamp.none();
+        if (offer.offerType == LibVaipakam.OfferType.Borrower) {
+            b.minLiquidationLtvBps = offer.minLiquidationLtvBps;
+            b.maxLiqDiscountBps = offer.maxLiqDiscountBps;
+        } else {
+            b.minLiquidationLtvBps = ctx.fill.boundMinLiquidationLtvBps;
+            b.maxLiqDiscountBps = ctx.fill.boundMaxLiqDiscountBps;
+        }
+    }
+
     function _copyAssetFields(
         LibVaipakam.Loan storage loan,
         LibVaipakam.Offer calldata offer,
         bool acceptorRiskAndTermsConsent,
-        LibVaipakam.LiquidityStatus lendingAssetLiquidity,
-        LibVaipakam.LiquidityStatus collateralLiquidity
+        LibVaipakam.LiquidityStatus lendingAssetLiquidity
     ) private {
         // Split further: each half stays below --ir-minimum's stack budget.
-        _copyPrincipalAssetFields(
-            loan,
-            offer,
-            lendingAssetLiquidity,
-            collateralLiquidity
-        );
+        _copyPrincipalAssetFields(loan, offer, lendingAssetLiquidity);
         _copyCollateralAssetFields(loan, offer, acceptorRiskAndTermsConsent);
     }
 
     function _copyPrincipalAssetFields(
         LibVaipakam.Loan storage loan,
         LibVaipakam.Offer calldata offer,
-        LibVaipakam.LiquidityStatus lendingAssetLiquidity,
-        LibVaipakam.LiquidityStatus collateralLiquidity
+        LibVaipakam.LiquidityStatus lendingAssetLiquidity
     ) private {
         loan.principalAsset = offer.lendingAsset;
-        loan.collateralAsset = offer.collateralAsset;
+        loan.collateralAsset = LibLoanCollateral.openingFieldsCd(offer).asset;
         loan.tokenId = offer.tokenId;
         loan.quantity = offer.quantity;
         loan.assetType = offer.assetType;
@@ -1177,12 +1268,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         loan.minHealthFactorAtInit = uint64(
             LibVaipakam.admissionHealthFactorFloor()
         );
-        // The collateral's risk stamps (liquidation loan-to-value, opening
-        // cap, concentration level, discounted-liquidation tier) through the
-        // one rule the collateral swap re-stamps with (#4191), so the two
-        // cannot differ. Each is immutable for the loan's life on this
-        // collateral; a later admin retune applies to new loans only.
-        LibCollateralStamp.stamp(loan, collateralLiquidity, true);
     }
 
     function _copyCollateralAssetFields(
@@ -1192,9 +1277,10 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
     ) private {
         loan.riskAndTermsConsentFromBoth =
             acceptorRiskAndTermsConsent && offer.creatorRiskAndTermsConsent;
-        loan.collateralAssetType = offer.collateralAssetType;
-        loan.collateralTokenId = offer.collateralTokenId;
-        loan.collateralQuantity = offer.collateralQuantity;
+        LibLoanCollateral.Single memory c = LibLoanCollateral.openingFieldsCd(offer);
+        loan.collateralAssetType = c.assetType;
+        loan.collateralTokenId = c.tokenId;
+        loan.collateralQuantity = c.quantity;
         // Phase 6: no per-side keeper bool to mirror anymore. Offer-level
         // keeper enables latch into loan-level via _latchOfferKeepersToLoan
         // inside the full _copyOfferIntoLoan pipeline below.

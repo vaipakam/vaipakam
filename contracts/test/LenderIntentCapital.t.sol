@@ -31,10 +31,12 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentCapitalTest
@@ -95,7 +97,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
     }
 
     function _capital() internal view returns (uint256) {
@@ -144,7 +146,7 @@ contract LenderIntentCapitalTest is SetupTest {
 
     function _postBorrower(address creator) internal returns (uint256 offerId) {
         vm.prank(creator);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -176,7 +178,10 @@ contract LenderIntentCapitalTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -192,7 +197,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
         assertEq(_capital(), PRINCIPAL, "capital == funded");
         assertEq(
             ERC20(mockERC20).balanceOf(lender),
@@ -227,7 +232,7 @@ contract LenderIntentCapitalTest is SetupTest {
         _setIntent();
         vm.prank(lender);
         vm.expectRevert(LendingBalanceFacet.LendingBalanceInvalidAmount.selector);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 0);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 0);
     }
 
     // ─── 3. Withdraw — the owner's own money, through the owner door ──────
@@ -439,6 +444,57 @@ contract LenderIntentCapitalTest is SetupTest {
         assertEq(_capital(), 0, "left the balance");
     }
 
+    /// @notice The balance is withdrawn under the screen of every other
+    ///         withdrawal: a wallet confirmed listed is not paid while the list
+    ///         cannot be read, any other is.
+    /// @custom:spec PLT-065 functional
+    function test_withdraw_confirmedFlagRemembered() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), lender, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+            vm.prank(lender);
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+            assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + (barred ? 0 : PRINCIPAL), "the wallet");
+            assertEq(_capital(), barred ? PRINCIPAL : 0, "the balance");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice During the escape, with a recovery address in force, the owner
+    ///         is read on its own listing, as the ordinary escape reads it: its
+    ///         own confirmation refuses, a declared source's does not, since
+    ///         the recovery address is the one paid.
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec VLT-091 functional
+    function test_withdraw_escapeToRecovery_readsTheOwnersOwnListing() public {
+        address recovery = LibTestProtection.recoveryOf(lender);
+        LibTestProtection.requestRecovery(address(diamond), lender, lender, LibTestProtection.recoveryKey(lender));
+        vm.warp(vm.getBlockTimestamp() + 2 * 2 days);
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        _setIntent();
+        _fund(PRINCIPAL);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        uint256 recoveryBefore = ERC20(mockERC20).balanceOf(recovery);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            LibTestListCase.put(address(diamond), lender, LibTestListCase.Case(c));
+            bool refused = LibTestListCase.Case(c) == LibTestListCase.Case.ConfirmedListed;
+            if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+            vm.prank(lender);
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+            assertEq(
+                ERC20(mockERC20).balanceOf(recovery), recoveryBefore + (refused ? 0 : PRINCIPAL), "the recovery address"
+            );
+            vm.revertToState(snap);
+        }
+    }
+
     function _replaceLender(address nominee) internal {
         LibTestProtection.enableWithNfts(address(diamond), lender, 2 days);
         address[3] memory signers = [makeAddr("is1"), makeAddr("is2"), makeAddr("is3")];
@@ -510,7 +566,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20)
         );
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
     }
 
     /// @dev #3811 — the balance serves every pair, so a collateral asset's

@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 
 /**
@@ -266,7 +267,7 @@ library LibFallbackCustody {
             loanId,
             move,
             counterparty,
-            s.loans[loanId].collateralAsset,
+            LibLoanCollateral.asset(s.loans[loanId]),
             amount,
             custodyAfter
         );

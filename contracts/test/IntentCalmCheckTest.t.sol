@@ -24,6 +24,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  IntentCalmCheckTest
@@ -62,7 +63,7 @@ contract IntentCalmCheckTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
@@ -77,7 +78,7 @@ contract IntentCalmCheckTest is SetupTest {
         vm.prank(owner);
         ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
         vm.prank(b);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -109,7 +110,10 @@ contract IntentCalmCheckTest is SetupTest {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

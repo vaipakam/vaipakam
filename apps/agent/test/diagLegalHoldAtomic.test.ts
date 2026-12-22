@@ -15,7 +15,7 @@ import { buildLegalHoldMessage, handleDiagLegalHold } from '../src/diagErasure';
 import { sha256Hex } from '../src/diagLegalDoc';
 import type { Env } from '../src/env';
 // The restore's replay is the oracle: it is what fails an archive on an impossible record.
-import { reconcileLegalHolds } from '../../../ops/offchain-data-warm/scripts/restore-from-archive.mjs';
+import { invalidLegalRowShapes, reconcileLegalHolds, tableToBatch } from '../../../ops/offchain-data-warm/scripts/restore-from-archive.mjs';
 
 const MIGRATIONS = ['0003_diag_errors.sql', '0013_diag_erasure.sql'].map((f) =>
   readFileSync(new URL(`../../indexer/migrations/${f}`, import.meta.url), 'utf8'),
@@ -66,15 +66,18 @@ function sqliteD1(beforeBatch?: (db: DatabaseSync) => void) {
     FRONTEND_ORIGIN: CORS,
   } as unknown as Env;
   const rows = (table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
-  const replay = () =>
-    reconcileLegalHolds({
-      d1: {
-        archive: [
-          { name: 'diag_legal_holds', rows: rows('diag_legal_holds') },
-          { name: 'diag_legal_hold_audit', rows: rows('diag_legal_hold_audit') },
-        ],
-      },
-    });
+  // Every rule the restore has for these two tables (#4944 r4), so one
+  // narrower than this route fails here.
+  const replay = () => {
+    const archive = ['diag_legal_holds', 'diag_legal_hold_audit'].map((name) => ({
+      name,
+      schema: db.prepare(`PRAGMA table_info(${name})`).all(),
+      rows: rows(name).map((r) => ({ ...r })),
+    }));
+    for (const t of archive) expect(tableToBatch(t).imported).toBe(t.rows.length);
+    expect(invalidLegalRowShapes({ d1: { archive } })).toEqual([]);
+    return reconcileLegalHolds({ d1: { archive } });
+  };
   return { db, env, rows, replay };
 }
 
@@ -135,7 +138,7 @@ describe('a legal-hold action and its audit row are one transaction (#1488)', ()
       db.exec('DELETE FROM diag_legal_holds');
       db.prepare(
         `INSERT INTO diag_legal_hold_audit (at, action, wallet_hash, admin_wallet, detail)
-         SELECT at, 'lift', wallet_hash, 'other-admin', '' FROM diag_legal_hold_audit LIMIT 1`,
+         SELECT at, 'lift', wallet_hash, '0x00000000000000000000000000000000000000ad', '' FROM diag_legal_hold_audit LIMIT 1`,
       ).run();
     });
     expect((await place(t.env)).status).toBe(200);

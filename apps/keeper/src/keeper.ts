@@ -914,6 +914,9 @@ export const PASS_ARMING_FLAGS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'BASKET_MATCH_ENABLED',
+  'BASKET_SLOT_FILL_ENABLED',
+  'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_ZEROED_DAY_ENABLED',
@@ -923,6 +926,7 @@ export const PASS_ARMING_FLAGS = [
   'REWARD_ENTRY_SETTLE_ENABLED',
   'PROTOCOL_UPKEEP_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
+  'GRACE_SALE_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
   'PROTECTED_ALERTS_ENABLED',
@@ -944,6 +948,7 @@ export const PASS_ARMING_FLAGS = [
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
+  'AUTOMATION_NOTICE_ENABLED',
   'TERMS_ALERT_ENABLED',
   'ASSET_RANKINGS_ENABLED',
   'MARKET_DATA_COINGECKO_ENABLED',
@@ -951,6 +956,7 @@ export const PASS_ARMING_FLAGS = [
   'MARKET_DATA_DEFILLAMA_ENABLED',
   'LIQUIDITY_TIER_ENABLED',
   'LIQUIDITY_TIER_ALERT_ENABLED',
+  'CONFIDENCE_NO_VERDICT_ALERT_ENABLED',
   'PREPAY_SALE_SANCTIONS_SYNC_ENABLED',
   'TIER_PUSH_RETRY_ENABLED',
   'TIER_EXCLUSION_REFRESH_ENABLED',
@@ -958,6 +964,7 @@ export const PASS_ARMING_FLAGS = [
   'SANCTIONS_FLAG_REFRESH_ENABLED',
   'PLEDGE_SHORT_ALERT_ENABLED',
   'PLEDGE_COUNT_ENABLED',
+  'CLAIM_RUN_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   // Read by a pass for one of its steps: the confidence reading sends
   // (liquidityConfidence) and the liquidator's sender pool (#4783).
@@ -1168,12 +1175,31 @@ export function passIsArmed(
   }
   if (blockers.length > 0) {
     console.log(`[keeper] ${pass} skipped: ${blockers.join('; ')}`);
-    noteSwitch(false, blockers.join('; '));
+    noteSwitch(pass, false, blockers.join('; '));
     return false;
   }
   console.log(`[keeper] ${pass} start`);
-  noteSwitch(true);
+  noteSwitch(pass, true);
   return true;
+}
+
+/**
+ * Whether a pass's own arming flag reads on (`true` or `1`, exact case), the
+ * same rule `passIsArmed` and `subStepArmed` apply, with no log line. For a
+ * READ of another pass's posture (#4425: a notice says whether the step it
+ * describes is being run), not for gating a pass.
+ */
+export function flagReadsArmed(raw: string | undefined): boolean {
+  return raw === 'true' || raw === '1';
+}
+
+/**
+ * Whether a sending pass gated on `flag` would run now: the keeper itself is
+ * enabled with a usable key, and the flag reads on. Silent, like
+ * `flagReadsArmed`.
+ */
+export function passWouldRun(env: Env, flag: PassArmingFlag): boolean {
+  return isKeeperEnabled(env) && flagReadsArmed(env[flag]);
 }
 
 /**
@@ -1188,7 +1214,7 @@ export function passIsArmed(
  */
 export function subStepArmed(env: Env, pass: string, step: string, flag: PassArmingFlag): boolean {
   const raw = env[flag];
-  const on = raw === 'true' || raw === '1';
+  const on = flagReadsArmed(raw);
   console.log(`[keeper] ${pass} ${step}: ${on ? `armed (${flag})` : `off: ${flag} ${describeFlagValue(raw, false)}`}`);
   return on;
 }

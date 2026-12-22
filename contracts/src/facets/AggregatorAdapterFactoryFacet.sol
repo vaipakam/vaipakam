@@ -80,12 +80,17 @@ contract AggregatorAdapterFactoryFacet is
     error NotAdapterPrincipal();
 
     /**
-     * @notice One-time deploy of the shared adapter implementation.
-     * @dev VAULT_ADMIN_ROLE-only. Sets `aggregatorAdapterTemplate`;
-     *      `currentAdapterVersion` stays 0 until the first
-     *      {upgradeAdapterImplementation} (mirrors the vault factory).
+     * @notice One-time publication of the shared adapter implementation.
+     * @dev VAULT_ADMIN_ROLE-only. Sets `aggregatorAdapterTemplate` to
+     *      `implementation`, deployed beforehand from its own artifact (the
+     *      deploy script does it), so this facet carries no copy of the
+     *      adapter's code and its size does not move with the adapter's;
+     *      {upgradeAdapterImplementation} takes its address the same way.
+     *      `currentAdapterVersion` stays 0 until the first upgrade (mirrors
+     *      the vault factory).
+     * @param implementation The deployed `AggregatorAdapterImplementation`.
      */
-    function initializeAdapterImplementation()
+    function initializeAdapterImplementation(address implementation)
         external
         onlyRole(LibAccessControl.VAULT_ADMIN_ROLE)
     {
@@ -93,9 +98,8 @@ contract AggregatorAdapterFactoryFacet is
         if (s.aggregatorAdapterTemplate != address(0)) {
             revert AdapterAlreadyInitialized();
         }
-        s.aggregatorAdapterTemplate = address(
-            new AggregatorAdapterImplementation()
-        );
+        if (implementation.code.length == 0) revert AdapterUpgradeFailed();
+        s.aggregatorAdapterTemplate = implementation;
     }
 
     /**

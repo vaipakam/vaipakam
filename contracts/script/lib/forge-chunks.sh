@@ -57,3 +57,29 @@ _forge_chunk_glob() {
     echo "$dir/{$(IFS=,; echo "$*")}.t.sol"
   fi
 }
+
+# deploy_sanity_globs <size>
+#   Print one glob per chunk of the deploy-sanity suite (test/deploy/*), at
+#   most <size> suites each. predeploy-check.sh step 2
+#   runs them in a row; CI runs each on its own runner. Both read this list,
+#   so they cannot run different suites. Run from contracts/. Fails, printing
+#   no glob, when the list would leave a suite out:
+#   - a suite below test/deploy/: the chunks name files directly in it, so a
+#     nested one would be skipped without a word;
+#   - no suite at all: passing having run nothing.
+deploy_sanity_globs() {
+  local stems nested
+  mapfile -t nested < <(find test/deploy -mindepth 2 -name '*.t.sol' | LC_ALL=C sort)
+  if (( ${#nested[@]} > 0 )); then
+    echo "  ✗ deploy-sanity suites below test/deploy/ are not run by any chunk;" >&2
+    echo "    move them up into test/deploy/:" >&2
+    printf '      %s\n' "${nested[@]}" >&2
+    return 1
+  fi
+  mapfile -t stems < <(forge_test_stems test/deploy)
+  if (( ${#stems[@]} == 0 )); then
+    echo "  ✗ no deploy-sanity suites found in test/deploy/ — refusing to pass having run nothing" >&2
+    return 1
+  fi
+  forge_chunk_globs test/deploy "$1" "${stems[@]}"
+}
