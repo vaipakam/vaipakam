@@ -471,7 +471,15 @@
       "markerNone": "Kein Marker",
       "phraseStatusMarkerSet": "Daneben ist ein Marker festgelegt.",
       "phraseStatusMarkerNone": "Daneben ist kein Marker festgelegt.",
-      "pendingObsolete": "Diese Anfrage wurde mit einer älteren Version der Nachricht erstellt, die deine Wallet signiert, und kann daher nicht mehr gesendet werden. Ein früherer Versuch kann wirksam geworden sein oder nicht: Prüfe den auf dieser Karte angezeigten Status, verwirf dann die Anfrage und beginne bei Bedarf neu."
+      "pendingObsolete": "Diese Anfrage wurde mit einer älteren Version der Nachricht erstellt, die deine Wallet signiert, und kann daher nicht mehr gesendet werden. Ein früherer Versuch kann wirksam geworden sein oder nicht: Prüfe den auf dieser Karte angezeigten Status, verwirf dann die Anfrage und beginne bei Bedarf neu.",
+      "linkIssuedAccount": "Damit wird das Telegram-Konto verknüpft, das den Code sendet. „Telegram öffnen“ sendet ihn ohne Nachfrage von dem Konto, das auf diesem Gerät angemeldet ist. Um ein anderes Konto zu verknüpfen, sende die Nachricht unten von diesem Konto an unseren Bot.",
+      "linkIssuedBotName": "Unser Bot ist {{bot}}.",
+      "linkStatusChatPrivate": "Verknüpftes Telegram-Konto: {{label}}.",
+      "linkStatusChatPrivateUnnamed": "Mit einem privaten Telegram-Chat verknüpft. Telegram hat dafür keinen Namen gesendet.",
+      "linkStatusChatGroup": "Verknüpfte Telegram-Gruppe: {{label}}. Alle Mitglieder können die Hinweise dieser Wallet lesen, daher wird dort keine Hinweis-Phrase angezeigt.",
+      "linkStatusChatGroupUnnamed": "Mit einer Telegram-Gruppe verknüpft. Alle Mitglieder können die Hinweise dieser Wallet lesen, daher wird dort keine Hinweis-Phrase angezeigt.",
+      "linkStatusChatUnknown": "Dieser Chat wurde verknüpft, bevor der Hinweisdienst Name und Art jedes Chats speicherte. Beides ist daher unbekannt, und für ihn kann keine Hinweis-Phrase gesetzt werden.",
+      "linkStatusWrongAccount": "Nicht das gewünschte Konto? Trenne die Verknüpfung, verknüpfe neu und sende den Code von diesem Konto."
     },
     "notifications": {
       "bellLabel": "Benachrichtigungen",

@@ -72,6 +72,11 @@ export interface LinkStatus {
    *  mode. `effectiveAt` is null until the chat being removed has received
    *  the notice: the wait has not started. */
   pending: { kind: 'unlink' | 'replace'; delaySeconds: number; requestedAt: number; effectiveAt: number | null } | null;
+  /** The linked chat as its last handshake saw it: whether it is a private
+   *  chat (`unknown` for a chat whose handshake predates the record), and
+   *  its label (null when none was recorded). Null when no chat is linked.
+   *  Never the chat id. */
+  chat: { kind: 'private' | 'group' | 'unknown'; label: string | null } | null;
 }
 
 /**
@@ -312,6 +317,11 @@ const SCHEMA: readonly string[] = [
    ALTER TABLE phrase_told ADD COLUMN marker INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE phrase_notices ADD COLUMN target_marker INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE chat_notices ADD COLUMN marker INTEGER NOT NULL DEFAULT 0;`,
+  // The label of a chat (its account's @username or name, or a group's
+  // title), as its last handshake saw it, so the owner's signed status read
+  // can say WHICH Telegram account the alerts go to. Null for a chat whose
+  // handshake predates this column.
+  `ALTER TABLE chat_types ADD COLUMN label TEXT;`,
 ];
 
 /** Bring the schema to the current version. Idempotent. */
@@ -461,7 +471,12 @@ export class TelegramStateStore {
   linkStatus(wallet: string, chainId: number): LinkStatus {
     const w = lower(wallet);
     const link = this.sql
-      .exec<{ linked_at: number }>(`SELECT linked_at FROM links WHERE wallet = ? AND chain_id = ?`, w, chainId)
+      .exec<{ linked_at: number; is_private: number | null; label: string | null }>(
+        `SELECT l.linked_at, t.is_private, t.label FROM links l LEFT JOIN chat_types t ON t.chat_id = l.chat_id
+          WHERE l.wallet = ? AND l.chain_id = ?`,
+        w,
+        chainId,
+      )
       .toArray()[0];
     const change = this.sql
       .exec<{ kind: 'unlink' | 'replace'; delay_seconds: number; requested_at: number; effective_at: number | null }>(
@@ -481,6 +496,12 @@ export class TelegramStateStore {
             effectiveAt: change.effective_at === null ? null : Number(change.effective_at),
           }
         : null,
+      chat: link
+        ? {
+            kind: link.is_private === null || link.is_private === undefined ? 'unknown' : Number(link.is_private) === 1 ? 'private' : 'group',
+            label: typeof link.label === 'string' ? link.label : null,
+          }
+        : null,
     };
   }
 
@@ -496,15 +517,17 @@ export class TelegramStateStore {
 
   // ─── Alert phrase (#3346) ─────────────────────────────────────────────
 
-  /** Record whether `chatId` is a private chat, as a handshake from it saw.
-   *  A chat never seen counts as a group: it is shown no phrase. */
-  recordChatType(chatId: string, isPrivate: boolean, now: number): void {
+  /** Record whether `chatId` is a private chat, and its label, as a
+   *  handshake from it saw. A chat never seen counts as a group: it is shown
+   *  no phrase. */
+  recordChatType(chatId: string, isPrivate: boolean, now: number, label: string | null = null): void {
     this.sql.exec(
-      `INSERT INTO chat_types (chat_id, is_private, seen_at) VALUES (?, ?, ?)
-       ON CONFLICT (chat_id) DO UPDATE SET is_private = excluded.is_private, seen_at = excluded.seen_at`,
+      `INSERT INTO chat_types (chat_id, is_private, seen_at, label) VALUES (?, ?, ?, ?)
+       ON CONFLICT (chat_id) DO UPDATE SET is_private = excluded.is_private, seen_at = excluded.seen_at, label = excluded.label`,
       chatId,
       isPrivate ? 1 : 0,
       now,
+      label,
     );
   }
 

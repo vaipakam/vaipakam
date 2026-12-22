@@ -471,7 +471,15 @@
       "markerNone": "Sin marcador",
       "phraseStatusMarkerSet": "Hay un marcador junto a ella.",
       "phraseStatusMarkerNone": "No hay ningún marcador junto a ella.",
-      "pendingObsolete": "Esta solicitud se creó con una versión anterior del mensaje que firma tu billetera, por lo que ya no se puede enviar. Un intento anterior puede haber surtido efecto o no: revisa el estado que muestra esta tarjeta, luego descarta la solicitud y empieza de nuevo si hace falta."
+      "pendingObsolete": "Esta solicitud se creó con una versión anterior del mensaje que firma tu billetera, por lo que ya no se puede enviar. Un intento anterior puede haber surtido efecto o no: revisa el estado que muestra esta tarjeta, luego descarta la solicitud y empieza de nuevo si hace falta.",
+      "linkIssuedAccount": "Esto vincula la cuenta de Telegram que envía el código. «Abrir Telegram» lo envía desde la cuenta abierta en este dispositivo, sin preguntar cuál. Para vincular otra cuenta, envía el mensaje de abajo a nuestro bot desde esa cuenta.",
+      "linkIssuedBotName": "Nuestro bot es {{bot}}.",
+      "linkStatusChatPrivate": "Cuenta de Telegram vinculada: {{label}}.",
+      "linkStatusChatPrivateUnnamed": "Vinculado a un chat privado de Telegram. Telegram no envió ningún nombre.",
+      "linkStatusChatGroup": "Grupo de Telegram vinculado: {{label}}. Todos sus miembros pueden leer los avisos de esta billetera, por eso allí no se muestra la frase de aviso.",
+      "linkStatusChatGroupUnnamed": "Vinculado a un grupo de Telegram. Todos sus miembros pueden leer los avisos de esta billetera, por eso allí no se muestra la frase de aviso.",
+      "linkStatusChatUnknown": "Este chat se vinculó antes de que el servicio de avisos guardara el nombre y el tipo de cada chat, así que no se conoce ninguno de los dos y no se le puede asignar una frase de aviso.",
+      "linkStatusWrongAccount": "¿No es la cuenta que quieres? Desvincula, vuelve a vincular y envía el código desde esa cuenta."
     },
     "notifications": {
       "bellLabel": "Notificaciones",

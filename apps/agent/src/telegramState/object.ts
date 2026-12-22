@@ -83,8 +83,8 @@ export class TelegramState extends DurableObject {
   }
 
   // ─── Alert phrase (#3346) ─────────────────────────────────────────────
-  recordChatType(chatId: string, isPrivate: boolean, now: number): void {
-    this.store.recordChatType(chatId, isPrivate, now);
+  recordChatType(chatId: string, isPrivate: boolean, now: number, label: string | null = null): void {
+    this.store.recordChatType(chatId, isPrivate, now, label);
   }
   phraseMarksOf(items: { wallet: string; chatId: string; chainId: number }[]): (AlertMark | null)[] {
     return this.store.phraseMarksOf(items);

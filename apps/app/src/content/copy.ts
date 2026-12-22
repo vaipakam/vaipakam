@@ -793,6 +793,11 @@ const copySource = {
     linkIssued:
       'Open our bot and press Start — or send it this code as a message. That connects this wallet to your Telegram.',
     openBot: 'Open Telegram',
+    /* The code links whichever Telegram account sends it. The bot link sends
+       it from the account open on this device, with no choice offered. */
+    linkIssuedAccount:
+      'This links the Telegram account that sends the code. “Open Telegram” sends it from the account signed in on this device, without asking which. To link a different account, send the message below to our bot from that account.',
+    linkIssuedBotName: tmpl('Our bot is {{bot}}.', ['bot']),
     // UX-012 — replace the old self-attested "I’ve done it" (which set
     // "linked" with no proof and silently dropped alerts on a fumbled
     // handshake) with a real round-trip.
@@ -869,6 +874,20 @@ const copySource = {
     ),
     linkStatusLinkedByTest:
       'The alert service accepted the test alert for your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
+    /* Which account or group the alerts go to, as the alert service's last
+       handshake with that chat saw it. Shown only after the owner's signed
+       status read. */
+    linkStatusChatPrivate: tmpl('Linked Telegram account: {{label}}.', ['label']),
+    linkStatusChatPrivateUnnamed: 'Linked to a private Telegram chat. Telegram sent no name for it.',
+    linkStatusChatGroup: tmpl(
+      'Linked Telegram group: {{label}}. Everyone in it can read this wallet’s alerts, so an alert phrase is not shown there.',
+      ['label'],
+    ),
+    linkStatusChatGroupUnnamed:
+      'Linked to a Telegram group. Everyone in it can read this wallet’s alerts, so an alert phrase is not shown there.',
+    linkStatusChatUnknown:
+      'This chat was linked before the alert service kept each chat’s name and type, so neither is known, and an alert phrase cannot be set for it.',
+    linkStatusWrongAccount: 'Not the account you want? Unlink, then link again and send the code from that account.',
     linkStatusNotLinked: tmpl(
       'Telegram is not linked: the alert service holds no chat for this wallet on this network. Checked {{date}}.',
       ['date'],

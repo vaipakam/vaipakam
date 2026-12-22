@@ -471,7 +471,15 @@
       "markerNone": "マーカーなし",
       "phraseStatusMarkerSet": "横にマーカーが設定されています。",
       "phraseStatusMarkerNone": "横にマーカーは設定されていません。",
-      "pendingObsolete": "このリクエストは、ウォレットが署名するメッセージの古いバージョンで作成されたため、送信できなくなりました。以前の試行が反映されたかどうかは分かりません。このカードに表示されている状態を確認し、リクエストを破棄して、必要ならやり直してください。"
+      "pendingObsolete": "このリクエストは、ウォレットが署名するメッセージの古いバージョンで作成されたため、送信できなくなりました。以前の試行が反映されたかどうかは分かりません。このカードに表示されている状態を確認し、リクエストを破棄して、必要ならやり直してください。",
+      "linkIssuedAccount": "コードを送信したTelegramアカウントが連携されます。「Telegramを開く」は、確認なしでこの端末でログイン中のアカウントから送信します。別のアカウントを連携するには、そのアカウントから下のメッセージをボットに送ってください。",
+      "linkIssuedBotName": "ボットは {{bot}} です。",
+      "linkStatusChatPrivate": "連携中のTelegramアカウント：{{label}}。",
+      "linkStatusChatPrivateUnnamed": "個人のTelegramチャットと連携しています。Telegramから名前は届いていません。",
+      "linkStatusChatGroup": "連携中のTelegramグループ：{{label}}。メンバー全員がこのウォレットの通知を読めるため、そこでは通知フレーズは表示されません。",
+      "linkStatusChatGroupUnnamed": "Telegramグループと連携しています。メンバー全員がこのウォレットの通知を読めるため、そこでは通知フレーズは表示されません。",
+      "linkStatusChatUnknown": "このチャットは、通知サービスがチャットの名前と種類を記録する前に連携されたため、どちらも不明で、通知フレーズを設定できません。",
+      "linkStatusWrongAccount": "違うアカウントですか？連携を解除し、もう一度連携して、そのアカウントからコードを送ってください。"
     },
     "notifications": {
       "bellLabel": "通知",

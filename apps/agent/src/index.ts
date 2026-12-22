@@ -1543,7 +1543,10 @@ async function handleAlertPhraseStatus(url: URL, env: Env, corsOrigin: string): 
  * Telegram alerts, and when a protected owner's chat is about to change, is
  * the owner's to know. A contract wallet's approval speaks for the signed
  * network, and this read covers only that network anyway. The answer never
- * names a chat. A state object that cannot be reached is 503
+ * gives a chat id: it names the linked chat only by the label its last
+ * handshake carried (the account's @username or name, or a group's title)
+ * and whether it is private, so the owner can see which Telegram account
+ * the alerts go to. A state object that cannot be reached is 503
  * `status-unavailable`, never an answer of "not linked".
  */
 export async function handleTelegramLinkStatus(
@@ -1580,6 +1583,10 @@ export async function handleTelegramLinkStatus(
             effective_at: status.pending.effectiveAt,
           }
         : null,
+      // Which Telegram account or group the alerts go to, as the chat's last
+      // handshake saw it: told only to the owner, on this signed read, so
+      // they can see whether the right account is linked. Never the chat id.
+      chat: status.chat ? { kind: status.chat.kind, label: status.chat.label } : null,
     },
     200,
     corsOrigin,
@@ -1769,11 +1776,12 @@ async function handleTelegramWebhook(
     // updates; replying 200 stops it from retrying the push.
     return new Response('ok', { status: 200 });
   }
-  const { chatId, code, isPrivate } = extracted;
+  const { chatId, code, isPrivate, label } = extracted;
   // #3346 — the chat's type, recorded before the code is used, so a failure
   // here leaves the code for Telegram's redelivery: only a private chat is
-  // ever shown the owner's alert phrase.
-  await stateStub(env).recordChatType(chatId, isPrivate, Math.floor(Date.now() / 1000));
+  // ever shown the owner's alert phrase. Its label goes with it, for the
+  // owner's signed status read.
+  await stateStub(env).recordChatType(chatId, isPrivate, Math.floor(Date.now() / 1000), label);
   const match = await consumeTelegramLinkCode(stateStub(env), d1LocaleReader(env.DB), code, Math.floor(Date.now() / 1000));
   if (!match) {
     // No locale to look up (the row didn't resolve); fall back to en.
