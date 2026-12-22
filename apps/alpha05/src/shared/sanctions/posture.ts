@@ -102,6 +102,14 @@ export async function readOpeningState(c: PublicClient, diamond: Hex, account: H
   return read === undefined ? 'unknown' : read === 'clean' ? null : read;
 }
 
+/** Whether a preview's one "screened" answer for these wallets means the
+ *  screen can't be read, not that one of them is flagged. A preview of an
+ *  opening step reports both with the same code. */
+export async function screenOutage(c: PublicClient, diamond: Hex, wallets: readonly Hex[], blockNumber?: bigint): Promise<boolean> {
+  const states = await Promise.all(wallets.map((w) => readOpeningState(c, diamond, w, blockNumber)));
+  return !states.includes('flagged') && states.includes('unavailable');
+}
+
 /** The errors with which a claim refuses a frozen party: the caller is
  *  flagged, or a fail-closed release could not prove the recorded party
  *  clean (`SanctionsOracleUnavailable` when the screen cannot be read). */

@@ -25,7 +25,8 @@ import {
 import type { AtBlock } from '../tx/anchored';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
 import type { StoredOffer } from './acceptTerms';
-import { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName } from './acceptErrors';
+import { readOpeningState } from '../sanctions/posture';
+import { ACCEPT_ERRORS, acceptErrorName, SCREEN_UNAVAILABLE, type AcceptErrorName } from './acceptErrors';
 
 type Hex = `0x${string}`;
 
@@ -234,16 +235,25 @@ export async function readOfferState(client: PublicClient, diamond: Hex, offerId
   return OFFER_STATES[s] ?? 'open';
 }
 
+/** `preview` as the acceptor meets it: a screen that can't be read refuses
+ *  every acceptance, and the protocol's preview reports only a real flag, so
+ *  the opening screen's own answer is read beside it. */
+export async function withOpeningScreen(client: PublicClient, diamond: Hex, acceptor: Hex, preview: Promise<AcceptPreview>, b?: AtBlock): Promise<AcceptPreview> {
+  const [p, opening] = await Promise.all([preview, readOpeningState(client, diamond, acceptor, b?.blockNumber)]);
+  return p.error === 'None' && opening === 'unavailable' ? { ...p, error: SCREEN_UNAVAILABLE } : p;
+}
+
 export async function readPreview(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex, b?: AtBlock): Promise<AcceptPreview> {
-  return previewFrom(
-    (await client.readContract({
+  const preview = client
+    .readContract({
       address: diamond,
       abi: OFFER_PREVIEW,
       functionName: 'previewAccept',
       args: [offerId, acceptor],
       ...at(b),
-    })) as Raw,
-  );
+    })
+    .then((raw) => previewFrom(raw as Raw));
+  return withOpeningScreen(client, diamond, acceptor, preview, b);
 }
 
 /** #3443 — when an offer's terms become fillable: they must stand the

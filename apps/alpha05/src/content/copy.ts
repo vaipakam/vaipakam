@@ -1205,6 +1205,7 @@ export const copy = {
     // carries a deadline thirty minutes ahead of the chain's clock, and one
     // that lands later is refused whole.
     deadlinePassed: A('This transaction waited too long before it was included, so it expired without doing anything. Review it again and send it again.'),
+    screenUnavailable: A('The sanctions screen cannot be read right now, so the protocol refused this step. Try again later.'),
     // A flagged wallet's step, or a counterparty's (`SanctionedAddress`).
     flaggedWallet: A(
       'The protocol refused this step because the sanctions screen flags a wallet in it. While the screen cannot be read, a flag confirmed earlier still counts.',
@@ -5418,6 +5419,7 @@ export const copy = {
     codeCapacity: B('your wallet’s matching capacity cannot cover a match now.'),
     codePaused: B('the protocol is paused.'),
     codeSanctioned: B('your wallet is flagged, so it cannot match.'),
+    codeScreenUnavailable: B('the sanctions screen cannot be read right now, so nothing can match.'),
     codeSwitch: B('matching is switched off on this network.'),
     codeTerms: B('they differ on how the loan runs: interest, repayment or listing terms.'),
     codeCadence: B('the loan’s interest schedule is not allowed at this amount now.'),
@@ -5872,6 +5874,7 @@ export const copy = {
     changeHint: B('You can change this Auto-lend’s limits with Change limits below.'),
     intentPaused: B('The platform is paused.'),
     intentScreened: B('A wallet in this fill is screened out by the platform.'),
+    intentScreenUnavailable: B('The sanctions screen cannot be read right now, so nothing can be lent.'),
     intentMatchOff: B('Matching is off on this network.'),
     intentAutoLendOff: B('Auto-lend is switched off on this network.'),
     intentHeld: B('This Auto-lend is held by the service it lends through.'),
@@ -8295,6 +8298,7 @@ export const copy = {
       // #3328 — this app has no collection-offer fill, and says so.
       CollectionParent: A('This is a collection offer. It opens one loan per token of a collection and can be taken only through the protocol’s collection-offer fill, which this app does not offer, not by taking it directly.'),
       // #3744 — the offer's position token now sits with a flagged wallet.
+      ScreenUnavailable: A('The sanctions screen cannot be read right now, so no offer can be taken. Nothing was sent. Try again later.'),
       SanctionedOfferHolder: A('The wallet now holding this offer’s position token is flagged by the sanctions screen, so the offer cannot be taken. Nothing was sent.'),
     },
     changedOffer: B('The offer'),

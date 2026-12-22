@@ -7,3 +7,5 @@ For a wallet's own money, and for steps on a loan that is already open, it asks 
 For new money, meaning a deposit into the vault, a VPFI deposit or an adoption, it asks the protocol's stricter answer. That answer covers the whole screen, and it refuses while the screen can't be read. The Vault and Rewards pages then say so instead of offering the deposit. A withdrawal or a claim is not affected by the stricter answer.
 
 If either answer can't be read, the page says it is unknown and the protocol's own check decides.
+
+Taking an offer or a signed order, renting an NFT in or out, lending from Lend now, matching two offers and lending through an Auto-lend setting all ask the opening answer beside the protocol's own preview. When the screen cannot be read, the review says that and offers no signature, and it never calls the wallet flagged. A step refused later for the same reason says so in the same words.
