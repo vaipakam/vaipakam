@@ -124,6 +124,9 @@ const PICK: ReadonlySet<string> = new Set([
   'PrimaryReplaced',
   // The owner of a borrowing a gather is queued into (the alert's vault).
   'getBorrowing',
+  // VLT-602: a recovered account's recovery address in force, told of its
+  // recovery steps with the signers.
+  'protectionRecovery',
 ]);
 const pick = (abi: unknown) => (abi as Abi).filter((x) => x.type === 'error' || ('name' in x && PICK.has(x.name)));
 export const ABI = dedupe([
@@ -416,7 +419,7 @@ export function describeReport(r: ProtectedReport): string {
     ...(r.alerts === null
       ? []
       : [
-          `owner-alerts=sent ${r.alerts.sent}, retrying ${r.alerts.retrying}, undelivered ${r.alerts.undelivered}, stale ${r.alerts.stale}, unsubscribed ${r.alerts.unsubscribed}`,
+          `owner-alerts=sent ${r.alerts.sent}, retrying ${r.alerts.retrying}, undelivered ${r.alerts.undelivered}, stale ${r.alerts.stale}, unsubscribed ${r.alerts.unsubscribed}, copies ${r.alerts.copies}, copies missed ${r.alerts.copiesMissed}`,
         ]),
     ...(r.waiting.size > 0 ? [`waiting=${[...r.waiting].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.refused.size > 0 ? [`refused=${[...r.refused].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
@@ -461,7 +464,7 @@ export async function protectedOnce(chainId: number, diamond: Address, deps: Pro
     finalized: [],
     waiting: new Map(),
     locks: deps.telegram?.lock === true ? [] : null,
-    alerts: deps.telegram?.alerts === true ? { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0 } : null,
+    alerts: deps.telegram?.alerts === true ? { sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 } : null,
     refused: sender.refused,
     unread: sender.unread,
     budgetReached: sender.budgetReached,

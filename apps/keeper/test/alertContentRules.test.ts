@@ -19,7 +19,8 @@ const SIGNER = '0x' + 'b'.repeat(40);
 const AT = 1_800_000_000;
 
 /** One sample of every alert kind a keeper pass sends (watcher, pre-grace
- *  watcher, fallback end, Terms announcement, protected-account alerts). */
+ *  watcher, fallback end, Terms announcement, protected-account alerts and
+ *  their protection steps). */
 const SAMPLES: Array<[string, TelegramAlert]> = [
   ...(['warn', 'alert', 'critical'] as const).map((band): [string, TelegramAlert] => [`hf ${band}`, { kind: 'hf', band, loanId: 7, hf: 1.2 }]),
   ['preGrace', { kind: 'preGrace', loanId: 7, hoursToEnd: 20 }],
@@ -38,6 +39,37 @@ const SAMPLES: Array<[string, TelegramAlert]> = [
   ['gather', { kind: 'gather', loanId: 7, borrowingId: 3, by: SIGNER, effectiveAt: AT }],
   ['payout', { kind: 'payout', what: '100 USDC', recipient: SIGNER, releaseAt: AT, code: 'ABCD-EFGH', lockHint: false }],
   ['replacement', { kind: 'replacement', nominee: SIGNER, by: SIGNER }],
+  // #4890 — a protection step, in each phase the keeper sends.
+  ...(
+    [
+      ['riskTier', 'requested', { value: '2', effectiveAt: AT }],
+      ['pairConsent', 'requested', { subject: SIGNER, other: WALLET, effectiveAt: AT }],
+      ['recoveryAddress', 'replaced', { subject: SIGNER }],
+      ['signerChange', 'cancelled', { subject: SIGNER, by: SIGNER }],
+      ['positionMove', 'removed', {}],
+      ['recoveryClear', 'completed', { subject: SIGNER, by: WALLET }],
+      ['payoutPart', 'completed', { subject: SIGNER, value: '9', payout: { amount: '5 USDC', received: '5 USDC', remaining: '1 USDC' } }],
+    ] as const
+  ).map(([step, phase, over]): [string, TelegramAlert] => [
+    `protectionStep ${step} ${phase}`,
+    {
+      kind: 'protectionStep',
+      step,
+      phase,
+      subject: null,
+      other: null,
+      ref: null,
+      by: null,
+      effectiveAt: null,
+      lockHint: false,
+      payout: null,
+      value: null,
+      amount: null,
+      exit: null,
+      until: null,
+      ...over,
+    } as TelegramAlert,
+  ]),
 ];
 
 describe('every keeper alert keeps the content rules on Push (#4889)', () => {
