@@ -24,6 +24,12 @@
  * a vault whose recovery source is confirmed flagged is treated as flagged too
  * (VLT-173).
  *
+ * And a step anyone may send refuses a flagged SENDER wherever the sender
+ * picks the sale route (PLT-066): every row of permissionless-steps.json that
+ * is not the holder's own step (class "user") and whose signature takes swap
+ * routes must screen `msg.sender` in its own body. A step whose sender picks
+ * nothing and is paid nothing stays open (PLT-063) and is not asked.
+ *
  * CLI: node contracts/script/check-sanctions-screens.mjs [--out <dir>] [--draft]
  *      --draft prints the found lenient sites as ledger rows, to fill reasons.
  */
@@ -51,6 +57,12 @@ export const LENIENT = new Set(['_assertNotSanctioned', 'isSanctionedAddress', '
 
 /** The registry the outage backstop reads. */
 export const REGISTRY = 'sanctionsConfirmedFlagged';
+
+/** Names that refuse a flagged sender when given `msg.sender`. */
+export const SENDER_SCREENS = new Set(['_assertNotSanctioned', 'assertRecipientNotBarred', 'assertMayOpenScreen']);
+
+/** Parameter types that carry a caller's choice of sale route. */
+const ROUTE_TYPE = /\b(LibSwap\.(AdapterCall|SplitCall)|BasketSaleFacet\.LegQuotes)\b/;
 
 /** Sites that may touch the registry directly, with their counts. */
 export const REGISTRY_SITES = [
@@ -668,6 +680,40 @@ export function verdict(found, lenientSites = LENIENT_SITES, registrySites = REG
   ];
 }
 
+const isMsgSender = (e) =>
+  e?.nodeType === 'MemberAccess' &&
+  e.memberName === 'sender' &&
+  e.expression?.nodeType === 'Identifier' &&
+  e.expression.name === 'msg';
+
+/**
+ * Steps anyone may send, with a sale route of the sender's choice, that do not
+ * screen the sender in their own body. Pure.
+ * @param steps the rows of permissionless-steps.json, by `Contract.fn(types)`
+ */
+export function unscreenedRouteSenders(units, steps) {
+  const asked = Object.entries(steps)
+    .filter(([sig, row]) => row.class !== 'user' && ROUTE_TYPE.test(sig))
+    .map(([sig]) => sig.slice(0, sig.indexOf('(')));
+  const screened = new Set();
+  for (const unit of units) {
+    walk(unit, (node, ancestors) => {
+      if (
+        node.nodeType === 'FunctionCall' &&
+        SENDER_SCREENS.has(calleeName(node.expression)) &&
+        isMsgSender(node.arguments?.[0])
+      ) {
+        screened.add(enclosingName(ancestors));
+      }
+    });
+  }
+  const problems = asked
+    .filter((fn) => !screened.has(fn))
+    .map((fn) => `${fn}: anyone may send it and the sender picks the sale route, but it does not screen msg.sender (PLT-066)`);
+  if (!asked.length) problems.push('no step anyone may send takes a sale route — the sender rule would check nothing');
+  return { problems, count: asked.length };
+}
+
 export function main(argv = process.argv.slice(2)) {
   let outDir = BUILD_OUT_DIR;
   let draft = false;
@@ -713,14 +759,16 @@ export function main(argv = process.argv.slice(2)) {
     }
     return 0;
   }
-  const problems = verdict(found);
+  const { steps } = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'permissionless-steps.json'), 'utf8'));
+  const senders = unscreenedRouteSenders(units, steps);
+  const problems = [...verdict(found), ...senders.problems];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
   }
   const strictTotal = [...found.strict.values()].reduce((n, s) => n + s.count, 0);
   console.log(
-    `  ✓ every sanctions screen states its rule (${strictTotal} opening-rule reads; ${found.lenient.size} listed lenient sites; registry read through confirmedFlagged)`,
+    `  ✓ every sanctions screen states its rule (${strictTotal} opening-rule reads; ${found.lenient.size} listed lenient sites; registry read through confirmedFlagged; ${senders.count} route-picking steps refuse a flagged sender)`,
   );
   return 0;
 }

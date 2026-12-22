@@ -13960,8 +13960,19 @@ library LibVaipakam {
     ///     a worse path; counter-productive for compliance.
     ///   - `AddCollateralFacet.addCollateral` — borrower puts MORE
     ///     skin in to keep loan healthy; pro-protocol.
-    ///   - `DefaultedFacet.triggerDefault` — anyone unflagged calls
-    ///     this; value flows to lender, not msg.sender.
+    ///   - `StandingInstructionFacet.runPayments` and
+    ///     `FallbackCustodyFacet.finishFallbackInKind` — the caller picks
+    ///     nothing and is paid nothing (PLT-063).
+    ///
+    /// The line for a step anyone may send (PLT-066): where the caller picks
+    /// the sale route, a flagged caller is refused, a party to the loan or
+    /// not. The defaults (`DefaultedFacet.triggerDefault`,
+    /// `BasketLiquidationFacet.triggerBasketDefault`) and the exit runs
+    /// (`ExitInstructionFacet` / `BasketExitFacet`) screen `msg.sender` with
+    /// {assertRecipientNotBarred}: open while the list can't be read, except
+    /// to a wallet already confirmed flagged. They screen the caller only: a
+    /// flagged lender, borrower or instruction holder never holds back
+    /// someone else's call, and what it is owed is held.
     ///
     /// ─── Legal reasoning for Tier-2 carve-outs ───
     ///

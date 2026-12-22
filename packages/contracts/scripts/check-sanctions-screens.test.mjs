@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REGISTRY_SITES, screenSites, verdict } from '../../../contracts/script/check-sanctions-screens.mjs';
+import { REGISTRY_SITES, screenSites, unscreenedRouteSenders, verdict } from '../../../contracts/script/check-sanctions-screens.mjs';
 
 const libCall = (name) => ({
   nodeType: 'FunctionCall',
@@ -58,4 +58,21 @@ test('the registry is read only at its listed sites', () => {
   const ok = screenSites([unit(file, contract, fn, Array.from({ length: REGISTRY_SITES[0].uses }, registryRead))]);
   assert.deepEqual(verdict(ok, [], [REGISTRY_SITES[0]]), []);
   assert.ok(verdict(ok, [], REGISTRY_SITES).some((p) => p.includes('remove the entry')));
+});
+
+test('a step anyone may send on a route of its sender screens msg.sender; the holder\'s own step and a step with no route are not asked', () => {
+  const screen = (name, of) => ({
+    ...libCall(name),
+    arguments: [{ nodeType: 'MemberAccess', memberName: of, expression: { nodeType: 'Identifier', name: of === 'sender' ? 'msg' : 'loan' } }],
+  });
+  const steps = {
+    'X.close(uint256,struct:LibSwap.AdapterCall[])': { class: 'keeper' },
+    'X.own(uint256,struct:LibSwap.AdapterCall[])': { class: 'user' },
+    'X.finish(uint256)': { class: 'keeper' },
+  };
+  const at = (statements) => unscreenedRouteSenders([unit('src/facets/X.sol', 'X', 'close', statements)], steps);
+  assert.deepEqual(at([screen('assertRecipientNotBarred', 'sender')]), { problems: [], count: 1 });
+  assert.ok(at([]).problems[0].startsWith('X.close:'));
+  assert.ok(at([screen('assertRecipientNotBarred', 'borrower')]).problems[0].startsWith('X.close:'), 'screening a party is not screening the sender');
+  assert.equal(unscreenedRouteSenders([], { 'X.finish(uint256)': { class: 'keeper' } }).problems.length, 1, 'an empty set is a fault');
 });
