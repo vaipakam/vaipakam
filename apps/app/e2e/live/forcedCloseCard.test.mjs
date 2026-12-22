@@ -62,6 +62,7 @@ const CHAIN_FACTS = Object.freeze({
   consentFromBoth: true,
   assetType: 'erc20',
   collateralIsNft: false,
+  collateralIsBasket: false,
   defaultable: true,
   sequencerHealthy: true,
   paused: false,
@@ -88,6 +89,7 @@ describe('declaredStateConsistent', () => {
       ['ready-in-kind', { ltvCollapsed: true }],
       ['ready-in-kind', { collateralIsNft: true }],
       ['blocked-no-consent', { liquidAtOpening: false, consentFromBoth: false }],
+      ['basket-elsewhere', { collateralIsBasket: true }],
       ['ready-needs-route', {}],
     ];
     for (const [state, over] of cases) {

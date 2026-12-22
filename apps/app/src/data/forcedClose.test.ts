@@ -35,10 +35,40 @@ const base: ForcedCloseInput = {
   internalMatchCandidate: false,
   assetType: 'erc20',
   collateralIsNft: false,
+  collateralIsBasket: false,
   liquidAtOpening: true,
   pairPrice: 'priced',
   ltvCollapsed: false,
 };
+
+describe('decideForcedClose — a basket loan', () => {
+  // The single-collateral reads refuse a basket, so they are all unread.
+  const basket: ForcedCloseInput = {
+    ...base,
+    collateralIsBasket: true,
+    lenderKycAdmitted: undefined,
+    internalMatchCandidate: undefined,
+    liquidAtOpening: undefined,
+    pairPrice: undefined,
+    ltvCollapsed: undefined,
+  };
+
+  it('says the close-out is not sent from here once overdue, and never offers one', () => {
+    expect(decideForcedClose(basket)).toBe('basket-elsewhere');
+    expect(canSubmitFromApp(decideForcedClose(basket), 'available')).toBe(false);
+    expect(shouldRenderForcedClose('basket-elsewhere')).toBe(true);
+  });
+
+  it('keeps the states that are true of every loan', () => {
+    expect(decideForcedClose({ ...basket, paused: true })).toBe('blocked-paused');
+    expect(decideForcedClose({ ...basket, defaultable: false })).toBe('not-yet');
+    expect(decideForcedClose({ ...basket, active: false })).toBe('not-applicable');
+  });
+
+  it('is unknown while the collateral shape is unread', () => {
+    expect(decideForcedClose({ ...base, collateralIsBasket: undefined })).toBe('unknown');
+  });
+});
 
 describe('decideForcedClose — execution path', () => {
   it('routes liquid, non-collapsed ERC-20 collateral to the swap path', () => {
@@ -717,6 +747,7 @@ describe('decideForcedClose — an unread active status', () => {
     internalMatchCandidate: false,
     assetType: 'erc20' as const,
     collateralIsNft: false,
+    collateralIsBasket: false,
     liquidAtOpening: true,
     pairPrice: 'priced' as const,
     ltvCollapsed: false,

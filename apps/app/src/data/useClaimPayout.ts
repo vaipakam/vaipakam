@@ -37,6 +37,27 @@ export interface ClaimPayoutText {
    *  "recorded", never "you will receive". `what` already carries the
    *  qualifier, so a surface that ignores this flag still never promises. */
   provisional?: boolean;
+  /** What the claim can cost for good: a recorded amount whose token may
+   *  deliver less than the record gives up. It says nothing about whether the
+   *  payout can change, so it is separate from `note` and `provisional`, and
+   *  every surface states it ({@link payoutNotes}, or the confirmation's own
+   *  "what you can lose" row). */
+  canLose?: string;
+}
+
+/**
+ * The words a claim surface puts beside the payout: the one rule for all of
+ * them. `'context'` (the loan page and the claims list) also carries the
+ * comparison a final payout comes with; `'consent'` (a line the user acts on
+ * or that has no room for context) carries only what can still change and
+ * what can be lost. Null when there is nothing to say.
+ */
+export function payoutNotes(
+  text: Pick<ClaimPayoutText, 'note' | 'provisional' | 'canLose'>,
+  where: 'context' | 'consent',
+): string | null {
+  const note = where === 'context' || text.provisional ? text.note : undefined;
+  return [note, text.canLose].filter(Boolean).join(' ') || null;
 }
 
 /** How the amounts are written (#2662): `'exact'` — every digit the token
@@ -132,6 +153,7 @@ export function useClaimPayoutText(
   /** Optional one-line comparison or caveat beside the payout. */
   let note: string | undefined;
   let provisional = false;
+  let canLose: string | undefined;
   if (isRental) {
     what = rentalPayoutWhat({
       role: loan.role,
@@ -149,6 +171,7 @@ export function useClaimPayoutText(
       .filter((l): l is LaneAmount => l !== null);
     what = basketSlicesWhat(slices, lenderSlices === 'unread', labels);
     why = labels.whyBasketSlicesKept;
+    canLose = labels.basketSliceMayArriveShort;
   } else if (loan.role === 'lender') {
     const kind = properClose ? 'proper' : loan.status === 'fallback_pending' ? 'fallback' : 'default';
     // #2440 — a fungible claim a close-out recorded at ZERO (the token
@@ -224,6 +247,8 @@ export function useClaimPayoutText(
         labels,
       });
     }
+    // A slice is paid as it arrives, and the record gives up the whole of it.
+    if (hasSlices) canLose = labels.basketSliceMayArriveShort;
   } else {
     what = borrowerPayoutWhat({
       status: loan.status,
@@ -249,7 +274,7 @@ export function useClaimPayoutText(
         : labels.whyRepaidBorrower;
   }
 
-  return { what, why, note, provisional };
+  return { what, why, note, provisional, canLose };
 }
 
 type RowLabels = typeof copy.claims.row;

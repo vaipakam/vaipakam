@@ -14,6 +14,7 @@
  * Pure, so both rules are tested rather than read.
  */
 import type { IndexedLoan, IndexedLoanStatus } from '../data/indexer';
+import type { LoanCollateral } from '../data/loanCollateral';
 
 /** The principal the loan was initiated with, or `null` when this row does
  *  not carry it — a row read straight from the chain (the indexer had not
@@ -71,6 +72,8 @@ export interface LockedLineLabels {
   lockedCollateralBorrower: (collateral: string) => string;
   /** An open loan that holds no collateral. */
   noCollateral: string;
+  /** An open loan whose collateral could not be read. */
+  collateralUnread: string;
   /** A closed loan: its collateral is settled through the claims. */
   collateralSettledClosed: string;
   /** An internally matched loan: what the match did with the collateral. */
@@ -88,15 +91,17 @@ export interface LockedLineLabels {
  *  substituted into the held-collateral sentence (which is how "No
  *  collateral collateral (borrower's)" was produced, #2454). */
 export function lockedCollateralLine(args: {
-  hasCollateral: boolean;
+  /** What the loan's collateral is (`loanCollateralShape`). */
+  held: LoanCollateral['kind'];
   status: IndexedLoanStatus;
   /** The formatted held amount; used only for an open loan. */
   collateral: string;
   labels: LockedLineLabels;
 }): string {
-  const { hasCollateral, status, collateral, labels } = args;
+  const { held, status, collateral, labels } = args;
   if (status === 'active' || status === 'fallback_pending') {
-    return hasCollateral ? labels.lockedCollateralBorrower(collateral) : labels.noCollateral;
+    if (held === 'unread') return labels.collateralUnread;
+    return held === 'none' ? labels.noCollateral : labels.lockedCollateralBorrower(collateral);
   }
   if (status === 'internal_matched') return labels.collateralSettledInternalMatch;
   return labels.collateralSettledClosed;

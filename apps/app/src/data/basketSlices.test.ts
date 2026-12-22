@@ -80,14 +80,27 @@ describe('readBasketSlices', () => {
     const got = await readBasketSlices(
       client({
         basketSlicesRecorded: true,
+        getClaimable: { claimed: false },
         getLoanCollateral: [1, [leg(WETH, 10n), leg(WBTC, 5n)]],
         getBasketRestHeld: [[WETH, WBTC], [0n, 2n]],
       }, blocks),
       DIAMOND,
       7,
     );
-    expect(blocks).toEqual([50n, 50n, 50n]);
-    expect(got).toEqual({ recorded: true, legs: [leg(WETH, 10n), leg(WBTC, 3n)] });
+    expect(blocks).toEqual([50n, 50n, 50n, 50n]);
+    expect(got).toEqual({ recorded: true, claimed: false, legs: [leg(WETH, 10n), leg(WBTC, 3n)] });
+  });
+
+  it('says whether the lender claim has run, and that it is unknown when the read fails', async () => {
+    const answers = {
+      basketSlicesRecorded: true,
+      getLoanCollateral: [1, [leg(WETH, 10n)]],
+      getBasketRestHeld: [[WETH], [0n]],
+    };
+    const claimed = async (getClaimable: unknown) =>
+      readBasketSlices(client({ ...answers, getClaimable } as never), DIAMOND, 7);
+    expect(await claimed([WETH, 0n, true])).toMatchObject({ recorded: true, claimed: true });
+    expect(await claimed(() => { throw nodeFault(); })).toMatchObject({ recorded: true, claimed: null });
   });
 
   it('says slices remain with unread amounts when an amount read fails', async () => {
@@ -101,7 +114,7 @@ describe('readBasketSlices', () => {
       DIAMOND,
       7,
     );
-    expect(got).toEqual({ recorded: true, legs: null });
+    expect(got).toMatchObject({ recorded: true, legs: null });
   });
 
   it('says the amounts are unread, never overstated, when the held rest is refused', async () => {
@@ -117,7 +130,7 @@ describe('readBasketSlices', () => {
         DIAMOND,
         7,
       );
-      expect(got).toEqual({ recorded: true, legs: null });
+      expect(got).toMatchObject({ recorded: true, legs: null });
     }
   });
 
@@ -161,7 +174,7 @@ describe('sliceOutcome', () => {
     const got = sliceOutcome(logs, DIAMOND, 7n);
     const lower = <T extends { asset: string }>(xs: T[]) => xs.map((x) => ({ ...x, asset: x.asset.toLowerCase() }));
     expect({ handedOver: lower(got.handedOver), kept: lower(got.kept) }).toEqual({
-      handedOver: [{ asset: WETH, arrived: 9n }],
+      handedOver: [{ asset: WETH, amount: 10n, arrived: 9n }],
       kept: [leg(WBTC, 3n)],
     });
   });

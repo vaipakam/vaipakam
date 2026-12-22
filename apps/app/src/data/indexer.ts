@@ -432,6 +432,9 @@ export interface IndexedLoan {
    *  did not come from the indexer's loan routes; the desk reads absent as
    *  "in no market". */
   marketDurationDays?: number | null;
+  /** #4537 — a basket loan's legs, as on an offer: null = no basket, absent
+   *  on a row read from the chain. Read through `loanCollateralShape`. */
+  collateralLegs?: CollateralLegsJson;
   collateralAmount: string;
   assetType: number;
   collateralAssetType: number;

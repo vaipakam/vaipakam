@@ -13,8 +13,8 @@ import { usePublicClient } from 'wagmi';
 import type { Address, PublicClient } from 'viem';
 import { readBasketTopUp } from '@vaipakam/lib/basketTopUpRead';
 import { useActiveChain } from '../chain/useActiveChain';
-import { signalAware } from '../chain/railHealth';
 import { freshData } from '../lib/freshData';
+import { loanLiveRead } from './loanLiveRead';
 
 export {
   collateralFunded,
@@ -28,8 +28,6 @@ export {
   type BasketTopUpRead,
 } from '@vaipakam/lib/basketTopUpRead';
 
-const REFRESH_MS = 30_000;
-
 /** The card's read for the connected wallet. */
 export function useBasketTopUp(args: {
   loanId: number;
@@ -40,9 +38,8 @@ export function useBasketTopUp(args: {
   const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   const q = useQuery({
-    queryKey: ['basketTopUp', readChain.chainId, args.loanId, address?.toLowerCase(), args.holdsBorrowerPosition, args.active],
+    ...loanLiveRead('basketTopUp', readChain, args.loanId, address?.toLowerCase(), args.holdsBorrowerPosition, args.active),
     enabled: Boolean(address) && Boolean(client),
-    refetchInterval: signalAware(REFRESH_MS),
     queryFn: () =>
       readBasketTopUp(
         { client: client as PublicClient, diamond: readChain.diamondAddress as Address },

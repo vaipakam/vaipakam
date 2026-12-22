@@ -72,6 +72,7 @@ export const PRICE_GUARD_CLOSE_OUT_ABI = [
 export type ForcedCloseReadKey =
   | 'block'
   | 'loan'
+  | 'collateral'
   | 'defaultable'
   | 'sequencer'
   | 'paused'
@@ -134,6 +135,8 @@ export interface ForcedCloseFacts {
   /** The COLLATERAL leg is an ERC-721/1155 — a separate axis from the
    *  principal leg; see `ForcedCloseInput.collateralIsNft`. */
   collateralIsNft: boolean | undefined;
+  /** The loan's collateral is a basket (`getLoanCollateral`). */
+  collateralIsBasket: boolean | undefined;
   defaultable: boolean | undefined;
   sequencerHealthy: boolean | undefined;
   paused: boolean | undefined;
@@ -229,6 +232,9 @@ export function forcedCloseReadPlan(input: {
     // The loan itself, so status / consent / shape carry the same
     // provenance as the polled facts beside them.
     { key: 'loan', contract: { ...d, functionName: 'getLoanDetails', args: [input.loanId] } },
+    // #4537 — whether that collateral is a basket, whose close-out is its own
+    // entry with its own admission and sale plan.
+    { key: 'collateral', contract: { ...d, functionName: 'getLoanCollateral', args: [input.loanId] } },
     { key: 'defaultable', contract: { ...d, functionName: 'isLoanDefaultable', args: [input.loanId] } },
     { key: 'sequencer', contract: { ...d, functionName: 'sequencerHealthy' } },
     { key: 'paused', contract: { ...d, functionName: 'paused' } },
@@ -288,6 +294,25 @@ export function forcedCloseReadPlan(input: {
   return plan;
 }
 
+/** `LibVaipakam.CollateralKind.Basket`. */
+const COLLATERAL_KIND_BASKET = 1;
+
+/** Whether the loan is a basket. A rental never is: that is the loan's own
+ *  asset type, so it needs no other read. Else the view's own answer, or, when it did not
+ *  answer, a named single collateral asset, which a basket never has. An
+ *  empty single asset alone is unknown, never "no basket". */
+function basketFrom(
+  answer: unknown,
+  principalType: number | undefined,
+  singleAsset: unknown,
+): boolean | undefined {
+  if (principalType !== undefined && principalType !== AssetType.ERC20) return false;
+  if (Array.isArray(answer) && (typeof answer[0] === 'number' || typeof answer[0] === 'bigint')) {
+    return Number(answer[0]) === COLLATERAL_KIND_BASKET;
+  }
+  return typeof singleAsset === 'string' && singleAsset.toLowerCase() !== ZERO_ADDRESS ? false : undefined;
+}
+
 /**
  * Read the aggregate back into facts. A failed slot is `undefined` for its
  * field and touches nothing else — the independence the per-query design
@@ -329,6 +354,7 @@ export function forcedCloseFacts(
       consentFromBoth: undefined,
       assetType: undefined,
       collateralIsNft: undefined,
+      collateralIsBasket: undefined,
       defaultable: undefined,
       sequencerHealthy: undefined,
       paused: undefined,
@@ -419,6 +445,7 @@ export function forcedCloseFacts(
           ? 'erc20'
           : 'rental',
     collateralIsNft: collateralType === undefined ? undefined : collateralType !== AssetType.ERC20,
+    collateralIsBasket: basketFrom(ok.get('collateral'), principalType, loan?.collateralAsset),
     defaultable: bool('defaultable'),
     sequencerHealthy: bool('sequencer'),
     paused: bool('paused'),

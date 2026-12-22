@@ -73,6 +73,15 @@ describe('topUpSteps', () => {
     expect(topUpSteps(facts({ reserveLeg: A, principalPriced: null }), W).arm).toEqual({ open: false, why: 'principalPriceUnread' });
   });
 
+  it('says no leg is priced only when every leg answered', () => {
+    const leg = (...priced: (boolean | null)[]) =>
+      topUpSteps(facts({ legs: priced.map((p, i) => ({ asset: i === 0 ? A : B, amount: 1n, priced: p })) }), W).leg;
+    expect(leg(false, null)).toEqual({ open: false, why: 'legPricesUnread' });
+    expect(leg(null, null)).toEqual({ open: false, why: 'legPricesUnread' });
+    expect(leg(false, false)).toEqual({ open: false, why: 'noPricedLeg' });
+    expect(leg(false, true)).toEqual({ open: true });
+  });
+
   it('closes every step but the withdrawal for someone other than the owner', () => {
     const s = topUpSteps(facts({ owner: B, reserved: 2n }), W);
     expect(s.leg).toEqual({ open: false, why: 'notOwner' });

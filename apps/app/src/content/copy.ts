@@ -4385,6 +4385,9 @@ const copySource = {
     // user may do.
     blockedKyc:
       "This deployment has identity verification switched on, and the lender recorded on this loan does not meet the verification tier required for a loan of this value. Until it does, the close-out is refused for everyone, not just for you. The tier is judged against the loan's value as it stands, so this can change if that value moves.",
+    // #4537 — a basket's default is its own contract entry.
+    basketElsewhere:
+      'This loan is past its grace period and is secured by a basket of assets. Closing out a basket loan is its own step on the contracts, with a sale plan for each asset, and this app does not send it yet. This does not mean the protocol refuses it.',
     // Not "the app cannot" — nobody can. Worth saying plainly, because
     // it is the one state on this card where waiting is genuinely
     // pointless and support is the only route.
@@ -5162,7 +5165,7 @@ const copySource = {
   // stays in the flagged wallet's own banner.
   basketRest: {
     title: 'Basket collateral held for the borrower’s side',
-    body: 'This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. Your borrower claim on this page releases them into your vault as free balance.',
+    body: 'The amounts below are recorded for the borrower’s side of this loan’s basket collateral. Your borrower claim on this page releases them into your vault as free balance.',
     unconfirmed: 'The held basket collateral could not be read just now. Nothing was sent; it is read again shortly.',
   },
 
@@ -5172,19 +5175,26 @@ const copySource = {
   basketSlices: {
     title: 'Basket collateral still to collect',
     body: 'Your lender claim on this loan could not move every share of its basket collateral: the token of each share below refused the move. Each share stays recorded for the lender’s side, and your lender position token is kept until it is collected. Try again to move what the tokens now accept.',
+    beforeClaim: 'When this loan was closed out, the shares below of its basket collateral were recorded for the lender’s side. Your lender claim on this page collects them together with everything else it pays, so no separate step is needed.',
+    claimUnread: 'The shares below are recorded for the lender’s side. Whether your lender claim has already run could not be read just now, so no separate step is offered; it is read again shortly.',
+    claimOutcomeTitle: 'Basket collateral from your claim',
+    arrivedShort: tmpl(
+        '{{arrived}} of {{recorded}} {{symbol}} arrived. The token kept back {{short}} {{symbol}} on the move, and that part is no longer recorded for you.',
+        ['arrived', 'recorded', 'symbol', 'short'],
+      ),
     unconfirmed: 'Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.',
     legsUnread: 'Basket collateral is still recorded for the lender’s side, but the amount of each share could not be read just now.',
     action: 'Try again to collect',
     confirmAction: 'Confirm — collect basket collateral',
     handedOverIntro: 'Moved into your vault, as measured on arrival:',
-    keptIntro: 'Refused again by its token, and still recorded for you:',
-    allCollected: 'Every share is collected. Nothing more is recorded for the lender’s side of this loan.',
+    keptIntro: 'Refused by its token, and still recorded for you:',
+    allCollected: 'Every share this transaction tried has moved. None of them is still recorded for the lender’s side.',
     keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for you; collect it from the card on this page.',
     receipt: {
-      youReceive: 'Each share whose token now accepts the move, into your vault as free balance. A share still refused stays recorded for a later try.',
+      youReceive: 'Each share whose token now accepts the move, into your vault as free balance, as measured on arrival. A share still refused stays recorded for a later try.',
       youLock: 'Nothing.',
       youMayOwe: 'Only network gas for this one transaction.',
-      youCanLose: 'Nothing. If every share is still refused, the transaction is refused and nothing moves.',
+      youCanLose: 'If a token charges for the move, less than the recorded share arrives, and the missing part is not recorded for a later try. If every share is still refused, the transaction is refused and nothing moves.',
       fees: 'None.',
       whenThisEnds: 'When the transaction confirms.',
     },
@@ -5352,6 +5362,11 @@ const copySource = {
         'What this loan recovered: sale proceeds in {{asset}}, or the {{collateral}} collateral itself, depending on how the default settled.',
         ['asset', 'collateral'],
       ),
+      basketBackClosed: 'What is recorded for this side of the basket collateral.',
+      basketRecovered: tmpl(
+        'What this loan recovered: sale proceeds in {{asset}}, or shares of the basket collateral itself, depending on how the default settled.',
+        ['asset'],
+      ),
       nftRentedOut: tmpl('Your {{nft}} is rented out', ['nft']),
       nftRentalBetween: tmpl('A rental of {{nft}} between two other wallets', ['nft']),
       loanBetween: tmpl('A loan of {{principal}} between two other wallets', ['principal']),
@@ -5403,6 +5418,7 @@ const copySource = {
       titleLoan: 'Loan',
       titleRental: 'Rental',
       noCollateral: 'No collateral',
+      collateralUnread: 'This loan’s collateral could not be read just now, so it is not named here.',
       // #2454 / #2461 r3 — the "Locked" row of a CLOSED loan. It names no
       // amount as held: once a loan closes, the loan record's collateral
       // figure is not custody (a claim withdraws it without clearing it).
@@ -5722,8 +5738,6 @@ const copySource = {
     // #2453 — the same, when the row does not carry the initiated amount.
     owedRepaidAmountUnknown: 'Nothing — this loan was repaid in full.',
     owedDefaulted:
-      'Nothing to repay anymore — this loan ended in default and the collateral covers it.',
-    owedDefaultedNoCollateral:
       'Nothing to repay anymore — this loan ended in default and was settled.',
     owedClosed: 'Nothing — this loan is closed and settled.',
     // #2466 — an internally matched loan is closed but NOT settled until its
@@ -6136,6 +6150,7 @@ const copySource = {
       notOwner: 'This loan’s borrowing belongs to another wallet, so only that wallet can set its top-up.',
       sharedBorrowing: 'This loan shares its borrowing with other loans; a basket top-up needs a borrowing of its own.',
       reserveHeld: 'The reserve asset can be changed only while the reserve is empty. Withdraw it first.',
+      legPricesUnread: 'We couldn’t read whether this basket’s assets are priced, so this is off until we can.',
       noPricedLeg: 'None of this basket’s assets is priced, so none can take a top-up.',
       noLeg: 'Choose the reserve asset first.',
       legUnpriced: 'The reserve asset is not priced, so it cannot take a top-up.',
@@ -6146,6 +6161,7 @@ const copySource = {
       nothingReserved: 'Nothing is reserved.',
       notBasket: 'This loan has one collateral asset; its top-up is set on the reserve card.',
     },
+    retryRead: 'Check again',
     pickLeg: 'Which asset should your reserve hold?',
     pickLegHint: 'Only priced assets of this basket can take a top-up. You can change this later while the reserve is empty.',
     reviewLeg: 'Review choice',
@@ -6240,6 +6256,7 @@ const copySource = {
       // #4537 C4 (Codex #4824 r6) — a lender's basket slice an in-kind
       // close-out recorded, moved to the lender's vault by the same claim.
       basketSlice: tmpl('{{amount}} of basket collateral', ['amount']),
+      basketSliceMayArriveShort: 'If a basket token charges for the move, less than its recorded share arrives, and the missing part cannot be claimed later.',
       basketSlicesUnread: 'basket collateral (the amounts could not be read)',
       // #4537 C4 (Codex #4824 r7) — why a lender whose claim already ran is
       // still listed: a token refused its slice, which stays recorded.

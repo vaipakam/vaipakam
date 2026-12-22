@@ -23,6 +23,7 @@ import {
   lenderPayoutWhat,
   basketSlicesWhat,
   nftClaimLabel,
+  payoutNotes,
   receiptPayout,
   rentalPayoutWhat,
   type LaneAmount,
@@ -566,5 +567,19 @@ describe('internalMatchNote (#2427, #3819)', () => {
     for (const owed of [recorded(), recorded({ lenderProceeds: 1000n })]) {
       expect(internalMatchNote({ ...base, owed })).not.toMatch(/you lent/i);
     }
+  });
+});
+
+describe('payoutNotes — the words beside a payout, on every claim surface', () => {
+  it('states what a claim can lose wherever it is stated or agreed to, final payout or not', () => {
+    const final = { note: 'compared', provisional: false, canLose: 'short' };
+    expect(payoutNotes(final, 'consent')).toBe('short');
+    expect(payoutNotes(final, 'context')).toBe('compared short');
+    expect(payoutNotes({ ...final, provisional: true }, 'consent')).toBe('compared short');
+  });
+
+  it('keeps a final payout’s comparison off the consent lines, and says nothing when there is nothing', () => {
+    expect(payoutNotes({ note: 'compared', provisional: false }, 'consent')).toBeNull();
+    expect(payoutNotes({}, 'context')).toBeNull();
   });
 });
