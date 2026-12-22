@@ -691,13 +691,11 @@ contract LenderIntentFacet is
             revert LenderIntentLoanNotRollable();
         }
         // #623 Codex round-1 P1 — the re-lien targets `io.owner`'s vault, but
-        // RepayFacet deposits the proceeds into `loan.lender`'s vault. A loan
-        // sale (`sellLoanViaBuyOffer`) migrates `loan.lender` to a buyer WITHOUT
-        // clearing `intentOrigin`, and the buyer could transfer the position NFT
-        // back to `io.owner` — passing the `ownerOf` guard below while the
-        // proceeds sit in the buyer's vault. Require `loan.lender == io.owner`
-        // too, so the vault we re-lien from is the one that actually holds the
-        // proceeds. (Both guards: `loan.lender` = where the funds are;
+        // RepayFacet deposits the proceeds into `loan.lender`'s vault. A sale or
+        // takeover to another lender clears `intentOrigin` when it moves
+        // `loan.lender`, so the two agree here. Required all the same: the
+        // vault we re-lien from must be the one that holds the proceeds, and
+        // the `ownerOf` guard below does not say whose vault that is. (Both guards: `loan.lender` = where the funds are;
         // `ownerOf` = who's entitled to the claim.)
         if (loan.lender != io.owner) revert LenderIntentPositionTransferred();
         // Lender-position-sale guard — roll only if the original owner STILL
