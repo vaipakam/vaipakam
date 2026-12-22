@@ -2,7 +2,7 @@
 
 The agent sends grace-period sale orders to the 1inch order relay, and one answer now says how that goes. The keeper's hand-off, the agent's public read and the loan page all use the same status, the same reasons and the same rule for whether an order is sent again.
 
-An order has one submission at a time. A submission takes the order for a minute before it uses the shared 1inch allowance, so the keeper's hand-off and the agent's retry pass never send the same order together, and one that never finished is taken over after that minute. Every call to the relay ends within ten seconds, and the retry pass stops starting orders after two minutes.
+An order has one submission at a time. A submission takes the order for a minute before it uses the shared 1inch allowance, so the keeper's hand-off and the agent's retry pass never send the same order together, and one that never finished is taken over after that minute. The network read and the call to the relay share eight seconds, so the keeper gets its answer inside the ten it waits, and a relay that gave no answer in that time is reported as such. The retry pass stops starting orders after two minutes.
 
 Before an order is sent, one call to the network answers whether it is live, what it holds and whether the borrower position it is bound to has moved. An order whose position moved is not sent. A buyback order's record and its validity are answered by one call as well.
 

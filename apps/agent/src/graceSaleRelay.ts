@@ -92,11 +92,12 @@ export interface RelayDeps {
   /** What stops this service sending `chainId`'s orders for good; empty when
    *  nothing does ({@link graceRelayBlocks}). */
   blocks(chainId: number): GraceStandingBlock[];
-  read(chainId: number, loanId: bigint, orderHash: Hex): Promise<ChainRead>;
+  /** Both calls out of one submission end when `signal` does. */
+  read(chainId: number, loanId: bigint, orderHash: Hex, signal: AbortSignal): Promise<ChainRead>;
   /** Take one slot of the shared 1inch budget for one call; false when the
    *  budget refuses it, and then no call is made. */
   takeSlot(): Promise<boolean>;
-  post(chainId: number, submission: GraceSubmission): Promise<PostOutcome>;
+  post(chainId: number, submission: GraceSubmission, signal: AbortSignal): Promise<PostOutcome>;
 }
 
 export interface RelayResult {
@@ -120,12 +121,16 @@ export const RELAY_PASS_MAX_ORDERS = 8;
  *  reach wait for the next run. */
 export const RELAY_PASS_SECONDS = 120;
 
-/** How long one call to the relay may take, well inside the claim
- *  ({@link RELAY_CLAIM_SECONDS}). */
-export const RELAY_POST_TIMEOUT_MS = 10_000;
+/** How long one submission may spend on its calls out, the chain read and the
+ *  relay together: one deadline for both, inside the 10 seconds the keeper
+ *  waits for the hand-off's answer, with room left to record it. A call this
+ *  ends is recorded for what it was: a chain not read, or a relay that gave no
+ *  answer. */
+export const RELAY_CALLS_MS = 8_000;
 
-/** How long one chain read may take. */
-const RELAY_READ_TIMEOUT_MS = 8_000;
+/** The most of {@link RELAY_CALLS_MS} the chain read may use, however many
+ *  requests it makes, so the relay always has the rest. */
+export const RELAY_READ_MS = 4_000;
 
 /** `LibPositionNFT.RouteReason.SwapToRepayIntent`, the route every grace
  *  sale order is bound to. */
@@ -146,7 +151,7 @@ async function readRow(
 }
 
 /** How long one submission owns its order, in seconds: longer than taking a
- *  slot and calling the relay ({@link RELAY_POST_TIMEOUT_MS}) can last, so a
+ *  slot and calling the relay ({@link RELAY_CALLS_MS}) can last, so a
  *  second submission never overlaps a live one, and short enough that one this
  *  Worker did not live to finish is taken over. */
 export const RELAY_CLAIM_SECONDS = 60;
@@ -275,7 +280,8 @@ export async function relayGraceOrder(
   };
   const [standing] = deps.blocks(req.chainId);
   if (standing) return stop(standing);
-  const read = await deps.read(req.chainId, req.loanId, orderHash);
+  const deadline = AbortSignal.timeout(RELAY_CALLS_MS);
+  const read = await deps.read(req.chainId, req.loanId, orderHash, AbortSignal.any([deadline, AbortSignal.timeout(RELAY_READ_MS)]));
   if (read.kind === 'notLive') return stop('order_not_live');
   if (read.kind === 'unreadable') return stop('chain_unreadable');
 
@@ -290,7 +296,7 @@ export async function relayGraceOrder(
   // Counted before the call, so an attempt this Worker does not live to
   // answer still reads as sent (and is retried).
   if (!(await countAttempt(deps.db, o, at, deps.now()))) return recorded(false);
-  const outcome = await deps.post(req.chainId, read.submission);
+  const outcome = await deps.post(req.chainId, read.submission, deadline);
   await finish(
     deps.db,
     o,
@@ -400,11 +406,17 @@ function revertName(data: unknown): string | null {
 }
 
 /** {@link readGraceOrderAt} with this Worker's connection to `chainId`. */
-export async function readGraceOrderFromChain(env: Env, chainId: number, loanId: bigint, orderHash: Hex): Promise<ChainRead> {
+export async function readGraceOrderFromChain(
+  env: Env,
+  chainId: number,
+  loanId: bigint,
+  orderHash: Hex,
+  signal: AbortSignal,
+): Promise<ChainRead> {
   const rpc = rpcForChain(env, chainId);
   const dep = getDeployment(chainId);
   if (!rpc || !dep) return { kind: 'unreadable' };
-  const client = createPublicClient({ transport: http(rpc, { timeout: RELAY_READ_TIMEOUT_MS, retryCount: 0 }) });
+  const client = createPublicClient({ transport: http(rpc, { fetchOptions: { signal }, retryCount: 0 }) });
   return readGraceOrderAt(client, dep.diamond as Address, chainId, loanId, orderHash);
 }
 
@@ -501,7 +513,12 @@ export async function readGraceOrderAt(
 
 /** One submission to the order book. The caller has taken its slot of the
  *  shared 1inch budget (`RelayDeps.takeSlot`). */
-export async function postToRelay(env: Env, chainId: number, submission: GraceSubmission): Promise<PostOutcome> {
+export async function postToRelay(
+  env: Env,
+  chainId: number,
+  submission: GraceSubmission,
+  signal: AbortSignal,
+): Promise<PostOutcome> {
   try {
     const res = await fetch(`${LOP_ORDERBOOK_BASE_URL}/${chainId}`, {
       method: 'POST',
@@ -511,7 +528,7 @@ export async function postToRelay(env: Env, chainId: number, submission: GraceSu
         Accept: 'application/json',
       },
       body: JSON.stringify(submission),
-      signal: AbortSignal.timeout(RELAY_POST_TIMEOUT_MS),
+      signal,
     });
     if (res.ok || res.status === 409) return { kind: 'acknowledged' };
     if (res.status >= 400 && res.status < 500) return { kind: 'refused', status: res.status };
@@ -544,9 +561,9 @@ export function relayDeps(env: Env): RelayDeps {
     db: env.DB,
     now: () => Math.floor(Date.now() / 1000),
     blocks: (chainId) => graceRelayBlocks(env, chainId),
-    read: (chainId, loanId, orderHash) => readGraceOrderFromChain(env, chainId, loanId, orderHash),
+    read: (chainId, loanId, orderHash, signal) => readGraceOrderFromChain(env, chainId, loanId, orderHash, signal),
     takeSlot: async () => (await takeCredentialSlot(env, 'oneinch')) === 'taken',
-    post: (chainId, submission) => postToRelay(env, chainId, submission),
+    post: (chainId, submission, signal) => postToRelay(env, chainId, submission, signal),
   };
 }
 

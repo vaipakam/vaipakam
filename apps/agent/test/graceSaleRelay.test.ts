@@ -16,6 +16,8 @@ import {
   graceRelayPosture,
   handleGraceRelayPosture,
   handOffGraceOrder,
+  RELAY_CALLS_MS,
+  RELAY_READ_MS,
   postToRelay,
   readGraceOrderAt,
   relayGraceOrder,
@@ -317,7 +319,7 @@ describe('postToRelay', () => {
       return res();
     }) as never);
     try {
-      return await postToRelay({ ONEINCH_API_KEY: 'k' } as never, CHAIN, SUBMISSION);
+      return await postToRelay({ ONEINCH_API_KEY: 'k' } as never, CHAIN, SUBMISSION, new AbortController().signal);
     } finally {
       spy.mockRestore();
     }
@@ -330,6 +332,61 @@ describe('postToRelay', () => {
     expect(await answer(http(429))).toEqual({ kind: 'refused', status: 429 });
     expect(await answer(http(502))).toEqual({ kind: 'unreachable' });
     expect(await answer(() => Promise.reject(new Error('timed out')))).toEqual({ kind: 'unreachable' });
+  });
+});
+
+describe('the hand-off deadline', () => {
+  /** `AbortSignal.timeout` by its length, ended by hand. */
+  const clocks = () => {
+    const made = new Map<number, AbortController>();
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const c = new AbortController();
+      made.set(ms, c);
+      return c.signal;
+    });
+    return { made, restore: () => spy.mockRestore() };
+  };
+  const ended = (signal: AbortSignal) =>
+    new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve())));
+  const armed = { GRACE_SALE_RELAY_ENABLED: 'true' } as never;
+  const req = { chainId: CHAIN, loanId: 3n, orderHash: HASH } as const;
+
+  it('leaves the keeper time to hear the answer, and the relay time after the read', () => {
+    expect(RELAY_CALLS_MS).toBeLessThanOrEqual(8_000);
+    expect(RELAY_READ_MS).toBeLessThan(RELAY_CALLS_MS);
+  });
+
+  it('answers sent, with no answer from the relay, when time runs out after the handover', async () => {
+    const t = setup();
+    const c = clocks();
+    try {
+      const post = vi.fn(async (_c: number, _s: GraceSubmission, signal: AbortSignal): Promise<PostOutcome> => (await ended(signal), { kind: 'unreachable' }));
+      const answer = handOffGraceOrder(armed, req, { ...t.deps, post });
+      await vi.waitFor(() => expect(post).toHaveBeenCalled());
+      c.made.get(RELAY_CALLS_MS)!.abort();
+      expect(await answer).toEqual({ status: 'sent', lastError: 'relay_unreachable', willRetry: true });
+    } finally {
+      c.restore();
+    }
+  });
+
+  it('ends a read at its own share or at the deadline, and sends nothing', async () => {
+    for (const ms of [RELAY_READ_MS, RELAY_CALLS_MS]) {
+      const t = setup();
+      const c = clocks();
+      try {
+        const answer = handOffGraceOrder(armed, req, {
+          ...t.deps,
+          read: async (_c, _l, _h, signal) => (await ended(signal), { kind: 'unreadable' }),
+        });
+        await vi.waitFor(() => expect(c.made.size).toBe(2));
+        c.made.get(ms)!.abort();
+        expect(await answer).toEqual({ status: 'failed', lastError: 'chain_unreadable', willRetry: true });
+        expect(t.posts).toEqual([]);
+      } finally {
+        c.restore();
+      }
+    }
   });
 });
 
