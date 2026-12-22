@@ -670,6 +670,20 @@ contract OfferParallelSaleFacetTest is SetupTest {
         OfferParallelSaleFacet(address(diamond)).syncPrepaySaleOffer(uint96(OFFER_ID));
     }
 
+    /// @dev PLT-064: before a loan exists a flagged seller cannot fill; once
+    ///      the offer is a loan, a flag on the earlier holder holds nobody back.
+    function test_fillScreen_earlierSellerCountsOnlyBeforeTheLoan() public {
+        MockSanctionsList m = new MockSanctionsList();
+        _postOfferListingWithFee(m, makeAddr("cleanOfferFee"));
+        m.setFlagged(borrowerHolder, true);
+        vm.prank(address(mockExecutor));
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrowerHolder));
+        PrepayListingFacet(address(diamond)).assertOfferFillNotSanctioned(uint96(OFFER_ID), borrowerHolder);
+        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(OFFER_ID, 9_300);
+        vm.prank(address(mockExecutor));
+        PrepayListingFacet(address(diamond)).assertOfferFillNotSanctioned(uint96(OFFER_ID), borrowerHolder);
+    }
+
     function test_syncPrepaySaleOffer_cleanRecipients_leavesListingLive() public {
         MockSanctionsList m = new MockSanctionsList();
         address cleanFee = makeAddr("cleanOfferFee2");

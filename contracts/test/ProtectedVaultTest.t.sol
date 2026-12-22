@@ -359,6 +359,31 @@ contract ProtectedVaultTest is Test {
         assertFalse(ProfileFacet(address(diamond)).isSanctionedAddress(user));
     }
 
+    /// @dev PLT-067: an adoption asks the whole screen about its source. One
+    ///      only the second screen flags, or cannot answer for, is refused with
+    ///      no ban and no confirmed flag; one the own list flags bans.
+    function testAdoptSourceAskedOfTheWholeScreen_onlyTheOwnListBans() public {
+        token.mint(_vault(user), 50 ether);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 50 ether, deadline);
+        sanctionsList.setSecondFlagged(source, true);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, source));
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        sanctionsList.setSecondReverts(true);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        assertEq(_depo().vaultBannedSource(user), address(0), "no ban");
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "no confirmed flag");
+        sanctionsList.setFlagged(source, true);
+        vm.prank(user);
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        assertEq(_depo().vaultBannedSource(user), source, "the own list bans");
+        assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source));
+        assertEq(_tracked(user, address(token), 0), 0, "nothing credited");
+    }
+
     function testAdoptRefusesReplayExpiryAndOracleOutage() public {
         token.mint(_vault(user), 50 ether);
         uint256 deadline = block.timestamp + 1 hours;

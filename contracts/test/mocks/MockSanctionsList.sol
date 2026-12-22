@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {ISanctionsList} from "../../src/interfaces/ISanctionsList.sol";
+import {IPlatformSanctionsList} from "../../src/interfaces/ISanctionsList.sol";
 
 /**
  * @title MockSanctionsList
@@ -10,7 +10,7 @@ import {ISanctionsList} from "../../src/interfaces/ISanctionsList.sol";
  *         force the read to revert (simulates infrastructure outage)
  *         to verify the fail-open semantics in the wrapper.
  */
-contract MockSanctionsList is ISanctionsList {
+contract MockSanctionsList is IPlatformSanctionsList {
     mapping(address => bool) public flagged;
     bool public revertOnRead;
     /// @dev Per-address outage: the read reverts for these addresses only,
@@ -31,7 +31,57 @@ contract MockSanctionsList is ISanctionsList {
         revertFor[who] = v;
     }
 
+    /// @dev A second screen beside the own list (PLT-067): its flags, and an
+    ///      outage of its own. `listedByOwnList` never reads either.
+    mapping(address => bool) public secondFlagged;
+    bool public secondReverts;
+
+    function setSecondFlagged(address who, bool isFlagged) external {
+        secondFlagged[who] = isFlagged;
+    }
+
+    function setSecondReverts(bool v) external {
+        secondReverts = v;
+    }
+
+    /// @dev How the list answers either question: 0 a proper answer, 1 nothing,
+    ///      2 a short word, 3 a word that is no boolean, 4 two words, 5 burning
+    ///      all the gas it is given.
+    uint8 public answerShape;
+
+    function setAnswerShape(uint8 shape) external {
+        answerShape = shape;
+    }
+
+    function _shaped() private view {
+        uint8 shape = answerShape;
+        if (shape == 0) return;
+        if (shape == 5) while (true) {}
+        assembly ("memory-safe") {
+            let p := mload(0x40)
+            mstore(p, 0)
+            mstore(add(p, 0x20), 0)
+            switch shape
+            case 1 { return(p, 0) }
+            case 2 { return(p, 31) }
+            case 3 { mstore(p, 2) return(p, 32) }
+            default { return(p, 64) }
+        }
+    }
+
     function isSanctioned(address addr) external view returns (bool) {
+        _shaped();
+        if (_own(addr)) return true;
+        if (secondReverts) revert("second-screen-outage");
+        return secondFlagged[addr];
+    }
+
+    function listedByOwnList(address addr) external view returns (bool) {
+        _shaped();
+        return _own(addr);
+    }
+
+    function _own(address addr) private view returns (bool) {
         if (revertOnRead || revertFor[addr]) revert("oracle-outage");
         return flagged[addr];
     }

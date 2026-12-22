@@ -357,11 +357,11 @@ contract OfferPreviewFacet {
             // discover it by burning gas.
             //
         }
-        if (LibVaipakam.isSanctionedAddress(acceptor)) {
+        if (LibVaipakam.openingScreenFlags(acceptor)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedAcceptor;
             return preview;
         }
-        if (LibVaipakam.isSanctionedAddress(offer.creator)) {
+        if (LibVaipakam.openingScreenFlags(offer.creator)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedCreator;
             return preview;
         }
@@ -371,7 +371,7 @@ contract OfferPreviewFacet {
         // holding the token, so its holder is its creator.
         address offerHolder =
             offerId == 0 ? offer.creator : LibOfferRefund.holder(LibVaipakam.storageSlot().offers[offerId]);
-        if (offerHolder != offer.creator && LibVaipakam.isSanctionedAddress(offerHolder)) {
+        if (offerHolder != offer.creator && LibVaipakam.openingScreenFlags(offerHolder)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedOfferHolder;
             return preview;
         }
@@ -748,7 +748,7 @@ contract OfferPreviewFacet {
         // `OfferCreateFacet._createOfferSetup`'s live gates, at their place in
         // the fill: before the stake is read. Either can change after the
         // order was signed, and neither is cured by funding or resizing it.
-        if (LibVaipakam.isSanctionedAddress(o.signer)) return OfferAcceptFacet.AcceptError.SanctionedCreator;
+        if (LibVaipakam.openingScreenFlags(o.signer)) return OfferAcceptFacet.AcceptError.SanctionedCreator;
         if (LibFacet.isAssetPaused(params.lendingAsset) || LibFacet.isAssetPaused(params.collateralAsset)) {
             return OfferAcceptFacet.AcceptError.AssetPaused;
         }

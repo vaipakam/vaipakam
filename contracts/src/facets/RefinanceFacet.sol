@@ -303,7 +303,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // against the REPLACEMENT's acceptance time, not `block.timestamp` — see
         // the gate after `newLoan` is resolved (Codex #1233 r2 P1).
         // The current borrower-NFT holder — the fund source and collateral
-        // recipient on every route (fail-open screened in {_authorizeRefinance}).
+        // recipient on every route (screened in {_authorizeRefinance}).
         address currentBorrowerNftOwner =
             LibPositionNFT.ownerOf(oldLoan.borrowerTokenId);
         // #998 S10 (#1006, Codex #1122-rework 186c60ff-round P1) — the fail-open

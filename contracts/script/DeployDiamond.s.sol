@@ -2483,7 +2483,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getProfileSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](34);
+        s = new bytes4[](35);
         s[0] = ProfileFacet.updateKYCStatus.selector;
         s[1] = ProfileFacet.getUserCountry.selector;
         s[2] = ProfileFacet.isKYCVerified.selector;
@@ -2529,6 +2529,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3974 — the strict opening screen's marker (read by configure and launch).
         s[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
         s[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
+        // The opening steps' own read: the whole screen (PLT-067).
+        s[34] = ProfileFacet.openingSanctionsStatus.selector;
     }
 
     function _getOracleSelectors() internal pure returns (bytes4[] memory s) {

@@ -350,13 +350,12 @@ library LibSanctionedLock {
     ///         the stored (credited) party is clean.
     /// @notice Registry-aware FREEZE decision (Codex #1122-rework r1 P1). Returns
     ///         true when `who`'s close-out proceeds must be PARKED (frozen), not
-    ///         paid out. Unlike the bare fail-open {LibVaipakam.isSanctionedAddress}
-    ///         (which waves a party through during ANY outage), this is FAIL-CLOSED
+    ///         paid out. It decides as {LibVaipakam.isRecipientBarred}
+    ///         does, and also keeps the registry (below). It is FAIL-CLOSED
     ///         on a PRIOR confirmed flag: a wallet already in
     ///         `sanctionsConfirmedFlagged` stays frozen even while the oracle is
     ///         unreachable, so a close-out that lands during an outage can't hand a
-    ///         previously-confirmed-flagged holder their payout (the ordinary claim
-    ///         screen fails open in the same window).
+    ///         previously-confirmed-flagged holder their payout.
     /// @dev    Mirrors the #1123 movement-gate tri-state exactly, and MAINTAINS the
     ///         registry as a side effect (Codex #1122-rework r4) so the decision
     ///         sites that pay-or-park directly — with no later claim gate to

@@ -814,6 +814,7 @@
 {"type":"function","name":"isSanctionsConfirmedFlagged","inputs":[{"name":"who","type":"address","internalType":"address"}],"outputs":[{"name":"","type":"bool","internalType":"bool"}],"stateMutability":"view"},
 {"type":"function","name":"latchOfferKeepersToLoan","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"},{"name":"offerId","type":"uint256","internalType":"uint256"},{"name":"offerHolder","type":"address","internalType":"address"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"meetsKYCRequirement","inputs":[{"name":"user","type":"address","internalType":"address"},{"name":"valueNumeraire","type":"uint256","internalType":"uint256"}],"outputs":[{"name":"meetsRequirement","type":"bool","internalType":"bool"}],"stateMutability":"view"},
+{"type":"function","name":"openingSanctionsStatus","inputs":[{"name":"who","type":"address","internalType":"address"}],"outputs":[{"name":"","type":"uint8","internalType":"enum LibVaipakam.SanctionsRead"}],"stateMutability":"view"},
 {"type":"function","name":"refreshSanctionsFlag","inputs":[{"name":"who","type":"address","internalType":"address"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"revokeKeeper","inputs":[{"name":"keeper","type":"address","internalType":"address"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"sanctionsOpeningScreenStrict","inputs":[],"outputs":[{"name":"","type":"bool","internalType":"bool"}],"stateMutability":"pure"},

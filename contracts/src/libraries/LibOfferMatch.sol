@@ -1011,8 +1011,8 @@ library LibOfferMatch {
         //    body checks) so each failure maps to the precise on-chain revert. ──
         if (LibPausable.paused()) return _intentFail(res, IntentError.Paused);
         if (
-            LibVaipakam.isSanctionedAddress(solver) ||
-            LibVaipakam.isSanctionedAddress(lender)
+            LibVaipakam.openingScreenFlags(solver) ||
+            LibVaipakam.openingScreenFlags(lender)
         ) return _intentFail(res, IntentError.Sanctioned);
         if (!s.protocolCfg.partialFillEnabled) {
             return _intentFail(res, IntentError.MatcherDisabled);

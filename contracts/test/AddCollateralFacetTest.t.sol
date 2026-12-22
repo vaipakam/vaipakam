@@ -477,6 +477,30 @@ contract AddCollateralFacetTest is Test {
         assertEq(loanAfter.collateralAmount, loanBefore.collateralAmount + addAmount);
     }
 
+    /// @dev PLT-065: while the list cannot be read, a holder confirmed flagged
+    ///      earlier cannot add collateral; any other holder can.
+    function testAddCollateral_outage_onlyAConfirmedFlagRefuses() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet p = ProfileFacet(address(diamond));
+        p.setSanctionsOracle(address(m));
+        m.setFlagged(borrower, true);
+        p.refreshSanctionsFlag(borrower);
+        m.setRevertOnRead(true);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrower));
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before, "nothing added");
+        m.setRevertOnRead(false);
+        m.setFlagged(borrower, false);
+        p.refreshSanctionsFlag(borrower);
+        m.setRevertOnRead(true);
+        vm.prank(borrower);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
+    }
+
     /// @dev #3887 — a top-up adds backing, so the per-asset pause leaves it
     ///      open whichever of the loan's assets is paused (as the global pause
     ///      already does, D2).
