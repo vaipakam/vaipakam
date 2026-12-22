@@ -7,7 +7,7 @@ import {assets,type Pair} from './model.ts'
 import {openingRange,priced,type Price} from './ltv.ts'
 
 // Fetch one coherent price snapshot independent of typing and dragging.
-const browse = createPublicClient({transport:http(network.rpcUrls.default.http[0],{retryCount:0,timeout:6000})})
+const browse = createPublicClient({chain:network,transport:http(network.rpcUrls.default.http[0],{retryCount:0,timeout:6000})})
 type Client = Pick<typeof browse,'getBlock'|'getChainId'|'readContract'>
 async function snapshot(client:Client,pair:Pair) {
   if(!selected || pair.collectible || await client.getChainId()!==network.id)throw Error()
@@ -29,7 +29,7 @@ async function snapshot(client:Client,pair:Pair) {
   if(max===(1n<<256n)-1n)throw Error()
   const range=openingRange(tiered&&!tier?0n:cap,line,tiered,tiered?0n:await read<bigint>('getMinHealthFactor'))
   if(!range)throw Error()
-  return {...range,blockNumber,line,minimum:minimum && (minimum[0]?minimum[1]:0n),prices:prices&&{debt:prices[0],pledge:prices[1]}}
+  return {verify:(a:bigint,c:bigint)=>read<[bigint,boolean,bigint]>("initRiskBounds",coin,pledge,a,c),...range,blockNumber,line,minimum:minimum && (minimum[0]?minimum[1]:0n),prices:prices&&{debt:prices[0],pledge:prices[1]}}
 }
 
 export function usePairRisk(pair:Pair,account?:Address) {

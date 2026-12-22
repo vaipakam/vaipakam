@@ -35,3 +35,15 @@ export function healthLabel(hf:bigint) {
   const hundredths=hf*100n/scale
   return hundredths===0n && hf>0n ? '<0.01' : String(hundredths/100n)+'.'+String(hundredths%100n).padStart(2,'0')
 }
+
+export function targetAmount(p:Prices,fixedLoan:boolean,fixed:bigint,bps:bigint){
+ if(!priced(p.debt)||!priced(p.pledge)||fixed<=0n||bps<1n||bps>10000n)return
+ const n=fixedLoan?
+ ceil(ceil(ceil(fixed*p.debt[0],unit(p.debt))*10000n,bps)*unit(p.pledge),p.pledge[0]):
+ (fixed*p.pledge[0]/unit(p.pledge)*bps/10000n)*unit(p.debt)/p.debt[0]
+ if(n>0n && n<10n**54n)return n
+}
+export function orderLower(p:Prices,minimum:bigint,c:bigint){
+ const m=draftMetrics(p,minimum,c,10000)
+ return m?ceil(m.debt*10000n,m.value):1n
+}
