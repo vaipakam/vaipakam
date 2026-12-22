@@ -62,6 +62,7 @@ import {
   borrowerSignedLegs,
   lenderCapFor,
   lenderSignedLegs,
+  type BasketAcceptDisclosures,
   type BasketAcceptPreviewRead,
   type BasketAcceptTerms,
   type BasketLegBlock,
@@ -261,6 +262,17 @@ export async function readBasketAcceptPreview(
     blocked,
     gateEnabled,
   };
+}
+
+/** Why the final reads stop the signature, or null. The comparison with what
+ *  the review stated comes first: an answer that turned into a refusal is a
+ *  changed answer, and the consent given to the old one has to end. Pure. */
+export function basketSigningRefusal(
+  reviewed: BasketAcceptDisclosures,
+  live: BasketAcceptDisclosures,
+): string | null {
+  if (basketDisclosureMismatches(reviewed, live).length > 0) return copy.match.termsChanged;
+  return basketPreviewBlocker(live.preview);
 }
 
 /** Why a basket accept cannot be signed on this preview, as words, or null
@@ -562,17 +574,8 @@ export function useBasketAcceptSigning() {
           durationDays: Number(term),
         }),
       ]);
-      const blocker = basketPreviewBlocker(preview);
-      if (blocker !== null) throw new Error(blocker);
-      if (
-        basketDisclosureMismatches(input.expected.disclosures, {
-          graceSeconds,
-          rateWarning,
-          preview,
-        }).length > 0
-      ) {
-        throw new Error(copy.match.termsChanged);
-      }
+      const refusal = basketSigningRefusal(input.expected.disclosures, { graceSeconds, rateWarning, preview });
+      if (refusal !== null) throw new Error(refusal);
 
       const basket: BasketAcceptTerms = { terms, legs };
       // #4537 part B: the acceptor proves the accept to its OWN vault (the
