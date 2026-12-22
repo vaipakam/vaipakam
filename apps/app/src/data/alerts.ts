@@ -546,6 +546,32 @@ function signedRequestRefusal(res: PostResult): string | null {
 export interface TelegramLink {
   code: string;
   botUrl: string | null;
+  /** The bot's `@handle`, read from `botUrl`, so the card can say which bot
+   *  to send the code to from another Telegram account. Null when the link
+   *  names none. */
+  botName: string | null;
+}
+
+/** The message that links the account sending it: the bot's own `/start`
+ *  command with the code, exactly what the deep link sends. A Telegram
+ *  command, never translated. */
+export function telegramStartMessage(code: string): string {
+  return `/start ${code}`;
+}
+
+/** The `@handle` a `https://t.me/<handle>?start=…` deep link names, or null
+ *  for anything else. Telegram handles are 5 to 32 letters, digits and
+ *  underscores. */
+export function telegramBotName(botUrl: string | null): string | null {
+  if (!botUrl) return null;
+  try {
+    const u = new URL(botUrl);
+    if (u.protocol !== 'https:' || u.hostname !== 't.me') return null;
+    const name = u.pathname.replace(/^\//, '');
+    return /^[A-Za-z0-9_]{5,32}$/.test(name) ? `@${name}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Start the Telegram handshake: the wallet signs a free ownership
@@ -569,8 +595,9 @@ export async function issueTelegramLink(
   if (typeof code !== 'string' || !code) {
     throw failure(res, 'the alerts backend returned no link code');
   }
-  const botUrl = res.data?.bot_url;
-  return { code, botUrl: typeof botUrl === 'string' ? botUrl : null };
+  const raw = res.data?.bot_url;
+  const botUrl = typeof raw === 'string' ? raw : null;
+  return { code, botUrl, botName: telegramBotName(botUrl) };
 }
 
 /** Result of a test-alert round-trip (UX-012). `sent` proves delivery
@@ -678,8 +705,20 @@ export interface TelegramPendingChange {
 }
 
 /** The Telegram link on one network, as the alert service holds it. */
+/** The linked chat as the alert service last saw it at a handshake: a
+ *  private chat (one Telegram account) or a group, or `unknown` for a chat
+ *  linked before the service kept that record; and its label (the account's
+ *  @username or name, or the group's title), null when none was kept. */
+export interface TelegramLinkedChat {
+  kind: 'private' | 'group' | 'unknown';
+  label: string | null;
+}
+
+/** The Telegram link on one network, as the alert service holds it. `chat`
+ *  is null when the service did not say (an older service, or a status this
+ *  browser set itself after a test alert). */
 export type TelegramLinkStatus =
-  | { kind: 'linked'; linkedAt: number | null; pending: TelegramPendingChange | null }
+  | { kind: 'linked'; linkedAt: number | null; pending: TelegramPendingChange | null; chat: TelegramLinkedChat | null }
   | { kind: 'not-linked' };
 
 const posInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
@@ -701,7 +740,14 @@ export function parseTelegramLinkStatus(data: Record<string, unknown> | null, ch
       delaySeconds: Number.isSafeInteger(p.delay_seconds) && (p.delay_seconds as number) >= 0 ? (p.delay_seconds as number) : null,
     };
   }
-  return { kind: 'linked', linkedAt, pending };
+  let chat: TelegramLinkedChat | null = null;
+  if (data.chat !== null && data.chat !== undefined) {
+    const c = data.chat as Record<string, unknown>;
+    if (c.kind !== 'private' && c.kind !== 'group' && c.kind !== 'unknown') return null;
+    if (!(c.label === null || typeof c.label === 'string')) return null;
+    chat = { kind: c.kind, label: typeof c.label === 'string' && c.label.trim() !== '' ? c.label : null };
+  }
+  return { kind: 'linked', linkedAt, pending, chat };
 }
 
 /** Ask the alert service whether Telegram is linked for the wallet on
