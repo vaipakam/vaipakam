@@ -46,6 +46,7 @@ export function coverLines(state: SharedTopUpState | undefined): string[] {
   const c = copy.sharedTopUp;
   if (!state || state.kind === 'unknown') return [c.coverUnknown];
   if (state.kind === 'unsupported') return [c.unsupported];
+  if (state.kind === 'basket') return [];
   if (!state.cover.on) return [c.coverOff];
   const lines = [c.coverOn(state.cover.borrowingId.toString(), hfText(state.cover.keepHf)), c.noTokensMove];
   if (!state.enabled) lines.push(c.coverSwitchOff);
@@ -55,7 +56,7 @@ export function coverLines(state: SharedTopUpState | undefined): string[] {
 /** The lender statement alone, for a sale screen. */
 export function SharedTopUpCoverNote({ loanId }: { loanId: number }) {
   const q = useSharedTopUp(loanId, true);
-  if (q.data === undefined && !q.isError) return null;
+  if ((q.data === undefined && !q.isError) || q.data?.kind === 'basket') return null;
   return (
     <div className="field-hint" data-testid="shared-topup-cover-note">
       {coverLines(q.data).map((l) => (
@@ -95,7 +96,8 @@ export function SharedTopUpCard({
   const [done, setDone] = useState<string | null>(null);
 
   if (!active || !erc20Pair) return null;
-  if (state === undefined && !q.isError) return null;
+  // The shared top-up is refused on a basket loan's borrowing: nothing to show.
+  if ((state === undefined && !q.isError) || state?.kind === 'basket') return null;
 
   async function send(functionName: 'setSharedTopUp' | 'clearSharedTopUp', args: readonly bigint[]) {
     if (!publicClient || !address || !walletChain) return;

@@ -59,6 +59,9 @@ export type OwnerStatus =
 export type SharedTopUpState =
   | { kind: 'unsupported' }
   | { kind: 'unknown' }
+  /** A basket loan (#4537): the protocol refuses the shared top-up on its
+   *  borrowing, which holds that one loan, so a surface shows nothing. */
+  | { kind: 'basket' }
   /** The loan counts in no borrowing, so nothing can move its collateral. */
   | { kind: 'noBorrowing'; enabled: boolean; cover: SharedCover }
   | {
@@ -133,6 +136,9 @@ export interface SharedTopUpIo {
   isMissing(e: unknown): boolean;
 }
 
+/** `CollateralKind.Basket`. */
+const KIND_BASKET = 1;
+
 /** Reads every figure the two readers need. A Diamond without the step is
  *  `unsupported`; a failed first read is `unknown`; any later failure throws,
  *  for the surface to state as a failed read. */
@@ -143,6 +149,15 @@ export async function readSharedTopUpWith(io: SharedTopUpIo, loanId: bigint): Pr
   } catch (e) {
     return io.isMissing(e) ? { kind: 'unsupported' } : { kind: 'unknown' };
   }
+  // A Diamond without baskets has no such loan.
+  const kind = await io.read<readonly [number, unknown]>('getLoanCollateral', [loanId]).then(
+    ([k]) => Number(k),
+    (e: unknown) => {
+      if (io.isMissing(e)) return 0;
+      throw e;
+    },
+  );
+  if (kind === KIND_BASKET) return { kind: 'basket' };
   const [on, borrowingId, keepHf] = await io.read<readonly [boolean, bigint, bigint]>('sharedTopUpCoverOf', [loanId]);
   const cover: SharedCover = { on, borrowingId, keepHf: BigInt(keepHf) };
   if (borrowingId === 0n) return { kind: 'noBorrowing', enabled, cover };

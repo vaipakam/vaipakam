@@ -87,8 +87,14 @@ describe('readSharedTopUpWith (#4534)', () => {
     expect(await readSharedTopUpWith(io({}, ['sharedTopUpEnabled']), 1n)).toEqual({ kind: 'unsupported' });
     expect(await readSharedTopUpWith(io({}), 1n)).toEqual({ kind: 'unknown' });
   });
+  it('reads a basket loan as one, before any setting of its borrowing', async () => {
+    expect(await readSharedTopUpWith(io({ sharedTopUpEnabled: true, getLoanCollateral: [1, []] }), 1n)).toEqual({ kind: 'basket' });
+  });
+  it('throws when the collateral kind could not be read, so a basket is never drawn as an ordinary loan', async () => {
+    await expect(readSharedTopUpWith(io({ sharedTopUpEnabled: true, sharedTopUpCoverOf: [false, 0n, 0n] }), 1n)).rejects.toThrow('rpc');
+  });
   it('stops at a loan in no borrowing', async () => {
-    const r = await readSharedTopUpWith(io({ sharedTopUpEnabled: false, sharedTopUpCoverOf: [false, 0n, 0n] }), 1n);
+    const r = await readSharedTopUpWith(io({ sharedTopUpEnabled: false, getLoanCollateral: [0, []], sharedTopUpCoverOf: [false, 0n, 0n] }), 1n);
     expect(r).toEqual({ kind: 'noBorrowing', enabled: false, cover: { on: false, borrowingId: 0n, keepHf: 0n } });
   });
   it('takes the owner as manager on a Diamond without protected accounts', async () => {
@@ -100,7 +106,7 @@ describe('readSharedTopUpWith (#4534)', () => {
           getSharedTopUp: raw(),
           getBorrowing: { instructions: { topUpTriggerHf: E, topUpTargetHf: 2n * E }, countedLoans: [1n, 2n] },
         },
-        ['protectionManagerOf'],
+        ['protectionManagerOf', 'getLoanCollateral'],
       ),
       1n,
     );
