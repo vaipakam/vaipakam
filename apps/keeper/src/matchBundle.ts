@@ -15,6 +15,10 @@
  *     the pair is previewed again on its own.
  *  3. Before sending, the whole bundle is simulated once more. An item the
  *     simulation refuses is left out (the book moved since its preview).
+ *     What is left is sent with an explicit gas limit, sized so that every
+ *     item can run (`@vaipakam/lib/bestEffortGas`): the node's own estimate
+ *     for a best-effort batch succeeds even when its items run out of gas.
+ *     With no such figure nothing is sent, and the next pass tries again.
  *  4. After mining, the receipt's `OfferMatched` events, from the Diamond and
  *     naming this keeper as matcher, say which items landed and what each
  *     filled: an item can fill a different amount than its preview said when
@@ -40,6 +44,7 @@ import {
   type Hex,
 } from 'viem';
 import { DIAMOND_ABI_VIEM, MulticallFacetABI, OfferMatchFacetABI } from '@vaipakam/contracts/abis';
+import { bestEffortGasEstimate, bestEffortGasLimit, type BestEffortGasNode } from '@vaipakam/lib/bestEffortGas';
 import { ownReceipt } from './ownReceipt';
 import { reportSendError } from './submissionQueue';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -204,6 +209,19 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
     return result as unknown as MulticallResult[];
   };
 
+  /** The reads the best-effort gas rule sizes a bundle with. */
+  const gasNode: BestEffortGasNode = {
+    estimate: (calls) =>
+      ctx.client.estimateContractGas({
+        address: ctx.diamond,
+        abi: BUNDLE_ABI,
+        functionName: 'multicall',
+        args: [calls],
+        account: self,
+      }),
+    simulate,
+  };
+
   return {
     async previewAfter(queued, next) {
       try {
@@ -233,19 +251,9 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
 
     async fits(queued, next) {
       if (queued.length === 0) return true;
-      try {
-        const gas = await ctx.client.estimateContractGas({
-          address: ctx.diamond,
-          abi: BUNDLE_ABI,
-          functionName: 'multicall',
-          args: [bundleCalls([...queued, next])],
-          account: self,
-        });
-        return gas <= cfg.gasCap;
-      } catch {
-        // Not known to fit: the queued bundle goes first.
-        return false;
-      }
+      // No figure means not known to fit: the queued bundle goes first.
+      const gas = await bestEffortGasEstimate(bundleCalls([...queued, next]), gasNode);
+      return gas !== undefined && gas <= cfg.gasCap;
     },
 
     async send(pairs, deadlineMs) {
@@ -271,8 +279,14 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
         return outcomes;
       }
       const keptPairs = kept.map((i) => pairs[i]!);
+      const calls = bundleCalls(keptPairs);
+      const gas = await bestEffortGasLimit(calls, gasNode);
+      if (gas === undefined) {
+        console.log(`${tag}: no gas figure under which its ${keptPairs.length} item(s) run; nothing sent`);
+        return outcomes;
+      }
       if (Date.now() >= deadlineMs) {
-        console.log(`${tag}: out of time after the final simulation; nothing sent`);
+        console.log(`${tag}: out of time after the final checks; nothing sent`);
         return outcomes;
       }
 
@@ -282,7 +296,8 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
           address: ctx.diamond,
           abi: BUNDLE_ABI,
           functionName: 'multicall',
-          args: [bundleCalls(keptPairs)],
+          args: [calls],
+          gas,
           account,
           chain: ctx.wallet.chain,
         });

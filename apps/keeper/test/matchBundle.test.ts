@@ -12,6 +12,7 @@ import {
   MULTICALL_MAX_CALLS,
   bundleCalls,
   landedFromLogs,
+  matchBundleChainIO,
   matchBundleConfig,
   type BundleItemOutcome,
   type LandedFill,
@@ -27,6 +28,8 @@ import {
   type OfferLite,
 } from '../src/matcher';
 import { freshLaneBudget } from '../src/freshLane';
+import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
+import type { KeeperContext } from '../src/keeper';
 
 const COLL = '0x00000000000000000000000000000000000000c2';
 const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as `0x${string}`;
@@ -176,6 +179,60 @@ describe('landedFromLogs', () => {
       { address: diamond, topics: ['0x' + '11'.repeat(32)] as Hex[], data: '0x' as Hex }, // not the event
     ];
     expect(landedFromLogs(diamond, self, pairs, logs)).toEqual([landed(10n), null, null, null]);
+  });
+});
+
+describe('the bundle gas limit', () => {
+  const pairs = [{ lenderId: 1n, borrowerId: 2n }, { lenderId: 3n, borrowerId: 4n }];
+  type Call = { allowFailure: boolean };
+  /** A chain whose best-effort estimate is far too low, as a node's is, and
+   *  whose strict estimate is `strict` (null: it reverts). */
+  function chain(strict: bigint | null) {
+    const sent: { gas?: bigint; args: [Call[]] }[] = [];
+    const ctx = {
+      chainId: 1,
+      diamond: addr(0xd1a),
+      client: {
+        simulateContract: async ({ args }: { args: [Call[]] }) => ({
+          result: args[0].map(() => ({ success: true, returnData: '0x' })),
+        }),
+        estimateContractGas: async ({ args }: { args: [Call[]] }) => {
+          if (args[0].every((c) => c.allowFailure)) return 50_000n;
+          if (strict === null) throw new Error('reverts');
+          return strict;
+        },
+      },
+      wallet: {
+        account: { address: addr(0x5e1f) },
+        writeContract: async (a: { gas?: bigint; args: [Call[]] }) => {
+          sent.push(a);
+          throw new Error('stop after the send');
+        },
+      },
+    } as unknown as KeeperContext;
+    return { ctx, sent };
+  }
+  const cfg = { maxItems: 5, gasCap: 12_000_000n };
+
+  it('is sized from the form where every item must run, and the items are still sent best-effort', async () => {
+    const { ctx, sent } = chain(9_000_000n);
+    await matchBundleChainIO(ctx, cfg).send(pairs, Number.POSITIVE_INFINITY);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].gas).toBe(gasLimitFromEstimate(9_000_000n));
+    expect(sent[0].args[0].every((c) => c.allowFailure)).toBe(true);
+  });
+
+  it('sends nothing without a figure under which its items run', async () => {
+    const { ctx, sent } = chain(null);
+    expect(await matchBundleChainIO(ctx, cfg).send(pairs, Number.POSITIVE_INFINITY)).toEqual(['moved', 'moved']);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('measures the gas cap by the same figure', async () => {
+    const [first, next] = pairs;
+    expect(await matchBundleChainIO(chain(12_000_000n).ctx, cfg).fits([first], next)).toBe(true);
+    expect(await matchBundleChainIO(chain(12_000_001n).ctx, cfg).fits([first], next)).toBe(false);
+    expect(await matchBundleChainIO(chain(null).ctx, cfg).fits([first], next)).toBe(false);
   });
 });
 
