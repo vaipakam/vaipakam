@@ -90,6 +90,13 @@ export const NOTIF_KINDS = [
   // like the other delayed changes on a protected account: which loan, which
   // borrowing, when it takes effect, and a cancel while it waits.
   'borrowing_gather',
+  // #4534 step 3b — a refill rule the owner signed for a borrowing's
+  // collateral reserve, each refill it made, and why a due one did not run
+  // (`@vaipakam/lib/reserveRefillNotifications`). Addressed to the owner the
+  // event names; the rows name a borrowing, not a loan.
+  'refill_rule_set',
+  'reserve_refilled',
+  'refill_skipped',
 ] as const;
 export type NotifKind = (typeof NOTIF_KINDS)[number];
 
@@ -200,8 +207,14 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
  * `RewardEntryExpiryBegun` is the removal point, after which the owner can no
  * longer claim that entry. The map is defined once, in
  * `@vaipakam/lib/rewardOwnerNotifications`, with the planner below (#3207).
+ *
+ * #4534 step 3b adds the reserve refill's three events, whose owner is named
+ * in `owner`; their map and planner are `@vaipakam/lib/reserveRefillNotifications`.
  */
-export const EVENT_OWNER_NOTIF_MAP: Readonly<Record<string, NotifKind>> = REWARD_OWNER_NOTIF_MAP;
+export const EVENT_OWNER_NOTIF_MAP: Readonly<Record<string, NotifKind>> = {
+  ...REWARD_OWNER_NOTIF_MAP,
+  ...RESERVE_REFILL_NOTIF_MAP,
+};
 
 /**
  * Loan/offer state-change events that deliberately produce NO inbox row
@@ -866,6 +879,8 @@ export async function materializeNotifications(
   // never depend on the loan path below — a failed party lookup must not cost
   // a reward owner their pre-expiry notice.
   const rows = planOwnerNotifications(chainId, logs, blockTimestamps, nowSec);
+  // #4534 step 3b — the reserve refill's rows name their owner the same way.
+  rows.push(...planReserveRefillNotifications(chainId, logs, blockTimestamps, nowSec));
   // #3719 — the terms and protection rows name their wallet in the event,
   // so they need no lookup either.
   rows.push(
@@ -1205,6 +1220,7 @@ import {
   REWARD_OWNER_NOTIF_MAP,
   planOwnerNotifications as planSharedOwnerNotifications,
 } from '@vaipakam/lib/rewardOwnerNotifications';
+import { RESERVE_REFILL_NOTIF_MAP, planReserveRefillNotifications } from '@vaipakam/lib/reserveRefillNotifications';
 import {
   PROTECTION_STEP_ROW_EVENTS,
   TERMS_ALERT_EVENTS,

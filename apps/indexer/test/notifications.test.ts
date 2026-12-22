@@ -1270,3 +1270,42 @@ describe('#3808 — the queued gather row', () => {
     ]);
   });
 });
+
+describe('#4534 step 3b — the reserve refill rows', () => {
+  const ASSET = '0x00000000000000000000000000000000000000dd';
+  const refilled = { borrowingId: 7n, owner: BORROWER, asset: ASSET, amount: 5n, reserved: 9n, binding: 1, caller: LENDER };
+  const skipped = { borrowingId: 7n, owner: BORROWER, reason: 9, nextAt: 0n, gap: 11n, inner: '0x00000000', caller: LENDER };
+  const at = (eventName: string, args: Record<string, unknown>, blockNumber: bigint): NotifSourceLog => ({ eventName, args, blockNumber, logIndex: 0 });
+  const stored = (h: SqliteD1) =>
+    (h.db.prepare('SELECT recipient, kind, loan_id, block_number FROM notifications ORDER BY block_number').all() as Record<string, unknown>[]).map((r) => ({
+      ...r,
+    }));
+
+  it('reaches the owner, once per refill and once a day per reason, across scans', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    const times = new Map([
+      [100n, 1_000],
+      [101n, 1_010],
+      [102n, 1_020],
+    ]);
+    await materializeNotifications(h.d1 as never, 84532, [at('ReserveRefillRun', refilled, 100n), at('ReserveRefillSkipped', skipped, 101n)], times, 999);
+    await materializeNotifications(h.d1 as never, 84532, [at('ReserveRefillSkipped', skipped, 102n)], times, 999);
+    expect(stored(h)).toEqual([
+      { recipient: BORROWER, kind: 'reserve_refilled', loan_id: null, block_number: 100 },
+      { recipient: BORROWER, kind: 'refill_skipped', loan_id: null, block_number: 101 },
+    ]);
+  });
+
+  it('is re-derived from the archive after a failed insert', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    const text = (v: Record<string, unknown>) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+    h.db
+      .prepare(
+        `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at)
+         VALUES (84532, 100, 0, '0x01', 'ReserveRefillRun', ?, 1000)`,
+      )
+      .run(text(refilled));
+    expect(await replayNotificationsFromArchive(h.d1 as never, 84532, 0n, 200n, 999)).toBe(1);
+    expect(stored(h)).toEqual([{ recipient: BORROWER, kind: 'reserve_refilled', loan_id: null, block_number: 100 }]);
+  });
+});

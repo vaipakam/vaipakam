@@ -196,6 +196,11 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // two of their loans: filed under the owner, not under whoever submitted
   // it (a keeper or the owner; the caller is a party).
   ['SharedTopUpMoved', arg('owner')],
+  // #4534 step 3b — a refill sets the owner's own vault balance aside in
+  // their own reserve: filed under the owner, whoever sent the walk.
+  ['ReserveRefillRuleSet', arg('owner')],
+  ['ReserveRefillRun', arg('owner')],
+  ['ReserveRefillSkipped', arg('owner')],
   // #3681 — each run of a standing instruction draws the holder's reserve:
   // filed under that holder, not under whoever ran it (the caller is a party).
   ['InterestPaidFromReserve', arg('holder')],

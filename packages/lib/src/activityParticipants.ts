@@ -204,11 +204,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SharedTopUpCleared', ['owner', 'by']],
   // A move is filed under its owner (the actor); the submitter is a party.
   ['SharedTopUpMoved', ['caller']],
-  // #4534 step 3b — the refill rule on a borrowing's collateral reserve: the
-  // owner whose vault it draws on, and whoever sent the walk that ran it.
-  ['ReserveRefillRuleSet', ['owner']],
-  ['ReserveRefillRun', ['owner', 'caller']],
-  ['ReserveRefillSkipped', ['owner', 'caller']],
+  // #4534 step 3b — a refill, or one that did not run, is filed under the
+  // owner whose reserve it is (the actor); whoever sent the walk is a party.
+  // `ReserveRefillRuleSet` names no one but the owner.
+  ['ReserveRefillRun', ['caller']],
+  ['ReserveRefillSkipped', ['caller']],
   // #4132 — a rate auction: the borrower who opens it, each lender who bids,
   // the lender of each loan its settle opens, and the owner whose own vault
   // money is held for it or released (a borrower's collateral, a bid's
