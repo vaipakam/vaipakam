@@ -22,7 +22,7 @@ jobs:
           - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest}.t.sol'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with: {persist-credentials: false, submodules: recursive, ref: "064909c3dacc836baef9766c1c69ad5e0c1507c8"}
+        with: {persist-credentials: false, submodules: recursive, ref: "8e9490a381fb4aacf4b99d47c2de33152e02d3c9"}
       - uses: ./.github/actions/setup-foundry
         with: {version: v1.8.6}
       - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
