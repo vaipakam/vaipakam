@@ -3270,7 +3270,11 @@ const copySource = {
       'The current holder is compliance-flagged: this NFT cannot be transferred in or out of their wallet, and its claims stay frozen until the flag clears. Do not buy this token expecting delivery.',
     sanctionsUnknown:
       'We couldn’t check the holder’s compliance status right now — a flagged holder would mean the token can’t be transferred, so re-check before relying on it.',
+    collateralLabel: 'Collateral locked now',
+    collateralUnknown: 'We couldn’t read this token’s collateral right now.',
     inKindLabel: 'Default payout',
+    inKindBasketNote:
+      'At least one of these collateral assets has no market the platform can sell it in right now. If the borrower of the linked loan defaults, this claim can be paid partly or fully in the collateral assets themselves instead of the lent asset. Value what you would actually receive before buying this position.',
     inKindNote:
       'If the borrower of the linked loan defaults, this claim pays out the loan’s raw collateral in kind — the protocol does not price or sell it for you. Value what you would actually receive before buying this position.',
     liveNote:
