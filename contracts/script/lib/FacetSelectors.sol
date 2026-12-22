@@ -322,7 +322,7 @@ library FacetSelectors {
     ///         (`PredatesInterestLedger`), so on every Diamond they cut the
     ///         #1209 selectors are already routed.
     function encumbranceMutate() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](15);
+        s = new bytes4[](16);
         s[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
         s[1] = EncumbranceMutateFacet.decrementOfferPrincipalLien.selector;
         s[2] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
@@ -339,6 +339,8 @@ library FacetSelectors {
         s[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
         // #4537 — a closing repayment's return of the collateral.
         s[14] = EncumbranceMutateFacet.returnBorrowerCollateral.selector;
+        // An obligation handover's return to the exiting borrower.
+        s[15] = EncumbranceMutateFacet.returnHandedOverCollateral.selector;
     }
 
     /// @notice #1503 item 28 — the RETIRED 3-argument

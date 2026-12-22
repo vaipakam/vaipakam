@@ -3707,7 +3707,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         offer-principal-lock impl PR adds the lock create /
     ///         decrement / release surface.
     function _getEncumbranceMutateFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](15);
+        s = new bytes4[](16);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566, 2026-06-13) — offer-principal lock selectors.
         s[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -3736,6 +3736,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
         // #4537 — a closing repayment's return of the collateral.
         s[14] = EncumbranceMutateFacet.returnBorrowerCollateral.selector;
+        // An obligation handover's return to the exiting borrower.
+        s[15] = EncumbranceMutateFacet.returnHandedOverCollateral.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.

@@ -338,7 +338,9 @@ runs half of it on old code:
   self-call, `returnBorrowerCollateral`: a claim row for one collateral, every
   leg in kind to the borrower position holder's vault for a basket. A closing
   facet refreshed without the host reverts `FunctionDoesNotExist` on every full
-  repayment (a hard revert). Reaches a chain by fresh deploy. An entry whose
+  repayment (a hard revert). The obligation handover's return to the exiting
+  borrower (lien, collateral, held extra) runs there too,
+  `returnHandedOverCollateral`. Reaches a chain by fresh deploy. An entry whose
   code can refuse a basket needs a row in `contracts/basket-steps.json`
   (`check-basket-steps.mjs`, pre-deploy step 1f1).
   Every pause check of a loan's assets reads all its collateral

@@ -72,7 +72,7 @@ contract BasketLegMovesTest is BasketLiveLoanBase {
         uint256 own0 = _own(borrower, tokB);
         uint256 hf0 = _hf();
         vm.expectEmit(true, true, true, false, address(diamond));
-        emit AddCollateralFacet.BasketCollateralAdded(LOAN, borrower, tokB, 1, 700 ether, PLEDGED_B + 700 ether, 0, false);
+        emit AddCollateralFacet.BasketCollateralAdded(LOAN, borrower, tokB, 1, 700 ether, PLEDGED_B + 700 ether, 0, false, borrower);
         vm.prank(borrower);
         add.addBasketCollateral(LOAN, tokB, 700 ether);
         _assertLegs(PLEDGED_A, PLEDGED_B + 700 ether);
@@ -166,7 +166,7 @@ contract BasketLegMovesTest is BasketLiveLoanBase {
         uint256 own0 = _own(borrower, tokB);
         uint256 v0 = IERC20(tokB).balanceOf(_vaultOf(borrower));
         vm.expectEmit(true, true, true, false, address(diamond));
-        emit PartialWithdrawalFacet.BasketCollateralWithdrawn(LOAN, borrower, tokB, 1, 100 ether, 0, 0, 0, 0);
+        emit PartialWithdrawalFacet.BasketCollateralWithdrawn(LOAN, borrower, tokB, 1, 100 ether, 0, 0, 0, 0, borrower);
         vm.prank(borrower);
         take.withdrawBasketCollateral(LOAN, tokB, 100 ether);
         _assertLegs(PLEDGED_A, PLEDGED_B - 100 ether);

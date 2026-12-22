@@ -97,6 +97,11 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
     ///         of a basket loan: from their wallet (a transfer into the vault
     ///         holding the collateral), or, `fromVault`, out of their own
     ///         balance in that vault (no token moves).
+    /// @param borrower The holder: who paid.
+    /// @param vaultOwner Whose vault received it (the vault holding the loan's
+    ///        collateral, normally the holder's own).
+    /// @param amount What arrived there: the vault measures a wallet transfer
+    ///        and refuses one that arrives short.
     /// @param newLegAmount The leg's amount after the addition.
     /// @param newHf The loan's Health Factor after it (1e18; 0 while a leg's
     ///        price cannot be read).
@@ -109,7 +114,8 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 amount,
         uint256 newLegAmount,
         uint256 newHf,
-        bool fromVault
+        bool fromVault,
+        address vaultOwner
     );
 
     // Shared errors inherited from IVaipakamErrors
@@ -419,7 +425,15 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             LibPriceRead.trySelfRead(abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId)));
         if (ok && ret.length >= 96) (newHf,,) = abi.decode(ret, (uint256, uint256, uint256));
         emit BasketCollateralAdded(
-            loanId, msg.sender, asset, index, amount, LibLoanCollateral.basketLegs(loanId)[index].amount, newHf, fromVault
+            loanId,
+            msg.sender,
+            asset,
+            index,
+            amount,
+            LibLoanCollateral.basketLegs(loanId)[index].amount,
+            newHf,
+            fromVault,
+            loan.borrower
         );
     }
 
