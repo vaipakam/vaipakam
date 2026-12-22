@@ -13,10 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        head: [{n: w9, sha: 77d195e14c1ef4b35c02617eb3401b362ca1b174}]
+        head: [{n: w9, sha: b20d4a746848815f865c7622164c2b16d33ff1d9}]
         glob:
-          - 'test/{BasketLiquidationTest,BasketLowestTierTest,BasketMatchTest,BasketOfferTest,BasketOpenStepTest,BasketSaleTest}.t.sol'
-          - 'test/{BasketSignedOfferTest,BasketSlotTest,BasketTopUpTest,BasketValueTest,ExitInstructionTest,StandingInstructionTest,BorrowingFacetTest}.t.sol'
+          - 'test/{VaultBeaconTest,SequencerOutageLoanClockTest,RecoveryClawbackTest}.t.sol'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: {persist-credentials: false, submodules: recursive, ref: "${{ matrix.head.sha }}"}
