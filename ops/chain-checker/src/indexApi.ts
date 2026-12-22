@@ -12,7 +12,12 @@ const PAGE = 200;
 const MAX_PAGES = 100;
 
 export class IndexReadFailure extends StatedFailure {
-  constructor(message: string) {
+  /** `answered`: the indexer gave an answer, and it can't be used. False when
+   *  none came, so its other routes are not worth asking. */
+  constructor(
+    message: string,
+    readonly answered = true,
+  ) {
     super(message);
     this.name = 'IndexReadFailure';
   }
@@ -29,7 +34,7 @@ export function indexApi(origin: string, opts: { fetch?: typeof fetch; timeoutMs
     try {
       res = await f(url, { signal: AbortSignal.timeout(timeoutMs) });
     } catch {
-      throw new IndexReadFailure(`${path}: the indexer did not answer`);
+      throw new IndexReadFailure(`${path}: the indexer did not answer`, false);
     }
     if (res.status === 404) return { status: 404, body: null };
     if (!res.ok) throw new IndexReadFailure(`${path}: HTTP ${res.status}`);

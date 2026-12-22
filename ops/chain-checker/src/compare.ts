@@ -6,7 +6,7 @@
 import { decodeEventLog, type Abi, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { POSITION_NFT_INDEXED_EVENTS } from '@vaipakam/lib/positionNft';
-import { autoLendRanges, type BookSlot } from '@vaipakam/lib/lendBookAnswer';
+import { autoLendRanges, BASKET_SLOT_COLLATERAL, type BookSlot } from '@vaipakam/lib/lendBookAnswer';
 import { CHAIN_LOAN_STATUS, type ChainFunded, type ChainLoan, type ChainSlot, type Finding, type IndexActivityRow, type IndexLendBook, type IndexLoan, type ReceiptLog } from './types';
 
 /** The index statuses that state each chain status. The index files an HF
@@ -135,6 +135,10 @@ export function compareOffers(chainId: number, chainOpen: readonly bigint[], ind
 
 /** A pair key, lower case. */
 export const pairKey = (lendingAsset: string, collateralAsset: string): string => `${lendingAsset.toLowerCase()}/${collateralAsset.toLowerCase()}`;
+
+/** Whether a pair key is a real pair. A basket slot accepts several assets and
+ *  has the zero address as its collateral key, which is no pair. */
+export const isPair = (key: string): boolean => key.split('/')[1] !== BASKET_SLOT_COLLATERAL;
 
 /**
  * The chain's Auto-lend slots and balances, grouped by pair, as the book's
