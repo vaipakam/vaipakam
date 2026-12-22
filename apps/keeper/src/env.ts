@@ -447,8 +447,9 @@ interface BaseEnv {
   /** 'true' arms the confidence-tier pass's permissionless `recordReading`
    *  and `callStep` sends (in addition to KEEPER_ENABLED), #4083. */
   CONFIDENCE_READING_ENABLED?: string;
-  /** Comma list of extra asset addresses the confidence pass reads, beside
-   *  the assets on offers and loans. Plain var. */
+  /** Comma list of extra assets the confidence pass reads, beside those on
+   *  loans, offers and Auto-lend slots: `0xaddress` (every chain) or
+   *  `chainId:0xaddress` (that chain only). Plain var. */
   CONFIDENCE_EXTRA_ASSETS?: string;
   /** 'true' arms the confidence-tier pass's ops alert (#4075): a confidence
    *  cap change on chain, or a hold or release that has not landed for longer
@@ -643,9 +644,9 @@ interface BaseEnv {
    *  default 5, clamped to 1..30 (the Diamond's multicall bound). A plain
    *  var; read only while MATCH_BUNDLE_ENABLED is armed. */
   MATCH_BUNDLE_MAX_ITEMS?: string;
-  /** #4540 — the gas estimate a bundle may not pass before it is sent and
-   *  the next pair starts a new one. A whole number, default 12000000. A
-   *  plain var; read only while MATCH_BUNDLE_ENABLED is armed. */
+  /** #4540 — the highest gas limit a bundle is sent with (margin included);
+   *  past it the bundle goes and the next pair starts a new one. A whole
+   *  number, default 15600000, held to 16777216. A plain var; read only while MATCH_BUNDLE_ENABLED is armed. */
   MATCH_BUNDLE_GAS_CAP?: string;
 }
 

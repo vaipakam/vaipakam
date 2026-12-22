@@ -4,9 +4,10 @@
  *
  * An asset's confidence tier is earned on the chain (`ConfidenceTierFacet`):
  * readings that anyone may record, hourly verdicts, steps that anyone may
- * call. This pass, every minute, for each asset it covers (the collateral of
- * active loans and of open offers, and any asset named in
- * `CONFIDENCE_EXTRA_ASSETS`), does what `tierEvidence.ts` sets out:
+ * call. This pass, every minute, for each asset it covers (every ERC-20 an
+ * active loan, an open offer or an active Auto-lend slot lends or takes as
+ * collateral, and any asset named in `CONFIDENCE_EXTRA_ASSETS`), does what
+ * `tierEvidence.ts` sets out:
  *   - records two readings an hour, at minutes drawn at random for that
  *     hour, the second at least the confirmation gap after the first landed
  *     (PRC-528, PRM-116), and calls any step the chain says is due
@@ -37,6 +38,7 @@
 
 import {
   erc20Abi,
+  zeroAddress,
   type Abi,
   type Address,
   type PublicClient,
@@ -112,14 +114,14 @@ const RELAY_ABI: Abi = [
 /** Pagination size for `getActiveLoansPaginated`. */
 const SCAN_PAGE = 200n;
 
-/** Hard cap on distinct collateral assets re-evaluated per tick — a
+/** Hard cap on distinct loan assets re-evaluated per tick — a
  *  busy book shouldn't burn the whole aggregator-quote budget. */
 const MAX_ASSETS_PER_TICK = 24;
 /**
  * Loan details per `aggregate3`.
  *
  * Sized to MAX_ASSETS_PER_TICK rather than the other passes' 100 (Codex #1993
- * r1). Every loan contributes at most one distinct asset, so a chunk of N can
+ * r1). A loan contributes at most two distinct assets, so a chunk of N can
  * overshoot the cap by at most N-1 decoded loan structs — and decoding is the
  * CPU this issue is about, not the round-trip. At 100 a book whose first 24
  * loans all carry different collateral decoded 76 structs the old sequential
@@ -198,8 +200,17 @@ async function loadConfig(
   };
 }
 
-/** Distinct ERC-20 collateral assets across the Active loans on this chain
- *  (deduped, capped at MAX_ASSETS_PER_TICK), walked from a loan that moves
+/** What the active-loan walk found. `unread` counts the loans whose details
+ *  did not answer: their assets may be missing from this run. */
+export interface LoanAssets {
+  readonly assets: Address[];
+  readonly cutShort: boolean;
+  readonly unread: number;
+}
+
+/** Distinct ERC-20 assets, lent and pledged, across the Active loans on this
+ *  chain (a lent asset needs its own tier: some steps, such as a lender's
+ *  advance, ask for both of a loan's assets at the top tier; deduped, capped at MAX_ASSETS_PER_TICK), walked from a loan that moves
  *  each run and stopped at `stopAtMs` (#2572 r8, `runWindow.ts` rules 2 and 3).
  *
  *  Each page's loans are read for their assets before the next page, so a
@@ -207,12 +218,12 @@ async function loadConfig(
  *  moving start reaches the rest of the book on later runs. The same start
  *  also moves which assets the cap admits: from loan 0 every run, an asset
  *  first held only past the cap's reach was never evaluated at all. */
-export async function activeCollateralAssets(
+export async function activeLoanAssets(
   client: PublicClient,
   diamond: Address,
   run = 0,
   stopAtMs: number = Number.POSITIVE_INFINITY,
-): Promise<{ assets: Address[]; cutShort: boolean }> {
+): Promise<LoanAssets> {
   let total: bigint;
   try {
     total = (await client.readContract({
@@ -221,13 +232,14 @@ export async function activeCollateralAssets(
       functionName: 'getActiveLoansCount',
     })) as bigint;
   } catch {
-    return { assets: [], cutShort: false };
+    return { assets: [], cutShort: false, unread: 0 };
   }
-  if (total === 0n) return { assets: [], cutShort: false };
+  if (total === 0n) return { assets: [], cutShort: false, unread: 0 };
 
   const seen = new Set<string>();
   const out: Address[] = [];
   let cutShort = false;
+  let unread = 0;
   for (const { cursor, limit } of pagedWalk(total, SCAN_PAGE, run)) {
     if (out.length >= MAX_ASSETS_PER_TICK) break;
     if (Date.now() >= stopAtMs) {
@@ -248,16 +260,19 @@ export async function activeCollateralAssets(
     }
     if (ids.length === 0) continue;
     // eslint-disable-next-line no-await-in-loop
-    if (await collectPageAssets(client, diamond, ids, stopAtMs, seen, out)) {
+    const page = await collectPageAssets(client, diamond, ids, stopAtMs, seen, out);
+    unread += page.unread;
+    if (page.cutShort) {
       cutShort = true;
       break;
     }
   }
-  return { assets: out, cutShort };
+  return { assets: out, cutShort, unread };
 }
 
-/** Add the distinct ERC-20 collateral assets of `ids` to `out`, stopping at
- *  MAX_ASSETS_PER_TICK. Returns true when `stopAtMs` cut it short. */
+/** Add the distinct ERC-20 assets of the loans `ids` to `out`, stopping at
+ *  MAX_ASSETS_PER_TICK. Says whether `stopAtMs` cut it short, and how many
+ *  loans did not answer. */
 async function collectPageAssets(
   client: PublicClient,
   diamond: Address,
@@ -265,13 +280,21 @@ async function collectPageAssets(
   stopAtMs: number,
   seen: Set<string>,
   out: Address[],
-): Promise<boolean> {
+): Promise<{ cutShort: boolean; unread: number }> {
+  let unread = 0;
+  const keep = (asset: Address, assetType: number): void => {
+    const key = asset.toLowerCase();
+    if (assetType !== ASSET_TYPE_ERC20 || key === zeroAddress) return;
+    if (out.length >= MAX_ASSETS_PER_TICK || seen.has(key)) return;
+    seen.add(key);
+    out.push(asset);
+  };
   // BATCHED, but still chunk-by-chunk so the MAX_ASSETS_PER_TICK cap can
   // short-circuit (#1896).
   //
   // This was one `getLoanDetails` per active loan, sequentially — 50 per chain
   // against the fixture, and one subrequest each against a 50-per-invocation
-  // ceiling, all of it to answer a question about DISTINCT collateral assets
+  // ceiling, all of it to answer a question about DISTINCT assets
   // that a handful of loans usually settles. The per-selector attribution put
   // this pass at 428 requests per tick with 1% of them on a transaction path.
   //
@@ -281,7 +304,7 @@ async function collectPageAssets(
   // problem for another. Chunking keeps both properties — one subrequest per
   // DETAIL_CHUNK loans, and the walk still stops at the cap.
   for (let i = 0; i < ids.length && out.length < MAX_ASSETS_PER_TICK; i += DETAIL_CHUNK) {
-    if (Date.now() >= stopAtMs) return true;
+    if (Date.now() >= stopAtMs) return { cutShort: true, unread };
     const chunk = ids.slice(i, i + DETAIL_CHUNK);
     // eslint-disable-next-line no-await-in-loop
     const results = await batchedRead(
@@ -296,24 +319,25 @@ async function collectPageAssets(
     );
     for (const r of results) {
       if (out.length >= MAX_ASSETS_PER_TICK) break;
-      // Per-loan failure isolation, unchanged: the old code's `catch` skipped
-      // the loan and continued, and a failed batch entry does the same.
-      if (!r || r.status !== 'success') continue;
+      // Per-loan failure isolation: a loan that does not answer is counted and
+      // the rest of the page still read.
+      if (!r || r.status !== 'success') {
+        unread += 1;
+        continue;
+      }
       const loan = r.result as {
+        assetType: number;
+        principalAsset: Address;
         collateralAsset: Address;
         collateralAssetType: number;
         status: number;
       };
       if (loan.status !== LOAN_STATUS_ACTIVE) continue;
-      if (loan.collateralAssetType !== ASSET_TYPE_ERC20) continue;
-      const key = loan.collateralAsset.toLowerCase();
-      if (key === '0x0000000000000000000000000000000000000000') continue;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(loan.collateralAsset);
+      keep(loan.collateralAsset, loan.collateralAssetType);
+      keep(loan.principalAsset, loan.assetType);
     }
   }
-  return false;
+  return { cutShort: false, unread };
 }
 
 /**
@@ -651,24 +675,65 @@ const PRIVATE_ROUTE_ALERT_REPEAT_SEC = 6 * 3600;
  *  once, not every run. */
 const privateRouteAlertCleared = new Set<number>();
 
-/** The collateral assets of the chain's open ERC-20 offers (the indexer's
- *  record), and the assets named in `CONFIDENCE_EXTRA_ASSETS` (comma list):
- *  with the active loans' collateral, every asset the pass covers. */
-async function offeredAndAskedAssets(env: Env, chainId: number): Promise<Address[]> {
-  const out: string[] = [];
-  try {
-    const rows = await env.DB.prepare(
-      `SELECT DISTINCT collateral_asset AS asset FROM offers
-         WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND collateral_asset_type = 0`,
-    )
-      .bind(chainId)
-      .all<{ asset: string }>();
-    for (const r of rows.results ?? []) out.push(r.asset);
-  } catch (err) {
-    console.error(`[keeper] liq-confidence chain=${chainId} open offers unreadable: ${redactedError(err, { stack: false }).slice(0, 200)}`);
+/** `CONFIDENCE_EXTRA_ASSETS`'s assets for `chainId`: a comma list whose
+ *  entries are `0xaddress` (every chain) or `chainId:0xaddress` (that chain
+ *  only). An entry of neither shape is returned in `refused`, never guessed. */
+export function extraConfidenceAssets(raw: string | undefined, chainId: number): { assets: Address[]; refused: string[] } {
+  const assets: Address[] = [];
+  const refused: string[] = [];
+  for (const entry of (raw ?? '').split(',').map((e) => e.trim())) {
+    if (entry === '') continue;
+    const m = /^(?:([1-9][0-9]*):)?(0x[0-9a-fA-F]{40})$/.exec(entry);
+    if (m === null) refused.push(entry);
+    else if (m[1] === undefined || Number(m[1]) === chainId) assets.push(m[2] as Address);
   }
-  for (const a of (env.CONFIDENCE_EXTRA_ASSETS ?? '').split(',')) out.push(a.trim());
-  return out.filter((a): a is Address => /^0x[0-9a-fA-F]{40}$/.test(a) && !/^0x0{40}$/.test(a));
+  return { assets, refused };
+}
+
+/** The ERC-20 assets, lent and taken as collateral, of the chain's open offers
+ *  and active Auto-lend slots (the indexer's record), and the assets named in
+ *  `CONFIDENCE_EXTRA_ASSETS`: with the active loans' assets, every asset the
+ *  pass covers. An asset must be read before its first loan, since a tier is
+ *  earned over days. Offers and slots are read apart, so one that fails leaves
+ *  the other's assets covered. */
+export async function bookAndAskedAssets(env: Env, chainId: number): Promise<Address[]> {
+  const out: string[] = [];
+  const add = async (what: string, sql: string): Promise<void> => {
+    try {
+      const rows = await env.DB.prepare(sql).bind(chainId).all<{ asset: string }>();
+      for (const r of rows.results ?? []) out.push(r.asset);
+    } catch (err) {
+      console.error(`[keeper] liq-confidence chain=${chainId} ${what} unreadable: ${redactedError(err, { stack: false }).slice(0, 200)}`);
+    }
+  };
+  await add(
+    'open offers',
+    `SELECT collateral_asset AS asset FROM offers
+       WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND collateral_asset_type = 0
+     UNION
+     SELECT lending_asset AS asset FROM offers
+       WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND asset_type = 0`,
+  );
+  // A basket slot's own collateral column is the zero address, dropped below;
+  // the assets it accepts are its rows in basket_slot_assets.
+  await add(
+    'Auto-lend slots',
+    `SELECT lending_asset AS asset FROM auto_lend_slot WHERE chain_id = ?1 AND active = 1
+     UNION
+     SELECT collateral_asset AS asset FROM auto_lend_slot WHERE chain_id = ?1 AND active = 1
+     UNION
+     SELECT a.asset AS asset FROM basket_slot_assets a
+       JOIN auto_lend_slot s ON s.chain_id = a.chain_id AND s.owner = a.owner
+         AND s.lending_asset = a.lending_asset AND s.slot = a.slot AND s.collateral_asset = '${zeroAddress}'
+       WHERE a.chain_id = ?1 AND s.active = 1`,
+  );
+  const extra = extraConfidenceAssets(env.CONFIDENCE_EXTRA_ASSETS, chainId);
+  if (extra.refused.length > 0) {
+    console.error(
+      `[keeper] liq-confidence CONFIDENCE_EXTRA_ASSETS: ${extra.refused.length} entr${extra.refused.length === 1 ? 'y is' : 'ies are'} neither 0xaddress nor chainId:0xaddress and not read`,
+    );
+  }
+  return [...out, ...extra.assets].filter((a): a is Address => /^0x[0-9a-fA-F]{40}$/.test(a) && a.toLowerCase() !== zeroAddress);
 }
 
 async function runRelayForChain(
@@ -757,15 +822,18 @@ async function runRelayForChain(
 
   // Discovery reads before anything is quoted or sent, so it stops at the
   // read cutoff (#2572 r8, rule 3) and the assets it found are still evaluated.
-  const { assets: loanAssets, cutShort } = await activeCollateralAssets(client, diamond, run, readCutoffMs(deadlineMs));
+  const { assets: loanAssets, cutShort, unread } = await activeLoanAssets(client, diamond, run, readCutoffMs(deadlineMs));
   if (cutShort) {
     console.log(
       `[keeper] liq-confidence chain=${chain.name} read cutoff reached during asset discovery; evaluating ${loanAssets.length} asset(s) found, the rest of the book next run`,
     );
   }
+  if (unread > 0) {
+    console.warn(`[keeper] liq-confidence chain=${chain.name} ${unread} active loan(s) did not answer; an asset only they name is not read this run`);
+  }
   const seen = new Set<string>();
   const assets: Address[] = [];
-  for (const a of [...loanAssets, ...(await offeredAndAskedAssets(env, chain.id))]) {
+  for (const a of [...loanAssets, ...(await bookAndAskedAssets(env, chain.id))]) {
     const k = a.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
