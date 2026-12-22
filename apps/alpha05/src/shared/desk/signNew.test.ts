@@ -5,6 +5,10 @@ import { IndexerUnavailable, type IndexerPoster } from '../reads/world/indexerCl
 import {
   identityOf,
   listSignedOrder,
+  openToAllTime,
+  opensToAll,
+  SIGNED_FILL_SELECTOR,
+  signedFormatOf,
   refusalSentence,
   signBlockers,
   signDraftFrom,
@@ -33,7 +37,7 @@ const ctx: TicketContext = {
 };
 const NOW = 1_000_000n;
 /** #3327 — the live fees and the signer's cancel floor a review signs against. */
-const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n }, cancelFloor: 0n };
+const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n }, cancelFloor: 0n, stampBasis: null };
 
 function draftOf(patch: Partial<TicketInput> = {}) {
   const input: TicketInput = { ...DEFAULT_TICKET, amount: '0.5', collateral: '250', rate: '6', mode: 'sign', ...patch };
@@ -114,6 +118,13 @@ describe('signedOrderFrom', () => {
     expect(o).toMatchObject({ offerType: '1', collateralAmount: '250000000', collateralAmountMax: '250000000', amount: o.amountMax });
   });
 
+  it('#4475 — a borrower’s order signs the stamp read with its terms; a lender’s signs none', () => {
+    const stamp = { lineBps: 8_000, discountBps: 350 };
+    expect(signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp } })).toMatchObject({ minLiquidationLtvBps: '8000', maxLiqDiscountBps: '350' });
+    expect(signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, TERMS)).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
+    expect(signedOrderFrom(draftOf({ side: 'lender' }), ME, 1n, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp } })).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
+  });
+
   it('refuses every shape a signed order cannot carry', () => {
     const d = draftOf();
     expect(() => signedOrderFrom({ ...d, expiresAt: 0n }, ME, 1n, TERMS)).toThrow('expiry');
@@ -190,6 +201,23 @@ describe('the review', () => {
     const unread = signNewReceipt(sign, read({ kind: 'unread', reason: 'rpc down' }), amount, copy);
     expect(unread.rows[6]!.value).toEqual({ kind: 'unknown', why: 'rpc down' });
     expect(unread.consequences.some((c) => typeof c === 'string' && c.startsWith('signNew.short'))).toBe(false);
+  });
+
+  it('#4475 — a borrower’s order states its line and discount only for priced collateral', () => {
+    const free = read({ kind: 'read', amount: 10n ** 18n });
+    const liquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp: { lineBps: 8_000, discountBps: 350 } } }, { nonce: 9n });
+    const rows = signNewReceipt(liquid, free, amount, copy).rows;
+    expect(rows.map((x) => x.label)).toEqual(expect.arrayContaining(['openingStamp.rowLine', 'openingStamp.rowDiscount']));
+    // A lender fills it later, so the rows leave what the figures do to the fill (Codex #4490 r4).
+    expect(rows.filter((x) => x.label.startsWith('openingStamp.')).map((x) => (x.value.kind === 'text' ? x.value.text : ''))).toEqual([
+      'openingStamp.lineLater(80)',
+      'openingStamp.discountLater(3.5)',
+    ]);
+    // No market price now: no stamp read, no bound signed, and one row saying so.
+    const illiquid = signDraftFrom(draftOf({ side: 'borrower' }), 84532, ME, { ...TERMS, stampBasis: { lendingClass: 'liquid', collateralClass: 'illiquid', stamp: null } }, { nonce: 9n });
+    expect(illiquid.order).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
+    const lines = signNewReceipt(illiquid, free, amount, copy).rows.filter((x) => x.label.startsWith('openingStamp.'));
+    expect(lines).toEqual([expect.objectContaining({ label: 'openingStamp.rowLine', value: { kind: 'text', text: 'openingStamp.notLiquidLater' } })]);
   });
 });
 
@@ -333,3 +361,72 @@ describe('a private order’s review (#4204)', () => {
   });
 });
 
+describe('a private order that opens to any wallet (#4810)', () => {
+  const FRIEND = '0x00000000000000000000000000000000000000d4' as Hex;
+  const draft = draftOf({ mode: 'private', taker: FRIEND });
+  const opensAt = NOW + 86_400n;
+  const me = identityOf(84532, ME);
+  const read = (chainNow: bigint): SignReview => ({ chainNow, free: { kind: 'read', amount: 10n ** 18n }, readAt: 1 });
+
+  it('signs the open time after the taker, and only with a taker before the lapse', () => {
+    const o = signedOrderFrom(draft, ME, 1n, TERMS, FRIEND, opensAt);
+    expect(o.allowedTaker).toBe(FRIEND);
+    expect(o.openToAllAt).toBe(String(opensAt));
+    expect(opensToAll(o)).toBe(true);
+    expect(openToAllTime(o)).toBe(opensAt);
+    expect(opensToAll(signedOrderFrom(draft, ME, 1n, TERMS, FRIEND))).toBe(false);
+    expect(() => signedOrderFrom(draft, ME, 1n, TERMS, null, opensAt)).toThrow();
+    expect(() => signedOrderFrom(draft, ME, 1n, TERMS, FRIEND, draft.expiresAt)).toThrow();
+  });
+
+  it('publishes only an order that opens, and by default then', () => {
+    expect(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt }).publish).toBe(true);
+    expect(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt, publish: false }).publish).toBe(false);
+    expect(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, publish: true }).publish).toBe(false);
+  });
+
+  it('needs the book only when it is scheduled there, and stops once the open time passed', () => {
+    const scheduled = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
+    const linkOnly = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt, publish: false });
+    expect(signBlockers(scheduled, read(NOW), { identity: me, bookConfigured: false })).toEqual(['no-book']);
+    expect(signBlockers(linkOnly, read(NOW), { identity: me, bookConfigured: false })).toEqual([]);
+    expect(signBlockers(scheduled, read(opensAt), { identity: me, bookConfigured: true })).toEqual(['opened']);
+  });
+
+  it('states the open time as binding and the publication as the maker’s choice, with two prompts when scheduled', () => {
+    const scheduled = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
+    const r = signNewReceipt(scheduled, read(NOW), amount, copy);
+    expect(r.prompts).toBe(2);
+    expect(r.rows.find((x) => x.label === 'signNew.rowOpensToAll')).toMatchObject({ binding: true });
+    expect(r.rows.find((x) => x.label === 'signNew.rowPublication')).toMatchObject({ binding: false, value: { kind: 'text', text: 'signNew.publishScheduled' } });
+    expect(r.consequences).toContain('signNew.publishNote');
+    const linkOnly = signNewReceipt(signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt, publish: false }), read(NOW), amount, copy);
+    expect(linkOnly.prompts).toBe(1);
+    expect(linkOnly.consequences).toContain('signNew.privateOpensNote');
+  });
+
+  it('sends the consent with the order, and names the book’s publication refusals', async () => {
+    const sign = signDraftFrom(draft, 84532, ME, TERMS, { nonce: 1n, taker: FRIEND, openToAllAt: opensAt });
+    const seen: unknown[] = [];
+    const poster: IndexerPoster = {
+      origin: 'https://index.test',
+      postJson: async (path, body) => {
+        seen.push({ path, body });
+        return { status: 201, body: { orderHash: sign.orderHash }, reference: null };
+      },
+    };
+    const rec = { identity: sign.identity, chainId: 84532, order: sign.order, orderHash: sign.orderHash, signature: '0xabcd' as Hex };
+    await listSignedOrder(poster, rec, '0x1234');
+    expect(seen).toEqual([{ path: '/signed-offers', body: { chainId: 84532, order: sign.order, signature: '0xabcd', publication: '0x1234' } }]);
+    expect(refusalSentence('publication-withdrawn', copy)).toBe('signNew.refusedWithdrawn');
+    expect(refusalSentence('publication-consent-missing', copy)).toBe('signNew.refusedConsent');
+    expect(refusalSentence('bad-publication-signature', copy)).toBe('signNew.refusedConsent');
+  });
+
+  it('reads the signed-order format from the routed accept', () => {
+    expect(signedFormatOf(new Set([SIGNED_FILL_SELECTOR]), null)).toBe('current');
+    expect(signedFormatOf(new Set(['0x12345678']), null)).toBe('earlier');
+    expect(signedFormatOf(null, null)).toBe('reading');
+    expect(signedFormatOf(undefined, 'rpc down')).toEqual({ unread: 'rpc down' });
+  });
+});

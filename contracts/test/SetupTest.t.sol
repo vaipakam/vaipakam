@@ -17,6 +17,27 @@ import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
+import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
+import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
+import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
+import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
+import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
+import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
+import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
+import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
+import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
+import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
+import {SignedCollectionOfferFacet} from "../src/facets/SignedCollectionOfferFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
+import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
+import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -78,6 +99,7 @@ import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -215,6 +237,10 @@ import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.s
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
 import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
@@ -316,6 +342,29 @@ contract SetupTest is Test {
             InteractionRewardsFacet(address(diamond)).setInteractionLaunchTimestamp(block.timestamp);
         }
     }
+    /// @dev #4829 — answer every asset's effective liquidity tier with
+    ///      `tier` (a selector-wide mock; a per-asset mock of the same read
+    ///      still wins). Test tokens have no pools or confidence readings and
+    ///      read tier 0, which the lowest tier allowed in a basket refuses
+    ///      under every setting (VLT-179).
+    function mockBasketTiers(uint8 tier) internal {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector),
+            abi.encode(tier)
+        );
+    }
+
+    /// @dev #4829 — the basket suites' tier setup: every asset reads tier 1,
+    ///      which keeps tier 0's liquidation line, so the basket figures the
+    ///      suites assert do not move, and the lowest tier allowed in a
+    ///      basket is set to 1, the value the deploy writes on a test network.
+    function admitBasketTiers() internal {
+        mockBasketTiers(1);
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketLowestTier(1);
+    }
+
     function mockOracleLiquidity(
         address asset,
         LibVaipakam.LiquidityStatus status
@@ -564,7 +613,11 @@ contract SetupTest is Test {
 
         // Deploy facets
         cutFacet = DiamondCutFacet(ArtifactDeploy.deploy(type(DiamondCutFacet).name));
-        diamond = new VaipakamDiamond(owner, address(cutFacet));
+        // From the artifact, so the Diamond's creation code is not embedded in
+        // every suite that inherits this one (solc "Tag too large", #4537 A3a).
+        diamond = VaipakamDiamond(
+            payable(ArtifactDeploy.deploy(type(VaipakamDiamond).name, abi.encode(owner, address(cutFacet))))
+        );
 
         offerCreateFacet = OfferCreateFacet(ArtifactDeploy.deploy(type(OfferCreateFacet).name));
         offerParallelSaleFacet = OfferParallelSaleFacet(ArtifactDeploy.deploy(type(OfferParallelSaleFacet).name));
@@ -705,7 +758,7 @@ contract SetupTest is Test {
         // Deploy vault impl
         vaultImpl = VaipakamVaultImplementation(
             ArtifactDeploy.deploy(
-                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none())
+                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet())
             )
         );
 
@@ -732,7 +785,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](162);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](188);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1503,6 +1556,152 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(ConfidenceTierFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getConfidenceTierFacetSelectors()
+        });
+        // #3851 — the loan's opening record, split off LoanFacet (EIP-170).
+        cuts[162] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLoanOpenRecordFacetSelectors()
+        });
+        // #4475 — the cadence rule's host, split off OfferPreviewFacet (EIP-170).
+        cuts[163] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getCadenceAdmissionFacetSelectors()
+        });
+        // #4083 — one pool's part in a reading, split off ConfidenceTierFacet.
+        cuts[164] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConfidenceReadingFacetSelectors()
+        });
+        // #4132 — the rate auction.
+        cuts[165] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RateAuctionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRateAuctionFacetSelectors()
+        });
+        cuts[166] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRateAuctionSettleFacetSelectors()
+        });
+        // #3334 — the grace-period sale.
+        cuts[167] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(GraceSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getGraceSaleFacetSelectors()
+        });
+        cuts[168] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getGraceSaleQuoteFacetSelectors()
+        });
+        // #4537 — basket loans: the switch and the collateral reads.
+        cuts[169] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketFacetSelectors()
+        });
+        cuts[170] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketOfferFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketOfferFacetSelectors()
+        });
+        // #4537 A3b — opening a basket loan's collateral, and the basket accept.
+        cuts[171] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketLoanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketLoanFacetSelectors()
+        });
+        cuts[172] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketAcceptFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketAcceptFacetSelectors()
+        });
+        // #4537 A3c — accepting a lender's signed basket offer.
+        cuts[173] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketSignedOfferFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketSignedOfferFacetSelectors()
+        });
+        // #4537 A3d — a lender's basket Auto-lend slot.
+        cuts[174] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketSlotFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketSlotFacetSelectors()
+        });
+        cuts[175] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketSaleFacetSelectors()
+        });
+        cuts[176] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketLiquidationFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketLiquidationFacetSelectors()
+        });
+        cuts[177] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketReduceFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketReduceFacetSelectors()
+        });
+        // #4537 A3b-2 — the basket match.
+        cuts[178] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketMatchFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketMatchFacetSelectors()
+        });
+        cuts[179] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketSlotMatchFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketSlotMatchFacetSelectors()
+        });
+        // #4537 part C3 — the basket open-loan sale and its public entries.
+        cuts[180] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketOpenSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketOpenSaleFacetSelectors()
+        });
+        cuts[181] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketOpenStepFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketOpenStepFacetSelectors()
+        });
+        // #4537 part C3b — the basket steps the holder chooses.
+        cuts[182] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketHolderStepFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketHolderStepFacetSelectors()
+        });
+        // #4537 part C3c — the exit instruction run on a basket, and its plan.
+        cuts[183] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketExitFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketExitFacetSelectors()
+        });
+        cuts[184] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketExitPlanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketExitPlanFacetSelectors()
+        });
+        // #4537 part C4 — the in-kind split of a basket close-out.
+        cuts[185] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketInKindFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketInKindFacetSelectors()
+        });
+        // #4734 — the signed collection offer's fill, split off CollectionOfferFacet.
+        cuts[186] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SignedCollectionOfferFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSignedCollectionOfferFacetSelectors()
+        });
+        // #4734 — the offer-to-offer match preview, split off OfferMatchFacet.
+        cuts[187] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getMatchPreviewFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

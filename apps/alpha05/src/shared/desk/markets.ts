@@ -24,6 +24,7 @@ import { ASSET_ERC20, OFFER_TYPE_LENDER, type LiveLoanRow } from '../positions/m
 import type { IndexerClient } from '../reads/world/indexerClient';
 import { bookRowFrom, lapsed, type BookRow } from '../offers/book';
 import type { BookLink } from '../offers/bookLinks';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 type Json = Record<string, unknown>;
@@ -231,7 +232,8 @@ export function deskLadder(
   m: Pick<Market, 'lending' | 'collateral' | 'durationDays'>,
   nowSec: number,
   links: ReadonlyMap<string, BookLink> | null = null,
-  fitsTerm: (row: BookRow) => boolean = (row) => row.durationDays === BigInt(m.durationDays),
+  // #4734 — the term a fill at `nowSec` binds, through the one rule.
+  fitsTerm: (row: BookRow) => boolean = (row) => offerTermNow(row, nowSec) === m.durationDays,
 ): DeskLadder {
   const leftOut: LadderLeftOut = { expired: 0, notThisMarket: 0, moved: 0, vehicle: 0, takeover: 0, filled: 0 };
   const asks: BookRow[] = [];

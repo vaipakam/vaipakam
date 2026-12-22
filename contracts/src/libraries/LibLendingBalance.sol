@@ -107,7 +107,7 @@ library LibLendingBalance {
             if (k == ik) continue;
             LibVaipakam.IntentKey storage t = s.intentKeyTuple[k];
             uint64 d = LibMarketLedger.closingDay(
-                s.lenderIntent[t.owner][t.lendingAsset][t.collateralAsset][t.slot].lendUntil
+                LibVaipakam.intentAt(s, t.owner, t.lendingAsset, t.collateralAsset, t.slot).lendUntil
             );
             if (d == 0 || d < today) continue;
             bool found;
@@ -138,7 +138,7 @@ library LibLendingBalance {
         bytes32 ik = LibVaipakam.intentKeyHash(owner, lendingAsset, collateralAsset, slot);
         bytes32[] storage list = s.assetSlotKeys[owner][lendingAsset];
         uint256 pos = s.assetSlotPos[ik];
-        if (s.lenderIntent[owner][lendingAsset][collateralAsset][slot].active) {
+        if (LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot).active) {
             s.ownerIntentKeys[owner].add(ik);
             if (pos == 0) {
                 list.push(ik);
@@ -167,7 +167,7 @@ library LibLendingBalance {
         uint256 floor;
         for (uint256 i; i < list.length; ++i) {
             LibVaipakam.IntentKey storage t = s.intentKeyTuple[list[i]];
-            uint256 m = s.lenderIntent[t.owner][t.lendingAsset][t.collateralAsset][t.slot].minFillAmount;
+            uint256 m = LibVaipakam.intentAt(s, t.owner, t.lendingAsset, t.collateralAsset, t.slot).minFillAmount;
             if (floor == 0 || m < floor) floor = m;
         }
         s.lenderLedger[owner][lendingAsset].floor = floor > type(uint128).max ? type(uint128).max : uint128(floor);
@@ -203,7 +203,7 @@ library LibLendingBalance {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         w = s.lendingWaitingSince[owner][lendingAsset];
-        uint64 t = s.lenderIntent[owner][lendingAsset][collateralAsset][slot].termsSetAt;
+        uint64 t = LibVaipakam.intentAt(s, owner, lendingAsset, collateralAsset, slot).termsSetAt;
         if (t > w) w = t;
     }
 

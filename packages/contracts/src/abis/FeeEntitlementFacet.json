@@ -4,9 +4,56 @@
     "name": "chargeFullTariff",
     "inputs": [
       {
-        "name": "offerId",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "t",
+        "type": "tuple",
+        "internalType": "struct LibCarried.TariffTerms",
+        "components": [
+          {
+            "name": "offerId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "isLenderOffer",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "lendingAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "durationDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "creatorHolder",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "creatorFull",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "creatorMaxCStar",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "creatorAllowDowngrade",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "matchLenderOfferId",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
       },
       {
         "name": "loanId",
@@ -25,11 +72,6 @@
       },
       {
         "name": "effectivePrincipal",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "matchLenderOfferId",
         "type": "uint256",
         "internalType": "uint256"
       }

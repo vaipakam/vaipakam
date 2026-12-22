@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { useAccount, usePublicClient } from 'wagmi';
+import { signedTakerStage } from '@vaipakam/lib/signedOfferWire';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
@@ -9,7 +10,8 @@ import { useContacts } from '../../shared/contacts/contacts';
 import { withNickname } from '../../shared/contacts/contactText';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence } from '../../shared/desk/cancelSigned';
-import { bookOrderFromLink, checkMakerSignature, isNamedTaker, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
+import { bookOrderFromLink, checkMakerSignature, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
+import { openToAllTime, opensToAll } from '../../shared/desk/signNew';
 import { SIGNED_LENDER } from '../../shared/desk/signedOrder';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
@@ -17,7 +19,7 @@ import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
 import { useStoredValue } from '../../shared/tx/txStore';
-import { formatBps } from '../../shared/ui/format';
+import { formatBps, formatUtc } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 
 type Hex = `0x${string}`;
@@ -49,7 +51,9 @@ interface Slot {
  * signed-order acceptance with every check it runs (Terms, sanctions, risk
  * consent, collateral, fees, the protocol's own preview of the fill); any
  * other wallet is told the offer is for another wallet, and the protocol
- * would refuse its fill anyway.
+ * would refuse its fill anyway. An order that opens to any wallet (#4810)
+ * says from when, and from that time on the chain's clock any wallet but
+ * the signer is offered the same review.
  */
 export function PrivatePage() {
   const copy = useCopy();
@@ -134,7 +138,26 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   const onNetwork = connected && chainId === offer.chainId && own !== null && walletChain !== null && own.chainId === offer.chainId;
   const viewer = own?.account ?? address ?? null;
   const signerIsYou = viewer !== null && viewer.toLowerCase() === o.signer;
-  const named = isNamedTaker(o, viewer);
+  // #4810 — an order may open to any wallet at a stated time. Who may take
+  // it is decided on the chain's clock, so the page reads the latest block
+  // rather than this device's clock; until that read answers, only the named
+  // wallet is offered the review (the protocol's own preview checks again).
+  const opens = opensToAll(o);
+  const opensAt = openToAllTime(o);
+  const chainNow = useQuery({
+    queryKey: ['privateChainNow', offer.chainId],
+    queryFn: async () => (await client!.getBlock({ blockTag: 'latest' })).timestamp,
+    enabled: (opens || o.listOpenAt !== '0') && client !== undefined,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+  const openNow = opens && chainNow.data !== undefined && chainNow.data >= opensAt;
+  // #4810 (Codex #4884 r3) — who may take it, by the one off-chain copy of
+  // the contract's taker rule (`signedTakerStage`), at the chain's clock.
+  // Before that read answers, no stated time counts as reached (clock 0), so
+  // only the named wallet passes. This app sends no list proof, so a listed
+  // wallet that is not the named one waits for the open time.
+  const mayTake = viewer !== null && signedTakerStage(o, viewer, chainNow.data ?? 0n) === null;
   // #4811: the maker under the reader's own nickname for them, only once the
   // signature proves the link came from that wallet; an unproven link names
   // a maker it may not be from, and a familiar name would lend it trust.
@@ -153,7 +176,10 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   const rows: { label: CopyKey; value: string; testId: string }[] = [
     { label: 'privateLink.rowNetwork', value: chainName, testId: 'private-network' },
     { label: signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed', value: maker, testId: 'private-maker' },
-    { label: 'privateLink.rowTaker', value: o.allowedTaker, testId: 'private-taker' },
+    { label: opens ? 'privateLink.rowTakerUntil' : 'privateLink.rowTaker', value: o.allowedTaker, testId: 'private-taker' },
+    ...(opens
+      ? [{ label: 'privateLink.rowOpensToAll' as CopyKey, value: format(openNow ? 'privateLink.openedToAll' : 'privateLink.opensToAllAt', { at: formatUtc(opensAt) }), testId: 'private-opens' }]
+      : []),
     { label: 'privateLink.rowOrder', value: orderSentence(o, amount, copy, true), testId: 'private-terms' },
     { label: 'privateLink.rowLapses', value: lapseText(o, copy), testId: 'private-lapses' },
     {
@@ -213,14 +239,16 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
           {format('privateLink.signerIsYou', { taker: o.allowedTaker })}
         </p>
       )}
-      {onNetwork && !signerIsYou && !named && (
+      {onNetwork && !signerIsYou && !mayTake && (
         <div data-testid="private-other-wallet">
           <Notice tone="danger" tier="A">
-            {format('privateLink.otherWallet', { taker: o.allowedTaker, viewer: viewer ?? '' })}
+            {opens
+              ? format('privateLink.otherWalletUntil', { taker: o.allowedTaker, viewer: viewer ?? '', at: formatUtc(opensAt) })
+              : format('privateLink.otherWallet', { taker: o.allowedTaker, viewer: viewer ?? '' })}
           </Notice>
         </div>
       )}
-      {onNetwork && named && own !== null && walletChain !== null && signature !== 'invalid' && signature !== 'checking' && (
+      {onNetwork && !signerIsYou && mayTake && own !== null && walletChain !== null && signature !== 'invalid' && signature !== 'checking' && (
         <>
           {termsOpen && termsGate.session && (
             <TermsPrompt

@@ -192,6 +192,21 @@
             "name": "collateralAmount",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "borrowerOffer",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }

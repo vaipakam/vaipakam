@@ -118,7 +118,7 @@
     "name": "preInteraction",
     "inputs": [
       {
-        "name": "",
+        "name": "order",
         "type": "tuple",
         "internalType": "struct IOrderMixin.Order",
         "components": [
@@ -185,7 +185,7 @@
         "internalType": "uint256"
       },
       {
-        "name": "",
+        "name": "takingAmount",
         "type": "uint256",
         "internalType": "uint256"
       },

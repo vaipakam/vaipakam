@@ -973,7 +973,10 @@ journalctl -u vaipakam-keeper -f
 3. **Per-pass flags** are each the owner's decision: `GRACE_DEFAULT_ENABLED`
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
-   re-commit step, #3629), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
+   re-commit step, #3629), `BASKET_MATCH_ENABLED` (the matcher's basket
+   match step, #4537 part D), `BASKET_SLOT_FILL_ENABLED` (the matcher's basket
+   slot fill step, #4537 A3d-2), `MATCH_BUNDLE_ENABLED` (the matcher's bundled
+   send, several matches to a transaction, #4540), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
    loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
    `REWARD_REMIT_ACK_ENABLED` (`remitAck`; its own flag since #3100, so
    disarming remits for the pre-deploy drain leaves the acks running), `REWARD_COMMIT_ENABLED` (`commitmentReport`),
@@ -994,11 +997,12 @@ journalctl -u vaipakam-keeper -f
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
    `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
-   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399); none
-   of them has a cadence of its own),
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399), and
+   its collection run step `CLAIM_RUN_ENABLED` (#4738); none of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
+   `GRACE_SALE_ENABLED` (`graceSale`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
    alerts `PROTECTED_ALERTS_ENABLED`. Since #3379 Stage B2 protected mode is
@@ -1051,6 +1055,9 @@ journalctl -u vaipakam-keeper -f
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`
    arming its `finishFallbackInKind` sends for loans past that end,
+   `AUTOMATION_NOTICE_ENABLED` (inside `preGraceWatcher`, every 15 minutes:
+   tells a borrower once when an automatic step they set has not run as the
+   repayment steps open, and once at the due date; read-only, #4425),
    `ASSET_RANKINGS_ENABLED` (`assetRankings`, hourly at :56: once a UTC day
    per source and mainnet chain, writes the top 500 tokens by market-cap rank
    from two public market-data sources to the shared `asset_ranking` table
@@ -1063,10 +1070,16 @@ journalctl -u vaipakam-keeper -f
    a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
    lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
    deploy as soon as the Diamond exists, not at launch**, so readings count
-   from hour 0. Lending is announced only once each launch asset holds its first two
+   from hour 0. The pass reads the assets on loans, offers and Auto-lend slots,
+   and a fresh Diamond has none, so set `CONFIDENCE_EXTRA_ASSETS` at the same
+   time to every asset that should start earning its tier, lent ones included
+   (`chainId:0xaddress` entries, comma separated; an entry with no chain id
+   applies to every chain). Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
    lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
-   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,
+   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`, and its alert for hours with
+   no verdict on a held step (as many in a row as a loss needs, #4450) is
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED`,
    `REWARD_STAGING_UPKEEP_ENABLED` (`rewardStagingUpkeep`, hourly at :51:
    moves held reward claim days on to payment; its unwind step also needs
    `REWARD_STAGING_UNWIND_ENABLED`), and

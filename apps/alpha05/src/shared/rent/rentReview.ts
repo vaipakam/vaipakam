@@ -39,6 +39,7 @@ import { allowanceSteps } from '../tx/approval';
 import { shortAddress } from '../ui/format';
 import { isListing, rentalCost, type RentalCost } from './rental';
 import { readListingBufferBps, readTodayBufferBps } from './rentReads';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -75,7 +76,7 @@ export interface RentReview {
  *  rents at the listing's own daily fee (the preview reports it as the
  *  amount), for the listing's term. */
 export function reviewCost(r: Pick<RentReview, 'preview' | 'offer' | 'listingBufferBps' | 'todayBufferBps'>): RentalCost {
-  return rentalCost(r.preview.effectivePrincipal, r.offer.durationDays, r.listingBufferBps, r.todayBufferBps);
+  return rentalCost(r.preview.effectivePrincipal, BigInt(offerTermNow(r.offer)), r.listingBufferBps, r.todayBufferBps);
 }
 
 export class NotAListing extends Error {
@@ -98,7 +99,7 @@ export async function readRentReview(own: OwnStateClient, diamond: Hex, offerId:
     r<Hex>((c) => readRiskTermsHash(c, diamond)),
     r<AssetClass>((c) => readAssetClass(c, diamond, offer.lendingAsset)),
     r<AssetClass>((c) => readAssetClass(c, diamond, offer.prepayAsset)),
-    r<bigint>((c) => readGraceSeconds(c, diamond, offer.durationDays)),
+    r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(offerTermNow(offer)))),
     r<bigint>((c) => readListingBufferBps(c, diamond, offerId)),
     r<bigint>((c) => readTodayBufferBps(c, diamond)),
     r<Hex>((c) => readVault(c, diamond, account)),
@@ -106,7 +107,7 @@ export async function readRentReview(own: OwnStateClient, diamond: Hex, offerId:
     r<number>((c) => readAcceptGate(c, diamond, offerId, account)),
     r<number>((c) => readCreatorGate(c, diamond, offerId)),
   ]);
-  const total = rentalCost(preview.effectivePrincipal, offer.durationDays, listingBufferBps, todayBufferBps).total;
+  const total = rentalCost(preview.effectivePrincipal, BigInt(offerTermNow(offer)), listingBufferBps, todayBufferBps).total;
   const approvalSteps =
     funds.allowance >= total
       ? 0

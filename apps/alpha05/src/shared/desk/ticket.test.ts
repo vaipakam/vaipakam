@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createParams } from '../post/postModel';
-import { balanceText, checkTicket, DEFAULT_TICKET, stakeField, ticketDraft, type TicketContext, type TicketInput } from './ticket';
+import { balanceText, checkTicket, DEFAULT_TICKET, openToAllAt, openToAllAtForExpiry, sentOpenToAll, sentPublish, stakeField, ticketDraft, type TicketContext, type TicketInput } from './ticket';
 
 const WETH = '0x00000000000000000000000000000000000000a1' as const;
 const LIQ = '0x00000000000000000000000000000000000000b2' as const;
@@ -140,6 +140,48 @@ describe('a private ticket (#4204)', () => {
 
   it('reads no taker outside private mode', () => {
     expect(checkTicket({ ...filled, mode: 'sign', taker: 'junk' }, at)).toMatchObject({ ok: true, taker: null });
+  });
+});
+
+describe('opening a private order to any wallet (#4810)', () => {
+  const ME = '0x00000000000000000000000000000000000000c3' as const;
+  const FRIEND = '0x00000000000000000000000000000000000000D4';
+  const at = { ...ready, viewer: ME };
+  const priv: TicketInput = { ...filled, mode: 'private', taker: FRIEND, expiry: '7d' };
+
+  it('is a private order’s choice only, counted from the chain’s clock', () => {
+    expect(sentOpenToAll({ mode: 'sign', openToAll: '1d' })).toBe('off');
+    expect(sentOpenToAll({ mode: 'private' })).toBe('off');
+    expect(openToAllAt({ mode: 'private', openToAll: '1d' }, 1_000n)).toBe(1_000n + 86_400n);
+    expect(openToAllAt({ mode: 'private', openToAll: 'off' }, 1_000n)).toBe(0n);
+    expect(openToAllAt({ mode: 'sign', openToAll: '1d' }, 1_000n)).toBe(0n);
+  });
+
+  it('reads the open time from the expiry fixed on the same clock', () => {
+    const expiresAt = 1_000n + 7n * 86_400n;
+    expect(openToAllAtForExpiry({ mode: 'private', openToAll: '3d', expiry: '7d' }, expiresAt)).toBe(1_000n + 3n * 86_400n);
+    expect(openToAllAtForExpiry({ mode: 'private', openToAll: '3d', expiry: 'never' }, expiresAt)).toBe(0n);
+  });
+
+  it('publishes on the book only with an open time, and by default then', () => {
+    expect(sentPublish({ mode: 'private', openToAll: '1h' })).toBe(true);
+    expect(sentPublish({ mode: 'private', openToAll: '1h', publish: false })).toBe(false);
+    expect(sentPublish({ mode: 'private', openToAll: 'off', publish: true })).toBe(false);
+    expect(sentPublish({ mode: 'sign', openToAll: '1h', publish: true })).toBe(false);
+  });
+
+  it('refuses an open time at or after the lapse', () => {
+    expect(checkTicket({ ...priv, openToAll: '7d' }, at)).toEqual({ ok: false, blocker: { code: 'open-after-lapse' } });
+    expect(checkTicket({ ...priv, expiry: '1d', openToAll: '3d' }, at)).toEqual({ ok: false, blocker: { code: 'open-after-lapse' } });
+    expect(checkTicket({ ...priv, openToAll: '3d' }, at)).toMatchObject({ ok: true });
+  });
+
+  it('refuses to sign for a deployment still on the earlier signed-order format', () => {
+    expect(checkTicket(priv, { ...at, signedFormat: 'earlier' })).toEqual({ ok: false, blocker: { code: 'sign-format' } });
+    expect(checkTicket(priv, { ...at, signedFormat: 'reading' })).toEqual({ ok: false, blocker: { code: 'loading' } });
+    expect(checkTicket(priv, { ...at, signedFormat: { unread: 'rpc down' } })).toEqual({ ok: false, blocker: { code: 'unread', reason: 'rpc down' } });
+    expect(checkTicket(priv, { ...at, signedFormat: 'current' })).toMatchObject({ ok: true });
+    expect(checkTicket({ ...filled }, { ...at, signedFormat: 'earlier' })).toMatchObject({ ok: true });
   });
 });
 

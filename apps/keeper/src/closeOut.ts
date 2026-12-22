@@ -65,7 +65,7 @@ import {
   LoanFacetABI,
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
-import { isRevert } from '@vaipakam/lib/contractRevert';
+import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import {
   FORCED_SALE_KIND,
@@ -353,9 +353,9 @@ async function judgeCloseOut(
 }
 
 /** Null when the loan is this role's to close; otherwise the reason not to. */
-function ownerVerdict(role: CloseOutRole, hf: 'above' | 'under-water'): string | null {
+function ownerVerdict(role: CloseOutRole, hf: 'above' | 'under-water' | 'none'): string | null {
   if (role === 'grace') return hf === 'under-water' ? LEFT_TO_LIQUIDATOR : null;
-  return hf === 'above' ? LEFT_TO_GRACE_DEFAULT : null;
+  return hf === 'under-water' ? null : LEFT_TO_GRACE_DEFAULT;
 }
 
 /** Null when the preview shows an ending this role may send; otherwise the
@@ -432,11 +432,17 @@ async function saleVerdict(
   }
 }
 
-/** Where the loan stands against the liquidator's line. Illiquid
- *  collateral has no health factor — the read reverts, and the liquidator
- *  skips such loans too, so a revert reads as above the line. A read that
- *  got no answer is said as such and never guessed. */
-export type HfStanding = 'above' | 'under-water' | { unread: string };
+/** Where the loan stands against the liquidator's line.
+ *
+ *  `none`: the loan has no health factor, so no liquidation can take it and
+ *  the due-date passes may. That is a loan whose assets were not priced when
+ *  it opened, or one with no collateral of its own.
+ *
+ *  Every other refusal is `unread`: a price the contract does not vouch for
+ *  now (stale, diverging, waiting for a cross-check, or no feed, which only a
+ *  loan priced when it opened and whose feed was removed since answers) says nothing about which
+ *  side of the line the loan is on, so it is never taken as healthy. */
+export type HfStanding = 'above' | 'under-water' | 'none' | { unread: string };
 
 export async function hfStanding(
   client: PublicClient,
@@ -454,7 +460,7 @@ export async function hfStanding(
     })) as bigint;
     return hf < HF_LIQUIDATION_THRESHOLD ? 'under-water' : 'above';
   } catch (err) {
-    if (isRevert(err)) return 'above';
+    if (hasNoHealthFactorByDesign(classifyHfReadFailure(err))) return 'none';
     return { unread: describeFailure(err) };
   }
 }

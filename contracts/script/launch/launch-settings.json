@@ -32,6 +32,64 @@
       },
       "change": "ADMIN_ROLE setter (#4150), which after the handover is a Timelock operation at the standard delay",
       "decision": "Owner, 2026-12-02 03:16 UTC: the platform takes no part of the flash fee at launch"
+    },
+    {
+      "id": "grace-schedule",
+      "title": "The grace period after a loan's due date, by loan length: six rows, each a length bound in days (0 = every longer loan) and the grace in seconds",
+      "expected": {
+        "mainnet": {
+          "maxDurationDays": [
+            7,
+            30,
+            90,
+            180,
+            365,
+            0
+          ],
+          "graceSeconds": [
+            21600,
+            86400,
+            259200,
+            604800,
+            1209600,
+            2592000
+          ]
+        },
+        "testnet": {
+          "maxDurationDays": [
+            7,
+            30,
+            90,
+            180,
+            365,
+            0
+          ],
+          "graceSeconds": [
+            21600,
+            86400,
+            259200,
+            604800,
+            1209600,
+            2592000
+          ]
+        }
+      },
+      "change": "ADMIN_ROLE setter setGraceBuckets (all six rows at once, each within its slot's bounds), which after the handover is a Timelock operation at the standard delay. Grace is read live, so a change reaches open loans. The deploy does not set it: testnets get it from the desired-state step, and on a mainnet it is an owner step before launch, which this check holds",
+      "decision": "Owner, 2026-12-13 (#4423): loans under 7 days get 6 hours of grace instead of the compiled 1 hour; the longer rows keep the compiled defaults"
+    },
+    {
+      "id": "basket-lowest-tier",
+      "title": "The lowest liquidity tier an asset may have to enter a basket (1 thinnest, 3 deepest)",
+      "expected": {
+        "mainnet": {
+          "tier": 3
+        },
+        "testnet": {
+          "tier": 1
+        }
+      },
+      "change": "ADMIN_ROLE setter to widen (a thinner tier), which after the handover is a Timelock operation at the standard delay; ADMIN_ROLE or PAUSER_ROLE to narrow, at once. A production chain leaves it unset (reads 3); the deploy writes the test network value while the deployer holds ADMIN_ROLE",
+      "decision": "Owner, 2026-12-21 00:42 UTC: deepest tier only at the mainnet fresh deploy, all three tiers on test networks (VLT-179, PRM-133)"
     }
   ]
 }

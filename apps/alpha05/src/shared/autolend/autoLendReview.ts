@@ -19,6 +19,8 @@ import { allowanceSteps } from '../tx/approval';
 import { addSplit } from '../vault/spendable';
 import { chainValidUntil } from '../tx/deadline';
 import { askThrough } from '../tx/simulate';
+import { assumedProof, assumeSignedOverride } from '../post/vaultCommit';
+import type { RenewalTerms } from './renewal';
 import { readCalmStatus, type CalmStatus } from './calmCheck';
 import type { Posture } from '../capability/types';
 import {
@@ -204,9 +206,19 @@ export async function readAutoLendReview(own: OwnStateClient, diamond: Hex, draf
     // alone: their verdict is known before any prompt, and the whole batch
     // is dry-run again with the approval in place before it is sent.
     const covers = approvalSteps === 0;
-    const dry = await askThrough(own, async (c) =>
-      c.simulateContract({ address: diamond, ...setupCall(draft, minFill, await chainValidUntil(c, 'autoLendSetup'), base, !covers, effective), account }),
-    );
+    // #3379 B3 part 2c-3a — the money added carries the owner's
+    // `LendingBalance` commitment, which is signed only at the send: the dry
+    // run assumes it (the wallet's address answers the vault's signature
+    // check in this one simulation), so every other check runs as it will.
+    const dry = await askThrough(own, async (c) => {
+      const validUntil = await chainValidUntil(c, 'autoLendSetup');
+      return c.simulateContract({
+        address: diamond,
+        ...setupCall(draft, minFill, validUntil, base, !covers, effective, assumedProof(validUntil)),
+        account,
+        stateOverride: assumeSignedOverride(account),
+      });
+    });
     const v = judgeDryRun(dry, true);
     verdict = v.kind === 'ok' && !covers ? { kind: 'needs-approval' } : v;
   }
@@ -315,6 +327,20 @@ export function reviewBlockers(r: AutoLendReview, meta: TokenMetaMap | null, cop
 }
 
 /** The receipt: every figure the setup records, and what it means. */
+/** #3379 B3 part 2c-3a — the renewal terms the money added is signed under,
+ *  each a binding row: the limit (or none), and when there is one, whether
+ *  interest is put back too and until when. Shared with the management
+ *  panel's addition. */
+export function renewalRows(t: RenewalTerms, asset: Hex, copy: Copy): ReceiptRow[] {
+  const { text } = copy;
+  if (t.ceiling === 0n) return [{ label: text('autoLend.rowRenewCeiling'), value: { kind: 'text', text: text('autoLend.renewNone') }, binding: true }];
+  return [
+    { label: text('autoLend.rowRenewCeiling'), value: { kind: 'amount', asset, amount: t.ceiling }, binding: true },
+    { label: text('autoLend.rowRenewInterest'), value: { kind: 'text', text: text(t.interest ? 'autoLend.renewInterestYes' : 'autoLend.renewInterestNo') }, binding: true },
+    { label: text('autoLend.rowRenewUntil'), value: { kind: 'time', unixSeconds: Number(t.until) }, binding: true },
+  ];
+}
+
 export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, copy: Copy, matcher: Posture): Receipt {
   const { text, format } = copy;
   const d = r.draft;
@@ -378,6 +404,7 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
     rows.push({ label: text('autoLend.rowFromVault'), value: amount(split.fromVault), binding: false });
     rows.push({ label: text('autoLend.rowFromWallet'), value: amount(split.fromWallet), binding: false });
   }
+  if (p.fund > 0n) rows.push(...renewalRows(p.renewal, d.lending, copy));
   if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(split.fromWallet), binding: true, movesOut: true });
 
   const consequences: ReceiptText[] = [
@@ -396,6 +423,7 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
   ];
   if (base === null && p.fund === 0n) consequences.push(text('autoLend.sharedBalanceNote'));
   consequences.push(...presetConsequences(r, copy));
+  if (p.fund > 0n) consequences.push(format('autoLend.loseRenewalTerms', { asset: lend }));
   consequences.push(...calmConsequences(r.calm, copy));
   if (r.ltvCap === null) consequences.push(text('autoLend.loseLtvCapUnread'));
   else if (r.ltvCap.kind === 'cap' && r.ltvCap.fits) consequences.push(text('autoLend.loseLtvCap'));
@@ -420,7 +448,8 @@ export function autoLendReceipt(r: AutoLendReview, meta: TokenMetaMap | null, co
   const title = base === null ? 'autoLend.receiptTitle' : base.active ? 'autoLend.changeTitle' : 'autoLend.startTitle';
   // #3763: what open-ended means here, for a new Auto-lend and a change alike.
   const sections = openEndedSections(d, r.handover, copy);
-  return { title: text(title), rows, consequences, sections, prompts: r.approvalSteps + 1, readAt: r.readAt };
+  // Money added asks one more prompt: the signature on its commitment.
+  return { title: text(title), rows, consequences, sections, prompts: r.approvalSteps + (p.fund > 0n ? 2 : 1), readAt: r.readAt };
 }
 
 /** #3761 — the receipt rows for the lender's choices: each stated as the

@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page, Request } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { WalletFlags } from '@vaipakam/e2e-wallet';
 import { STATE_DIR } from '../../lib/artifacts';
 
@@ -33,46 +33,84 @@ export async function throttle(page: Page): Promise<void> {
   });
 }
 
-type RpcCall = { id?: unknown; method?: string };
+/** A chain call longer than this would reach the meter without its body, which fails the task. */
+const MAX_CALL_BYTES = 16 * 1024 * 1024;
 
-function rpcBody(req: Request): RpcCall[] {
-  if (req.method() !== 'POST' || !/\/rpc\/\d+/.test(req.url())) return [];
+type RpcCall = { id?: unknown; method?: string };
+type RpcReply = { id?: unknown; result?: unknown };
+
+function parseAll<T>(text: string): T[] {
   try {
-    const body = JSON.parse(req.postData() ?? 'null') as RpcCall | RpcCall[] | null;
+    const body = JSON.parse(text) as T | T[] | null;
     return Array.isArray(body) ? body : body ? [body] : [];
   } catch {
     return [];
   }
 }
 
-/** Counts the app's chain reads and notes when it first sees each receipt. */
+/**
+ * Counts the app's chain reads and notes when it first sees each receipt.
+ *
+ * It listens on its own debugging session and not with `page.on('request')`
+ * and `page.on('response')` (#4770): those make Playwright mirror every
+ * request and response of the page, script files included, and its mirror
+ * lost track of one while a page was being replaced ("Object with guid
+ * response@… was not bound in the connection"), which ended the run. Here
+ * only the chain calls are looked at, and only a receipt's reply is read.
+ */
 export class PageMeter {
   private reads = 0;
   private receiptIds = new Set<string>();
+  private fault?: string;
   readonly receiptsAt: number[] = [];
 
-  constructor(page: Page) {
-    page.on('request', (req) => {
-      const calls = rpcBody(req);
-      this.reads += calls.length;
-      for (const c of calls) if (c.method === 'eth_getTransactionReceipt') this.receiptIds.add(JSON.stringify(c.id));
-    });
-    page.on('response', async (res) => {
-      const calls = rpcBody(res.request());
-      if (!calls.some((c) => c.method === 'eth_getTransactionReceipt')) return;
-      const at = Date.now();
-      try {
-        const body = (await res.json()) as { id?: unknown; result?: unknown } | { id?: unknown; result?: unknown }[];
-        const replies = Array.isArray(body) ? body : [body];
-        if (replies.some((r) => this.receiptIds.has(JSON.stringify(r.id)) && r.result)) this.receiptsAt.push(at);
-      } catch {
-        /* not JSON: not a receipt */
+  private constructor() {}
+
+  /** Starts counting on `page`; what it sent before is not counted. */
+  static async on(page: Page): Promise<PageMeter> {
+    const meter = new PageMeter();
+    const cdp = await page.context().newCDPSession(page);
+    /** Receipt calls in flight, with the moment their reply began to arrive. */
+    const awaiting = new Map<string, number | undefined>();
+
+    cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
+      if (request.method !== 'POST' || !/\/rpc\/\d+/.test(request.url)) return;
+      if (request.postData === undefined) {
+        meter.fault = `the browser did not report the body of a chain call to ${request.url}`;
+        return;
       }
+      const calls = parseAll<RpcCall>(request.postData);
+      meter.reads += calls.length;
+      const receipts = calls.filter((c) => c.method === 'eth_getTransactionReceipt');
+      for (const c of receipts) meter.receiptIds.add(JSON.stringify(c.id));
+      if (receipts.length > 0) awaiting.set(requestId, undefined);
     });
+    cdp.on('Network.responseReceived', ({ requestId }) => {
+      if (awaiting.has(requestId)) awaiting.set(requestId, Date.now());
+    });
+    cdp.on('Network.loadingFailed', ({ requestId }) => void awaiting.delete(requestId));
+    cdp.on('Network.loadingFinished', ({ requestId }) => {
+      const at = awaiting.get(requestId);
+      awaiting.delete(requestId);
+      if (at === undefined) return;
+      cdp.send('Network.getResponseBody', { requestId }).then(
+        ({ body, base64Encoded }) => {
+          const replies = parseAll<RpcReply>(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body);
+          if (replies.some((r) => meter.receiptIds.has(JSON.stringify(r.id)) && r.result)) meter.receiptsAt.push(at);
+        },
+        () => {
+          /* the page moved on before the reply could be read: not a receipt it showed */
+        },
+      );
+    });
+    await cdp.send('Network.enable', { maxPostDataSize: MAX_CALL_BYTES });
+    return meter;
   }
 
   /** Reads so far; take the difference across a task. */
   get readCount(): number {
+    // Never a silent undercount: a figure that misses calls would pass its budget.
+    if (this.fault) throw new Error(this.fault);
     return this.reads;
   }
 
