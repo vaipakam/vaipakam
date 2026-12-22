@@ -518,7 +518,10 @@
         "protection_lowered": "Un paso en tu cuenta redujo su protección.",
         "protection_changed": "Cambió quién controla tu cuenta protegida.",
         "borrowing_gather": "Un préstamo tuyo está programado para unirse a un grupo de préstamos.",
-        "protection_step": "Un cambio en su cuenta protegida."
+        "protection_step": "Un cambio en su cuenta protegida.",
+        "refill_rule_set": "Se firmó una regla de relleno para una de tus reservas.",
+        "reserve_refilled": "Tu reserva se rellenó con el saldo libre de tu bóveda.",
+        "refill_skipped": "Tocaba rellenar tu reserva, pero no se hizo."
       },
       "loanRef": "Préstamo #{{loanId}} · toca para ver",
       "unreadBadgeTitle_zero": "{{count}} notificaciones sin leer",
@@ -706,6 +709,14 @@
         "payoutCancelled": "El activo del pago se queda en tu bóveda. El registro de la cancelación no indica importe.",
         "payoutNotStated": "Importe: este registro no lo indica.",
         "by": "Realizado por: {{who}}"
+      },
+      "refill": {
+        "borrowing": "Grupo de préstamos #{{id}}",
+        "amount": "Apartado: {{value}}",
+        "reserved": "En la reserva después: {{value}}",
+        "nothingLeft": "Nada salió de tu bóveda.",
+        "nextAt": "Podía volver a ejecutarse desde {{when}}.",
+        "ruleNotYou": "Si no firmaste esta regla, termínala en la página del préstamo y revisa los ajustes de tu cuenta."
       }
     },
     "errorBoundary": {
@@ -3458,7 +3469,10 @@
         "SharedTopUpSet": "Recarga compartida establecida",
         "SharedTopUpChangeQueued": "Cambio de recarga compartida programado",
         "SharedTopUpCleared": "Recarga compartida desactivada",
-        "SharedTopUpMoved": "Garantía movida entre tus préstamos"
+        "SharedTopUpMoved": "Garantía movida entre tus préstamos",
+        "ReserveRefillRuleSet": "Regla de relleno de la reserva configurada",
+        "ReserveRefillRun": "Reserva rellenada desde tu bóveda",
+        "ReserveRefillSkipped": "El relleno de la reserva no se ejecutó"
       },
       "unavailableFallback": "Tus préstamos y alquileres actuales siempre están disponibles en",
       "positionsLink": "Mis posiciones"
@@ -5483,7 +5497,7 @@
         "other": "el protocolo dio el motivo {{code}}, que esta página no nombra."
       },
       "readAt": "Leído en el bloque {{block}}.",
-      "whoRuns": "Cualquiera puede ejecutar la recarga cuando toca; el keeper de la plataforma lo hace cuando está activado en esta red. Solo mueve lo que hay en tu reserva, nunca tu billetera.",
+      "whoRuns": "Cualquiera puede ejecutar la recarga cuando toca; el keeper de la plataforma lo hace cuando está activado en esta red. Solo mueve lo que hay en tu reserva, con lo que tu regla de relleno le añade si configuraste una, nunca tu billetera.",
       "shared": "Este préstamo comparte su grupo de préstamos con otros, así que su reserva no se puede fijar solo para este préstamo. Primero pásalo a un grupo propio.",
       "steps": {
         "leg": "Elige el activo de la reserva",
@@ -5618,6 +5632,114 @@
       "chainOtherVersion": "La cadena registra la versión {{version}} como la vigente; esta página muestra la versión {{shown}}.",
       "predatesNotice": "La cadena indica la versión {{version}} de los Términos, más reciente que esta copia de la aplicación (que llega hasta la versión {{newest}}), así que aquí no se ofrece aceptarla. Este aviso por sí solo no cambia lo que esta cartera puede hacer ahora. Para leer y aceptar la versión {{version}}, use el sitio principal o una copia más reciente.",
       "mismatchNotice": "El texto de los Términos que lleva esta copia de la aplicación no coincide con la versión {{version}} tal como la registra la cadena, así que aquí no se ofrece aceptarla. Este aviso por sí solo no cambia lo que esta cartera puede hacer ahora."
+    },
+    "reserveRefill": {
+      "title": "Relleno de la reserva",
+      "lead": "Cuando un préstamo de este grupo necesita un aporte de garantía y la reserva no alcanza, un relleno puede apartar más del mismo activo del saldo libre de tu bóveda, dentro de los límites que firmas. Nada sale de tu bóveda.",
+      "namedAsset": "Solo rellena {{symbol}}, el activo de esta reserva. Elegir otro activo para la reserva termina la regla.",
+      "unsupported": "Los contratos de esta red no incluyen el relleno de la reserva.",
+      "unreadable": "No pudimos leer la regla de relleno de este grupo de préstamos. Inténtalo de nuevo en breve.",
+      "noBorrowing": "Este préstamo aún no está en ningún grupo. Primero configura un aporte de garantía en él: el relleno sirve a ese aporte.",
+      "switchOff": "El relleno de la reserva está apagado en esta red ahora: no se ejecuta ningún relleno y no se puede firmar ninguna regla. Aun así puedes terminar una regla que tengas.",
+      "status": {
+        "none": "No hay ninguna regla de relleno.",
+        "ended": "Tu última regla de relleno terminó.",
+        "expired": "Tu regla de relleno terminó el {{when}}, su fecha de fin.",
+        "recovered": "Tu regla de relleno ya no vale: tu cuenta se recuperó en otra billetera.",
+        "changed": "Tu regla de relleno ya no vale: después de que la firmaras cambió el dueño o los firmantes de tu bóveda, o esta pagó en una recuperación.",
+        "locked": "Tu regla de relleno está activa, pero tu bóveda está bloqueada, así que no se ejecuta ningún relleno. Podrán volver una hora después de desbloquearla.",
+        "afterUnlock": "Tu regla de relleno está activa. Tu bóveda se desbloqueó hace poco, así que el próximo relleno puede ejecutarse desde {{when}}.",
+        "spacing": "Tu regla de relleno está activa. Tras el último relleno, el próximo puede ejecutarse desde {{when}}.",
+        "otherAsset": "Tu regla de relleno nombra un activo distinto del que la reserva tiene ahora, así que no se ejecuta ningún relleno.",
+        "dayUsed": "Tu regla de relleno está activa, pero ya se usó por ahora el máximo que permites en 24 horas.",
+        "atFloor": "Tu regla de relleno está activa, pero tu saldo libre está en lo que conservas o por debajo.",
+        "noTopUp": "Tu regla de relleno está activa, pero este grupo no tiene un aporte de garantía al que servir.",
+        "ready": "Tu regla de relleno está activa.",
+        "other": "Tu regla de relleno está registrada, pero ahora no puede ejecutarse ningún relleno. El contrato da el motivo {{code}}, que esta app no nombra."
+      },
+      "facts": {
+        "acts": "Actúa por debajo de un factor de salud de {{trigger}}, hasta {{target}}",
+        "perRefill": "Máximo por relleno: {{value}}",
+        "perDay": "Máximo en 24 horas: {{value}}",
+        "floor": "Siempre queda libre: {{value}}",
+        "ends": "Termina: {{when}}",
+        "reserve": "En la reserva ahora: {{value}}",
+        "free": "Libre en tu bóveda ahora: {{value}}",
+        "freeUnread": "Libre en tu bóveda ahora: no pudimos leerlo",
+        "dayLeft": "Queda del máximo de 24 horas: {{value}}"
+      },
+      "dayShared": "El máximo de 24 horas cuenta cada relleno de este activo en tu bóveda, en todos tus grupos de préstamos. Entre dos rellenos de una misma reserva pasa al menos una hora.",
+      "due": "Si se ejecutara ahora, un relleno apartaría {{value}}. Cualquiera puede ejecutarlo cuando toca.",
+      "dueBlocked": "Ahora toca un relleno, pero no se ejecutaría tal como están las cosas.",
+      "dueNoFree": "Ahora toca un relleno, pero no se puede usar nada del saldo libre de tu bóveda en este activo.",
+      "skipped": {
+        "noRule": "No había ninguna regla de relleno vigente.",
+        "expired": "La regla había pasado su fecha de fin.",
+        "locked": "Tu bóveda estaba bloqueada.",
+        "recovered": "Tu cuenta se recuperó en otra billetera.",
+        "changed": "El dueño o los firmantes de tu bóveda cambiaron después de que firmaras la regla, o esta pagó en una recuperación.",
+        "unlockWait": "Tu bóveda se había desbloqueado menos de una hora antes.",
+        "spacing": "El último relleno fue menos de una hora antes.",
+        "amount": "El importe era cero o superaba el máximo por relleno de tu regla.",
+        "perDayUsed": "Ya se había usado el máximo que permites en 24 horas.",
+        "atFloor": "Tu saldo libre estaba en lo que conservas o por debajo.",
+        "otherAsset": "La reserva tenía un activo distinto del que nombra tu regla.",
+        "nothingSpendable": "No se podía usar nada del saldo libre de tu bóveda en este activo.",
+        "refused": "La bóveda rechazó el relleno.",
+        "other": "El contrato dio el motivo {{code}}, que esta app no nombra."
+      },
+      "bound": {
+        "perRefill": "Tu máximo por relleno limitó el importe.",
+        "perDay": "Tu máximo en 24 horas limitó el importe.",
+        "floor": "Lo que siempre dejas libre limitó el importe.",
+        "spendable": "Tu saldo libre limitó el importe."
+      },
+      "refusal": {
+        "notSetter": "Solo {{addr}}, dueño de este grupo de préstamos, puede configurar su regla de relleno.",
+        "noSetter": "El dueño de este grupo pasó a otra billetera, así que no se le puede configurar una regla de relleno.",
+        "accountLocked": "Tu cuenta está bloqueada o fue reemplazada, así que ahora no se puede configurar una regla de relleno.",
+        "noTopUp": "Primero configura un aporte de garantía en este grupo de préstamos: el relleno le sirve.",
+        "legNotNamed": "Primero elige el activo que tiene la reserva de este préstamo. Un relleno solo añade ese activo.",
+        "notPriced": "La plataforma no tiene ahora un precio para este activo, así que no se puede configurar una regla de relleno para él.",
+        "collateralElsewhere": "La garantía del préstamo #{{id}} está en la bóveda de {{addr}}, así que un relleno desde esta bóveda no puede servir a este grupo.",
+        "targetAboveMax": "El objetivo puede ser como máximo {{max}}.",
+        "triggerNotBelowTarget": "El nivel de inicio debe estar por debajo del objetivo.",
+        "zeroLimit": "Ambos límites deben ser mayores que cero.",
+        "endPassed": "Elige una fecha de fin futura."
+      },
+      "form": {
+        "set": "Configurar una regla de relleno",
+        "replace": "Reemplazar la regla",
+        "replaceHint": "Una regla nueva reemplaza a esta. No reinicia la cuenta de 24 horas.",
+        "trigger": "Rellenar por debajo de un factor de salud de",
+        "target": "Hasta un factor de salud de",
+        "levelsHint": "Tu aporte empieza en {{trigger}} y recarga hasta {{target}}. Un relleno nunca pasa de esos niveles. El objetivo más alto permitido es {{max}}.",
+        "perRefill": "Máximo por relleno ({{symbol}})",
+        "perDay": "Máximo en 24 horas ({{symbol}})",
+        "floor": "Dejar siempre libre ({{symbol}})",
+        "floorHint": "Escribe 0 para no conservar nada.",
+        "ends": "Fecha de fin",
+        "endsHint": "La regla termina el {{when}}.",
+        "review": "Revisar la regla",
+        "sign": "Firmar la regla",
+        "metaUnread": "No pudimos leer los datos de este activo, así que aún no se puede escribir ningún importe."
+      },
+      "receipt": {
+        "receive": "Nada ahora. Cuando toque un relleno, tu reserva crece dentro de estos límites.",
+        "lock": "Hasta {{perRefill}} por relleno y {{perDay}} en 24 horas, del saldo libre de tu bóveda a esta reserva. {{floor}} siempre queda libre.",
+        "owe": "Nada. La regla no añade deuda.",
+        "lose": "Lo que un aporte añade a un préstamo pasa a ser su garantía y puede venderse si ese préstamo se liquida. Un relleno no descarta una liquidación.",
+        "fees": "Solo la tarifa de red.",
+        "ends": "El {{when}}, o antes: cuando la termines, cuando tu bóveda se recupere o cambien su dueño o sus firmantes, o cuando un préstamo de este grupo pase a otro titular."
+      },
+      "end": "Terminar la regla",
+      "ending": "Terminando…",
+      "endHint": "Terminarla tiene efecto de inmediato, también con el interruptor apagado. Lo que hay en la reserva se queda ahí hasta que lo retires.",
+      "onlyEnder": "Solo el dueño de la bóveda, {{addr}}, puede terminar esta regla.",
+      "doneSet": "Listo. Tu regla de relleno está activa.",
+      "doneEnded": "Listo. Tu regla de relleno terminó.",
+      "doneUnread": "La transacción se completó, pero no pudimos confirmar el cambio con ella. Revisa la regla arriba.",
+      "legWarning": "Tienes una regla de relleno para el activo elegido ahora. Elegir otro activo termina esa regla."
     }
   },
   "contractError": {
@@ -6118,6 +6240,8 @@
     "ReserveLegNotSet": "Indica qué activo de garantía contiene la reserva de este grupo de préstamos con cesta antes de fijar la recarga de garantía.",
     "ReserveLegInvalid": "Ese activo no es uno de los activos de garantía del préstamo de este grupo con cesta, o el grupo no es un grupo con cesta.",
     "BasketBorrowingOneLoan": "Un grupo de préstamos con cesta y recarga de garantía contiene un solo préstamo: este préstamo quedaría junto a otro, o el grupo no contiene ningún préstamo del que nombrar un activo.",
-    "ReserveLegInUse": "La reserva de garantía aún contiene fondos. Retíralos antes de nombrar otro activo de garantía para ella."
+    "ReserveLegInUse": "La reserva de garantía aún contiene fondos. Retíralos antes de nombrar otro activo de garantía para ella.",
+    "RefillRuleRefused": "Tu bóveda rechazó esta regla de relleno de la reserva tal como está. El código de motivo dice por qué: la regla está mal formada o no nombra un activo, su nivel de inicio no está por debajo del objetivo, un límite es cero o su hora de fin ya pasó. No se registró nada; firma la regla de nuevo con términos corregidos.",
+    "StandingWidenRefused": "Tu bóveda se negó a devolver dinero a un espacio de Auto-lend según sus términos permanentes. El código de motivo dice qué término lo detuvo: no hay términos permanentes, pasó su fecha de fin, la bóveda está bloqueada o se recuperó, se bloqueó o reemplazó desde que firmaste, el espacio superaría el tope que firmaste, los términos no permiten renovar los intereses, el dinero no está libre o el préstamo no se financió desde este espacio. No cambió nada; el dinero sigue libre en tu bóveda."
   }
 }

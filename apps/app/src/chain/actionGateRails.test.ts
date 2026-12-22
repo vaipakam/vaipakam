@@ -60,7 +60,7 @@ describe('sellerClaims rides every rail its stretch relies on', () => {
 // #2814 — a loan's automatic extension and its reserve are stretched polls;
 // the other side's limits and an extension's draw move them with no action
 // of this wallet's.
-describe.each(['autoExtend', 'extendReserve', 'sharedTopUp'])('%s rides every rail its stretch relies on', (root) => {
+describe.each(['autoExtend', 'extendReserve', 'sharedTopUp', 'reserveRefill'])('%s rides every rail its stretch relies on', (root) => {
   it('is dirtied by the activity frame that carries its rows', () => {
     expect(KEY_MAP['activity.appended']).toContain(root);
   });

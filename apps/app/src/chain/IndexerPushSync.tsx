@@ -207,7 +207,9 @@ export const KEY_MAP: Record<string, string[]> = {
   // no longer be a party to the loan. Unscoped for the same reason.
   // 'sharedTopUp' (#4534): every setting change and every move between the
   // owner's loans is an activity row; a run is anyone's step.
-  'activity.appended': ['activity', 'sellerClaims', 'autoExtend', 'extendReserve', 'sharedTopUp'],
+  // 'reserveRefill' (#4534): a rule set, a refill and a skip are activity
+  // rows, and anyone may run the walk that makes one.
+  'activity.appended': ['activity', 'sellerClaims', 'autoExtend', 'extendReserve', 'sharedTopUp', 'reserveRefill'],
   // NOT mapped on purpose: 'deskSymbols' (token metadata is immutable).
 };
 
@@ -246,6 +248,7 @@ export const STRETCHED_ROOTS: readonly string[] = [
   // A shared top-up (#4534): a move made while the tab was hidden must show
   // on return, though the root polls only while a change waits.
   'sharedTopUp',
+  'reserveRefill',
   'standingApprovals',
   'keeperConfig',
   'loanKeeperEnabled',

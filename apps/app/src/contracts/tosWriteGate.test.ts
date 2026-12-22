@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeFunctionData } from 'viem';
 import { DIAMOND_ABI_VIEM, PositionNFTABI, VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
+import { VAULT_REFILL_ABI, endRefillCall } from '@vaipakam/lib/reserveRefillView';
 import { directAuth, protectionCall, recoveryCall } from '@vaipakam/lib/protectedAccountView';
 import { EXIT_WRITES, isExitWrite } from './tosWriteGate';
 
@@ -168,6 +169,16 @@ describe('isExitWrite', () => {
     ] as const) {
       expect(isExitWrite('protect', [recoveryCall(fn, args)]), fn).toBe(true);
     }
+  });
+
+  it('permits ending a refill rule through ledger(), and nothing else that entry carries (#4534)', () => {
+    const vault = '0x00000000000000000000000000000000000000aa';
+    expect(isExitWrite('ledger', endRefillCall(vault, 7n).args)).toBe(true);
+    expect(isExitWrite('ledger', [encodeFunctionData({ abi: VAULT_REFILL_ABI, functionName: 'refillRoomOf', args: [7n] })])).toBe(false);
+    expect(isExitWrite('ledger', [call('cancelOffer', [1n]).callData])).toBe(false);
+    expect(isExitWrite('ledger', ['0xdeadbeef'])).toBe(false);
+    expect(isExitWrite('ledger', [])).toBe(false);
+    expect(isExitWrite('setRefillRule', [])).toBe(false);
   });
 
   it('still refuses a protect() it cannot read', () => {

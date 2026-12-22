@@ -518,7 +518,10 @@
         "protection_lowered": "Une étape sur votre compte a réduit sa protection.",
         "protection_changed": "Les personnes qui contrôlent votre compte protégé ont changé.",
         "borrowing_gather": "Un de vos prêts doit rejoindre un groupe d’emprunts.",
-        "protection_step": "Un changement sur votre compte protégé."
+        "protection_step": "Un changement sur votre compte protégé.",
+        "refill_rule_set": "Une règle de réapprovisionnement a été signée pour l’une de vos réserves.",
+        "reserve_refilled": "Votre réserve a été réapprovisionnée avec le solde libre de votre coffre.",
+        "refill_skipped": "Un réapprovisionnement de votre réserve était dû mais n’a pas eu lieu."
       },
       "loanRef": "Prêt n°{{loanId}} · toucher pour voir",
       "unreadBadgeTitle_zero": "{{count}} notifications non lues",
@@ -706,6 +709,14 @@
         "payoutCancelled": "L’actif du versement reste dans votre coffre. L’annulation n’indique aucun montant.",
         "payoutNotStated": "Montant : cet enregistrement ne l’indique pas.",
         "by": "Effectué par : {{who}}"
+      },
+      "refill": {
+        "borrowing": "Groupe de prêts #{{id}}",
+        "amount": "Mis de côté : {{value}}",
+        "reserved": "Dans la réserve ensuite : {{value}}",
+        "nothingLeft": "Rien n’a quitté votre coffre.",
+        "nextAt": "Il pouvait de nouveau s’exécuter à partir du {{when}}.",
+        "ruleNotYou": "Si vous n’avez pas signé cette règle, mettez-y fin sur la page du prêt et vérifiez les paramètres de votre compte."
       }
     },
     "errorBoundary": {
@@ -3458,7 +3469,10 @@
         "SharedTopUpSet": "Complément partagé défini",
         "SharedTopUpChangeQueued": "Modification du complément partagé programmée",
         "SharedTopUpCleared": "Complément partagé désactivé",
-        "SharedTopUpMoved": "Garantie déplacée entre vos prêts"
+        "SharedTopUpMoved": "Garantie déplacée entre vos prêts",
+        "ReserveRefillRuleSet": "Règle de réapprovisionnement de la réserve définie",
+        "ReserveRefillRun": "Réserve réapprovisionnée depuis votre coffre",
+        "ReserveRefillSkipped": "Le réapprovisionnement de la réserve n’a pas eu lieu"
       },
       "unavailableFallback": "Vos prêts et locations actuels sont toujours disponibles dans",
       "positionsLink": "Mes positions"
@@ -5483,7 +5497,7 @@
         "other": "le protocole a donné le motif {{code}}, que cette page ne nomme pas."
       },
       "readAt": "Lu au bloc {{block}}.",
-      "whoRuns": "Tout le monde peut exécuter la recharge une fois due ; le keeper de la plateforme le fait lorsqu’il est activé sur ce réseau. Elle ne déplace que ce qui est dans votre réserve, jamais votre portefeuille.",
+      "whoRuns": "Tout le monde peut exécuter la recharge une fois due ; le keeper de la plateforme le fait lorsqu’il est activé sur ce réseau. Elle ne déplace que ce qui est dans votre réserve, avec ce que votre règle de réapprovisionnement y ajoute si vous en avez défini une, jamais votre portefeuille.",
       "shared": "Ce prêt partage son groupe d’emprunts avec d’autres prêts, sa réserve ne peut donc pas être réglée pour ce seul prêt. Placez-le d’abord dans un groupe à lui.",
       "steps": {
         "leg": "Choisir l’actif de la réserve",
@@ -5618,6 +5632,114 @@
       "chainOtherVersion": "La chaîne enregistre la version {{version}} comme celle en vigueur ; cette page affiche la version {{shown}}.",
       "predatesNotice": "La chaîne indique la version {{version}} des Conditions, plus récente que cette copie de l'application (qui va jusqu'à la version {{newest}}) ; son acceptation n'est donc pas proposée ici. Cet avis à lui seul ne change pas ce que ce portefeuille peut faire maintenant. Pour lire et accepter la version {{version}}, utilisez le site principal ou une copie plus récente.",
       "mismatchNotice": "Le texte des Conditions que contient cette copie de l'application ne correspond pas à la version {{version}} telle que la chaîne l'enregistre ; son acceptation n'est donc pas proposée ici. Cet avis à lui seul ne change pas ce que ce portefeuille peut faire maintenant."
+    },
+    "reserveRefill": {
+      "title": "Réapprovisionnement de la réserve",
+      "lead": "Quand un prêt de ce groupe a besoin d’un complément de garantie et que la réserve ne suffit pas, un réapprovisionnement peut mettre de côté davantage du même actif depuis le solde libre de votre coffre, dans les limites que vous signez. Rien ne quitte votre coffre.",
+      "namedAsset": "Il ne réapprovisionne que {{symbol}}, l’actif de cette réserve. Choisir un autre actif pour la réserve met fin à la règle.",
+      "unsupported": "Les contrats de ce réseau n’incluent pas le réapprovisionnement de la réserve.",
+      "unreadable": "Nous n’avons pas pu lire la règle de réapprovisionnement de ce groupe de prêts. Réessayez dans un instant.",
+      "noBorrowing": "Ce prêt n’est encore dans aucun groupe. Définissez d’abord un complément de garantie pour lui : le réapprovisionnement sert ce complément.",
+      "switchOff": "Le réapprovisionnement de la réserve est désactivé sur ce réseau pour l’instant : aucun ne s’exécute et aucune règle ne peut être signée. Vous pouvez toujours mettre fin à une règle existante.",
+      "status": {
+        "none": "Aucune règle de réapprovisionnement n’est définie.",
+        "ended": "Votre dernière règle de réapprovisionnement a pris fin.",
+        "expired": "Votre règle de réapprovisionnement a pris fin le {{when}}, sa date de fin.",
+        "recovered": "Votre règle de réapprovisionnement est terminée : votre compte a été récupéré vers un autre portefeuille.",
+        "changed": "Votre règle de réapprovisionnement est terminée : après votre signature, le propriétaire ou les signataires de votre coffre ont changé, ou il a payé lors d’une récupération.",
+        "locked": "Votre règle de réapprovisionnement est définie, mais votre coffre est verrouillé : aucun réapprovisionnement ne s’exécute. Ils peuvent reprendre une heure après le déverrouillage.",
+        "afterUnlock": "Votre règle de réapprovisionnement est définie. Votre coffre a été déverrouillé récemment : le prochain peut s’exécuter à partir du {{when}}.",
+        "spacing": "Votre règle de réapprovisionnement est définie. Après le dernier, le prochain peut s’exécuter à partir du {{when}}.",
+        "otherAsset": "Votre règle de réapprovisionnement désigne un autre actif que celui de la réserve actuelle : aucun ne s’exécute.",
+        "dayUsed": "Votre règle de réapprovisionnement est définie, mais le maximum que vous autorisez en 24 heures est utilisé pour l’instant.",
+        "atFloor": "Votre règle de réapprovisionnement est définie, mais votre solde libre est égal ou inférieur à ce que vous conservez.",
+        "noTopUp": "Votre règle de réapprovisionnement est définie, mais ce groupe n’a pas de complément de garantie à servir.",
+        "ready": "Votre règle de réapprovisionnement est définie.",
+        "other": "Votre règle de réapprovisionnement est enregistrée, mais aucun ne peut s’exécuter maintenant. Le contrat donne le motif {{code}}, que cette application ne nomme pas."
+      },
+      "facts": {
+        "acts": "Agit sous un facteur de santé de {{trigger}}, jusqu’à {{target}}",
+        "perRefill": "Maximum par réapprovisionnement : {{value}}",
+        "perDay": "Maximum en 24 heures : {{value}}",
+        "floor": "Toujours laissé libre : {{value}}",
+        "ends": "Fin : {{when}}",
+        "reserve": "Dans la réserve maintenant : {{value}}",
+        "free": "Libre dans votre coffre maintenant : {{value}}",
+        "freeUnread": "Libre dans votre coffre maintenant : lecture impossible",
+        "dayLeft": "Reste du maximum de 24 heures : {{value}}"
+      },
+      "dayShared": "Le maximum de 24 heures compte chaque réapprovisionnement de cet actif dans votre coffre, pour tous vos groupes de prêts. Ceux d’une même réserve sont espacés d’au moins une heure.",
+      "due": "S’il s’exécutait maintenant, un réapprovisionnement mettrait de côté {{value}}. Tout le monde peut l’exécuter une fois dû.",
+      "dueBlocked": "Un réapprovisionnement est dû maintenant, mais il ne s’exécuterait pas en l’état.",
+      "dueNoFree": "Un réapprovisionnement est dû maintenant, mais rien du solde libre de votre coffre dans cet actif ne peut être utilisé.",
+      "skipped": {
+        "noRule": "Aucune règle de réapprovisionnement n’était en vigueur.",
+        "expired": "La règle avait dépassé sa date de fin.",
+        "locked": "Votre coffre était verrouillé.",
+        "recovered": "Votre compte a été récupéré vers un autre portefeuille.",
+        "changed": "Le propriétaire ou les signataires de votre coffre ont changé après votre signature, ou il a payé lors d’une récupération.",
+        "unlockWait": "Votre coffre avait été déverrouillé moins d’une heure avant.",
+        "spacing": "Le dernier réapprovisionnement datait de moins d’une heure.",
+        "amount": "Le montant était nul ou supérieur au maximum de votre règle par réapprovisionnement.",
+        "perDayUsed": "Le maximum que vous autorisez en 24 heures était déjà utilisé.",
+        "atFloor": "Votre solde libre était égal ou inférieur à ce que vous conservez.",
+        "otherAsset": "La réserve détenait un autre actif que celui de votre règle.",
+        "nothingSpendable": "Rien du solde libre de votre coffre dans cet actif ne pouvait être utilisé.",
+        "refused": "Le coffre a refusé le réapprovisionnement.",
+        "other": "Le contrat a donné le motif {{code}}, que cette application ne nomme pas."
+      },
+      "bound": {
+        "perRefill": "Votre maximum par réapprovisionnement a limité le montant.",
+        "perDay": "Votre maximum en 24 heures a limité le montant.",
+        "floor": "Ce que vous gardez toujours libre a limité le montant.",
+        "spendable": "Votre solde libre a limité le montant."
+      },
+      "refusal": {
+        "notSetter": "Seul {{addr}}, propriétaire de ce groupe de prêts, peut définir sa règle de réapprovisionnement.",
+        "noSetter": "Le propriétaire de ce groupe est passé à un autre portefeuille : aucune règle de réapprovisionnement ne peut être définie pour lui.",
+        "accountLocked": "Votre compte est verrouillé ou a été remplacé : aucune règle de réapprovisionnement ne peut être définie maintenant.",
+        "noTopUp": "Définissez d’abord un complément de garantie sur ce groupe de prêts : le réapprovisionnement le sert.",
+        "legNotNamed": "Choisissez d’abord l’actif de la réserve de ce prêt. Un réapprovisionnement n’ajoute que cet actif.",
+        "notPriced": "La plateforme n’a pas de prix pour cet actif maintenant : aucune règle de réapprovisionnement ne peut être définie pour lui.",
+        "collateralElsewhere": "La garantie du prêt #{{id}} est dans le coffre de {{addr}} : un réapprovisionnement depuis ce coffre ne peut pas servir ce groupe.",
+        "targetAboveMax": "L’objectif peut être au plus {{max}}.",
+        "triggerNotBelowTarget": "Le seuil de départ doit être inférieur à l’objectif.",
+        "zeroLimit": "Les deux limites doivent être supérieures à zéro.",
+        "endPassed": "Choisissez une date de fin future."
+      },
+      "form": {
+        "set": "Définir une règle de réapprovisionnement",
+        "replace": "Remplacer la règle",
+        "replaceHint": "Une nouvelle règle remplace celle-ci. Elle ne remet pas à zéro le compte de 24 heures.",
+        "trigger": "Réapprovisionner sous un facteur de santé de",
+        "target": "Jusqu’à un facteur de santé de",
+        "levelsHint": "Votre complément démarre à {{trigger}} et recharge jusqu’à {{target}}. Un réapprovisionnement ne dépasse jamais ces niveaux. L’objectif le plus haut autorisé est {{max}}.",
+        "perRefill": "Maximum par réapprovisionnement ({{symbol}})",
+        "perDay": "Maximum en 24 heures ({{symbol}})",
+        "floor": "Toujours laisser libre ({{symbol}})",
+        "floorHint": "Saisissez 0 pour ne rien conserver.",
+        "ends": "Date de fin",
+        "endsHint": "La règle prend fin le {{when}}.",
+        "review": "Vérifier la règle",
+        "sign": "Signer la règle",
+        "metaUnread": "Nous n’avons pas pu lire les détails de cet actif : aucun montant ne peut encore être saisi."
+      },
+      "receipt": {
+        "receive": "Rien maintenant. Quand un réapprovisionnement est dû, votre réserve augmente dans ces limites.",
+        "lock": "Jusqu’à {{perRefill}} par réapprovisionnement et {{perDay}} en 24 heures, du solde libre de votre coffre vers cette réserve. {{floor}} reste toujours libre.",
+        "owe": "Rien. La règle n’ajoute aucune dette.",
+        "lose": "Ce qu’un complément ajoute à un prêt devient sa garantie et peut être vendu si ce prêt est liquidé. Un réapprovisionnement n’exclut pas une liquidation.",
+        "fees": "Uniquement les frais de réseau.",
+        "ends": "Le {{when}}, ou plus tôt : quand vous y mettez fin, quand votre coffre est récupéré ou change de propriétaire ou de signataires, ou quand un prêt de ce groupe passe à un autre détenteur."
+      },
+      "end": "Mettre fin à la règle",
+      "ending": "Fin en cours…",
+      "endHint": "La fin prend effet aussitôt, même lorsque la fonction est désactivée. Ce qui est dans la réserve y reste jusqu’à ce que vous le repreniez.",
+      "onlyEnder": "Seul le propriétaire du coffre, {{addr}}, peut mettre fin à cette règle.",
+      "doneSet": "Terminé. Votre règle de réapprovisionnement est définie.",
+      "doneEnded": "Terminé. Votre règle de réapprovisionnement a pris fin.",
+      "doneUnread": "La transaction est passée, mais nous n’avons pas pu confirmer le changement à partir d’elle. Vérifiez la règle ci-dessus.",
+      "legWarning": "Vous avez une règle de réapprovisionnement pour l’actif choisi maintenant. Choisir un autre actif met fin à cette règle."
     }
   },
   "contractError": {
@@ -6118,6 +6240,8 @@
     "ReserveLegNotSet": "Indiquez quel actif de garantie la réserve de ce groupe d’emprunts à panier contient avant de régler la recharge de garantie.",
     "ReserveLegInvalid": "Cet actif n’est pas l’un des actifs de garantie du prêt de ce groupe à panier, ou le groupe n’est pas un groupe à panier.",
     "BasketBorrowingOneLoan": "Un groupe d’emprunts à panier avec recharge de garantie ne contient qu’un seul prêt : ce prêt se trouverait à côté d’un autre, ou le groupe ne contient aucun prêt dont nommer un actif.",
-    "ReserveLegInUse": "La réserve de garantie contient encore des fonds. Retirez-les avant de lui attribuer un autre actif de garantie."
+    "ReserveLegInUse": "La réserve de garantie contient encore des fonds. Retirez-les avant de lui attribuer un autre actif de garantie.",
+    "RefillRuleRefused": "Votre coffre a refusé cette règle de réapprovisionnement de la réserve telle quelle. Le code de motif dit pourquoi : la règle est mal formée ou ne désigne aucun actif, son seuil de départ n’est pas inférieur à l’objectif, une limite est nulle ou son heure de fin est déjà passée. Rien n’a été enregistré ; signez de nouveau la règle avec des conditions corrigées.",
+    "StandingWidenRefused": "Votre coffre a refusé de remettre de l’argent dans un emplacement Auto-lend selon ses conditions permanentes. Le code de motif dit laquelle l’a arrêté : aucune condition permanente, date de fin dépassée, coffre verrouillé ou récupéré, verrouillé ou remplacé depuis votre signature, l’emplacement dépasserait le plafond que vous avez signé, les conditions n’autorisent pas le renouvellement des intérêts, l’argent n’est pas libre ou le prêt n’a pas été financé depuis cet emplacement. Rien n’a changé ; l’argent reste libre dans votre coffre."
   }
 }
