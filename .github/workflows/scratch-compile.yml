@@ -1,0 +1,54 @@
+# Throwaway: compiles two part branches and runs their targeted suites on
+# GitHub's runners. Lives on this scratch branch only; never merged.
+name: scratch-compile
+on:
+  push:
+    branches: [claude/scratch-compile-w9]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with: {persist-credentials: false, submodules: recursive, ref: 7b628b0171f6bb28c9af0b3d25e60a9fcaa12866}
+      - uses: ./.github/actions/setup-foundry
+        with: {version: v1.8.6}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: {node-version: 22}
+      - run: pnpm install --frozen-lockfile && git checkout -- packages/canonical-spec/bin
+      - name: Sizes (compiles src and scripts)
+        run: cd contracts && forge build --skip test --sizes > ../sizes.txt 2>&1 || true; tail -40 ../sizes.txt
+      - name: Export ABIs and generated records
+        run: |
+          bash contracts/script/exportFrontendAbis.sh
+          node contracts/script/check-measured-delivery.mjs || true
+          node contracts/script/check-function-comments.mjs --write || true
+          node contracts/script/check-permissionless-steps.mjs || true
+          node contracts/script/storage-layout-guard.mjs write
+      - if: always()
+        run: git add -A packages contracts/preview-gaps.json contracts/storage-layout apps && git diff --cached --binary > generated.patch; wc -c generated.patch
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: generated, path: "generated.patch\nsizes.txt"}
+  suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        head: [{n: w9, sha: 7b628b0171f6bb28c9af0b3d25e60a9fcaa12866}, {n: a4, sha: b1a454898cd5db8248cdf38a62fa6ce3cea0cf1e}]
+        glob:
+          - 'test/{BasketAcceptTest,BasketCollateralTest,BasketComposeTest,BasketExitTest,BasketHolderStepTest,BasketInKindTest}.t.sol'
+          - 'test/{BasketLiquidationTest,BasketLowestTierTest,BasketMatchTest,BasketOfferTest,BasketOpenStepTest,BasketSaleTest}.t.sol'
+          - 'test/{BasketSignedOfferTest,BasketSlotTest,BasketTopUpTest,BasketValueTest,ExitInstructionTest,StandingInstructionTest,BorrowingFacetTest}.t.sol'
+          - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,VaultOutflowDoorTest,ExportedFacetParityTest}.t.sol'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with: {persist-credentials: false, submodules: recursive, ref: "${{ matrix.head.sha }}"}
+      - uses: ./.github/actions/setup-foundry
+        with: {version: v1.8.6}
+      - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
+        env: {GLOB: "${{ matrix.glob }}"}
