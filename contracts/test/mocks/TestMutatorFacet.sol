@@ -2007,13 +2007,21 @@ contract TestMutatorFacet {
         uint256 interestNet
     ) external {
         _selfCall(
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderResidentOrPark.selector,
-                loanId,
-                asset,
-                amount,
-                interestGross,
-                interestNet
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderResidentOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        LibVaipakam.storageSlot().loans[loanId].lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        asset,
+                        amount,
+                        0
+                    ),
+                    LibVaipakam.storageSlot().loans[loanId].borrower,
+                    interestGross,
+                    interestNet
+                )
             )
         );
     }
@@ -2029,14 +2037,21 @@ contract TestMutatorFacet {
         uint256 interestNet
     ) external {
         _selfCall(
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromPayerOrPark.selector,
-                loanId,
-                payer,
-                asset,
-                amount,
-                interestGross,
-                interestNet
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromPayerOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        LibVaipakam.storageSlot().loans[loanId].lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        asset,
+                        amount,
+                        0
+                    ),
+                    payer,
+                    interestGross,
+                    interestNet
+                )
             )
         );
     }

@@ -128,7 +128,10 @@ library LibDueBy {
     ///         day before the date: it names an end, at least {MIN_TERM_DAYS}
     ///         before `dueBy`.
     function endsInTime(uint64 expiresAt, uint64 dueBy) internal pure returns (bool) {
-        return expiresAt != 0 && uint256(expiresAt) + MIN_TERM_DAYS * LibVaipakam.ONE_DAY <= uint256(dueBy);
+        unchecked {
+            // Two uint64 times and one day cannot overflow a uint256.
+            return expiresAt != 0 && uint256(expiresAt) + MIN_TERM_DAYS * LibVaipakam.ONE_DAY <= uint256(dueBy);
+        }
     }
 
     /// @notice Whether creation would accept the term `p` names, for a view
@@ -138,15 +141,15 @@ library LibDueBy {
     ///         longest term offered. The same rules as {createTerm} and
     ///         {admitOnBook}, read as one answer.
     /// @dev    A date less than one whole day away needs no answer of its
-    ///         own: a request that ends in time has then already expired.
+    ///         own: a request that ends in time has then already expired. A
+    ///         refinance request is not asked: its one caller refuses that
+    ///         shape with or without a date.
     function wouldCreate(LibVaipakam.CreateOfferParams memory p) internal view returns (bool) {
         uint256 days_ = p.durationDays;
-        if (p.dueBy != 0) {
-            if (
-                days_ != 0 || !mayCarryDate(p.offerType, p.assetType) || p.refinanceTargetLoanId != 0
-                    || !endsInTime(p.expiresAt, p.dueBy)
-            ) return false;
-            days_ = daysLeft(p.dueBy, block.timestamp);
+        uint64 dueBy = p.dueBy;
+        if (dueBy != 0) {
+            if (days_ != 0 || !mayCarryDate(p.offerType, p.assetType) || !endsInTime(p.expiresAt, dueBy)) return false;
+            days_ = daysLeft(dueBy, block.timestamp);
         }
         return days_ != 0 && days_ <= LibVaipakam.cfgMaxOfferDurationDays();
     }

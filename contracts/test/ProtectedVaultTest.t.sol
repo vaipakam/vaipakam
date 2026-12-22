@@ -370,7 +370,7 @@ contract ProtectedVaultTest is Test {
         vm.prank(user);
         vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, source));
         _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
-        sanctionsList.setSecondReverts(true);
+        sanctionsList.setSecondRevertFor(source, true);
         vm.prank(user);
         vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
         _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);

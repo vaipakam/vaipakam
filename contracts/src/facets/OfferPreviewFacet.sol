@@ -641,9 +641,9 @@ contract OfferPreviewFacet {
      *
      *      What this does NOT check, stated so a clear answer is not read as
      *      more than it is: the creation checks the fill runs on the maker's
-     *      terms besides the shape, the signer's screen, the pauses and the
-     *      value floor (duration and amount bounds, including the governance
-     *      duration cap, the collateral floor, self-collateral, the maker's
+     *      terms besides the shape, the term or due-by date, the signer's
+     *      screen, the pauses and the value floor (amount bounds, the
+     *      collateral floor, self-collateral, the maker's
      *      risk-access standing and protected-account mode), which an order
      *      signed through the app meets when it is signed; the acceptor's risk-access
      *      gate, read separately as for any offer

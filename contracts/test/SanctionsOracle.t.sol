@@ -714,9 +714,10 @@ contract SanctionsOracleTest is RiskFacetTest {
     ///      opening step is refused, a payment and a collection go on.
     function test_answerThatIsNoBoolean_ReadsUnavailable() public {
         MockSanctionsList m = _installSanctions();
+        uint256 loanId = createAndAcceptOffer();
+        uint256 snap = vm.snapshotState();
         for (uint8 shape = 1; shape <= 5; ++shape) {
-            m.setAnswerShape(0);
-            uint256 loanId = createAndAcceptOffer();
+            vm.revertToState(snap);
             m.setAnswerShape(shape);
             assertEq(uint8(_opening(lender)), uint8(LibVaipakam.SanctionsRead.Unavailable), "opening read");
             assertEq(uint8(_status(lender)), uint8(LibVaipakam.SanctionsRead.Unavailable), "own list read");

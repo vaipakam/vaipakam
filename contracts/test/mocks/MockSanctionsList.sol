@@ -44,6 +44,13 @@ contract MockSanctionsList is IPlatformSanctionsList {
         secondReverts = v;
     }
 
+    /// @dev The second screen cannot be read for this address only.
+    mapping(address => bool) public secondRevertFor;
+
+    function setSecondRevertFor(address who, bool v) external {
+        secondRevertFor[who] = v;
+    }
+
     /// @dev How the list answers either question: 0 a proper answer, 1 nothing,
     ///      2 a short word, 3 a word that is no boolean, 4 two words, 5 burning
     ///      all the gas it is given.
@@ -72,7 +79,7 @@ contract MockSanctionsList is IPlatformSanctionsList {
     function isSanctioned(address addr) external view returns (bool) {
         _shaped();
         if (_own(addr)) return true;
-        if (secondReverts) revert("second-screen-outage");
+        if (secondReverts || secondRevertFor[addr]) revert("second-screen-outage");
         return secondFlagged[addr];
     }
 
