@@ -1,4 +1,4 @@
-# Every step of a protected-account change gets an alert (#4890)
+## Every step of a protected-account change gets an alert (PR #4898)
 
 A change to a protected account goes through several steps: it is asked for, it may be asked for again, it can be cancelled, another step can drop it, and in time it comes into force. Before this change the in-app bell and the chat only spoke about some of these, and each surface decided for itself which events counted.
 

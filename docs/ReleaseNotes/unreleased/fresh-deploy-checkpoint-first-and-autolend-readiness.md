@@ -1,4 +1,4 @@
-# Fresh testnet deploys: price checkpoints first, and an Auto-lend readiness run per network
+## Fresh testnet deploys: price checkpoints first, and an Auto-lend readiness run per network (PR #4860)
 
 The fresh-deploy guide now has two more steps for each network.
 

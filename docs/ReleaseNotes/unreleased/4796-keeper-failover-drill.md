@@ -1,4 +1,4 @@
-# Keeper failover drill recorded (#4796)
+## Keeper failover drill recorded (PR #4831)
 
 The keeper's move from its main machine to its standby and back was drilled on the testnets. Only one machine ever sent transactions: the standby declined while the main machine held the keeper, and each hand-over waited for the old hold to lapse before the new machine sent anything. The transaction counters on every test network lined up after each hand-over, with nothing to repair.
 
