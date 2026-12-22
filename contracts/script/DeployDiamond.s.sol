@@ -68,6 +68,7 @@ import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
@@ -833,6 +834,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         GraceSaleQuoteFacet graceSaleQuoteFacet =
             GraceSaleQuoteFacet(ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name));
         SharedTopUpFacet sharedTopUpFacet = SharedTopUpFacet(ArtifactDeploy.deploy(type(SharedTopUpFacet).name));
+        ReserveRefillFacet reserveRefillFacet = ReserveRefillFacet(ArtifactDeploy.deploy(type(ReserveRefillFacet).name));
         RateAuctionSettleFacet rateAuctionSettleFacet =
             RateAuctionSettleFacet(ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name));
         VaultAssetRepayFacet vaultAssetRepayFacet =
@@ -891,7 +893,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](188);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](189);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -1129,6 +1131,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[186] = _buildCut(address(matchPreviewFacet), _getMatchPreviewSelectors());
         // #4534 - the shared top-up (VLT-159).
         cuts[187] = _buildCut(address(sharedTopUpFacet), _getSharedTopUpSelectors());
+        // #4534 step 3b - the reserve refill (VLT-168).
+        cuts[188] = _buildCut(address(reserveRefillFacet), _getReserveRefillSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -2017,6 +2021,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("graceSaleFacet", address(graceSaleFacet));
         Deployments.writeFacet("graceSaleQuoteFacet", address(graceSaleQuoteFacet));
         Deployments.writeFacet("sharedTopUpFacet", address(sharedTopUpFacet));
+        Deployments.writeFacet("reserveRefillFacet", address(reserveRefillFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -3750,13 +3755,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      sizing of the top-up walk and the payment step, the renewal
     ///      fence, and the reserve view.
     function _getStandingInstructionPlanSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](8);
         s[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
         s[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
         s[2] = StandingInstructionPlanFacet.previewPayments.selector;
         s[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
         s[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
         s[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+        s[6] = StandingInstructionPlanFacet.previewReserveTopUp.selector;
+        s[7] = StandingInstructionPlanFacet.refillPlan.selector;
     }
 
     /// @dev Selectors for `ExitInstructionSettingsFacet` (Borrowing A) — the
@@ -4450,6 +4457,17 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = SharedTopUpFacet.drawShared.selector;
         s[8] = SharedTopUpFacet.moveShared.selector;
         s[9] = SharedTopUpFacet.previewSharedTopUpAfter.selector;
+    }
+
+    /// @dev Selectors for `ReserveRefillFacet` (#4534 step 3b) - the owner's
+    ///      refill rule, the switch and the walk's refill step.
+    function _getReserveRefillSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](5);
+        s[0] = ReserveRefillFacet.setRefillRule.selector;
+        s[1] = ReserveRefillFacet.setReserveRefillEnabled.selector;
+        s[2] = ReserveRefillFacet.reserveRefillEnabled.selector;
+        s[3] = ReserveRefillFacet.refillStep.selector;
+        s[4] = ReserveRefillFacet.refillApply.selector;
     }
 
     function _getRateAuctionSettleSelectors() internal pure returns (bytes4[] memory s) {

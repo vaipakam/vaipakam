@@ -33,6 +33,15 @@ library LibOwnSpend {
         return LibDepositoryLedger.withdrawable(owner, asset, 0, LibEncumbrance.vaultFree(owner, true, asset, 0));
     }
 
+    /// @notice What `owner` may pay from its vault in `asset` now, with a
+    ///         protected account's Ready limit applied: the most {spend}
+    ///         would take. The read a plan sizes a vault-paid step with.
+    function spendableNow(address owner, address asset) internal view returns (uint256 own) {
+        own = available(owner, asset);
+        uint256 ready = LibReadyBalance.spendableViaHost(owner, asset);
+        if (ready < own) own = ready;
+    }
+
     /// @notice Take `amount` of `asset` from `owner`'s own vault balance:
     ///         refused above {available}, debited from the depository
     ///         ledger and, for a protected account, from its Ready balance.

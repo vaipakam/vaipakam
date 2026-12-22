@@ -9893,6 +9893,10 @@ library LibVaipakam {
         ///      default; gates turning a borrowing's shared top-up on and
         ///      every move, never turning one off.
         bool cfgSharedTopUpEnabled;
+        /// @dev #4534 step 3b — the reserve refill switch (VLT-168). Off by
+        ///      default; gates recording a refill rule and every refill,
+        ///      never the owner ending a rule.
+        bool cfgReserveRefillEnabled;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in

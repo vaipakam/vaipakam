@@ -65,6 +65,7 @@ import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
@@ -1346,13 +1347,15 @@ contract HelperTest {
 
     /// @dev Borrowing A — mirrors `DeployDiamond._getBorrowingSelectors`.
     function getStandingInstructionPlanFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](8);
         selectors[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
         selectors[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
         selectors[2] = StandingInstructionPlanFacet.previewPayments.selector;
         selectors[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
         selectors[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
         selectors[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+        selectors[6] = StandingInstructionPlanFacet.previewReserveTopUp.selector;
+        selectors[7] = StandingInstructionPlanFacet.refillPlan.selector;
     }
 
     function getExitInstructionSettingsFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -3730,6 +3733,16 @@ contract HelperTest {
         s[7] = SharedTopUpFacet.drawShared.selector;
         s[8] = SharedTopUpFacet.moveShared.selector;
         s[9] = SharedTopUpFacet.previewSharedTopUpAfter.selector;
+    }
+
+    /// #4534 step 3b — the reserve refill. Mirrors `DeployDiamond._getReserveRefillSelectors`.
+    function getReserveRefillFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](5);
+        s[0] = ReserveRefillFacet.setRefillRule.selector;
+        s[1] = ReserveRefillFacet.setReserveRefillEnabled.selector;
+        s[2] = ReserveRefillFacet.reserveRefillEnabled.selector;
+        s[3] = ReserveRefillFacet.refillStep.selector;
+        s[4] = ReserveRefillFacet.refillApply.selector;
     }
 
     function getRateAuctionSettleFacetSelectors() public pure returns (bytes4[] memory s) {

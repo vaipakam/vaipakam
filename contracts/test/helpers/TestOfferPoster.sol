@@ -275,6 +275,29 @@ library LibTestOfferPost {
         );
     }
 
+    /// @notice #4534 step 3b — the owner's `ReserveRefill` commitment, signed,
+    ///         for `borrowingId`'s collateral reserve: `rule` is trigger,
+    ///         target, floor, most per refill, most per window, end date.
+    function signedRefillRule(
+        address diamond,
+        address owner,
+        uint256 pk,
+        address asset,
+        uint256 borrowingId,
+        uint256[6] memory rule
+    ) internal returns (T.VaultProof memory proof) {
+        (uint256 n, uint256 d) = (uint256(keccak256(abi.encode(owner, borrowingId, rule, gasleft()))), block.timestamp + 1 days);
+        return _signed(
+            diamond,
+            owner,
+            pk,
+            T.KIND_RESERVE_REFILL,
+            abi.encode(
+                n, d, uint256(0), uint256(0), uint256(0), borrowingId, asset, rule[0], rule[1], rule[2], rule[3], rule[4], rule[5]
+            )
+        );
+    }
+
     function _signed(address diamond, address owner, uint256 pk, uint8 kind, bytes memory terms)
         private
         returns (T.VaultProof memory proof)

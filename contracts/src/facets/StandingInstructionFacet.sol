@@ -33,11 +33,12 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {TreasuryParkFacet} from "./TreasuryParkFacet.sol";
 import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFacet.sol";
 import {SharedTopUpFacet} from "./SharedTopUpFacet.sol";
+import {ReserveRefillFacet} from "./ReserveRefillFacet.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
 import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
-import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
+import {LibReserveFromVault} from "../libraries/LibReserveFromVault.sol";
 
 /**
  * @title StandingInstructionFacet — standing instructions on a borrowing (#3681, Borrowing A).
@@ -414,9 +415,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             // balance (refused above what they could withdraw, Ready only on
             // a protected account) and is reserved below. Nothing moves. A
             // locked account reserves nothing from its vault.
-            LibProtectedAccount.requirePositionNotHeld(msg.sender);
-            _requireCollateralInOwnersVault(s, b, msg.sender);
-            LibOwnSpend.spend(msg.sender, asset, amount);
+            LibReserveFromVault.spend(s, b, msg.sender, asset, amount);
         } else if (proof.proof != LibVaultCommitmentTypes.PROOF_PERMIT) {
             // Wallet -> the caller's own vault through the protocol
             // chokepoint, which records the tracked balance and refuses a
@@ -469,20 +468,6 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             account, LibVaultOutflow.ERC20, asset, 0, amount, borrowingId, OutflowReason.RESERVE_RELEASE
         );
         emit BorrowingReserveWithdrawn(borrowingId, account, kind, asset, amount, left);
-    }
-
-    /// @dev #4534 (VLT-166) — a reserve funded from the vault serves loans
-    ///      whose collateral lies in that same vault: refused, naming the
-    ///      loan, while any loan the borrowing counts keeps its collateral in
-    ///      another vault (a bought borrower position not yet consolidated),
-    ///      as collateral added from the vault is (VLT-158). Funding from a
-    ///      wallet stays open.
-    function _requireCollateralInOwnersVault(LibVaipakam.Storage storage s, uint256 b, address owner) private view {
-        uint256[] memory loans = LibBorrowing.countedLoans(s, b);
-        for (uint256 i; i < loans.length; ++i) {
-            address vaultOwner = s.loans[loans[i]].borrower;
-            if (vaultOwner != owner) revert IVaipakamErrors.CollateralNotInCallersVault(loans[i], vaultOwner);
-        }
     }
 
     // ─── Settings ────────────────────────────────────────────────────
@@ -593,9 +578,17 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Borrowing storage br = LibBorrowing.requireExists(s, borrowingId);
         if (br.instructions.topUpTriggerHf == 0) revert StandingInstructionNotSet(borrowingId, INSTRUCTION_TOP_UP);
-        // The plan is the plan host's: the walk only carries it out.
+        // #4534 step 3b — the refill under the owner's signed rule runs
+        // first, sized to what the reserve's own balance lacks (VLT-167:
+        // the reserve, then the refill, then the shared draw), so the
+        // reserve's one pass below applies both.
+        if (s.cfgReserveRefillEnabled) {
+            LibFacet.crossFacetCall(abi.encodeCall(ReserveRefillFacet.refillStep, (borrowingId, msg.sender)), bytes4(0));
+        }
+        // The plan is the plan host's: the walk only carries it out, from
+        // the reserve as it now stands.
         (Plan.TopUpItem[] memory items, Plan.WalkSkip[] memory skips) = abi.decode(
-            LibFacet.crossFacetStaticCall(abi.encodeCall(Plan.previewCollateralTopUp, (borrowingId)), bytes4(0)),
+            LibFacet.crossFacetStaticCall(abi.encodeCall(Plan.previewReserveTopUp, (borrowingId)), bytes4(0)),
             (Plan.TopUpItem[], Plan.WalkSkip[])
         );
         // #4534 — nothing to run is decided over both steps of the walk: a

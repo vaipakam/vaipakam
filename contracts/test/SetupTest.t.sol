@@ -242,6 +242,7 @@ import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
@@ -763,7 +764,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](189);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](190);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1681,10 +1682,17 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getMatchPreviewFacetSelectors()
         });
+        // #4534 - the shared top-up (VLT-159).
         cuts[188] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(SharedTopUpFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getSharedTopUpFacetSelectors()
+        });
+        // #4534 step 3b - the reserve refill (VLT-168).
+        cuts[189] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ReserveRefillFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getReserveRefillFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

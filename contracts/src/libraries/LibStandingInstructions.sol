@@ -138,6 +138,10 @@ library LibStandingInstructions {
     ///         borrowing that may give collateral now (each above its keep
     ///         level and inside the release limit of VLT-128).
     uint8 internal constant SKIP_NO_SOURCE = 16;
+    /// @notice #4534 step 3b (VLT-167) — the shared top-up waits while a
+    ///         refill of the borrowing's reserve from the owner's free
+    ///         balance is due: the refill comes first.
+    uint8 internal constant SKIP_REFILL_DUE = 17;
 
     /// @notice The governed least gap between two health-factor settings
     ///         (the top-up's trigger and target; the exit's level and the

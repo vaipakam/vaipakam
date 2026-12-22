@@ -19,6 +19,7 @@ import {RiskFacet} from "./RiskFacet.sol";
 import {PartialWithdrawalFacet} from "./PartialWithdrawalFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
+import {StandingInstructionPlanFacet} from "./StandingInstructionPlanFacet.sol";
 
 /**
  * @title SharedTopUpFacet — a borrowing's shared top-up (#4534 steps 1-2, VLT-159).
@@ -67,8 +68,9 @@ import {ConsolidationFacet} from "./ConsolidationFacet.sol";
  *         StandingInstructionFacet** (the walk self-calls {drawShared}),
  *         PartialWithdrawalFacet (the release limit) and CollateralLienFacet
  *         (the two lien moves). Design: `docs/DesignsAndPlans/BorrowingDesign.md`
- *         §19. The step 3b refill (VLT-167) adds its "refill due" refusal
- *         to {previewSharedTopUp} when it lands.
+ *         §19. While a refill of the reserve from the owner's free balance
+ *         is due (#4534 step 3b), the step refuses with `SKIP_REFILL_DUE`
+ *         (VLT-167), reading the plan host's one refill plan.
  */
 contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
     /// @notice The standing-instruction number this step reports skips under.
@@ -316,7 +318,7 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
     ///         switch is off or no setting is in force.
     function previewSharedTopUp(uint256 borrowingId) public view returns (Move[] memory moves, Skip[] memory skips) {
         Leg[] memory none;
-        return _preview(borrowingId, none);
+        return _preview(borrowingId, none, false);
     }
 
     /// @notice The same plan as the walk makes it AFTER its reserve step has
@@ -325,16 +327,18 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
     ///         need left after that add, and leaves it when the add met the
     ///         target, so the order of the draw is the walk's. The one read of
     ///         "what the whole walk adds" (`StandingInstructionPlanFacet.
-    ///         topUpNowFor`) asks this with the reserve's own plan.
+    ///         topUpNowFor`) asks this with the reserve's own plan, which
+    ///         already counts the walk's refill (#4534 step 3b), so no
+    ///         "refill due" refusal applies here.
     function previewSharedTopUpAfter(uint256 borrowingId, Leg[] memory reserveAdds)
         external
         view
         returns (Move[] memory moves, Skip[] memory skips)
     {
-        return _preview(borrowingId, reserveAdds);
+        return _preview(borrowingId, reserveAdds, true);
     }
 
-    function _preview(uint256 borrowingId, Leg[] memory reserveAdds)
+    function _preview(uint256 borrowingId, Leg[] memory reserveAdds, bool refillCounted)
         private
         view
         returns (Move[] memory moves, Skip[] memory skips)
@@ -354,6 +358,10 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
         if (dests.length == 0) return (moves, skips);
         skips = new Skip[](dests.length);
         uint8 why = _runSkip(s, br);
+        // #4534 step 3b (VLT-167) — a refill from the owner's free balance
+        // that would move an amount now comes first: the walk runs it before
+        // this step, and a refused one never lets this step stand in for it.
+        if (why == 0 && !refillCounted && _refillDue(borrowingId)) why = LibStandingInstructions.SKIP_REFILL_DUE;
         if (why != 0) {
             for (uint256 i; i < dests.length; ++i) {
                 skips[i] = Skip({loanId: dests[i].loanId, reason: why, missing: dests[i].amount});
@@ -638,6 +646,17 @@ contract SharedTopUpFacet is DiamondReentrancyGuard, DiamondAccessControl {
     /// @dev Why the whole step cannot run now (0 = it can): the owner's
     ///      account locked or replaced, the owner flagged, the pair not
     ///      calm, or a price unreadable.
+    /// @dev Whether the borrowing's ONE refill plan
+    ///      (`StandingInstructionPlanFacet.refillPlan`) would set an amount
+    ///      aside now. A plan that cannot be read is no refill due: the
+    ///      refill could not run either.
+    function _refillDue(uint256 borrowingId) private view returns (bool) {
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.refillPlan, (borrowingId)));
+        if (!ok) return false;
+        return abi.decode(ret, (StandingInstructionPlanFacet.RefillPlan)).amount != 0;
+    }
+
     function _runSkip(LibVaipakam.Storage storage s, LibVaipakam.Borrowing storage br) private view returns (uint8) {
         s; // the storage pointer keeps the signature of the other reads
         LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);

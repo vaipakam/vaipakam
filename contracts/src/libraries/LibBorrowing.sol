@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
@@ -302,9 +303,15 @@ library LibBorrowing {
 
     /// @notice Drop every listed loan that no longer counts. Bounded by the
     ///         cap, since nothing else adds an entry.
+    /// @dev    #4534 step 3b (VLT-168) — a loan dropped because its borrower
+    ///         token left the owner ends the owner's refill rule on the
+    ///         borrowing: the one place the borrowing learns of a holder
+    ///         change, and the refill step prunes before it plans. The vault
+    ///         leaves a reserve with no rule in force as it is.
     function prune(LibVaipakam.Storage storage s, uint256 b) internal {
         uint256[] storage list = s.borrowings[b].loans;
         uint256 i;
+        bool holderChanged;
         while (i < list.length) {
             uint256 loanId = list[i];
             uint8 why = dropReason(s, b, loanId);
@@ -314,8 +321,10 @@ library LibBorrowing {
             }
             list[i] = list[list.length - 1];
             list.pop();
+            if (why == DROP_TOKEN_MOVED) holderChanged = true;
             emit BorrowingLoanDropped(b, loanId, why);
         }
+        if (holderChanged) LibVaultLedger.endRefillRule(s.borrowings[b].owner, b);
     }
 
     /// @notice Take `loanId` out of borrowing `b` (the owner's separate):

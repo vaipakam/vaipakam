@@ -96,6 +96,7 @@ import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {MirrorTierReceiverFacet} from "../src/facets/MirrorTierReceiverFacet.sol";
@@ -535,7 +536,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 187 -> 188: SharedTopUpFacet (#4534), the shared top-up. All its
     // selectors are new (Adds); refreshed together with
     // StandingInstructionFacet, which self-calls it.
-    uint256 public constant EXPECTED_FACETS = 188;
+    // 188 -> 189: ReserveRefillFacet (#4534 step 3b), the reserve refill. All
+    // its selectors are new (Adds); refreshed together with
+    // StandingInstructionFacet, which self-calls it.
+    uint256 public constant EXPECTED_FACETS = 189;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1972,8 +1976,13 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
             _getMatchPreviewSelectors()
         );
+        // #4534 - the shared top-up (VLT-159).
         items[187] = Item(
             "sharedTopUpFacet", ArtifactDeploy.deploy(type(SharedTopUpFacet).name), _getSharedTopUpSelectors()
+        );
+        // #4534 step 3b - the reserve refill (VLT-168).
+        items[188] = Item(
+            "reserveRefillFacet", ArtifactDeploy.deploy(type(ReserveRefillFacet).name), _getReserveRefillSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
