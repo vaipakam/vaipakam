@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibRateAuction} from "../libraries/LibRateAuction.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
@@ -544,6 +545,39 @@ contract RiskAccessFacet is DiamondAccessControl {
     ///         held to the standing it recorded when it committed, not its
     ///         live one (#4132 AUC-065): the one place that exception lives.
     function requireActorMayTransact(address actor, LibRiskAccess.PairId calldata p) external view {
+        _requireActorMayTransact(actor, p);
+    }
+
+    /// @notice Require that `actor` may take over the lender position of live
+    ///         loan `loanId`: the lending asset with each asset its collateral
+    ///         is made of, asked one pair at a time, so a basket's position
+    ///         never reaches a party who may not enter one of its pairs
+    ///         (#4537). Both lender-sale routes ask it of the buyer; the
+    ///         exiting seller is exempt. Does nothing while the gate is off.
+    /// @param actor  The incoming lender.
+    /// @param loanId The loan whose position is bought.
+    function requireActorMayTakePosition(address actor, uint256 loanId) external view {
+        if (!LibVaipakam.cfgRiskAccessGateEnabled()) return;
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        bool basket = LibLoanCollateral.isBasket(loan);
+        LibRiskAccess.PairId memory pair = LibRiskAccess.PairId({
+            lendAsset: loan.principalAsset,
+            lendType: loan.assetType,
+            lendTokenId: loan.tokenId,
+            collAsset: address(0),
+            collType: basket ? LibVaipakam.AssetType.ERC20 : LibLoanCollateral.assetType(loan),
+            collTokenId: basket ? 0 : LibLoanCollateral.tokenId(loan),
+            prepayAsset: loan.prepayAsset
+        });
+        address[] memory assets = LibLoanCollateral.assets(loan);
+        for (uint256 i; i < assets.length; ++i) {
+            pair.collAsset = assets[i];
+            _requireActorMayTransact(actor, pair);
+        }
+    }
+
+    /// @dev The one gate both entries above ask, per pair.
+    function _requireActorMayTransact(address actor, LibRiskAccess.PairId memory p) private view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (bool committed, uint8 standing) = LibRateAuction.committedParty(s, actor);
         if (committed) LibRateAuction.requireCommittedStanding(actor, standing, p);

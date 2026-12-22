@@ -84,6 +84,12 @@ library LibBasketMatch {
             r.errorCode = LibOfferMatch.MatchError.OfferAccepted;
             return (r, staged);
         }
+        // A listing of an open basket loan's position sells that loan; only
+        // its own acceptance completes it, never a match.
+        if (LibVaipakam.storageSlot().saleOfferToLoanId[B.id] != 0) {
+            r.errorCode = LibOfferMatch.MatchError.SaleVehicleTagged;
+            return (r, staged);
+        }
         // A refinance request carries a single collateral over; neither side
         // of a basket match may be one.
         if (L.refinanceTargetLoanId != 0 || B.refinanceTargetLoanId != 0) {

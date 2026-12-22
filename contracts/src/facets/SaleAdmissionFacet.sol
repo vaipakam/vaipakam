@@ -5,8 +5,11 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
+import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
+import {BasketFacet} from "./BasketFacet.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title SaleAdmissionFacet
@@ -167,6 +170,7 @@ contract SaleAdmissionFacet {
     {
         LibVaipakam.Storage storage st = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = st.loans[loanId];
+        if (LibLoanCollateral.isBasket(loan)) return _basketAdmission(loan);
 
         // Liquidity is judged RIGHT NOW, the same way origination judges it —
         // `OracleFacet.checkLiquidity`, the live fail-closed classifier
@@ -287,11 +291,7 @@ contract SaleAdmissionFacet {
             return (3, uint256(loan.liquidationLtvBpsAtInit), curLiqLtv);
         }
 
-        uint256 curCap = LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan));
-        if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
-            uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(effTier));
-            if (tierCap < curCap) curCap = tierCap;
-        }
+        uint256 curCap = _currentCap(LibLoanCollateral.asset(loan), effTier);
         uint256 inheritedCap = LibVaipakam.effectiveLoanInitLtvCapBps(
             loan.initLtvCapBpsAtInit,
             curCap
@@ -359,6 +359,78 @@ contract SaleAdmissionFacet {
         if (liveLtv > inheritedCap) return (5, liveLtv, inheritedCap);
 
         return (0, 0, 0);
+    }
+
+    /// @dev #4537 — {saleAdmission} for a basket loan: the same codes in the
+    ///      same order, each asked of the whole basket or of every leg. A leg
+    ///      that holds nothing is not asked. The figures of code 5 are the
+    ///      debt and the borrowing power, both over the value of the whole
+    ///      basket, in basis points: the loan's live loan-to-value and the most
+    ///      its own recorded caps and the weakest-leg limit allow. For codes 3
+    ///      and 4 the figures are the first leg's that fails.
+    function _basketAdmission(LibVaipakam.Loan storage loan)
+        private
+        view
+        returns (uint8 code, uint256 a, uint256 b)
+    {
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loan.id);
+        uint256 n = legs.length;
+        uint256[] memory amounts = new uint256[](n);
+        for (uint256 i; i < n; ++i) {
+            amounts[i] = legs[i].amount;
+            if (amounts[i] != 0 && _liveLiquidity(legs[i].asset) != LibVaipakam.LiquidityStatus.Liquid) {
+                return (6, 0, 0);
+            }
+        }
+        if (_measurable(loan.principalAsset, loan.principalLiquidity) != LibVaipakam.LiquidityStatus.Liquid) {
+            return (6, 1, 0);
+        }
+
+        (uint256 hf,, uint256 debtValue) = IBasketHealth(address(this)).basketHealthFactor(loan.id);
+        uint256 floor = LibVaipakam.effectiveLoanMinHealthFactor(loan.minHealthFactorAtInit);
+        if (hf < floor) return (1, hf, floor);
+        uint256 currentHf = LibVaipakam.admissionHealthFactorFloor();
+        if (floor < currentHf) return (2, floor, currentHf);
+
+        (code, a, b) = _legTerms(loan.id, legs);
+        if (code != 0) return (code, a, b);
+
+        uint256 inheritedFee = LibVaipakam.effectiveTreasuryFeeBps(loan);
+        uint256 curFee = LibVaipakam.cfgTreasuryFeeBps();
+        if (inheritedFee > curFee) return (7, inheritedFee, curFee);
+
+        (uint256 power,) = BasketFacet(address(this)).basketBorrowingPowerOf(loan.id, amounts);
+        if (power < debtValue) {
+            (uint256 value,) = IBasketHealth(address(this)).basketValueOf(loan.id, amounts, 0);
+            return (5, LibRiskMath.ltvBps(debtValue, value), value == 0 ? 0 : power * LibVaipakam.BASIS_POINTS / value);
+        }
+    }
+
+    /// @dev Codes 3 and 4, leg by leg: the liquidation line and the opening
+    ///      cap recorded on the leg against what its asset would be given now.
+    function _legTerms(uint256 loanId, LibVaipakam.BasketLeg[] memory legs)
+        private
+        view
+        returns (uint8 code, uint256 a, uint256 b)
+    {
+        LibVaipakam.BasketLegStamp[] memory stamps = BasketFacet(address(this)).getBasketLegStamps(loanId);
+        for (uint256 i; i < legs.length; ++i) {
+            if (legs[i].amount == 0) continue;
+            uint8 tier = _effectiveTierOrZero(legs[i].asset);
+            uint256 line = LibVaipakam.cfgTierLiquidationLtvBps(tier);
+            if (stamps[i].liquidationLineBps > line) return (3, stamps[i].liquidationLineBps, line);
+            uint256 cap = _currentCap(legs[i].asset, tier);
+            if (legs[i].openingCapBps > cap) return (4, legs[i].openingCapBps, cap);
+        }
+    }
+
+    /// @dev The opening loan-to-value cap `asset` would be given now at `tier`.
+    function _currentCap(address asset, uint8 tier) private view returns (uint256 cap) {
+        cap = LibVaipakam.assetInitLtvCeilingBps(asset);
+        if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
+            uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(tier));
+            if (tierCap < cap) cap = tierCap;
+        }
     }
 
     /// @dev Whether one leg is measurable for sale admission: `Liquid` only

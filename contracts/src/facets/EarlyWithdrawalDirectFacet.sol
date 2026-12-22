@@ -7,6 +7,7 @@ import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibBasketSaleTerms} from "../libraries/LibBasketSaleTerms.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -32,6 +33,7 @@ import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {SaleExitVerdictFacet} from "./SaleExitVerdictFacet.sol";
+import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 
 /**
  * @title EarlyWithdrawalDirectFacet
@@ -247,33 +249,6 @@ contract EarlyWithdrawalDirectFacet is
     ///         of `SaleAdmissionFacet.quoteSellerBounds` (`maxHeld`) is this ceiling.
     error SaleHeldAboveReviewed(uint256 held, uint256 reviewedMax);
 
-
-    /// @dev #671 phase 2 (Codex #729 r4) — the buyer-side progressive-risk gate
-    ///      for the direct Option-1 loan sale. Kept in its own frame so the
-    ///      PairId locals + classification chain do not add to the already-deep
-    ///      `sellLoanViaBuyOffer` stack (viaIR stack ceiling). Standing-consent
-    ///      semantics — the buy offer carries no #662 acknowledgement for this
-    ///      loan's assets. Behind the off-by-default master switch.
-    function _assertBuyerRiskAccess(
-        LibVaipakam.Storage storage s,
-        LibVaipakam.Loan storage loan,
-        address buyer
-    ) private view {
-        if (!LibVaipakam.cfgRiskAccessGateEnabled()) return;
-        LibRiskAccess.assertActorMayTransact(
-            s,
-            buyer,
-            LibRiskAccess.PairId({
-                lendAsset: loan.principalAsset,
-                lendType: loan.assetType,
-                lendTokenId: loan.tokenId,
-                collAsset: LibLoanCollateral.asset(loan),
-                collType: LibLoanCollateral.assetType(loan),
-                collTokenId: LibLoanCollateral.tokenId(loan),
-                prepayAsset: loan.prepayAsset
-            })
-        );
-    }
 
     /**
      * @notice Sell an active loan's lender side into a standing lender ("buy")
@@ -818,10 +793,7 @@ contract EarlyWithdrawalDirectFacet is
         // Enforce same asset types as original loan (README General Rules: lending, collateral, prepay)
         if (buyOffer.lendingAsset != loan.principalAsset)
             revert InvalidSaleOffer();
-        if (LibLoanCollateral.asset(buyOffer) != LibLoanCollateral.asset(loan))
-            revert InvalidSaleOffer();
-        if (LibLoanCollateral.assetType(buyOffer) != LibLoanCollateral.assetType(loan))
-            revert InvalidSaleOffer();
+        _requireCollateralFits(buyOffer, loan);
         if (buyOffer.prepayAsset != loan.prepayAsset) revert InvalidSaleOffer();
 
         // #1912 (#1503 items 7 + 8) — BUYER-side term binding. Everything above
@@ -896,10 +868,6 @@ contract EarlyWithdrawalDirectFacet is
         // `OfferAcceptFacet` pulls the borrower's collateral by exactly that id,
         // and its acceptance binding already enforces it as
         // `OfferTermsMismatch(11)` on the ordinary origination path.
-        if (LibLoanCollateral.tokenId(buyOffer) != LibLoanCollateral.tokenId(loan))
-            revert SaleOfferTermsDisagree(4);
-        if (LibLoanCollateral.quantity(buyOffer) != LibLoanCollateral.quantity(loan))
-            revert SaleOfferTermsDisagree(5);
         if (buyOffer.tokenId != loan.tokenId)
             revert SaleOfferTermsDisagree(6);
         if (buyOffer.quantity != loan.quantity)
@@ -941,8 +909,6 @@ contract EarlyWithdrawalDirectFacet is
                 revert SaleExposureExceedsAuthoredDuration(
                     liveRemainingSecs, authoredSecs
                 );
-            if (LibLoanCollateral.amount(buyOffer) > LibLoanCollateral.amount(loan))
-                revert InvalidSaleOffer();
         }
 
         // #1921 (#1503 item 5) — resolve the loan's CURRENT borrower once. The
@@ -979,7 +945,7 @@ contract EarlyWithdrawalDirectFacet is
         // consent, or gone stale after a terms bump) could still step into an
         // illiquid- or mid-tier-backed live loan. Extracted to a helper so the
         // PairId locals do not add to this function's (already deep) stack frame.
-        _assertBuyerRiskAccess(s, loan, buyOffer.creator);
+        RiskAccessFacet(address(this)).requireActorMayTakePosition(buyOffer.creator, loanId);
 
         // ── Net settlement (README Section 9, Option 1) ────────────────────
         // Noah's principal is the only inflow. #1209 (owner decision
@@ -1029,6 +995,29 @@ contract EarlyWithdrawalDirectFacet is
         if (LibVaipakam.positionMovePartyBlocked(buyOffer.creator)) {
             revert LibVaipakam.SanctionedAddress(buyOffer.creator);
         }
+    }
+
+    /// @dev Whether the loan's collateral is what the buy offer asks for. A
+    ///      single collateral: the same asset, kind, token and quantity, and
+    ///      at least the amount the offer requires. A basket (#4537): the offer
+    ///      is a lender's basket offer that names every asset the loan holds,
+    ///      each opened at no more than the offer's cap; it states no amounts,
+    ///      because the caps against the live debt are the sale admission's own
+    ///      check. An offer of one kind never buys a loan of the other.
+    function _requireCollateralFits(LibVaipakam.Offer storage buyOffer, LibVaipakam.Loan storage loan) private view {
+        bool basket = LibLoanCollateral.isBasket(loan);
+        if (LibLoanCollateral.isBasket(buyOffer) != basket) revert InvalidSaleOffer();
+        if (basket) {
+            LibBasketSaleTerms.requireOffered(loan, LibLoanCollateral.offerBasketLegs(buyOffer.id));
+            return;
+        }
+        LibLoanCollateral.Single memory want = LibLoanCollateral.single(buyOffer);
+        LibLoanCollateral.Single memory held = LibLoanCollateral.single(loan);
+        if (want.asset != held.asset || want.assetType != held.assetType || want.amount > held.amount) {
+            revert InvalidSaleOffer();
+        }
+        if (want.tokenId != held.tokenId) revert SaleOfferTermsDisagree(4);
+        if (want.quantity != held.quantity) revert SaleOfferTermsDisagree(5);
     }
 
     /// @dev #1067 — reward transfer self-call; the O(1) transfer body lives

@@ -75,7 +75,7 @@ contract SaleExitVerdictFacet {
     }
 
     /// @dev Upper bound on refusals per route; sized above the classifier's count.
-    uint256 private constant MAX_REFUSALS = 24;
+    uint256 private constant MAX_REFUSALS = 28;
 
     /// @dev A fixed-capacity refusal list built in memory, trimmed on return.
     struct Refusals {
@@ -318,7 +318,11 @@ contract SaleExitVerdictFacet {
             }
         }
         // The listing vehicle escrows no collateral, so it needs ERC-20 collateral.
-        if (listing && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
+        // A basket holds ERC-20 legs only (#4537).
+        if (
+            listing && !LibLoanCollateral.isBasket(loan)
+                && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
+        ) {
             _add(
                 r,
                 abi.encodeWithSelector(EarlyWithdrawalFacet.SaleOfferCollateralMustBeERC20.selector),
@@ -418,8 +422,13 @@ contract SaleExitVerdictFacet {
         // Governance's per-asset pause covers both legs on both routes.
         _assetPause(r, loan.principalAsset);
         if (_full(r)) return _trim(r);
-        _assetPause(r, LibLoanCollateral.asset(loan));
-        if (_full(r)) return _trim(r);
+        {
+            address[] memory assets = LibLoanCollateral.assets(loan);
+            for (uint256 i; i < assets.length; ++i) {
+                _assetPause(r, assets[i]);
+                if (_full(r)) return _trim(r);
+            }
+        }
 
 
         // Admission last: the only check that reaches the oracles. A guard

@@ -479,8 +479,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // host ({BasketLoanFacet.openBasketCollateral}), before its gate and
         // before the position tokens; part B states its loan to the vault
         // now, once both tokens exist, as a single lien's opening does.
+        // A sale vehicle opened no basket and holds no lien, so states none.
         if (basket) {
-            LibEncumbrance.stateBasketTerms(loanId);
+            if (!isLenderSaleVehicle) LibEncumbrance.stateBasketTerms(loanId);
         } else if (!offer.refinanceCarryOver) {
             LibEncumbrance.createCollateralLien(loanId, s.loans[loanId]);
         }
@@ -755,20 +756,10 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
             // borrower offer, so the acceptor becomes the lender). Standing
             // consent only: the sale AcceptTerms ack names the sale vehicle's
             // assets, not the linked loan's, so it cannot substitute here.
-            if (s.acceptAckActive && LibVaipakam.cfgRiskAccessGateEnabled()) {
-                LibVaipakam.Loan storage soldLoan =
-                    s.loans[s.saleOfferToLoanId[ctx.offerId]];
-                RiskAccessFacet(address(this)).requireActorMayTransact(
-                    s.loans[ctx.loanId].lender,
-                    LibRiskAccess.PairId({
-                        lendAsset: soldLoan.principalAsset,
-                        lendType: soldLoan.assetType,
-                        lendTokenId: soldLoan.tokenId,
-                        collAsset: LibLoanCollateral.asset(soldLoan),
-                        collType: LibLoanCollateral.assetType(soldLoan),
-                        collTokenId: LibLoanCollateral.tokenId(soldLoan),
-                        prepayAsset: soldLoan.prepayAsset
-                    })
+            // Asked once per asset the linked loan's collateral is made of.
+            if (s.acceptAckActive) {
+                RiskAccessFacet(address(this)).requireActorMayTakePosition(
+                    s.loans[ctx.loanId].lender, s.saleOfferToLoanId[ctx.offerId]
                 );
             }
             return;

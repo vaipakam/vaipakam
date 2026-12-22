@@ -2996,11 +2996,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `BasketOfferFacet` (#4537 A3) — posting a basket
     ///      offer.
     function _getBasketOfferSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = BasketOfferFacet.createBasketOffer.selector;
         // #4537 A3c — the Diamond-only materialization of a signed basket
         // offer, self-called by BasketSignedOfferFacet.
         s[1] = BasketOfferFacet.createSignedBasketOfferVault.selector;
+        s[2] = BasketOfferFacet.createBasketSaleOffer.selector;
     }
 
     /// @dev Selectors for `BasketLoanFacet` (#4537 A3b) — the Diamond-only
@@ -3923,7 +3924,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getRiskAccessFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](29);
+        s = new bytes4[](30);
         s[0] = RiskAccessFacet.setVaultRiskTier.selector;
         s[1] = RiskAccessFacet.setIlliquidPairConsent.selector;
         // #730 r5 — terms changes are a commit-reveal (commit+reveal selectors),
@@ -3959,6 +3960,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[26] = RiskAccessFacet.requireActorMayTransact.selector; // the gate loan creation self-calls
         s[27] = RiskAccessFacet.getPairConsentUnlockAt.selector; // #3229
         s[28] = RiskAccessFacet.getMidTierAckUnlockAt.selector; // #3229
+        s[29] = RiskAccessFacet.requireActorMayTakePosition.selector; // #4537
     }
 
     /// @dev #1104 — the read-only preview cluster + the two cross-facet gate

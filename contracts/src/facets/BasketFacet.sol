@@ -251,7 +251,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
     ///         refuses a build that does not set all seven.
     /// @return The carried steps.
     function basketRoutesCarried() external pure returns (uint256) {
-        return (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4);
+        return (1 << 7) - 1;
     }
 
     /// @notice Whether new basket offers and loans are admitted now.

@@ -646,7 +646,7 @@ library FacetSelectors {
         s[2] = RefinancePayoffFacet.getRefinancePayoff.selector;
     }
 
-    /// @notice Full external selector surface of {NumeraireValueFacet} (3).
+    /// @notice Full external selector surface of {NumeraireValueFacet} (4).
     ///
     /// @dev    #2419. The one 1e18 valuation rule. `RiskFacet` (every LTV,
     ///         HF and partial-liquidation read), the facets that reach
@@ -666,10 +666,11 @@ library FacetSelectors {
     ///         (`getNumeraireValueFacetSelectors`) return it, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function numeraireValue() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = NumeraireValueFacet.getNumeraireValue.selector;
         s[1] = NumeraireValueFacet.getAmountForNumeraireValue.selector;
         s[2] = NumeraireValueFacet.getLiquidNumeraireValue.selector;
+        s[3] = NumeraireValueFacet.getLiquidLoanValue.selector; // #4537
     }
 
     /// @notice Full external selector surface of {ForcedSaleFacet} (2).

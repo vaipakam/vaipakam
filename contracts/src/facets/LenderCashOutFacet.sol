@@ -228,10 +228,13 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
 
         // The kinds of source the holder may name: a standing buy offer, a
         // buying slot, and a takeover slot where the instant market runs.
-        o.sourceKinds = new SourceKind[](s.instantCfg.enabled ? 3 : 2);
+        // A basket loan (#4537) is sold to a buy offer only: a slot is priced
+        // on one pair.
+        uint256 kinds = LibLoanCollateral.isBasket(loan) ? 1 : (s.instantCfg.enabled ? 3 : 2);
+        o.sourceKinds = new SourceKind[](kinds);
         o.sourceKinds[0] = SourceKind.BuyOffer;
-        o.sourceKinds[1] = SourceKind.BuyingSlot;
-        if (s.instantCfg.enabled) o.sourceKinds[2] = SourceKind.TakeoverSlot;
+        if (kinds > 1) o.sourceKinds[1] = SourceKind.BuyingSlot;
+        if (kinds > 2) o.sourceKinds[2] = SourceKind.TakeoverSlot;
         o.maxSellPrincipal = loan.principal;
         o.advanceCeiling = (loan.principal * LenderAdvanceFacet(address(this)).ADVANCE_MAX_SHARE_BPS()) / 10_000;
     }

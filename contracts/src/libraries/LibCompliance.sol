@@ -97,14 +97,10 @@ library LibCompliance {
     ///         duration, recorded at the opening) plus its liquid collateral.
     ///         Every check on a live loan uses it: a party stepping in by
     ///         sale, takeover or handover, and the time-based default.
+    ///         #4537 — hosted on `NumeraireValueFacet`, which counts every leg
+    ///         of a basket, so no caller carries the sum.
     function loanValueNumeraire(address diamond, LibVaipakam.Loan storage loan) internal view returns (uint256) {
-        return loan.assetType == LibVaipakam.AssetType.ERC20
-            ? calculateValueNumeraire(
-                diamond, loan.principalAsset, loan.principal, LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan)
-            )
-            : calculateValueNumeraire(
-                diamond, loan.prepayAsset, loan.prepayAmount, LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan)
-            );
+        return NumeraireValueFacet(diamond).getLiquidLoanValue(loan.id);
     }
 
     /// @notice Numeraire value, 1e18-scaled, of a principal and a collateral

@@ -384,6 +384,15 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             _add(r, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector));
             if (_full(r)) return;
         }
+        // #4537 — an advance is made by a slot of one pair, so a basket loan's
+        // position takes none; nothing below, which reads that pair, applies.
+        if (LibLoanCollateral.isBasket(loan)) {
+            _add(
+                r,
+                abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, this.takeAdvance.selector)
+            );
+            return;
+        }
         // An emergency pause of either asset stops new exposure in it, as it
         // stops a takeover drawing the same kind of slot capital.
         if (LibFacet.isAssetPaused(loan.principalAsset)) {
@@ -498,7 +507,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             return p;
         }
         _position(s, r, loanId, caller);
-        if (_full(r) || loan.status != LibVaipakam.LoanStatus.Active) return p;
+        if (_full(r) || loan.status != LibVaipakam.LoanStatus.Active || LibLoanCollateral.isBasket(loan)) return p;
         address lend = loan.principalAsset;
         address coll = LibLoanCollateral.asset(loan);
         LibVaipakam.LenderIntent memory intent = s.lenderIntent[slotOwner][lend][coll][slot];

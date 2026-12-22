@@ -21,6 +21,7 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {OfferCreateFacet} from "./OfferCreateFacet.sol";
+import {BasketOfferFacet} from "./BasketOfferFacet.sol";
 import {SaleExitVerdictFacet} from "./SaleExitVerdictFacet.sol";
 
 /**
@@ -364,14 +365,21 @@ contract EarlyWithdrawalFacet is
         // The explicit `creator` is required because under `address(this).call`
         // `msg.sender` is the diamond — without it `offer.creator` would be
         // corrupted to the diamond instead of the exiting lender.
-        bytes memory result = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(
-                OfferCreateFacet.createOfferInternal.selector,
-                creator,
-                params
-            ),
-            OfferCreationFailed.selector
-        );
+        bytes memory create;
+        if (LibLoanCollateral.isBasket(loan)) {
+            // #4537 — a basket loan is listed as a basket offer naming its
+            // assets, with no amount on any leg: the loan holds them, and the
+            // buyer signs the least each one must hold. All-or-nothing, as
+            // every basket request is.
+            params.fillMode = LibVaipakam.FillMode.Aon;
+            address[] memory assets = LibLoanCollateral.assets(loan);
+            LibVaipakam.BasketLeg[] memory legs = new LibVaipakam.BasketLeg[](assets.length);
+            for (uint256 i; i < assets.length; ++i) legs[i].asset = assets[i];
+            create = abi.encodeCall(BasketOfferFacet.createBasketSaleOffer, (creator, params, legs));
+        } else {
+            create = abi.encodeCall(OfferCreateFacet.createOfferInternal, (creator, params));
+        }
+        bytes memory result = LibFacet.crossFacetCallReturn(create, OfferCreationFailed.selector);
         saleOfferId = abi.decode(result, (uint256));
     }
 
@@ -381,11 +389,15 @@ contract EarlyWithdrawalFacet is
         uint256 interestRateBps,
         bool creatorRiskAndTermsConsent
     ) private view returns (LibVaipakam.CreateOfferParams memory params) {
+        // A basket names no single collateral: every field stays zero (type
+        // ERC-20) and its assets are the listing's legs.
+        LibLoanCollateral.Single memory c;
+        if (!LibLoanCollateral.isBasket(loan)) c = LibLoanCollateral.single(loan);
         params.offerType = LibVaipakam.OfferType.Borrower;
         params.lendingAsset = loan.principalAsset;
         params.amount = loan.principal;
         params.interestRateBps = interestRateBps;
-        params.collateralAsset = LibLoanCollateral.asset(loan);
+        params.collateralAsset = c.asset;
         params.collateralAmount = 0;
         params.durationDays = remainingDays;
         params.assetType = loan.assetType;
@@ -393,9 +405,9 @@ contract EarlyWithdrawalFacet is
         params.quantity = loan.quantity;
         params.creatorRiskAndTermsConsent = creatorRiskAndTermsConsent;
         params.prepayAsset = loan.prepayAsset;
-        params.collateralAssetType = LibLoanCollateral.assetType(loan);
-        params.collateralTokenId = LibLoanCollateral.tokenId(loan);
-        params.collateralQuantity = LibLoanCollateral.quantity(loan);
+        params.collateralAssetType = c.assetType;
+        params.collateralTokenId = c.tokenId;
+        params.collateralQuantity = c.quantity;
         // #183 (PR #187 Codex P1) — Phase 2 OfferCreateFacet rejects
         // `amountMax == 0` / `interestRateBpsMax == 0`
         // (and `collateralAmountMax == 0` for ERC20+ERC20 non-sale-

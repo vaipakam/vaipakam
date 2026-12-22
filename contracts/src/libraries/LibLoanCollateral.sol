@@ -541,6 +541,22 @@ library LibLoanCollateral {
         }
     }
 
+    /// @notice Every asset `loan`'s collateral is made of, in leg order: one
+    ///         for a single collateral of any kind (an NFT included), each leg
+    ///         for a basket. For a rule that asks the same question of every
+    ///         collateral asset (a pause, a party's risk access).
+    function assets(LibVaipakam.Loan storage loan) internal view returns (address[] memory out) {
+        LibVaipakam.BasketLeg[] storage rec = LibVaipakam.storageSlot().loanBasketLegs[loan.id];
+        uint256 n = rec.length;
+        if (n == 0) {
+            out = new address[](1);
+            out[0] = loan.collateralAsset;
+            return out;
+        }
+        out = new address[](n);
+        for (uint256 i; i < n; ++i) out[i] = rec[i].asset;
+    }
+
     /// @notice #4537 — the index of `asset_` among basket loan `loan`'s legs;
     ///         refuses a loan that holds no basket and an asset that is not
     ///         one of its legs. The check every step on a named leg opens with.

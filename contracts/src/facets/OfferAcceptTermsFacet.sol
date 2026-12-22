@@ -295,7 +295,9 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         if (saleLoanId != 0) {
             LibVaipakam.Loan storage saleLoan = s.loans[saleLoanId];
             if (t.amount != saleLoan.principal) revert OfferTermsMismatch(6);
-            if (LibLoanCollateral.amount(saleLoan) < t.collateralAmount) revert OfferTermsMismatch(7);
+            // A basket's floor is per leg, checked where its legs are read
+            // ({BasketLoanFacet.takeBasketCollateralIn}).
+            if (!basket && LibLoanCollateral.amount(saleLoan) < t.collateralAmount) revert OfferTermsMismatch(7);
             if (t.durationDays != saleLoan.durationDays) revert OfferTermsMismatch(9);
         } else {
             if (t.amount != roleAmount) revert OfferTermsMismatch(6);

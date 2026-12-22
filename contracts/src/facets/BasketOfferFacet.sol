@@ -88,8 +88,6 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         _emitLegs(offerId, legs);
     }
 
-    /// @dev Bring `amount` of `asset` from `creator`'s wallet into their
-    ///      vault through the vault's own measured deposit.
     /**
      * @notice Materialize a lender's signed basket order as a basket offer,
      *         funded from the lender's own vault (#4537 A3c).
@@ -129,6 +127,39 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         _emitLegs(offerId, legs);
     }
 
+    /**
+     * @notice Post the listing of a basket loan's lender position for sale
+     *         (#4537): a borrower-type offer naming the loan's assets, with no
+     *         amount on any leg, as a single loan's listing names its
+     *         collateral with amount zero.
+     * @dev    Callable only by the Diamond itself: `EarlyWithdrawalFacet`
+     *         self-calls it inside its own create (`saleVehicleCreate`), and
+     *         links the offer to the loan after. Nothing is deposited or
+     *         locked. The buyer accepts it through `acceptBasketOffer`,
+     *         signing the least each leg must hold; the loan's own record is
+     *         what the acceptance is checked against ({BasketLoanFacet}).
+     * @param seller The position's holder, the offer's creator.
+     * @param params The listing's terms, every collateral field zero.
+     * @param legs   The loan's assets in its leg order, every figure zero.
+     * @return offerId The listing's offer id.
+     */
+    function createBasketSaleOffer(
+        address seller,
+        LibVaipakam.CreateOfferParams calldata params,
+        LibVaipakam.BasketLeg[] calldata legs
+    ) external whenNotPaused returns (uint256 offerId) {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (!LibVaipakam.storageSlot().saleVehicleCreate) revert LibBasketOfferCreate.BasketOfferShapeInvalid();
+        LibVaipakam.Offer memory offer = LibBasketOfferCreate.build(seller, params, legs);
+        offerId = LibOfferCreate.rest(seller, offer);
+        LibBasketOfferCreate.recordLegs(offerId, legs, params.lendingAsset);
+        LibUserVault.getOrCreate(seller);
+        LibBasketOfferCreate.finish(seller, offerId, params, legs, LibOfferAdmission.Route.OnBehalf);
+        _emitLegs(offerId, legs);
+    }
+
+    /// @dev Bring `amount` of `asset` from `creator`'s wallet into their
+    ///      vault through the vault's own measured deposit.
     function _deposit(address creator, address asset, uint256 amount) private {
         LibFacet.crossFacetCall(
             abi.encodeCall(VaultFactoryFacet.vaultDepositERC20, (creator, asset, amount)),

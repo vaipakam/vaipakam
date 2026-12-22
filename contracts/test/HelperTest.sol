@@ -837,9 +837,10 @@ contract HelperTest {
     /// @dev #4537 A3 — `BasketOfferFacet`. Mirrors
     ///      `DeployDiamond._getBasketOfferSelectors`.
     function getBasketOfferFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](3);
         selectors[0] = BasketOfferFacet.createBasketOffer.selector;
         selectors[1] = BasketOfferFacet.createSignedBasketOfferVault.selector;
+        selectors[2] = BasketOfferFacet.createBasketSaleOffer.selector;
     }
 
     /// @dev #4537 A3b — `BasketLoanFacet`. Mirrors
@@ -1978,7 +1979,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](29);
+        selectors = new bytes4[](30);
         selectors[0] = RiskAccessFacet.setVaultRiskTier.selector;
         selectors[1] = RiskAccessFacet.setIlliquidPairConsent.selector;
         selectors[2] = RiskAccessFacet.commitRiskTermsBump.selector; // #730 r5
@@ -2008,6 +2009,7 @@ contract HelperTest {
         selectors[26] = RiskAccessFacet.requireActorMayTransact.selector; // the gate loan creation self-calls
         selectors[27] = RiskAccessFacet.getPairConsentUnlockAt.selector; // #3229
         selectors[28] = RiskAccessFacet.getMidTierAckUnlockAt.selector; // #3229
+        selectors[29] = RiskAccessFacet.requireActorMayTakePosition.selector; // #4537
     }
 
     /// @dev #1104 — preview cluster + cross-facet gate asserts split into
