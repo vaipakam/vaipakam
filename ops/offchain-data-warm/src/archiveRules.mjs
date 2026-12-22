@@ -144,6 +144,9 @@ const ERA_GATED_TABLES = {
   service_error_hours: 'migration 0131 (#3922)',
   signed_offer_withdrawals: 'migration 0161 (#4810)',
 };
+// `pre_grace_notify_state` is read only where the archive states its
+// migrations; an older one is warned about with its cascade below.
+const PRE_GRACE_SINCE = 'migration 0023 (#1480)';
 
 // Live column sets for the born-off-chain tables (Codex #1484 r13):
 // an archive whose schema OMITS a nullable/defaulted column — together
@@ -237,31 +240,44 @@ const REQUIRED_TABLE_COLUMNS = {
   signed_offer_withdrawals: ['chain_id', 'order_hash', 'withdrawn_at'],
 };
 
-// TRUSTED primary keys for the born-off-chain tables, from the same
-// migrations REQUIRED_TABLE_COLUMNS is sourced from. The duplicate-key
-// preflight must not derive the key from the archive's own `pk`
-// ordinals alone — an attacker who duplicates a real key can also
-// clear those ordinals, emptying the check (Codex #1484 r15). Tables
-// not listed here (re-derivable, legacy-lz) fall back to the archived
-// ordinals: their batches are skip-by-default / retired-db restores.
-const TRUSTED_PRIMARY_KEYS = {
-  user_thresholds: ['wallet', 'chain_id'],
-  notify_state: ['wallet', 'chain_id', 'loan_id'],
-  pre_grace_notify_state: ['wallet', 'chain_id', 'loan_id'],
-  telegram_links: ['code'],
-  diag_errors: ['id'],
-  support_tickets: ['ticket_id'],
-  diag_legal_holds: ['wallet_hash'],
-  diag_legal_hold_audit: ['id'],
-  loan_orphans: ['id'],
-  signed_offers: ['chain_id', 'order_hash'],
-  failed_tx: ['chain_id', 'tx_hash', 'block_hash'],
-  failed_tx_cursor: ['chain_id'],
-  failed_tx_range: ['chain_id', 'kind', 'from_block', 'to_block'],
-  service_build_history: ['service', 'seen_at', 'build'],
-  service_errors: ['id'],
-  service_error_hours: ['service', 'hour_start'],
-  signed_offer_withdrawals: ['chain_id', 'order_hash'],
+// The primary key of every table the backup exports, in key order, with the
+// type the migrations declare for each column (`archiveKeys.test.mjs` compares
+// both with the migrated database). The key never comes from the archive's own
+// `pk` ordinals, which whoever wrote the archive also wrote (Codex #1484 r15);
+// only the retired lz-watcher's tables fall back to them.
+//
+// The type matters because rows are compared here as JSON and by the database
+// after it has converted them: the text '84532' and the number 84532 are two
+// keys here and one there. So a key is accepted only in its declared type.
+const PRIMARY_KEYS = {
+  user_thresholds: { wallet: 'TEXT', chain_id: 'INTEGER' },
+  notify_state: { wallet: 'TEXT', chain_id: 'INTEGER', loan_id: 'INTEGER' },
+  pre_grace_notify_state: { wallet: 'TEXT', chain_id: 'INTEGER', loan_id: 'INTEGER' },
+  telegram_links: { code: 'TEXT' },
+  diag_errors: { id: 'TEXT' },
+  support_tickets: { ticket_id: 'TEXT' },
+  diag_legal_holds: { wallet_hash: 'TEXT' },
+  diag_legal_hold_audit: { id: 'INTEGER' },
+  loan_orphans: { id: 'INTEGER' },
+  signed_offers: { chain_id: 'INTEGER', order_hash: 'TEXT' },
+  failed_tx: { chain_id: 'INTEGER', tx_hash: 'TEXT', block_hash: 'TEXT' },
+  failed_tx_cursor: { chain_id: 'INTEGER' },
+  failed_tx_range: { chain_id: 'INTEGER', kind: 'TEXT', from_block: 'INTEGER', to_block: 'INTEGER' },
+  service_build_history: { service: 'TEXT', seen_at: 'INTEGER', build: 'TEXT' },
+  service_errors: { id: 'INTEGER' },
+  service_error_hours: { service: 'TEXT', hour_start: 'INTEGER' },
+  signed_offer_withdrawals: { chain_id: 'INTEGER', order_hash: 'TEXT' },
+  offers: { chain_id: 'INTEGER', offer_id: 'INTEGER' },
+  loans: { chain_id: 'INTEGER', loan_id: 'INTEGER' },
+  activity_events: { chain_id: 'INTEGER', block_number: 'INTEGER', log_index: 'INTEGER' },
+  oracle_snapshot_state: { chain_id: 'INTEGER' },
+  indexer_cursor: { chain_id: 'INTEGER', kind: 'TEXT' },
+  liquidity_confidence: { chain_id: 'INTEGER', asset: 'TEXT' },
+};
+export const primaryKeyTypes = (table) => (Object.hasOwn(PRIMARY_KEYS, table) ? PRIMARY_KEYS[table] : undefined);
+const KEY_TYPE_HOLDS = {
+  INTEGER: (v) => Number.isSafeInteger(v) && v >= 0,
+  TEXT: (v) => typeof v === 'string' && v.isWellFormed(),
 };
 
 // Every OTHER uniqueness the schema declares on a born-off-chain table,
@@ -465,15 +481,59 @@ function isPreUpgradeOrders(tables, migrations) {
 const MIGRATION_NAME = /^\d{4}_[A-Za-z0-9_]+\.sql$/;
 const migrationRan = (migrations, prefix) => migrations.some((m) => m.startsWith(`${prefix}_`));
 
-/** The migrations the archive says had run, `null` when the backup found no
- *  migration list, `undefined` for an archive from before backups stated them. */
-export function archivedMigrations(archive) {
-  const m = archive.d1.migrations;
-  if (m === undefined || m === null) return m;
-  if (!Array.isArray(m) || m.length === 0 || !m.every((x) => typeof x === 'string' && MIGRATION_NAME.test(x))) {
+/** Refuse a stated migration list that is not one: names, each once. `null`
+ *  when the backup found no migration list, `undefined` for an archive from
+ *  before backups stated them. */
+function judgeMigrations(m) {
+  if (m === undefined || m === null) return;
+  if (
+    !Array.isArray(m) || m.length === 0 || new Set(m).size !== m.length ||
+    !m.every((x) => typeof x === 'string' && MIGRATION_NAME.test(x))
+  ) {
     fail('d1.migrations is not a list of migration names — refusing');
   }
-  return m;
+}
+
+// A column the platform's own database has. SQLite takes `Public_From` and
+// `public_from` for one column, and every rule here compares names exactly, so
+// a name is accepted only as the migrations write it.
+const COLUMN_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * What must hold of one table before any rule may look a column or a key up in
+ * it: its columns are named as the database names them, each once, and every
+ * row's key is in the key's own type. Asked first of every table, by both ends
+ * and by the conversion itself. Returns the column names.
+ */
+function judgeTable(table) {
+  const name = assertIdentifier(table?.name, 'table');
+  if (!Array.isArray(table.schema) || table.schema.length === 0) {
+    fail(`table ${name}: archive carries no schema — cannot order columns`);
+  }
+  const columns = table.schema.map((c) => assertIdentifier(c?.name, `table ${name} column`));
+  if (new Set(columns.map((c) => c.toLowerCase())).size !== columns.length) {
+    fail(`table ${name}: archived schema names a column more than once (${columns.join(', ')}) — refusing`);
+  }
+  if (!Array.isArray(table.rows)) fail(`table ${name}: rows is not an array`);
+  const key = primaryKeyTypes(name);
+  if (key === undefined) return columns;
+  const misnamed = columns.filter((c) => !COLUMN_NAME.test(c));
+  if (misnamed.length > 0) {
+    fail(`table ${name}: archived schema has column(s) ${misnamed.join(', ')}, which the database names otherwise — refusing`);
+  }
+  const missing = Object.keys(key).filter((c) => !columns.includes(c));
+  if (missing.length > 0) {
+    fail(`table ${name}: archived schema lacks primary-key column(s) ${missing.join(', ')} — cannot verify key uniqueness`);
+  }
+  for (const [i, row] of table.rows.entries()) {
+    if (row === null || typeof row !== 'object') failRow(`${name} row ${i}`, `table ${name} row ${i}: not a row — refusing`);
+    for (const [column, type] of Object.entries(key)) {
+      if (!KEY_TYPE_HOLDS[type](row[column])) {
+        failRow(`${name} row ${i}`, `table ${name} row ${i}: key column ${column} is not ${type === 'TEXT' ? 'text' : 'a whole number'}, as the database stores it — refusing to restore it`);
+      }
+    }
+  }
+  return columns;
 }
 
 /** What one table's rows are judged against from the archive's others. */
@@ -543,7 +603,11 @@ export function assertIdentifier(name, ctx) {
 /** SQLite literal for one archived value. Strict on purpose: the D1
  *  export produces only strings, finite numbers, and nulls; anything
  *  else means the archive is not what this script was written for,
- *  and guessing a representation would silently corrupt the restore. */
+ *  and guessing a representation would silently corrupt the restore.
+ *  Every string is accepted: SQL text ends at a NUL character, so a string
+ *  holding one is written as its bytes and read back as the same text. */
+const needsBytes = (s) => s.includes('\u0000');
+const hexOf = (s) => Array.from(utf8.encode(s), (b) => b.toString(16).padStart(2, '0')).join('');
 export function sqlLiteral(value, ctx) {
   if (value === null) return 'NULL';
   if (typeof value === 'number') {
@@ -551,7 +615,7 @@ export function sqlLiteral(value, ctx) {
     return String(value);
   }
   if (typeof value === 'string') {
-    if (value.includes('\u0000')) fail(`${ctx}: string contains NUL — refusing`);
+    if (needsBytes(value)) return `CAST(X'${hexOf(value)}' AS TEXT)`;
     return `'${value.replaceAll("'", "''")}'`;
   }
   fail(`${ctx}: unrecognised value type ${typeof value} (${JSON.stringify(value)}) — refusing`);
@@ -579,12 +643,8 @@ export function tableToBatch(table, ctx = archiveContext([])) {
  * the counts.
  */
 export function* tableStatements(table, ctx = archiveContext([]), tally = { imported: 0, setAside: {} }) {
-  const name = assertIdentifier(table.name, 'table');
-  if (!Array.isArray(table.schema) || table.schema.length === 0) {
-    fail(`table ${name}: archive carries no schema — cannot order columns`);
-  }
-  const columns = table.schema.map((c) => assertIdentifier(c.name, `table ${name} column`));
-  const rows = Array.isArray(table.rows) ? table.rows : fail(`table ${name}: rows is not an array`);
+  const columns = judgeTable(table);
+  const { name, rows } = table;
   if (typeof table.rowCount === 'number' && table.rowCount !== rows.length) {
     fail(
       `table ${name}: archive header says rowCount=${table.rowCount} but carries ${rows.length} rows — archive is self-inconsistent`,
@@ -602,16 +662,11 @@ export function* tableStatements(table, ctx = archiveContext([]), tally = { impo
   // a batch that fails its UNIQUE constraint MID-file at D1, leaving
   // the table partially restored after its DELETE already committed
   // (Codex #1484 r12). For known tables the key columns come from the
-  // TRUSTED per-table map, never the archive's own `pk` ordinals — an
+  // PRIMARY_KEYS map, never the archive's own `pk` ordinals — an
   // attacker who duplicates a key can also clear the ordinals and
   // empty the check (r15). Unknown tables fall back to the ordinals.
-  const trustedPk = TRUSTED_PRIMARY_KEYS[name];
-  if (trustedPk && trustedPk.some((c) => !columns.includes(c))) {
-    fail(
-      `table ${name}: archived schema lacks primary-key column(s) ${trustedPk.filter((c) => !columns.includes(c)).join(', ')} — cannot verify key uniqueness`,
-    );
-  }
-  const pkCols = trustedPk ?? table.schema
+  const trustedKey = primaryKeyTypes(name);
+  const pkCols = trustedKey ? Object.keys(trustedKey) : table.schema
     .filter((c) => typeof c.pk === 'number' && c.pk > 0)
     .sort((a, b) => a.pk - b.pk)
     .map((c) => c.name);
@@ -675,9 +730,9 @@ export function* tableStatements(table, ctx = archiveContext([]), tally = { impo
 /**
  * D1 refuses a statement over 100,000 bytes, a single large value included
  * (Cloudflare's import guide, "statement too long"). A row that would not fit
- * one INSERT is imported in pieces: the INSERT carries each long text value's
- * first piece, and each further piece is appended by an UPDATE keyed on the
- * row's primary key, so every statement fits and the value arrives whole
+ * one INSERT is imported in pieces: the INSERT carries its longest text values
+ * empty, and each piece of them is appended by an UPDATE keyed on the row's
+ * primary key, so every statement fits and the value arrives whole
  * (#3918: a stored explanation may be up to 256 KB). Pieces are cut on code
  * points, never inside a character. A row without a primary key cannot be
  * addressed by an UPDATE, so one that does not fit is refused.
@@ -689,11 +744,13 @@ const utf8 = new TextEncoder();
 const bytes = (s) => utf8.encode(s).byteLength;
 
 function splitPieces(value) {
+  // As bytes, every byte takes two characters; quoted, only a quote does.
+  const inBytes = needsBytes(value);
   const pieces = [];
   let piece = '';
   let size = 0;
   for (const ch of value) {
-    const w = bytes(ch) * (ch === "'" ? 2 : 1);
+    const w = bytes(ch) * (inBytes || ch === "'" ? 2 : 1);
     if (size + w > PIECE_BUDGET && piece) {
       pieces.push(piece);
       piece = '';
@@ -708,22 +765,26 @@ function splitPieces(value) {
 
 export function rowStatements(name, columns, colList, pkCols, row, ctx) {
   const literal = (c, v) => sqlLiteral(v, `${ctx} column ${c}`);
-  const whole = `INSERT INTO "${name}" (${colList}) VALUES (${columns.map((c) => literal(c, row[c])).join(', ')});`;
+  const insertOf = (r) => `INSERT INTO "${name}" (${colList}) VALUES (${columns.map((c) => literal(c, r[c])).join(', ')});`;
+  const whole = insertOf(row);
   if (bytes(whole) <= STATEMENT_BUDGET) return [whole];
   if (pkCols.length === 0) fail(`${ctx}: row is over D1's statement limit and the table has no primary key to rebuild it by`);
+  // The longest text values leave the INSERT, one at a time, until it fits:
+  // a row can be over the limit by one long value or by several shorter ones.
   const first = { ...row };
   const appends = [];
-  for (const c of columns) {
-    const v = row[c];
-    if (typeof v !== 'string' || bytes(literal(c, v)) <= PIECE_BUDGET) continue;
-    if (pkCols.includes(c)) fail(`${ctx}: primary-key column ${c} is over D1's statement limit`);
-    const [head, ...rest] = splitPieces(v);
-    first[c] = head;
-    for (const piece of rest) appends.push([c, piece]);
+  const byLength = columns
+    .filter((c) => typeof row[c] === 'string' && !pkCols.includes(c))
+    .map((c) => [c, bytes(literal(c, row[c]))])
+    .sort((a, b) => b[1] - a[1]);
+  for (const [c] of byLength) {
+    if (bytes(insertOf(first)) <= STATEMENT_BUDGET) break;
+    first[c] = '';
+    for (const piece of splitPieces(row[c])) appends.push([c, piece]);
   }
   const where = pkCols.map((c) => `"${c}" = ${literal(c, row[c])}`).join(' AND ');
   const out = [
-    `INSERT INTO "${name}" (${colList}) VALUES (${columns.map((c) => literal(c, first[c])).join(', ')});`,
+    insertOf(first),
     ...appends.map(([c, piece]) => `UPDATE "${name}" SET "${c}" = "${c}" || ${literal(c, piece)} WHERE ${where};`),
   ];
   for (const st of out) {
@@ -1270,11 +1331,22 @@ export function judgeSection(tables, { main = true, migrations, warn = (m) => co
   // batch handling: recognised, accepted only empty, never imported (see
   // RETIRED_ARCHIVE_TABLES). Everything below works on what remains.
   const importable = main ? dropRetiredTables(tables, warn) : tables;
+  // Before anything is looked up in them.
+  judgeMigrations(migrations);
+  for (const t of importable) judgeTable(t);
   const preUpgradeOrders = main && isPreUpgradeOrders(importable, migrations);
   // Baseline completeness for the main section: every era of the
   // backup carries these even at zero rows, so `[]` or a partial
   // set is a truncated/hostile archive, not a small one.
   if (main) {
+    // An archive that states its migrations, or that it found none to state,
+    // settles whether a gap is the era's; an older one says nothing.
+    const refuseLost = (t, since) => {
+      if (migrations === undefined) return;
+      const number = /^migration (\d{4})/.exec(since)?.[1];
+      if (migrations !== null && number !== undefined && !migrationRan(migrations, number)) return;
+      fail(`archive lacks ${t} and does not show ${since} as still to come — truncated or hostile archive, refusing`);
+    };
     const missingBaseline = BASELINE_TABLES.filter((t) => !names.has(t));
     if (missingBaseline.length > 0) {
       fail(
@@ -1284,12 +1356,8 @@ export function judgeSection(tables, { main = true, migrations, warn = (m) => co
     }
     for (const [t, since] of Object.entries(ERA_GATED_TABLES)) {
       if (!names.has(t)) {
-        // An archive that states its migrations settles whether the gap is
-        // the era's. The long tiers leave support_tickets out by design.
-        const since0 = /^migration (\d{4})/.exec(since)?.[1];
-        if (Array.isArray(migrations) && t !== 'support_tickets' && (since0 === undefined || migrationRan(migrations, since0))) {
-          fail(`archive lacks ${t}, though it says ${since} had run — truncated or hostile archive, refusing`);
-        }
+        // The long tiers leave support_tickets out by design.
+        if (t !== 'support_tickets') refuseLost(t, since);
         if (t === 'signed_offer_withdrawals') {
           // Never cleared: a withdrawal is final (#4810), and without its
           // record the order's old consent could list it again. Keeping one
@@ -1315,6 +1383,7 @@ export function judgeSection(tables, { main = true, migrations, warn = (m) => co
         eraLossClears.push(t);
       }
     }
+    if (!names.has('pre_grace_notify_state')) refuseLost('pre_grace_notify_state', PRE_GRACE_SINCE);
     // Schema completeness per table: rows are validated against the
     // archive's OWN schema, so a schema that omits a live column
     // (with its rows shortened to match) converts cleanly and
