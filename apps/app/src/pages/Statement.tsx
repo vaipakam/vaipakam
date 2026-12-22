@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, ExternalLink, FileText, LoaderCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { formatUnits } from 'viem';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -354,7 +354,7 @@ function downloadJson(filename: string, payload: unknown): void {
 
 export function Statement() {
   const { isConnected, readChain, address } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const [period, setPeriod] = useState<StatementPeriod>(() => presetPeriod('last30', new Date()));
   const [asset, setAsset] = useState('');
   const [loan, setLoan] = useState('');

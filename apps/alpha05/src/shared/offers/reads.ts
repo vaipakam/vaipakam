@@ -430,13 +430,29 @@ export async function readWalletFunds(client: PublicClient, token: Hex, owner: H
 /** One page of the protocol's pair index: the open offer ids for
  *  (lendingAsset, collateralAsset), with how many the index holds. */
 export async function readPairOfferIds(client: PublicClient, diamond: Hex, lendingAsset: Hex, collateralAsset: Hex, limit: number): Promise<{ ids: bigint[]; total: bigint }> {
+  const { rankings, total } = await readPairRankings(client, diamond, lendingAsset, collateralAsset, limit);
+  return { ids: rankings.map((r) => r.id), total };
+}
+
+// stored-term: the protocol's ranking carries no date. Its readers keep only
+// lender offers, which are never dated, before they read the term.
+export interface PairRanking {
+  id: bigint;
+  offerType: number;
+  amount: bigint;
+  amountMax: bigint;
+  interestRateBps: bigint;
+  durationDays: bigint;
+}
+
+export async function readPairRankings(client: PublicClient, diamond: Hex, lendingAsset: Hex, collateralAsset: Hex, limit: number) {
   const [rankings, total] = (await client.readContract({
     address: diamond,
     abi: METRICS,
     functionName: 'getActiveOffersByAssetPairRanked',
     args: [lendingAsset, collateralAsset, 0n, BigInt(limit)],
-  })) as readonly [readonly Raw[], bigint];
-  return { ids: rankings.map((r) => r.id as bigint), total };
+  })) as readonly [readonly PairRanking[], bigint];
+  return { rankings, total };
 }
 
 /**

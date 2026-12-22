@@ -26,4 +26,5 @@ export interface GuideError {
 export declare function anchorOf(node: unknown): string | null;
 export declare function parseGuide(text: string): { sections: GuideSection[]; errors: GuideError[] };
 export declare function sectionMarkdown(text: string, anchor: string): string | undefined;
+export declare function headingDepths(text: string): number[];
 export declare function guideFileName(file: string): { mode: 'Basic' | 'Advanced'; locale: string } | null;

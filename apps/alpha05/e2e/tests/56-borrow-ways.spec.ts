@@ -1,6 +1,6 @@
 /**
  * Borrow: the two ways and the rate ladder (#3319). After the pair, the page
- * names both ways up front (borrow now, or set your own rate); the open
+ * shows Borrow now and the offer ladder before set your own rate; the open
  * offers read as a ladder grouped by rate, lowest first, each step stating
  * how many offers it holds and their amounts per offer, never summed; the
  * borrower's highest rate (and in Advanced, highest loan-to-value) hides
@@ -39,7 +39,7 @@ async function openPair(page: Page, tliq: Hex): Promise<void> {
   await page.getByTestId('pick-collateral').locator('select').selectOption(tliq);
 }
 
-test('both ways are named up front, and the offers read as a rate ladder the borrower can limit', async ({ launchWallet }) => {
+test('the Borrow now quote and existing offers appear before request creation', async ({ launchWallet }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const low1 = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.2', collateralTliq: '1000', rateBps: 400, days: 30 });
@@ -49,10 +49,11 @@ test('both ways are named up front, and the offers read as a rate ladder the bor
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
 
-  // The two ways, before the list.
-  const ways = page.getByRole('region', { name: 'Two ways to borrow' });
+  // The request form is available below Borrow now and the market.
+  const ways = page.getByRole('region', { name: 'Set your own rate' });
   await expect(ways).toBeVisible({ timeout: 60_000 });
-  await expect(ways.getByRole('heading', { name: 'Borrow now' })).toBeVisible();
+  const quote = page.getByRole('region', { name: 'Borrow now' });
+  await expect(quote.getByTestId('borrownow-form')).toBeVisible();
   await expect(ways.getByRole('heading', { name: 'Set your own rate' })).toBeVisible();
   await expect(ways.getByTestId('request-open')).toBeVisible();
   await expect(ways.getByTestId('standing-lenders')).not.toContainText('Checking', { timeout: 60_000 });
@@ -84,9 +85,10 @@ test('both ways are named up front, and the offers read as a rate ladder the bor
   // Basic offers no loan-to-value limit.
   await expect(offers.getByTestId('limit-ltv')).toHaveCount(0);
 
-  // "See the offers" brings the list into view.
-  await ways.getByRole('button', { name: 'See the offers' }).click();
-  await expect(offers.getByRole('heading', { name: 'Offers you can take' })).toBeInViewport();
+  await expect(quote.locator('xpath=following-sibling::section[@aria-labelledby="borrow-matches"]')).toHaveCount(1);
+  await expect(offers.locator('xpath=following-sibling::section[@aria-labelledby="borrow-custom-request"]')).toHaveCount(1);
+  await quote.getByRole('link', { name: 'Browse lender offers' }).click();
+  await expect(offers.getByRole('heading', { name: 'Offers you can take' })).toBeFocused();
   await fitsWidth(page);
 });
 
@@ -111,10 +113,10 @@ test('Advanced adds a loan-to-value limit, and the standing lenders are stated w
   const { page } = await launchWallet('borrower', { advanced: true });
   await openPair(page, tliq);
 
-  const ways = page.getByRole('region', { name: 'Two ways to borrow' });
+  const ways = page.getByRole('region', { name: 'Set your own rate' });
   const standing = ways.getByTestId('standing-ready');
-  await expect(standing).toContainText(/stands? ready for this pair: up to [\d.]+ \S+/, { timeout: 60_000 });
-  await expect(standing).toContainText(/at rates from [\d.]+%/);
+  await expect(standing).toContainText(/Auto-lenders? lists? up to [\d.]+ \S+/, { timeout: 60_000 });
+  await expect(standing).toContainText(/[Ss]tored minimum [\d.]+%/);
   await expect(ways).toContainText('a fill is likely but neither instant nor guaranteed');
   await expect(ways).toContainText(/Their limits reach \d+ days and [\d.]+% loan-to-value at most, end dates counted as read now\./);
 
@@ -130,7 +132,7 @@ test('Advanced adds a loan-to-value limit, and the standing lenders are stated w
   // The request form states the same lenders under its heading.
   await ways.getByTestId('request-open').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your borrow request' })).toBeVisible();
-  await expect(page.getByTestId('standing-ready')).toContainText(/ready for this pair/, { timeout: 60_000 });
+  await expect(page.getByTestId('standing-ready')).toContainText(/Linked rates and availability are unconfirmed/, { timeout: 60_000 });
   // Pro-rata interest no lender here opted into (#3619) says so instead of a likely fill.
   await (await formField(page, 'request-prorata')).check();
   await expect(page.getByTestId('standing-blocked')).toContainText('none of the lenders here has opted in to that');
@@ -166,7 +168,7 @@ test('with the standing-intent switch off, the lenders are not offered as a like
 
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
-  const ways = page.getByRole('region', { name: 'Two ways to borrow' });
+  const ways = page.getByRole('region', { name: 'Set your own rate' });
   const standing = ways.getByTestId('standing-lenders');
   await expect(standing).toContainText('Matching against standing lenders is switched off on this network', { timeout: 60_000 });
   await expect(standing.getByTestId('standing-ready')).toHaveCount(0);
@@ -187,8 +189,8 @@ test('with every keeper paused, the matching service is said to fill none and ot
 
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
-  const ways = page.getByRole('region', { name: 'Two ways to borrow' });
-  await expect(ways.getByTestId('standing-ready')).toContainText(/ready for this pair/, { timeout: 60_000 });
+  const ways = page.getByRole('region', { name: 'Set your own rate' });
+  await expect(ways.getByTestId('standing-ready')).toContainText(/Linked rates and availability are unconfirmed/, { timeout: 60_000 });
   await expect(ways.getByTestId('standing-paused')).toContainText('The protocol has paused every keeper on this network, its matching service included');
   await expect(ways.getByTestId('standing-paused')).toContainText('A lender can still fill a request from its own standing offer');
   await expect(ways).not.toContainText('a fill is likely');
@@ -208,7 +210,7 @@ test('with the protocol paused, nothing is said to fill against the standing len
 
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
-  const ways = page.getByRole('region', { name: 'Two ways to borrow' });
+  const ways = page.getByRole('region', { name: 'Set your own rate' });
   await expect(ways.getByTestId('standing-halted')).toContainText('The protocol is paused on this network', { timeout: 60_000 });
   await expect(ways.getByTestId('standing-ready')).toHaveCount(0);
   await expect(ways).not.toContainText('a fill is likely');
@@ -229,7 +231,7 @@ test('a lender that chooses its fillers is stated apart, without a likely fill',
 
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
-  const ways = page.getByRole('region', { name: 'Two ways to borrow' });
+  const ways = page.getByRole('region', { name: 'Set your own rate' });
   await expect(ways.getByTestId('standing-limited')).toContainText('One lender stands ready for this pair', { timeout: 60_000 });
   await expect(ways.getByTestId('standing-limited')).toContainText('whether the matching service is one is not known');
   await expect(ways.getByTestId('standing-ready')).toHaveCount(0);
@@ -249,7 +251,7 @@ test('a borrower’s own standing intent is never counted as a lender ready for 
 
   const { page } = await launchWallet('borrower');
   await openPair(page, tliq);
-  const standing = page.getByRole('region', { name: 'Two ways to borrow' }).getByTestId('standing-lenders');
+  const standing = page.getByRole('region', { name: 'Set your own rate' }).getByTestId('standing-lenders');
   await expect(standing).toContainText('No lender stands ready on this pair now', { timeout: 60_000 });
   await expect(standing.getByTestId('standing-ready')).toHaveCount(0);
 });

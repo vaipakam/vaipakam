@@ -195,8 +195,9 @@ export function signedOrderFrom(
     periodicInterestCadence: String(p.periodicInterestCadence),
     refinanceTargetLoanId: String(p.refinanceTargetLoanId),
     useFullTermInterest: p.useFullTermInterest,
-    // This app posts no lender "either" offers (#3621); the flag stays 0.
-    lifecycleFlex: '0',
+    // This app posts no lender "either" offers (#3621); the one flag it may
+    // carry is #4733's "this term or shorter", exactly as a posted offer.
+    lifecycleFlex: String(p.lifecycleFlex),
     // #3682 — this app names no integrator on its own orders.
     integrator: ZERO_ADDRESS,
     creatorFull: false,

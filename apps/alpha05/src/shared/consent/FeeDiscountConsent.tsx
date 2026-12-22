@@ -35,7 +35,7 @@ type Hex = `0x${string}`;
  * platform token installed, no holding discount exists, so the section says
  * fees are charged in full and offers no setting.
  */
-export function FeeDiscountConsent() {
+export function FeeDiscountConsent({ headingId }: { headingId?: string } = {}) {
   const { text, format } = useCopy();
   const config = useConfig();
   const own = useOwnStateClient();
@@ -77,10 +77,13 @@ export function FeeDiscountConsent() {
   });
 
   if (!own || !chain) return null;
+  const embedded = headingId !== undefined;
+  const heading = !embedded && <h2 id="consent-title">{text('consent.title')}</h2>;
+  const panelProps = { className: embedded ? undefined : 'home-section consent', 'aria-labelledby': headingId ?? 'consent-title' };
   if (hold === 'none') {
     return (
-      <section className="home-section consent" aria-labelledby="consent-title" data-consent="no-hold-discount">
-        <h2 id="consent-title">{text('consent.title')}</h2>
+      <section {...panelProps} data-consent="no-hold-discount">
+        {heading}
         <p className="tier-b" data-testid="consent-no-hold-discount">
           {text('consent.noHoldDiscount')}
         </p>
@@ -192,8 +195,8 @@ export function FeeDiscountConsent() {
   }
 
   return (
-    <section className="home-section consent" aria-labelledby="consent-title" data-consent={current === null ? 'unknown' : current ? 'on' : 'off'}>
-      <h2 id="consent-title">{text('consent.title')}</h2>
+    <section {...panelProps} data-consent={current === null ? 'unknown' : current ? 'on' : 'off'}>
+      {heading}
       {consent.state === 'reading' && <p className="tier-b">{text('consent.reading')}</p>}
       {consent.state === 'failed' && (
         <Notice tone="warn" tier="A">
@@ -204,7 +207,9 @@ export function FeeDiscountConsent() {
         </Notice>
       )}
       {current !== null && (
-        <WhyLink summaryKey={current ? 'consent.on' : 'consent.off'} detailKey="consent.why" vars={{ chain: chainName }} />
+        embedded
+          ? <p className="tier-b">{format(current ? 'consent.on' : 'consent.off', { chain: chainName })}</p>
+          : <WhyLink summaryKey={current ? 'consent.on' : 'consent.off'} detailKey="consent.why" vars={{ chain: chainName }} />
       )}
       {consent.error !== null && current !== null && <p className="tier-b">{text('consent.stale')}</p>}
       {!termsOpen && !flowOpen && action}

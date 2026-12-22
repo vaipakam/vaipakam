@@ -35,6 +35,7 @@ import { ProtectedAccountFacetABI, VaipakamVaultImplementationABI } from '@vaipa
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { getChainConfigs, type Env } from './env';
 import type {
+  AlertMark,
   ChannelOp,
   CommitResult,
   LinkedRow as StoreLinkedRow,
@@ -162,17 +163,17 @@ export interface TelegramStatePort {
   applyChange(id: number, now: number): Promise<{ change: StorePendingChange; applied: boolean } | null>;
   pruneClosed(now: number): Promise<void>;
   // #3346 — the alert phrase (see `telegramState/store.ts`).
-  phraseMarksOf(items: { wallet: string; chatId: string; chainId: number }[]): Promise<(string | null)[]>;
+  phraseMarksOf(items: { wallet: string; chatId: string; chainId: number }[]): Promise<(AlertMark | null)[]>;
   chatNoticeSent(id: number, accepted: boolean, now: number): Promise<void>;
   dueChatNotices(
     retryBefore: number,
     now: number,
     limit: number,
-  ): Promise<{ id: number; chatId: string; wallet: string; chainId: number; kind: 'unlink' | 'replace' | 'added'; phrase: string | null }[]>;
+  ): Promise<{ id: number; chatId: string; wallet: string; chainId: number; kind: 'unlink' | 'replace' | 'added'; mark: AlertMark | null }[]>;
   duePhraseNotices(
     retryBefore: number,
     limit: number,
-  ): Promise<{ id: number; wallet: string; chatId: string; chainId: number; told: (string | null)[]; target: string | null; chainIds: number[] }[]>;
+  ): Promise<{ id: number; wallet: string; chatId: string; chainId: number; told: (AlertMark | null)[]; target: AlertMark | null; chainIds: number[] }[]>;
   phraseNoticeSent(wallet: string, chatId: string, chainId: number, id: number, accepted: boolean, now: number): Promise<void>;
 }
 

@@ -433,7 +433,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // :29, :36, :44, :51 and :59). With vaultBeaconUpkeep at :26 and
     // assetRankings at :56, :11 modulo 15 is full.
     offsetMinutes: 11,
-    why: "writes each UTC hour's price checkpoint the #3359 forced-sale floor reads; the second run is the hour's retry, and a missed hour only returns sales to the full slippage cap (#3384)",
+    why: "records hourly prices for forced sales, guarded offers and funded Auto-lend rules. The second run retries missing checkpoints",
     run: runPriceCheckpoint,
   },
   {

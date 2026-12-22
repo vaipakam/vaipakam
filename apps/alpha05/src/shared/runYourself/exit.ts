@@ -184,6 +184,12 @@ export function exitFunction(form: number): 'runExit' | 'runReduce' | null {
 
 /** The exit is the borrower's own instruction: offered only to the borrower
  *  position holder who owns the borrowing, and only while it is in force. */
+/** #4582 — whether the loan carries a live exit instruction, due or not:
+ *  the card then states the runner's posture before the run is due. */
+export function exitInstructionSet(r: ExitRead): boolean {
+  return r.active && r.preview.set;
+}
+
 export function exitOffer(r: ExitRead, who: { account: Hex; borrowerHolder: Hex | null }): ExitOffer | null {
   const v = r.preview;
   if (!v.set || !r.active || exitFunction(r.inForceForm) === null) return null;

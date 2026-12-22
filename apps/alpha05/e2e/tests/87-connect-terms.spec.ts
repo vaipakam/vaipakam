@@ -1,19 +1,12 @@
-/**
- * #3734 — the Terms come before the wallet: with Terms in force, Connect
- * opens the Terms step (version, fingerprint, the pinned link, privacy, key
- * risks and a box to tick) and the wallet list opens only from "Agree and
- * connect" once the box is ticked. "Not now" connects nothing. With no Terms
- * in force, Connect opens the wallet list at once. Once connected, the
- * wallet's own paid acceptance is asked at once and the page body waits for
- * it; declining leaves only the close-out actions. A small update is a quiet
- * optional line; a material change is announced with its date, can be put
- * off until then, and a wallet joining during the notice accepts both
- * versions in one transaction. Runs on the desktop and the phone project.
+/** The wallet picker opens first. Only a connected wallet that needs
+ * Terms on its network gets an automatic review and the key risks.
+ * Declining leaves the close-out actions available.
  */
 import type { Page } from '@playwright/test';
 import { keccak256, toHex } from 'viem';
 import { scenario } from '../lib/chain';
-import { increaseTime } from '../lib/anvil';
+import { KNOWN_DELEGATORS } from '../../src/chain/knownDelegators';
+import { anvilRpc, increaseTime } from '../lib/anvil';
 import { acceptTermsAtConnect, closeOutOnly, connectWallet, expect, test } from '../lib/wallet';
 import { accountFor } from '../lib/wallets';
 
@@ -27,45 +20,71 @@ test('with no Terms in force, Connect opens the wallet list at once', async ({ l
   const { page } = await launchWallet('visitor', { preAuthorized: false });
   await page.goto('/');
   await page.getByRole('button', { name: 'Connect wallet' }).click();
-  await expect(page.getByTestId('connect-terms')).toHaveCount(0);
+  await expect(page.getByTestId('terms-key-risks')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /vaipakam test wallet/i }).first()).toBeVisible({ timeout: 10_000 });
 });
 
-test('with Terms in force, Connect shows them first and opens the wallet list only once they are ticked', async ({ launchWallet }) => {
-  const sc = scenario();
-  // The suite reverts the chain after every test, so later specs start with none.
+test('the wallet picker opens before the Terms and risks, even with Terms in force', async ({ launchWallet }) => {
+  const sc = scenario({ lender: 'freshLender' });
   const hash = keccak256(toHex('alpha05 e2e Terms v1'));
   await sc.diamondWrite('admin', 'publishTos', [1, hash]);
-  const { page } = await launchWallet('visitor', { preAuthorized: false });
-  await page.goto('/');
-
-  // "Not now" connects nothing and opens no wallet list.
+  const { page, flags } = await launchWallet('freshLender', { preAuthorized: false });
+  await page.goto('/settings');
+  const sent = flags.sentTransactions;
+  const dialog = page.getByRole('dialog', { name: 'Terms of Service' });
   await page.getByRole('button', { name: 'Connect wallet' }).click();
-  const step = page.getByTestId('connect-terms');
-  await expect(step).toBeVisible();
-  await expect(step.getByRole('heading', { name: 'Before you connect' })).toBeVisible();
-  await step.getByRole('button', { name: 'Not now' }).click();
-  await expect(step).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /vaipakam test wallet/i })).toHaveCount(0);
-  await expect(page.locator('.wallet').getByRole('button', { name: 'Connect wallet' })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Connect wallet' }).click();
-  await expect(page.getByTestId('connect-terms-lead')).toContainText('in force on Base Sepolia, version 1');
-  await expect(step.getByRole('link', { name: 'Read the Terms (version 1)' })).toHaveAttribute('href', 'https://vaipakam.com/terms/v1');
-  await expect(step.getByRole('link', { name: 'Privacy notice' })).toHaveAttribute('href', 'https://vaipakam.com/privacy');
-  // The whole fingerprint, grouped.
-  await expect(page.getByTestId('connect-terms-fingerprint')).toContainText(hash.slice(2, 10));
-  await expect(page.getByTestId('connect-terms-fingerprint')).toContainText(hash.slice(-8));
-  await expect(page.getByTestId('connect-terms-key-risks').locator('li')).not.toHaveCount(0);
+  const picker = page.getByRole('button', { name: /vaipakam test wallet/i }).first();
+  await expect(picker).toBeVisible({ timeout: 10_000 });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('terms-key-risks')).toHaveCount(0);
+  await picker.click();
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByRole('link', { name: 'Read the Terms (version 1)' })).toHaveAttribute('href', 'https://vaipakam.com/terms/v1');
+  await expect(dialog.getByRole('link', { name: 'Privacy notice' })).toHaveAttribute('href', 'https://vaipakam.com/privacy');
+  await expect(dialog).toContainText(hash.slice(2, 10));
+  await expect(dialog).toContainText(hash.slice(-8));
+  await expect(dialog.getByTestId('terms-key-risks').locator('li')).not.toHaveCount(0);
+  expect(flags.sentTransactions).toBe(sent);
   await fitsWidth(page);
+});
 
-  const agree = page.getByTestId('connect-terms-choose');
-  await expect(agree).toBeDisabled();
-  await page.getByTestId('connect-terms-tick').check();
-  await expect(agree).toBeEnabled();
-  await agree.click();
-  await expect(step).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /vaipakam test wallet/i }).first()).toBeVisible({ timeout: 10_000 });
+test('a delegated wallet confirms inside the review before the Terms, without sending anything', async ({ launchWallet }) => {
+  const sc = scenario({ lender: 'freshLender' });
+  await sc.diamondWrite('admin', 'publishTos', [1, keccak256(toHex('alpha05 e2e Terms v1'))]);
+  const { page, account, flags } = await launchWallet('freshLender');
+  const delegate = KNOWN_DELEGATORS[0]!.delegate;
+  await anvilRpc('anvil_setCode', [account.address, `0xef0100${delegate.slice(2)}`]);
+  const sent = flags.sentTransactions;
+  await page.goto('/settings');
+  const check = page.getByRole('dialog', { name: 'Check your wallet' });
+  await expect(check).toBeVisible({ timeout: 30_000 });
+  await expect(check.getByTestId('delegation-confirm')).toBeVisible();
+  await expect(page.getByTestId('terms-key-risks')).toHaveCount(0);
+  await check.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByTestId('terms-hold').getByRole('button', { name: 'Review Terms' }).click();
+  await check.getByTestId('delegation-confirm').click();
+  const terms = page.getByRole('dialog', { name: 'Terms of Service' });
+  await expect(terms.getByTestId('terms-key-risks')).toBeVisible();
+  await expect(terms.getByRole('heading', { name: 'Terms of Service', exact: true })).toBeFocused();
+  await terms.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByTestId('terms-hold').getByRole('button', { name: 'Review Terms' }).click();
+  await expect(terms).toBeVisible();
+  expect(flags.sentTransactions).toBe(sent);
+});
+
+test('a current wallet opens its settings without a Terms review', async ({ launchWallet }) => {
+  const sc = scenario({ lender: 'freshLender' });
+  const hash = keccak256(toHex('alpha05 e2e Terms v1'));
+  await sc.diamondWrite('admin', 'publishTos', [1, hash]);
+  await sc.diamondWrite('lender', 'acceptTerms', [1, hash]);
+  const { page, flags } = await launchWallet('freshLender');
+  await page.goto('/settings');
+  const sent = flags.sentTransactions;
+  await connectWallet(page);
+  await expect(page.getByTestId('settings-risk')).toBeAttached({ timeout: 30_000 });
+  await expect(page.getByTestId('terms-key-risks')).toHaveCount(0);
+  await expect(page.getByTestId('terms-hold')).toHaveCount(0);
+  expect(flags.sentTransactions).toBe(sent);
 });
 
 test('once connected, the wallet records its own acceptance before the page body is shown', async ({ launchWallet }) => {
@@ -78,7 +97,7 @@ test('once connected, the wallet records its own acceptance before the page body
   await expect(page.getByTestId('terms-hold')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('vault-deposit-open')).toHaveCount(0);
   const dialog = page.getByRole('dialog', { name: 'Terms of Service' });
-  await expect(dialog).toContainText('Using this app with your wallet needs the Terms of Service', { timeout: 30_000 });
+  await expect(dialog).toContainText('and the risks below. Confirm in your wallet', { timeout: 30_000 });
   await fitsWidth(page);
   const sent = flags.sentTransactions;
   await acceptTermsAtConnect(page);
@@ -111,14 +130,9 @@ test('a material change: shown at Connect with its date, put off until then, and
 
   const { page, flags } = await launchWallet('freshLender', { preAuthorized: false });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Connect wallet' }).click();
+  await connectWallet(page);
   await expect(page.getByTestId('connect-terms-announced')).toContainText('Version 2 of the Terms comes into force on');
-  await page.getByTestId('connect-terms-tick').check();
-  await page.getByTestId('connect-terms-choose').click();
-  await page
-    .getByRole('button', { name: /vaipakam test wallet/i })
-    .first()
-    .click();
+  await expect(page.getByRole('link', { name: 'Read the Terms (version 2)' })).toHaveAttribute('href', 'https://vaipakam.com/terms/v2');
 
   // A first acceptance during the notice records both versions at once.
   const sent = flags.sentTransactions;

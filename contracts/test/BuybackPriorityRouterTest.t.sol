@@ -401,7 +401,7 @@ contract BuybackPriorityRouterTest is SetupTest {
 
     /// @dev `LibVaipakam.Storage` slot of `buybackVpfiFloorReserved`, from the
     ///      storage-layout golden file; `buybackVpfiFloorHeld` follows it.
-    uint256 private constant FLOOR_RESERVED_SLOT = 700;
+    uint256 private constant FLOOR_RESERVED_SLOT = 692;
 
     function _eraseFloorRecords(bytes32 orderHash) internal {
         bytes32 base = LibVaipakam.VANGKI_STORAGE_POSITION;

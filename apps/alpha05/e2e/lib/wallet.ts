@@ -15,24 +15,9 @@ export { expect } from '@vaipakam/e2e-wallet';
 
 export const CHAIN_ID = E2E_CHAIN_ID;
 
-/** Connect through the Terms step when one is shown (#3734): with Terms in
- *  force, Connect shows them first and the picker opens from "Agree and
- *  connect" once the box is ticked. Agreeing here is the visitor's step only;
- *  the wallet's own acceptance transaction is asked after it connects, and
- *  `acceptTermsAtConnect` drives that. */
+/** Terms are checked only once the wallet is known. */
 export function connectWallet(page: Page): Promise<void> {
-  return connectWalletShared(page, /^connect wallet$/i, agreeToTermsStep);
-}
-
-async function agreeToTermsStep(page: Page): Promise<void> {
-  const step = page.getByTestId('connect-terms');
-  const lead = page.getByTestId('connect-terms-lead');
-  const none = page.getByRole('button', { name: /vaipakam test wallet/i }).first();
-  // Either the Terms (in force) or the picker (none in force) comes up.
-  await Promise.race([lead.waitFor({ state: 'visible', timeout: 5_000 }), none.waitFor({ state: 'visible', timeout: 5_000 })]).catch(() => {});
-  if (!(await lead.isVisible().catch(() => false))) return;
-  await step.getByTestId('connect-terms-tick').check();
-  await step.getByTestId('connect-terms-choose').click();
+  return connectWalletShared(page, /^connect wallet$/i);
 }
 
 /** The wallet's own acceptance, asked as soon as it connects with Terms in
@@ -61,8 +46,8 @@ export async function closeOutOnly(page: Page): Promise<void> {
 
 /** Connect as a wallet that is NOT current on the Terms in force and has
  *  chosen to use the app without accepting them (#4242): the first connect
- *  in a session declines the acceptance and chooses "Only close out what I
- *  have"; a later connect in the same session finds that choice kept. Either
+ *  in a session declines the acceptance and chooses "Manage existing
+ *  positions only"; a later connect in the same session finds that choice kept. Either
  *  way the page body is shown with the standing close-out notice, and every
  *  step PLT-071 never asks the Terms for (depositing, the account safety
  *  settings) must then complete without an acceptance. */

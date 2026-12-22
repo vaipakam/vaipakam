@@ -25,6 +25,7 @@ import {
   type LoanSalePendingState,
 } from '../data/loanSalePending';
 import { formatDateTime } from '../lib/format';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function LoanSalePendingCard({
   state,
@@ -60,11 +61,12 @@ export function LoanSalePendingCard({
   const canCancel = Boolean(state.offerId) && (state.isHolder || view === 'moved');
 
   async function cancelListing() {
+    const flow = beginFlow();
     if (!state.offerId || !walletReady) return;
     setBusy(true);
     setError(null);
     try {
-      await write('cancelOffer', [BigInt(state.offerId)]);
+      await write(flow, 'cancelOffer', [BigInt(state.offerId)]);
       onDone(copy.loanSale.cancelled);
       onCleared();
       void queryClient.invalidateQueries({ queryKey: ['loanSalePending'] });

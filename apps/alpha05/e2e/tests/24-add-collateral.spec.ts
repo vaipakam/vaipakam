@@ -108,7 +108,7 @@ test('a standing approval that covers the amount is left as it is, and the lende
   await l.page.goto(`/positions/${loanId}`);
   await connectWallet(l.page);
   const lenderActions = l.page.getByRole('region', { name: 'Actions' });
-  await expect(lenderActions.getByTestId('position-actions-later')).toBeVisible({ timeout: 60_000 });
+  await expect(l.page.getByTestId('position-role')).toBeVisible({ timeout: 60_000 });
   await expect(lenderActions.getByTestId('add-collateral-open')).toHaveCount(0);
   await expect(lenderActions.getByTestId('add-collateral-refusal')).toHaveCount(0);
   await l.ctx.close();

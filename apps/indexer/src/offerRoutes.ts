@@ -36,7 +36,7 @@ import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
-import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
+import { scanCadenceSec } from './cronRouting';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { offerPositionFlows, type PositionFlowJson } from './positionFlowMoves';
@@ -476,7 +476,7 @@ export async function handleOffersStats(req: Request, env: Env): Promise<Respons
             // staleness window (design §4.1.1) instead of hard-coding one.
             // null = legacy inline scan / unknown → clients keep the polling
             // posture (fail-safe).
-            scanCadenceSec: env.doIngestEnabled ? EXPECTED_SCAN_CADENCE_SEC : null,
+            scanCadenceSec: env.doIngestEnabled ? scanCadenceSec(chainId) : null,
           }
         : null,
     });

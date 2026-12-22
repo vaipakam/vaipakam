@@ -7,7 +7,7 @@ import { erc20Abi, type PublicClient, type StateOverride } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import { refusalFromError } from '../eligibility/refusal';
 import { readLenderIntents } from '../offers/intents';
-import { readOffer, readPairOfferIds, tokenAcceptsApproval } from '../offers/reads';
+import { readOffer, readPairRankings, tokenAcceptsApproval } from '../offers/reads';
 import { readInstantSlot } from '../autolend/preset';
 import { readRiskNeed } from '../risk/riskNeed';
 import { readLifTerms } from '../offers/initiationFee';
@@ -21,6 +21,8 @@ import {
   instantRequest,
   offerCandidate,
   orderSources,
+  shortlist,
+  forAmount,
   sourceChoice,
   DEFAULT_SPREAD_BPS,
   withOrder,
@@ -45,7 +47,8 @@ import type { StampBound } from '../risk/stampBound';
 type Hex = `0x${string}`;
 
 /** How many of the pair's offers are looked at as sources. */
-const OFFER_PAGE = 20;
+const OFFER_PAGE = 200;
+const OFFER_DETAILS = 40;
 
 /** The standing sources for this borrow, cheapest first, and whether the
  *  search saw every one. A source the read cannot place is left out while
@@ -56,8 +59,8 @@ const OFFER_PAGE = 20;
  *  Auto-lend list up to its view cap, the pair's first offers), so
  *  `complete` is false when either list is longer than what was read: the
  *  review then never says no lender can take the borrow. */
-export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ complete: boolean; found: Candidate[] }> {
-  const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairOfferIds(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
+export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex, maxFills: number): Promise<{ complete: boolean; found: Candidate[] }> {
+  const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairRankings(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
   const eligible = eligibleSlots(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps);
   let unread = 0;
   const failed = () => {
@@ -74,13 +77,15 @@ export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTer
     intents.balances,
     t.amount,
   );
+  const selection = shortlist(offers.rankings, t, maxFills, OFFER_DETAILS);
   const fromOffers = await Promise.all(
-    offers.ids.map((id) => readOffer(c, diamond, id).then((o) => offerCandidate(id, o, t.lending, t.collateral, borrower, t.maxRateBps, t), failed)),
+    selection.ids.map((id) => readOffer(c, diamond, id).then((o) =>
+      o.expiresAt !== 0n && o.expiresAt <= intents.at ? null : offerCandidate(id, o, t.lending, t.collateral, borrower, t.maxRateBps, t), failed)),
   );
   const found = [...consented, ...fromOffers].filter((x): x is Candidate => x !== null);
   if (found.length === 0 && unread > 0) throw new Error(`${unread} borrow source(s) could not be read`);
-  const complete = BigInt(intents.scanned) >= intents.total && BigInt(offers.ids.length) >= offers.total;
-  return { complete, found };
+  const complete = unread === 0 && !selection.truncated && BigInt(intents.scanned) >= intents.total && BigInt(offers.rankings.length) >= offers.total;
+  return { complete, found: forAmount(found, t, maxFills) };
 }
 
 /** The spread the other order is estimated at: the borrower's own when
@@ -127,9 +132,10 @@ export async function askPlan(
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
   const t = withOrder(given);
   const account = own.account;
+  const configRead = own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value);
   const [config, found, free, allowance, walletHas, risk, lif, basis] = await Promise.all([
-    own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value),
-    own.read((c) => readSources(c, diamond, t, account)).then((x) => x.value),
+    configRead,
+    configRead.then(({ maxFills }) => own.read((c) => readSources(c, diamond, t, account, maxFills)).then((x) => x.value)),
     own.read((c) => readFreeCollateral(c, diamond, account, t.collateral)).then((x) => x.value),
     own.read((c) => c.readContract({ address: t.collateral, abi: erc20Abi, functionName: 'allowance', args: [account, diamond] }) as Promise<bigint>).then((x) => x.value),
     own.read((c) => c.readContract({ address: t.collateral, abi: erc20Abi, functionName: 'balanceOf', args: [account] }) as Promise<bigint>).then((x) => x.value),
@@ -146,7 +152,7 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
   ]);
   const { lendingClass, collateralClass, stamp } = basis;
   const bound = boundFromStamp(stamp);
-  const { complete: searchComplete } = found;
+  const searchComplete = found.complete && found.found.length <= config.maxSources;
   // The list names no more sources than this network lets one borrow name
   // (#3985), and the estimate stops where the fill bound stops (#4067), so
   // it never shows more covered than one transaction can fill.
@@ -217,5 +223,5 @@ export function borrowNowKey(r: BorrowNowReview): string {
     `${p.total}:${p.collateralLocked}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
   const state = s.kind === 'plan' ? `plan:${fills(s.plan)}` : s.kind === 'needs-approval' && s.preview !== null ? `needs-approval:${fills(s.preview.plan)}` : s.kind;
   const lif = r.lif === null ? 'lif?' : `lif:${r.lif.firstPeriodBps}:${r.lif.firstPeriodDays}:${r.lif.yearlyBps}`;
-  return [state, r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, stampBasisKey(r)].join('|');
+  return [state, r.terms.dueBy ?? '', r.terms.fullOnly ? 'full' : 'partial', r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, stampBasisKey(r)].join('|');
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { ExitInstructionFacetABI } from '@vaipakam/contracts/abis';
-import { EXIT_FORM, exitBlockers, exitCall, exitChanged, exitFunction, exitOffer, exitReceipt, exitStillDue, healthText, measureExit, type ExitPreview, type ExitRead, type ExitReview } from './exit';
+import { EXIT_FORM, exitBlockers, exitCall, exitChanged, exitFunction, exitInstructionSet, exitOffer, exitReceipt, exitStillDue, healthText, measureExit, type ExitPreview, type ExitRead, type ExitReview } from './exit';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -168,5 +168,13 @@ describe('run it yourself part 3: what the run did', () => {
     expect(skipped[0]!.label).toContain('runYourself.legSkipped');
     const other = measureExit(review(), [eventLog('ExitInstructionRun', { loanId: 8n })], DIAMOND, amount, copy);
     expect(other).toEqual([{ status: 'not-done', label: 'runYourself.titleExitClose{"id":"7"}', reason: 'runYourself.notRun' }]);
+  });
+});
+
+describe('#4582: the runner posture shows before the exit is due', () => {
+  it('counts a live instruction as set whether or not it is due', () => {
+    expect(exitInstructionSet(read({ preview: preview({ due: false, healthFactor: 2n * E18 }) }))).toBe(true);
+    expect(exitInstructionSet(read({ preview: preview({ set: false }) }))).toBe(false);
+    expect(exitInstructionSet(read({ active: false }))).toBe(false);
   });
 });

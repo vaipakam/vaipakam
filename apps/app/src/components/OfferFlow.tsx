@@ -193,6 +193,7 @@ import { FailedReadNote } from './ServiceReference';
 import { LenderWaitFacts } from './LenderWaitFacts';
 import { offerTermNow } from '../lib/dueBy';
 import { useOfferTermView } from '../lib/useOfferTermView';
+import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 /** #4475 — the stamp bound every PREVIEW of a posting carries (the receipt,
  *  the locked amount, the cadence terms, the dry runs). `createOffer` only
@@ -1870,7 +1871,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
   // Inner helpers THROW on missing prerequisites and return the tx
   // hash — the success screen only ever renders behind a real
   // transaction.
-  async function submitPost(stepper: Stepper): Promise<`0x${string}`> {
+  async function submitPost(stepper: Stepper, flow: ReadGeneration): Promise<`0x${string}`> {
     if (!receipt || !address || !walletChain || !walletClient || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
@@ -2052,6 +2053,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         let proof: VaultProof | null = null;
         try {
           proof = await signOfferPostPermitProof({
+            flow,
             walletClient,
             owner: address,
             chainId: walletChain.chainId,
@@ -2080,7 +2082,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           stepper.next('send');
           reachedFinalSendRef.current = true;
           try {
-            const { hash } = await write('createOffer', [payload, validUntil, proof]);
+            const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
             return hash;
           } catch (permitErr) {
             disablePermit2ForSession();
@@ -2089,7 +2091,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         }
       }
     }
-    await ensureAllowance({
+    await ensureAllowance({ flow,
       publicClient,
       walletClient,
       token,
@@ -2106,6 +2108,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // part 2c). The vault refuses a post that differs from it by a field.
     stepper.next('sign');
     const proof = await signOfferPostProof({
+      flow,
       walletClient,
       owner: address,
       chainId: walletChain.chainId,
@@ -2116,11 +2119,11 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     });
     stepper.next('send');
     reachedFinalSendRef.current = true;
-    const { hash } = await write('createOffer', [payload, validUntil, proof]);
+    const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
     return hash;
   }
 
-  async function submitAccept(stepper: Stepper): Promise<`0x${string}`> {
+  async function submitAccept(stepper: Stepper, flow: ReadGeneration): Promise<`0x${string}`> {
     if (!selected || !address || !walletChain || !walletClient || !publicClient) {
       throw new Error(copy.wallet.connectFirst);
     }
@@ -2321,7 +2324,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         acceptor: address,
       });
       stepper.next('sign');
-      signed = await signAcceptTerms({
+      signed = await signAcceptTerms(flow, {
         offerId: BigInt(selected.offerId),
         consent: consent.given,
         // #1355 — the review screen's Full tariff opt-in. Undefined
@@ -2443,7 +2446,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           let permitSigned: Awaited<ReturnType<typeof permit2.sign>> | null =
             null;
           try {
-            permitSigned = await permit2.sign({
+            permitSigned = await permit2.sign(flow, {
               token: payToken,
               amount: payAmount,
               spender: walletChain.diamondAddress,
@@ -2469,7 +2472,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             });
             try {
               const { hash } = await write(
-                'acceptOfferWithPermit',
+                flow, 'acceptOfferWithPermit',
                 [
                   BigInt(selected.offerId),
                   terms,
@@ -2489,7 +2492,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           }
         }
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token: payToken,
@@ -2520,13 +2523,15 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       durationDays: terms.durationDays,
       fullTariff,
     });
-    const { hash } = await write('acceptOffer', [BigInt(selected.offerId), terms, signature], {
+    const { hash } = await write(flow, 'acceptOffer', [BigInt(selected.offerId), terms, signature], {
       loanStep: acceptLoanStep(terms),
     });
     return hash;
   }
 
   async function submit() {
+    // The step starts on this click (#4431): every send below carries it.
+    const flow = beginFlow();
     // #1028 — kill switch backstop: canSign already holds the button,
     // but the switch must also stop a submission entered through any
     // other path.
@@ -2579,7 +2584,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           ? saleData.loanId
           : null;
       const hash =
-        mode === 'accept' ? await submitAccept(stepper) : await submitPost(stepper);
+        mode === 'accept' ? await submitAccept(stepper, flow) : await submitPost(stepper, flow);
       setTxHash(hash);
       setDoneWasSaleBuy(wasSale);
       setStep('done');

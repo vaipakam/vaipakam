@@ -272,6 +272,13 @@ const copySource = {
       `The independent security check for this deal's {{leg}} could not run. Try again in a moment — accepting is held back until the token can be verified.`,
       ['leg'],
     ),
+    // #4431 — the chain-only copy does not run the independent check.
+    copyNotRun:
+      'This copy does not run the independent security check, so this token is not verified here. Curated tokens can still be used here; for other tokens, use the main site when it is back.',
+    copyGateNotRun: tmpl(
+      `This copy does not run the independent security check, so this deal's {{leg}} is not verified here and the deal is held back. Curated tokens can still be used here; for other tokens, use the main site when it is back.`,
+      ['leg'],
+    ),
     gateUnsupported: tmpl(
       `The independent security check does not cover this network (test networks are not indexed), so this deal's {{leg}} was not screened. Extra care: only accept tokens you trust.`,
       ['leg'],
@@ -377,6 +384,47 @@ const copySource = {
   // #1961 — the Terms-of-Service route gate. The contracts delegate
   // this enforcement to the client, so this copy is the only place a
   // user is ever told a ToS applies to them.
+  // #4431 ruling C — the Terms the chain-only copy carries (`/terms` in the copy).
+  copyTerms: {
+    pageTitle: 'Terms of Service',
+    /** The carried text's own version, not a reading of the chain (Codex #4639 r12). */
+    versionShown: 'Version shown',
+    versionLine: tmpl('Version {{version}}, in effect from {{effective}}', ['version', 'effective']),
+    carriedNote:
+      'This is the exact text this copy of the app carries, and the fingerprint above is computed from it. Whether the chain records the same fingerprint for this version is shown below.',
+    notCarried: tmpl('This copy of the app does not carry Terms version {{version}}.', ['version']),
+    noneCarried: 'This copy of the app carries no Terms text.',
+    otherVersions: 'Versions this copy carries',
+    versionLink: tmpl('Version {{version}}', ['version']),
+    predates: tmpl(
+      'The chain names Terms version {{version}}, which is newer than this copy of the app (it carries up to version {{newest}}). Accepting is not offered here, so opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms. To read and accept version {{version}}, use the main site or a newer copy.',
+      ['version', 'newest'],
+    ),
+    // Shown on a notice that does not block (an optional version, or a
+    // material one not yet in effect): it says only that accepting is not
+    // offered here, never that opening is closed (Codex #4639 r1).
+    predatesNotice: tmpl(
+      'The chain names Terms version {{version}}, which is newer than this copy of the app (it carries up to version {{newest}}), so accepting it is not offered here. This notice by itself does not change what this wallet may do now. To read and accept version {{version}}, use the main site or a newer copy.',
+      ['version', 'newest'],
+    ),
+    mismatchNotice: tmpl(
+      'The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting it is not offered here. This notice by itself does not change what this wallet may do now.',
+      ['version'],
+    ),
+    mismatch: tmpl(
+      'The Terms text this copy of the app carries does not match version {{version}} as the chain records it, so accepting is not offered here and opening a new position is not available in this copy. Steps that end or protect a position, such as repaying, adding collateral, claiming and withdrawing, do not wait on the Terms.',
+      ['version'],
+    ),
+    // #4431 (Security note on #4639): the chain's record beside the carried fingerprint.
+    chainRecord: tmpl('Recorded on {{chain}}', ['chain']),
+    chainRecordUnread: 'The chain’s record could not be read just now.',
+    chainMatches: 'The chain records this version with the same fingerprint, computed again here from the text below.',
+    chainDiffers: 'The chain records this version with a different fingerprint from the text below.',
+    chainOtherVersion: tmpl(
+      'The chain records version {{version}} as the one in force; this page shows version {{shown}}.',
+      ['version', 'shown'],
+    ),
+  },
   legalGate: {
     verifying: 'Checking whether the terms apply to your wallet\u2026',
     readErrorTitle: 'Couldn\u2019t check the terms',
@@ -744,12 +792,19 @@ const copySource = {
     connectFirst: 'Connect your wallet to set up alerts for it.',
     privacy:
       'Linking stores your wallet address, your alert preferences from this card, and your Telegram chat id on Vaipakam’s alert service, plus a small delivery record per alert it sends (which loan, which level, when) so you’re never messaged twice about the same thing. Unlink removes the Telegram connection.',
+    privacyChatName:
+      'It also keeps the chat’s name as Telegram sends it (your @username or name, or a group’s title), so a status check can show you which account is linked.',
     linkButton: 'Link Telegram',
     linkSignNote:
       'Your wallet will first ask you to sign a short message — it’s free, it’s not a transaction, and it proves this request really comes from you.',
     linkIssued:
       'Open our bot and press Start — or send it this code as a message. That connects this wallet to your Telegram.',
     openBot: 'Open Telegram',
+    /* The code links whichever Telegram account sends it. The bot link sends
+       it from the account open on this device, with no choice offered. */
+    linkIssuedAccount:
+      'This links the Telegram account that sends the code. “Open Telegram” sends it from the account signed in on this device, without asking which. To link a different account, send the message below to our bot from that account.',
+    linkIssuedBotName: tmpl('Our bot is {{bot}}.', ['bot']),
     // UX-012 — replace the old self-attested "I’ve done it" (which set
     // "linked" with no proof and silently dropped alerts on a fumbled
     // handshake) with a real round-trip.
@@ -825,7 +880,21 @@ const copySource = {
       ['date'],
     ),
     linkStatusLinkedByTest:
-      'The test alert reached your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
+      'The alert service accepted the test alert for your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
+    /* Which account or group the alerts go to, as the alert service's last
+       handshake with that chat saw it. Shown only after the owner's signed
+       status read. */
+    linkStatusChatPrivate: tmpl('Linked Telegram account: {{label}}.', ['label']),
+    linkStatusChatPrivateUnnamed: 'Linked to a private Telegram chat. Telegram sent no name for it.',
+    linkStatusChatGroup: tmpl(
+      'Linked Telegram group: {{label}}. Everyone in it can read this wallet’s alerts, so an alert phrase is not shown there.',
+      ['label'],
+    ),
+    linkStatusChatGroupUnnamed:
+      'Linked to a Telegram group. Everyone in it can read this wallet’s alerts, so an alert phrase is not shown there.',
+    linkStatusChatUnknown:
+      'This chat was linked before the alert service kept each chat’s name and type, so neither is known, and an alert phrase cannot be set for it.',
+    linkStatusWrongAccount: 'Not the account you want? Unlink, then link again and send the code from that account.',
     linkStatusNotLinked: tmpl(
       'Telegram is not linked: the alert service holds no chat for this wallet on this network. Checked {{date}}.',
       ['date'],
@@ -901,6 +970,10 @@ const copySource = {
     pendingKindSetPhrase: 'Set the alert phrase',
     pendingKindClearPhrase: 'Remove the alert phrase',
     pendingKindStatus: 'Check the Telegram link',
+    // #4888 — a kept request made under an older signed text: the service
+    // would refuse it, so it is only discarded, never signed again.
+    pendingObsolete:
+      'This request was made with an older version of the message your wallet signs, so it can no longer be sent. An earlier attempt may or may not have taken effect: check the status shown on this card, then discard the request and start again if needed.',
     // #3346 — the alert phrase: a phrase only the owner knows, which our
     // Telegram messages to a private chat lead with. Telegram only.
     phraseTitle: 'Alert phrase',
@@ -917,7 +990,7 @@ const copySource = {
     phraseStatusNone: 'No phrase is set.',
     phraseStatusUnknown: 'We could not check just now whether a phrase is set.',
     phraseSignNote:
-      'Your wallet signs a free message naming a fingerprint of the phrase, never the phrase itself. It is not a transaction.',
+      'Your wallet signs a free message naming one fingerprint of the phrase and its marker, never either of them. It is not a transaction.',
     phraseSaved:
       'Saved for every network. Your private Telegram chat gets a message stating the phrase, and our messages there lead with it from then on.',
     phraseCleared: 'Removed on every network. Your private Telegram chat is told, and our messages there no longer lead with a phrase.',
@@ -931,8 +1004,18 @@ const copySource = {
     phraseNotNormalised: 'Remove the spaces at the start or end of the phrase, then try again.',
     phraseInvalid: 'That phrase cannot be used. Check the rules under the field and try again.',
     phraseMismatch:
-      'That is not the phrase this request was signed for. Type the same phrase, or discard the request and start again.',
-    phraseRetype: 'Type the phrase again to finish this request: this browser does not keep it.',
+      'That phrase and marker are not the pair this request was signed for. Type the same phrase and pick the same marker, or discard the request and start again.',
+    phraseRetype: 'Type the phrase and pick the marker again to finish this request: this browser keeps neither.',
+    // #4888 — the recognition marker: an emoji from a fixed list shown beside
+    // the phrase on Telegram. A recognition aid, never proof.
+    markerTitle: 'Marker beside the phrase (optional)',
+    markerBody:
+      'Pick a picture to show beside your phrase on our Telegram messages, so you can spot them at a glance. It only helps you recognise them: never treat it as proof that a message is from us.',
+    markerRepick:
+      'Setting the phrase sets the marker too, so pick it each time you change the phrase. We never show which marker you picked.',
+    markerNone: 'No marker',
+    phraseStatusMarkerSet: 'A marker is set beside it.',
+    phraseStatusMarkerNone: 'No marker is set beside it.',
     phraseScopeNote:
       'Signed with your wallet’s own key, the phrase applies on every network. A contract wallet’s approval covers only the network it is given on, so such a wallet sets the phrase on each network separately.',
     phraseStatusSetAll: tmpl('A phrase is set for every network (since {{date}}).', ['date']),
@@ -1140,6 +1223,8 @@ const copySource = {
       slot_terms: 'The platform’s record of rate terms on one of your lending slots.',
       protection_lowered: 'A step on your account lowered its protection.',
       protection_changed: 'Who controls your protected account changed.',
+      // #4890 — one step of a change on a protected account.
+      protection_step: 'A change on your protected account.',
       // #3808 — a protected account's delayed gather into a borrowing.
       borrowing_gather: 'A loan of yours is scheduled to join a borrowing.',
       // Fallback for any future kind the client doesn't know yet.
@@ -1261,6 +1346,109 @@ const copySource = {
         unknown: tmpl('A role this app does not recognise ({{role}})', ['role']),
       },
     },
+    // #4890 — one step of a change on a protected account, as the one
+    // classifier names it. A requested step states when it applies NO
+    // EARLIER than and never that it is in force: a cancel, a lock or
+    // another step can end it first.
+    protectionStep: {
+      what: {
+        signerAdd: 'Adding a signer',
+        signerRemove: 'Removing a signer',
+        signerChange: 'A signer change',
+        allowlistAdd: 'Adding a payout address',
+        allowlistRemove: 'Removing a payout address',
+        delayLower: 'Lowering the protection delay',
+        delaySet: 'Setting the protection delay',
+        protectionOff: 'Switching protected mode off',
+        protectionOn: 'Switching protected mode on',
+        unlock: 'Unlocking the account',
+        lock: 'Locking the account',
+        cosignOff: 'Switching co-signing off',
+        recoveryAddress: 'Setting the recovery address',
+        recoveryClear: 'Clearing the recovery address',
+        claimSetting: 'Changing the recovery claim setting',
+        claimSettingOff: 'Switching the recovery claim off',
+        recoveryClaim: 'A recovery claim on the account',
+        clawback: 'Clawing the account back to its recovery address',
+        positionMove: 'Moving positions out of the account',
+        replacement: 'Replacing the account owner',
+        replacementDelay: 'Changing the owner replacement delay',
+        readyTopUp: 'Adding to the Ready balance',
+        readyIdle: 'Changing the Ready idle period',
+        readyIdleSet: 'Setting the Ready idle period',
+        exitLoosen: 'Loosening an exit instruction',
+        payout: 'A payout from the account',
+        payoutPart: 'Part of a payout from the account',
+        gather: 'Adding a loan to a borrowing',
+        riskTier: 'Raising the asset access level',
+        pairConsent: 'An illiquid pair consent',
+        pairConsentOff: 'Withdrawing an illiquid pair consent',
+        role: 'A role change',
+        unknown: 'A protection change this app does not recognise',
+      } as Record<string, string>,
+      requested: tmpl(
+        '{{what}}: requested. It applies no earlier than {{when}}, and only if nothing cancels or ends it first. Check your account before then.',
+        ['what', 'when'],
+      ),
+      requestedWaiting: tmpl('{{what}}: requested. It waits for a step other than time, such as approvals.', ['what']),
+      replaced: tmpl('{{what}}: requested again, in place of the earlier request.', ['what']),
+      cancelled: tmpl('{{what}}: cancelled.', ['what']),
+      removed: tmpl('{{what}}: dropped by another step on your account.', ['what']),
+      completed: tmpl('{{what}}: took effect.', ['what']),
+      address: tmpl('Address: {{addr}}', ['addr']),
+      // #4890 — the addresses a step names, each with what it is.
+      lendAsset: tmpl('Lending asset: {{addr}}', ['addr']),
+      collateralAsset: tmpl('Collateral asset: {{addr}}', ['addr']),
+      newHolder: tmpl('New holder: {{addr}}', ['addr']),
+      previousHolder: tmpl('Previous holder: {{addr}}', ['addr']),
+      delay: tmpl('Delay: {{span}}', ['span']),
+      idlePeriod: tmpl('Idle period: {{span}}', ['span']),
+      // A Ready idle period of 0 (#4890): the Ready balance never expires.
+      idleNoExpiry: 'Idle period: none, the Ready balance does not expire',
+      // The recovery claim's wait (#4890).
+      claimWait: tmpl('Claim wait: {{span}}', ['span']),
+      // A replacement delay of 0 (#4890): unset, so the payout delay applies.
+      payoutDelayApplies: 'Delay: none set, the account’s payout delay applies',
+      amount: tmpl('Amount: {{value}}', ['value']),
+      amountUnread: tmpl('Amount: not read yet (token {{asset}})', ['asset']),
+      borrowing: tmpl('Borrowing #{{id}}', ['id']),
+      payoutRef: tmpl('Payout #{{id}}', ['id']),
+      loan: tmpl('Loan #{{id}}', ['id']),
+      riskLevel: tmpl('New asset access level: {{level}}', ['level']),
+      roleName: {
+        owner: 'Role: owner',
+        signer: 'Role: signer',
+        // Role 2: the nominee of an owner replacement, never the recovery address.
+        ownerNominee: 'Role: proposed new owner',
+        recoveryAddress: 'Role: recovery address',
+      },
+      roleUnknown: tmpl('Role: code {{code}}, not one this app knows', ['code']),
+      // #4890 — what an exit instruction loosening sets, as its event states it.
+      exitClose: 'Sale: close the borrowing, selling the least collateral that repays it',
+      exitReduce: tmpl('Sale: reduce, selling the least collateral that brings the health factor back to {{hf}}', ['hf']),
+      exitReduceNoTarget: 'Sale: reduce, selling part of the collateral',
+      exitFormUnknown: tmpl('Sale: form code {{code}}, not one this app knows', ['code']),
+      exitLevel: tmpl('Runs when the health factor is below {{hf}}', ['hf']),
+      exitTolerance: tmpl('Price tolerance: up to {{pct}}% below the oracle value', ['pct']),
+      exitFastOn: 'In a fast-moving market: sells without waiting for calm',
+      exitFastOff: 'In a fast-moving market: waits for calm before selling',
+      exitNotStated: 'Settings: this record does not state them',
+      untilClaimLapses: tmpl("The claim lapses at {{when}}: if it has not run by then, it is void", ['when']),
+      untilNewClaimFrom: tmpl("A new claim can be asked from {{when}}", ['when']),
+      untilCooldownEnds: tmpl("Changes that loosen the account's protection are refused until {{when}}", ['when']),
+      // #4890 — what a payout moves, as its event states it. The amount the
+      // event records, what the recipient measurably received and what
+      // stays queued are three figures, never folded into one.
+      payoutRecorded: tmpl('Amount: {{value}}', ['value']),
+      payoutReceived: tmpl('Received by the recipient: {{value}}', ['value']),
+      payoutRemaining: tmpl('Still queued: {{value}}', ['value']),
+      payoutUnread: tmpl('not shown, this app has not read the token {{asset}}', ['asset']),
+      payoutNft: tmpl('NFT {{asset}}, token #{{id}}', ['asset', 'id']),
+      payoutQuantity: tmpl('Quantity: {{n}}', ['n']),
+      payoutCancelled: 'The payout’s asset stays in your vault. The cancel record names no amount.',
+      payoutNotStated: 'Amount: this record does not state it.',
+      by: tmpl('Done by: {{who}}', ['who']),
+    },
     // #3719 — asked once per wallet when the inbox holds a step above a
     // small value and this device shows no linked channel. Never blocks.
     linkPrompt: {
@@ -1379,6 +1567,92 @@ const copySource = {
     helpBody:
       'Open the Support panel (the round button in the corner of every page) to send the team a message with one click — it can attach the app’s own health details, which usually hold the cause. Or email us directly:',
   },
+  // #4431 — the fixed line on every screen of the chain-only copy.
+  chainOnlyCopy: {
+    title: 'This copy of the app reads only the chain',
+    body: 'It reads through your wallet or public network endpoints, and those endpoints see what you look up. Features that need our services are off here. This copy connects only to wallets in your browser (a desktop extension, or a mobile wallet’s own browser). QR-code connections are not offered here.',
+    // Where this screen's reads go (#4431 ruling A): the wallet first, then a public endpoint.
+    readsWallet: tmpl(
+      'Reads on {{chain}} go to your wallet first. Anything your wallet cannot answer goes to a public endpoint ({{host}}), which sees what you look up.',
+      ['chain', 'host'],
+    ),
+    readsPublic: tmpl(
+      'Reads on {{chain}} go to a public endpoint ({{host}}), which sees what you look up. Connect a wallet on {{chain}} to read through your wallet instead.',
+      ['chain', 'host'],
+    ),
+    readsMixed: tmpl(
+      'Some reads on {{chain}} were answered by a public endpoint ({{host}}) because your wallet could not answer them. Read them again through your wallet before you sign anything.',
+      ['chain', 'host'],
+    ),
+    // A page that reads another network than the line above (#4636 Codex r1).
+    readsOther: tmpl(
+      'Reads on {{chain}} for this page went to a public endpoint ({{host}}), which sees what you look up.',
+      ['chain', 'host'],
+    ),
+    readAgain: 'Read again through your wallet',
+    formReset: 'The figures were read again through the new source, so this form was reset. Check the figures and fill it in again.',
+    // #4431 (Security #4636 r3) — a step stopped by the read-again before it
+    // could put a token approval back. Read from the chain; removal is its own step.
+    standingApproval: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval now reads {{amount}}.',
+      ['token', 'amount'],
+    ),
+    standingApprovalUnread: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. The approval could not be read just now; check it in your wallet.',
+      ['token'],
+    ),
+    // Codex #4636 r6 — a zero reading is not proof nothing will land: the
+    // approval's own transaction may not have settled, or the node may lag.
+    // The notice says what it reads and the user dismisses it.
+    standingApprovalZero: tmpl(
+      'A step was stopped when the figures were read again, before it could put back its approval of {{token}} for the platform. That approval reads zero just now, but a transaction that has not settled yet could still set it. Check it in your wallet before you dismiss this.',
+      ['token'],
+    ),
+    // #4730 — the same notice for an NFT approval a stopped step left in
+    // force: a collection's operator approval, or one token's approval.
+    // Read from the chain as in force or not; removal is its own step.
+    standingNftApproval: tmpl(
+      'A step was stopped when the figures were read again, after it had approved the platform to move {{what}}. That approval is still in force.',
+      ['what'],
+    ),
+    standingNftApprovalUnread: tmpl(
+      'A step was stopped when the figures were read again, after it had approved the platform to move {{what}}. The approval could not be read just now; check it in your wallet.',
+      ['what'],
+    ),
+    standingNftApprovalOff: tmpl(
+      'A step was stopped when the figures were read again, after it had approved the platform to move {{what}}. That approval reads as not in force just now, but a transaction that has not settled yet could still set it. Check it in your wallet before you dismiss this.',
+      ['what'],
+    ),
+    standingNftAllOf: tmpl('any of your items in the collection {{collection}}', ['collection']),
+    standingNftOne: tmpl('item #{{id}} of the collection {{collection}}', ['id', 'collection']),
+    standingApprovalDismiss: 'Dismiss',
+    standingApprovalSwitch: tmpl('Switch your wallet to {{chain}} to remove it.', ['chain']),
+    standingApprovalRemove: 'Remove this approval',
+    standingApprovalKeep: 'Keep it',
+    standingApprovalRemoving: 'Removing…',
+    // A step started before the figures were read again (Security, #4636 r3).
+    figuresReadAgain: 'The figures were read again; start this step again.',
+    walletNotReading:
+      'Before you sign, connect your wallet on this network so this copy reads the figures through it.',
+    figuresFromPublic:
+      'Some figures on this network were read from a public endpoint, not your wallet. Use “Read again through your wallet” at the top of the page, check the figures, then try again.',
+    // The copy's own wallet picker (ConnectKit's modal cannot run under its page policy).
+    walletConnected: 'Wallet connected',
+    disconnect: 'Disconnect',
+    close: 'Close',
+    connecting: tmpl('Connecting to {{wallet}}…', ['wallet']),
+    connectFailed: 'The wallet did not connect. Check the wallet and try again.',
+    noWallets: 'No wallet was found in this browser. This copy works with a desktop wallet extension, or on a phone inside your wallet app’s own browser: copy this link and open it there.',
+    copyLink: 'Copy this link',
+    linkCopied: 'Link copied',
+    chartUnavailable: 'The rate chart is not part of this copy of the app. Its figures are below.',
+    figure: 'Figure',
+    value: 'Value',
+    readAt: 'Read at',
+    figureUnknown: 'Unknown',
+    needsIndexer: 'Comes from our indexer, which this copy does not use',
+    agreedRates: 'Agreed rates over the period',
+  },
   wallet: {
     connect: 'Connect wallet',
     connectFirst: 'Connect a wallet to continue.',
@@ -1473,7 +1747,7 @@ const copySource = {
       },
       alerts: {
         q: 'How do I get alerts before a deadline or liquidation?',
-        a: 'On the alerts card you can link Telegram (and enable browser push) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert confirms the channel actually works before you rely on it.',
+        a: 'On the alerts card you can link Telegram (and turn on alerts from Vaipakam’s Push Protocol channel) to be warned as a loan nears its due date or a position’s health drops. Linking is a one-time signature; sending yourself a test alert shows whether the alert service accepts a message for your chat before you rely on it.',
       },
       claimCenter: {
         q: 'What is the Claim Center for?',
@@ -7775,6 +8049,7 @@ const copySource = {
       OfferConsumedBySale: 'Offer used for a sale',
       LoanInitiated: 'Loan started',
       LoanInitiatedDetails: 'Loan started',
+      LoanTermFromDueBy: 'Loan term set by the repay-by date',
       LoanRepaid: 'Loan repaid',
       PartialRepaid: 'Partial repayment',
       PartialRepayLateFee: 'Late fee on a partial repayment',

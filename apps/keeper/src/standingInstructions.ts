@@ -44,22 +44,21 @@
 // simulation succeeds; each waits for its receipt before the next
 // (`stepSender.ts`). Each step has its own share of the run's sends.
 //
-// Not carried over from the per-loan pass: the borrower alerts and the
-// published armed-step status. Both depend on modules that are not on this
-// branch; they return with their own change.
+// Publish availability separately for each walk. Either can be switched off.
 //
 // The prune (`BorrowingFacet.prune`) is NOT run here: every open, add and
 // gather prunes first, and every walk skips a loan that no longer counts, so
 // an unpruned list holds no one back (its ledger row says so).
 //
 // Gated by KEEPER_ENABLED, then each step by its own flag. The pass does
-// nothing while no step is armed. Ships disarmed.
+// publishes only status while no step is armed. Ships disarmed.
 
 import { createPublicClient, decodeEventLog, http, zeroAddress, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { AdminFacetABI, DIAMOND_ABI_VIEM, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
 import { TOP_UP_RUN_EVENTS, topUpRunMoved } from '@vaipakam/lib/basketTopUpRead';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
+import { reportScan } from './stepStatus';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
 import type { PassTick } from './passSchedule';
 import { deadlineClient, PastRunDeadline } from './batchRead';
@@ -243,6 +242,7 @@ export interface Run {
 /** What a run did on one chain: its log line's figures, and what tests read. */
 export interface StandingInstructionsReport {
   chainId: number;
+  paused?: boolean;
   skipped?: string;
   /** Borrowings the ledger page named. */
   named: number;
@@ -261,13 +261,12 @@ export interface StandingInstructionsReport {
 }
 
 export async function runStandingInstructions(env: Env, tick: PassTick): Promise<void> {
-  if (!passIsArmed(env, 'standingInstructions')) return;
+  const enabled = passIsArmed(env, 'standingInstructions');
   const armed = new Set<Step>();
-  if (subStepArmed(env, 'standingInstructions', 'collateral top-up', 'STANDING_TOPUP_ENABLED')) armed.add('topUp');
-  if (subStepArmed(env, 'standingInstructions', 'payments', 'STANDING_PAYMENTS_ENABLED')) armed.add('payments');
+  if (enabled && subStepArmed(env, 'standingInstructions', 'collateral top-up', 'STANDING_TOPUP_ENABLED')) armed.add('topUp');
+  if (enabled && subStepArmed(env, 'standingInstructions', 'payments', 'STANDING_PAYMENTS_ENABLED')) armed.add('payments');
   if (armed.size === 0) {
     console.log('[keeper] standingInstructions: no instruction step is armed, so nothing runs');
-    return;
   }
   const chains = getChainConfigs(env).filter((c) => c.diamond);
   const sendDeadline = tick.deadlineMs;
@@ -276,7 +275,10 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
   // Chains side by side (runWindow.ts, rule 1): each has its own nonce lane.
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
+      const observedAt = Math.floor(Date.now() / 1000);
+      let scanned = false;
       try {
+        if (!armed.size) return;
         const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
         const client = deadlineClient(plain, sendDeadline);
         const report = await standingInstructionsOnce(chain.id, chain.diamond as Address, {
@@ -289,9 +291,14 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
           visit,
           armed,
         });
+        scanned = !report.skipped && !report.paused && !report.stopped && !report.unread.size;
         console.log(describeReport(report));
       } catch (err) {
         console.error(`[keeper] standingInstructions chain=${chain.id} failed: ${shortErr(err)}`);
+      } finally {
+        await Promise.all(STEPS.map((step) =>
+          reportScan(env.DB, chain.id, chain.diamond!, step, observedAt, scanned && armed.has(step)),
+        ));
       }
     }),
   );
@@ -469,13 +476,13 @@ async function runWalks(
   const borrowings = page.nominees;
   report.named = borrowings.length;
   const finished = new Set<bigint>();
+  // A paused chain must not report a working runner even on an empty page.
+  if (await r.one<boolean>('paused')) {
+    report.paused = true;
+    report.held.push('every walk: the platform is paused');
+    return;
+  }
   if (borrowings.length > 0) {
-    // A paused protocol skips every walk: read once, before any send.
-    const paused = await r.one<boolean>('paused');
-    if (paused) {
-      report.held.push('every walk: the platform is paused');
-      return;
-    }
     const block = await r.call("the chain's clock", (c) => c.getBlock());
     const now = block.timestamp;
     // One read a borrowing, at one block: the contract's own plan of each walk.

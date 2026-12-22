@@ -156,6 +156,22 @@ export function sectionMarkdown(text, anchor) {
   return s === undefined ? undefined : text.slice(s.start, s.end).trimEnd() + '\n';
 }
 
+/**
+ * The depth of every heading in `text`, in order, as the parser reads them:
+ * ATX (`## x`) and Setext (`x` over `---`) alike, at any nesting, outside
+ * code. A translation must keep this list unchanged; counting headings with
+ * a line scan misses Setext ones and miscounts code blocks.
+ */
+export function headingDepths(text) {
+  const depths = [];
+  const walk = (node) => {
+    if (node.type === 'heading') depths.push(node.depth);
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(fromMarkdown(text));
+  return depths;
+}
+
 /** `Advanced.en.md` → `{ mode: 'Advanced', locale: 'en' }`, else null. */
 export function guideFileName(file) {
   const m = /^(Basic|Advanced)\.([a-z]{2})\.md$/.exec(file);

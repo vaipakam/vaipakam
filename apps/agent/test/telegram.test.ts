@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  CHAT_LABEL_MAX,
   LINK_CODE_ALPHABET,
+  chatLabel,
   LINK_CODE_LENGTH,
   extractLinkCode,
   isTelegramDelivery,
@@ -20,13 +22,13 @@ describe('extractLinkCode', () => {
   const CODE = 'K7MQ2XRTH4NPWZ9DBC3FJ8LV';
 
   it('accepts a bare code (copy-the-code flow)', () => {
-    expect(extractLinkCode(update(CODE))).toEqual({ chatId: '42', code: CODE, isPrivate: false });
+    expect(extractLinkCode(update(CODE))).toEqual({ chatId: '42', code: CODE, isPrivate: false, label: null });
   });
 
   it('accepts the /start deep-link payload (#1056 round 6)', () => {
     // https://t.me/<bot>?start=<code> delivers "/start <code>" when
     // the user presses Start — the advertised one-tap flow.
-    expect(extractLinkCode(update(`/start ${CODE}`))).toEqual({ chatId: '42', code: CODE, isPrivate: false });
+    expect(extractLinkCode(update(`/start ${CODE}`))).toEqual({ chatId: '42', code: CODE, isPrivate: false, label: null });
   });
 
   it('accepts the bot-mention /start variant', () => {
@@ -34,6 +36,7 @@ describe('extractLinkCode', () => {
       chatId: '42',
       code: CODE,
       isPrivate: false,
+      label: null,
     });
   });
 
@@ -42,8 +45,25 @@ describe('extractLinkCode', () => {
     expect(extractLinkCode({ message: { chat: { id: 42, type: 'group' }, text: CODE } })?.isPrivate).toBe(false);
   });
 
+  it('labels the chat: @username, else the name, for a private chat; the title for a group', () => {
+    const priv = (from: Record<string, string>) =>
+      extractLinkCode({ message: { chat: { id: 42, type: 'private' }, from, text: CODE } })?.label;
+    expect(priv({ username: 'owner_account', first_name: 'Ann' })).toBe('@owner_account');
+    expect(priv({ first_name: 'Ann', last_name: 'Lee' })).toBe('Ann Lee');
+    expect(priv({})).toBeNull();
+    expect(
+      extractLinkCode({ message: { chat: { id: -100, type: 'supergroup', title: 'Family' }, from: { username: 'x' }, text: CODE } })?.label,
+    ).toBe('Family');
+  });
+
+  it('cleans a label: no control or direction characters, one space, at most 64 characters', () => {
+    expect(chatLabel({ message: { from: { first_name: 'A\u202eB\n\tC\u0000' } } }, true)).toBe('AB C');
+    expect([...(chatLabel({ message: { from: { first_name: 'é'.repeat(100) } } }, true) ?? '')]).toHaveLength(CHAT_LABEL_MAX);
+    expect(chatLabel({ message: { from: { first_name: '\u200b \u2066' } } }, true)).toBeNull();
+  });
+
   it('reads a typed code case-blind and returns it as issued', () => {
-    expect(extractLinkCode(update(CODE.toLowerCase()))).toEqual({ chatId: '42', code: CODE, isPrivate: false });
+    expect(extractLinkCode(update(CODE.toLowerCase()))).toEqual({ chatId: '42', code: CODE, isPrivate: false, label: null });
   });
 
   it('ignores regular chat and malformed payloads', () => {

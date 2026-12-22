@@ -26,6 +26,7 @@ describe('navigation by mode', () => {
       expect(basicPaths.includes(p.path)).toBe(p.nav && p.tier === 'basic');
     }
     expect(basicPaths).toContain('/offers');
+    expect(basicPaths).toEqual(expect.arrayContaining(['/markets', '/orders']));
   });
   it('shows in Advanced every primary page, Basic ones included, with no duplicates', () => {
     const advancedPaths = NAV_ADVANCED.map((p) => p.path);

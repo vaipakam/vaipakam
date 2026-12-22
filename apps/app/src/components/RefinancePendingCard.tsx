@@ -46,6 +46,7 @@ import { AutoMatchPostureBanner } from './AutoMatchPostureBanner';
 import { ZERO_ADDRESS } from '../lib/offerSchema';
 import { cancelRevokesApproval } from '../data/refinanceInterlock';
 import { formatDate, formatTokenAmountExact } from '../lib/format';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function RefinancePendingCard({
   loanId,
@@ -150,11 +151,12 @@ export function RefinancePendingCard({
       : null;
 
   async function cancelPending() {
+    const flow = beginFlow();
     if (!address || !walletChain || !walletClient || !publicClient) return;
     setBusy(true);
     setError(null);
     try {
-      await write('cancelOffer', [BigInt(offerId)]);
+      await write(flow, 'cancelOffer', [BigInt(offerId)]);
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
       // Unwind the standing payoff approval too — "continues
       // unchanged" must include the wallet's authorizations. Failure
@@ -178,7 +180,7 @@ export function RefinancePendingCard({
         // up front and names the manual removal.
         outcome = copy.refinance.cancelledLeftoverApprovalKept;
       } else try {
-        await revokeAllowance({
+        await revokeAllowance({ flow,
           publicClient,
           walletClient,
           token: principalAsset,
@@ -201,6 +203,7 @@ export function RefinancePendingCard({
   }
 
   async function reapprove() {
+    const flow = beginFlow();
     // #1961 review round 8 P1 — RESTORE is not cancellation.
     //
     // I left these cards alone last round on the reasoning that their
@@ -288,7 +291,7 @@ export function RefinancePendingCard({
         // rule whichever surface signed.
         onPermitAttach({ offerId, phase: 'signing' });
         try {
-          const attached = await attachRefinancePayoffPermit({
+          const attached = await attachRefinancePayoffPermit({ flow,
             publicClient,
             walletClient,
             write,
@@ -314,7 +317,7 @@ export function RefinancePendingCard({
         void queryClient.invalidateQueries({ queryKey: ['refinancePending'] });
         return;
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token: liveLoan.principalAsset,

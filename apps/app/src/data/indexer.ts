@@ -17,6 +17,7 @@ import { referenceOf, serviceFetch } from '../lib/serviceRequest';
 import { readRequestReference } from '@vaipakam/lib/requestReference';
 import type { IndexerFailureSink } from '../lib/failedRead';
 import type { CollateralLegsJson } from './basketLegs';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 const TIMEOUT_MS = 4_000;
 
@@ -98,7 +99,7 @@ async function fetchIndexerJson<T>(path: string): Promise<IndexerReadOutcome<T>>
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(root + path, {
+    res = await offChainFetch(root + path, {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: ac.signal,
