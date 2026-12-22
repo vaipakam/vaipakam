@@ -878,6 +878,17 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
         }
       }
     }
+    // A signed-offer table the column check above accepted carries
+    // `public_from`, which migration 0161 added together with the withdrawal
+    // table. So such an archive always has both; without the withdrawals,
+    // every withdrawn order in it would come back as live, and the era clear
+    // would drop the live record that refuses them.
+    if (names.has('signed_offers') && !names.has('signed_offer_withdrawals')) {
+      fail(
+        'archive carries signed_offers but not signed_offer_withdrawals: the backup writes both ' +
+          '(migration 0161), so which orders their makers withdrew is unknown — truncated or hostile archive, refusing',
+      );
+    }
     // Cascade completeness: the parent's replace-DELETE destroys live
     // child rows, so a parent without its archived children cannot be
     // applied safely (Codex #1484 r1). pre_grace_notify_state is

@@ -568,6 +568,7 @@ test('signed_offers: only an order a taker can replay, in the form the route sto
   assert.match(restore(signedOfferRow()), /VALUES/);
 });
 
+const WITHDRAWAL_COLUMNS = ['chain_id', 'order_hash', 'withdrawn_at'];
 /** The row the release before this one stored: the 49-field order it signed. */
 function previousOfferRow(over = {}, order = signedOrder()) {
   const older = Object.fromEntries(Object.entries(JSON.parse(canonicalOrderJson(order))).filter(([k]) => !SIGNED_OFFER_ADDED_FIELDS.includes(k)));
@@ -608,7 +609,7 @@ test('an order its maker withdrew is not restored, though the archive holds both
           ...baselineArchive(),
           tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow({ order_hash: gone }), signedOfferRow({ order_hash: kept })]),
           // The same hash withdrawn on another network says nothing about this one.
-          tableFixture('signed_offer_withdrawals', ['chain_id', 'order_hash', 'withdrawn_at'], [
+          tableFixture('signed_offer_withdrawals', WITHDRAWAL_COLUMNS, [
             { chain_id: 84532, order_hash: gone, withdrawn_at: 30 },
             { chain_id: 421614, order_hash: kept, withdrawn_at: 30 },
           ]),
@@ -626,6 +627,15 @@ test('an order its maker withdrew is not restored, though the archive holds both
   assert.equal(entries.find((e) => e.name === 'signed_offer_withdrawals').rowCount, 2);
 });
 
+test('an archive with signed offers and no withdrawal table is refused (#4810)', () => {
+  for (const rows of [[signedOfferRow()], []]) {
+    assert.throws(
+      () => convertD1({ version: 1, d1: { archive: [...baselineArchive(), tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, rows)] } }, outDir()),
+      /carries signed_offers but not signed_offer_withdrawals/,
+    );
+  }
+});
+
 test('convertD1 counts what it imports, and an archive without the hybrid table clears it (#1481)', () => {
   const dir = outDir();
   const entries = convertD1(
@@ -635,6 +645,7 @@ test('convertD1 counts what it imports, and an archive without the hybrid table 
         archive: [
           ...baselineArchive(),
           tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow()]),
+          tableFixture('signed_offer_withdrawals', WITHDRAWAL_COLUMNS, []),
         ],
       },
     },

@@ -938,6 +938,29 @@ then deploy.
 >   Telegram links, tickets, diagnostics, erasure and legal holds
 >   unreachable in production while every checklist reads green
 >   (#1450 r32).
+> - **Save what the archive does not have, before the first import**
+>   (#4810). The import replaces whole tables, so a withdrawal of a signed
+>   offer, or a legal hold placed or lifted, after the backup ran is deleted
+>   with the live row that recorded it. With the writers stopped, save the
+>   live rows first:
+>
+>   ```bash
+>   for t in signed_offer_withdrawals diag_legal_holds diag_legal_hold_audit; do
+>     ( cd apps/indexer && wrangler d1 execute vaipakam-warm --remote --json \
+>       --command "SELECT * FROM $t" ) > "/path/to/restore/live-$t.json"
+>   done
+>   ```
+>
+>   Keep the files owner-only, with the decrypted archive. After the import,
+>   compare them with it and review every newer row: on a tampering recovery
+>   a live row is not proof that the maker or the operator made it.
+>   Re-apply the ones that stand. For a withdrawal, insert its row back into
+>   `signed_offer_withdrawals` and delete the order with the same `chain_id`
+>   and `order_hash` from `signed_offers`, both before the indexer serves the
+>   book again. For a hold placed or lifted since, do it again through the
+>   agent's `POST /diag/legal-hold` once its HTTP origin is back and before
+>   its schedules are re-armed (its retention pass deletes what no hold
+>   protects), so the audit entry is written with it.
 > - **Restoring the indexer's derived tables goes through §6's
 >   clear-before-replay, not through §4.** Only born-off-chain tables
 >   are imported from the archive; the derived set is re-derived into
@@ -1423,6 +1446,13 @@ For each table:
    > maker signed terms the contract no longer accepts, so nobody could take
    > it. Any other row the converter does not recognise still refuses the
    > archive.
+   >
+   > **What a restore cannot bring back.** After a total loss, anything since
+   > the last nightly is gone. An order withdrawn after it can be listed again
+   > until it expires or its maker cancels it on chain, and a legal hold
+   > placed after it must be placed again. On a restore into a live database,
+   > save those rows first ("Save what the archive does not have", in §1's
+   > selective-restore preconditions).
    >
    > The converter prints the imported count, which is the figure step 4
    > checks. An archive written before #1481 carries no `signed_offers`; the
