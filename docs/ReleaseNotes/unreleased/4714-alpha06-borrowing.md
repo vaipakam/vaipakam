@@ -1,4 +1,4 @@
-## Alpha06 — Borrowing across offers and repaying several loans
+## Alpha06 — Borrowing across offers and repaying several loans (PR #4953)
 
 A borrower can review eligible direct offers together. Alpha06 checks the total collateral approval, collects the required signatures and simulates the full transaction. If one acceptance fails, none of the loans opens. Separate confirmations remain available and can leave earlier loans open (#4714).
 

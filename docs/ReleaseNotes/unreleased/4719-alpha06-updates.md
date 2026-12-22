@@ -1,4 +1,4 @@
-## Alpha06 — Confirmed activity and network updates
+## Alpha06 — Confirmed activity and network updates (PR #4953)
 
 On Base Sepolia a recent, successful transaction with a protocol event can request an earlier index scan. The service verifies the chain, block and receipt, limits requests and suppresses repeats. Market subscriptions can signal changes to the other wallet, with polling when the connection is unavailable (#4780, #4790, #4794).
 

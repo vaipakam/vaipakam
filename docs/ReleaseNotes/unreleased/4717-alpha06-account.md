@@ -1,4 +1,4 @@
-## Alpha06 — Wallet connections, network selection and account access
+## Alpha06 — Wallet connections, network selection and account access (PR #4953)
 
 The wallet picker supports browser and mobile connections. A refresh can restore the selected wallet while its session remains valid. Disconnecting clears that selection. Restoring a connection does not authorize a transaction (#4717, #4724).
 

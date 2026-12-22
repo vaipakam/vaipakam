@@ -1,4 +1,4 @@
-## Alpha06 — Offers to chosen wallets and signed wallet lists
+## Alpha06 — Offers to chosen wallets and signed wallet lists (PR #4953)
 
 A lender can save contacts on the device and sign an unlisted offer for one wallet. Anyone with the link can read its terms. Only the named wallet can take it. Each signed offer can fill independently (#4815).
 
