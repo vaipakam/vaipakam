@@ -18,7 +18,9 @@ more than the Diamond's limit of 30). The whole bundle is simulated once more
 just before it is sent, and any match the simulation refuses is left out.
 
 Which matches landed is read from the receipt's match events, never assumed
-from the transaction's success. A match that did not land backs its lender
+from the transaction's success. The amount each borrower offer has filled is
+taken from the same events, because a match can fill a different amount than
+its preview when an earlier one in the bundle fails. A match that did not land backs its lender
 off for the rest of the run and gives the borrower back the room the preview
 had counted. A bundle whose broadcast failed, or whose receipt did not arrive
 in time, is treated like an uncertain single match: its lenders back off and

@@ -14,6 +14,7 @@ import {
   landedFromLogs,
   matchBundleConfig,
   type BundleItemOutcome,
+  type LandedFill,
   type MatchPair,
 } from '../src/matchBundle';
 import {
@@ -43,7 +44,14 @@ const ok = (amount: bigint, lenderLeft = 0n): MatchPreview => ({
   errorCode: 0, matchAmount: amount, matchRateBps: 500n, reqCollateral: 1n, lenderRemainingPostMatch: lenderLeft,
 });
 
+/** A landed item that left the borrower offer filled to `filled`. */
+const landed = (filled: bigint, extra: Partial<LandedFill> = {}): LandedFill => ({
+  borrowerFilled: filled, borrowerClosed: false, lenderRemaining: 0n, ...extra,
+});
+
 interface Recorder {
+  /** The deadline each bundle was sent with. */
+  deadlines?: number[];
   previews: { pair: string; queued: string[] }[];
   sends: string[][];
 }
@@ -64,9 +72,10 @@ function bundleIO(
     maxItems: opts.maxItems ?? 5,
     reserveMs: opts.reserveMs ?? 0,
     fits: async (q, n) => (opts.fits ? opts.fits(q, n) : true),
-    send: async (pairs) => {
+    send: async (pairs, deadlineMs) => {
+      rec.deadlines?.push(deadlineMs);
       rec.sends.push(pairs.map(key));
-      return pairs.map((p) => (opts.outcome ? opts.outcome(p) : 'landed'));
+      return pairs.map((p) => (opts.outcome ? opts.outcome(p) : landed(10n)));
     },
   };
   return {
@@ -166,7 +175,7 @@ describe('landedFromLogs', () => {
       matched(5n, 6n, self, addr(0xeee)), // another contract
       { address: diamond, topics: ['0x' + '11'.repeat(32)] as Hex[], data: '0x' as Hex }, // not the event
     ];
-    expect(landedFromLogs(diamond, self, pairs, logs)).toEqual([true, false, false, false]);
+    expect(landedFromLogs(diamond, self, pairs, logs)).toEqual([landed(10n), null, null, null]);
   });
 });
 
@@ -210,7 +219,7 @@ describe('runMatchWalks with a bundle', () => {
   it('counts only the items that landed', async () => {
     const rec: Recorder = { previews: [], sends: [] };
     const r = await runMatchWalks(
-      args(book(3), bundleIO(rec, { outcome: (p) => (p.lenderId === 101n ? 'moved' : 'landed') })),
+      args(book(3), bundleIO(rec, { outcome: (p) => (p.lenderId === 101n ? 'moved' : landed(10n)) })),
     );
     expect(r.submits).toBe(2);
   });
@@ -225,6 +234,56 @@ describe('runMatchWalks with a bundle', () => {
     const second = rec.previews[1].pair;
     expect(rec.previews.filter((p) => p.pair === second).map((p) => p.queued.length)).toEqual([1, 0]);
     expect(r.submits).toBe(2);
+  });
+
+  it('after a gas-cap flush, does not retry a pair whose borrower that bundle left in flight', async () => {
+    const rec: Recorder = { previews: [], sends: [] };
+    // Two lenders, one borrower with room for both.
+    const offers = [offer(100, addr(0x100), 0), offer(101, addr(0x101), 0), offer(200, addr(0x200), 1, 1000n)];
+    const r = await runMatchWalks(args(offers, bundleIO(rec, { fits: (q) => q.length < 1, outcome: () => 'uncertain' })));
+    expect(rec.sends).toHaveLength(1);
+    expect(rec.previews).toHaveLength(2);
+    expect([...r.uncertainBorrowers]).toEqual(['200']);
+  });
+
+  it('books what the chain says a borrower filled, not what the previews said', async () => {
+    const rec: Recorder = { previews: [], sends: [] };
+    const offers = [offer(100, addr(0x100), 0), offer(101, addr(0x101), 0), offer(200, addr(0x200), 1, 100n)];
+    const borrower = offers[2];
+    // Previewed 60 then 40; the first item fails, so the second fills all 100.
+    let first = '';
+    const io = bundleIO(rec, { outcome: (p) => (`${p.lenderId}` === first ? 'moved' : landed(100n)) });
+    io.preview = async (L, _B, _d, queued) => {
+      if ((queued ?? []).length === 0) first = `${L.id}`;
+      return ok((queued ?? []).length === 0 ? 60n : 40n);
+    };
+    const r = await runMatchWalks(args(offers, io));
+    expect(r.submits).toBe(1);
+    expect(borrower.amountFilled).toBe(100n);
+  });
+
+  it('two landed items on one borrower leave it at the later filled amount; a closed offer has no room', async () => {
+    const offers = [offer(100, addr(0x100), 0), offer(101, addr(0x101), 0), offer(200, addr(0x200), 1, 1000n)];
+    let n = 0n;
+    await runMatchWalks(args(offers, bundleIO({ previews: [], sends: [] }, { outcome: () => landed((n += 15n)) })));
+    expect(offers[2].amountFilled).toBe(30n);
+    const one = book(1);
+    await runMatchWalks(args(one, bundleIO({ previews: [], sends: [] }, { outcome: () => landed(990n, { borrowerClosed: true }) })));
+    expect(one[1].amountFilled).toBe(one[1].amountMax);
+  });
+
+  it('a bundle filled in the fresh lane is sent by the lane deadline, and the rest by the pass deadline', async () => {
+    const rec: Recorder = { previews: [], sends: [], deadlines: [] };
+    const offers = book(3);
+    const a = args(offers, bundleIO(rec, { maxItems: 2 }), { passEndMs: 1_000, now: () => 0 });
+    await runMatchWalks({
+      ...a,
+      laneEndMs: 400,
+      fresh: new Set(offers.map((o) => o.id.toString())),
+      lane: { previews: 2, submits: 2 },
+    });
+    expect(rec.sends.map((s) => s.length)).toEqual([2, 1]);
+    expect(rec.deadlines).toEqual([400, 1_000]);
   });
 
   it('queues nothing once less than the reserve is left, and still sends what is queued', async () => {

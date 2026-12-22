@@ -16,8 +16,9 @@
  *  3. Before sending, the whole bundle is simulated once more. An item the
  *     simulation refuses is left out (the book moved since its preview).
  *  4. After mining, the receipt's `OfferMatched` events, from the Diamond and
- *     naming this keeper as matcher, say which items landed. A failed item
- *     emits nothing, so it is recorded as "state moved" and the next pass
+ *     naming this keeper as matcher, say which items landed and what each
+ *     filled: an item can fill a different amount than its preview said when
+ *     an earlier item failed. A failed item emits nothing, so it is recorded as "state moved" and the next pass
  *     previews the pair again for the real refusal.
  *
  * What is not known is said as such: a broadcast failure or a receipt wait
@@ -63,10 +64,19 @@ export interface MatchPair {
   borrowerId: bigint;
 }
 
+/** The two offers after a landed item, from its own `OfferMatched` event. */
+export interface LandedFill {
+  /** The borrower offer's whole filled amount after the item. */
+  borrowerFilled: bigint;
+  /** The borrower offer is consumed: nothing more fills it. */
+  borrowerClosed: boolean;
+  lenderRemaining: bigint;
+}
+
 /** What became of one item of a sent bundle. */
 export type BundleItemOutcome =
-  /** Its `OfferMatched` event is in the receipt. */
-  | 'landed'
+  /** Its `OfferMatched` event is in the receipt: what the event says. */
+  | LandedFill
   /** Known not to have landed: refused by the final simulation, or the
    *  transaction mined without its event (or reverted as a whole). */
   | 'moved'
@@ -126,16 +136,17 @@ export function bundleCalls(pairs: readonly MatchPair[]): { callData: Hex; allow
 }
 
 /**
- * Which items landed, from a mined bundle's logs: an item landed when the
- * Diamond emitted `OfferMatched` for its two offers naming `matcher`.
+ * What each item filled, from a mined bundle's logs: an item landed when the
+ * Diamond emitted `OfferMatched` for its two offers naming `matcher`; null
+ * when it did not.
  */
 export function landedFromLogs(
   diamond: Address,
   matcher: Address,
   pairs: readonly MatchPair[],
   logs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[],
-): boolean[] {
-  const seen = new Set<string>();
+): (LandedFill | null)[] {
+  const seen = new Map<string, LandedFill>();
   for (const log of logs) {
     if (log.address.toLowerCase() !== diamond.toLowerCase()) continue;
     try {
@@ -145,14 +156,25 @@ export function landedFromLogs(
         topics: log.topics as [Hex, ...Hex[]],
       });
       if (ev.eventName !== 'OfferMatched') continue;
-      const a = ev.args as unknown as { lenderOfferId: bigint; borrowerOfferId: bigint; matcher: Address };
+      const a = ev.args as unknown as {
+        lenderOfferId: bigint;
+        borrowerOfferId: bigint;
+        matcher: Address;
+        lenderRemainingPostMatch: bigint;
+        borrowerAmountFilled: bigint;
+        borrowerAccepted: boolean;
+      };
       if (a.matcher.toLowerCase() !== matcher.toLowerCase()) continue;
-      seen.add(`${a.lenderOfferId}:${a.borrowerOfferId}`);
+      seen.set(`${a.lenderOfferId}:${a.borrowerOfferId}`, {
+        borrowerFilled: a.borrowerAmountFilled,
+        borrowerClosed: a.borrowerAccepted,
+        lenderRemaining: a.lenderRemainingPostMatch,
+      });
     } catch {
       // not OfferMatched
     }
   }
-  return pairs.map((p) => seen.has(`${p.lenderId}:${p.borrowerId}`));
+  return pairs.map((p) => seen.get(`${p.lenderId}:${p.borrowerId}`) ?? null);
 }
 
 /** The chain calls of the bundled send, for one chain's keeper context. */
@@ -162,7 +184,8 @@ export interface MatchBundleChainIO {
   previewAfter(queued: readonly MatchPair[], next: MatchPair): Promise<Record<string, unknown> | null>;
   /** Whether `queued` with `next` appended stays inside the gas cap. */
   fits(queued: readonly MatchPair[], next: MatchPair): Promise<boolean>;
-  /** Sends `pairs` as one bundle; one outcome per pair, in order. */
+  /** Sends `pairs` as one bundle; one outcome per pair, in order. Nothing is
+   *  sent after `deadlineMs`, and the receipt wait ends there. */
   send(pairs: readonly MatchPair[], deadlineMs: number): Promise<BundleItemOutcome[]>;
 }
 
@@ -248,6 +271,10 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
         return outcomes;
       }
       const keptPairs = kept.map((i) => pairs[i]!);
+      if (Date.now() >= deadlineMs) {
+        console.log(`${tag}: out of time after the final simulation; nothing sent`);
+        return outcomes;
+      }
 
       let hash: Hex;
       try {
@@ -282,8 +309,9 @@ export function matchBundleChainIO(ctx: KeeperContext, cfg: MatchBundleConfig): 
         const landed = landedFromLogs(ctx.diamond, self, keptPairs, receipt.logs);
         let n = 0;
         kept.forEach((i, k) => {
-          if (landed[k]) {
-            outcomes[i] = 'landed';
+          const fill = landed[k];
+          if (fill) {
+            outcomes[i] = fill;
             n += 1;
           }
         });

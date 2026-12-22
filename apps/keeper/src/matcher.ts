@@ -2263,7 +2263,8 @@ export interface MatchBundleWalkIO {
   /** Whether `queued` with `next` appended stays inside the gas cap (true
    *  for an empty queue). */
   fits(queued: readonly MatchPair[], next: MatchPair): Promise<boolean>;
-  /** Sends the bundle; one outcome per pair, in order. */
+  /** Sends the bundle; one outcome per pair, in order. Nothing is sent after
+   *  `deadlineMs`, and the receipt wait ends there. */
   send(pairs: readonly MatchPair[], deadlineMs: number): Promise<BundleItemOutcome[]>;
 }
 
@@ -2364,10 +2365,18 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
   let laneLanded = 0;
   let bundles = 0;
 
-  /** Sends the queued bundle and books each item's outcome: landed counts
-   *  as a match; moved backs the lender off for the run and gives the
-   *  borrower back the room its preview took; uncertain backs the lender
-   *  off and holds the borrower in flight, as a single uncertain match does. */
+  /** Neither walk previews, queues or retries a pair with such a side: the
+   *  lender is done for the run, or the borrower is in flight. */
+  const passedOver = (L: OfferLite, B: OfferLite) => doneLenders.has(L) || uncertainBorrowers.has(B.id.toString());
+
+  /** Sends the queued bundle and books each item's outcome. A landed item
+   *  counts as a match; a moved one backs the lender off for the run; an
+   *  uncertain one backs the lender off and holds the borrower in flight, as a
+   *  single uncertain match does. Each settled item's previewed amount is
+   *  taken back, and a borrower with a landed item then holds what the chain
+   *  says it filled, which can differ from the preview's amount when an
+   *  earlier item failed. The receipt wait ends at `deadlineMs`: the lane's
+   *  end inside the lane, the pass's end after it. */
   const flush = async (deadlineMs: number): Promise<void> => {
     if (!bundle || queue.length === 0) return;
     const items = queue.splice(0, queue.length);
@@ -2376,29 +2385,38 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       items.map((q) => ({ lenderId: q.L.id, borrowerId: q.B.id })),
       deadlineMs,
     );
+    const chainFilled = new Map<OfferLite, bigint>();
     items.forEach((q, i) => {
       const o = outcomes[i] ?? 'uncertain';
-      if (o === 'landed') {
-        submits += 1;
-        if (q.lane) laneLanded += 1;
+      if (o === 'uncertain') {
+        doneLenders.add(q.L);
+        uncertainBorrowers.add(q.B.id.toString());
         return;
       }
-      doneLenders.add(q.L);
+      q.B.amountFilled -= q.p.matchAmount;
       if (o === 'moved') {
-        q.B.amountFilled -= q.p.matchAmount;
-      } else {
-        uncertainBorrowers.add(q.B.id.toString());
+        doneLenders.add(q.L);
+        return;
       }
+      submits += 1;
+      if (q.lane) laneLanded += 1;
+      if (o.lenderRemaining === 0n) doneLenders.add(q.L);
+      const filled = o.borrowerClosed ? q.B.amountMax : o.borrowerFilled;
+      const was = chainFilled.get(q.B);
+      if (was === undefined || filled > was) chainFilled.set(q.B, filled);
     });
+    for (const [B, filled] of chainFilled) B.amountFilled = filled;
   };
 
   /** Previews one pair and submits it when the preview clears it. Returns
-   *  the preview's code (null when it could not be read) and whether the
-   *  pass must stop. */
+   *  the preview's code (null when it could not be read, or when the pair was
+   *  put aside) and whether the pass must stop. `maxPreviews` is the walk's
+   *  own cap on `previews`, which a second preview of the pair respects. */
   const tryPair = async (
     L: OfferLite,
     B: OfferLite,
     deadlineMs: number,
+    maxPreviews: number,
   ): Promise<{ code: number | null; stop: boolean }> => {
     previews += 1;
     tried.add(pairKey(L, B));
@@ -2444,9 +2462,14 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       if (queue.length > 0 && !(await bundle.fits(queuedPairs(), next))) {
         // Past the gas cap with this pair: the queued bundle goes first, and
         // the pair is previewed again on its own (its preview assumed the
-        // queued items had run).
-        await flush(args.passEndMs);
-        return tryPair(L, B, deadlineMs);
+        // queued items had run), unless that bundle's outcome has put one of
+        // its sides out of the run or the walk's previews are spent.
+        await flush(deadlineMs);
+        if (passedOver(L, B) || previews >= maxPreviews) {
+          tried.delete(pairKey(L, B));
+          return { code: null, stop: false };
+        }
+        return tryPair(L, B, deadlineMs, maxPreviews);
       }
       attempts += 1;
       queue.push({ L, B, p, lane: inLane });
@@ -2454,7 +2477,7 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
       // next preview reads; `flush` undoes it for an item that does not.
       B.amountFilled += p.matchAmount;
       if (p.lenderRemainingPostMatch === 0n) doneLenders.add(L);
-      if (queue.length >= bundle.maxItems) await flush(args.passEndMs);
+      if (queue.length >= bundle.maxItems) await flush(deadlineMs);
       return { code: p.errorCode, stop: false };
     }
     attempts += 1;
@@ -2496,13 +2519,13 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     for (const [L, B] of fairPairs(offerMatchUnits(fb.lenders, fb.borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
-        (!isFresh(l) && !isFresh(b)) || uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || refusedOnTerms(l, b),
+        (!isFresh(l) && !isFresh(b)) || passedOver(l, b) || !termsFit(l, b) || refusedOnTerms(l, b),
       stop: laneStop,
       maxLive: lane.previews,
     })) {
       if (previews >= lane.previews || attempts >= lane.submits) break;
       if (laneStop()) break;
-      const r = await tryPair(L, B, laneEnd);
+      const r = await tryPair(L, B, laneEnd, lane.previews);
       if (r.code !== null && r.code !== MATCH_ERR_TERMS_TOO_FRESH) {
         if (isFresh(L)) args.onEntered(L);
         if (isFresh(B)) args.onEntered(B);
@@ -2522,14 +2545,14 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     for (const [L, B] of fairPairs(offerMatchUnits(lenders, borrowers, run), {
       deadA: (l) => doneLenders.has(l),
       skip: (l, b) =>
-        uncertainBorrowers.has(b.id.toString()) || !termsFit(l, b) || tried.has(pairKey(l, b)) || refusedOnTerms(l, b),
+        passedOver(l, b) || !termsFit(l, b) || tried.has(pairKey(l, b)) || refusedOnTerms(l, b),
       stop,
       maxLive: MAX_PREVIEW_CALLS_PER_TICK,
     })) {
       if (previews >= MAX_PREVIEW_CALLS_PER_TICK) break;
       if (submits + queue.length >= MAX_SUBMITS_PER_TICK) break;
       if (stop()) break;
-      const r = await tryPair(L, B, args.passEndMs);
+      const r = await tryPair(L, B, args.passEndMs, MAX_PREVIEW_CALLS_PER_TICK);
       if (r.stop) break;
     }
   }
