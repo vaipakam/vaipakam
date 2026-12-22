@@ -176,6 +176,29 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   await assert.rejects(previewAtomic(trade, user, provider), /order changed/i)
   console.log('Atomic loans verified', ids)
   const id = Number(ids[0])
+  const seller=await connect(orders[0].owner.toLowerCase()===a.toLowerCase()?a:b)
+  await visit('listing',seller,{id})
+  const saleBranch=await provider.request({method:'evm_snapshot'} as never)
+  const base=await clients(seller.provider,seller.account).latest()
+  const buyer=lenders.find(k=>k.account.toLowerCase()!==seller.account.toLowerCase())!
+  const offer=await prepare({pair,lend:true,amount,collateral,rate:500,days:3},buyer.account,buyer.provider)
+  await execute(offer.review,console.log,false,offer.review.band.outside)
+  await provider.request({method:'anvil_mine',params:['0x21','0xa']} as never)
+  const buyOrder=(await inventory(buyer.account,buyer.provider)).orders.find(o=>o.lender&&o.open===amount)
+  assert.ok(buyOrder)
+  await visit('sell',seller,{id,other:buyer.account,proof:String(buyOrder.id)})
+  const height=(await clients(buyer.provider,buyer.account).latest()).number
+  assert.ok(await provider.request({method:'evm_revert',params:[saleBranch]} as never))
+  await provider.request({method:'anvil_mine',params:[toHex(height-base.number),'0xa']} as never)
+  const timeBranch=await provider.request({method:'evm_snapshot'} as never)
+  try {
+    const [, , maturity, graceEnd]=await clients(provider,user).client.readContract({address:diamond,abi:portfolioAbi,functionName:'getLoanDeadlines',args:[BigInt(id)]}) as bigint[]
+    for(const [when,stage,session] of [[maturity+1n,'grace',borrower],[graceEnd+1n,'elapsed',seller]] as const){
+      await provider.request({method:'evm_setNextBlockTimestamp',params:[Number(when)]} as never)
+      await provider.request({method:'evm_mine'} as never)
+      await visit(stage,session,{id})
+    }
+  }finally{assert.ok(await provider.request({method:'evm_revert',params:[timeBranch]} as never))}
   await visit('lender', await connect(orders[0].owner.toLowerCase() === a.toLowerCase() ? a : b), { id })
   assert.ok(ids[0] && ids[1])
   const branch = await provider.request({ method: 'evm_snapshot' } as never)

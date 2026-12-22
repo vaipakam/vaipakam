@@ -707,7 +707,7 @@ export async function inspect(
   const token = assets[adding ? pair.pledge : pair.coin]
   if (
     (purpose === 'Full repayment' ? part !== 0n : part <= 0n) ||
-    ((!p.borrower || l.status !== 0) && purpose !== 'Full repayment')
+    ((!p.borrower || (l.status !== 0 && !(l.status === 4 && adding))) && purpose !== 'Full repayment')
   )
     throw Error('Check the current loan and action.')
   if (
@@ -745,7 +745,8 @@ export async function inspect(
   let due = 0n,
     graceEnd = 0n,
     maturity = 0n
-  if (l.status === 4) {
+  if (l.status === 4 && adding) due=part
+  else if (l.status === 4) {
     if (part) throw Error('Only full repayment is available during fallback.')
     due = await read<bigint>('calculateRepaymentAmount', id)
     if (!due) throw Error('No valid cure quote was returned.')
@@ -754,6 +755,7 @@ export async function inspect(
     const deadlines = await read<bigint[]>('getLoanDeadlines', id)
     maturity = deadlines[2]
     graceEnd = deadlines[3]
+    if(p.borrower && block.timestamp>graceEnd && !adding) throw Error('The ordinary repayment period has ended. Refresh the position.')
     if (adding || interest) due = part
     else if (part > 0n) {
       const preview = await read<{ refusal: Hex; payerTotal: bigint }>('previewPartialRepay', id, part)

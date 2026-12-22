@@ -1,4 +1,6 @@
-import { LenderOptions } from "./LenderOptions.tsx"
+import { Management } from './LenderOptions.tsx'
+import { manage, reviewManagement, submitManagement, type State, type Intent, type Review } from './management.ts'
+import { localTime } from './waitTime.ts'
 import { positionMatches, orderMatches } from './accountFilters.ts'
 import { PartTerms } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
@@ -290,7 +292,7 @@ export function Portfolio({
                               ? (l.pending ? 'Repaid · Available to claim' : 'Repaid')
                               : l.status === 4
                                 ? 'Fallback pending'
-                                : 'Other settlement'}</strong>
+                                : l.status === 2 ? 'Defaulted' : l.status === 5 ? 'Closed by matching' : 'Settled'}</strong>
                           {l.borrower ? <PartTerms loan={l}/> : <span>{exact(l.principal)} {l.pair.coin} principal · {pct(l.rate)} APR · {l.days ? l.days+' days' : 'Term unavailable'}</span>}
                           <Health l={l} />
                           {l.estimate && (
@@ -430,6 +432,37 @@ function Manage({
   const [source, from] = useState<Source>('Wallet')
   const token = purpose === 'Add collateral' ? target.pair.pledge : target.pair.coin
   const position = 'borrower' in target ? target : null
+  const [state, snapshot] = useState<State|null>()
+  const [revision,refresh] = useState(0)
+  const [plan,preview] = useState<Review>()
+  useEffect(()=>{
+    if(!position || position.status===1 || done) return
+    let live=true
+    snapshot(undefined)
+    void manage(position).then(s=>{if(live)snapshot(s)}).catch(()=>{if(live)snapshot(null)})
+    return ()=>{live=false}
+  },[position,revision,done])
+  async function operation(intent:Intent,confirmed=false){
+    if(!position||busy)return
+    pending(true)
+    status('Checking current terms…')
+    tx(undefined)
+    try{
+      if(confirmed && plan){
+        const hash=await submitManagement(plan,progress)
+        tx(hash)
+        finish(true)
+        status('Confirmed. Close to refresh the position and vault balances.')
+      }else{
+        preview(await reviewManagement(position,intent))
+        status('')
+      }
+    }catch(error){
+      preview(undefined)
+      refresh(n=>n+1)
+      status(error instanceof Error && error.constructor===Error && error.message.length<155 && !error.message.includes('http')?error.message:'Action unavailable or cancelled. Check the position and any submitted transaction before retrying.')
+    }finally{pending(false)}
+  }
   const [automatic, explain] = useState('')
   useEffect(() => {
     let live = true
@@ -442,7 +475,7 @@ function Manage({
   const [funds, loaded] = useState<{ token: string; source: Source; amount: bigint }>()
   useEffect(() => {
     let live = true
-    if (position?.borrower && position.status === 0 && purpose !== 'Full repayment') {
+    if (position?.borrower && [0,4].includes(position.status) && purpose !== 'Full repayment') {
       loaded(undefined)
       paymentFunds(position, source, assets[token])
         .then((amount) => {
@@ -575,17 +608,27 @@ function Manage({
       {position && !done && (
         <>
           <Identity pair={position.pair} />
-          {!r ? (
+          {plan ? <section className="management">
+            <strong>{plan.title} · {network.name}</strong>
+            {plan.details.map((d,i)=><p key={i}>{d}</p>)}
+            <small>Block {String(plan.block)} · Review expires {localTime(plan.deadline)}. The transaction uses the state at execution.</small>
+            <button className="primary" disabled={busy} onClick={()=>operation(plan.intent,true)}>Confirm {plan.title.toLowerCase()}</button>
+            <button disabled={busy} onClick={()=>{preview(undefined);refresh(n=>n+1)}}>Back to position</button>
+          </section> : !r ? (
             <>
-              {position.borrower && position.status === 0 && (
+              {position.status!==1 && (state ? <fieldset className="managementFrame" disabled={busy}>
+                <Management s={state} review={operation}/>
+                <button onClick={()=>refresh(n=>n+1)}>Refresh deadlines and options</button>
+              </fieldset> : state===null ? <p role="status">Position check unavailable. <button onClick={()=>refresh(n=>n+1)}>Retry</button></p> : <small>Checking deadlines and position…</small>)}
+              {position.borrower && [0,4].includes(position.status) && state && state.stage!=='Grace ended' && (
                 <>
                   <p>
-                    Outstanding · {exact(position.principal)} {position.pair.coin} · Collateral{' '}
-                    {exact(position.collateral)} {position.pair.pledge}
+                    Outstanding · {exact(state.loan.principal)} {position.pair.coin} · Collateral{' '}
+                    {exact(state.loan.collateralAmount)} {position.pair.pledge}
                   </p>
                   <div className="loanActions">
                     {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>
-                      x === 'Partial repayment' && !position.allowsPartialRepay ? null : (
+                      (position.status===4 && x!=='Full repayment' && x!=='Add collateral') || (x === 'Partial repayment' && !position.allowsPartialRepay) ? null : (
                         <button
                           key={x}
                           disabled={busy}
@@ -660,7 +703,7 @@ function Manage({
                           label="Outstanding principal"
                           value={part}
                           set={input}
-                          max={position.principal}
+                          max={state.loan.principal}
                           disabled={busy}
                           partial
                         />
@@ -675,11 +718,11 @@ function Manage({
                   )}
                 </>
               )}
-              <button disabled={busy} onClick={() => run('inspect')}>
-                {position.borrower && position.status === 0
+              {(position.status===1 || (position.status===0 && (!position.borrower || (state && state.stage!=='Grace ended'))) || (position.borrower && position.status===4 && state)) && <button disabled={busy} onClick={() => run('inspect')}>
+                {position.borrower && [0,4].includes(position.status)
                   ? 'Review ' + purpose.toLowerCase()
                   : 'Check current position'}
-              </button>
+              </button>}
             </>
           ) : r.l.status === 1 ? (
             <>
@@ -716,7 +759,7 @@ function Manage({
               <p>
                 Principal {exact(r.l.principal)} {position.pair.coin}
                 {r.l.status === 4
-                  ? ' · Fallback pending. Full repayment may stop settlement only if it confirms before the lender claim.'
+                  ? ' · Fallback pending. Settlement can occur first. Added collateral may remain pledged without curing the loan.'
                   : ' · Due ' + new Date(Number(r.maturity) * 1000).toLocaleString()}
               </p>
               {r.l.status === 0 && <section className="draftRisk">
@@ -732,7 +775,6 @@ function Manage({
                 {position.borrower ? r.purpose : "Borrower payoff quote"} · {r.purpose === 'Interest only' ? 'Up to ' : ''}
                 {exact(r.due)} {token}
               </p>
-              {!position.borrower && r.l.status === 0 && <LenderOptions key={String(r.block)} position={r.p} block={r.block} token={r.l.lenderTokenId} />}
               {r.held && (
                 <>
                   <p>
