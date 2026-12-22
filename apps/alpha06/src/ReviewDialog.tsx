@@ -1,3 +1,5 @@
+import { refusal } from './waveRefusal.ts'
+import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
@@ -21,6 +23,8 @@ function approx(n: bigint) {
   return (text.replaceAll(',', '') === exact(n) ? '' : '≈ ') + text
 }
 function problem(error: unknown) {
+  const reason=refusal(error)
+  if(reason) return reason
   if (
     error instanceof Error &&
     error.constructor === Error &&
@@ -214,6 +218,8 @@ export function ReviewDialog({
                   ' collateral, and close the order. Matched loans can use more collateral up to your posted total.'}
             </p>
           )}
+          {data.stamp && <p className="fundFlow">{stampText(data.stamp)}</p>}
+          {!data.setup && !data.stop && <p>One wallet signature authorizes the terms for your vault. Token approval and transaction confirmation are separate.</p>}
           <dl>
             {[
               ...(trade.minimum ? [['Minimum per fill', exact(trade.minimum) + ' ' + pair.coin]] : []),

@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import type { Network } from './chains.ts'
 import { indexer } from './network.ts'
 import type { Loan, Entry, AssetOrder } from './model.ts'
@@ -23,7 +24,7 @@ async function held<T>(kind: 'loans' | 'offers', owner: string, id: Network, sig
   const rows: T[] = []
   let before = Number.MAX_SAFE_INTEGER
   for (let page = 0; page < 20; page++) {
-    const response = await fetch(
+    const response = await indexed(id,
       indexer +
         '/' +
         kind +
@@ -51,6 +52,7 @@ async function held<T>(kind: 'loans' | 'offers', owner: string, id: Network, sig
       )
         throw Error('Unverified position')
       before = key
+      if (row.collateralLegs != null || (kind==='offers' && (row.dueBy === null || row.dueBy))) continue
       rows.push(row)
     }
     if (data.nextBefore == null) return rows

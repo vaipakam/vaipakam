@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import { Token } from './ui.tsx'
 import { Help } from './help/Guide.tsx'
 import {networkId} from './chains.ts'
@@ -14,7 +15,7 @@ import { outstanding } from './planning.ts'
 
 async function history(account: Address, signal: AbortSignal) {
   const get = async (path: string) => {
-    const response = await fetch(indexer + '/' + path, {
+    const response = await indexed(networkId, indexer + '/' + path, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     })
     if (!response.ok) throw Error()

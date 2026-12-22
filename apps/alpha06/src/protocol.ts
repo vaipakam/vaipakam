@@ -25,6 +25,10 @@ import collateralAdd from '@vaipakam/contracts/abis/AddCollateralFacet.json'
 import ready from '@vaipakam/contracts/abis/ReadyBalanceFacet.json'
 import { paymentStep, loanCall, type Purpose, type Source } from './loanTools.ts'
 import { termsHash, supportedTerms } from './terms.ts'
+import { offerPostCommitment, offerStake, type CreateOfferParamsLike } from '@vaipakam/lib/offerPostCommitment'
+import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment'
+import { signCommitment, vaultAddress } from './vaultCommitment.ts'
+import { bindsStamp, readStamp, signedBound, type Stamp } from './openingStamp.ts'
 import { outstanding } from './planning.ts'
 import fallback from '@vaipakam/contracts/abis/FallbackCustodyFacet.json'
 import {
@@ -105,6 +109,8 @@ export type Review = {
   tokenWarning?: string
   warning?: string
   ltv?: bigint
+  // Set when this wallet would be the borrower. It signs these as limits.
+  stamp?: Stamp
   floor?: bigint
   amountCap?: bigint
   cap?: bigint
@@ -209,6 +215,7 @@ export type Offer = {
   allowsPrepayListing: boolean
   refinanceTargetLoanId: bigint
   linkKind: number
+  dueBy: bigint
 }
 export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider, fromVault = false) {
   const tokenWarning = await requireTokens(legs(trade.pair), provider)
@@ -270,6 +277,8 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       o.allowsPrepayListing ||
       o.refinanceTargetLoanId !== (trade.refinance ?? 0n) ||
       o.linkKind ||
+      // A due date shortens the term at every fill. The shown days would be wrong.
+      o.dueBy ||
       o.lendingAsset.toLowerCase() !== assets[pair.coin].toLowerCase() ||
       o.collateralAsset.toLowerCase() !== assets[pair.pledge].toLowerCase() ||
       (lend ? o.amount : o.amountMax) !== amount ||
@@ -354,13 +363,17 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
     )
   let concentrationAtOpen: Concentration | undefined
   if (!review.stop) {
-    const [[floor, , amountCap], ltv, [cap], concentration] = await Promise.all([
+    const [[floor, , amountCap], ltv, [cap], concentration, stamp] = await Promise.all([
       read<[bigint, boolean, bigint]>('initRiskBounds', assets[pair.coin], assets[pair.pledge], amount, collateral),
       read<bigint>('calculateLTV', assets[pair.coin], amount, assets[pair.pledge], collateral),
       read<[bigint, number, number, boolean]>('newLoanInitLtvCapBps', assets[pair.pledge]),
       read<Concentration>('getConcentration', assets[pair.pledge]),
+      bindsStamp(trade) ? readStamp(read, assets[pair.pledge]) : undefined,
     ])
     concentrationAtOpen = concentration
+    // Every later check compares the digest, so a changed limit needs a new review.
+    review.stamp = stamp
+    review.digest = json([digest, stamp])
     review.ltv = ltv
     review.cap = cap
     if (concentration.level)
@@ -467,7 +480,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
   }
   return { review, offer }
 }
-export function post(trade: Trade, time: bigint, acknowledge = false) {
+export function post(trade: Trade, time: bigint, acknowledge = false, stamp?: Stamp) {
   const { pair, lend, days } = trade
   return {
     offerType: lend ? 0 : 1,
@@ -495,7 +508,31 @@ export function post(trade: Trade, time: bigint, acknowledge = false) {
     linkKind: 0,
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: acknowledge,
+    ...signedBound(trade, stamp),
+    dueBy: 0n,
   }
+}
+// The creator signs the whole order and what it sets aside. Every post goes
+// through here, so what is signed is always what is sent.
+export async function postOffer(
+  account: Address,
+  provider: EIP1193Provider,
+  progress: Progress,
+  params: CreateOfferParamsLike,
+  deadline: bigint,
+  stake: Parameters<typeof offerStake>[1],
+  recheck: () => Promise<unknown>,
+) {
+  const reserved = offerStake(params, stake)
+  const proof = await signCommitment(
+    clients(provider, account),
+    diamond,
+    deadline,
+    (window) => offerPostCommitment(params, reserved, window),
+    () => progress('Sign the order terms in your wallet'),
+  )
+  await recheck()
+  return sender(account, provider, progress)('createOffer', [params, deadline, proof])
 }
 export async function execute(
   r: Review,
@@ -537,13 +574,14 @@ export async function execute(
     await check()
   }
   const deadline = r.time + 600n
-  if (!offer) return send('createOffer', [post(trade, r.time, acknowledge), deadline])
+  if (!offer)
+    return postOffer(account, provider, progress, post(trade, r.time, acknowledge, r.stamp), deadline, {}, check)
   const args = await signAcceptance(r, offer, deadline, progress)
   await check()
   return send('acceptOffer', args)
 }
 
-export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
+export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'|'stamp'> & {band:{outside:boolean}}, offer: Offer, deadline: bigint, progress: Progress, signedKey?: Hex) {
   const { account, provider, trade } = r
   const { client, wallet, guard } = clients(provider, account)
   const acknowledge = r.band.outside
@@ -567,16 +605,19 @@ export async function signAcceptance(r: Pick<Review,'account'|'provider'|'trade'
     acceptorAllowFullDowngrade: false,
     integrator: zeroAddress,
     rateFarFromAverageAcknowledged: acknowledge,
+    ...signedBound(trade, r.stamp),
   }
+  const vault = await vaultAddress(client, diamond, account)
   await guard()
   progress('Sign the exact loan terms in your wallet')
   const message = Object.fromEntries(termsType.map(({ name }) => [name, values[name]]))
-  const signature = await wallet.signTypedData({
-    domain: { name: 'Vaipakam AcceptOffer', version: '1', chainId: chain.id, verifyingContract: diamond },
-    primaryType: 'AcceptTerms',
-    types: { AcceptTerms: termsType },
-    message,
-  })
+  if (termsType.some(({ name }) => message[name] === undefined)) throw Error('Loan terms version unavailable.')
+  // Signed for the acceptor's own vault. The call still carries every term.
+  const signature = await wallet.signTypedData(
+    acceptTypedData(message as unknown as AcceptTermsLike, chain.id, vault) as unknown as Parameters<
+      typeof wallet.signTypedData
+    >[0],
+  )
   return [offer.id, message, signature]
 }
 
@@ -1018,10 +1059,11 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
       read<Page>('getUserPositionLoansPaginated', account, start, limit),
     ])
     const [items, views] = await Promise.all([
-      ids.length ? read<Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver'>[]>('getOffersWithState', ids) : [],
-      loanIds.length ? read<{ loan: LiveLoan & {lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
+      ids.length ? read<(Omit<Offer, 'refinanceTargetLoanId' | 'refinanceCarryOver' | 'dueBy'> & {collateralKind:number})[]>('getOffersWithState', ids) : [],
+      loanIds.length ? read<{ loan: LiveLoan & {collateralKind:number; lender: Address; durationDays: bigint} }[]>('getLoansBatch', loanIds) : [],
     ])
     for (const [i, o] of items.entries()) {
+      if (o.collateralKind !== 0) continue
       const pair = supported(o.lendingAsset, o.collateralAsset)
       if (
         pair &&
@@ -1041,6 +1083,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
         })
     }
     for (const [i, { loan: l }] of views.entries()) {
+      if (l.collateralKind !== 0) continue
       if((l.assetType||l.collateralAssetType)&&l.id===loanIds[i]&&(l.borrowerTokenId===loanTokens[i]||l.lenderTokenId===loanTokens[i])&&l.id<=BigInt(Number.MAX_SAFE_INTEGER)){
         nftPositions.push({id:Number(l.id),rent:!!l.assetType,borrower:l.borrowerTokenId===loanTokens[i],status:l.status,contract:l.assetType?l.principalAsset:l.collateralAsset})
         continue

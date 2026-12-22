@@ -46,7 +46,7 @@ export function SalePermission({ s, review }: { s: State; review: (i: Intent) =>
       {s.at < s.dates![2] && (
         <section onChange={() => consent(false)}>
           <small>
-            Anyone can run the sale against an eligible slot, without another signature from you. No sale is assured.
+            Anyone can run the sale against an eligible slot, without another signature from you. No automated service currently runs these instructions. No sale is assured.
           </small>
           <label>
             Sale terms

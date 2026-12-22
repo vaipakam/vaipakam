@@ -36,6 +36,8 @@ export async function previewAtomic(trade: Trade, account: Address, provider: EI
       }
     }),
   )
+  if (legs.some(({r}) => !r.stamp || r.stamp.line !== legs[0].r.stamp?.line || r.stamp.discount !== legs[0].r.stamp?.discount))
+    throw Error('Liquidation limits changed. Review the loans again.')
   const { allowance, token } = legs[0].r
   if (legs.some(({ r }) => r.token !== token || r.allowance !== allowance || r.balance < stake))
     throw Error('Check your combined collateral balance and allowance.')

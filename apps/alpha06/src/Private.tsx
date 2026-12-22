@@ -1,3 +1,5 @@
+import { refusal } from './waveRefusal.ts'
+import { stampText } from './openingStamp.ts'
 import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { PublicationChoice, PublicationStatus } from './PublicationControls.tsx'
@@ -193,6 +195,7 @@ function Review({
   return (
     <>
       <h2>{lend ? 'Review private offer' : 'Review borrowing'}</h2>
+          {r.stamp && <p className="fundFlow">{stampText(r.stamp)}</p>}
       <Summary o={o} />
       <FundFlow amount={lend ? exact(amount)+' '+pair.coin : exact(r.stake)+' '+pair.pledge}
         from={lend?'Your vault':'Your wallet'} to={lend?'Loan funding on acceptance':'Pledged collateral'}
@@ -369,7 +372,7 @@ export default function Private({
       tell(await action())
     } catch (e) {
       tell(
-        e instanceof Error && e.constructor === Error && e.message.length < 145
+        refusal(e) ? refusal(e)! : e instanceof Error && e.constructor === Error && e.message.length < 145
           ? e.message
           : 'Could not complete this step. Check wallet activity and approvals before retrying.',
       )

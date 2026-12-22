@@ -1,13 +1,14 @@
-import { openingTerms } from './openings.ts'
+import { openingTerms,openingEvents } from './openings.ts'
 import {networkId} from './chains.ts'
 import { indexer } from './network.ts'
 import type { Change } from './marketChanges.ts'
-import { parseAbi, parseEventLogs, type TransactionReceipt } from 'viem'
+import { parseEventLogs, type TransactionReceipt } from 'viem'
 
 type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'from' | 'to' | 'status'> & {
   logs?: { transactionHash: string | null }[]
 }
-type Confirmation = { submission: string; opened: ReturnType<typeof openingTerms>; hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
+type Opened = ReturnType<typeof openingTerms>[number] & {sourceKind?:number;sourceRef?:string}
+type Confirmation = { submission: string; opened: Opened[]; hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
 const names: Record<string, string> = {
   setSaleInstruction:'Sale instruction set', clearSaleInstruction:'Sale instruction cleared', createLoanSaleOffer: 'Position listed', sellNow:'Position sold', takeAdvance:'Advance taken', repayAdvance:'Advance repayment',
   autoDeductDaily:'Prepaid rent charged', extendLoanInPlace:'Loan extended', triggerDefault:'Default check confirmed', finishFallbackInKind:'Fallback completed', claimAsLenderWithRetry:'Lender claim confirmed',
@@ -91,21 +92,33 @@ export function confirmed(
   if (method === 'borrowInstant') {
     for (const id of orders) changes.push({ kind: 'order', id })
   }
-  let terms: ReturnType<typeof openingTerms> = []
+  let terms: Opened[] = []
   const submission = hash
   // A direct acceptance also creates a loan. Never infer IDs from counters.
   if (r.logs?.length) {
     try {
       const opened = parseEventLogs({
-        abi: parseAbi(['event LoanInitiated(uint256 indexed loanId,uint256 indexed offerId,address indexed lender,address borrower,uint256 principal,uint256 collateralAmount,address lenderHolder,address borrowerHolder)']),
+        abi: openingEvents,
+        eventName:'LoanInitiated',
         logs: r.logs as TransactionReceipt['logs'],
       })
       for (const { address, args } of opened) {
         if (address.toLowerCase() !== contract.toLowerCase()) continue
+        if (![args.borrower,args.lender,args.lenderHolder,args.borrowerHolder].some(w=>w.toLowerCase()===key)) continue
         changes.push({ kind: 'loan', id: args.loanId, opening: { block: r.blockNumber, principal: args.principal } })
-        changes.push({ kind: 'order', id: args.offerId })
+        if (args.offerId) changes.push({ kind: 'order', id: args.offerId })
       }
-      terms = openingTerms(r.logs as TransactionReceipt['logs'], contract, account)
+      const logs = r.logs as TransactionReceipt['logs']
+      const sources = parseEventLogs({abi:openingEvents, eventName:'LoanInitiatedDetails',logs})
+      terms = openingTerms(logs, contract, account).map(row=>{
+        const match=sources.find(e=>e.address.toLowerCase()===contract.toLowerCase() &&
+          e.args.borrower.toLowerCase()===key && e.args.loanId===row.loanId && e.args.lender===row.lender)
+        if (!match) return row
+        const {sourceKind,sourceRef}=match.args.details
+        if (sourceKind===1 && BigInt(sourceRef)>0n && BigInt(sourceRef)<=BigInt(Number.MAX_SAFE_INTEGER))
+          changes.push({kind:'order',id:BigInt(sourceRef)})
+        return {...row,sourceKind,sourceRef}
+      })
     } catch { /* Keep the verified receipt even when a provider omits log fields. */ }
   }
   // SafeAppProvider keeps the chain hash on logs even when the receipt

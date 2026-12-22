@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {chains, networkId, type Network} from './chains.ts'
 import { indexer } from './network.ts'
@@ -31,7 +32,7 @@ export function MyActivity({ account, chain }: { account: string; chain: Network
         limit: '200',
         ...(cursor ? { before: cursor } : {}),
       }).toString()
-      const response = await fetch(url, {
+      const response = await indexed(chain, url, {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
         cache: 'no-store',
       })

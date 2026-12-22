@@ -5,7 +5,7 @@ import type { Holding } from './protocol.ts'
 
 type Balance = { owner: Address; lendingAsset: Address; balance: bigint }
 type Slot = { collateralAsset: Address; slot: number }
-type Offer = { id: bigint; offerType: number; creator: Address }
+type Offer = { collateralKind: number; id: bigint; offerType: number; creator: Address }
 type Outcome = { filled: boolean; received: bigint }
 export type Quote = { source: Source; received: bigint }
 export async function discover(p: Holding, page = 0) {
@@ -25,7 +25,7 @@ export async function discover(p: Holding, page = 0) {
     const offers = await read<Offer[]>('getOffersWithState', orders[0]).catch(() => undefined)
     if (!offers) partial = true
     for (const o of offers ?? [])
-      if (o.offerType === 0 && !same(o.creator, p.account)) sources.push({ kind: 1, ref: String(o.id), slot: '' })
+      if (o.collateralKind === 0 && o.offerType === 0 && !same(o.creator, p.account)) sources.push({ kind: 1, ref: String(o.id), slot: '' })
   }
   for (const b of balances?.[0] ?? []) {
     if (!same(b.lendingAsset, asset) || !b.balance || same(b.owner, p.account)) continue

@@ -1,3 +1,5 @@
+import { refusal } from './waveRefusal.ts'
+import { stampText } from './openingStamp.ts'
 import { Lender, OpenedLoans } from './LoanParts.tsx'
 import { FundFlow } from './FundFlow.tsx'
 import {network} from './chains.ts'
@@ -15,6 +17,8 @@ function estimate(value: bigint) {
   return rounded.replaceAll(',', '') === exact(value) ? rounded : '≈ ' + rounded
 }
 function problem(e: unknown) {
+  const reason=refusal(e)
+  if(reason) return reason
   return e instanceof Error && e.constructor === Error && e.message.length < 150 && !e.message.includes('http')
     ? e.message
     : 'Could not verify the full route. Check your wallet, access and current offers.'
@@ -113,6 +117,7 @@ export function AtomicDialog({
           <FundFlow amount={exact(plan.stake)+token} from="Your wallet" to="Collateral across the loans"
             effect="Net proceeds go to your vault. A separate token approval can remain if opening fails."/>
           <p>Open all {plan.legs.length} loans together. If one fails, no loan opens. Gas may still be charged.</p>
+          {plan.legs[0].r.stamp && <p className="fundFlow">{stampText(plan.legs[0].r.stamp)}</p>}
           <dl>
             {[
               ['Borrow', exact(plan.amount) + coin],

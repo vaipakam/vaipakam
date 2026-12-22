@@ -1,3 +1,5 @@
+import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
+const health=()=>Response.json({chains:[{chainId:97,deployment:{diamond:deployments[97].diamond,resetPending:false}}]})
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { detect, translate, languages } from '../src/language.ts'
@@ -59,7 +61,7 @@ test('holder pages refuse wrong wallets and networks', async (t) => {
   const address = '0x' + 'a'.repeat(40)
   const signal = new AbortController().signal
   const row = { loanId: 1, chainId: 97, lenderCurrentOwner: address }
-  t.mock.method(globalThis, 'fetch', async () =>
+  t.mock.method(globalThis, 'fetch', async (url:string) => url.endsWith('/health/ingest') ? health() :
     Response.json({ chainId: 97, loans: [row], address, nextBefore: null }),
   )
   assert.equal((await heldLoans(address, 97, signal)).length, 1)
@@ -76,6 +78,7 @@ test('open orders follow the indexed holder after transfer, even after expiry', 
   const signal = new AbortController().signal
   const offer = { chainId: 97, creator: '0x' + 'b'.repeat(40), offerId: 5, expiresAt: 1, status: 'active' }
   t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if(url.endsWith('/health/ingest')) return health()
     assert.ok(url.includes('/offers/by-current-holder/' + address))
     return Response.json({ chainId: 97, address, offers: [offer], nextBefore: null })
   })

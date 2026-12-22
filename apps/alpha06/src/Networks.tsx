@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import { limited } from './discovery.ts'
 import { Dialog } from './ui.tsx'
 import { ChevronDown, Check, ArrowRight } from 'lucide-react'
@@ -38,7 +39,7 @@ export function useNetworks(scope: 'off' | 'home' | 'directory' | 'full', curren
           const url = marketPath(id)
           let feed: Feed | null = null
           try {
-            const response = await fetch(url + (compact ? (url.includes('?') ? '&' : '?') + 'view=directory' : ''), {
+            const response = await indexed(id, url + (compact ? (url.includes('?') ? '&' : '?') + 'view=directory' : ''), {
               signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
             })
             if (response.ok) feed = snapshot(await response.json(), id)

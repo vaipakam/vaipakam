@@ -1,3 +1,5 @@
+import { lendingBalanceArgs, lendingBalanceCommitment, type RenewalTerms } from '@vaipakam/lib/vaultFundingCommitment'
+import { signCommitment } from './vaultCommitment.ts'
 import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
 import { parseAbi, isAddressEqual } from 'viem'
@@ -195,7 +197,8 @@ export type Data = Awaited<ReturnType<typeof automatic>>
 export type Rule = Data['rules'][number]
 export type Action =
   | { kind: 'Create rule'; plan: Plan }
-  | { kind: 'Add funds' | 'Take back'; amount: bigint }
+  | { kind: 'Add funds'; amount: bigint; renewal: RenewalTerms }
+  | { kind: 'Take back'; amount: bigint }
   | { kind: 'Stop rule' | 'Reinvest' | 'Stop reinvesting'; rule: Rule }
 async function check(data: Data, action: Action) {
   const { account, coin } = data
@@ -383,10 +386,19 @@ async function check(data: Data, action: Action) {
         })) < debit
       )
         throw Error('Insufficient wallet balance to add these funds.')
+      const { ceiling, interest, until } = action.renewal
+      if (ceiling < 0n || (ceiling ? until <= now.timestamp : interest || until !== 0n))
+        throw Error('Check the renewal amount and expiry.')
+      extra = json([asset, amount, action.renewal, usable, allowance])
       token = !!debit && !allowance
       functionName = token ? 'approve' : 'addLendingBalance'
-      args = token ? [diamond, debit] : [asset, amount]
+      args = token ? [diamond, debit] : []
     }
+  }
+  const review = { gate, warning, tokenWarning, extra, debit, token, fee, route, vault }
+  if (functionName === 'addLendingBalance') {
+    await guard()
+    return { wallet, client, guard, request: undefined, review }
   }
   const { request } = await client.simulateContract({
     account,
@@ -397,7 +409,7 @@ async function check(data: Data, action: Action) {
     args,
   })
   await guard()
-  return { wallet, client, request, review: { gate, warning, tokenWarning, extra, debit, token, fee, route, vault } }
+  return { wallet, client, guard, request, review }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
@@ -408,8 +420,20 @@ export async function sendAuto(
   expected: Awaited<ReturnType<typeof previewAuto>>,
   progress: Progress,
 ) {
-  const { wallet, client, request, review } = await check(d, a)
+  const { wallet, client, guard, request: prepared, review } = await check(d, a)
+  let request = prepared
   if (json(review) !== json(expected)) throw Error('The preview changed. Review again.')
+  if (!request) {
+    if (a.kind !== 'Add funds') throw Error('Review the transaction again.')
+    const add = { lendingAsset: assets[d.coin], amount:a.amount, renewal:a.renewal }
+    const deadline = (await client.getBlock()).timestamp + 600n
+    const proof = await signCommitment({client,wallet,guard},diamond,deadline,
+      window => lendingBalanceCommitment(add,window),()=>progress('Sign the lending balance and renewal limits'))
+    const live = await check(d,a)
+    if (live.request || json(live.review) !== json(expected)) throw Error('The preview changed. Review again.')
+    request = (await client.simulateContract({account:d.account,address:diamond,abi,functionName:'addLendingBalance',args:[...lendingBalanceArgs(add),proof]})).request
+  }
+  await guard()
   progress('Confirm in your wallet')
   const hash = await wallet.writeContract(request)
   progress('Waiting for confirmation', hash)

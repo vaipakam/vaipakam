@@ -361,3 +361,16 @@ Run `npm run test:portfolio` for source count, duplicate sources, timing limits 
 - Fund two buy offers from distinct wallets. Discover and select both, verify the first buyer holds the whole loan and the other order remains. Cancel the first before submission in a separate snapshot and check the second buyer receives the position without weakening the minimum.
 - Verify permission starts off, requires consent and rejects a borrower. Check immediate permission, scheduled replacement, expiry and clearing. On a funded buying slot, verify refusal before consent, execution for exactly 98.5% after consent, transfer of the position, and that the new holder has no active instruction. No service is assumed to execute a permission.
 - Check both roles in NFT collateral and rental dialogs at desktop and mobile widths in both themes. Verify early return, approval, payoff, both claims and withdrawal. Advance only the isolated clock to check daily rent, repeated deduction refusal, post-grace repayment refusal and both types of default. Screenshots use ALPHA06_SCREENSHOTS.
+
+### Wave 9 compatibility (#4933)
+
+Run these commands from Alpha06 with the repository's pinned package manager and the same Foundry release as the protocol fixture (1.8.6). Install the workspace with the frozen lockfile first.
+
+- `node scripts/contractAudit.mjs 58e372f92` inventories protocol names in source and scripts and compares input signatures, outputs, tuple field names, indexed event fields and mutability. Supply the prior release revision when comparing a new release. This is a literal scan. Review dynamically assembled names and typed messages separately.
+- `npm run test:wave9` checks the provisional signing, encoding, event, refusal and date cases from 4dc64b1fa. Reconcile the data in tests/fixtures/wave9.json with the final handover. This file contains public development examples only. Never submit its signatures.
+- `npm run test:fresh` builds a disposable chain from source, publishes the known terms hash locally, enables local lending switches and connects two disposable wallets. The browser uses a temporary build with a local deployment alias. It checks lending and borrowing reviews, liquidation disclosures and order receipts at desktop and phone widths. The API checks cover acceptance, both positions, a reserve, private cancellation and fill, and lending balance funding. Screenshots are local test artifacts.
+- `npm test` and `npm run build` cover the broader suite and both TypeScript projects. The older fixed-block fork remains historical. Its deployed contracts cannot consume Wave 9 messages. Re-pin the fork and re-run release checks after fresh deployment.
+
+The new chain starts without indexed records. Public market responses and wallet feeds require the correct network and Diamond with no pending reset. Test reset, stale deployment, duplicated chain, and missing health data. Direct offers with unresolved or changing due-by terms and basket collateral stay outside single-asset execution. A stale or missing liquidation bound stops borrowing. Health equal to one is outside the below-one liquidation condition.
+
+Do not publish until the final renewal interface, event definitions, fresh addresses, token identities, indexer, alerts and keeper have been verified per testnet. Local execution cannot establish live service readiness.

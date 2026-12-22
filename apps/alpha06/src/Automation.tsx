@@ -1,3 +1,4 @@
+import { indexed } from './indexAgreement.ts'
 import { Help } from './help/Guide.tsx'
 import {networkId,network} from './chains.ts'
 import { indexer } from './network.ts'
@@ -334,7 +335,7 @@ function Reserves({ s, review, prepare }: Props & { prepare: boolean }) {
                       unit +
                       ' from your wallet to the ' +
                       (kind ? 'collateral' : 'payment') +
-                      ' reserve. Active rules can spend it immediately.',
+                      ' reserve. A separate vault signature authorizes this amount for this reserve. Active rules can spend it immediately.',
                   },
             )
           }
@@ -631,7 +632,7 @@ function KeeperScans({ borrower, state }: { borrower: boolean; state: State }) {
     async function read() {
       let data: unknown
       try {
-        const response = await fetch(indexer + '/keeper/steps?chainId=' + networkId, {
+        const response = await indexed(networkId, indexer + '/keeper/steps?chainId=' + networkId, {
           cache: 'no-store',
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
