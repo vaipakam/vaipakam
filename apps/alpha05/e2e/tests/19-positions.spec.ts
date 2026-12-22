@@ -37,11 +37,20 @@ test('each side sees its live loan and its repaid loan, in the order payouts, li
     await expect(card).toContainText('0.4 WETH at 5.5% a year, on a 30-day term.');
     await expect(card).toContainText(/Repayment due .* UTC\./);
     await expect(card.getByRole('link', { name: `Open loan #${live}` })).toHaveAttribute('href', `/positions/${live}`);
+    if (role === 'lender') {
+      const ladder = page.getByTestId('positions-ladder');
+      await expect(ladder).not.toHaveAttribute('open', '');
+      await expect(ladder.getByRole('table')).toBeHidden();
+      await ladder.locator('summary').click();
+      await expect(ladder.getByRole('table')).toBeVisible();
+      await expect(card.getByRole('link', { name: `Open loan #${live}` })).toBeVisible();
+    }
 
     // The repaid loan is not live: it is listed under Ended with its status,
     // and points at Claims while its payout waits there.
     const ended = page.getByRole('region', { name: 'Ended loans' });
     const done = ended.locator(`[data-loan-id="${repaid}"]`);
+    await expect(done).toBeVisible();
     await expect(done).toHaveAttribute('data-status', 'repaid');
     await expect(done.getByRole('heading')).toHaveText(`Loan #${repaid}: you were the ${role}`);
     await expect(done).toContainText('Repaid.');
@@ -50,12 +59,12 @@ test('each side sees its live loan and its repaid loan, in the order payouts, li
     await expect(payouts.locator(`[data-payout="${role}:${repaid}"]`)).toBeVisible();
     await expect(done.getByRole('link', { name: 'A payout is ready on this position; collect it on Claims.' })).toHaveAttribute('href', '/claims');
 
-    // Payouts first, then live loans, then ended loans.
+    // Payouts first, then live loans, ended loans, and the lending tools.
     const order = await page.locator('main').evaluate((main) => {
-      const ids = ['home-payouts', 'home-loans', 'positions-ended'].map((id) => main.querySelector(`#${id}`)!);
-      return ids[0]!.compareDocumentPosition(ids[1]!) & Node.DOCUMENT_POSITION_FOLLOWING && ids[1]!.compareDocumentPosition(ids[2]!) & Node.DOCUMENT_POSITION_FOLLOWING;
+      const sections = ['#home-payouts', '#home-loans', '#positions-ended', '.position-tools'].map((selector) => main.querySelector(selector)!);
+      return sections.slice(1).every((section, index) => Boolean(sections[index]!.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING));
     });
-    expect(Boolean(order)).toBe(true);
+    expect(order).toBe(true);
 
     // The side choice: the other side hides both of this run's loans; this
     // role's side shows them again.
@@ -76,6 +85,14 @@ test('each side sees its live loan and its repaid loan, in the order payouts, li
   }
 });
 
+test('an empty Borrowed view still lets the wallet reach its goals', async ({ launchWallet }) => {
+  const { page } = await launchWallet('visitor');
+  await page.goto('/positions?side=borrowed');
+  await connectWallet(page);
+  await expect(page.getByText('No loan positions on Base Sepolia yet.', { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('region', { name: 'Lending tools' }).getByRole('heading', { name: 'Goals' })).toBeVisible();
+});
+
 test('a position received on an ended loan is stated apart under Ready to collect, and the side choice narrows it too', async ({ launchWallet }) => {
   const sc = scenario();
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', principalWeth: '0.1', collateralTliq: '500', rateBps: 400, days: 30 });
@@ -93,6 +110,7 @@ test('a position received on an ended loan is stated apart under Ready to collec
   const payouts = page.getByRole('region', { name: 'Ready to collect' });
   await expect(payouts).toContainText(/received from another wallet: \d+\. Claims shows whether they pay\./, { timeout: 60_000 });
   await expect(page.getByRole('region', { name: 'Ended loans' }).locator(`[data-loan-id="${loanId}"]`)).toBeVisible();
+  await expect(page.getByTestId('positions-history')).toHaveCount(0);
 
   // Every position the visitor received is a lender one, so "Borrowed"
   // leaves nothing: not the loan, and not the unverified payout either.

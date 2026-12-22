@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Alert, DeliveryOutcome } from '../src/alertDelivery';
+import { renderPushAlert } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig } from '../src/env';
 import type { UserThresholds } from '../src/db';
 import {
@@ -89,7 +90,6 @@ function deps(over: Partial<ChainDeps> & { client: ChainDeps['client'] }, sent: 
     nowSec: NOW,
     run: 0,
     budget: 500,
-    appOrigin: 'https://app.example',
     ...over,
   };
 }
@@ -120,9 +120,9 @@ describe('alertChain', () => {
     expect(r).toMatchObject({ version: 5, looked: 4, sent: 2, current: 1, noCommitments: 1 });
     expect(records).toEqual([{ wallet: A, delivered: true }, { wallet: D, delivered: true }]);
     const toA = sent[0];
-    expect(toA.pushSubscriber).toBe(A);
-    expect(toA.telegram?.message.alert).toEqual({ kind: 'termsAnnounced', version: 5, effectiveAt: NOW + 86_400, offers: true, autoLend: false, instructions: false, plans: false });
-    expect(sent[1].pushSubscriber).toBeNull();
+    expect((toA.push?.subscriber ?? null)).toBe(A);
+    expect(toA.message.alert).toEqual({ kind: 'termsAnnounced', version: 5, effectiveAt: NOW + 86_400, offers: true, autoLend: false, instructions: false, plans: false });
+    expect((sent[1].push?.subscriber ?? null)).toBeNull();
     expect(describeReport(r)).toContain('sent=2');
   });
 
@@ -154,7 +154,7 @@ describe('alertChain', () => {
     const sent: Alert[] = [];
     const r2 = await alertChain(CHAIN, deps({ client: later as never, store, subscribers: async () => [sub(A)] }, sent));
     expect(r2.sent).toBe(1);
-    expect((sent[0].telegram?.message.alert as { effectiveAt: number }).effectiveAt).toBe(NOW + 10 * 86_400);
+    expect((sent[0].message.alert as { effectiveAt: number }).effectiveAt).toBe(NOW + 10 * 86_400);
     expect(records).toHaveLength(2);
   });
 
@@ -206,7 +206,7 @@ describe('alertChain', () => {
     });
     const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A)] }, sent));
     expect(r.sent).toBe(1);
-    expect((sent[0].telegram?.message.alert as { instructions: boolean }).instructions).toBe(true);
+    expect((sent[0].message.alert as { instructions: boolean }).instructions).toBe(true);
   });
 
   it('tells a wallet whose only commitment is a signed offer off the book, asking the book once for the batch', async () => {
@@ -219,7 +219,7 @@ describe('alertChain', () => {
     );
     expect(asked).toHaveLength(1);
     expect(r).toMatchObject({ sent: 1, noCommitments: 1 });
-    expect((sent[0].telegram?.message.alert as { offers: boolean }).offers).toBe(true);
+    expect((sent[0].message.alert as { offers: boolean }).offers).toBe(true);
   });
 
   it('tells a wallet whose only commitment is a due-date plan on its own side of a loan', async () => {
@@ -240,8 +240,8 @@ describe('alertChain', () => {
     const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A), sub(B), sub(C)] }, sent));
     expect(r.sent).toBe(2);
     expect(r.noCommitments).toBe(1);
-    expect(sent.map((s) => (s.telegram?.message.alert as { plans: boolean }).plans)).toEqual([true, true]);
-    expect(sent[0].text).toContain('runs to its agreed end');
+    expect(sent.map((s) => (s.message.alert as { plans: boolean }).plans)).toEqual([true, true]);
+    expect(renderPushAlert(sent[0].message, { locale: 'en', chainName: 'Base Sepolia', appOrigin: 'https://app.example' }).body).toContain('runs to its agreed end');
   });
 
   it('alerts nothing on a wallet read in part, names what it could not read, and tells the rest', async () => {

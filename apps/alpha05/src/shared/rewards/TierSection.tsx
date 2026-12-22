@@ -69,8 +69,10 @@ export function TierSection({ chain, own }: { chain: SupportedChain; own: OwnSta
 
   return (
     <section className="home-section" aria-labelledby="rewards-tier-title" data-testid="rewards-tier">
-      <h2 id="rewards-tier-title">{text('rewardsTier.title')}</h2>
-      <WhyLink summaryKey="rewardsTier.lead" detailKey="rewardsTier.why" />
+      <div className="with-icon">
+        <h2 id="rewards-tier-title">{text('rewardsTier.title')}</h2>
+        <WhyLink summaryKey="rewardsTier.lead" detailKey="rewardsTier.why" contextId="rewards-tier-title" />
+      </div>
       {card.state === 'failed' && card.data === null && (
         <p className="tier-a" data-testid="rewards-tier-failed">
           {format('rewardsTier.failed', { reason: card.error ?? 'no answer' })}

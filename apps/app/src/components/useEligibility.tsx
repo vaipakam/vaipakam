@@ -4,7 +4,7 @@
  * with inline remedies. Every guided flow calls this so the checks
  * read identically across borrow / lend / repay / claim.
  */
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { Link } from 'react-router-dom';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -44,7 +44,7 @@ export function useEligibility(inputs: EligibilityInputs): CheckItem[] {
     switchPending,
     readChain,
   } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const sanctions = useSanctionsCheck();
   // UX-010 — on a seeded testnet, "not enough balance" must not
   // dead-end: the faucet is one tap away. Same availability predicate

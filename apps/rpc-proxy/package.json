@@ -6,7 +6,7 @@
   "description": "Read-only JSON-RPC proxy for the connected app (#1724). Holds each chain's provider URL as a Worker secret so no API key ships in the browser bundle, and forwards only the reads the app makes (method allowlist, bounded eth_getLogs, origin check, per-IP rate limit). Holds no signing key and forwards no transaction. Deployed on merge to main through its own Workers Build; serves only the chains whose secret is bound.",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "node ../../packages/lib/bin/wrangler-deploy.mjs",
     "deploy:dry": "wrangler deploy --dry-run",
     "build": "pnpm run typecheck",
     "typecheck": "tsc -p . --noEmit",

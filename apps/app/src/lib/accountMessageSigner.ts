@@ -25,6 +25,7 @@ import {
   onChainRead,
   safeMessageUrl,
 } from '@vaipakam/lib/accountSignature';
+import { offChainFetch } from './offChainNetwork';
 
 /** The wallet or network changed while a Safe's approval was awaited. */
 export class WalletMovedWhileWaiting extends Error {
@@ -70,7 +71,7 @@ export async function signAccountMessage(
           args: [hash, '0x'],
         }),
       ),
-      gatewayRead(() => fetch(safeMessageUrl(chainId, account, hash))),
+      gatewayRead(() => offChainFetch(safeMessageUrl(chainId, account, hash))),
     ],
     stillLive,
   );

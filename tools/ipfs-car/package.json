@@ -1,0 +1,9 @@
+{
+  "name": "vaipakam-tool-ipfs-car",
+  "private": true,
+  "description": "#4431: the pinned packer that computes the chain-only copy's content address. Its whole tree is pinned by the package-lock.json beside this file, kept apart from the pnpm workspace lockfile. Install with `npm ci --ignore-scripts`.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "ipfs-car": "3.1.0"
+  }
+}

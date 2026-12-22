@@ -1,0 +1,21 @@
+{
+  "name": "@vaipakam/wallet-lists",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "The shared wallet-list format (#4811): the signed list, its file and link, the link codec and the look-alike rule. Imported by apps/alpha05 and apps/alpha06 so both read and write the same lists. The format is stated in apps/alpha05/src/shared/contacts/README.md with worked fixtures beside it.",
+  "exports": {
+    ".": "./index.ts",
+    "./codec": "./codec.ts",
+    "./lookalike": "./lookalike.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": { "viem": "^2.48.4" },
+  "devDependencies": {
+    "typescript": "^6.0.0",
+    "vitest": "^4.1.4"
+  }
+}

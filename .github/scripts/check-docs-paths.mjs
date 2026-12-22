@@ -211,7 +211,7 @@ const removedDirHit = (tok, file, link) => {
 // reason: they describe paths rather than name one.
 
 /** (2) Every tracked directory, and every gitlink. */
-const GITLINKS = execFileSync('git', ['ls-files', '-s', '-z'], { encoding: 'utf8' })
+const GITLINKS = execFileSync('git', ['ls-files', '-s', '-z'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
   .split('\0')
   .filter((e) => e.startsWith('160000 '))
   .map((e) => e.slice(e.indexOf('\t') + 1));

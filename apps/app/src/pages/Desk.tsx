@@ -65,8 +65,11 @@ import {
   type DeskPair,
 } from '../data/desk';
 
-/** Lazy boundary — keeps lightweight-charts out of the entry chunk. */
-const RateChart = lazy(() => import('../components/desk/RateChart'));
+import { ChainOnlyRateFigures } from '../components/desk/ChainOnlyRateFigures';
+
+/** Lazy boundary — keeps lightweight-charts out of the entry chunk. In the
+ *  chain-only copy the constant folds the import away (#4431). */
+const RateChart = __CHAIN_ONLY__ ? () => null : lazy(() => import('../components/desk/RateChart'));
 
 type BottomTab = 'orders' | 'positions' | 'history';
 type MobileView = 'book' | 'chart';
@@ -245,6 +248,12 @@ export function Desk() {
             tape, mirroring the reference terminals' chart-center-left
             arrangement); behind the Book|Chart toggle on mobile. */}
         <div className="desk-chart-col">
+          {/* #4431 — the chart library injects a style element at runtime,
+              which the chain-only copy's page policy refuses, so the copy
+              carries no chart (`__CHAIN_ONLY__` folds the import out). */}
+          {__CHAIN_ONLY__ ? (
+            <ChainOnlyRateFigures quotedMidBps={ladder?.midBps ?? null} midReadAtMs={book.dataUpdatedAt} />
+          ) : (
           <Suspense
             fallback={
               <div className="card desk-chart-card">
@@ -266,6 +275,7 @@ export function Desk() {
               tape={tape.data}
             />
           </Suspense>
+          )}
           {pair !== null ? (
             <TapePanel
               tape={tape.data}

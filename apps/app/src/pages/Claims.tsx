@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Gift, LoaderCircle, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../chain/walletModal';
 import { usePublicClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
@@ -26,6 +26,7 @@ import { AssetType } from '../lib/types';
 import { formatDate, formatTokenAmount } from '../lib/format';
 import { captureTxError } from '../lib/errors';
 import { WindowedRowList } from '../lib/visibleWindow';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** Interaction-reward VPFI, kept visually separate from loan claims
  *  so the source of funds is never confused (Journey C1). */
@@ -72,11 +73,12 @@ function RewardsCard() {
   }
 
   async function claimHeld() {
+    const flow = beginFlow();
     setHeldBusy(true);
     setHeldError(null);
     try {
       await preflight();
-      await write('claimHeldInteractionRewards', [0 /* RewardDelivery.Default */]);
+      await write(flow, 'claimHeldInteractionRewards', [0 /* RewardDelivery.Default */]);
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
     } catch (err) {
       setHeldError(captureTxError(err));
@@ -121,8 +123,9 @@ function RewardsCard() {
 
   const snapshot = rewards.data;
   // Transport failure ≠ "no rewards" — say we couldn't check rather
-  // than silently hiding possibly-claimable VPFI (the hook maps a
-  // genuinely absent rewards facet to a quiet zero snapshot instead).
+  // than silently hiding possibly-claimable VPFI. A rewards facet this
+  // network does not have reads as null, and the card is hidden below:
+  // never "nothing to claim" for a feature that is not here (#4641).
   if (!snapshot && rewards.isError) {
     return (
       <section className="card" style={{ marginBottom: 16 }} data-testid="rewards-card">
@@ -145,8 +148,9 @@ function RewardsCard() {
       </section>
     );
   }
-  // Still loading: nothing yet — the held line belongs only to the branch
-  // above, where the combined claim's preview is known to be unavailable.
+  // Still loading, or rewards not on this network (null): nothing — the
+  // held line belongs only to the branch above, where the combined claim's
+  // preview is known to be unavailable.
   if (!snapshot) return null;
 
   const part = snapshot.window
@@ -159,11 +163,12 @@ function RewardsCard() {
     : null;
 
   async function claim() {
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     try {
       await preflight();
-      await write('claimInteractionRewards', []);
+      await write(flow, 'claimInteractionRewards', []);
       void queryClient.invalidateQueries({ queryKey: ['interactionRewards'] });
     } catch (err) {
       setError(captureTxError(err));
@@ -282,7 +287,7 @@ function ClaimRow({ loan }: { loan: ClaimableLoan }) {
 
 export function Claims() {
   const { isConnected, address, readChain } = useActiveChain();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   // On-chain-authoritative (issue #921 item 7 / #958): the hook confirms
   // each candidate loan via `getClaimable`, so a lender's
   // `fallback_pending` loan surfaces without a client-side merge, and a

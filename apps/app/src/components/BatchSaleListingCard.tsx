@@ -46,6 +46,7 @@ import { rememberLoanSaleOffer } from '../data/loanSalePending';
 import { useReviewConsent } from '../hooks/useReviewConsent';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type ReadyPlan = Extract<SaleListingPlan, { kind: 'ready' }>;
 
@@ -179,6 +180,7 @@ export function BatchSaleListingCard({
   };
 
   async function confirm(terms: SaleListingTerms, plans: SaleListingPlan[]) {
+    const flow = beginFlow();
     if (!ctx || !walletClient || !walletChain || !consent.given) return;
     const epoch = reviewEpoch.current;
     const blocked = flowDisabled('post-offer') ? copy.killSwitch.disabled : await termsBlocked();
@@ -234,7 +236,7 @@ export function BatchSaleListingCard({
         let mined: Mined;
         try {
           const { receipt } = await write(
-            'multicall',
+            flow, 'multicall',
             [
               encodeBestEffort(
                 go.map((p) => ({

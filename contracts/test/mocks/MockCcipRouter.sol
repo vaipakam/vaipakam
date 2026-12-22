@@ -31,6 +31,10 @@ contract MockCcipRouter is IRouterClient {
         bool delivered;
     }
 
+    /// @notice Each pending message's receiver gas limit, read from its
+    ///         extra args at send: the gas {deliver} gives the receiver.
+    mapping(uint256 => uint256) public gasLimitOf;
+
     /// @notice Flat fee returned by {getFee}, in wei. Test-settable.
     uint256 public fixedFee = 0.01 ether;
 
@@ -93,6 +97,7 @@ contract MockCcipRouter is IRouterClient {
         p.sourceMessenger = msg.sender;
         p.receiver = message.receiver;
         p.data = message.data;
+        gasLimitOf[pending.length - 1] = _gasLimitOf(message.extraArgs);
         for (uint256 i; i < message.tokenAmounts.length; ++i) {
             p.tokenAmounts.push(message.tokenAmounts[i]);
         }
@@ -128,8 +133,35 @@ contract MockCcipRouter is IRouterClient {
             destTokenAmounts: p.tokenAmounts
         });
 
-        IAny2EVMMessageReceiver(destMessenger).ccipReceive(m);
+        // Like the CCIP router, call the receiver with EXACTLY the gas the
+        // message carries, so a receive heavier than its `destGasLimit`
+        // fails here as it would on a live lane. The receiver's revert is
+        // bubbled so a test sees why. A caller that cannot spare the gas
+        // is refused rather than giving the receiver less.
+        uint256 g = gasLimitOf[index];
+        if (gasleft() - gasleft() / 64 <= g + 10_000) revert DeliverGasShort(g);
+        (bool ok, bytes memory ret) = destMessenger.call{gas: g}(
+            abi.encodeCall(IAny2EVMMessageReceiver.ccipReceive, (m))
+        );
+        if (!ok) {
+            assembly ("memory-safe") {
+                revert(add(ret, 0x20), mload(ret))
+            }
+        }
         emit Delivered(index, _messageId(index));
+    }
+
+    /// @notice The caller left too little gas to give the receiver the
+    ///         message's own limit.
+    error DeliverGasShort(uint256 gasLimit);
+
+    /// @dev The receiver gas limit a message carries: its extra args are
+    ///      the 4-byte tag then the ABI-encoded args, whose first word is
+    ///      the gas limit (EVMExtraArgsV1 and GenericExtraArgsV2 alike).
+    ///      A message with no extra args gets CCIP's default, 200,000.
+    function _gasLimitOf(bytes calldata extraArgs) internal pure returns (uint256) {
+        if (extraArgs.length < 36) return 200_000;
+        return abi.decode(extraArgs[4:36], (uint256));
     }
 
     /// @dev Deterministic pseudo message id for a pending entry.

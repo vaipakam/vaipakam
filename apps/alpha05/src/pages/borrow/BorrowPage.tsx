@@ -1,3 +1,6 @@
+import { useFormPair } from '../../shared/markets/useFormPair';
+import { useMarketSelection } from '../../shared/markets/useMarketSelection';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { useAccount } from 'wagmi';
 import { useOwnStateClient } from '../../chain/ownRail';
@@ -11,12 +14,14 @@ import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
-import { useStoredValue } from '../../shared/tx/txStore';
+import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
 import { Notice } from '../../shared/ui/Notice';
+import { PairReadinessHint } from '../../shared/risk/PairReadinessHint';
 import { StepNav } from '../../shared/ui/StepNav';
 import { AcceptOffer, ACCEPT_KEY } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
 import { MatchingOffers, type MatchesView } from '../../shared/offers/MatchingOffers';
+import { PairBrowser } from '../../shared/markets/PairBrowser';
 import { PairPicker } from '../../shared/offers/PairPicker';
 import { StandingLenders } from '../../shared/offers/StandingLenders';
 import { readMatches } from '../../shared/offers/matches';
@@ -24,7 +29,7 @@ import { ArmTariff, TARIFF_CONTEXT_KEY, type ArmContext } from '../../shared/pos
 import { PostOffer } from '../../shared/post/PostOffer';
 import { TakeNowChoice } from '../../shared/post/TakeNowChoice';
 import { takeNowPicks } from '../../shared/post/takeNow';
-import { OfferForm, REQUEST_KEY } from '../../shared/post/OfferForm';
+import { OfferForm, REQUEST_KEY, REQUEST_PAIR_STORE } from '../../shared/post/OfferForm';
 import type { PostDraft } from '../../shared/post/postReview';
 import { lifecycleTerms, type PostAssets } from '../../shared/post/postModel';
 import { useAssetStandard } from '../../shared/nft/useStandard';
@@ -32,7 +37,7 @@ import { indexerPositionFlowReader } from '../../shared/offers/positionFlow';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
 import { BorrowNowForm, BORROW_NOW_KEY } from '../../shared/instant/BorrowNowForm';
 import { BorrowNowFlow, type BorrowNowRest } from '../../shared/instant/BorrowNowFlow';
-import { restRequestInput, type BorrowNowTerms } from '../../shared/instant/borrowNow';
+import { DEFAULT_BORROW_NOW, dateTerm, type BorrowNowInput, restRequestInput, type BorrowNowTerms } from '../../shared/instant/borrowNow';
 import { ReceiptAddendum } from '../../shared/receipt/addendum';
 import { KitNotice, useIntegratorLines, useKitUse } from '../../shared/kit/KitNotice';
 import { kitSeed } from '../../shared/kit/kit';
@@ -40,7 +45,7 @@ import { BorrowFor } from './BorrowFor';
 
 type Hex = `0x${string}`;
 
-const PAIR_STORE = 'alpha05.borrow.pair';
+const PAIR_STORE = REQUEST_PAIR_STORE;
 
 /** The pair the page opens on: the one last used on this network, else the
  *  first two suggested tokens (RB-CLICKS: prefilled from the last pair). */
@@ -93,7 +98,7 @@ export function BorrowPage() {
    *  acceptance was asked for. */
   const [nowTerms, setNowTerms] = useStoredValue<BorrowNowTerms>(`${BORROW_NOW_KEY}:terms`);
   const [pendingNow, setPendingNow] = useStoredValue<BorrowNowTerms>(`${BORROW_NOW_KEY}:pending`);
-  const [, setNowTyped] = useStoredValue<unknown>(`${BORROW_NOW_KEY}:input`);
+  const [, setNowTyped] = useStoredValue<BorrowNowInput>(`${BORROW_NOW_KEY}:input`);
   /** OFF-22: the Full tariff step for a request just posted, kept apart from
    *  the request's review so it outlives that card. */
   const [armContext, setArmContext] = useStoredValue<ArmContext>(TARIFF_CONTEXT_KEY);
@@ -110,7 +115,12 @@ export function BorrowPage() {
   const draftKitLines = useIntegratorLines('borrow', walletChain, draft?.integrator ?? null, address ?? null);
   const kitSeeded = kit.handoff ? kitSeed(kit.handoff.request, null) : null;
   const kitPair = (base: { lending: Hex | null; collateral: Hex | null }) => (kitSeeded?.action === 'borrow' ? kitSeeded.pair(base) : base);
-  const pair = chain ? (pairByChain[chain.chainId] ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const selection = useMarketSelection(chain?.chainId, true);
+  const fromMarket = kit.handoff ? undefined : selection;
+  const requesting = composing === true || draft !== null || choice !== null;
+  const flowOpen = taking !== null || requesting || nowTerms !== null;
+  const selected = chain ? (pairByChain[chain.chainId] ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const pair = useFormPair(PAIR_STORE, chain?.chainId, flowOpen, selected, fromMarket?.pair);
   const setPair = (next: { lending: Hex | null; collateral: Hex | null }) => {
     if (!chain) return;
     setPairByChain((p) => ({ ...p, [chain.chainId]: next }));
@@ -142,8 +152,6 @@ export function BorrowPage() {
   const assets: Hex[] = [...suggested.map((s) => s.address), ...(pair.lending ? [pair.lending] : []), ...(pair.collateral ? [pair.collateral] : [])];
   const meta = useTokenMeta(assets).data;
 
-  const requesting = composing === true || draft !== null || choice !== null;
-  const flowOpen = taking !== null || requesting || nowTerms !== null;
   const termsOpen = termsGate.session !== null;
 
   // OFF-35: taking an offer is new exposure, so an unaccepted Terms version
@@ -194,7 +202,12 @@ export function BorrowPage() {
   const termsUnknown = connected && walletChain !== null && terms.state === 'failed';
   const takeDisabled = !connected || walletChain === null || terms.state !== 'ready' || termsOpen;
 
-  const step = taking !== null || draft !== null || choice !== null || nowTerms !== null ? 2 : ready ? 1 : 0;
+  // #4520: four stages, the same in both modes: the pair, the amount and
+  // terms, the review, then the signature once a wallet step has begun.
+  const entries = [useTxEntry(REQUEST_KEY), useTxEntry(ACCEPT_KEY), useTxEntry(BORROW_NOW_KEY)];
+  const signing = entries.some((e) => e.phase.kind !== 'idle' && e.phase.kind !== 'review');
+  const reviewing = taking !== null || draft !== null || choice !== null || nowTerms !== null;
+  const step = reviewing ? (signing ? 3 : 2) : ready ? 1 : 0;
   // NFT-13: what each leg's contract claims decides the request's shape. A
   // request borrows an ERC-20 (borrowing an NFT is a rental), and locks an
   // ERC-20, one ERC-721 token or a quantity of one ERC-1155 token; an
@@ -213,10 +226,19 @@ export function BorrowPage() {
 
   return (
     <main className="page borrow" aria-labelledby="borrow-title">
-      <h1 id="borrow-title">{text('borrow.title')}</h1>
-      <p className="tier-a">{text('borrow.intro')}</p>
-      <WhyLink summaryKey="borrow.howSummary" detailKey="borrow.howWhy" />
-      <StepNav label={text('borrow.stepsLabel')} steps={[text('borrow.stepPair'), text('borrow.stepOffer'), text('borrow.stepSign')]} current={step} />
+      <header className="workspace-heading">
+        <h1 id="borrow-title"><PlaceIcon place="/borrow" size={27} />{text('borrow.title')}</h1>
+        <p className="tier-a">{text('borrow.intro')}</p>
+        <WhyLink summaryKey="borrow.howSummary" detailKey="borrow.howWhy" />
+      </header>
+      {chain && !flowOpen && (
+        <PairBrowser pair={pair} initialDate={pair === fromMarket?.pair ? fromMarket.date : undefined} key={'markets-' + chain.chainId} chain={chain} borrow={true} viewer={connected ? address : undefined} onPick={setPair}
+          applyDate={walletChain && requestPair?.standard === 'erc20' && own ? (date) => {
+            const term = dateTerm(date, Date.now());
+            if (term) setNowTyped((prev) => ({ ...(prev ?? DEFAULT_BORROW_NOW), ...term, date }));
+          } : undefined} />
+      )}
+      {connected && <StepNav label={text('borrow.stepsLabel')} steps={[text('borrow.stepPair'), text('borrow.stepOffer'), text('borrow.stepReview'), text('borrow.stepSign')]} current={step} />}
       {!connected && <p className="tier-b">{text('borrow.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('borrow.unsupported')}</p>}
       {termsUnknown && (
@@ -234,6 +256,9 @@ export function BorrowPage() {
       {chain && connected && walletChain !== null && !flowOpen && (
         <PairPicker key={chain.chainId} role="borrower" chain={chain} meta={meta} lending={pair.lending} collateral={pair.collateral} onChange={setPair} />
       )}
+      {requestPair?.standard === 'erc20' && !flowOpen && walletChain && own && forWhom === null && (
+        <PairReadinessHint chain={walletChain} own={own} lending={requestPair.lending} collateral={requestPair.collateral} meta={meta} />
+      )}
       {chain && ready && !flowOpen && connected && walletChain !== null && lendingStandard === 'erc20' && (
         <BorrowFor account={address ?? null} value={forWhom} onChange={setForWhom} />
       )}
@@ -244,42 +269,34 @@ export function BorrowPage() {
           </Notice>
         </div>
       )}
-      {chain && ready && !flowOpen && connected && walletChain !== null && (
-        <section className="borrow-section borrow-ways" aria-labelledby="borrow-ways">
-          <h2 id="borrow-ways">{text('borrow.waysTitle')}</h2>
-          <div className="ways">
-            <div className="way" data-way="now">
-              <p className="tier-b">{text('borrow.wayNowLead')}</p>
-              {own && walletChain && requestPair?.standard === 'erc20' && (
-                <BorrowNowForm chain={walletChain} lending={pair.lending!} collateral={pair.collateral!} meta={meta} disabled={takeDisabled} onReview={reviewNow} />
-              )}
-              <button type="button" className="btn btn-link" onClick={() => document.getElementById('borrow-matches')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-                {text('borrow.wayNowGo')}
-              </button>
-            </div>
-            <div className="way request-open" data-way="own">
-              <h3>{text('borrow.wayOwn')}</h3>
-              <p className="tier-b">{text(requestPair === null || requestPair.standard === 'erc20' ? 'request.openLead' : 'request.openLeadNft')}</p>
-              <StandingLenders diamond={diamond} lending={pair.lending!} collateral={pair.collateral!} meta={meta} account={address ?? null} />
-              {armContext !== null && (
-                <p className="tier-b" data-testid="request-held-for-tariff">
-                  {format('request.heldForTariff', { id: armContext.offerId.toString() })}
-                </p>
-              )}
-              <button
-                type="button"
-                className="btn"
-                disabled={takeDisabled || requestPair === null || armContext !== null}
-                onClick={() => setComposing(true)}
-                data-testid="request-open"
-              >
-                {text('request.open')}
-              </button>
-            </div>
-          </div>
+      {ready && !flowOpen && connected && walletChain && own && requestPair?.standard === 'erc20' && (
+        <section className="borrow-section" aria-labelledby="borrownow-form-title">
+          <a className="borrow-market-link" href="#borrow-matches">{text('borrow.browseOffers')}</a>
+          <BorrowNowForm chain={walletChain} lending={requestPair.lending} collateral={requestPair.collateral} meta={meta} disabled={takeDisabled} onReview={reviewNow} />
         </section>
       )}
       {chain && ready && !flowOpen && connected && walletChain !== null && <MatchingOffers role="borrower" view={view} meta={meta} onTake={take} takeDisabled={takeDisabled} />}
+      {chain && ready && !flowOpen && connected && walletChain !== null && (
+        <section className="borrow-section request-open" aria-labelledby="borrow-custom-request">
+          <h2 id="borrow-custom-request">{text('borrow.wayOwn')}</h2>
+          <p className="tier-b">{text(requestPair === null || requestPair.standard === 'erc20' ? 'request.openLead' : 'request.openLeadNft')}</p>
+          <StandingLenders diamond={diamond} lending={pair.lending!} collateral={pair.collateral!} meta={meta} account={address ?? null} />
+          {armContext !== null && (
+            <p className="tier-b" data-testid="request-held-for-tariff">
+              {format('request.heldForTariff', { id: armContext.offerId.toString() })}
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn"
+            disabled={takeDisabled || requestPair === null || armContext !== null}
+            onClick={() => setComposing(true)}
+            data-testid="request-open"
+          >
+            {text('request.open')}
+          </button>
+        </section>
+      )}
       {composing === true && draft === null && choice === null && armContext === null && !termsOpen && walletChain && own && requestPair && (
         <section className="borrow-section" aria-labelledby="borrow-request-form">
           <OfferForm
@@ -352,7 +369,7 @@ export function BorrowPage() {
       {taking !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="borrow-review">
           <h2 id="borrow-review" className="sr-only">
-            {text('borrow.stepSign')}
+            {text('borrow.stepReview')}
           </h2>
           <ReceiptAddendum lines={[...forLines, ...kit.lines]}>
             <AcceptOffer
@@ -371,7 +388,7 @@ export function BorrowPage() {
       {nowTerms !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="borrow-now-review">
           <h2 id="borrow-now-review" className="sr-only">
-            {text('borrow.stepSign')}
+            {text('borrow.stepReview')}
           </h2>
           <ReceiptAddendum lines={forLines}>
             <BorrowNowFlow
@@ -393,7 +410,7 @@ export function BorrowPage() {
       {draft !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="borrow-request-review">
           <h2 id="borrow-request-review" className="sr-only">
-            {text('borrow.stepSign')}
+            {text('borrow.stepReview')}
           </h2>
           <ReceiptAddendum lines={[...forLines, ...draftKitLines]}>
             <PostOffer

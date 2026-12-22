@@ -75,13 +75,13 @@ test('Telegram is linked with a code, proven by a test alert, and unlinked, each
   await card.getByTestId('alert-telegram-test').click();
   await expect(page.getByTestId('alert-run')).toContainText('A test alert was sent to the linked chat; check Telegram.', { timeout: 30_000 });
   await signedBy(await lastRequest('/telegram/test'), me, buildTelegramTestMessage);
-  await expect(card.getByTestId('alert-telegram-state')).toContainText('Linked: a test alert from here reached the chat at');
+  await expect(card.getByTestId('alert-telegram-state')).toContainText('Linked: the alert service accepted a test alert from here at');
 
   // What this browser did survives a reload, labelled as only that: the
   // link's status is the service's answer (#3573). A second test within a
   // minute waits.
   await page.reload();
-  await expect(page.getByTestId('alert-telegram-state')).toContainText('Linked: a test alert from here reached the chat at', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-telegram-state')).toContainText('Linked: the alert service accepted a test alert from here at', { timeout: 30_000 });
   await expect(page.getByTestId('alert-telegram-status')).toHaveAttribute('data-status', 'unread');
   await page.getByTestId('alert-telegram-test').click();
   await expect(page.getByTestId('alert-run')).toHaveAttribute('data-problem', 'cooldown', { timeout: 30_000 });
@@ -105,7 +105,7 @@ test('Telegram is linked with a code, proven by a test alert, and unlinked, each
   await expect(page.getByTestId('alert-telegram-status')).toContainText('so whether Telegram is linked on Base Sepolia is not known');
   await expect(page.getByTestId('alert-run')).toHaveAttribute('data-problem', 'status-unavailable');
   // The browser's own line is back, and says it is only that.
-  await expect(page.getByTestId('alert-telegram-state')).toContainText('Linked: a test alert from here reached the chat at');
+  await expect(page.getByTestId('alert-telegram-state')).toContainText('Linked: the alert service accepted a test alert from here at');
 
   await page.getByTestId('alert-telegram-unlink').click();
   await expect(page.getByTestId('alert-run')).toContainText('Telegram alerts are disconnected for this wallet on every network.', { timeout: 30_000 });

@@ -30,6 +30,7 @@ import {
   useKeeperConfig,
 } from '../data/keepers';
 import { shortAddress } from '../lib/format';
+import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
@@ -89,12 +90,14 @@ export function KeeperSettingsCard() {
   const walletReady =
     onSupportedChain && Boolean(walletClient) && Boolean(publicClient) && Boolean(address);
 
-  async function run(fn: () => Promise<void>, doneMsg: string) {
+  async function run(fn: (flow: ReadGeneration) => Promise<void>, doneMsg: string) {
+    // The step starts here, on the click (#4431): its sends carry this generation.
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     setDone(null);
     try {
-      await fn();
+      await fn(flow);
       setDone(doneMsg);
       // AWAIT the refetch: the controls render from query data, so
       // dropping busy before fresh data lands re-enables a checkbox
@@ -159,8 +162,8 @@ export function KeeperSettingsCard() {
               checked={cfg.enabled}
               disabled={busy || !walletReady}
               onChange={(e) =>
-                void run(async () => {
-                  await write('setKeeperAccess', [e.target.checked]);
+                void run(async (flow) => {
+                  await write(flow, 'setKeeperAccess', [e.target.checked]);
                 }, e.target.checked ? copy.keepers.enabledOn : copy.keepers.enabledOff)
               }
             />
@@ -184,8 +187,8 @@ export function KeeperSettingsCard() {
                     className="btn btn-secondary btn-sm"
                     disabled={busy || !walletReady}
                     onClick={() =>
-                      void run(async () => {
-                        await write('revokeKeeper', [entry.keeper]);
+                      void run(async (flow) => {
+                        await write(flow, 'revokeKeeper', [entry.keeper]);
                         // An abandoned edit must not resurrect onto a
                         // future re-approval of the same address.
                         dropDraft(key);
@@ -221,7 +224,7 @@ export function KeeperSettingsCard() {
                         className="btn btn-secondary"
                         disabled={busy || !walletReady}
                         onClick={() =>
-                          void run(async () => {
+                          void run(async (flow) => {
                             // Preserve any live bits outside the exposed
                             // set — REPLACE semantics must not strip
                             // permissions this UI doesn't render. Retired
@@ -229,9 +232,9 @@ export function KeeperSettingsCard() {
                             const outside = base & ~EXPOSED_ACTIONS_MASK & ~RETIRED_ACTIONS_MASK;
                             const next = (bits & EXPOSED_ACTIONS_MASK) | outside;
                             if (next === 0) {
-                              await write('revokeKeeper', [entry.keeper]);
+                              await write(flow, 'revokeKeeper', [entry.keeper]);
                             } else {
-                              await write('setKeeperActions', [entry.keeper, next]);
+                              await write(flow, 'setKeeperActions', [entry.keeper, next]);
                             }
                             dropDraft(key);
                           }, copy.keepers.updated)
@@ -272,14 +275,14 @@ export function KeeperSettingsCard() {
                 style={{ marginTop: 8 }}
                 disabled={busy || !walletReady || !addValid}
                 onClick={() =>
-                  void run(async () => {
+                  void run(async (flow) => {
                     // Already-listed keepers must go through the
                     // update path (approveKeeper reverts on them).
                     const exists = cfg.keepers.some(
                       (k) => k.keeper.toLowerCase() === addressInput.toLowerCase(),
                     );
                     if (exists) throw new Error(copy.keepers.alreadyListed);
-                    await write('approveKeeper', [
+                    await write(flow, 'approveKeeper', [
                       addressInput as `0x${string}`,
                       addBits,
                     ]);

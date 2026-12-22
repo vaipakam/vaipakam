@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingExpect, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
+import { CHAINS, CONTRACTS_DIR, derivedRewardSources, settingChains, settingExpect, termsVersions, validate, keeperFlags, addressGetters } from '../../../contracts/script/deploy-plan.mjs';
 import { AWAITING, CHANNEL_PEERS, MET, NOT_MET, UNREADABLE, createdAddresses, failed, grantableRoles, readback, words } from '../../../contracts/script/readback.mjs';
 
 // The committed file, with the rate model's entry taken out so each test
@@ -73,10 +73,13 @@ function fakeCtx(d, w, over = {}) {
     if (!byDiamond(s, to)) throw new Error(`call to unknown ${to}`);
     // Several rows can read one getter (a switch and a figure of one tuple):
     // the chain answers the whole tuple, the longest expectation of them.
+    // Only the rows that apply to this chain: one getter can carry a
+    // different figure per chain (the instant market's fill limit).
     const st = d.settings
-      .filter((x) => x.getter === sig && (x.getterArgs ?? []).join(' ') === args.join(' '))
+      .filter((x) => x.getter === sig && (x.getterArgs ?? []).join(' ') === args.join(' ') && settingChains(x, d).includes(s))
       .sort((a, b) => settingExpect(b).length - settingExpect(a).length)[0];
-    if (st) return w.settings[s][sig] ?? settingExpect(st).join(' ');
+    if (w.settings[s]?.[sig] !== undefined) return w.settings[s][sig];
+    if (st) return settingExpect(st).join(' ');
     switch (sig) {
       case 'paused()(bool)': return w.paused[s];
       case 'getCurrentTos()(uint32,bytes32)': return `${d.terms.version}\n${terms.get(d.terms.version)}`;

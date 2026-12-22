@@ -62,7 +62,7 @@
 
 import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, FallbackCustodyFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
-import { fallbackEndTitle, formatFallbackEndNotice, type FallbackRole, type FallbackStage } from '@vaipakam/lib/telegramAlerts/message';
+import type { FallbackRole, FallbackStage } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
@@ -271,19 +271,13 @@ export async function runFallbackEnd(env: Env, tick: PassTick): Promise<void> {
  *  once per chain run, on the first notice. */
 function notifierFor(env: Env, chain: ChainConfig, alerts: AlertDelivery): Notify {
   let subs: Promise<Map<string, UserThresholds>> | null = null;
-  const origin = env.FRONTEND_ORIGIN ?? '';
   return async ({ holder, role, loanId, stage, endAt }) => {
     subs ??= listThresholdsForChain(env.DB, chain.id).then((rows) => new Map(rows.map((r) => [r.wallet.toLowerCase(), r])));
     const sub = (await subs).get(holder.toLowerCase());
     return alerts.deliver({
-      telegram: {
-        diamond: chain.diamond as string,
-        message: { chainId: chain.id, wallet: holder.toLowerCase(), alert: { kind: 'fallbackEnd', loanId: Number(loanId), role, stage, endAt } },
-      },
-      pushSubscriber: sub?.push_channel ? sub.wallet : null,
-      text: formatFallbackEndNotice(chain.name, Number(loanId), role, stage, endAt, origin),
-      pushTitle: fallbackEndTitle(stage),
-      deepLinkUrl: `${origin}/loans/${loanId}`,
+      diamond: chain.diamond as string,
+      message: { chainId: chain.id, wallet: holder.toLowerCase(), alert: { kind: 'fallbackEnd', loanId: Number(loanId), role, stage, endAt } },
+      push: sub?.push_channel ? { subscriber: sub.wallet, locale: sub.locale ?? null, chainName: chain.name } : null,
     });
   };
 }

@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck } from 'lucide-react';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../../chain/walletModal';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData } from 'viem';
@@ -87,6 +87,7 @@ import {
 } from '../../lib/signedOffer';
 import { ServiceReference } from '../ServiceReference';
 import { noteReference, referenceOf } from '../../lib/serviceRequest';
+import { beginFlow } from '../../chainOnly/walletReads';
 
 /** LibVaipakam.FillMode (#125): Partial default, Aon, Ioc. */
 const FILL_PARTIAL = 0;
@@ -186,9 +187,9 @@ export function OrderTicket({
   const { address, walletChain, readChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const permit2 = usePermit2Signing();
   const queryClient = useQueryClient();
   const fees = useProtocolFees();
@@ -611,6 +612,7 @@ export function OrderTicket({
 
   // ---- submit — same sequence as OfferFlow.submitPost -----------------
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -666,6 +668,9 @@ export function OrderTicket({
             : copy.desk.ticket.expiryInvalid,
         );
       }
+      // #4431 rule C — the opening rule before any prompt: the copy never
+      // asks for an approval or a permit for an offer it would refuse.
+      await checkOpening('createOffer', [payload, 0n]);
       // Re-screen the wallet live before any approval can mine.
       await assertWalletNotSanctionedLive(
         publicClient,
@@ -750,7 +755,7 @@ export function OrderTicket({
         if (freshApprovalNeeded && permit2Funded) {
           let signed: Awaited<ReturnType<typeof permit2.sign>> | null = null;
           try {
-            signed = await permit2.sign({
+            signed = await permit2.sign(flow, {
               token,
               amount: lockedAmount,
               spender: walletChain.diamondAddress,
@@ -768,7 +773,7 @@ export function OrderTicket({
             // Permit2 failure.
             const validUntil = await readTxValidUntil(publicClient);
             try {
-              const { hash } = await write('createOfferWithPermit', [
+              const { hash } = await write(flow, 'createOfferWithPermit', [
                 payload,
                 signed.permit,
                 signed.signature,
@@ -783,7 +788,7 @@ export function OrderTicket({
           }
         }
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token,
@@ -796,7 +801,7 @@ export function OrderTicket({
       await assertExpiryStillValidLive(publicClient, payload.expiresAt);
       // The transaction deadline (#3412), read from chain time at the send.
       const validUntil = await readTxValidUntil(publicClient);
-      const { hash } = await write('createOffer', [payload, validUntil]);
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil]);
       afterPost(hash);
     } catch (err) {
       setError(captureTxError(err));
@@ -822,6 +827,7 @@ export function OrderTicket({
   // free balance at fill time (`createSignedOfferVault`), which is why
   // the balance preflight below WARNS instead of blocking.
   async function submitGasless() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1039,7 +1045,7 @@ export function OrderTicket({
         },
         makerFullIntent,
       );
-      const signature = await signedOffer.sign(order);
+      const signature = await signedOffer.sign(flow, order);
       const res = await postSignedOffer(
         walletChain.chainId,
         order,

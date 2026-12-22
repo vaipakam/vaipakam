@@ -66,6 +66,12 @@ class FakeDiamond {
   hasFloor = true;
   /** Whether the Diamond carries the #3358 price-move guard. */
   hasGuard = true;
+  unlistedBalance = 50n;
+  funded: Address[] = [];
+  slots = new Map<Address, { slot: number; collateralAsset: Address; couldFill: bigint; minFillAmount?: bigint; livePrincipal?: bigint; maxExposure?: bigint; lendUntil?: bigint }[]>();
+  off = new Set<number>();
+  failedBalances = new Set<Address>();
+  badRegistry = false;
   /** offerId → [maxMoveBps, status]; absent = no guard (Off). */
   guards = new Map<bigint, [number, number]>();
   /** Offers whose guard read fails (an RPC failure, not a refusal). */
@@ -82,6 +88,15 @@ class FakeDiamond {
   readContract = async ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }): Promise<unknown> => {
     const a = args as readonly any[];
     switch (functionName) {
+      case 'getLendingBalance': return this.unlistedBalance;
+      case 'getFundedBalances':
+        if (this.badRegistry) throw new Error('registry unavailable');
+        return [this.funded.slice(Number(a[0]), Number(a[0] + a[1])).map((owner) => ({ owner, lendingAsset: asset(1) })), BigInt(this.funded.length)];
+      case 'getOwnerAssetSlots':
+        if (this.failedBalances.has(a[0])) throw new Error('slots unavailable');
+        return (this.slots.get(a[0]) ?? []).map((s) => ({ ...s, owner: a[0], lendingAsset: a[1] }));
+      case 'intentCalmStatus':
+        return this.off.has(a[3]) ? 0 : 4;
       case 'getSaleFloorConfig':
         // The Diamond's fallback: FunctionDoesNotExist(), a selector no facet ABI names.
         if (!this.hasFloor) throw new ContractFunctionRevertedError({ abi: ABI, data: '0xa9ad62f8', functionName });
@@ -293,7 +308,7 @@ describe('one chain\'s run', () => {
     expect((await checkpointOnce(CHAIN, DIAMOND, deps(d, [asset(1)]))).skipped).toBe(`the RPC configured for chain ${CHAIN} serves chain 1`);
     const e = new FakeDiamond();
     const r = await checkpointOnce(CHAIN, DIAMOND, deps(e, ['0x', '0x0000000000000000000000000000000000000000']));
-    expect(r.skipped).toBe('no active loan and no open offer with two ERC-20 legs, so nothing reads a checkpoint');
+    expect(r.skipped).toBe('no funded guarded Auto-lend rule, active loan or open offer with two ERC-20 legs, so nothing reads a checkpoint');
     expect(e.sent).toEqual([]);
   });
 
@@ -336,7 +351,7 @@ describe('guarded offers (#3358)', () => {
     d.prices.set(asset(3), [1n, 0]).set(asset(4), [1n, 0]);
     const r = await checkpointOnce(CHAIN, DIAMOND, deps(d, [], { offers: async () => [offer(7, asset(3), asset(4))] }));
     expect(d.sent).toEqual([]);
-    expect(r).toMatchObject({ guardedOffers: 0, skipped: 'no active loan with two ERC-20 legs and no open offer with a price-move guard, so nothing reads a checkpoint' });
+    expect(r).toMatchObject({ guardedOffers: 0, skipped: 'no active ERC-20 loan, guarded offer or funded guarded Auto-lend rule' });
   });
 
   it('says a guard it could not read is unknown, not absent, and keeps the failure in a skipped line', async () => {
@@ -482,5 +497,86 @@ describe('arming', () => {
     await runPriceCheckpoint(env, { scheduledTimeMs: 0, deadlineMs: Date.now() + 60_000 });
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^\[keeper\] priceCheckpoint skipped: KEEPER_ENABLED/);
+  });
+});
+
+
+describe('Auto-lend price history', () => {
+  function market() {
+    const d = new FakeDiamond();
+    for (const n of [1, 2, 3, 4]) d.prices.set(asset(n), [1n, 0]);
+    d.funded = Array.from({ length: 85 }, (_, i) => asset(i + 10));
+    d.slots.set(d.funded[82]!, [
+      { slot: 0, collateralAsset: asset(2), couldFill: 1n },
+      { slot: 1, collateralAsset: asset(2), couldFill: 1n },
+      { slot: 2, collateralAsset: asset(3), couldFill: 0n },
+      { slot: 3, collateralAsset: asset(4), couldFill: 1n },
+    ]);
+    d.off.add(1);
+    d.off.add(3);
+    return d;
+  }
+
+  it('reaches later pages, tries another slot when the first guard is off and retries only missing hours', async () => {
+    const d = market();
+    const r = await checkpointOnce(CHAIN, DIAMOND, deps(d, [], { visit: 12 }));
+    expect(r.intentAssets).toBe(2);
+    expect(new Set(r.recorded)).toEqual(new Set([asset(1), asset(2)]));
+    expect(describeReport(r)).toContain('auto-lend-assets=2');
+    expect((await checkpointOnce(CHAIN, DIAMOND, deps(d, []))).alreadyRecorded).toBe(2);
+    expect(d.sent).toHaveLength(1);
+    d.now += 3600n;
+    expect((await checkpointOnce(CHAIN, DIAMOND, deps(d, []))).recorded).toHaveLength(2);
+  });
+
+  it('keeps both hourly samples through a balance shortfall while the slot has room', async () => {
+    const d = market();
+    const slot = d.slots.get(d.funded[82]!)![2]!;
+    Object.assign(slot, { minFillAmount: 100n, livePrincipal: 0n, maxExposure: 100n, lendUntil: 0n });
+    const run = () => checkpointOnce(CHAIN, DIAMOND, deps(d, []));
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    slot.livePrincipal = 1n;
+    expect((await run()).recorded).not.toContain(asset(3));
+    slot.livePrincipal = 0n;
+    slot.lendUntil = d.now + 86399n;
+    expect((await run()).recorded).not.toContain(asset(3));
+  });
+
+  it('verifies index nominations after the last minimum drops out of the funded registry', async () => {
+    const d = market();
+    const owner = d.funded.splice(82, 1)[0]!;
+    const slot = d.slots.get(owner)![2]!;
+    Object.assign(slot, { minFillAmount: 100n, livePrincipal: 0n, maxExposure: 100n, lendUntil: 0n });
+    d.slots.set(owner, [slot]);
+    const run = () => checkpointOnce(CHAIN, DIAMOND, deps(d, [], {
+      indexedBalances: async () => [{ owner, lendingAsset: asset(1) }],
+    }));
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    expect((await run()).recorded).toContain(asset(3));
+    d.now += 3600n;
+    d.unlistedBalance = 0n;
+    expect((await run()).recorded).toHaveLength(0);
+  });
+
+  it('preserves funded pairs through indexer and isolated slot read failures', async () => {
+    const d = market();
+    d.failedBalances.add(d.funded[0]!);
+    const fail = async () => { throw new Error('D1 down'); };
+    const r = await checkpointOnce(CHAIN, DIAMOND, deps(d, [], { assets: fail, offers: fail }));
+    expect(r.recorded).toHaveLength(2);
+    expect(r.unread.has('auto-lend')).toBe(true);
+    expect(r.guardNote).toContain('indexer');
+  });
+
+  it('still checkpoints active loans on deployments without the funded registry', async () => {
+    const d = market();
+    d.badRegistry = true;
+    const r = await checkpointOnce(CHAIN, DIAMOND, deps(d, [asset(3)]));
+    expect(r.recorded).toEqual([asset(3)]);
+    expect(r.unread.has('auto-lend')).toBe(true);
   });
 });

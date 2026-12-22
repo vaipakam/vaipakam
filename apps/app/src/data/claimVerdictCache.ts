@@ -39,12 +39,28 @@
  * cache — no import cycle through the data/chain layers.
  */
 
+import { generationScoped, walletReadGeneration } from '../chainOnly/walletReads';
+
 /** Values are `ClaimableLoan | null` (claimable row / confirmed
  *  not-claimable) — typed as unknown here so this module stays
- *  import-free; the single consumer casts. */
-const cache = new Map<string, { value: unknown; at: number }>();
+ *  import-free apart from the read generation; the single consumer casts.
+ *
+ *  #4431 — the memo and its epoch are one value per read-again generation
+ *  (Security's root rule B on #4636): in the chain-only copy a read-again
+ *  moves every figure to the wallet, so a verdict probed before one is
+ *  never reused after it, and a pass begun before one cannot write into
+ *  the new memo. The hosted app never reads again. */
+const state = generationScoped(() => ({
+  cache: new Map<string, { value: unknown; at: number }>(),
+  epoch: 0,
+}));
 
-let epoch = 0;
+/** What a verification pass captured when it began: the ownership-signal
+ *  epoch and the read-again generation. Opaque to callers. */
+export interface ClaimVerdictPass {
+  readonly epoch: number;
+  readonly generation: number;
+}
 
 /** Hard cap so a pathological candidate churn (griefed wallet, long
  *  session across many chains) can't grow the memo unboundedly. */
@@ -58,14 +74,15 @@ const TTL_MS = 15 * 60_000;
 
 /** Capture BEFORE starting a verification pass; hand the same value to
  *  every `claimVerdictPut` of that pass. */
-export function claimVerdictEpoch(): number {
-  return epoch;
+export function claimVerdictEpoch(): ClaimVerdictPass {
+  return { epoch: state.get().epoch, generation: walletReadGeneration() };
 }
 
 export function claimVerdictGet(key: string): {
   hit: boolean;
   value: unknown;
 } {
+  const { cache } = state.get();
   const entry = cache.get(key);
   if (!entry) return { hit: false, value: undefined };
   if (Date.now() - entry.at > TTL_MS) {
@@ -75,17 +92,20 @@ export function claimVerdictGet(key: string): {
   return { hit: true, value: entry.value };
 }
 
-/** Store a CLEAN verdict — unless a bump happened since `atEpoch` was
- *  captured, in which case the result predates an ownership signal
- *  and is silently discarded (the next run re-probes). */
+/** Store a CLEAN verdict — unless a bump or a read-again happened since
+ *  `pass` was captured, in which case the result predates an ownership
+ *  signal or the current read source and is silently discarded (the next
+ *  run re-probes). */
 export function claimVerdictPut(
   key: string,
   value: unknown,
-  atEpoch: number,
+  pass: ClaimVerdictPass,
 ): void {
-  if (atEpoch !== epoch) return;
-  if (cache.size >= MAX_ENTRIES) cache.clear();
-  cache.set(key, { value, at: Date.now() });
+  state.write(pass.generation, (s) => {
+    if (pass.epoch !== s.epoch) return;
+    if (s.cache.size >= MAX_ENTRIES) s.cache.clear();
+    s.cache.set(key, { value, at: Date.now() });
+  });
 }
 
 /** Clear every memoized verdict and invalidate in-flight writes.
@@ -94,11 +114,13 @@ export function claimVerdictPut(
  *  in-flight) ownerOf-derived verdict may be wrong even though the
  *  candidate's identity fields are unchanged. */
 export function bumpClaimVerdictEpoch(): void {
-  epoch++;
-  cache.clear();
+  state.write(walletReadGeneration(), (s) => {
+    s.epoch++;
+    s.cache.clear();
+  });
 }
 
 /** Test-only visibility. */
 export function _claimVerdictSizeForTests(): number {
-  return cache.size;
+  return state.get().cache.size;
 }

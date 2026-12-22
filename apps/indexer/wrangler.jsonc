@@ -54,18 +54,9 @@
   // strength of it, and check the live budget in
   // `docs/ops/CloudflareCronSlots.md` rather than any count written
   // into a comment, this one included (#1977).
-  // scheduled() routes each tick by its SCHEDULED TIME
-  // (src/cronRouting.ts): the legacy inline fallback (incident
-  // rollback; round-robins ONE chain per invocation) acts every
-  // minute, while the DO ingest path acts only on minutes divisible
-  // by 5 (free-plan DO rows_written diet) — there the cron is only
-  // the time-driven BACKSTOP; webhooks trigger immediate scans, so
-  // event latency does not ride this cadence, and each ping costs DO
-  // storage writes per chain. A skipped minute-tick returns without
-  // doing any work (one Worker request, zero DO writes).
-  // EXPECTED_SCAN_CADENCE_SEC (chainIngestDO.ts) MUST match the DO
-  // path's effective 5-minute cadence — clients size rail-health
-  // windows from the value the DO reports.
+  // Scheduled ticks scan the three testnets each minute. Other DO
+  // chains and maintenance keep the five-minute cadence. Inline rollback
+  // still round-robins every minute. See src/cronRouting.ts.
   "triggers": {
     "crons": ["* * * * *"],
   },
@@ -213,6 +204,7 @@
     // push channel, which the app alone uses and which fans out from the
     // ingest Durable Object, is gated. The SAME list as the agent's
     // `FRONTEND_ORIGIN`, which `test/wsSubscribe.test.ts` pins.
+    "WS_EXTRA_ORIGINS": "https://alpha06.vaipakam.com",
     "FRONTEND_ORIGIN": "https://app.vaipakam.com,https://defi.vaipakam.com,https://labs.vaipakam.com,https://www.vaipakam.com,https://vaipakam.com,https://alpha02.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
     // #757 Phase A — enable the DO ingest path (cron→DO AND the webhook→DO
     // forward). While unset/not "true" the cron keeps the legacy inline scan and
@@ -244,6 +236,8 @@
         "namespace_id": "2002",
         "simple": { "limit": 60, "period": 60 },
       },
+      { "name": "RECEIPT_RATELIMIT", "type": "ratelimit", "namespace_id": "2009", "simple": { "limit": 12, "period": 60 } },
+      { "name": "RECEIPT_REPLAY", "type": "ratelimit", "namespace_id": "2010", "simple": { "limit": 1, "period": 60 } },
       // #2756 — per-IP cap on WebSocket subscribes (`GET /ws/chain/:id`),
       // taken before the upgrade reaches the chain's ingest Durable Object.
       // The app opens one socket per chain per tab and reconnects with a
@@ -288,7 +282,7 @@
         "simple": { "limit": 120, "period": 60 },
       },
       // #4157 — per-IP cap on the wallet statement reads
-      // (`GET /statements/{address}` and `/statements/{address}/lender-share`).
+      // (`GET /statements/{address}` and `/statements/{address}/lender-share` and `/flash-fees`).
       // Each read runs several bounded D1 queries; the app's JSON download
       // walks at most 40 pages of one statement, so 120 a minute covers a
       // whole download with the page's own reads beside it. Fails closed

@@ -83,6 +83,19 @@ test('the checkup rates the account and states what it cannot know', async ({ la
   // The recovery address asked for on the way in is still waiting out its delay.
   await expect(page.getByTestId('checkup-waiting')).toHaveAttribute('data-state', 'info');
   await expect(page.getByTestId('checkup-waiting')).toContainText('waiting; the first applies from');
+  const checkupLinks = [
+    ['Manage recovery', 'vault-safety'],
+    ['Manage signers', 'signer-title'],
+    ['Review approvals', 'settings-approvals'],
+  ];
+  for (const [label, id] of checkupLinks) {
+    await page.getByRole('link', { name: label }).click();
+    const heading = page.locator(`#${id}`);
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Security checkup' })).toBeVisible();
+  }
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(sent);
 });

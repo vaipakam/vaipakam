@@ -127,10 +127,13 @@ contract NumeraireValueReadTest is SetupTest {
         assertFalse(ok, "unreadable decimals");
         assertEq(v, 0);
 
+        // A refusal carries its reason. A price read that fails EMPTY is not
+        // a refusal: it is passed on by name (LibPriceGuard.passOnShort,
+        // PriceReadEmptyRevert), never read as unvalued.
         vm.mockCallRevert(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, usd0),
-            ""
+            abi.encodeWithSignature("Error(string)", "no price")
         );
         (ok, v) = probe.probeTryValue(usd0, 1, false);
         assertFalse(ok, "no price");

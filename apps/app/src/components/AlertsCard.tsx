@@ -47,6 +47,7 @@ import {
   alertsConfigured,
   bandsValid,
   fetchTelegramLinkStatus,
+  telegramStartMessage,
   issueTelegramLink,
   loadAlertPrefs,
   fetchPushStatus,
@@ -57,12 +58,14 @@ import {
   type AlertPrefs,
   type TelegramLink,
   type TelegramLinkStatus,
+  type TelegramLinkedChat,
 } from '../data/alerts';
 import {
   ALERT_REQUEST_MAX_AGE_SECONDS,
   clearPendingAlertRequest,
   loadPendingAlertRequest,
   pendingExpiresAt,
+  pendingRequestObsolete,
   type PendingAlertRequest,
 } from '../data/alertRequest';
 import { AlertPhraseSection } from './AlertPhraseSection';
@@ -106,6 +109,11 @@ export function AlertsCard() {
   // #3922 — the agent's request reference for the failure shown, if it came
   // from the agent; cleared with the message.
   const [errorRef, setErrorRef] = useState<string | null>(null);
+  // Where the last action's notice or refusal is shown: beside the Telegram
+  // link controls for a link, status, test or unlink, beside the alert
+  // switches for a settings save. A refusal shown far from the button that
+  // caused it reads as "nothing happened".
+  const [feedbackAt, setFeedbackAt] = useState<'telegram' | 'settings'>('settings');
   const setError = (text: string | null, reference: string | null = null) => {
     setErrorText(text);
     setErrorRef(text === null ? null : reference);
@@ -214,6 +222,7 @@ export function AlertsCard() {
     // nor a wallet switch in that wait may change what this save is for.
     const mine = currentScope;
     setBusy(true);
+    setFeedbackAt('settings');
     setError(null);
     setNotice(null);
     if (addsAlertOptIn(prefs, next)) {
@@ -270,6 +279,7 @@ export function AlertsCard() {
     if (!address) return;
     const mine = currentScope;
     setBusy(true);
+    setFeedbackAt('telegram');
     setError(null);
     setNotice(null);
     const blockedLink = await termsBlockEnrolment();
@@ -309,6 +319,7 @@ export function AlertsCard() {
     if (!address || !prefs) return;
     const mine = currentScope;
     setBusy(true);
+    setFeedbackAt('telegram');
     setError(null);
     setNotice(null);
     try {
@@ -328,7 +339,7 @@ export function AlertsCard() {
           // said. Whether a change waits there is the status read's.
           setLinkRead({
             kind: 'read',
-            status: { kind: 'linked', linkedAt: null, pending: null },
+            status: { kind: 'linked', linkedAt: null, pending: null, chat: null },
             at: Math.floor(Date.now() / 1000),
             source: 'test',
           });
@@ -354,6 +365,7 @@ export function AlertsCard() {
     const mine = currentScope;
     const forChain = chainId;
     setBusy(true);
+    setFeedbackAt('telegram');
     setStatusChecking(true);
     setError(null);
     setNotice(null);
@@ -396,6 +408,7 @@ export function AlertsCard() {
     const forChain = chainId;
     const mine = currentScope;
     setBusy(true);
+    setFeedbackAt('telegram');
     setError(null);
     setNotice(null);
     try {
@@ -422,7 +435,7 @@ export function AlertsCard() {
         shown.ifShowing(mine, () => {
           setLinkRead({
             kind: 'read',
-            status: { kind: 'linked', linkedAt: null, pending: { kind: 'unlink', effectiveAt: here.effectiveAt, delaySeconds: null } },
+            status: { kind: 'linked', linkedAt: null, pending: { kind: 'unlink', effectiveAt: here.effectiveAt, delaySeconds: null }, chat: null },
             at: Math.floor(Date.now() / 1000),
             source: 'unlink',
           });
@@ -460,6 +473,8 @@ export function AlertsCard() {
   /** #3836 — finish this browser's pending request: the wallet is asked for
    *  the same approval again, and the request is sent as it was made. */
   function finishPending(req: PendingAlertRequest) {
+    // #4888 — an older signed text can never be finished; only discarded.
+    if (pendingRequestObsolete(req)) return;
     if (req.kind === 'link') void startLink(req);
     else if (req.kind === 'unlink') void doUnlink(req);
     else if (req.kind === 'test-alert') void sendTest(req);
@@ -484,6 +499,26 @@ export function AlertsCard() {
     setPhraseResume(null);
     refreshPending();
   }
+
+  // The last action's notice and refusal, shown where that action was taken.
+  const feedback = (
+    <>
+      {notice ? (
+        <p className="muted" style={{ margin: 0 }} data-testid="alerts-notice">
+          {notice}
+          <ServiceReference reference={noticeRef} />
+        </p>
+      ) : null}
+      {error ? (
+        <div className="banner banner-danger" role="alert" data-testid="alerts-error">
+          <span className="banner-body">
+            {error}
+            <ServiceReference reference={errorRef} />
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
 
   const confirmedLinked = linkRead.kind === 'read' && linkRead.status.kind === 'linked';
   const statusUnknown = linkRead.kind === 'unread' || linkRead.kind === 'unreachable';
@@ -510,7 +545,7 @@ export function AlertsCard() {
         <p className="muted">{copy.alerts.connectFirst}</p>
       ) : (
         <div className="stack" style={{ gap: 12 }}>
-          <p className="muted" style={{ margin: 0 }}>{copy.alerts.privacy}</p>
+          <p className="muted" style={{ margin: 0 }}>{copy.alerts.privacy} {copy.alerts.privacyChatName}</p>
           <p className="muted" style={{ margin: 0 }}>
             {copy.alerts.multisigNote(ALERT_REQUEST_MAX_AGE_SECONDS / 86_400)}
           </p>
@@ -526,15 +561,20 @@ export function AlertsCard() {
                     new Date(pendingExpiresAt(pending) * 1000).toLocaleString(),
                   )}
                 </span>
+                {pendingRequestObsolete(pending) ? (
+                  <span data-testid="alert-pending-obsolete">{copy.alerts.pendingObsolete}</span>
+                ) : null}
                 <div className="cluster">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => finishPending(pending)}
-                    disabled={anyBusy}
-                  >
-                    {copy.alerts.pendingFinish}
-                  </button>
+                  {pendingRequestObsolete(pending) ? null : (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => finishPending(pending)}
+                      disabled={anyBusy}
+                    >
+                      {copy.alerts.pendingFinish}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-ghost"
@@ -552,6 +592,17 @@ export function AlertsCard() {
             <div className="stack" style={{ gap: 8 }}>
               <p style={{ margin: 0 }}>{copy.alerts.linkIssued}</p>
               <pre className="mono" style={{ fontSize: 18, margin: 0 }}>{link.code}</pre>
+              {/* Which Telegram account this links: the one that sends the
+                  code. The bot link sends it from whichever account is open
+                  on this device, without asking, so another account sends
+                  the message below itself. */}
+              <p className="muted" style={{ margin: 0 }} data-testid="telegram-link-which-account">
+                {copy.alerts.linkIssuedAccount}{' '}
+                {link.botName ? copy.alerts.linkIssuedBotName(link.botName) : ''}
+              </p>
+              <pre className="mono" style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }} data-testid="telegram-link-start-message">
+                {telegramStartMessage(link.code)}
+              </pre>
               <div className="cluster">
                 {link.botUrl ? (
                   <a
@@ -658,6 +709,8 @@ export function AlertsCard() {
               ) : null}
             </div>
           )}
+
+          {feedbackAt === 'telegram' ? feedback : null}
 
           <AlertPhraseSection
             // Per network and wallet: a switch starts empty, so the owner
@@ -788,20 +841,7 @@ export function AlertsCard() {
             <PaidPushConsent billing={pushStatus.data.billing} />
           ) : null}
 
-          {notice ? (
-            <p className="muted" style={{ margin: 0 }}>
-              {notice}
-              <ServiceReference reference={noticeRef} />
-            </p>
-          ) : null}
-          {error ? (
-            <div className="banner banner-danger" role="alert">
-              <span className="banner-body">
-                {error}
-                <ServiceReference reference={errorRef} />
-              </span>
-            </div>
-          ) : null}
+          {feedbackAt === 'settings' ? feedback : null}
         </div>
       )}
     </section>
@@ -929,10 +969,15 @@ function TelegramStatusLines({ read, locallyLinked }: { read: LinkRead; locallyL
       </p>
     );
   }
-  const { pending } = read.status;
+  const { pending, chat } = read.status;
   return (
     <div className="stack" style={{ gap: 4 }} data-testid="telegram-link-status-linked">
       <span>{read.source === 'test' ? copy.alerts.linkStatusLinkedByTest : copy.alerts.linkStatusLinked(checked)}</span>
+      {chat ? (
+        <span data-testid="telegram-link-status-chat" data-kind={chat.kind}>
+          {linkedChatLine(chat)} {copy.alerts.linkStatusWrongAccount}
+        </span>
+      ) : null}
       {pending ? (
         <span className="muted" data-testid="telegram-link-status-pending" data-kind={pending.kind}>
           {pendingLine(pending)}
@@ -940,6 +985,14 @@ function TelegramStatusLines({ read, locallyLinked }: { read: LinkRead; locallyL
       ) : null}
     </div>
   );
+}
+
+/** Which Telegram account or group the alerts go to, as the service's last
+ *  handshake with it saw it. */
+function linkedChatLine(chat: TelegramLinkedChat): string {
+  if (chat.kind === 'unknown') return copy.alerts.linkStatusChatUnknown;
+  if (chat.kind === 'group') return chat.label ? copy.alerts.linkStatusChatGroup(chat.label) : copy.alerts.linkStatusChatGroupUnnamed;
+  return chat.label ? copy.alerts.linkStatusChatPrivate(chat.label) : copy.alerts.linkStatusChatPrivateUnnamed;
 }
 
 function pendingLine(p: NonNullable<Extract<TelegramLinkStatus, { kind: 'linked' }>['pending']>): string {

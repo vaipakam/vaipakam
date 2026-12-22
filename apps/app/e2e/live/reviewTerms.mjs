@@ -167,8 +167,7 @@ export function parseDurationDays(s, units) {
 /**
  * The label the app renders for a grace window of `seconds` — a mirror of
  * `formatGraceSeconds` (apps/app/src/lib/grace.ts), the single formatter
- * every grace label in the app goes through (`data/protocol.ts`,
- * `offerSchema.gracePeriodLabel`).
+ * every grace label in the app goes through (`data/protocol.ts`).
  *
  * WHY a mirror and not a parser (#2422 r8): the formatter ROUNDS. 3,700 s
  * renders "1 hour"; parsing "1 hour" back gives 3,600 s, which is not the

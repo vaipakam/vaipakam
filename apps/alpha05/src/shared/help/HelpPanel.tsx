@@ -83,10 +83,13 @@ function CopyHelpBody({ request, headingId, closeRef, onClose, mode }: BodyProps
   const { entry, text, format } = useCopy();
   const detail = entry(request.detailKey);
   if (detail.tier !== 'C') throw new Error(`HelpPanel: "${request.detailKey}" is tier ${detail.tier}, the panel renders tier C only`);
+  const explanation = request.vars ? format(request.detailKey, request.vars) : detail.text;
   return (
     <>
       <PanelHead headingId={headingId} heading={request.vars ? format(request.summaryKey, request.vars) : text(request.summaryKey)} closeRef={closeRef} onClose={onClose} />
-      <p className="tier-c">{detail.text}</p>
+      {explanation.trim().split(/\n[ \t]*\n/).map((paragraph, index) => (
+        <p className="tier-c" key={index}>{paragraph}</p>
+      ))}
       <a className="help-guide" href={guideUrl(mode, detail.guide)} target="_blank" rel="noreferrer">
         {text('help.guideLink')}
       </a>

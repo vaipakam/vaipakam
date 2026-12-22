@@ -19,6 +19,8 @@ import { claimRunnerLease } from '../src/runnerLease';
 import { runKeeperTick } from '../src/tick';
 import { buildHostEnv } from './hostEnv';
 import { createPrivateDbGate, type PrivateDbCheck } from './privateDbGate';
+import { createChainOnlyHost } from './chainOnlyHost';
+import type { GoodTick } from '../src/chainOnly/goodTick';
 
 type Launch = (passName: string, run: () => Promise<void>) => void;
 
@@ -31,7 +33,10 @@ export interface HostTickDeps {
   /** Injected for tests; defaults to the keeper-private schema gate. */
   privateGate?: { check(priv: D1Database): Promise<PrivateDbCheck> };
   /** Injected for tests; defaults to the shared tick. */
-  runTick?: (env: WorkerEnv, scheduledTimeMs: number, launch: Launch) => Promise<void>;
+  runTick?: (env: WorkerEnv, scheduledTimeMs: number, launch: Launch, onGoodTick?: (good: GoodTick) => Promise<void>) => Promise<void>;
+  /** Injected for tests; defaults to the machine's chain-only step (#4850),
+   *  which runs the normal path unchanged while the mode is off. */
+  chainOnly?: ReturnType<typeof createChainOnlyHost>;
   /** Injected for tests; defaults to the global `fetch`. */
   fetchFn?: typeof fetch;
 }
@@ -47,28 +52,34 @@ export function createHostTick(deps: HostTickDeps) {
   const gate = deps.gate ?? createSchemaGate();
   const privateGate = deps.privateGate ?? createPrivateDbGate();
   const runTick = deps.runTick ?? runKeeperTick;
+  const chainOnly = deps.chainOnly ?? createChainOnlyHost({ log: deps.log });
   return async (scheduledTimeMs: number, launch: Launch): Promise<void> => {
     // Rebuilt per tick, as a Worker resolves its bindings per invocation.
     const { env } = buildHostEnv(deps.vars(), deps.fetchFn);
-    // With no database the shared tick declines as a maintenance build.
-    if (env.DB !== undefined) {
-      const schema = await gate.check(env.DB);
-      if (schema.state !== 'current') {
-        deps.log(schemaDeclineLine(schema));
-        return;
-      }
-      // #2450 — the keeper's private database: its migrations
-      // (host/privateDbGate.ts). Without `KEEPER_DB` the shared tick declines
-      // by itself, naming the unbound database.
-      if (env.KEEPER_DB !== undefined) {
-        const priv = await privateGate.check(env.KEEPER_DB);
-        if (!priv.ok) {
-          deps.log(priv.line);
+    // #4850 — the chain-only step decides first; it calls back into the
+    // ordinary path below when the tick is a normal one.
+    await chainOnly(env, scheduledTimeMs, launch, async (onGoodTick, schemaOk, tracked) => {
+      // With no database the shared tick declines as a maintenance build.
+      if (env.DB !== undefined) {
+        const schema = await gate.check(env.DB);
+        if (schema.state !== 'current') {
+          deps.log(schemaDeclineLine(schema));
           return;
         }
+        // #2450 — the keeper's private database: its migrations
+        // (host/privateDbGate.ts). Without `KEEPER_DB` the shared tick declines
+        // by itself, naming the unbound database.
+        if (env.KEEPER_DB !== undefined) {
+          const priv = await privateGate.check(env.KEEPER_DB);
+          if (!priv.ok) {
+            deps.log(priv.line);
+            return;
+          }
+          schemaOk();
+        }
       }
-    }
-    await runTick(env, scheduledTimeMs, launch);
+      await runTick(env, scheduledTimeMs, tracked, onGoodTick);
+    });
   };
 }
 

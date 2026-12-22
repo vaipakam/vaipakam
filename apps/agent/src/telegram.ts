@@ -79,8 +79,8 @@ export interface TelegramUpdate {
   update_id?: number;
   message?: {
     message_id?: number;
-    chat?: { id?: number; username?: string; type?: string };
-    from?: { id?: number; username?: string };
+    chat?: { id?: number; username?: string; type?: string; title?: string };
+    from?: { id?: number; username?: string; first_name?: string; last_name?: string };
     /** When the message was sent, in Unix seconds (Telegram's own field). */
     date?: number;
     text?: string;
@@ -136,13 +136,52 @@ export function extractLinkCode(update: TelegramUpdate): {
    *  shown the owner's alert phrase; a group's other members must never
    *  read it. Anything Telegram does not say is private counts as a group. */
   isPrivate: boolean;
+  /** How the owner recognises the chat that sent the code: the account's
+   *  `@username`, else its name, for a private chat; the group's title for a
+   *  group. Null when Telegram sent none. Shown back only to the wallet's
+   *  owner, on their signed status read, so they can see WHICH Telegram
+   *  account their alerts go to. */
+  label: string | null;
 } | null {
   const chatId = update?.message?.chat?.id;
   const text = update?.message?.text?.trim() ?? '';
   if (!chatId) return null;
   const match = text.match(LINK_CODE_RE);
   if (!match) return null;
-  return { chatId: String(chatId), code: match[1]!.toUpperCase(), isPrivate: update.message?.chat?.type === 'private' };
+  const isPrivate = update.message?.chat?.type === 'private';
+  return { chatId: String(chatId), code: match[1]!.toUpperCase(), isPrivate, label: chatLabel(update, isPrivate) };
+}
+
+/** The longest chat label kept, in characters. */
+export const CHAT_LABEL_MAX = 64;
+
+/**
+ * The label of the chat an update came from: for a private chat the sender's
+ * `@username`, else their first and last name; for a group its title. Control
+ * and direction-override characters are removed, runs of white space become
+ * one space, and the result is cut to {@link CHAT_LABEL_MAX} characters. Null
+ * when nothing is left.
+ */
+export function chatLabel(update: TelegramUpdate, isPrivate: boolean): string | null {
+  const m = update?.message;
+  let raw: string | undefined;
+  if (isPrivate) {
+    const user = m?.from?.username ?? m?.chat?.username;
+    raw =
+      typeof user === 'string' && user.trim() !== ''
+        ? `@${user.trim()}`
+        : [m?.from?.first_name, m?.from?.last_name].filter((x): x is string => typeof x === 'string').join(' ');
+  } else {
+    raw = typeof m?.chat?.title === 'string' ? m.chat.title : undefined;
+  }
+  if (typeof raw !== 'string') return null;
+  const clean = raw
+    .replace(/\s+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+  if (clean === '') return null;
+  return [...clean].slice(0, CHAT_LABEL_MAX).join('');
 }
 
 const LOCK_RE = /^\/?lock(?:@\w+)?$/i;
@@ -240,6 +279,6 @@ export async function isTelegramDelivery(req: Request, botToken: string): Promis
   return diff === 0;
 }
 
-// `formatAlert` was moved to `./i18n.ts` (Phase 3b) so the message
-// body can be sent in the user's preferred locale. Keep this file
-// focused on raw Telegram API helpers.
+// Alert wording lives in the shared renderer (`@vaipakam/lib/telegramAlerts`),
+// which holds the content rules every channel follows (#4889). Keep this
+// file focused on raw Telegram API helpers.

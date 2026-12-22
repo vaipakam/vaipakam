@@ -16,7 +16,7 @@
 //
 // Each run (twice an hour, at :11 and :41), per chain with a Diamond:
 //
-//   1. Which assets, from two readers of the hourly checkpoints:
+//   1. Which assets, from three readers of the hourly checkpoints:
 //      a. The forced-sale floor: every lending and collateral asset of an
 //         ACTIVE loan whose two legs are both ERC-20, from the shared
 //         indexer's `loans` table. Only such a loan can reach a forced sale
@@ -34,6 +34,9 @@
 //         carry a guard (`getOfferPriceGuard`, read at the run's block). A
 //         Diamond from before #3358 does not answer it, and the run says so
 //         and still writes the floor's assets.
+//      c. Funded Auto-lend rules, read directly from the Diamond. Without
+//         these two hourly samples the default calm check prevents even
+//         the first match in an otherwise idle market.
 //      The indexer only nominates: a stale or wrong row costs a read or one
 //      asset's gas and records the oracle's own price, and an asset it misses
 //      keeps that loan on the full cap or that offer unfillable for the hour.
@@ -60,21 +63,21 @@
 //
 // Gated by KEEPER_ENABLED + PRICE_CHECKPOINT_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
-import { OfferPriceGuardFacetABI, OracleFacetABI, SaleFloorFacetABI } from '@vaipakam/contracts/abis';
+import { createPublicClient, decodeEventLog, http, isAddress, parseAbi, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { LenderIntentViewFacetABI, OfferPriceGuardFacetABI, OracleFacetABI, SaleFloorFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
 import type { PassTick } from './passSchedule';
-import { deadlineClient, PastRunDeadline, settledGroupedRead, type BatchResult } from './batchRead';
+import { deadlineClient, PastRunDeadline, settledChunkedRead, settledGroupedRead, type BatchResult } from './batchRead';
 import { boundedCall } from './passReader';
 import { classify, shortErr } from './callErrors';
 import { readCutoffMs, priorStageCutoffMs, runIndex } from './runWindow';
-import { walkFrom } from './rotate';
+import { pagedWalk, walkFrom } from './rotate';
 import { StepSender } from './stepSender';
 import { snapshotAssets } from './dailyOracleSnapshot';
 
-export const ABI = [...(SaleFloorFacetABI as Abi), ...(OracleFacetABI as Abi), ...(OfferPriceGuardFacetABI as Abi)] as Abi;
+export const ABI = [...(LenderIntentViewFacetABI as Abi), ...(SaleFloorFacetABI as Abi), ...(OracleFacetABI as Abi), ...(OfferPriceGuardFacetABI as Abi)] as Abi;
 
 /** Twice an hour: the first run writes the hour, the second retries what it
  *  left. Scheduled FROM this constant (passSchedule.ts). */
@@ -110,8 +113,9 @@ export interface CheckpointReport {
   skipped?: string;
   /** The UTC hour index (`timestamp / 3600`) of the block the run read at. */
   hour: number | null;
-  /** Assets this run worked: the union of the two readers' assets. */
+  /** Assets this run worked: the union of all three readers' assets. */
   tracked: number;
+  intentAssets: number;
   /** Open offers the Diamond reports a price-move guard on (#3358), or null
    *  when the guards were not read (`guardNote` says why). */
   guardedOffers: number | null;
@@ -152,6 +156,7 @@ export interface CheckpointDeps {
   visit: number;
   /** The active loans' assets for this chain (the indexer's view). */
   assets: () => Promise<readonly string[]>;
+  indexedBalances?: () => Promise<Balance[]>;
   /** The open offers that could carry a guard (the indexer's view). */
   offers: () => Promise<readonly GuardCandidate[]>;
 }
@@ -180,6 +185,15 @@ export async function runPriceCheckpoint(env: Env, tick: PassTick): Promise<void
           context: () => buildKeeperContext(env, chain, client, { notAfterMs: sendDeadline }),
           sendDeadline,
           visit,
+          indexedBalances: async () => {
+            const rows = await env.DB.prepare(
+              `SELECT b.owner, b.lending_asset AS lendingAsset FROM lending_balance b
+               WHERE b.chain_id = ?1 AND b.balance != '0' AND EXISTS (
+                 SELECT 1 FROM auto_lend_slot s WHERE s.chain_id = b.chain_id
+                 AND s.owner = b.owner AND s.lending_asset = b.lending_asset AND s.active = 1)`,
+            ).bind(chain.id).all<Balance>();
+            return (rows.results ?? []).filter(b => isAddress(b.owner) && isAddress(b.lendingAsset));
+          },
           assets: () => trackedPairAssets(env, chain.id),
           offers: () => openGuardCandidates(env, chain.id, Math.floor(Date.now() / 1000)),
         });
@@ -248,6 +262,7 @@ export function describeReport(r: CheckpointReport): string {
     head,
     `hour=${r.hour ?? 'unread'}`,
     `tracked=${r.tracked}`,
+    ...(r.intentAssets ? [`auto-lend-assets=${r.intentAssets}`] : []),
     r.guardedOffers === null
       ? `guarded-offers=unread (${r.guardNote ?? 'not read'})`
       : `guarded-offers=${r.guardedOffers}${r.guardsUnread > 0 ? ` (+${r.guardsUnread} unread)` : ''}`,
@@ -321,6 +336,7 @@ export async function checkpointOnce(chainId: number, diamond: Address, deps: Ch
     chainId,
     hour: null,
     tracked: 0,
+    intentAssets: 0,
     guardedOffers: null,
     guardNote: null,
     guardsUnread: 0,
@@ -352,7 +368,7 @@ export async function checkpointOnce(chainId: number, diamond: Address, deps: Ch
   }
   if (served !== chainId) return { ...report, skipped: `the RPC configured for chain ${chainId} serves chain ${served}` };
 
-  // The two readers' candidates, each read on its own and by its own cutoff,
+  // The two indexed sources' candidates, each read on its own and by its own cutoff,
   // a stage ahead of the probes: a source that stalls or fails leaves the
   // other's assets worked, and is named in the run line.
   const [loanRead, offerRead] = await Promise.allSettled([
@@ -364,11 +380,6 @@ export async function checkpointOnce(chainId: number, diamond: Address, deps: Ch
   const loanFailure = loanRead.status === 'rejected' ? `the active loans' assets could not be read from the indexer (${why(loanRead)})` : null;
   const candidates = offerRead.status === 'fulfilled' ? offerRead.value : [];
   if (offerRead.status === 'rejected') report.guardNote = `the open offers could not be read from the indexer (${why(offerRead)})`;
-  if (loanAssets.length === 0 && candidates.length === 0) {
-    if (loanFailure) return { ...report, skipped: loanFailure };
-    if (report.guardNote) return { ...report, skipped: report.guardNote };
-    return { ...report, guardedOffers: 0, skipped: 'no active loan and no open offer with two ERC-20 legs, so nothing reads a checkpoint' };
-  }
   if (loanFailure) sender.noteUnread('loan assets', loanFailure);
 
   // Whether this Diamond carries the #3359 floor.
@@ -401,20 +412,30 @@ export async function checkpointOnce(chainId: number, diamond: Address, deps: Ch
   // Which open offers carry a guard, at the run's block. A Diamond from before
   // #3358 is told apart from an unread guard by one probe (offer 0 never
   // exists, and the view answers it with no guard).
-  const guardAssets = candidates.length > 0 ? await readGuardAssets(diamond, deps, candidates, chainId, block.number, probeCutoff, report) : [];
+  const [guardAssets, intentAssets] = await Promise.all([
+    candidates.length > 0 ? readGuardAssets(diamond, deps, candidates, chainId, block.number, probeCutoff, report) : [],
+    readIntentAssets(diamond, deps, block.number, block.timestamp, probeCutoff, report),
+  ]);
+  report.intentAssets = intentAssets.length;
+  if (loanAssets.length === 0 && candidates.length === 0 && intentAssets.length === 0) {
+    if (report.unread.has('auto-lend')) return { ...report, skipped: 'no indexed candidates and Auto-lend discovery incomplete' };
+    if (loanFailure) return { ...report, skipped: loanFailure };
+    if (report.guardNote) return { ...report, skipped: report.guardNote };
+    return { ...report, guardedOffers: 0, skipped: 'no funded guarded Auto-lend rule, active loan or open offer with two ERC-20 legs, so nothing reads a checkpoint' };
+  }
   if (offerRead.status === 'fulfilled' && candidates.length === 0) report.guardedOffers = 0;
 
-  const assets = snapshotAssets([...loanAssets, ...guardAssets], chainId, 'priceCheckpoint');
+  const assets = snapshotAssets([...loanAssets, ...guardAssets, ...intentAssets], chainId, 'priceCheckpoint');
   report.tracked = assets.length;
   if (assets.length === 0) {
     return {
       ...report,
-      skipped:
+      skipped: report.unread.has('auto-lend') ? 'no confirmed candidates and Auto-lend discovery incomplete' :
         report.guardedOffers === null
           ? `no active loan with two ERC-20 legs, and the open offers' guards were not read (${report.guardNote})`
           : report.guardsUnread > 0
             ? `no active loan with two ERC-20 legs and no guard confirmed on the open offers read, but the guards of ${report.guardsUnread} open offer(s) were not read, so whether any of them needs a checkpoint is unknown this run`
-            : 'no active loan with two ERC-20 legs and no open offer with a price-move guard, so nothing reads a checkpoint',
+            : 'no active ERC-20 loan, guarded offer or funded guarded Auto-lend rule',
     };
   }
 
@@ -526,4 +547,123 @@ async function readGuardAssets(
   report.guardsUnread = unread;
   if (unread > 0) report.unread.set('guards', `the guard of ${unread} open offer(s)`);
   return out;
+}
+
+
+type Balance = { owner: Address; lendingAsset: Address };
+type Slot = Balance & { collateralAsset: Address; slot: number; couldFill: bigint;
+  minFillAmount: bigint; livePrincipal: bigint; maxExposure: bigint; lendUntil: bigint;
+};
+
+/** Scan the funded registry first. The index can also nominate balances
+ * below all active minimums. Verify those balances on-chain. Pin the count, pages, slots and guard to the same block
+ * because a funding change can swap the last registry entry into a hole.
+ * Keep confirmed pairs even when another page or an individual read fails. */
+async function readIntentAssets(
+  diamond: Address, deps: CheckpointDeps, blockNumber: bigint | null,
+  timestamp: bigint, cutoff: number, report: CheckpointReport,
+): Promise<Address[]> {
+  const found = new Set<Address>();
+  const incomplete = (reason: string) => report.unread.set('auto-lend', reason);
+  if (blockNumber === null) {
+    incomplete('no block number');
+    return [];
+  }
+  const page = (offset: bigint, limit: bigint) => boundedCall(cutoff, 'funded balances', () =>
+    deps.readClient.readContract({
+      address: diamond, abi: ABI, functionName: 'getFundedBalances', args: [offset, limit], blockNumber,
+    }) as Promise<readonly [Balance[], bigint]>,
+  );
+  const seen = new Set<string>();
+  const keyOf = (b: Balance) => (b.owner + b.lendingAsset).toLowerCase();
+  const scan = async (balances: Balance[]) => {
+    const slots = await settledChunkedRead(
+      deps.readClient, balances, 10,
+      (b) => ({ address: diamond, abi: ABI, functionName: 'getOwnerAssetSlots', args: [b.owner, b.lendingAsset] }),
+      'priceCheckpoint Auto-lend slots', cutoff, deps.visit, blockNumber,
+    );
+    const candidates: Slot[] = [];
+    for (const read of slots.values()) {
+      if (read.status !== 'success') {
+        incomplete('some funded balances could not be read');
+        continue;
+      }
+      for (const slot of read.result as Slot[]) {
+        // Both sources require a positive balance. A partial
+        // draw can put it below the minimum until the next deposit. Keep
+        // both preceding hours ready for slots with room for a full minimum.
+        const canResume = slot.minFillAmount > 0n &&
+          slot.maxExposure >= slot.livePrincipal + slot.minFillAmount &&
+          (slot.lendUntil === 0n || slot.lendUntil >= timestamp + 86400n);
+        if ((slot.couldFill > 0n || canResume) &&
+            !(found.has(slot.lendingAsset) && found.has(slot.collateralAsset))) candidates.push(slot);
+      }
+    }
+    // Off is per slot. Only one enabled slot per pair is needed, so try
+    // one representative per pair at a time before checking alternatives.
+    const pairs = new Map<string, Slot[]>();
+    for (const slot of candidates) {
+      const key = slot.lendingAsset + slot.collateralAsset;
+      const group = pairs.get(key) ?? [];
+      group.push(slot);
+      pairs.set(key, group);
+    }
+    while (pairs.size) {
+      if (Date.now() >= cutoff) {
+        incomplete('calm checks reached their cutoff');
+        break;
+      }
+      const next = [...pairs.values()].map((group) => group.pop()!);
+      const guards = await settledChunkedRead(
+        deps.readClient, next, 6,
+        (s) => ({ address: diamond, abi: ABI, functionName: 'intentCalmStatus', args: [s.owner, s.lendingAsset, s.collateralAsset, s.slot] }),
+        'priceCheckpoint Auto-lend guards', cutoff, deps.visit, blockNumber,
+      );
+      for (const [s, guard] of guards) {
+        const key = s.lendingAsset + s.collateralAsset;
+        if (guard.status !== 'success') incomplete('some calm checks could not be read');
+        else if (guard.result !== 0) {
+          found.add(s.lendingAsset);
+          found.add(s.collateralAsset);
+          pairs.delete(key);
+        }
+        if (!pairs.get(key)?.length) pairs.delete(key);
+      }
+    }
+  };
+  try {
+    const [, total] = await page(0n, 0n);
+    for (const { cursor, limit } of pagedWalk(total, 40n, deps.visit)) {
+      if (Date.now() >= cutoff) {
+        incomplete('registry scan reached its cutoff');
+        break;
+      }
+      const [balances] = await page(cursor, limit);
+      balances.forEach(b => seen.add(keyOf(b)));
+      await scan(balances);
+    }
+  } catch (err) {
+    incomplete(shortErr(err));
+  }
+  if (deps.indexedBalances) {
+    try {
+      const rows = await boundedCall(cutoff, 'indexed lending balances', deps.indexedBalances);
+      const extra = rows.filter(b => !seen.has(keyOf(b)));
+      const abi = parseAbi(['function getLendingBalance(address,address) view returns (uint256)']);
+      const balances = await settledChunkedRead(
+        deps.readClient, extra, 20,
+        b => ({ address: diamond, abi, functionName: 'getLendingBalance', args: [b.owner, b.lendingAsset] }),
+        'priceCheckpoint balance verification', cutoff, deps.visit, blockNumber,
+      );
+      const verified: Balance[] = [];
+      for (const [b, read] of balances) {
+        if (read.status !== 'success') incomplete('some indexed balances could not be verified');
+        else if (typeof read.result === 'bigint' && read.result > 0n) verified.push(b);
+      }
+      if (verified.length) await scan(verified);
+    } catch (err) {
+      incomplete(shortErr(err));
+    }
+  }
+  return [...found];
 }

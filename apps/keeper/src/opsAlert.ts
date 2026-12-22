@@ -315,7 +315,9 @@ export async function resolveOpsAlert(env: Env, key: string): Promise<void> {
   }
 }
 
-async function postToTelegram(token: string, chatId: string, text: string): Promise<boolean> {
+/** Post one line to the ops chat, with no database: the dedup rows above are
+ *  the callers' job. Chain-only mode (#4850) posts its own alerts through it. */
+export async function postToTelegram(token: string, chatId: string, text: string): Promise<boolean> {
   const body = text.length > TELEGRAM_MAX_CHARS ? `${text.slice(0, TELEGRAM_MAX_CHARS - 1)}…` : text;
   const res = await fetch(`${TELEGRAM_API}/bot${token}/sendMessage`, {
     method: 'POST',

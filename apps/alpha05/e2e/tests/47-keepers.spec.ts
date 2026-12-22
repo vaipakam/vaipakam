@@ -37,7 +37,7 @@ test('all off at first; in Advanced: access on, approve, change actions, remove,
   test.setTimeout(300_000);
   const keeper = accountFor('visitor').address;
   const { page, flags } = await launchWallet('freshBorrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-keepers');
   await connectWallet(page);
   const section = page.getByTestId('settings-keepers');
   const state = section.getByTestId('settings-keepers-state');
@@ -97,7 +97,7 @@ test('with Terms in force, giving a keeper a permission asks for them first; rem
   await sc.diamondWrite('borrower', 'approveKeeper', [keeper, 0x40]);
   await sc.diamondWrite('admin', 'publishTos', [1, keccak256(toHex('alpha05 e2e Terms v1'))]);
   const { page } = await launchWallet('freshBorrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-keepers');
   await connectWallet(page);
   await closeOutOnly(page);
   await page.getByTestId('settings-mode').getByRole('button', { name: 'Advanced' }).click();
@@ -137,7 +137,7 @@ test('while the protocol is paused, the approved keepers stay listed and no chan
   await sc.diamondWrite('borrower', 'approveKeeper', [keeper, 0x40]);
   await sc.diamondWrite('admin', 'pause');
   const { page } = await launchWallet('freshBorrower');
-  await page.goto('/settings');
+  await page.goto('/settings#settings-keepers');
   await connectWallet(page);
   const section = page.getByTestId('settings-keepers');
   await expect(section.getByTestId('settings-keepers-state')).toHaveAttribute('data-count', '1', { timeout: 60_000 });

@@ -723,7 +723,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-528 unit` |  |
 | `PRC-528 functional` |  |
 | `PRC-528 process` | on at least one path |
-| `PRC-528 extra` | with an asset no record names that is asked for, two assets of the same depth compared, a reading by a stranger beside the keeper's in one hour, failing and clearing, a stranger's readings alone across the confidence age, and a reading on a network with public pending transactions while the private route is down |
+| `PRC-528 extra` | with an asset no record names that is asked for, two assets of the same depth compared, a reading by a stranger beside the keeper's in one hour, failing and clearing, a stranger's readings alone across the confidence age, a reading on a network with public pending transactions while the private route is down, a reading on a test network with no private route, and an open send refused on every main network |
 | `PRC-529 unit` |  |
 | `PRC-529 functional` |  |
 | `PRC-529 process` | on at least one path |

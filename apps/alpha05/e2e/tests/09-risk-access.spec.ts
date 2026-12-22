@@ -9,13 +9,14 @@
  * test switches the gate on itself, and the suite reverts the chain after
  * each test, so no other spec and neither project sees it on.
  */
-import { erc20Abi, parseEther, type Hex } from 'viem';
+import { erc20Abi, parseEther, type Hex, zeroAddress } from 'viem';
 import { WETH, postLenderOffer } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
 import { increaseTime, mine } from '../lib/anvil';
 import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField } from '../lib/wizard';
 
 async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -29,11 +30,13 @@ async function openRequest(page: Page, collateral: Hex, amount: string, lock: st
   await page.getByTestId('pick-lending').locator('select').selectOption(WETH);
   await page.getByTestId('pick-collateral').locator('select').selectOption(collateral);
   await page.getByTestId('request-open').click();
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
-  await page.getByTestId('request-amount').fill(amount);
-  await page.getByTestId('request-collateral').fill(lock);
-  await page.getByTestId('request-rate').fill('6');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
+  await (await formField(page, 'request-amount')).fill(amount);
+  await (await formField(page, 'request-collateral')).fill(lock);
+  await (await formField(page, 'request-rate')).fill('6');
+  await (await formField(page, 'request-review')).click();
 }
 
 test('taking an offer the risk level does not cover: the review raises it in place, then the offer can be taken', async ({ launchWallet }) => {
@@ -62,6 +65,8 @@ test('taking an offer the risk level does not cover: the review raises it in pla
   await page.getByTestId('pick-lending').locator('select').selectOption(WETH);
   await page.getByTestId('pick-collateral').locator('select').selectOption(tliq);
 
+  // The connected wallet sees the requirement as soon as the pair is chosen.
+  await expect(page.getByTestId('pair-readiness')).toContainText('This pair needs a higher risk level.', { timeout: 60_000 });
   // The row says a step is needed and keeps the review one tap away.
   const row = page.locator(`[data-offer-id="${offerId}"]`);
   await expect(row).toHaveAttribute('data-risk-step', 'true', { timeout: 60_000 });
@@ -187,3 +192,82 @@ test('an illiquid pair: the level first, then the agreement to that exact pair',
   await finish.getByTestId('risk-back').click();
   await expect(flow.getByTestId('risk-gate')).toHaveCount(0, { timeout: 60_000 });
 });
+
+for (const [path, role] of [['/borrow', 'borrower'], ['/lend', 'lender']] as const) {
+  test(`${path} can review and record the exact pair agreement before entering loan terms`, async ({ launchWallet }) => {
+    const sc = scenario();
+    const mocks = sc.fixture.artifact.testnetMocks as Record<string, Hex>;
+    const account = accountFor(role).address;
+    await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
+    await sc.diamondWrite(role, 'setVaultRiskTier', [2]);
+    await sc.diamondWrite('admin', 'setRiskAccessUnlockCooldown', [600n]);
+
+    const { page, flags } = await launchWallet(role);
+    await page.goto(path);
+    await connectWallet(page);
+    const lending = page.getByTestId('pick-lending').locator('select');
+    const collateral = page.getByTestId('pick-collateral').locator('select');
+    await lending.selectOption(WETH);
+    await collateral.selectOption(mocks.illiquidToken);
+
+    const notice = page.getByTestId('pair-readiness');
+    const open = notice.getByRole('button', { name: 'Review pair agreement' });
+    const dialog = page.getByRole('dialog', { name: 'Review pair agreement' });
+    const sent = flags.sentTransactions;
+    await open.click({ timeout: 60_000 });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.receipt')).toContainText('This exact pair only, for this wallet on Base Sepolia', { timeout: 60_000 });
+    await expect(dialog.locator('.receipt')).toContainText('Wallet prompts: 1.');
+    expect(flags.sentTransactions).toBe(sent);
+    await fitsWidth(page);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(collateral).toHaveValue(mocks.illiquidToken);
+    await open.click();
+    const receiptRpc = /\/rpc\/84532$|^https:\/\/sepolia\.base\.org\/?$/;
+    if (path === '/borrow') {
+      await page.route(receiptRpc, async (route) => {
+        const body = route.request().postDataJSON();
+        const requests: { id: number; method: string }[] = Array.isArray(body) ? body : [body];
+        if (!requests.some((request) => request?.method === 'eth_getTransactionReceipt')) return route.continue();
+        const response = route.request().url().startsWith('http://127.0.0.1:') ? await route.fetch() : null;
+        const received = await response?.json();
+        const replies = Array.isArray(received) ? received : [received];
+        const results = requests.map((request) => request.method !== 'eth_getTransactionReceipt' && response
+          ? replies.find((reply) => reply?.id === request.id)
+          : { jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'Receipt temporarily unavailable in this test' } });
+        await route.fulfill({ response: response ?? undefined, json: Array.isArray(body) ? results : results[0] });
+      });
+    }
+    await dialog.getByRole('button', { name: 'Confirm in wallet' }).click();
+    if (path === '/borrow') {
+      const unknown = dialog.locator('[data-phase="receipt-unknown"]');
+      await expect(unknown).toBeVisible({ timeout: 60_000 });
+      await expect(unknown.getByRole('button', { name: 'Close' })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(unknown).toBeVisible();
+      await page.unroute(receiptRpc);
+      await unknown.getByRole('button', { name: 'Check again' }).click();
+    }
+    const finish = dialog.locator('[data-phase="measured"]');
+    await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
+    await expect(finish).toContainText('Agreement to this pair recorded');
+    expect(flags.sentTransactions).toBe(sent + 1);
+    const pair = { lendAsset: WETH, lendType: 0, lendTokenId: 0n, collAsset: mocks.illiquidToken, collType: 0, collTokenId: 0n, prepayAsset: zeroAddress };
+    expect(await sc.read('isPairConsentPending', [account, pair])).toBe(true);
+    expect(await sc.read('isPairConsentPending', [account, { ...pair, collAsset: mocks.illiquidToken2 }])).toBe(false);
+    const receipt = finish.locator('.receipt');
+    await expect(receipt).toBeHidden();
+    await finish.getByText('View receipt', { exact: true }).click();
+    await expect(receipt).toBeVisible();
+    await finish.getByRole('button', { name: 'Back to pair' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(lending).toHaveValue(WETH);
+    await expect(collateral).toHaveValue(mocks.illiquidToken);
+    await expect(notice).toContainText('Your agreement for this pair takes effect at');
+    await expect(open).toHaveCount(0);
+  });
+}

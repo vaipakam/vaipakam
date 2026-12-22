@@ -36,9 +36,9 @@ type Hex = `0x${string}`;
 
 export const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 
-/** OFF-04: the duration buckets the picker offers; 30 days is the default. */
+/** OFF-04: the duration buckets the picker offers. None is chosen for the
+ *  user: the term is a decision the wizard asks for (#4520). */
 export const DURATION_BUCKETS = [7, 14, 30, 60, 90, 180, 365] as const;
-export const DEFAULT_DURATION_DAYS = 30;
 
 /** OFF-12: how long the request stays open before it lapses unaccepted;
  *  `custom` takes a typed number of days. */
@@ -72,15 +72,26 @@ export interface PostInput {
   tokenId: string;
   /** The yearly rate in percent, as typed ("8.5"). */
   rate: string;
-  durationDays: number;
+  /** OFF-04: the bucket chosen, or null until the user picks one. */
+  durationDays: number | null;
   /** OFF-04: a term typed in days instead of a bucket, when `customTerm`. */
   customTerm: boolean;
   termDays: string;
+  /** #4734 bridge (a borrower's request): the term is set by a date the loan must
+   *  be due by, not typed; the date also sets the request's expiry. */
+  termByDate: boolean;
+  /** The local date (`YYYY-MM-DD`) every part must be due by, when
+   *  `termByDate`. */
+  dueDate: string;
   expiry: ExpiryChoice;
   /** The days typed for a `custom` expiry. */
   expiryDays: string;
   /** OFF-13: the full-term interest floor (the default) or pro-rata. */
   fullTerm: boolean;
+  /** #4733 (a lending offer charging interest for the whole term): the
+   *  offer also takes a borrower asking for a shorter term than its own,
+   *  and that loan runs for the borrower's term. */
+  shorterTerm: boolean;
   allowsPartialRepay: boolean;
   /** OFF-10 (Advanced): the amount is a range. For a request it runs from
    *  `amount` to `amountMax`; for a lending offer `amount` stays the whole
@@ -126,12 +137,15 @@ export const DEFAULT_INPUT: PostInput = {
   collateral: '',
   tokenId: '',
   rate: '',
-  durationDays: DEFAULT_DURATION_DAYS,
+  durationDays: null,
   customTerm: false,
   termDays: '',
+  termByDate: false,
+  dueDate: '',
   expiry: '7d',
   expiryDays: '',
   fullTerm: true,
+  shorterTerm: false,
   allowsPartialRepay: false,
   ranged: false,
   amountMax: '',
@@ -181,9 +195,16 @@ export function shownFillMode(chosen: FillMode, ranged: boolean): FillMode {
  *  or the floor collateral above what is locked. */
 export type RangeError = 'max-below-min' | 'floor-above-lock';
 
-export function rangeError(amount: bigint, amountMax: bigint, collateral: bigint, floor: bigint): RangeError | null {
-  if (amountMax < amount) return 'max-below-min';
-  if (floor > collateral) return 'floor-above-lock';
+/**
+ * Each half of the range is checked from its own two figures, so the amount
+ * step can refuse a reversed range before any collateral is typed (#4520,
+ * RB-WIZARD: Next stays on a step whose values do not stand). A figure not
+ * yet read (`null`) leaves only its own half unchecked. A floor left empty
+ * is passed as `null`: the whole lock is the floor then.
+ */
+export function rangeError(amount: bigint | null, amountMax: bigint | null, collateral: bigint | null, floor: bigint | null): RangeError | null {
+  if (amount !== null && amountMax !== null && amountMax < amount) return 'max-below-min';
+  if (collateral !== null && floor !== null && floor > collateral) return 'floor-above-lock';
   return null;
 }
 
@@ -311,6 +332,9 @@ export interface ParsedPost {
   durationDays: number;
   expiry: ExpiryChoice;
   fullTerm: boolean;
+  /** #4733: a lending offer that also takes a shorter term (the protocol's
+   *  "this term or shorter" mark); false everywhere else. */
+  shorterTerm: boolean;
   allowsPartialRepay: boolean;
 }
 
@@ -365,6 +389,23 @@ export function lifecycleTerms(p: Pick<PostInput, 'fullTerm' | 'allowsPartialRep
 
 export type LifecycleTerms = ReturnType<typeof lifecycleTerms>;
 
+/** #4733 — the protocol's "this term or shorter" mark on a lender's offer
+ *  (`LIFECYCLE_FLEX_SHORTER_TERM`). */
+export const LIFECYCLE_FLEX_SHORTER_TERM = 4;
+
+/** Whether this post may offer "this term or shorter": a lending offer that
+ *  charges interest for the whole term. A pro-rata offer already takes a
+ *  shorter term (#3615), and the protocol refuses the mark on it. */
+export function shorterTermApplies(side: PostSide, fullTerm: boolean): boolean {
+  return side === 'lender' && fullTerm;
+}
+
+/** The lifecycle flex the post sends: only the shorter-term mark, and only
+ *  where it applies, so a stale choice left on the form is never sent. */
+export function lifecycleFlexOf(p: Pick<ParsedPost, 'fullTerm' | 'shorterTerm'>, side: PostSide): number {
+  return p.shorterTerm && shorterTermApplies(side, p.fullTerm) ? LIFECYCLE_FLEX_SHORTER_TERM : 0;
+}
+
 /**
  * The protocol call for this request or offer (`createOffer`'s
  * parameters). The range fields carry the range (equal ends for a single
@@ -411,8 +452,9 @@ export function createParams(p: ParsedPost, pair: PostPair, expiry: bigint, side
     allowsParallelSale: false,
     refinanceTargetLoanId: 0n,
     ...lifecycleTerms(p),
-    // #3621 — this app posts no lender "either" offers.
-    lifecycleFlex: 0,
+    // #3621 — this app posts no lender "either" offers (bits 1 and 2).
+    // #4733 — a lender's full-term offer may carry "this term or shorter".
+    lifecycleFlex: lifecycleFlexOf(p, side),
     integrator,
     linkKind: 0, // #3635 A — no market link
     linkMarginBps: 0,

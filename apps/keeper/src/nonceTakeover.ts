@@ -175,8 +175,48 @@ export interface ReconcileDeps {
 }
 
 export type ReconcileResult =
-  | { ok: true; mined: number; pending: number; filled: { nonce: number; outcome: FillOutcome }[] }
+  | {
+      ok: true;
+      mined: number;
+      pending: number;
+      filled: { nonce: number; outcome: FillOutcome }[];
+      /** #4783 — the sender pool's accounts, reconciled after the primary
+       *  key's on the same network (the numbers above are the primary's). */
+      senders?: readonly SenderReconciled[];
+    }
   | { ok: false; reason: string };
+
+/** One sender-pool account's takeover result (#4783). */
+export interface SenderReconciled {
+  address: Address;
+  mined: number;
+  pending: number;
+  filled: { nonce: number; outcome: FillOutcome }[];
+}
+
+/**
+ * #4783 — reconcile every account the keeper may sign with on one network:
+ * the primary key first, then each sender-pool account in order. The network
+ * is done only when every account is, so the takeover record stays keyed by
+ * network and needs no new column. The first account that is not done stops
+ * the walk and its reason names the account (an address, never a key).
+ */
+export async function reconcileAccounts(
+  accounts: readonly Address[],
+  reconcileOne: (address: Address) => Promise<ReconcileResult>,
+): Promise<ReconcileResult> {
+  if (accounts.length === 0) return { ok: false, reason: 'no signing account to reconcile' };
+  const [primary, ...rest] = accounts;
+  const first = await reconcileOne(primary);
+  if (!first.ok || rest.length === 0) return first;
+  const senders: SenderReconciled[] = [];
+  for (const address of rest) {
+    const r = await reconcileOne(address);
+    if (!r.ok) return { ok: false, reason: `sender ${address}: ${r.reason}` };
+    senders.push({ address, mined: r.mined, pending: r.pending, filled: r.filled });
+  }
+  return { ...first, senders };
+}
 
 /** Reconcile one network, following {@link planNonceFills}. Never throws. */
 export async function reconcileNetwork(deps: ReconcileDeps): Promise<ReconcileResult> {
@@ -369,7 +409,14 @@ export async function runNonceTakeoverStep(deps: TakeoverStepDeps): Promise<Map<
     console.log(
       `[keeper] nonce takeover on ${network.name} (${network.id}): mined ${result.mined}, pending ${result.pending}, filled ${
         result.filled.map((f) => `${f.nonce}:${f.outcome}`).join(' ') || 'none'
-      }`,
+      }${(result.senders ?? [])
+        .map(
+          (s) =>
+            `; sender ${s.address}: mined ${s.mined}, pending ${s.pending}, filled ${
+              s.filled.map((f) => `${f.nonce}:${f.outcome}`).join(' ') || 'none'
+            }`,
+        )
+        .join('')}`,
     );
     try {
       await deps.record.close(deps.lease, deps.acquiredAt, network.id, now());

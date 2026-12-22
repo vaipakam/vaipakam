@@ -430,21 +430,25 @@ describe('the alert phrase requests (#3346)', () => {
   };
 
   it('verifies only for the phrase whose fingerprint was signed', async () => {
-    const fingerprint = alertPhraseFingerprint(KEY, 'blue heron');
+    const fingerprint = alertPhraseFingerprint(KEY, 'blue heron', 0);
     const message = buildAlertPhraseMessage(ACCOUNT_A.address, CHAIN_ID, fingerprint, NOW, KEY_HASH);
     // The signed text never carries the phrase.
     expect(message).not.toContain('blue heron');
     const req = parse(await ACCOUNT_A.signMessage({ message }));
     expect((await verifySignedLinkRequest(req, NOW, EMPTY_ENV, { action: 'set-phrase', fingerprint }, NEVER)).ok).toBe(true);
-    const other = alertPhraseFingerprint(KEY, 'red kite');
+    const other = alertPhraseFingerprint(KEY, 'red kite', 0);
     const v = await verifySignedLinkRequest(req, NOW, CHAIN_ENV, { action: 'set-phrase', fingerprint: other }, DENY);
     expect(v.ok).toBe(false);
+    // #4888 — the same phrase with a marker the owner did not sign is refused.
+    const otherMarker = alertPhraseFingerprint(KEY, 'blue heron', 2);
+    const w = await verifySignedLinkRequest(req, NOW, CHAIN_ENV, { action: 'set-phrase', fingerprint: otherMarker }, DENY);
+    expect(w.ok).toBe(false);
   });
 
   it("a contract wallet's approval of the text naming one network is refused for another", async () => {
     // The approval the contract gives is over the exact text, which names
     // its network; the checker stands in for that network's contract.
-    const fingerprint = alertPhraseFingerprint(KEY, 'blue heron');
+    const fingerprint = alertPhraseFingerprint(KEY, 'blue heron', 0);
     const approved = buildAlertPhraseMessage(ACCOUNT_A.address, CHAIN_ID, fingerprint, NOW, KEY_HASH);
     const checker: ChainSigChecker = async (_rpc, chainId, _wallet, message) => chainId === CHAIN_ID && message === approved;
     const env = { RPC_BASE_SEPOLIA: 'http://rpc.test', RPC_ARB_SEPOLIA: 'http://rpc2.test' } as Env;

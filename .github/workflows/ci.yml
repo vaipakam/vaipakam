@@ -142,13 +142,13 @@ on:
   pull_request:
     branches: [main]
   push:
-    # main, plus the session branches builders and wave assemblers push to
-    # (`claude/<topic>`). A push to such a branch runs the same graph a PR
-    # would, so work is checked in CI without opening a per-task PR (owner
-    # decision 2026-12-13). A branch that already has an open PR is checked
-    # by that PR's run, so detect-changes skips the push run there (see
-    # `pr_open` below) and minutes are not spent twice on one commit.
-    branches: [main, 'claude/**']
+    # main only (owner decision 2026-12-15): wave and basket parts are
+    # reviewed by Codex as draft PRs into their wave branch and run no CI;
+    # the wave PR into main runs the whole graph. Run it on any branch by
+    # hand with workflow_dispatch. (2026-12-13 to 12-15 pushes to
+    # `claude/**` ran here too; the push-branch handling below is kept for
+    # a dispatch or a future branch list and is idle otherwise.)
+    branches: [main]
   schedule:
     # Weekly safety scan — inherited from the retired codeql.yml. The
     # CodeQL pack itself updates between PRs, so a clean main can grow
@@ -163,6 +163,17 @@ on:
     # end-of-step per CLAUDE.md policy.
     - cron: '17 6 * * 1'   # Mondays 06:17 UTC (inherited slot)
   workflow_dispatch:
+    inputs:
+      diff_against_main:
+        # The bot pull requests (translations, release notes) are opened
+        # with the workflow token, which starts no pull_request run, so
+        # their workflows dispatch this one on the bot branch. With this
+        # set, the run judges the branch's changes against its merge base
+        # with main, as a pull request's run would, instead of running the
+        # whole graph. Ignored on main.
+        description: 'Judge the branch against its merge base with main (as a PR run would)'
+        type: boolean
+        default: false
 
 concurrency:
   # Per-ref serialisation — a new push to the same branch cancels the previous
@@ -260,6 +271,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          DISPATCH_DIFF_AGAINST_MAIN: ${{ inputs.diff_against_main }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
@@ -299,8 +311,16 @@ jobs:
           # safety-net behaviour (catches submodule drift, dep-bump-
           # triggered failures, new CodeQL-pack rules); manual dispatch
           # is the operator saying "run the full thing now anyway".
+          # A dispatch asked to diff against main on a branch other than
+          # main falls through to the branch comparison below instead.
+          DISPATCH_DIFF=false
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] \
+              && [ "${DISPATCH_DIFF_AGAINST_MAIN:-false}" = "true" ] \
+              && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            DISPATCH_DIFF=true
+          fi
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ] \
-              || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              || { [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "$DISPATCH_DIFF" = "false" ]; }; then
             echo "Schedule/manual trigger — treating everything as changed"
             # Every output the jobs below gate on must be set here, or the
             # weekly safety net silently skips that job while reporting
@@ -1321,6 +1341,17 @@ jobs:
             echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
           fi
 
+      # The spend-capped Claude API jobs (translations, release-note intros)
+      # and the translation scripts' pure parts. No network, no key.
+      - name: Typecheck — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs typecheck
+
+      - name: Unit tests — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs test
+
+      - name: Unit tests — packages/i18n (translation scripts)
+        run: pnpm --filter @vaipakam/i18n test
+
       - name: Typecheck — packages/push
         run: pnpm --filter @vaipakam/push typecheck
 
@@ -1338,6 +1369,19 @@ jobs:
 
       - name: Typecheck — apps/app (tsc -b --noEmit + lint + i18n guards)
         run: pnpm --filter @vaipakam/app typecheck
+
+      - name: Alpha06 regression tests and production build
+        run: |
+          pnpm --filter @vaipakam/alpha06 test
+          pnpm --filter @vaipakam/alpha06 build
+
+      # The shared wallet-list format both alpha05 and alpha06 import (#4811,
+      # #4834): its own typecheck and tests, so a change to it is checked
+      # where it is made, whichever app consumes it.
+      - name: Typecheck and tests — packages/wallet-lists
+        run: |
+          pnpm --filter @vaipakam/wallet-lists typecheck
+          pnpm --filter @vaipakam/wallet-lists test
 
       - name: Typecheck — apps/alpha05 (tsc -b --noEmit + lint + word-budget guard)
         run: pnpm --filter @vaipakam/alpha05 typecheck
@@ -1855,6 +1899,25 @@ jobs:
 
       - name: Certificate watch tests
         run: node --test ops/cert-watch/test/*.test.mjs
+
+  # The machine cross-watch (#4429, ops/cross-watch): the silence and
+  # recovery rule, the SSH greeting probe against local servers, and that no
+  # host or token reaches a log. No dependencies and seconds to run, so not
+  # path-gated.
+  cross-watch:
+    name: machine cross-watch (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Cross-watch tests
+        run: node --test ops/cross-watch/test/*.test.mjs
 
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract

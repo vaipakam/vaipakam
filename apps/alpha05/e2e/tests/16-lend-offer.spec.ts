@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { chooseTerm, formField, openStep } from '../lib/wizard';
 
 /** Nothing on the page is wider than the window (a phone never scrolls sideways). */
 async function fitsWidth(page: Page): Promise<void> {
@@ -31,7 +32,9 @@ async function openForm(page: Page, collateral: Hex): Promise<void> {
   await page.getByTestId('lend-offer-open').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Your lending offer' })).toBeVisible();
   // The terms offered are the protocol's own, read before a review opens.
-  await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
+  await expect(await formField(page, 'request-duration')).toContainText('30 days', { timeout: 60_000 });
+  // #4520: no term is chosen for the user; this spec posts for 30 days.
+  await chooseTerm(page, '30 days');
 }
 
 interface StoredOffer {
@@ -66,26 +69,28 @@ test('a lender posts their own offer: exact figures, an exact approval of the am
   await openForm(page, tliq);
 
   // The amount is what posting locks, so the form shows the wallet's balance of it.
-  await expect(page.getByText('Your wallet holds')).toBeVisible();
-  await expect(page.getByTestId('request-amount-all')).toBeVisible();
+  await openStep(page, 'amount');
+  await expect(page.getByText('available in your wallet.')).toBeVisible();
+  await expect(await formField(page, 'request-amount-all')).toBeVisible();
+  await openStep(page, 'collateral');
   await expect(page.getByText('The exact amount a borrower locks in their vault to take your offer.')).toBeVisible();
   // Exact parsing: more decimals than the token has are refused, not rounded.
-  await page.getByTestId('request-amount').fill('0.1234567890123456789');
-  await page.getByTestId('request-amount').blur();
+  await (await formField(page, 'request-amount')).fill('0.1234567890123456789');
+  await (await formField(page, 'request-amount')).blur();
   await expect(page.getByText('has 18 decimals; enter at most that many.')).toBeVisible();
-  await page.getByTestId('request-amount').fill('0.2');
-  await page.getByTestId('request-collateral').fill('1500');
-  await page.getByTestId('request-rate').fill('6.5');
-  await page.getByTestId('request-duration').getByRole('radio', { name: '14 days' }).check();
-  await page.getByTestId('request-expiry').selectOption('1d');
-  await page.getByTestId('request-partial').check();
+  await (await formField(page, 'request-amount')).fill('0.2');
+  await (await formField(page, 'request-collateral')).fill('1500');
+  await (await formField(page, 'request-rate')).fill('6.5');
+  await (await formField(page, 'request-duration')).getByRole('radio', { name: '14 days' }).check();
+  await (await formField(page, 'request-expiry')).selectOption('1d');
+  await (await formField(page, 'request-partial')).check();
   await expect(page.getByTestId('request-summary')).toContainText('you lend 0.2');
   await fitsWidth(page);
 
   // On a phone the primary action rests above the bottom bar, full width.
   if (testInfo.project.name === 'phone') {
     expect(await page.locator('.thumb-action').evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
-    const button = await page.getByTestId('request-review').boundingBox();
+    const button = await (await formField(page, 'request-review')).boundingBox();
     expect(button!.width).toBeGreaterThan(300);
   }
   await page.getByRole('button', { name: 'Review offer' }).click();
@@ -159,7 +164,7 @@ test('a lender posts their own offer: exact figures, an exact approval of the am
   // #3761: the Lend form opens on Auto-lend; this flow posts a one-time offer.
   await page.getByTestId('lend-choice-once').check();
   await page.getByTestId('lend-offer-open').click();
-  await expect(page.getByTestId('request-amount')).toHaveValue('');
+  await expect(await formField(page, 'request-amount')).toHaveValue('');
 });
 
 test('an offer the wallet cannot fund is blocked in place, changing it keeps what was typed, and Advanced offers the schedule and tariff', async ({ launchWallet }) => {
@@ -172,28 +177,28 @@ test('an offer the wallet cannot fund is blocked in place, changing it keeps wha
   const { page, flags } = await launchWallet('visitor', { advanced: true });
   await openForm(page, tliq);
   // In Advanced a lender's form offers the interest schedule and the tariff.
-  await expect(page.getByTestId('request-cadence')).toContainText('Interest schedule');
-  await expect(page.getByTestId('request-tariff')).toContainText('Full fee tariff');
+  await expect(await formField(page, 'request-cadence')).toContainText('Interest schedule');
+  await expect(await formField(page, 'request-tariff')).toContainText('Full fee tariff');
   // Errors wait until a review is asked; then every field names its own.
-  await page.getByTestId('request-review').click();
+  await (await formField(page, 'request-review')).click();
   await expect(page.getByText('Enter an amount.').first()).toBeVisible();
-  await page.getByTestId('request-rate').fill('101');
+  await (await formField(page, 'request-rate')).fill('101');
   await expect(page.getByText('The highest rate an offer may carry is 100% a year.')).toBeVisible();
-  await page.getByTestId('request-expiry').selectOption('custom');
-  await page.getByTestId('request-expiry-days').fill('400');
-  await page.getByTestId('request-expiry-days').blur();
+  await (await formField(page, 'request-expiry')).selectOption('custom');
+  await (await formField(page, 'request-expiry-days')).fill('400');
+  await (await formField(page, 'request-expiry-days')).blur();
   await expect(page.getByText('An offer can stay open for at most 365 days.')).toBeVisible();
-  await page.getByTestId('request-expiry-days').fill('10');
+  await (await formField(page, 'request-expiry-days')).fill('10');
 
-  await page.getByTestId('request-amount').fill(asked);
-  await page.getByTestId('request-collateral').fill('900000');
-  await page.getByTestId('request-rate').fill('4');
+  await (await formField(page, 'request-amount')).fill(asked);
+  await (await formField(page, 'request-collateral')).fill('900000');
+  await (await formField(page, 'request-rate')).fill('4');
   // Pro-rata (#3615): the term becomes the longest the lender lends for.
-  await expect(page.getByTestId('request-prorata-term')).toHaveCount(0);
-  await page.getByTestId('request-prorata').check();
-  await expect(page.getByTestId('request-prorata-term')).toContainText('the term you set is the longest you lend for');
-  await expect(page.getByTestId('request-prorata-term')).toContainText('A borrower who takes your offer directly gets your whole term.');
-  await page.getByTestId('request-review').click();
+  await expect(await formField(page, 'request-prorata-term')).toHaveCount(0);
+  await (await formField(page, 'request-prorata')).check();
+  await expect(await formField(page, 'request-prorata-term')).toContainText('the term you set is the longest you lend for');
+  await expect(await formField(page, 'request-prorata-term')).toContainText('A borrower who takes your offer directly gets your whole term.');
+  await (await formField(page, 'request-review')).click();
   const flow = page.locator('.post-request');
   await expect(flow).toContainText('this offer locks', { timeout: 60_000 });
   await expect(flow.locator('.receipt')).toContainText(/With pro-rata interest, \d+ days is the longest you lend for/);
@@ -203,7 +208,7 @@ test('an offer the wallet cannot fund is blocked in place, changing it keeps wha
   await fitsWidth(page);
 
   await flow.getByTestId('request-edit').click();
-  await expect(page.getByTestId('request-amount')).toHaveValue(asked);
-  await expect(page.getByTestId('request-rate')).toHaveValue('4');
+  await expect(await formField(page, 'request-amount')).toHaveValue(asked);
+  await expect(await formField(page, 'request-rate')).toHaveValue('4');
   expect(flags.sentTransactions).toBe(0);
 });

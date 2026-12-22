@@ -18,6 +18,8 @@ export function WhyLink({
   detailKey,
   vars,
   extra,
+  inline = false,
+  contextId,
 }: {
   summaryKey: CopyKey;
   detailKey: CopyKey;
@@ -25,6 +27,10 @@ export function WhyLink({
   vars?: Readonly<Record<string, string>>;
   /** A sentence appended after the summary (already translated). */
   extra?: string;
+  /** Render inside a line that already supplies its own container. */
+  inline?: boolean;
+  /** ID of existing visible text that labels this topic, such as a wizard heading. */
+  contextId?: string;
 }) {
   const { entry, text, format } = useCopy();
   const { open } = useHelp();
@@ -33,22 +39,27 @@ export function WhyLink({
   const summary = vars ? { ...entry(summaryKey), text: format(summaryKey, vars) } : entry(summaryKey);
   if (summary.tier === 'C') throw new Error(`WhyLink: "${summaryKey}" is tier C and cannot be inline`);
   if (entry(detailKey).tier !== 'C') throw new Error(`WhyLink: "${detailKey}" must be tier C`);
+  const button = (
+    <button
+      ref={ref}
+      type="button"
+      className="why-link"
+      aria-label={text('help.why')}
+      aria-describedby={contextId ?? summaryId}
+      onClick={() => open({ kind: 'copy', summaryKey, detailKey, vars, returnTo: ref.current })}
+    >
+      <Icon meaning="why" size={18} />
+    </button>
+  );
+  if (contextId) return button;
+  const Line = inline ? 'span' : 'p';
   return (
-    <p className={`why ${summary.tier === 'A' ? 'tier-a' : 'tier-b'}`}>
+    <Line className={`why ${summary.tier === 'A' ? 'tier-a' : 'tier-b'}`}>
       <span id={summaryId}>
         {summary.text}
         {extra ? ` ${extra}` : ''}
       </span>{' '}
-      <button
-        ref={ref}
-        type="button"
-        className="why-link"
-        aria-label={text('help.why')}
-        aria-describedby={summaryId}
-        onClick={() => open({ kind: 'copy', summaryKey, detailKey, vars, returnTo: ref.current })}
-      >
-        <Icon meaning="why" size={18} />
-      </button>
-    </p>
+      {button}
+    </Line>
   );
 }

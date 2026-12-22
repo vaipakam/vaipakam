@@ -21,6 +21,7 @@
     "e2e:typecheck": "tsc -p e2e/tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@vaipakam/wallet-lists": "workspace:*",
     "@tanstack/react-query": "^5.100.1",
     "@vaipakam/contracts": "workspace:*",
     "@vaipakam/i18n": "workspace:*",
@@ -30,6 +31,7 @@
     "connectkit": "^1.9.2",
     "i18next": "^26.0.8",
     "i18next-browser-languagedetector": "^8.2.1",
+    "lightweight-charts": "^5",
     "mdast-util-from-markdown": "^2.0.3",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

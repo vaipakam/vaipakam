@@ -79,6 +79,10 @@ export const NOTIF_KINDS = [
   'slot_terms',
   'protection_lowered',
   'protection_changed',
+  // #4890 — every other step of a protected account's change (requested,
+  // replaced, cancelled, removed, completed), named by the one classifier
+  // the keeper's chat and push alerts read too.
+  'protection_step',
   // #3808 — a protected owner's gather of a loan into a borrowing that
   // carries an exit instruction waits the account's delay. The row is
   // written when it is queued and UPDATED IN PLACE when it joins, is
@@ -342,6 +346,9 @@ export interface NotifSourceLog {
   args: Record<string, unknown>;
   blockNumber: bigint;
   logIndex: number;
+  /** The transaction, where the reader has it (#4890: a vault role change
+   *  restating a specific step in the same transaction is not written). */
+  transactionHash?: string | null;
 }
 
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
@@ -911,6 +918,9 @@ const REPLAYED_KINDS: ReadonlySet<string> = new Set([
   // The vault's manager or recovery change: the archive holds it since the
   // vault-event scan writes the emitter-checked rows (vaultEventScan.ts).
   'ProtectionRoleChanged',
+  // #4890 — every protection step written as a `protection_step` row: the
+  // vault's own (emitter-checked, like the role change) and the Diamond's.
+  ...PROTECTION_STEP_ROW_EVENTS,
   'LoanInitiatedDetails',
   // #3808 — the events that close a waiting gather's row.
   'BorrowingLoanAdded',
@@ -958,16 +968,29 @@ export async function replayNotificationsFromArchive(
   // other kinds costs nothing that matters.
   const rows = await db
     .prepare(
-      `SELECT kind, args_json, block_number, log_index, block_at FROM activity_events
+      `SELECT kind, args_json, block_number, log_index, block_at, tx_hash FROM activity_events
         WHERE chain_id = ? AND block_number > ? AND block_number <= ?
         ORDER BY block_number, log_index`,
     )
     .bind(chainId, Number(afterBlock), Number(throughBlock))
-    .all<{ kind: string; args_json: string; block_number: number; log_index: number; block_at: number }>();
+    .all<{
+      kind: string;
+      args_json: string;
+      block_number: number;
+      log_index: number;
+      block_at: number;
+      tx_hash: string | null;
+    }>();
   for (const r of rows.results ?? []) {
     if (!REPLAYED_KINDS.has(r.kind)) continue;
     const blockNumber = BigInt(r.block_number);
-    logs.push({ eventName: r.kind, args: reviveArchiveArgs(r.args_json), blockNumber, logIndex: r.log_index });
+    logs.push({
+      eventName: r.kind,
+      args: reviveArchiveArgs(r.args_json),
+      blockNumber,
+      logIndex: r.log_index,
+      transactionHash: r.tx_hash,
+    });
     blockTimestamps.set(blockNumber, r.block_at);
   }
   if (logs.length === 0) return 0;
@@ -1118,6 +1141,7 @@ import {
   planOwnerNotifications as planSharedOwnerNotifications,
 } from '@vaipakam/lib/rewardOwnerNotifications';
 import {
+  PROTECTION_STEP_ROW_EVENTS,
   TERMS_ALERT_EVENTS,
   loanOpenedTermsData,
   planTermsAlertNotifications,

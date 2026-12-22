@@ -30,9 +30,7 @@ A described capability does not establish deployment or keeper activation.
   wants capital available only to one slot must constrain the other slots'
   exposure; the protocol does not earmark a second copy of that capital.
 - Takeover, final roll, and eligible held-payment recommit use the same balance.
-  An owner's roll permission never grants claims or withdrawals. Returned money
-  does not gain a separate automatic re-lending choice merely because that
-  choice is planned; the additional choice is not built at this source cutoff.
+  Re-lending follows the slot choice described below.
 - The number of active slots per lending asset defaults to sixteen, governed
   between eight and thirty-two. Their end windows may span at most four
   distinct closing days, governed between two and four. These bounds limit
@@ -92,8 +90,8 @@ A described capability does not establish deployment or keeper activation.
   transaction. Independent vault checks reject short delivery and repayment.
   Other platform actions and reads are unavailable while the loan is open.
   There is no persistent loan, position token, lien or change to lent capital.
-  Fresh deployments are required; app discovery and capacity reporting are
-  separate capabilities. See [December 7](../ReleaseNotes/ReleaseNotes-2026-12-07.md).
+  Fresh deployments are required. Alpha05 now reports consent and draw
+  eligibility separately and offers reviewed consent changes. See [December 7](../ReleaseNotes/ReleaseNotes-2026-12-07.md).
 
 ## Capital waiting time
 
@@ -188,3 +186,20 @@ A described capability does not establish deployment or keeper activation.
   insufficient activity until twenty usable days accumulate. This mean of
   daily market shares differs from the wallet's ratio of sums in the
   [activity statement](ActivityStatements.md#the-wallets-own-share-of-money-lent).
+
+## Re-lending and waiting balance evidence
+
+A slot's “lend again what comes back” choice permits anyone to roll repaid
+money or re-commit eligible held payments into that owner's shared lending
+balance. If off, only the owner may do so. A slot without an end date defaults
+on and a slot with an end date defaults off. Edits retain the owner's choice
+and cancellation clears it. A sold position never rolls. Separate keeper
+arming, account restrictions and value bounds still apply.
+
+Alpha05 shows waiting balance and its amount-weighted age, actual flash
+eligibility, owner fee and receipts to date and over the last 30 days. The
+30-day window ends at the latest indexed chain time. Incomplete history
+withholds the sum. Outside-venue holding remains unavailable at this cutoff.
+A balance known to have no draws receives nothing while it waits. Consent and
+fees are reviewed with no prefilled price or acceptance. The receipt records
+what changed and an unread setting is shown as unknown.

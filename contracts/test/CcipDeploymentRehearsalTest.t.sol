@@ -26,6 +26,7 @@ import {
 
 import {ConfigureCcip} from "../script/ConfigureCcip.s.sol";
 import {MockCcipRouter} from "./mocks/MockCcipRouter.sol";
+import {CcipGas} from "../script/lib/CcipGas.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
@@ -109,7 +110,8 @@ contract CcipDeploymentRehearsalTest is Test {
     bytes32 internal constant REWARD_CHANNEL =
         keccak256("vaipakam.ccip.channel.vpfi-reward");
 
-    uint256 internal constant GAS = 400_000;
+    // The limit DeployCrosschain gives every reward messenger.
+    uint256 internal constant GAS = CcipGas.DEST_GAS_LIMIT;
     uint64 internal constant TIMEOUT = 15 minutes;
 
     // Design §10 starting rate-limit values.

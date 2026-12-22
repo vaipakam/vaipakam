@@ -1,6 +1,10 @@
+import { useFormPair } from '../../shared/markets/useFormPair';
+import { useMarketSelection } from '../../shared/markets/useMarketSelection';
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
+import { useMode } from '../../app/ModeContext';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain } from '../../chain/chains';
 import { AcceptOffer, LEND_ACCEPT_KEY } from '../../shared/accept/AcceptOffer';
@@ -10,6 +14,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { loadLastPair, saveLastPair, suggestedAssets } from '../../shared/offers/assets';
 import { readMatches } from '../../shared/offers/matches';
 import { MatchingOffers, type MatchesView } from '../../shared/offers/MatchingOffers';
+import { PairBrowser } from '../../shared/markets/PairBrowser';
 import { PairPicker } from '../../shared/offers/PairPicker';
 import { useScreenChain } from '../../shared/reads/chainRead';
 import { useTokenMeta } from '../../shared/reads/tokens';
@@ -17,8 +22,9 @@ import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
 import { useTerms } from '../../shared/terms/useTerms';
 import { useTermsGate } from '../../shared/terms/useTermsGate';
-import { useStoredValue } from '../../shared/tx/txStore';
+import { useStoredValue, useTxEntry } from '../../shared/tx/txStore';
 import { Notice } from '../../shared/ui/Notice';
+import { PairReadinessHint } from '../../shared/risk/PairReadinessHint';
 import { StepNav } from '../../shared/ui/StepNav';
 import { useAssetStandard } from '../../shared/nft/useStandard';
 import { TakeNowChoice } from '../../shared/post/TakeNowChoice';
@@ -34,7 +40,7 @@ import type { PostDraft } from '../../shared/post/postReview';
 import { indexerPositionFlowReader } from '../../shared/offers/positionFlow';
 import { LendChoice } from '../../shared/autolend/LendChoice';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
-import { AUTOLEND_KEY, AutoLendForm } from '../../shared/autolend/AutoLendForm';
+import { AUTOLEND_BALANCE_CHOICE_KEY, AUTOLEND_KEY, AutoLendForm } from '../../shared/autolend/AutoLendForm';
 import { lendConsentForm } from '../../shared/autolend/consentForm';
 import { loadRemembered, rememberRuns, type LendPreset } from '../../shared/autolend/preset';
 import { AutoLendSetup } from '../../shared/autolend/AutoLendSetup';
@@ -76,6 +82,7 @@ function initialPair(chainId: number, suggested: readonly { address: Hex }[]): {
  */
 export function LendPage() {
   const { text, format } = useCopy();
+  const { isAdvanced } = useMode();
   const { status, chainId, address } = useAccount();
   const connected = status === 'connected';
   const walletChain = getSupportedChain(chainId);
@@ -107,8 +114,10 @@ export function LendPage() {
   const [autoComposing, setAutoComposing] = useStoredValue<boolean>(`${AUTOLEND_KEY}:composing`);
   const [autoDraft, setAutoDraft] = useStoredValue<AutoLendDraft>(`${AUTOLEND_KEY}:draft`);
   const [pendingAuto, setPendingAuto] = useStoredValue<AutoLendDraft>(`${AUTOLEND_KEY}:pending`);
+  const [marketEnd, setMarketEnd] = useState<{ key: string; date: string } | null>(null);
   const [, setAutoTyped] = useStoredValue<AutoLendInput>(`${AUTOLEND_KEY}:input`);
   const [, setAutoPreset] = useStoredValue<LendPreset>(`${AUTOLEND_KEY}:preset`);
+  const [, setAutoBalanceChoice] = useStoredValue<string>(AUTOLEND_BALANCE_CHOICE_KEY);
   /** #3761 — the form this deployment asks with, and the choice it opens on:
    *  the lender's last one on this device, else Auto-lend (pre-selected), or
    *  nothing in the "choose one" form. */
@@ -133,7 +142,13 @@ export function LendPage() {
   // #4100 — "Start again" from a balance card opens on its asset.
   const startAgain = useStartAgain();
   const startPair = chain ? startAgainPair(startAgain.want, chain.chainId, loadLastPair(LEND_PAIR_STORE, chain.chainId)) : null;
-  const pair = chain ? (pairByChain[chain.chainId] ?? startPair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const selection = useMarketSelection(chain?.chainId, false);
+  const fromMarket = kit.handoff ? undefined : selection;
+  const autoOpen = autoComposing === true || autoDraft !== null;
+  const offering = composing === true || draft !== null || choice !== null || autoOpen;
+  const flowOpen = taking !== null || offering;
+  const selected = chain ? (pairByChain[chain.chainId] ?? startPair ?? fromMarket?.pair ?? kitPair(initialPair(chain.chainId, suggested))) : { lending: null, collateral: null };
+  const pair = useFormPair(LEND_PAIR_STORE, chain?.chainId, flowOpen, selected, fromMarket?.pair);
   const setPair = (next: { lending: Hex | null; collateral: Hex | null }) => {
     if (!chain) return;
     if (startAgain.want !== null) startAgain.clear();
@@ -165,9 +180,6 @@ export function LendPage() {
   const meta = metaRead.data;
 
   const termsOpen = termsGate.session !== null;
-  const autoOpen = autoComposing === true || autoDraft !== null;
-  const offering = composing === true || draft !== null || choice !== null || autoOpen;
-  const flowOpen = taking !== null || offering;
   // #3624: whether Auto-lend can run on this network and whether the wallet
   // already has one on this pair, read before the choice is offered.
   const lendChoice = useOwnRead<LendChoiceFacts>(
@@ -218,6 +230,7 @@ export function LendPage() {
   // the defaults (the review still reads the record it replaces).
   const prefillPending = lendChoice.state === 'reading' || (stopped !== null && lendingDecimals === null && !decimalsUnread);
 
+  const marketId = [chain?.chainId, address, pair.lending, pair.collateral].join(':');
   const termsUnknown = connected && walletChain !== null && terms.state === 'failed';
   const takeDisabled = !connected || walletChain === null || terms.state !== 'ready' || termsOpen;
   // Auto-lend is new exposure too (OFF-35): Terms are accepted first.
@@ -229,7 +242,12 @@ export function LendPage() {
     }
     setAutoDraft(next);
   };
-  const step = taking !== null || draft !== null || choice !== null || autoDraft !== null ? 2 : ready ? 1 : 0;
+  // #4520: four stages, the same in both modes: the pair, the amount and
+  // terms, the review, then the signature once a wallet step has begun.
+  const entries = [useTxEntry(LEND_OFFER_KEY), useTxEntry(LEND_ACCEPT_KEY), useTxEntry(AUTOLEND_KEY)];
+  const signing = entries.some((e) => e.phase.kind !== 'idle' && e.phase.kind !== 'review');
+  const reviewing = taking !== null || draft !== null || choice !== null || autoDraft !== null;
+  const step = reviewing ? (signing ? 3 : 2) : ready ? 1 : 0;
   // OFF-06: an offer lends an ERC-20 against ERC-20 collateral here; what
   // each leg's contract claims is read, and an unread standard offers no
   // offer rather than a guessed one.
@@ -240,13 +258,26 @@ export function LendPage() {
 
   return (
     <main className="page lend" aria-labelledby="lend-title">
-      <h1 id="lend-title">{text('lend.title')}</h1>
-      <p className="tier-a">{text('lend.intro')}</p>
-      <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
-      <p className="tier-b">
-        <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
-      </p>
-      <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepSign')]} current={step} />
+      <header className="workspace-heading">
+        <h1 id="lend-title"><PlaceIcon place="/lend" size={27} />{text('lend.title')}</h1>
+        <p className="tier-a">{text('lend.intro')}</p>
+        <WhyLink summaryKey="lend.howSummary" detailKey="lend.howWhy" />
+      </header>
+      {isAdvanced && !flowOpen && (
+        <p className="tier-b">
+          <Link to="/lend/now" data-testid="lend-now-link">{text('lend.lendNowLink')}</Link>
+        </p>
+      )}
+      {chain && !flowOpen && (
+        <PairBrowser pair={pair} initialDate={pair === fromMarket?.pair ? fromMarket.date : undefined} key={'markets-' + chain.chainId} chain={chain} borrow={false} viewer={connected ? address : undefined} onPick={setPair}
+          applyDate={walletChain && offerPair && own && !prefillPending && !stopped && !takeDisabled && armContext === null && lendChoice.data?.posture === 'on' && !lendChoice.data.has ? (date) => {
+            setMarketEnd({ key: marketId, date });
+            setAutoTyped((prev) => prev && { ...prev, setPeriod: true, lendUntil: date });
+            chooseRuns('keep');
+            setAutoComposing(true);
+          } : undefined} />
+      )}
+      {connected && <StepNav label={text('lend.stepsLabel')} steps={[text('lend.stepPair'), text('lend.stepOffer'), text('lend.stepReview'), text('lend.stepSign')]} current={step} />}
       {!connected && <p className="tier-b">{text('lend.connect')}</p>}
       {connected && walletChain === null && <p className="tier-b">{text('lend.unsupported')}</p>}
       {termsUnknown && (
@@ -265,6 +296,9 @@ export function LendPage() {
       )}
       {chain && connected && walletChain !== null && !flowOpen && (
         <PairPicker key={chain.chainId} role="lender" chain={chain} meta={meta} lending={pair.lending} collateral={pair.collateral} onChange={setPair} />
+      )}
+      {offerPair && !flowOpen && walletChain && own && (
+        <PairReadinessHint chain={walletChain} own={own} lending={offerPair.lending} collateral={offerPair.collateral} meta={meta} />
       )}
       {chain && ready && !flowOpen && connected && walletChain !== null && <MatchingOffers role="lender" view={view} meta={meta} onTake={take} takeDisabled={takeDisabled} />}
       {chain && ready && !flowOpen && connected && walletChain !== null && (
@@ -312,12 +346,14 @@ export function LendPage() {
               lending={offerPair.lending}
               collateral={offerPair.collateral}
               meta={meta}
+              initialEnd={marketEnd?.key === marketId ? marketEnd.date : undefined}
               prefill={stoppedPrefill ?? undefined}
               prefillSolverOnly={stopped?.requiresKeeperAuth === true}
               onReview={reviewAuto}
-              onCancel={() => setAutoComposing(null)}
+              onCancel={() => { setMarketEnd(null); setAutoComposing(null); }}
               onOneTime={() => {
                 setAutoComposing(null);
+                setMarketEnd(null);
                 chooseRuns('once');
                 setComposing(true);
               }}
@@ -329,7 +365,7 @@ export function LendPage() {
       {autoDraft !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="lend-autolend-review">
           <h2 id="lend-autolend-review" className="sr-only">
-            {text('lend.stepSign')}
+            {text('lend.stepReview')}
           </h2>
           <AutoLendSetup
             draft={autoDraft}
@@ -341,9 +377,11 @@ export function LendPage() {
             onClose={(recorded) => {
               setAutoDraft(null);
               setAutoComposing(null);
+              setMarketEnd(null);
               if (recorded) {
                 setAutoTyped(null);
                 setAutoPreset(null);
+                setAutoBalanceChoice(null);
                 startAgain.clear();
                 lendChoice.refetch();
               }
@@ -404,7 +442,7 @@ export function LendPage() {
       {taking !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="lend-review">
           <h2 id="lend-review" className="sr-only">
-            {text('lend.stepSign')}
+            {text('lend.stepReview')}
           </h2>
           <AcceptOffer flowKey={LEND_ACCEPT_KEY} source={storedSource(taking)} chain={walletChain} own={own} meta={meta} terms={terms.data} onClose={() => setTaking(null)} />
         </section>
@@ -412,7 +450,7 @@ export function LendPage() {
       {draft !== null && walletChain && own && (
         <section className="borrow-section" aria-labelledby="lend-offer-review">
           <h2 id="lend-offer-review" className="sr-only">
-            {text('lend.stepSign')}
+            {text('lend.stepReview')}
           </h2>
           <ReceiptAddendum lines={draftKitLines}>
             <PostOffer

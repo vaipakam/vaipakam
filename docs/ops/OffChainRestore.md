@@ -1572,6 +1572,7 @@ DELETE FROM safety_relayer_send; \
 DELETE FROM keeper_fallback_alert; \
 DELETE FROM terms_alert_sent; \
 DELETE FROM keeper_pass_run; \
+DELETE FROM keeper_machine; \
 DELETE FROM match_availability_episode; \
 DELETE FROM match_availability_report; \
 DELETE FROM match_availability_look_week; \
@@ -1584,6 +1585,7 @@ DELETE FROM keeper_tier_evidence; \
 DELETE FROM keeper_tier_alert; \
 DELETE FROM keeper_market_source_answer; \
 DELETE FROM keeper_nonce_takeover; \
+DELETE FROM keeper_chain_only_journal; \
 DELETE FROM keeper_sanctions_freshness; \
 DELETE FROM keeper_runner_lease; \
 DELETE FROM keeper_deployment" )
@@ -1640,6 +1642,7 @@ DELETE FROM market_summary; \
 DELETE FROM protocol_config; \
 DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
+DELETE FROM keeper_step_status; \
 DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
 DELETE FROM safety_step_queue; \
