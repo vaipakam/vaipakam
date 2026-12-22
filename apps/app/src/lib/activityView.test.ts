@@ -6,6 +6,7 @@ import {
   coalesceByTx,
   legText,
   rowValue,
+  otherVaults,
   saleProceedsShares,
   valueLeg,
   type LegLabels,
@@ -518,6 +519,29 @@ describe('#2383 — the row’s value, from the indexer’s normalized fields on
       ]);
       expect(rowValue(row).legs.map((l) => l.asset)).toEqual([USDC]);
     });
+  });
+});
+
+describe('basket collateral moves (#4537)', () => {
+  const HOLDER = '0x00000000000000000000000000000000000000E2';
+  const OTHER = '0x00000000000000000000000000000000000000e3';
+  const WETH_ = '0x00000000000000000000000000000000000000a2';
+  const move = (kind: string, args: Record<string, unknown>) =>
+    ({ related: [ev({ kind, loanId: 5, asset: WETH_, assetType: 0, amount: '7', args })] });
+
+  it('states the amount moved', () => {
+    for (const kind of ['BasketCollateralAdded', 'BasketCollateralWithdrawn']) {
+      expect(rowValue(move(kind, {}) as never).legs).toMatchObject([{ asset: WETH_, amount: 7n }]);
+    }
+  });
+
+  it('names the vault only when it is not the holder’s own', () => {
+    const own = { borrower: HOLDER, vaultOwner: HOLDER.toLowerCase() };
+    expect(otherVaults(move('BasketCollateralAdded', own))).toEqual([]);
+    expect(otherVaults(move('BasketCollateralAdded', { borrower: HOLDER, vaultOwner: OTHER }))).toEqual([{ move: 'added', owner: OTHER }]);
+    expect(otherVaults(move('BasketCollateralWithdrawn', { borrower: HOLDER, vaultOwner: OTHER }))).toEqual([{ move: 'withdrawn', owner: OTHER }]);
+    // A row that does not carry the field says nothing rather than guess.
+    expect(otherVaults(move('BasketCollateralAdded', { borrower: HOLDER }))).toEqual([]);
   });
 });
 

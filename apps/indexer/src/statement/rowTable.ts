@@ -2563,8 +2563,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SharedTopUpCleared: 'A setting; moves nothing.',
   SharedTopUpMoved: 'Collateral moved between two of the owner’s loans inside its own vault; no token moved.',
   // #4537 — the same two steps on one asset of a basket.
-  BasketCollateralAdded: 'Collateral pledged from the borrower’s own holdings into one leg of its basket loan, in its own vault.',
-  BasketCollateralWithdrawn: 'Collateral of one basket leg released inside the borrower’s own vault.',
+  BasketCollateralAdded: 'Collateral pledged from the borrower’s own holdings into one leg of its basket loan, in the vault that holds that loan’s collateral.',
+  BasketCollateralWithdrawn: 'Collateral of one basket leg released to the borrower’s own vault; a move from another vault is stated by its VaultOutflow.',
   CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
   // #4211 — beside-events naming the payer's own vault as the source.
   CollateralAddedFromVault: 'Collateral moved inside the borrower’s own vault, beside its CollateralAdded event.',

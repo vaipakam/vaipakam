@@ -8042,6 +8042,9 @@ const copySource = {
     // #2876 — the viewer's own part of a collateral sale's proceeds, from the
     // split event. The lender's part always waits for the lender's claim; the
     // borrower's remainder is paid to the wallet unless the sale held it.
+    // #4537 — a basket loan's collateral in a vault other than the holder's.
+    collateralIntoVaultOf: tmpl(`Added to the vault of {{owner}}, which holds this loan’s collateral.`, ['owner']),
+    collateralFromVaultOf: tmpl(`Released from the vault of {{owner}}, which held this loan’s collateral.`, ['owner']),
     saleShareLender: tmpl(`Your share as lender: {{amount}}, held for you until you claim it.`, ['amount']),
     saleShareBorrowerPaid: tmpl(`Your share as borrower: {{amount}}, sent to your wallet.`, ['amount']),
     saleShareBorrowerHeld: tmpl(

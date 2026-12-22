@@ -819,6 +819,8 @@ const VALUE_GROUP: Record<string, string> = {
   BorrowerFundsClaimed: 'borrower-claim',
   BorrowerSurplusClaimed: 'borrower-surplus',
   CollateralAdded: 'collateral-added',
+  BasketCollateralAdded: 'collateral-added',
+  BasketCollateralWithdrawn: 'collateral-withdrawn',
   CollateralSaleProceedsSplit: 'sale-proceeds',
 };
 
@@ -892,6 +894,30 @@ export function saleProceedsShares(
     };
     part(a.lender, a.lenderAmount, 'lender', true);
     part(a.borrower, a.borrowerAmount, 'borrower', true);
+  }
+  return out;
+}
+
+/** The other wallet's vault a basket collateral move went into or came from. */
+export interface OtherVault {
+  move: 'added' | 'withdrawn';
+  owner: string;
+}
+
+/**
+ * #4537 — a basket loan's collateral normally sits in its holder's own vault,
+ * and then the row needs no more words. When the events name another wallet's
+ * vault as the one that received the asset, or held it, the row says whose.
+ */
+export function otherVaults(row: Pick<ActivityRowView, 'related'>): OtherVault[] {
+  const out: OtherVault[] = [];
+  for (const ev of row.related) {
+    const move = ev.kind === 'BasketCollateralAdded' ? 'added' : ev.kind === 'BasketCollateralWithdrawn' ? 'withdrawn' : null;
+    if (move === null || typeof ev.args !== 'object' || ev.args === null) continue;
+    const { borrower, vaultOwner } = ev.args as Record<string, unknown>;
+    if (typeof borrower !== 'string' || typeof vaultOwner !== 'string') continue;
+    if (borrower.toLowerCase() === vaultOwner.toLowerCase()) continue;
+    if (!out.some((o) => o.move === move && o.owner === vaultOwner)) out.push({ move, owner: vaultOwner });
   }
   return out;
 }

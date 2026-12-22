@@ -448,8 +448,8 @@ describe('basket collateral moves (#4537)', () => {
     const h = createSqliteD1(migrations());
     const leg = { loanId: 5n, borrower: A2, asset: WETH, legIndex: 1n, amount: 25n, newLegAmount: 35n, newHf: 2n * 10n ** 18n };
     const rows = await record(h, [
-      realLog('BasketCollateralAdded', { ...leg, fromVault: true }, 1, 0),
-      realLog('BasketCollateralWithdrawn', { ...leg, powerValue: 9n, debtValue: 8n }, 1, 1),
+      realLog('BasketCollateralAdded', { ...leg, fromVault: true, vaultOwner: A2 }, 1, 0),
+      realLog('BasketCollateralWithdrawn', { ...leg, powerValue: 9n, debtValue: 8n, vaultOwner: A1 }, 1, 1),
     ]);
     expect(rows).toHaveLength(2);
     for (const r of rows) expect(value(r)).toEqual({ asset: WETH, assetType: 0, amount: '25', amountMax: null, tokenId: null, quantity: null });
