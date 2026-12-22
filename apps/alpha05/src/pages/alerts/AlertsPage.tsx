@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { useCopy, type CopyAccess, type CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
-import { inboxTarget, type InboxRow } from '../../shared/inbox/inbox';
+import { inboxTarget, type InboxRow, type RefillEndedWhy } from '../../shared/inbox/inbox';
 import { markSeen, readSeen } from '../../shared/inbox/seen';
 import { inboxReason, useInbox, useInboxNewer } from '../../shared/inbox/useInbox';
 import { formatUtc } from '../../shared/ui/format';
@@ -144,6 +144,13 @@ export function AlertsPage() {
   );
 }
 
+/** Why the platform ended a refill rule, in the row's words. */
+const REFILL_ENDED: Record<RefillEndedWhy, CopyKey> = {
+  holder: 'inbox.refillEndedHolder',
+  asset: 'inbox.refillEndedAsset',
+  other: 'inbox.refillEndedOther',
+};
+
 function AlertRow({ row: r, fresh, copy, on, meta }: { row: InboxRow; fresh: boolean; copy: CopyAccess; on: ReadNetwork; meta: TokenMetaMap | null }) {
   const { text, format } = copy;
   const id = r.loanId?.toString() ?? '';
@@ -169,6 +176,11 @@ function AlertRow({ row: r, fresh, copy, on, meta }: { row: InboxRow; fresh: boo
             amount: tokenAmount(r.refill.moved.amount, r.refill.moved.asset, meta, format),
             reserved: tokenAmount(r.refill.moved.reserved, r.refill.moved.asset, meta, format),
           })}
+        </p>
+      )}
+      {r.refill?.ended && (
+        <p className="tier-b" data-testid={`alert-${r.id}-refill-ended`}>
+          {text(REFILL_ENDED[r.refill.ended])}
         </p>
       )}
       {r.refill?.skipped && (

@@ -65,17 +65,28 @@ describe('parseInboxRow', () => {
       parseInboxRow({ id: i + 1, kind: r.kind, loanId: r.loanId, eventKind: r.eventKind, data: JSON.parse(r.dataJson), createdAt: r.createdAt }),
     );
     expect(got.map((r) => r?.refill)).toEqual([
-      { borrowingId: '9', moved: null, skipped: null },
-      { borrowingId: '9', moved: { asset: asset.toLowerCase(), amount: 6n, reserved: 7n }, skipped: null },
-      { borrowingId: '9', moved: null, skipped: { reason: 7, nextAt: 8 } },
+      { borrowingId: '9', moved: null, skipped: null, ended: null },
+      { borrowingId: '9', moved: { asset: asset.toLowerCase(), amount: 6n, reserved: 7n }, skipped: null, ended: null },
+      { borrowingId: '9', moved: null, skipped: { reason: 7, nextAt: 8 }, ended: null },
     ]);
     for (const r of got) expect(inboxTarget(r!)).toBe('/positions');
+  });
+
+  it.each([
+    [1, 'holder'],
+    [2, 'asset'],
+    [9, 'other'],
+  ])('says why the platform ended a refill rule (reason %i)', (reason, ended) => {
+    const r = parseInboxRow(row({ kind: 'refill_rule_ended', loanId: null, data: { borrowingId: '9', commitment: '0x01', reason } }));
+    expect(r?.refill).toEqual({ borrowingId: '9', moved: null, skipped: null, ended });
+    expect(inboxTarget(r!)).toBe('/positions');
   });
 
   it.each([
     ['no borrowing', { kind: 'refill_rule_set', data: {} }],
     ['no amount', { kind: 'reserve_refilled', data: { borrowingId: '9', asset: '0x00000000000000000000000000000000000000Cc', reserved: '1' } }],
     ['no reason', { kind: 'refill_skipped', data: { borrowingId: '9', nextAt: 0 } }],
+    ['no reason it ended', { kind: 'refill_rule_ended', data: { borrowingId: '9', commitment: '0x01' } }],
   ])('refuses a refill row with %s', (_why, over) => {
     expect(parseInboxRow(row({ loanId: null, ...over }))).toBeNull();
   });

@@ -48,8 +48,15 @@ export const INBOX_KINDS = [
   'refill_rule_set',
   'reserve_refilled',
   'refill_skipped',
+  'refill_rule_ended',
 ] as const;
 export type InboxKind = (typeof INBOX_KINDS)[number];
+
+/** Why the platform ended a refill rule its owner did not end
+ *  (`RefillRuleEndedByPlatform`); a code this app does not know is said as
+ *  one. */
+export type RefillEndedWhy = 'holder' | 'asset' | 'other';
+const ENDED_WHY: Readonly<Record<number, RefillEndedWhy>> = { 1: 'holder', 2: 'asset' };
 
 export interface InboxRow {
   /** The index's row id: assigned in the order rows are written and never
@@ -75,8 +82,9 @@ export interface InboxRow {
   approval: { tokenId: string | null; to: Hex } | null;
   /** #4534 step 3b — what a reserve refill row names: the borrowing (these
    *  rows name no loan), what a run moved and what the reserve then held, or
-   *  why a due refill did not run. Null on every other kind. */
-  refill: { borrowingId: string; moved: { asset: Hex; amount: bigint; reserved: bigint } | null; skipped: { reason: number; nextAt: number } | null } | null;
+   *  why a due refill did not run, or why the platform ended the rule. Null
+   *  on every other kind. */
+  refill: { borrowingId: string; moved: { asset: Hex; amount: bigint; reserved: bigint } | null; skipped: { reason: number; nextAt: number } | null; ended: RefillEndedWhy | null } | null;
 }
 
 export interface InboxPage {
@@ -120,7 +128,7 @@ export function parseInboxRow(raw: unknown): InboxRow | null {
   // A loan row names its loan, a reward row its entry, an approval row its
   // address (and token) and a refill row its borrowing; one that does not has nothing to say.
   if (approval === undefined) return null;
-  const refill = kind !== null && REFILL_KINDS.has(kind) ? refillOf(kind as ReserveRefillNotifKind, data) : null;
+  const refill = kind !== null && REFILL_KINDS.has(kind) ? refillOf(kind as ReserveRefillNotifKind | 'refill_rule_ended', data) : null;
   if (refill === undefined) return null;
   if (kind !== null && !reward && approval === null && refill === null && loanId === null) return null;
   if (reward && entryId === null) return null;
@@ -129,26 +137,30 @@ export function parseInboxRow(raw: unknown): InboxRow | null {
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-const REFILL_KINDS = new Set<string>(Object.values(RESERVE_REFILL_NOTIF_MAP));
+const REFILL_KINDS = new Set<string>([...Object.values(RESERVE_REFILL_NOTIF_MAP), 'refill_rule_ended']);
 const DIGITS = /^\d{1,78}$/;
 
 /** A refill row's borrowing and outcome, or undefined when its data does not
  *  carry what the row states. */
-function refillOf(kind: ReserveRefillNotifKind, data: Record<string, unknown> | null): InboxRow['refill'] | undefined {
+function refillOf(kind: ReserveRefillNotifKind | 'refill_rule_ended', data: Record<string, unknown> | null): InboxRow['refill'] | undefined {
   const text = (v: unknown): string | null => (typeof v === 'string' && DIGITS.test(v) ? v : null);
   const borrowingId = text(data?.borrowingId);
   if (borrowingId === null) return undefined;
-  if (kind === 'refill_rule_set') return { borrowingId, moved: null, skipped: null };
+  if (kind === 'refill_rule_set') return { borrowingId, moved: null, skipped: null, ended: null };
+  if (kind === 'refill_rule_ended') {
+    const reason = wholeNumber(data?.reason);
+    return reason === null ? undefined : { borrowingId, moved: null, skipped: null, ended: ENDED_WHY[reason] ?? 'other' };
+  }
   if (kind === 'refill_skipped') {
     const reason = wholeNumber(data?.reason);
     const nextAt = wholeNumber(data?.nextAt);
-    return reason === null || nextAt === null ? undefined : { borrowingId, moved: null, skipped: { reason, nextAt } };
+    return reason === null || nextAt === null ? undefined : { borrowingId, moved: null, skipped: { reason, nextAt }, ended: null };
   }
   const amount = text(data?.amount);
   const reserved = text(data?.reserved);
   const asset = data?.asset;
   if (amount === null || reserved === null || typeof asset !== 'string' || !ADDRESS.test(asset)) return undefined;
-  return { borrowingId, moved: { asset: asset as Hex, amount: BigInt(amount), reserved: BigInt(reserved) }, skipped: null };
+  return { borrowingId, moved: { asset: asset as Hex, amount: BigInt(amount), reserved: BigInt(reserved) }, skipped: null, ended: null };
 }
 
 /** An approval row's token and address, or undefined when its data does not
