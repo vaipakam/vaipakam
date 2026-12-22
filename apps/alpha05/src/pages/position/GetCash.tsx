@@ -34,6 +34,7 @@ import { ActionFlow, reviewIdentity, type Recheck } from '../../shared/ui/Action
 import { FormField } from '../../shared/ui/FormField';
 import { Notice } from '../../shared/ui/Notice';
 import { formatBps, formatUtc, shortAddress } from '../../shared/ui/format';
+import { SharedTopUpNote } from './SharedTopUpCard';
 
 type Hex = `0x${string}`;
 type Route = 'now' | 'list';
@@ -176,6 +177,8 @@ export function GetCash(props: GetCashProps) {
   return (
     <section className="get-cash" aria-labelledby="get-cash-title" data-testid="get-cash">
       <h3 id="get-cash-title">{text('getCash.title')}</h3>
+      {/* #4534 — what a buyer takes on: whether this loan's collateral may move to the borrower's other loans. */}
+      <SharedTopUpNote loanId={loanId} chain={chain} />
       <p className="tier-b">{text('getCash.lead')}</p>
       <ol className="get-cash-routes">
         <li data-testid="get-cash-leave">

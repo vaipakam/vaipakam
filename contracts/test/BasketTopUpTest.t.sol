@@ -7,6 +7,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibStandingInstructions} from "../src/libraries/LibStandingInstructions.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
@@ -410,6 +411,22 @@ contract BasketTopUpTest is SetupTest {
         assertEq(reason, LibStandingInstructions.SKIP_PRICE_UNAVAILABLE, "for the price");
         assertEq(_legB(), legBefore, "nothing moved");
         assertEq(_reserve(b).collateralReserve, 10_000 ether, "the reserve is whole");
+    }
+
+    /// @notice A basket borrowing holds one loan, so it has no other loan to
+    ///         draw from: the shared top-up is refused by name, and the
+    ///         walk's sizing stays the reserve's own with the switch on.
+    function test_sharedTopUp_refusedOnABasket() public {
+        uint256 b = _ready(10 ether);
+        vm.prank(owner);
+        SharedTopUpFacet(address(diamond)).setSharedTopUpEnabled(true);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, SharedTopUpFacet.setSharedTopUp.selector)
+        );
+        SharedTopUpFacet(address(diamond)).setSharedTopUp(b, 3e18);
+        _drop();
+        assertEq(StandingInstructionPlanFacet(address(diamond)).topUpNowFor(b, LOAN), 10 ether, "the reserve alone");
     }
 
     // ─── The top-up acts before an exit sale ──────────────────────────────

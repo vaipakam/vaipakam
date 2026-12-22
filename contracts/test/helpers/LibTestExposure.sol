@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
+import {LibTestStorageSlots} from "./LibTestStorageSlots.sol";
 
 /// @title LibTestExposure
 /// @notice #4164 — set an asset's proven confidence tier and its pledged
@@ -11,21 +12,16 @@ import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 /// @dev    The exposure limit sizes from min(measured, proven) (PRC-540), so
 ///         a suite that opens loans against a large collateral and is not
 ///         about the limit gives the asset the tier it measures. The slot is
-///         `confidenceTier[asset]` in the Diamond storage, Storage slot 796
-///         (contracts/storage-layout/layout.golden.json), and the proven tier
+///         `confidenceTier[asset]` in the Diamond storage (its slot read by
+///         name, LibTestStorageSlots), and the proven tier
 ///         is byte 1 of that word; the other bytes are kept. A layout change
 ///         that moves it shows at once in `CollateralConcentrationTest`,
 ///         which reads the proven tier back through `getExposure`.
 library LibTestExposure {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    /// @dev LibVaipakam's storage position (ERC-7201, "vaipakam.storage").
-    function _base() private pure returns (uint256) {
-        return 0x76f6f3ffb4e1cbadb2d289330bfeb7bd9d50e6e2407a61733161f6e3e1d10e00;
-    }
-
-    function slotOf(address asset) internal pure returns (bytes32) {
-        return keccak256(abi.encode(asset, _base() + 796));
+    function slotOf(address asset) internal view returns (bytes32) {
+        return LibTestStorageSlots.confidenceTier(asset);
     }
 
     function setProven(address diamond, address asset, uint8 tier) internal {
@@ -35,20 +31,20 @@ library LibTestExposure {
         vm.store(diamond, slot, bytes32(word));
     }
 
-    /// @dev `collateralPledged[asset]`, Storage slot 719. For a test that
+    /// @dev `collateralPledged[asset]`. For a test that
     ///      needs the total near the limit without opening the loans that
     ///      would put it there; nothing releases it, so it is not for a test
     ///      that closes loans in that asset.
     function setPledged(address diamond, address asset, uint256 amount) internal {
-        vm.store(diamond, keccak256(abi.encode(asset, _base() + 719)), bytes32(amount));
+        vm.store(diamond, LibTestStorageSlots.collateralPledged(asset), bytes32(amount));
     }
 
     /// @dev #4399 — mark `asset`'s pledged record short, dated now:
-    ///      `pledgeRecord[asset]`, Storage slot 800; `short` is byte 0 and
+    ///      `pledgeRecord[asset]`; `short` is byte 0 and
     ///      `shortSince` bytes 10-17 of the record's first word.
     function setShort(address diamond, address asset) internal {
         uint256 word = 1 | (uint256(uint64(block.timestamp)) << 80);
-        vm.store(diamond, keccak256(abi.encode(asset, _base() + 800)), bytes32(word));
+        vm.store(diamond, LibTestStorageSlots.pledgeRecord(asset), bytes32(word));
     }
 
     /// @dev Give `asset` the exposure limit of a deep asset: proven tier

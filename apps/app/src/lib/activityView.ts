@@ -310,6 +310,13 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // recorded as their own rows.
   BorrowingReserveFunded: { label: 'Borrowing reserve funded', category: 'loan-modify', priority: 40 },
   BorrowingReserveWithdrawn: { label: 'Borrowing reserve withdrawn', category: 'loan-modify', priority: 40 },
+  BorrowingReserveFundedFromVault: { label: 'Borrowing reserve funded from vault', category: 'loan-modify', priority: 40 },
+  // #4534 — the shared top-up: the owner's setting and each move of spare
+  // collateral between their own loans (filed under the loan it left).
+  SharedTopUpSet: { label: 'Shared top-up set', category: 'loan-modify', priority: 40 },
+  SharedTopUpChangeQueued: { label: 'Shared top-up change scheduled', category: 'loan-modify', priority: 40 },
+  SharedTopUpCleared: { label: 'Shared top-up turned off', category: 'loan-modify', priority: 40 },
+  SharedTopUpMoved: { label: 'Collateral moved between your loans', category: 'collateral', priority: 30 },
   BorrowingOpened: { label: 'Borrowing opened', category: 'loan-modify', priority: 40 },
   // #4132 — a rate auction: opened by the borrower, a lender's bid, each loan
   // its settle opens, and the owner's own money held for it or released.

@@ -20,6 +20,7 @@ import {
   runStandingInstructions,
   standingInstructionsOnce,
   type BorrowingPlan,
+  type SharedPlan,
   type Step,
   type WalkSkip,
 } from '../src/standingInstructions';
@@ -56,6 +57,8 @@ interface FakeBorrowing {
   /** A skip the plan cannot see: the walk lands and records it for every
    *  planned loan, moving nothing. */
   hiddenSkip: number;
+  /** The shared top-up step's plan (#4534); `unrouted` = a Diamond without it. */
+  shared: SharedPlan | 'unrouted';
 }
 
 const borrowing = (over: Partial<FakeBorrowing> = {}): FakeBorrowing => ({
@@ -68,6 +71,7 @@ const borrowing = (over: Partial<FakeBorrowing> = {}): FakeBorrowing => ({
   payments: [],
   paymentSkips: [],
   hiddenSkip: 0,
+  shared: { moves: [], skips: [] },
   ...over,
 });
 
@@ -88,6 +92,7 @@ class FakeDiamond {
   paused = false;
   borrowings = new Map<bigint, FakeBorrowing>();
   sent: string[] = [];
+  sharedReads: bigint[] = [];
   lastLogs: ReturnType<typeof logOf>[] = [];
 
   readContract = async ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }): Promise<unknown> => {
@@ -98,6 +103,12 @@ class FakeDiamond {
       case 'getBorrowingReserve':
         expect(a[1]).toBe(zeroAddress);
         return planOf(this.borrowings.get(a[0]) ?? borrowing({ owner: zeroAddress }));
+      case 'previewSharedTopUp': {
+        this.sharedReads.push(a[0] as bigint);
+        const sh = (this.borrowings.get(a[0]) ?? borrowing()).shared;
+        if (sh === 'unrouted') throw new Error('FunctionDoesNotExist');
+        return [sh.moves, sh.skips];
+      }
       default:
         throw new Error(`unexpected read ${functionName}`);
     }
@@ -136,7 +147,14 @@ class FakeDiamond {
           logs.push(logOf('DueRepaymentRun', { loanId: it.loanId, borrowingId: id, holder: b.owner, amount: it.amount, reserveLeft: 0n, caller: KEEPER }));
         }
       }
+      if (top && b.shared !== 'unrouted') {
+        for (const k of b.shared.skips) logs.push(logOf('StandingInstructionSkipped', { loanId: k.loanId, instruction: 5, reason: k.reason, missing: k.missing, caller: KEEPER }));
+        for (const m of b.shared.moves) {
+          logs.push(logOf('SharedTopUpMoved', { borrowingId: id, fromLoanId: m.fromLoanId, toLoanId: m.toLoanId, owner: b.owner, asset: zeroAddress, amount: m.amount, fromHfBefore: m.fromHfBefore, fromHfAfter: 0n, toHfBefore: m.toHfBefore, toHfAfter: 0n, fromCollateralAfter: 0n, toCollateralAfter: 0n, caller: KEEPER }));
+        }
+      }
       if (b.hiddenSkip === 0) {
+        if (top && b.shared !== 'unrouted') b.shared = { moves: [], skips: [] };
         if (top) b.topUps = [];
         else b.payments = [];
       }
@@ -223,6 +241,25 @@ describe('borrowingVerdict', () => {
     expect(borrowingFinished(planOf(borrowing({ owner: zeroAddress, trigger: TRIGGER })))).toBe(true);
     expect(borrowingFinished(planOf(borrowing({ repayAtDue: true })))).toBe(false);
     expect(borrowingFinished(planOf(borrowing({ trigger: TRIGGER })))).toBe(false);
+  });
+});
+
+describe('borrowingVerdict with a shared top-up (#4534)', () => {
+  const move = (fromLoanId: bigint, toLoanId: bigint, amount: bigint) => ({ fromLoanId, toLoanId, amount, fromHfBefore: 3n * E18, toHfBefore: E18 });
+  it('sends the top-up walk when only the shared step moves, and does not name the covered loan as held', () => {
+    const v = borrowingVerdict(planOf(borrowing({ trigger: TRIGGER, topUpSkips: [skip(1n, 1, 2), skip(2n, 1, 2)] })), {
+      moves: [move(9n, 1n, 5n)],
+      skips: [{ loanId: 2n, reason: 16, missing: 7n }],
+    });
+    expect(v.send).toEqual(['topUp']);
+    expect(v.held).toEqual([
+      { step: 'topUp', why: 'loan 2 top-up: the reserve is empty' },
+      { step: 'topUp', why: 'loan 2 shared top-up: no other loan of the borrowing may give collateral now (7 missing)' },
+    ]);
+  });
+  it('holds a walk whose shared step would only skip', () => {
+    const v = borrowingVerdict(planOf(borrowing({ trigger: TRIGGER, topUpSkips: [skip(1n, 1, 2)] })), { moves: [], skips: [{ loanId: 1n, reason: 11, missing: 3n }] });
+    expect(v.send).toEqual([]);
   });
 });
 
@@ -320,6 +357,55 @@ describe('a run', () => {
       ['payments', 1n, ['10:4', '11:50 repaid'], []],
     ]);
     expect(describeReport(report)).toContain('ran=topUp:2(20:7; skipped loan 21 top-up');
+  });
+
+  it('sends a top-up walk the shared step alone moves, and reports the shared moves (#4534)', async () => {
+    add(1n, borrowing({
+      trigger: TRIGGER,
+      topUpSkips: [skip(5n, 1, 2)],
+      shared: { moves: [{ fromLoanId: 6n, toLoanId: 5n, amount: 4n, fromHfBefore: 3n * E18, toHfBefore: E18 }], skips: [] },
+    }));
+    add(2n, borrowing({ trigger: TRIGGER, topUps: [{ loanId: 7n, healthFactor: E18, amount: 1n }] }));
+    const report = await run();
+    expect(d.sent).toContain('runCollateralTopUp(1)');
+    const r1 = report.ran.find((x) => x.borrowingId === 1n)!;
+    expect(r1.moved).toEqual(['5:4 from loan 6']);
+    expect([...liveHolds(cursors.rows.get(HOLDS_ITEM), NOW)], 'a shared move is a move, not a hold').toEqual([]);
+    expect(d.sharedReads.sort()).toEqual([1n, 2n]);
+  });
+
+  it('judges the walk on the reserve plan alone where the Diamond has no shared step, naming the unread plan', async () => {
+    add(1n, borrowing({ trigger: TRIGGER, topUpSkips: [skip(5n, 1, 2)], shared: 'unrouted' }));
+    add(2n, borrowing({ trigger: TRIGGER, topUps: [{ loanId: 7n, healthFactor: E18, amount: 1n }], shared: 'unrouted' }));
+    const report = await run();
+    expect(d.sent).toEqual(['runCollateralTopUp(2)']);
+    expect([...report.unread.keys()]).toEqual(['borrowing:1']);
+  });
+
+  it('reads no shared plan while the top-up step is unarmed or no top-up is set', async () => {
+    add(1n, borrowing({ trigger: TRIGGER, topUpSkips: [skip(5n, 1, 2)] }));
+    add(2n, borrowing({ trigger: TRIGGER }));
+    add(3n, borrowing({ payInterest: true }));
+    await run({ armed: new Set(['payments']) });
+    expect(d.sharedReads).toEqual([]);
+    await run({ visit: 1 });
+    expect(d.sharedReads.sort()).toEqual([1n, 2n]);
+  });
+
+  it('sends the walk when the reserve plan is empty but the shared step would move (Codex #4882)', async () => {
+    // The loan was topped up by the reserve earlier in the block, so the
+    // reserve's plan leaves it out; the shared step still draws into it.
+    add(1n, borrowing({ trigger: TRIGGER, shared: { moves: [{ fromLoanId: 6n, toLoanId: 5n, amount: 4n, fromHfBefore: 3n * E18, toHfBefore: E18 }], skips: [] } }));
+    const report = await run();
+    expect(d.sent).toEqual(['runCollateralTopUp(1)']);
+    expect(report.ran[0].moved).toEqual(['5:4 from loan 6']);
+  });
+
+  it('names no unread shared plan for a quiet borrowing on a Diamond without the step', async () => {
+    add(1n, borrowing({ trigger: TRIGGER, shared: 'unrouted' }));
+    const report = await run();
+    expect(d.sent).toEqual([]);
+    expect(report.unread.size).toBe(0);
   });
 
   it('holds a walk that would only skip, naming why, and sends nothing', async () => {

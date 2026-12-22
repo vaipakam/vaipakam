@@ -15,6 +15,7 @@ import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol"
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
 import {RiskFacet} from "./RiskFacet.sol";
+import {SharedTopUpFacet} from "./SharedTopUpFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
@@ -110,15 +111,58 @@ contract StandingInstructionPlanFacet {
     }
 
     /// @notice What the borrowing's top-up walk would add to `loanId` now (0
-    ///         when it would not top it up), from the walk's own sizing.
-    function topUpNowFor(uint256 borrowingId, uint256 loanId) external view returns (uint256) {
+    ///         when it would not top it up), from the walk's own sizing: the
+    ///         reserve's step and, after it, the shared draw (VLT-167),
+    ///         planned as the walk runs it: against the health factors and
+    ///         needs the reserve's adds leave
+    ///         (`SharedTopUpFacet.previewSharedTopUpAfter`). The sum is capped
+    ///         at what the target needs. A shared plan that
+    ///         cannot be read counts as nothing. The exit instruction reads
+    ///         this to let a top-up act before a sale (§4.1 of
+    ///         ExitBeforeLiquidationDesign).
+    function topUpNowFor(uint256 borrowingId, uint256 loanId) external view returns (uint256 amount) {
+        (amount,) = _topUpNow(borrowingId, loanId);
+    }
+
+    /// @dev The one sizing of what the whole walk adds to `loanId` now, the
+    ///      reserve's step and the shared draw after it, with the loan's
+    ///      health factor before any add (0 when nothing is added). The need
+    ///      is the loan's own rule, one asset or a basket's named leg.
+    function _topUpNow(uint256 borrowingId, uint256 loanId) private view returns (uint256 amount, uint256 hf) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (s.borrowings[borrowingId].instructions.topUpTriggerHf == 0) return 0;
+        LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
+        if (br.instructions.topUpTriggerHf == 0) return (0, 0);
         (TopUpItem[] memory items,) = _topUpPlan(s, borrowingId);
+        SharedTopUpFacet.Leg[] memory adds = new SharedTopUpFacet.Leg[](items.length);
         for (uint256 i; i < items.length; ++i) {
-            if (items[i].loanId == loanId) return items[i].amount;
+            adds[i] = SharedTopUpFacet.Leg({loanId: items[i].loanId, hf: 0, amount: items[i].amount});
+            if (items[i].loanId == loanId) (amount, hf) = (items[i].amount, items[i].healthFactor);
         }
-        return 0;
+        uint256 shared = _sharedInto(borrowingId, loanId, adds);
+        if (shared == 0) return (amount, hf);
+        (bool ok, TopUpItem memory it) = _topUpNeed(br, loanId, s.loans[loanId]);
+        if (!ok) return (amount, hf);
+        hf = it.healthFactor;
+        amount += shared;
+        if (amount > it.amount) amount = it.amount;
+    }
+
+    /// @dev What the shared draw moves into `loanId` once the reserve step
+    ///      has made `adds`, planned in the walk's own order; 0 when the plan
+    ///      cannot be read.
+    function _sharedInto(uint256 borrowingId, uint256 loanId, SharedTopUpFacet.Leg[] memory adds)
+        private
+        view
+        returns (uint256 total)
+    {
+        (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
+            abi.encodeCall(SharedTopUpFacet.previewSharedTopUpAfter, (borrowingId, adds))
+        );
+        if (!ok) return 0;
+        (SharedTopUpFacet.Move[] memory moves,) = abi.decode(ret, (SharedTopUpFacet.Move[], SharedTopUpFacet.Skip[]));
+        for (uint256 i; i < moves.length; ++i) {
+            if (moves[i].toLoanId == loanId) total += moves[i].amount;
+        }
     }
 
     /// @notice Whether the borrowing's top-up walk, run now, would lift
@@ -129,22 +173,17 @@ contract StandingInstructionPlanFacet {
     ///         the collateral it would hold, never an interpolation toward the
     ///         target: the walk's need is rounded up, so interpolating over it
     ///         understates a part add and would sell a loan the walk mends.
-    ///         The walk's own plan gives the add (capped by the reserve) and
-    ///         the health now; {_healthAfterAdd} gives the health after it.
+    ///         {_topUpNow}, the sizing of the whole walk (reserve step and
+    ///         shared draw), gives the add and the health now;
+    ///         {_healthAfterAdd} gives the health after it.
     ///         False when the walk adds nothing or the figure cannot be read.
     function topUpLiftsTo(uint256 borrowingId, uint256 loanId, uint256 levelHf) external view returns (bool) {
+        (uint256 amount, uint256 hf) = _topUpNow(borrowingId, loanId);
+        if (amount == 0) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
-        if (br.instructions.topUpTriggerHf == 0) return false;
-        (TopUpItem[] memory items,) = _topUpPlan(s, borrowingId);
-        for (uint256 i; i < items.length; ++i) {
-            if (items[i].loanId != loanId) continue;
-            if (items[i].amount == 0) return false;
-            (bool ok, uint256 after_) =
-                _healthAfterAdd(br, loanId, s.loans[loanId], items[i].healthFactor, items[i].amount);
-            return ok && after_ >= levelHf;
-        }
-        return false;
+        (bool ok, uint256 after_) =
+            _healthAfterAdd(s.borrowings[borrowingId], loanId, s.loans[loanId], hf, amount);
+        return ok && after_ >= levelHf;
     }
 
     /// @dev `loanId`'s health factor if `add` of the top-up asset joined its

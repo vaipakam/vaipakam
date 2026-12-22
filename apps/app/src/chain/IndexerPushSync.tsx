@@ -205,7 +205,9 @@ export const KEY_MAP: Record<string, string[]> = {
   // extension limits, every reserve deposit or withdrawal and every draw an
   // extension makes on it is an activity row, and a reserve's depositor may
   // no longer be a party to the loan. Unscoped for the same reason.
-  'activity.appended': ['activity', 'sellerClaims', 'autoExtend', 'extendReserve'],
+  // 'sharedTopUp' (#4534): every setting change and every move between the
+  // owner's loans is an activity row; a run is anyone's step.
+  'activity.appended': ['activity', 'sellerClaims', 'autoExtend', 'extendReserve', 'sharedTopUp'],
   // NOT mapped on purpose: 'deskSymbols' (token metadata is immutable).
 };
 
@@ -241,6 +243,9 @@ export const STRETCHED_ROOTS: readonly string[] = [
   // reserve are all signalAware.
   'autoExtend',
   'extendReserve',
+  // A shared top-up (#4534): a move made while the tab was hidden must show
+  // on return, though the root polls only while a change waits.
+  'sharedTopUp',
   'standingApprovals',
   'keeperConfig',
   'loanKeeperEnabled',

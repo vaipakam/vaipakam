@@ -239,6 +239,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   StandingInstructionsSet: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   StandingInstructionsCleared: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   CollateralTopUpRun: "PR2 — a top-up from the collateral reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
+  SharedTopUpMoved:
+    "#4534 — the owner's own shared top-up between their loans; the app's borrowing view shows each move, and an inbox row for it follows with PR2's CollateralTopUpRun row",
   BasketLegTopUpRun: "#4537 A4 — the basket form of CollateralTopUpRun (reserve into one leg) → borrower; queued with it, the keeper's #3681 owner alerts carry it meanwhile",
   ReserveLegSet: "#4537 A4 — own action: the owner names the leg a basket borrowing's collateral reserve tops up; the app shows it, no inbox row",
   InterestPaidFromWallet: "#3779 — interest paid from a wallet; the holder's alert for a payment by another address follows with the app work",

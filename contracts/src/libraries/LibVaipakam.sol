@@ -9896,6 +9896,10 @@ library LibVaipakam {
         ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
         ///      Written only by `BasketInKindFacet`.
         mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
+        /// @dev #4534 steps 1-2 — the shared top-up switch (VLT-159). Off by
+        ///      default; gates turning a borrowing's shared top-up on and
+        ///      every move, never turning one off.
+        bool cfgSharedTopUpEnabled;
         /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
         ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
         ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
@@ -10169,6 +10173,23 @@ library LibVaipakam {
     struct LoanRunState {
         uint64 lastTopUpAt;
         uint64 lastReduceAt;
+        /// @dev #4534 — when part of the loan's collateral last moved into
+        ///      another loan under a shared top-up (VLT-159). A loan that gave
+        ///      collateral is not drawn into in the same run.
+        uint64 lastSharedOutAt;
+    }
+
+    /// @notice #4534 steps 1-2 — a borrowing's shared top-up (VLT-159): while
+    ///         `on`, a loan of the borrowing below its top-up trigger whose
+    ///         collateral reserve is short draws the shortfall from the
+    ///         borrowing's other loans, down to `keepHf` on each.
+    /// @param on     The owner turned the shared top-up on.
+    /// @param keepHf The owner's keep level: no source loan's health factor
+    ///               falls below it (1e18). At least the top-up target plus
+    ///               the governed margin.
+    struct SharedTopUp {
+        bool on;
+        uint64 keepHf;
     }
 
     /// @notice Borrowing A (BorrowingDesign §4) — one loan's membership.
@@ -10243,6 +10264,17 @@ library LibVaipakam {
         ///      opened for (0 = none). Until its end time the borrowing keeps
         ///      a place for each of its loans not yet opened (AUC-056b).
         uint256 rateAuctionId;
+        /// @dev #4534 — the shared top-up in force (VLT-159), written only by
+        ///      `SharedTopUpFacet`.
+        SharedTopUp sharedLive;
+        /// @dev #4534 — a loosening of the shared top-up waiting out the
+        ///      owner's protected delay until `sharedPendingAt` (0 = none).
+        SharedTopUp sharedPending;
+        uint64 sharedPendingAt;
+        /// @dev #4534 — the owner's lock generation
+        ///      (`LibProtectedAccount.lockGeneration`) when the shared top-up
+        ///      was last set. Any later lock ends both settings for good.
+        uint256 sharedLockGeneration;
         /// @dev #4537 A4 — on a basket borrowing (zero `collateralAsset`),
         ///      the one leg asset its collateral reserve holds and its top-up
         ///      adds to; zero until the owner names it

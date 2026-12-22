@@ -28,6 +28,7 @@ import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /**
  * @title  FallbackDatedEndTest
@@ -552,12 +553,9 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
     }
 
-    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 717
-    ///      of the Vaipakam namespace (storage-layout golden file).
-    function _parkedLegSlot(uint256 loanId) internal pure returns (bytes32) {
-        uint256 base = uint256(keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1)))
-            & ~uint256(0xff);
-        return keccak256(abi.encode(loanId, base + 717));
+    /// @dev `parkedLenderLeg[loanId].payer`, its slot read by name.
+    function _parkedLegSlot(uint256 loanId) internal view returns (bytes32) {
+        return LibTestStorageSlots.parkedLenderLeg(loanId);
     }
 
     // =====================================================================

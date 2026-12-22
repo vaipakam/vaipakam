@@ -414,6 +414,10 @@
     "./protectionPrompt": {
       "types": "./src/protectionPrompt.ts",
       "default": "./src/protectionPrompt.ts"
+    },
+    "./sharedTopUpView": {
+      "types": "./src/sharedTopUpView.ts",
+      "default": "./src/sharedTopUpView.ts"
     }
   },
   "scripts": {
