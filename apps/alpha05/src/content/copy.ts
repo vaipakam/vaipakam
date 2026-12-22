@@ -2511,6 +2511,7 @@ export const copy = {
     dryRunRefused: A('The protocol’s own check refused this step, so it was not sent. {{reason}}'),
     notSent: A('The step was not sent. {{reason}}'),
     changed: B('The top-up for this loan'),
+    borrowingMoved: A('The borrowing this loan counts in has changed. Review the step again.'),
     pickLeg: B('Pick a token.'),
     pickLegLabel: B('Top-up token'),
     pickLegHint: B('One of this basket’s collateral tokens with a price the protocol reads.'),
