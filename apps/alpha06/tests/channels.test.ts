@@ -12,7 +12,7 @@ test('alert controls require explicit opt-in, trusted endpoint and supported tes
 test('link, status, pending changes and phrase scope are never inferred from transport success', () => {
   const link = 'https://t.me/ExampleBot?start=abc'
   assert.equal(answer('link', 97, { ok: true, bot_url: link, code: 'abc' }).link, link)
-  for (const bot_url of [link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), null])
+  for (const bot_url of [link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), undefined])
     assert.throws(() => answer('link', 97, { ok: true, bot_url, code: 'abc' }))
   const status = { ok: true, chain_id: 97, linked: true, pending: { kind: 'replace', effective_at: null } }
   assert.match(answer('status', 97, status).text, /replacement.*unknown/)
@@ -48,4 +48,13 @@ test('a marker choice is an id on the shared list or none, never another value (
 test('service readiness rejects malformed field lists before showing controls', () => {
   assert.ok(validFields({fields:['vault-outflow']}))
   for (const value of [null, {}, {fields:[null]}, {fields:'unknown'}]) assert.equal(validFields(value), false)
+})
+
+test('an issued code without a bot URL stays private and does not confirm linking', () => {
+  const code = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const result = answer('link', 84532, { ok: true, bot_url: null, code })
+  assert.equal(result.link, undefined)
+  assert.match(result.text, /did not provide a bot link/)
+  assert.ok(!JSON.stringify(result).includes(code))
+  assert.throws(() => answer('link', 84532, { ok: false, bot_url: null, code }))
 })

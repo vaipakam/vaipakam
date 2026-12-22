@@ -30,6 +30,11 @@ export function answer(action: Action, id: number, result: Record<string, unknow
   if (result.ok !== true) throw Error()
   if (action === 'link') {
     const link = result.bot_url
+    // The service can issue a private code without identifying the receiving bot.
+    // Never display that code or build a destination from an unverified handle.
+    if (link === null) return {
+      text: 'Telegram setup unavailable. The alert service did not provide a bot link. Chat connection unconfirmed.',
+    }
     if (
       typeof link !== 'string' ||
       !/^https:\/\/t\.me\/[a-zA-Z0-9_]{2,32}\?start=[a-zA-Z0-9_-]{1,64}$/.test(link) ||

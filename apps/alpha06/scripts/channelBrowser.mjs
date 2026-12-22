@@ -36,7 +36,8 @@ try {
     const errors = [],
       paths = []
     let message = '',
-      ready = false
+      ready = false,
+      botReady = false
     page.on('pageerror', (e) => errors.push(e.name))
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
@@ -70,8 +71,8 @@ try {
             scope: 'network',
             linked: false,
             chain_id: 84532,
-            code: 'abc',
-            bot_url: 'https://t.me/ExampleBot?start=abc',
+            code: botReady ? 'abc' : 'PRIVATEHIDDEN',
+            bot_url: botReady ? 'https://t.me/ExampleBot?start=abc' : null,
           },
         })
       }
@@ -120,6 +121,11 @@ try {
     await button('Check status').click()
     await card.getByText('No linked chat on this network.').waitFor()
     await button('Link chat').click()
+    await card.getByText(/did not provide a bot link/).waitFor()
+    assert.equal(await card.locator('a').count(), 0)
+    assert.ok(!(await card.innerHTML()).includes('PRIVATEHIDDEN'))
+    botReady = true
+    await button('Link chat').click()
     await card.getByText('Open Telegram').waitFor()
     await button('Send test').click()
     await card.getByText(/Test accepted/).waitFor()
@@ -139,6 +145,7 @@ try {
     await card.getByText(/Removal accepted/).waitFor()
     assert.deepEqual(paths, [
       '/telegram/status',
+      '/link/telegram',
       '/link/telegram',
       '/telegram/test',
       '/telegram/phrase',
