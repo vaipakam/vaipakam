@@ -52,6 +52,17 @@
       },
       "flashReach": "Not a feature switch: a rule of the vault code, which only refuses. Beside a flash loan it is reached through the same accept and loan opening it checks, and adds no route (#3379 B3 part 2c-3c security review).",
       "proof": "The vault code's collateral terms rule, VaultLedger.COLLATERAL_TERMS_RULE() on the LEDGER of the vault beacon's current implementation (getVaultBeacon()). 2 or more is on: every collateral lien records the loan terms its owner signed, and the Diamond's statement of the loan must agree with them. 1 is off: only a lien opened under the owner's accepted commitment is bound (#3379 B3 part 2c-3c); a lien opened another way takes the Diamond's statement alone. Vault code that states no rule binds none and also reads off. A main network needs on, so the launch check refuses mainnet until every opening is bound (a later #3379 B3 step)."
+    },
+    {
+      "id": "vault-signed-renewals",
+      "title": "Every renewal of a lending balance bound to the terms its owner signed",
+      "phase": "1",
+      "launch": {
+        "mainnet": "on",
+        "testnet": "off"
+      },
+      "flashReach": "Not a feature switch: a rule of the vault code, which only refuses. No flash loan step renews a lending balance, and the rule adds no route.",
+      "proof": "The vault code's renewal terms rule, VaultLedger.RENEWAL_TERMS_RULE() on the LEDGER of the vault beacon's current implementation (getVaultBeacon()). 1 or more is on: the vault itself puts repaid money back into a lending balance, only within the limit, the interest choice and the end date its owner signed. Vault code that states no rule records those terms without applying them and reads off. A main network needs on, so the launch check refuses mainnet until the vault applies them (#3379 B3 part 2c-3b)."
     }
   ]
 }
