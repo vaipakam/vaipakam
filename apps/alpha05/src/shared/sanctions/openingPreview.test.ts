@@ -27,6 +27,8 @@ describe('an acceptance while the opening screen cannot be read', () => {
   it('is refused although the preview names nothing', async () => {
     expect(await error(2, 0)).toBe('ScreenUnavailable');
     expect(await error(0, 0)).toBe('None');
+    // An answer that names no status was not read.
+    expect(await error(9, 0)).toBe('ScreenUnavailable');
   });
 
   it('keeps the preview’s own refusal where it names one', async () => {

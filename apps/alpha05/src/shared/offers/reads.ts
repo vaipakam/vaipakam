@@ -237,10 +237,11 @@ export async function readOfferState(client: PublicClient, diamond: Hex, offerId
 
 /** `preview` as the acceptor meets it: a screen that can't be read refuses
  *  every acceptance, and the protocol's preview reports only a real flag, so
- *  the opening screen's own answer is read beside it. */
+ *  the opening screen's own answer is read beside it. An answer that was not
+ *  read stops the review too: an approval comes before the final dry run. */
 export async function withOpeningScreen(client: PublicClient, diamond: Hex, acceptor: Hex, preview: Promise<AcceptPreview>, b?: AtBlock): Promise<AcceptPreview> {
   const [p, opening] = await Promise.all([preview, readOpeningState(client, diamond, acceptor, b?.blockNumber)]);
-  return p.error === 'None' && opening === 'unavailable' ? { ...p, error: SCREEN_UNAVAILABLE } : p;
+  return p.error === 'None' && (opening === 'unavailable' || opening === 'unknown') ? { ...p, error: SCREEN_UNAVAILABLE } : p;
 }
 
 export async function readPreview(client: PublicClient, diamond: Hex, offerId: bigint, acceptor: Hex, b?: AtBlock): Promise<AcceptPreview> {

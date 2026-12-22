@@ -6337,6 +6337,7 @@ export const copy = {
     ),
     flagged: A('The sanctions screen flags this wallet, and the protocol takes no deposit from a flagged wallet.'),
     screenUnavailable: A('The sanctions screen cannot be read right now, and the protocol takes no deposit until it answers. Try again later.'),
+    screenUnreadStop: A('The sanctions screen’s answer for this wallet could not be read, so depositing is not offered yet. Try again in a moment.'),
     retired: A('A replacement retired this wallet, so it can no longer deposit. Use the wallet that replaced it.'),
     noToken: A('No NFT with this token id exists in the collection.'),
     notHeld: A('Your wallet does not hold this NFT.'),

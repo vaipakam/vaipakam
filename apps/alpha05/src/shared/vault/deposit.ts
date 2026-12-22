@@ -204,6 +204,9 @@ export function depositBlockers(r: DepositReview, account: Hex, copy: Copy, shor
   if (r.paused === true) return [text('vaultDeposit.paused')];
   if (r.opening === 'flagged') return [text('vaultDeposit.flagged')];
   if (r.opening === 'unavailable') return [text('vaultDeposit.screenUnavailable')];
+  // The protocol's dry run comes after the approval, so an answer that was
+  // not read stops the review here, before the wallet is asked anything.
+  if (r.opening === 'unknown') return [text('vaultDeposit.screenUnreadStop')];
   if (r.retired === true) return [text('vaultDeposit.retired')];
   const h = r.holding;
   if (h.kind === 'erc721') {

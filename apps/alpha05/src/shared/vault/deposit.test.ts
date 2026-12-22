@@ -96,8 +96,12 @@ describe('depositBlockers', () => {
     expect(depositBlockers(erc20({ opening: 'unavailable', retired: true }), ME, copy, short)).toEqual(['vaultDeposit.screenUnavailable']);
     expect(depositBlockers(erc20({ retired: true }), ME, copy, short)).toEqual(['vaultDeposit.retired']);
   });
-  it('an unread pause, screen or retirement does not stop it: the dry run decides', () => {
-    expect(depositBlockers(erc20({ paused: null, opening: 'unknown', retired: null }), ME, copy, short)).toEqual([]);
+  it('an unread pause or retirement does not stop it: the dry run decides', () => {
+    expect(depositBlockers(erc20({ paused: null, retired: null }), ME, copy, short)).toEqual([]);
+  });
+  it('an unread screen stops it before the approval, whatever the asset', () => {
+    for (const r of [erc20({ opening: 'unknown' }), { ...nft(ME), opening: 'unknown' as const }, { ...multi(5n), opening: 'unknown' as const }])
+      expect(depositBlockers(r, ME, copy, short)).toEqual(['vaultDeposit.screenUnreadStop']);
   });
   it('states what the wallet is short of', () => {
     expect(depositBlockers(erc20({}, { balance: 40n }), ME, copy, short)).toEqual(['short:60']);
@@ -166,10 +170,9 @@ describe('depositReceipt', () => {
     expect(r.consequences).toContain('vaultDeposit.approvalBack');
     expect(r.prompts).toBe(2);
   });
-  it('states an unread pause or screen, and an ERC-1155 approval taken back', () => {
-    const r = depositReceipt({ ...multi(5n), paused: null, opening: 'unknown' }, null, copy);
+  it('states an unread pause, and an ERC-1155 approval taken back', () => {
+    const r = depositReceipt({ ...multi(5n), paused: null }, null, copy);
     expect(r.consequences).toContain('vaultDeposit.pauseUnread');
-    expect(r.consequences).toContain('vaultDeposit.screenUnread');
     expect(r.consequences.some((c) => typeof c === 'string' && c.startsWith('vaultDeposit.approvalOperatorBack'))).toBe(true);
     expect(r.consequences).not.toContain('vaultDeposit.afterExact');
   });
