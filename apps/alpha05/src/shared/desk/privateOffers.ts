@@ -10,8 +10,9 @@
  */
 import { useSyncExternalStore } from 'react';
 import { canonicalOrderJson, parseStoredOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { fillable, type SignedStanding } from './mySignedOrders';
 import { orderHashOf } from './signedOrder';
-import { namesTaker, type PrivateLinkOffer } from './privateLink';
+import { isPrivateOrder, linksFor, namesList, type PrivateLinkOffer } from './privateLink';
 
 type Hex = `0x${string}`;
 
@@ -46,11 +47,48 @@ interface Kept {
   order: string;
   signature: string;
   madeAt: number;
+  /** #4811 — the wallets behind the order's list root, so each one's link
+   *  can be made again; absent when it names no list. */
+  listed?: string[];
 }
 
-export interface KeptPrivateOffer extends PrivateLinkOffer {
+export interface KeptPrivateOffer extends Omit<PrivateLinkOffer, 'proof'> {
+  /** #4811 — the wallets on the order's list; absent when it names none, or
+   *  when what was stored is not the list it was signed for. */
+  listed?: Hex[];
   /** When it was made here, in milliseconds. */
   madeAt: number;
+}
+
+/** A stored row's wallets, only when they are the list the order was signed
+ *  for. */
+function listedFrom(raw: unknown, offer: Omit<PrivateLinkOffer, 'proof'>): Hex[] | null {
+  if (!Array.isArray(raw) || !raw.every((w) => typeof w === 'string')) return null;
+  return linksFor(offer, raw as Hex[]) === null ? null : (raw as Hex[]);
+}
+
+/** #4811 — the kept orders signed for one of `wallets`, lapsed ones
+ *  included. Only the chain says whether each can still be taken: its clock,
+ *  not this device's, decides a lapse, so nothing is dropped here and
+ *  `lettingNow` sorts them by the chain's answer. */
+export function ordersLetting(kept: readonly KeptPrivateOffer[], wallets: readonly string[]): KeptPrivateOffer[] {
+  const of = new Set(wallets.map((w) => w.toLowerCase()));
+  return kept.filter((k) => of.has(k.order.allowedTaker) || (k.listed ?? []).some((w) => of.has(w.toLowerCase())));
+}
+
+/** #4811 — of the orders signed for a wallet, how many the chain holds as
+ *  still takeable and how many it could not be asked about. One filled,
+ *  cancelled or lapsed is in neither. `standings` is null when the read gave
+ *  no current answer. */
+export function lettingNow(orders: readonly KeptPrivateOffer[], standings: ReadonlyMap<Hex, SignedStanding> | null): { open: number; unread: number } {
+  let open = 0;
+  let unread = 0;
+  for (const o of orders) {
+    const s = standings?.get(o.orderHash) ?? 'unread';
+    if (fillable(s)) open++;
+    else if (s === 'unread') unread++;
+  }
+  return { open, unread };
 }
 
 /** A stored list read back, keeping only rows that still read as a private
@@ -70,10 +108,13 @@ export function keptFrom(raw: string | null, chainId: number, signer: Hex): Kept
     if (!SIGNATURE.test(r.signature) || typeof r.madeAt !== 'number') continue;
     const parsed = parseStoredOrderJson(r.order);
     if ('error' in parsed || canonicalOrderJson(parsed.order) !== r.order) continue;
-    if (!namesTaker(parsed.order) || parsed.order.signer !== signer.toLowerCase()) continue;
+    if (!isPrivateOrder(parsed.order) || parsed.order.signer !== signer.toLowerCase()) continue;
     const orderHash = orderHashOf(parsed.order);
     if (!HASH.test(orderHash)) continue;
-    out.push({ chainId, order: parsed.order, orderHash, signature: r.signature as Hex, madeAt: r.madeAt });
+    // An order whose list does not read back is still kept: it binds, and its
+    // maker may need to cancel it. Only its links cannot be made again.
+    const listed = namesList(parsed.order) ? listedFrom(r.listed, { chainId, order: parsed.order, orderHash, signature: r.signature as Hex }) : null;
+    out.push({ chainId, order: parsed.order, orderHash, signature: r.signature as Hex, madeAt: r.madeAt, ...(listed === null ? {} : { listed }) });
   }
   return out;
 }
@@ -151,7 +192,7 @@ function change(chainId: number, signer: Hex, add: KeptPrivateOffer | null, drop
   const k = storeKey(chainId, signer);
   const stored = load(chainId, signer);
   const next = merged(add ? [add] : [], visitOnly.get(k) ?? [], stored).filter((o) => o.orderHash !== drop);
-  const rows: Kept[] = next.map((o) => ({ chainId, order: canonicalOrderJson(o.order), signature: o.signature, madeAt: o.madeAt }));
+  const rows: Kept[] = next.map((o) => ({ chainId, order: canonicalOrderJson(o.order), signature: o.signature, madeAt: o.madeAt, ...(o.listed === undefined ? {} : { listed: o.listed }) }));
   let ok = false;
   try {
     const s = storage();
@@ -186,7 +227,7 @@ function change(chainId: number, signer: Hex, add: KeptPrivateOffer | null, drop
  *  No count limit: an order stays executable until it expires, is filled or
  *  is cancelled, so the device never drops one on its own; only the maker's
  *  Forget removes a record. */
-export function keepPrivateOffer(p: PrivateLinkOffer, madeAt: number = Date.now()): boolean {
+export function keepPrivateOffer(p: Omit<KeptPrivateOffer, 'madeAt'>, madeAt: number = Date.now()): boolean {
   return change(p.chainId, p.order.signer as Hex, { ...p, madeAt }, null);
 }
 

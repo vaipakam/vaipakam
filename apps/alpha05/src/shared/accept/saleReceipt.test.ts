@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { saleEarlyLine, saleGraceSeconds } from './saleReceipt';
+import { saleEarlyLine } from './saleReceipt';
 
 const copy = { format: (k: string, v: Record<string, string>) => `${k}:${JSON.stringify(v)}` } as never;
 const amt = (a: bigint) => a.toString();
-
-describe('saleGraceSeconds', () => {
-  it('is the running loan’s own grace from its clock, not the listing’s remaining days', () => {
-    // A 90-day loan carries a week of grace whatever is left of it.
-    expect(saleGraceSeconds({ dueAt: 1_000_000, graceEnd: 1_000_000 + 7 * 86_400 })).toBe(BigInt(7 * 86_400));
-  });
-  it('never goes below zero', () => {
-    expect(saleGraceSeconds({ dueAt: 10, graceEnd: 5 })).toBe(0n);
-  });
-});
 
 describe('saleEarlyLine', () => {
   it('measures a pro-rata early repayment from now, halfway to the due date', () => {

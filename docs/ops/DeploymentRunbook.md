@@ -2795,8 +2795,9 @@ about the machine.
 ### 8a. Telegram bot
 
 1. Create the bot via [`@BotFather`](https://t.me/BotFather) with `/newbot`.
-   Use the handle `@VaipakamBot` for production. BotFather hands back
-   the bot's API token on creation — this is the only time it appears
+   `@VaipakamBot` is the **testnet** bot. Mainnet gets its own bot, with
+   its own handle and token; never reuse the testnet one. BotFather hands
+   back the bot's API token on creation — this is the only time it appears
    in plaintext.
 2. Create the token in the shared Secrets Store — the agent (which owns
    `/tg/webhook`) binds `TG_BOT_TOKEN` from it, so a per-Worker
@@ -2807,7 +2808,9 @@ about the machine.
        --name TG_BOT_TOKEN --scopes workers --remote
    # wrangler prompts for the value — paste the BotFather token.
    ```
-   `TG_BOT_USERNAME` is committed in `wrangler.jsonc` as a public var.
+   `TG_BOT_USERNAME` is committed in `apps/agent/wrangler.jsonc` as a public
+   var, today with the testnet handle. It must name the bot the token belongs
+   to, without the `@`: a mainnet agent's config names the mainnet bot.
 3. Register the webhook so Telegram pushes inbound DMs into the worker,
    **with its secret**. The agent refuses (401) every `/tg/webhook` request
    that does not carry the `X-Telegram-Bot-Api-Secret-Token` header Telegram
