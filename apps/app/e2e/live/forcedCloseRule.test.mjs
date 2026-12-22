@@ -114,6 +114,8 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
     { status: 0, assetType: 2, collateralAssetType: 1, collateralAsset: '0x' + '33'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 1, riskAndTermsConsentFromBoth: 'yes' },
     { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, principalAsset: '0x' + '55'.repeat(20), collateralLiquidity: 'x', riskAndTermsConsentFromBoth: true },
     { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: '0x' + '00'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 0, riskAndTermsConsentFromBoth: true },
+    // A rental holds no collateral asset at all.
+    { status: 0, assetType: 1, collateralAssetType: 0, collateralAsset: '0x' + '00'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 0, riskAndTermsConsentFromBoth: true },
     { status: 'x' },
   ];
   const results = {
