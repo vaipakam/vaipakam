@@ -910,6 +910,10 @@ The check reads the root-owned copy, the one that then runs. It must say
 address, never the env file. When the check fails, nothing runs: stop and
 report it.
 
+A run that is cut off half way leaves `/etc/vaipakam/.<bot>.env.new`, and later
+runs refuse while it is there. That is safe. Remove that one file by hand, and
+only once no run is active; never open it, because it can hold the key.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
