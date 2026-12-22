@@ -55,13 +55,14 @@ interface RunItYourselfCardProps {
 export function RunItYourselfCard({ loan, due, chain, own, meta, frozen }: RunItYourselfCardProps) {
   const copy = useCopy();
   const { text, format } = copy;
-  const bar = due.step === 'default' ? senderBar(frozen) : null;
+  const bar = senderBar(due.step === 'default' ? 'default' : 'settle', frozen);
+  const overdue = due.step === 'default' ? (bar === null ? 'runYourself.overdueDefault' : 'runYourself.overdueDefaultBarred') : bar === null ? 'runYourself.overdueSettle' : 'runYourself.overdueSettleBarred';
   const [open, setOpen] = useStoredValue<DueRun>(`${runKey(loan.id)}:open`);
   return (
     <section className="home-section position-facts" aria-labelledby="position-run-yourself" data-testid="position-run-yourself" data-step={due.step}>
       <h2 id="position-run-yourself">{text('runYourself.sectionTitle')}</h2>
       <p className="tier-a" data-testid="run-yourself-overdue">
-        {text(due.step === 'settle' ? 'runYourself.overdueSettle' : bar === null ? 'runYourself.overdueDefault' : 'runYourself.overdueDefaultBarred')}
+        {text(overdue)}
       </p>
       {bar !== null && (
         <div data-testid="run-yourself-barred" data-bar={bar}>

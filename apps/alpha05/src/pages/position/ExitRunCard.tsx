@@ -75,7 +75,7 @@ export function ExitRunCard({ loanId, chain, own, meta, borrowerHolder, frozen }
   if (open === null && read.state !== 'failed' && offer === null && !set) return null;
   return (
     <ExitSection>
-      <ReadState read={read}>{() => (offer ? <Offer offer={offer} bar={senderBar(frozen)} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
+      <ReadState read={read}>{() => (offer ? <Offer offer={offer} bar={senderBar('exit', frozen)} canOpen={open === null} onOpen={(f) => setOpen(f)} /> : null)}</ReadState>
       {open !== null && <ExitFlow loanId={loanId} form={open} chain={chain} own={own} meta={meta} onClose={() => setOpen(null)} />}
     </ExitSection>
   );

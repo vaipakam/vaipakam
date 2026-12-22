@@ -254,7 +254,7 @@ export async function readExitReview(own: OwnStateClient, diamond: Hex, loanId: 
   const { read, bar } = await own
     .read(async (c: PublicClient) => {
       const at = await readExit(c, diamond, loanId);
-      return { read: at, bar: await readSenderBar(c, diamond, own.account, at.block) };
+      return { read: at, bar: await readSenderBar(c, 'exit', diamond, own.account, at.block) };
     })
     .then((x) => x.value);
   const sell = read.preview.collateralToSell;
