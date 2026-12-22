@@ -219,6 +219,10 @@
       "types": "./src/goals.ts",
       "default": "./src/goals.ts"
     },
+    "./nodeRpc": {
+      "types": "./src/nodeRpc.ts",
+      "default": "./src/nodeRpc.ts"
+    },
     "./notificationProvenance": {
       "types": "./src/notificationProvenance.ts",
       "default": "./src/notificationProvenance.ts"
