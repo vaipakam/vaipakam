@@ -110,6 +110,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4191 — the vault owner, the wallet that called and the consenting lender.
   ['CollateralSwapped', ['vaultOwner', 'actor', 'consentingLender']],
   ['PartialCollateralWithdrawn', ['borrower']],
+  // #4537 — the same two steps on a named asset of a basket loan.
+  ['BasketCollateralAdded', ['borrower']],
+  ['BasketCollateralWithdrawn', ['borrower']],
   // `from` is the side's previous holder, `to` its current one.
   ['CollateralConsolidated', ['from', 'to']],
   ['BorrowerSurplusClaimed', ['claimant']],
