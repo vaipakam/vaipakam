@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { signedTakerStage } from '@vaipakam/lib/signedOfferWire';
 import { copy as COPY } from '../../content/copy';
 import { bookOrderFromLink, linksFor, linkWallet, parsePrivateLink, privateLink, privateLinkFragment } from './privateLink';
@@ -170,21 +170,23 @@ describe('list orders kept on this device (#4811)', () => {
     expect(kept()[0]!.listed).toBeUndefined();
   });
 
-  it('finds the unlapsed orders that still let a removed wallet take them', () => {
+  it('finds every order signed for a removed wallet, and leaves its lapse to the chain clock', () => {
     const d = draft({ first: BEN });
     keepPrivateOffer({ ...offerOf(d), listed: d.listed }, 1);
-    const now = Number(NOW) * 1000;
-    expect(ordersLetting(kept(), [CAY.toUpperCase().replace('0X', '0x')], now)).toHaveLength(1);
-    expect(ordersLetting(kept(), [BEN], now)).toHaveLength(1);
-    expect(ordersLetting(kept(), [DOT], now)).toHaveLength(0);
-    expect(ordersLetting(kept(), [CAY], now + 7 * 86_400_000)).toHaveLength(0);
+    expect(ordersLetting(kept(), [CAY.toUpperCase().replace('0X', '0x')])).toHaveLength(1);
+    expect(ordersLetting(kept(), [BEN])).toHaveLength(1);
+    expect(ordersLetting(kept(), [DOT])).toHaveLength(0);
+    // A device clock far past the expiry drops nothing.
+    vi.useFakeTimers({ now: (Number(NOW) + 400 * 86_400) * 1000 });
+    expect(ordersLetting(kept(), [CAY])).toHaveLength(1);
+    vi.useRealTimers();
   });
 
   it('counts only the orders the chain holds as takeable, and never guesses an unread one', () => {
     const [a, b] = [draft(), draft({ first: BEN })];
     keepPrivateOffer({ ...offerOf(a), listed: a.listed }, 1);
     keepPrivateOffer({ ...offerOf(b), listed: b.listed }, 2);
-    const orders = ordersLetting(kept(), [CAY], Number(NOW) * 1000);
+    const orders = ordersLetting(kept(), [CAY]);
     expect(orders).toHaveLength(2);
     expect(lettingNow(orders, new Map([[a.orderHash, 'open'], [b.orderHash, 'used']]))).toEqual({ open: 1, unread: 0 });
     expect(lettingNow(orders, new Map([[a.orderHash, 'nonce-cancelled'], [b.orderHash, 'lapsed']]))).toEqual({ open: 0, unread: 0 });

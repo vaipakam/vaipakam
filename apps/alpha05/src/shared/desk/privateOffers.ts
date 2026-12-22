@@ -11,7 +11,7 @@
 import { useSyncExternalStore } from 'react';
 import { canonicalOrderJson, parseStoredOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { fillable, type SignedStanding } from './mySignedOrders';
-import { lapsesAt, orderHashOf } from './signedOrder';
+import { orderHashOf } from './signedOrder';
 import { isPrivateOrder, linksFor, namesList, type PrivateLinkOffer } from './privateLink';
 
 type Hex = `0x${string}`;
@@ -67,16 +67,13 @@ function listedFrom(raw: unknown, offer: Omit<PrivateLinkOffer, 'proof'>): Hex[]
   return linksFor(offer, raw as Hex[]) === null ? null : (raw as Hex[]);
 }
 
-/** #4811 — the kept orders signed for one of `wallets` that have not lapsed by
- *  this device's clock. Only the chain says whether each can still be taken
- *  (it may be filled or cancelled): `lettingNow` sorts them by that. */
-export function ordersLetting(kept: readonly KeptPrivateOffer[], wallets: readonly string[], nowMs: number): KeptPrivateOffer[] {
+/** #4811 — the kept orders signed for one of `wallets`, lapsed ones
+ *  included. Only the chain says whether each can still be taken: its clock,
+ *  not this device's, decides a lapse, so nothing is dropped here and
+ *  `lettingNow` sorts them by the chain's answer. */
+export function ordersLetting(kept: readonly KeptPrivateOffer[], wallets: readonly string[]): KeptPrivateOffer[] {
   const of = new Set(wallets.map((w) => w.toLowerCase()));
-  return kept.filter((k) => {
-    const lapse = lapsesAt(k.order);
-    if (lapse !== null && lapse * 1000 <= nowMs) return false;
-    return of.has(k.order.allowedTaker) || (k.listed ?? []).some((w) => of.has(w.toLowerCase()));
-  });
+  return kept.filter((k) => of.has(k.order.allowedTaker) || (k.listed ?? []).some((w) => of.has(w.toLowerCase())));
 }
 
 /** #4811 — of the orders signed for a wallet, how many the chain holds as

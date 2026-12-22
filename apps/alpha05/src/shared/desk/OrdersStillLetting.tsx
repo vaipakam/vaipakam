@@ -4,7 +4,6 @@ import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { useCopy } from '../copy/useCopy';
 import { useOwnRead } from '../reads/useOwnRead';
 import { Notice } from '../ui/Notice';
-import { useNow } from '../ui/useNow';
 import { readSignedStandings } from './mySignedOrders';
 import { lettingNow, ordersLetting, usePrivateOffers } from './privateOffers';
 
@@ -19,8 +18,8 @@ export const PRIVATE_ORDERS_PLACE = '/desk#desk-private';
  * and the way to where each can be cancelled. A list's change never changes
  * an order already signed, so without this a reader could think the wallet
  * was shut out. Whether an order can still be taken is the chain's answer,
- * read as Your private orders reads it: a filled or cancelled one is not
- * counted, and one that could not be read is said to be unknown.
+ * read as Your private orders reads it: a filled, cancelled or lapsed one is
+ * not counted, and one that could not be read is said to be unknown.
  */
 export function OrdersStillLetting({ wallets }: { wallets: readonly string[] }) {
   const own = useOwnStateClient();
@@ -29,9 +28,8 @@ export function OrdersStillLetting({ wallets }: { wallets: readonly string[] }) 
 
 function OrdersOf({ own, wallets }: { own: OwnStateClient; wallets: readonly string[] }) {
   const { text, format } = useCopy();
-  const nowMs = useNow();
   const diamond = getSupportedChain(own.chainId)?.diamondAddress as Hex | undefined;
-  const orders = ordersLetting(usePrivateOffers(own.chainId, own.account), wallets, nowMs);
+  const orders = ordersLetting(usePrivateOffers(own.chainId, own.account), wallets);
   const asked = orders.map((k) => ({ orderHash: k.orderHash, order: k.order, replayPending: false }));
   const read = useOwnRead(['ordersStillLetting', diamond, ...asked.map((o) => o.orderHash)], (c) => readSignedStandings(c, diamond!, asked), {
     enabled: diamond !== undefined && asked.length > 0,
