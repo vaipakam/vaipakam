@@ -1695,6 +1695,34 @@ const statedPairs = (stateCopy) =>
   Object.entries(stateCopy).flatMap(([state, entry]) => sentencesOf(entry).map((s) => [state, s]));
 
 /**
+ * Why a render's `sentence` is NOT backed by the chain at the block that
+ * render named, or null where it is: the render declares the state the
+ * sentence belongs to, names its block, and the facts there resolve to it.
+ */
+function undatedWhy(obs, r, stateCopy, sentence) {
+  if (typeof r.declaredState !== 'string') {
+    return 'the card declared no state, so there is no decision to check';
+  }
+  if (!sentencesOf(stateCopy[r.declaredState]).includes(sentence)) {
+    return `the render declared "${r.declaredState}", which is not the state that sentence belongs to`;
+  }
+  if (typeof r.declaredBlock !== 'string') return 'the render named no block';
+  const facts = chainAt(obs, r.declaredBlock);
+  if (!facts) {
+    const unreadWhy =
+      r.declaredBlock === obs.declaredBlock
+        ? obs.declaredChainWhy
+        : obs.renderChainWhy && typeof obs.renderChainWhy === 'object'
+          ? obs.renderChainWhy[r.declaredBlock]
+          : undefined;
+    return typeof unreadWhy === 'string' ? unreadWhy : `the chain was not read at block ${r.declaredBlock}`;
+  }
+  const agreement = declaredStateConsistent(r.declaredState, facts);
+  if (agreement.judged && agreement.consistent) return null;
+  return agreement.why ?? 'the chain at that block contradicts it';
+}
+
+/**
  * Every refusal the card SHOWED while withholding the action, and whether
  * the chain at that render's own block makes that refusal (#2133).
  *
@@ -1732,30 +1760,7 @@ export function withheldRefusalClaims(obs, copy) {
     if (r.offered || typeof r.text !== 'string') continue;
     const sentence = copy.refusalStateCopy.find((s) => typeof s === 'string' && s !== '' && r.text.includes(s));
     if (!sentence) continue;
-    let why = null;
-    if (typeof r.declaredState !== 'string') {
-      why = 'the card declared no state, so there is no decision to check';
-    } else if (!sentencesOf(stateCopy[r.declaredState]).includes(sentence)) {
-      why = `the render declared "${r.declaredState}", which is not the state that sentence belongs to`;
-    } else if (typeof r.declaredBlock !== 'string') {
-      why = 'the render named no block';
-    } else {
-      const facts = chainAt(obs, r.declaredBlock);
-      if (!facts) {
-        const unreadWhy =
-          r.declaredBlock === obs.declaredBlock
-            ? obs.declaredChainWhy
-            : obs.renderChainWhy && typeof obs.renderChainWhy === 'object'
-              ? obs.renderChainWhy[r.declaredBlock]
-              : undefined;
-        why = typeof unreadWhy === 'string' ? unreadWhy : `the chain was not read at block ${r.declaredBlock}`;
-      } else {
-        const agreement = declaredStateConsistent(r.declaredState, facts);
-        if (!(agreement.judged && agreement.consistent)) {
-          why = agreement.why ?? 'the chain at that block contradicts it';
-        }
-      }
-    }
+    const why = undatedWhy(obs, r, stateCopy, sentence);
     claims.push({ sentence, verified: why === null, why });
   }
   return claims;
@@ -3421,12 +3426,16 @@ function forcedCloseVerdictBody(obs, copy) {
       // one of them when this list was shared out (round 74).
       cardText: obs.visibleText ?? obs.text,
       offered: actionOffered,
+      declaredState: obs.declaredState,
+      declaredBlock: obs.declaredBlock,
     },
     ...(Array.isArray(obs.seenRenders)
       ? obs.seenRenders.map((r) => ({
           visibleText: r?.bodyVisibleText ?? r?.bodyText ?? r?.visibleText ?? r?.text,
           cardText: r?.visibleText ?? r?.text,
           offered: offeredIn(r),
+          declaredState: r?.declaredState,
+          declaredBlock: r?.declaredBlock,
         }))
       : []),
   ];
@@ -3454,8 +3463,8 @@ function forcedCloseVerdictBody(obs, copy) {
   // exactly what an in-kind close-out, a match, a rental and an unpriced
   // fallback send, and what a sale never does: the protocol refuses the empty
   // list there and accepts the quoted one. So its answer is about a
-  // transaction the sale card does not offer; `routedOffered` below holds
-  // that card to the chain facts at its own block instead.
+  // transaction the sale card does not offer; the check on
+  // `routedCopy` below holds each such render to the chain at its own block.
   const offers = (r, sentences) =>
     r.offered &&
     Array.isArray(sentences) &&
@@ -3464,7 +3473,6 @@ function forcedCloseVerdictBody(obs, copy) {
   const readyOffered = capturedRenders.some((r) =>
     offers(r, copy?.readyCopy?.filter?.((s) => !sendsRoutes(s))),
   );
-  const routedOffered = offers(capturedRenders[0], copy?.routedCopy);
   const bracketDisagrees =
     'defaultableBefore' in obs &&
     obs.defaultableBefore !== undefined &&
@@ -3992,17 +4000,20 @@ function forcedCloseVerdictBody(obs, copy) {
       why: 'the card offers a READY action but the transaction it offers could not be simulated — whether the protocol would accept it went unestablished',
     };
   }
-  // A sale the lender can confirm stands on the chain facts at the block the
+  // A sale the lender could confirm stands on the chain facts at the block the
   // card named: that the loan is overdue, that it has to be sold, and that
-  // nothing refuses it. Where those were not established, nothing here vouches
-  // for the action.
-  if (routedOffered) {
-    const { declaredFacts } = judgeDeclared(obs, copy);
-    if (declaredFacts !== 'consistent') {
+  // nothing refuses it. Every render that offered one is held to its own
+  // block, whatever the card settled on. Where those facts were not
+  // established, nothing here vouches for the action.
+  for (const r of capturedRenders) {
+    const sentence = r.offered && copy?.routedCopy?.find((s) => paintedIn(r.cardText, s));
+    if (!sentence) continue;
+    const why = undatedWhy(obs, r, copy?.stateCopy ?? {}, sentence);
+    if (why !== null) {
       return {
         verdict: 'blocked',
         blockedKind: 'incomplete',
-        why: `the card offers a sale, and the chain facts behind that state were not established at the block it names (${declaredFacts}) — a simulation without the quoted routes cannot stand in for them`,
+        why: `a render this drive read offers a sale, and the chain facts behind it were not established at its own block (${why}) — a simulation without the quoted routes cannot stand in for them`,
       };
     }
   }

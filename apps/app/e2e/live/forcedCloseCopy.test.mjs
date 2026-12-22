@@ -191,6 +191,32 @@ describe('what stands behind an offered sale', () => {
     expect(v.why).toMatch(/offers a sale, and the chain facts.*the block could not be read/);
   });
 
+  it('holds an earlier render that offered it to its own block, after the card withheld it', () => {
+    const unavailable = CLOSE_OUT_BODIES.find((b) => b.key === 'readyNeedsRouteUnreadable');
+    const after = (facts) =>
+      forcedCloseVerdict(
+        offering(unavailable, {
+          submitVisible: false,
+          submitDisabled: true,
+          visibleSubmits: 0,
+          confirmExpected: false,
+          confirmText: null,
+          confirmRowsText: undefined,
+          defaultable: false,
+          defaultableBefore: false,
+          seenRenders: [
+            { text: FC[sale.key], bodyText: FC[sale.key], submitVisible: true, submitDisabled: false, declaredState: sale.state, declaredBlock: '99' },
+          ],
+          ...facts,
+        }),
+        copy,
+      );
+    const unread = after({ renderChainWhy: { 99: 'block 99 could not be read' } });
+    expect(unread.verdict).toBe('blocked');
+    expect(unread.why).toMatch(/block 99 could not be read/);
+    expect(after({ renderChainAt: { 99: FACTS } }).verdict).toBe('pass');
+  });
+
   it('FAILS where the chain at that block does not call for a sale', () => {
     const v = forcedCloseVerdict(offering(sale, { declaredChain: { ...FACTS, defaultable: false } }), copy);
     expect(v.verdict).toBe('fail');
