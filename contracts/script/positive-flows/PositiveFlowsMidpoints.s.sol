@@ -17,6 +17,7 @@ import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {EarlyWithdrawalFacet} from "../../src/facets/EarlyWithdrawalFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../../src/facets/AutoLifecycleSettingsFacet.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsMidpoints
@@ -194,7 +195,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         p.collateralTokenId = BORROWER_NFT;
         vm.startBroadcast(borrowerKey);
         nft721.approve(diamond, BORROWER_NFT);
-        offerId = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+        offerId = OfferPostCommit.post(borrowerKey, diamond, p, type(uint64).max);
         vm.stopBroadcast();
         console.log("Borrower offer with ERC-721 collateral:", offerId);
     }
@@ -224,7 +225,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         p.quantity = 1;
         vm.startBroadcast(newLenderKey);
         nft721.approve(diamond, LENDER_NFT);
-        offerId = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+        offerId = OfferPostCommit.post(newLenderKey, diamond, p, type(uint64).max);
         vm.stopBroadcast();
         console.log("Lender rental offer:", offerId);
     }
@@ -348,7 +349,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         request.refinanceTargetLoanId = loanId;
         vm.startBroadcast(borrowerKey);
         AutoLifecycleSettingsFacet(diamond).setAutoRefinanceCaps(loanId, true, 600, uint64(block.timestamp + 365 days));
-        uint256 requestId = OfferCreateFacet(diamond).createOffer(request, type(uint64).max);
+        uint256 requestId = OfferPostCommit.post(borrowerKey, diamond, request, type(uint64).max);
         vm.stopBroadcast();
         if (!_attachPayoffPermit(borrowerKey, loanId, requestId)) {
             return _skip("Permit2 is not deployed on this chain, so a refinance request cannot carry its payoff");
@@ -441,7 +442,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         vm.startBroadcast(key);
         if (asset == address(usdc)) usdc.approve(diamond, amount);
         else weth.approve(diamond, amount);
-        offerId = OfferCreateFacet(diamond).createOffer(p, type(uint64).max);
+        offerId = OfferPostCommit.post(key, diamond, p, type(uint64).max);
         vm.stopBroadcast();
         console.log("Offer posted:", offerId);
     }

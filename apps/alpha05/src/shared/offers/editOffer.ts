@@ -46,6 +46,7 @@ import { FILL_AON } from './acceptTerms';
 import { moved } from './acceptOutcome';
 import { offerState } from './myOffers';
 import { CONFIG, OFFER_CANCEL, mayChangeOffer, tokenAcceptsApproval, type OfferState } from './reads';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -77,7 +78,10 @@ export interface EditOfferRecord {
   collateralAmount: bigint;
   collateralAmountMax: bigint;
   collateralAmountFilled: bigint;
+  /** The stored term; shown only through the one rule with {@link dueBy}. */
   durationDays: bigint;
+  /** #4734 — a dated request's due date; 0 when undated. */
+  dueBy: bigint;
   expiresAt: bigint;
   parallelSaleOrderHash: Hex;
   refinanceTargetLoanId: bigint;
@@ -249,6 +253,7 @@ export function recordFrom(raw: Raw): EditOfferRecord {
     collateralAmountMax: raw.collateralAmountMax as bigint,
     collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
+    dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     expiresAt: BigInt(raw.expiresAt as bigint | number),
     parallelSaleOrderHash: raw.parallelSaleOrderHash as Hex,
     refinanceTargetLoanId: raw.refinanceTargetLoanId as bigint,
@@ -469,7 +474,7 @@ export function editReceipt(r: EditReview, w: AmountWords, copy: Copy): Receipt 
           return [rangeText(o.collateralAmount, o.collateralAmountMax, coll, copy), rangeText(t.collateralAmount, t.collateralAmountMax, coll, copy)];
         },
       );
-    rows.push({ label: text('offerEdit.rowTerm'), value: { kind: 'text', text: format('offerEdit.termSame', { days: o.durationDays.toString() }) }, binding: false });
+    rows.push({ label: text('offerEdit.rowTerm'), value: { kind: 'text', text: format('offerEdit.termSame', { days: String(offerTermNow(o)) }) }, binding: false });
   }
   const m = r.move;
   if (m === null) rows.push({ label: text('offerEdit.rowMoves'), value: unknown(text('receipt.unknown')), binding: true });

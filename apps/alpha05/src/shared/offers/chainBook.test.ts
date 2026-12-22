@@ -25,6 +25,7 @@ function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
     collateralAmountMax: 80n,
     collateralAmountFilled: 0n,
     durationDays: 30n,
+    dueBy: 0n,
     tokenId: 0n,
     collateralTokenId: 0n,
     quantity: 0n,

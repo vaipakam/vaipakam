@@ -43,6 +43,7 @@ import {
   type Hex,
   type Transport,
 } from 'viem';
+import { isErc6492Wrapped } from './accountSignatureShape.mjs';
 
 /** Where a chain read goes: an RPC URL, or a transport the caller built (the
  *  keeper's provider session, #4921, which never hands out its URL). A
@@ -54,19 +55,9 @@ export function endpointTransport(rpc: RpcEndpoint, timeoutMs: number): Transpor
   return typeof rpc === 'string' ? http(rpc, { timeout: timeoutMs, retryCount: 0 }) : rpc;
 }
 
-/** Largest signature accepted, in bytes. An EIP-6492 wrapper carries the
- *  account's factory call, so it is far longer than 65 bytes; real wrappers
- *  for common account factories sit well under this. */
-export const MAX_ACCOUNT_SIGNATURE_BYTES = 4096;
-
-const SIGNATURE_HEX_RE = /^0x(?:[0-9a-fA-F]{2})*$/;
-
-/** 0x-prefixed, even-length hex, at most {@link MAX_ACCOUNT_SIGNATURE_BYTES}.
- *  The empty signature `0x` is a valid shape: a Safe that approves messages
- *  on chain answers with it (#3770), and only the chain path can accept it. */
-export function isAccountSignatureShape(s: unknown): s is Hex {
-  return typeof s === 'string' && SIGNATURE_HEX_RE.test(s) && (s.length - 2) / 2 <= MAX_ACCOUNT_SIGNATURE_BYTES;
-}
+// The shape itself is a plain module, so the off-chain restore converter reads
+// the same rule outside the workspace (#4944 r4).
+export { ERC6492_SUFFIX, isAccountSignatureShape, isErc6492Wrapped, MAX_ACCOUNT_SIGNATURE_BYTES } from './accountSignatureShape.mjs';
 
 /** True when `signature` is a plain ECDSA signature (65 bytes, or 64 in the
  *  EIP-2098 compact form) over `hash` that recovers to `signer`. Never
@@ -151,15 +142,6 @@ export async function verifyHashSignature(
   } catch {
     return { ok: false, reason: 'unavailable' };
   }
-}
-
-/** The magic suffix of an EIP-6492 wrapped signature. A wrapped signature
- *  means the signer said its account is not deployed yet. */
-export const ERC6492_SUFFIX = '6492649264926492649264926492649264926492649264926492649264926492';
-
-/** True when `signature` carries the EIP-6492 wrapper. */
-export function isErc6492Wrapped(signature: Hex): boolean {
-  return signature.length >= 2 + 64 && signature.toLowerCase().endsWith(ERC6492_SUFFIX);
 }
 
 /** The inner signature of an EIP-6492 wrapper, or null when the wrapper is

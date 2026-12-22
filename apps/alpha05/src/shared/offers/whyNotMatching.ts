@@ -3,7 +3,7 @@
  * the reader posted, the index names the other side's open offers on its
  * pair that sit closest to it (`/offers/:id/nearest`, a cache ranking), and
  * this module reads each one from the chain at one block and asks the
- * protocol's own match preview (`OfferMatchFacet.previewMatch`) whether the
+ * protocol's own match preview (`MatchPreviewFacet.previewMatch`) whether the
  * two would match. The stated gap is the preview's first refusal, so the
  * reason is the protocol's, never the app's guess; the offers' own terms
  * only supply the figures (the two rates, the two terms) and which
@@ -14,17 +14,19 @@
  * send the match. The matching switch is read and stated on its own.
  */
 import { type Abi, type PublicClient } from 'viem';
-import { OfferMatchFacetABI } from '@vaipakam/contracts/abis';
+import { MatchPreviewFacetABI } from '@vaipakam/contracts/abis';
 import { readMatchSettings } from '../desk/matchBand';
 import { answerOrNull } from '../reads/answer';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 import type { StoredOffer } from './acceptTerms';
 import { readOffer, readOfferState, type OfferState } from './reads';
 import { OFFER_TYPE_LENDER } from '../positions/model';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
-const MATCH = OfferMatchFacetABI as Abi;
+/** #4734 — `previewMatch` is on MatchPreviewFacet. */
+const MATCH = MatchPreviewFacetABI as Abi;
 /** #3621 — `Offer.lifecycleFlex` bits, as `LibVaipakam` defines them. */
 const LIFECYCLE_FLEX_PARTIAL_REPAY = 1;
 const LIFECYCLE_FLEX_PREPAY_LISTING = 2;
@@ -207,11 +209,11 @@ export function gapOf(mine: StoredOffer, theirs: StoredOffer, code: number): Gap
     const shorterFlex = lender.useFullTermInterest && ((lender.lifecycleFlex ?? 0) & LIFECYCLE_FLEX_SHORTER_TERM) !== 0;
     const bothFullShorter = shorterFlex && borrower.useFullTermInterest;
     const upTo = bothProRata || bothFullShorter;
-    if (!upTo && (!lender.useFullTermInterest || shorterFlex) && borrower.durationDays < lender.durationDays) {
+    if (!upTo && (!lender.useFullTermInterest || shorterFlex) && offerTermNow(borrower) < offerTermNow(lender)) {
       // A shorter term would do but for the interest modes: name that.
       return { kind: 'option', which: 'interest-mode' };
     }
-    return { kind: 'term', theirs: theirs.durationDays, mine: mine.durationDays, upTo };
+    return { kind: 'term', theirs: BigInt(offerTermNow(theirs)), mine: BigInt(offerTermNow(mine)), upTo };
   }
   if (code === MATCH_CODE.terms) {
     const which = optionGap(mine, theirs);

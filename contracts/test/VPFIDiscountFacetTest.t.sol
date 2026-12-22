@@ -45,6 +45,7 @@ import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibTestListingExecutor} from "./helpers/LibTestListingExecutor.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title VPFIDiscountFacetTest
 /// @notice Exercises the borrower VPFI discount mechanism end-to-end
@@ -453,7 +454,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         LibVaipakam.CreateOfferParams memory p = _vpfiRentalOfferParams();
         vm.prank(lender);
         vm.expectRevert(IVaipakamErrors.VpfiNotAllowedAsRentalPrepay.selector);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
     }
 
     /// @dev NFT-rental lender offer whose prepay asset is VPFI (the
@@ -494,7 +495,10 @@ contract VPFIDiscountFacetTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -1356,7 +1360,7 @@ contract VPFIDiscountFacetTest is SetupTest {
         ERC20Mock(mockERC20).mint(lender, amount);
         vm.prank(lender);
         return
-            OfferCreateFacet(address(diamond)).createOffer(
+            LibTestOfferPost.poster().createOffer(address(diamond), 
                 LibVaipakam.CreateOfferParams({
                     integrator: address(0),
                     lifecycleFlex: 0,
@@ -1390,7 +1394,10 @@ contract VPFIDiscountFacetTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
                 }),
                 type(uint64).max
             );

@@ -45,6 +45,7 @@ import {
 } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { MULTICALL3_ADDRESS } from '../src/multicall3';
+import { createSharedD1 } from './helpers/schemas';
 import { armHeldFence } from './helpers/epochFence';
 
 const AGGREGATE3 = {
@@ -241,7 +242,7 @@ function install(
         return enc(F.confidence, {
           held: 1, readsAs: 1, cap: 1, proven: 1, lapsed: false, failingHours: 0, restoringHours: 0,
           lowered: false, loweredTo: 0, holdInForce: false, holdTier: 0, holdReason: 0, holdUntil: 0,
-          lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24,
+          lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24, heldClearedUntil: 0n, leadPool: '0x0000000000000000000000000000000000000000',
         });
       case SEL.loanCount:
         return enc(F.loanCount, BigInt(ASSETS.length));
@@ -502,7 +503,7 @@ describe('liquidityConfidence read budget (#1896)', () => {
 
 describe('liquidity-tier asset discovery under the read cutoff (#2572 r8)', () => {
   it('reads no page once the cutoff has passed, and says it was cut short', async () => {
-    const { activeCollateralAssets } = await import('../src/liquidityConfidence');
+    const { activeLoanAssets } = await import('../src/liquidityConfidence');
     const calls: string[] = [];
     const client = {
       readContract: async (req: { functionName: string }) => {
@@ -511,8 +512,99 @@ describe('liquidity-tier asset discovery under the read cutoff (#2572 r8)', () =
         throw new Error(`unexpected read ${req.functionName}`);
       },
     };
-    const out = await activeCollateralAssets(client as never, '0x0000000000000000000000000000000000000001', 3, Date.now() - 1);
-    expect(out).toEqual({ assets: [], cutShort: true });
+    const out = await activeLoanAssets(client as never, '0x0000000000000000000000000000000000000001', 3, Date.now() - 1);
+    expect(out).toEqual({ assets: [], cutShort: true, unread: 0 });
     expect(calls).toEqual(['getActiveLoansCount']);
+  });
+});
+
+describe('which assets the confidence pass covers', () => {
+  const asset = (n: number): string => `0x${n.toString(16).padStart(40, '0')}`;
+  const CHAIN = 84532;
+
+  it('takes both ERC-20 sides of an active loan once each, and counts a loan that does not answer', async () => {
+    const { activeLoanAssets } = await import('../src/liquidityConfidence');
+    const loan = (lent: string, lentType: number, pledged: string, pledgedType: number, status = 0) =>
+      ({ principalAsset: lent, assetType: lentType, collateralAsset: pledged, collateralAssetType: pledgedType, status });
+    const book = [
+      loan(asset(1), 0, asset(2), 0),
+      loan(asset(1), 0, asset(3), 1), // NFT collateral: only the lent side
+      loan(asset(4), 1, asset(5), 0), // NFT rental: only the ERC-20 side
+      loan(asset(6), 0, asset(0), 0), // no single collateral asset
+      loan(asset(7), 0, asset(8), 0, 1), // closed since the page was read
+      null, // did not answer
+    ];
+    const client = {
+      readContract: async (req: { functionName: string }) =>
+        req.functionName === 'getActiveLoansCount' ? BigInt(book.length) : book.map((_, i) => BigInt(i)),
+      multicall: async (req: { contracts: { args: readonly [bigint] }[] }) =>
+        req.contracts.map((c) => {
+          const r = book[Number(c.args[0])];
+          return r === null ? { status: 'failure', error: new Error('no answer') } : { status: 'success', result: r };
+        }),
+    };
+    const out = await activeLoanAssets(client as never, asset(99) as `0x${string}`);
+    expect([...out.assets].sort()).toEqual([1, 2, 5, 6].map(asset));
+    expect(out.unread).toBe(1);
+  });
+
+  it('takes both sides of open offers and active Auto-lend slots, and what a basket slot accepts', async () => {
+    const { bookAndAskedAssets } = await import('../src/liquidityConfidence');
+    const h = createSharedD1();
+    const offer = (id: number, status: string, at: number, ct: number, stub = 0, chain = CHAIN) =>
+      h.db
+        .prepare(
+          `INSERT INTO offers (chain_id, offer_id, status, creator, offer_type, lending_asset, collateral_asset,
+             asset_type, collateral_asset_type, expires_at, is_stub, amount, interest_rate_bps, collateral_amount,
+             duration_days, first_seen_block, first_seen_at, updated_at)
+           VALUES (?, ?, ?, '0xc', 0, ?, ?, ?, ?, 0, ?, '1', 500, '1', 30, 1, 1, 1)`,
+        )
+        .run(chain, id, status, asset(id * 2), asset(id * 2 + 1), at, ct, stub);
+    offer(10, 'active', 0, 0); // 20, 21
+    offer(11, 'active', 0, 1); // 22 only
+    offer(12, 'cancelled', 0, 0);
+    offer(13, 'active', 0, 0, 1); // details not fetched yet
+    offer(14, 'active', 0, 0, 0, 97); // another chain
+    const slot = (lent: number, pledged: number, n: number, active: number) =>
+      h.db
+        .prepare('INSERT INTO auto_lend_slot (chain_id, owner, lending_asset, collateral_asset, slot, active, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1)')
+        .run(CHAIN, '0xo', asset(lent), asset(pledged), n, active);
+    const accepts = (lent: number, n: number, leg: number, a: number) =>
+      h.db
+        .prepare(
+          `INSERT INTO basket_slot_assets (chain_id, owner, lending_asset, slot, leg_index, asset, lender_cap_bps, terms_block, terms_log, updated_at)
+           VALUES (?, '0xo', ?, ?, ?, ?, 5000, 1, 1, 1)`,
+        )
+        .run(CHAIN, asset(lent), n, leg, asset(a));
+    slot(40, 41, 0, 1);
+    slot(42, 43, 0, 0); // cancelled
+    slot(44, 0, 1, 1); // a basket slot
+    accepts(44, 1, 0, 45);
+    accepts(44, 1, 1, 46);
+    slot(47, 0, 0, 0); // a cancelled basket slot
+    accepts(47, 0, 0, 48);
+    const got = await bookAndAskedAssets({ DB: h.d1, CONFIDENCE_EXTRA_ASSETS: `${asset(60)}, 97:${asset(61)}, ${CHAIN}:${asset(62)}, junk` } as never, CHAIN);
+    expect([...got].sort()).toEqual([20, 21, 22, 40, 41, 44, 45, 46, 60, 62].map(asset).sort());
+  });
+
+  it('keeps the offers and the named assets when the slots cannot be read', async () => {
+    const { bookAndAskedAssets } = await import('../src/liquidityConfidence');
+    const DB = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          all: async () => {
+            if (sql.includes('auto_lend_slot')) throw new Error('D1 down');
+            return { results: [{ asset: asset(20) }] };
+          },
+        }),
+      }),
+    };
+    expect(await bookAndAskedAssets({ DB, CONFIDENCE_EXTRA_ASSETS: asset(60) } as never, CHAIN)).toEqual([asset(20), asset(60)]);
+  });
+
+  it('refuses an extra entry of neither shape instead of guessing', async () => {
+    const { extraConfidenceAssets } = await import('../src/liquidityConfidence');
+    expect(extraConfidenceAssets(`x:${asset(1)},0x12,${asset(2)},`, CHAIN)).toEqual({ assets: [asset(2)], refused: [`x:${asset(1)}`, '0x12'] });
+    expect(extraConfidenceAssets(undefined, CHAIN)).toEqual({ assets: [], refused: [] });
   });
 });

@@ -36,6 +36,7 @@ const OPEN = { enabled: false, locked: false, delaySeconds: 0, requireCosign: fa
 
 function record(p: Partial<EditOfferRecord> = {}): EditOfferRecord {
   return {
+    dueBy: 0n,
     id: 9n,
     creator: ME,
     offerType: 0,

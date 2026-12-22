@@ -37,7 +37,7 @@
     "terms": "Terms",
     "privacy": "Privacy",
     "cookieSettings": "Cookie settings",
-    "license": "BUSL 1.1 License",
+    "license": "Licenses",
     "tagline": "Non-custodial vault-to-vault lending and NFT rentals, at a fixed rate and term the two parties agree. Transparent and on-chain.",
     "comingSoon": "Coming soon",
     "supportedNetworks": "Supported networks",
@@ -343,7 +343,7 @@
       "basics-custody": {
         "q": "Who actually holds my money while a loan is active?",
         "a1": "Nobody else holds it. Your assets wait in your own vault, a smart contract that belongs to your wallet, and they are never mixed with other users' funds. Only you can withdraw from it. The platform moves what it holds only under the loans and offers you agree to, and any change to the vault's code is announced at least 7 days before it applies.",
-        "a2": "The contracts are open source, and third-party audits are required before mainnet deployment. In an emergency, the team can pause protocol entry points to prevent new state changes until normal operation is restored. A pause, account protection or the withdrawal limit can delay a withdrawal."
+        "a2": "The contracts' source code is public, and third-party audits are required before mainnet deployment. In an emergency, the team can pause protocol entry points to prevent new state changes until normal operation is restored. A pause, account protection or the withdrawal limit can delay a withdrawal."
       },
       "basics-vpfi-intro": {
         "q": "What is VPFI, and do I need any to use the app?",

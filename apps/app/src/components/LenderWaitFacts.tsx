@@ -54,6 +54,7 @@ function WindowFacts({ w, minPosted }: { w: LenderWaitWindow; minPosted: number 
         <p>{t.counts(w.posted, w.filled, w.cancelled, w.expired, w.open)}</p>
         <p className="muted">{t.lenders(w.lenders)}</p>
         <p className="muted">{t.leftOut(w.oneAddress)}</p>
+        {w.endedHeld !== null && w.endedHeld > 0 ? <p className="muted">{t.leftOutHeld(w.endedHeld)}</p> : null}
       </>
     );
   }

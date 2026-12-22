@@ -140,9 +140,6 @@ abstract contract CustodyInvariantBase is SetupTest {
         lopFill = new MockLopFill(address(0));
         IntentConfigFacet ic = IntentConfigFacet(address(diamond));
         ic.setIntentSwapToRepayEnabled(true);
-        ic.setIntentAllowedPrincipalToken(usdc, true);
-        ic.setIntentAllowedCollateralToken(weth, true);
-        ic.setIntentAllowedCollateralToken(vpfi, true);
         ic.setIntentMinCommitHF(1.2e18);
         ic.setIntentMinOutputBufferBps(200);
         ic.setIntentAuctionSecondsBounds(60, 600);

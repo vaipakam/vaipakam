@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { encodeErrorResult, type Abi } from 'viem';
+import { encodeErrorResult } from 'viem';
 import { cadenceOpen, cadenceRefusal, cadenceRefusalText, classifyCadenceError, periodGraceLookupDays, periodInterest, type CadenceAdmission } from './cadence';
-import { OFFER_PREVIEW } from './reads';
+import { CADENCE_ADMISSION } from './reads';
 
 const E18 = 10n ** 18n;
-const err = (errorName: string, args?: readonly unknown[]) => encodeErrorResult({ abi: OFFER_PREVIEW as Abi, errorName, args } as never);
+const err = (errorName: string, args?: readonly unknown[]) => encodeErrorResult({ abi: CADENCE_ADMISSION, errorName, args } as never);
 
 const copy = {
   text: (k: string) => k,

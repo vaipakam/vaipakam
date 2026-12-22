@@ -33,6 +33,7 @@ import { idleAware } from '../lib/idle';
 import { freshData } from '../lib/freshData';
 import { signalAware, tipAware } from '../chain/railHealth';
 import { AssetType } from '../lib/types';
+import { offerTermNow } from '../lib/dueBy';
 import {
   fetchActiveOffers,
   fetchLoansByParticipant,
@@ -320,7 +321,7 @@ export function useDeskBook(pair: DeskPair | null, durationDays: number) {
               !(o.takeoverLoanId != null && o.takeoverLoanId !== 0) &&
               o.lendingAsset.toLowerCase() === wantLending &&
               o.collateralAsset.toLowerCase() === wantCollateral &&
-              o.durationDays === durationDays,
+              deskRowTerm(o, Math.floor(Date.now() / 1000)) === durationDays,
           ),
         );
         if (page.nextBefore === null) return { rows: all, source: 'indexer' };
@@ -674,6 +675,18 @@ export function offerRemaining(o: IndexedOffer): bigint {
   }
 }
 
+/** #4734 (Codex #4884 r3) — the tenor a book row is in: the term a fill at
+ *  `nowSec` would bind, read through the one rule (`@vaipakam/lib/dueBy`).
+ *  A request due by a date is in the tenor of the whole days left to it,
+ *  never in the tenor of its stored figure (the term at creation or last
+ *  fill, or 0 on a signed order). Every client market check reads it here. */
+export function deskRowTerm(
+  o: Pick<IndexedOffer, 'durationDays' | 'dueBy'>,
+  nowSec: number,
+): number {
+  return offerTermNow(o, nowSec);
+}
+
 /** A row belongs in the (pair, tenor) ladder only when it is live:
  *  active, ERC-20 on BOTH legs (NFT legs carry token identity and
  *  must not merge into a fungible rate level), the listed tenor (the
@@ -690,7 +703,7 @@ export function isLiveMarketRow(
     o.status === 'active' &&
     o.assetType === AssetType.ERC20 &&
     o.collateralAssetType === AssetType.ERC20 &&
-    o.durationDays === durationDays &&
+    deskRowTerm(o, nowSec) === durationDays &&
     !(o.expiresAt !== undefined && o.expiresAt !== 0 && o.expiresAt <= nowSec) &&
     offerRemaining(o) > 0n
   );
@@ -885,7 +898,7 @@ export function topOfBookMatchPair(
   return { lenderOfferId: lender.offerId, borrowerOfferId: borrower.offerId };
 }
 
-/** `OfferMatchFacet.previewMatch` result, decoded. `errorCode === 0`
+/** `MatchPreviewFacet.previewMatch` result, decoded. `errorCode === 0`
  *  (`MatchError.Ok`) is the ONLY state that renders the crossable band
  *  — bid >= ask alone is NOT matchable (range offers' amount/collateral
  *  constraints can still fail), and showing a band the contract would

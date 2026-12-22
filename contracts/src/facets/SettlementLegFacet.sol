@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
@@ -684,16 +685,16 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         (bool ok, bytes memory ret) = LibLegAttempt.attempt(abi.encodeCall(this.inKindMove, (loanId)));
         if (ok) return (false, abi.decode(ret, (uint256)));
 
-        uint256 amount = loan.collateralAssetType == LibVaipakam.AssetType.ERC1155
-            ? loan.collateralQuantity
-            : (loan.collateralAssetType == LibVaipakam.AssetType.ERC721 ? 1 : loan.collateralAmount);
+        uint256 amount = LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155
+            ? LibLoanCollateral.quantity(loan)
+            : (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC721 ? 1 : LibLoanCollateral.amount(loan));
         if (!_vaultHolds(s.userVaipakamVaults[loan.borrower], loan)) {
             LibRevert.bubbleOnFailureTyped(false, ret, LiquidationFailed.selector);
         }
         // The attempt reverted whole, so the collateral lien is still in place:
         // it is the lien the lender side's release lifts.
-        _park(s, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType, loan.collateralTokenId, amount, true, false, true);
-        return (true, loan.collateralAmount);
+        _park(s, loanId, loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.assetType(loan), LibLoanCollateral.tokenId(loan), amount, true, false, true);
+        return (true, LibLoanCollateral.amount(loan));
     }
 
     /// @notice The in-kind move itself, run as the attempt above. Self-only.
@@ -709,12 +710,12 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         // behind the release (EIP-170).
         _releaseCollateralLien(loanId);
         arrived = _moveToStoredLender(
-            s, loan, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType,
-            loan.collateralTokenId,
-            loan.collateralAssetType == LibVaipakam.AssetType.ERC1155 ? loan.collateralQuantity : loan.collateralAmount,
+            s, loan, loanId, loan.borrower, LibLoanCollateral.asset(loan), LibLoanCollateral.assetType(loan),
+            LibLoanCollateral.tokenId(loan),
+            LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155 ? LibLoanCollateral.quantity(loan) : LibLoanCollateral.amount(loan),
             OutflowReason.DEFAULT_TRANSFER
         );
-        if (loan.collateralAssetType != LibVaipakam.AssetType.ERC20) arrived = loan.collateralAmount;
+        if (LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) arrived = LibLoanCollateral.amount(loan);
     }
 
     // ─── A fallback's lender slice at its dated end ─────────────────────
@@ -746,7 +747,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address borrower = loan.borrower;
-        address c = loan.collateralAsset;
+        address c = LibLoanCollateral.asset(loan);
         // The vault's free balance must cover the whole slice (the caller
         // lowered the collateral lien by it first): otherwise the failure is
         // not the token's refusal of the move, and it surfaces as it always did.
@@ -767,7 +768,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address c = loan.collateralAsset;
+        address c = LibLoanCollateral.asset(loan);
         arrived = _moveToStoredLender(
             s, loan, loanId, loan.borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, OutflowReason.DEFAULT_TRANSFER
         );
@@ -1107,17 +1108,17 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     /// @dev Whether `vault` holds the loan's whole collateral.
     function _vaultHolds(address vault, LibVaipakam.Loan storage loan) private view returns (bool) {
         if (vault == address(0)) return false;
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-            return IERC20(loan.collateralAsset).balanceOf(vault) >= loan.collateralAmount;
+        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20) {
+            return IERC20(LibLoanCollateral.asset(loan)).balanceOf(vault) >= LibLoanCollateral.amount(loan);
         }
-        if (loan.collateralAssetType == LibVaipakam.AssetType.ERC721) {
-            try IERC721(loan.collateralAsset).ownerOf(loan.collateralTokenId) returns (address o) {
+        if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC721) {
+            try IERC721(LibLoanCollateral.asset(loan)).ownerOf(LibLoanCollateral.tokenId(loan)) returns (address o) {
                 return o == vault;
             } catch {
                 return false;
             }
         }
-        return IERC1155(loan.collateralAsset).balanceOf(vault, loan.collateralTokenId) >= loan.collateralQuantity;
+        return IERC1155(LibLoanCollateral.asset(loan)).balanceOf(vault, LibLoanCollateral.tokenId(loan)) >= LibLoanCollateral.quantity(loan);
     }
 
     /// @dev Returns what arrived (ERC-20), else `amount`.

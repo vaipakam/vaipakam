@@ -1,4 +1,4 @@
-import { withdrawOrphanLoan } from './loanOrphans';
+import { ORPHAN_MOVE_COST, withdrawOrphanLoan, type OrphanMoveAffords } from './loanOrphans';
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { LAST_EVENT_SET, lastEventBinds, readPosition } from './lastEvent';
 
@@ -615,7 +615,7 @@ export interface ScanReconcileContext {
    * leaves the row published and named, and the next lap tries again.
    * Required, so a new context decides rather than inheriting "always".
    */
-  canStartOrphanMove(): boolean;
+  canAffordOrphanMove: OrphanMoveAffords;
   readContract(args: Record<string, unknown>): Promise<unknown>;
   metricsAbi: unknown;
   loanAbi: unknown;
@@ -875,8 +875,8 @@ export async function reconcileAfterScan(
     async withdrawOrphan(chainId, loanId, from) {
       // The one owner of the move (`loanOrphans.ts`), shared with the
       // settlement heal, which finds terminal-status orphans the same way.
-      if (!ctx.canStartOrphanMove()) return false;
-      return withdrawOrphanLoan(ctx.db, chainId, ctx.diamond, loanId, from, ctx.head, now());
+      if (!ctx.canAffordOrphanMove(ORPHAN_MOVE_COST)) return false;
+      return withdrawOrphanLoan(ctx.db, chainId, ctx.diamond, loanId, from, ctx.head, now(), ctx.canAffordOrphanMove);
     },
     async readPointer(chainId) {
       const row = await ctx.db

@@ -18,6 +18,7 @@ import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title LenderEntryDiscountTest
 /// @notice #3562 — a lender's yield-fee hold discount is the lower of their
@@ -85,7 +86,10 @@ contract LenderEntryDiscountTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -93,7 +97,7 @@ contract LenderEntryDiscountTest is SetupTest {
     ///      becomes the loan's lender token.
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, DURATION_DAYS),
             type(uint64).max
         );
@@ -150,7 +154,7 @@ contract LenderEntryDiscountTest is SetupTest {
         p.amount = l.principal;
         p.amountMax = p.amount;
         vm.prank(buyer);
-        uint256 buyOfferId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
         vm.prank(seller);
         EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(
@@ -173,7 +177,7 @@ contract LenderEntryDiscountTest is SetupTest {
     ///         the loan, which records the accepting lender.
     function test_lenderTokenMintedForTheLoan_recordsTheAcceptingLender() public {
         vm.prank(borrower);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, DURATION_DAYS),
             type(uint64).max
         );

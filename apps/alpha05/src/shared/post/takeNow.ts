@@ -36,6 +36,7 @@
 import { OFFER_BORROWER, OFFER_LENDER, roleTerms } from '../offers/acceptTerms';
 import type { Matches, MatchRow } from '../offers/matches';
 import type { PostDraft } from './postReview';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 /** How many fitting offers the choice shows at most. */
 export const TAKE_NOW_SHOWN = 3;
@@ -48,7 +49,7 @@ export function fitsDraft(draft: PostDraft, row: MatchRow): boolean {
   if (pair.leg.kind !== 'erc20' || parsed.tariff !== null || parsed.guardBps !== null || draft.dueBy !== undefined) return false;
   if (o.offerType !== (side === 'borrower' ? OFFER_LENDER : OFFER_BORROWER)) return false;
   if (o.lendingAsset.toLowerCase() !== pair.lending.toLowerCase() || o.collateralAsset.toLowerCase() !== pair.collateral.toLowerCase()) return false;
-  if (o.durationDays !== BigInt(parsed.durationDays)) return false;
+  if (BigInt(offerTermNow(o)) !== BigInt(parsed.durationDays)) return false;
   if (o.useFullTermInterest !== parsed.fullTerm || o.allowsPartialRepay !== parsed.allowsPartialRepay || o.periodicInterestCadence !== parsed.cadence) return false;
   if (o.allowsPrepayListing || o.refinanceTargetLoanId !== 0n) return false;
   const { amount, rateBps } = roleTerms(o);
