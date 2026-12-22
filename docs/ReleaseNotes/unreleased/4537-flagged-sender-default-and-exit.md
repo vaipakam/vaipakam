@@ -1,4 +1,4 @@
-## Thread — A wallet on the sanctions list can't send a default or an exit run (PR #<n>)
+## Thread — A wallet on the sanctions list can't send a default or an exit run (PR #4983)
 
 Anyone may close a loan once its grace period has ended, and anyone may run a borrower's exit instruction once its level is reached. Both steps sell collateral on routes the sender picks. A sender on the sanctions list is now refused on all six of them: the default and the basket default, and the exit instruction's close and reduce on a single collateral and on a basket. It makes no difference whether the sender is a party to the loan. The liquidations and the periodic settlements already refused one.
 

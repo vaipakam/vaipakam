@@ -1119,8 +1119,8 @@ contract DefaultedFacetTest is Test {
         m.setFlagged(lender, true);
 
         // Drive a real default (liquid-collateral path — same mocks as
-        // testTriggerDefaultLiquidCollateral). triggerDefault is a Tier-2
-        // close-out, so it stays open even with a flagged lender.
+        // testTriggerDefaultLiquidCollateral). A flagged lender never
+        // holds back a default someone else sends.
         uint256 endTime = block.timestamp + 30 days;
         vm.warp(endTime + LibVaipakam.gracePeriod(30) + 1);
         vm.mockCall(
@@ -1137,7 +1137,7 @@ contract DefaultedFacetTest is Test {
         deal(mockCollateralERC20, address(diamond), 3000 ether);
 
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(lender);
+        vm.prank(makeAddr("cleanCaller"));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
         // (1) Park threading: the marker recorded the flagged current holder.
@@ -1265,7 +1265,7 @@ contract DefaultedFacetTest is Test {
         m.setRevertOnRead(true);
 
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(lender);
+        vm.prank(makeAddr("cleanCaller"));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
         // Marker recorded despite the outage (the load-bearing assertion).
@@ -1372,7 +1372,7 @@ contract DefaultedFacetTest is Test {
 
         LibTestFallbackGate.open(address(diamond), loanId);
         uint256 sellQuote = defaultQuote(address(diamond), loanId);
-        vm.prank(lender);
+        vm.prank(makeAddr("cleanCaller"));
         DefaultedFacet(address(diamond)).triggerDefault(loanId, sellQuote, defaultAdapterCalls());
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);

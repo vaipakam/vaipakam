@@ -208,21 +208,23 @@ contract ForcedSaleTerminalTest is SetupTest {
         assertEq(_bal(mockERC20, borrower) - pr0, extra, "extra paid");
     }
 
-    /// @dev §3.3: a sanctioned caller may still trigger the default (Tier-2)
-    ///      but earns no bonus; it stays in the waterfall for the borrower.
-    function test_default_sanctionedCaller_earnsNoBonus() public {
+    /// @dev PLT-066: a flagged sender can't default the loan; it stays open
+    ///      with its collateral, and nothing is paid.
+    function test_default_flaggedSender_refused() public {
         _pastGrace();
         ForcedSaleFacet.ForcedSalePlan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
-        uint256 d = p.debt;
-        uint256 fee = (d * 200) / 10_000;
         _flag(keeper);
+        LibSwap.AdapterCall[] memory calls = _calls();
 
         uint256 keeper0 = _bal(mockERC20, keeper);
         vm.prank(keeper);
-        DefaultedFacet(address(diamond)).triggerDefault(LOAN, p.sell, _calls());
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, keeper));
+        DefaultedFacet(address(diamond)).triggerDefault(LOAN, p.sell, calls);
 
-        assertEq(_bal(mockERC20, keeper), keeper0, "no bonus for a flagged caller");
-        assertEq(_held(), p.sell - d - fee, "the withheld bonus is the borrower's");
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        assertEq(uint8(l.status), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+        assertEq(l.collateralAmount, PLEDGED, "with its collateral");
+        assertEq(_bal(mockERC20, keeper), keeper0, "nothing paid");
     }
 
     // ─── The quote ────────────────────────────────────────────────────────
