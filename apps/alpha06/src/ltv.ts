@@ -56,3 +56,11 @@ export async function openingHealth(read:(name:string,...args:unknown[])=>Promis
  }catch{ /* The optional estimate never substitutes for opening checks. */ }
 }
 export const healthTextAtOpen=(hf?:bigint)=>hf===undefined?'Unavailable':healthLabel(hf)
+
+export function thresholdPrice(a:bigint,c:bigint,line:number){
+ if(a>0n && c>0n && line>0 && line<=10000)return ceil(a*10000n*scale,c*BigInt(line))
+}
+export function afterFall(p:Prices,a:bigint,c:bigint,line:number,percent:number){
+ if(!Number.isInteger(percent)||percent<=0||percent>=100)return
+ return draftMetrics({...p,pledge:[p.pledge[0]*BigInt(100-percent)/100n,p.pledge[1]]},a,c,line)
+}

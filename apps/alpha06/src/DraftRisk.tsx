@@ -2,7 +2,7 @@ import {useState,useEffect} from 'react'
 import type {Address} from 'viem'
 import {exact,pct,type Pair} from './model.ts'
 import {usePairRisk} from './usePairRisk.ts'
-import {draftMetrics,orderLower,targetAmount,healthLabel} from './ltv.ts'
+import {thresholdPrice,afterFall,draftMetrics,orderLower,targetAmount,healthLabel} from './ltv.ts'
 import {RiskRange} from './RiskRange.tsx'
 import {Help} from './help/Guide.tsx'
 export function DraftRisk({account,pair,lend,a,c,find,setLoan,setPledge}:{account?:Address;pair:Pair;lend:boolean;a:bigint;c:bigint;find:boolean;setLoan:(s:string)=>void;setPledge:(s:string)=>void}){
@@ -39,6 +39,10 @@ export function DraftRisk({account,pair,lend,a,c,find,setLoan,setPledge}:{accoun
  }}/>
  <small>Adjusts {fixedLoan?'collateral':'loan amount'} in 0.01% LTV steps. {find?'Each match can have different amounts. ':''}Prices can change before filling.</small>
  </>}</>}
+ {metrics&&p&&<details><summary>Collateral price scenarios</summary>
+ <p>Estimated price at health 1 · {exact(thresholdPrice(a,c,line)!)} {pair.coin} per {pair.pledge}</p>
+ {[5,10,20,30].map(drop=>{const m=afterFall(p,a,c,line,drop);return <p key={drop}>−{drop}% · {m?<>{pct(Number(m.ltv))} LTV · Health {healthLabel(m.hf)}{m.hf<10n**18n?" (below 1)":""}</>:"Unavailable"}</p>})}
+ <small>Only the collateral price changes. Interest, prices and fill terms can change the result. Liquidation can occur below health 1.</small></details>}
  <button type="button" onClick={refresh}>Refresh · Block {String(r.blockNumber)}</button>
  </section>
 }
