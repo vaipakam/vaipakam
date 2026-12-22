@@ -1663,6 +1663,42 @@ jobs:
         run: node packages/lib/scripts/check-public-docs-wording.mjs
 
   # -------------------------------------------------------------------
+  # licenses — every file and package against the one license map,
+  # licensing.json (#4447). Un-path-gated and fast: a header can change in any
+  # file, and the grants list may only widen against the base branch.
+  licenses:
+    name: licenses (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
+        with:
+          node-version: '22'
+
+      # The grants list is compared with the base branch (the pull request's
+      # base, else main). The checker refuses a base it cannot read, so a
+      # failed fetch is a red check, never a skipped comparison.
+      - name: Fetch the base branch
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+        run: git fetch --no-tags --depth=1 origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
+
+      - name: Licenses match licensing.json
+        env:
+          LICENSE_BASE_REF: origin/${{ github.base_ref || 'main' }}
+        run: |
+          node --test licensing/check-licenses.test.mjs
+          node licensing/check-licenses.mjs
+
+  # -------------------------------------------------------------------
   # workflow-lint — the workflows themselves (#3548). Un-path-gated: a
   # workflow change is exactly what it checks, and it is fast.
   #

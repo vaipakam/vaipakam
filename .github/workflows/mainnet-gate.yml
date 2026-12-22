@@ -280,6 +280,22 @@ jobs:
           echo "regression-shard: $SHARDS"
           [ "$SHARDS" = success ]
 
+      # The license map holds on every release ref (#4447). On a v* tag the
+      # root LICENSE's Change Date must also be the tagged commit's UTC day
+      # plus four years: each released version carries its own date.
+      - name: Licenses (Change Date = release day + 4 years on a tag)
+        working-directory: .
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [[ "$REF" == refs/tags/v* ]]; then
+            day="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%d HEAD)"
+            echo "release day (tagged commit, UTC): $day"
+            node licensing/check-licenses.mjs --base HEAD --release-day "$day"
+          else
+            node licensing/check-licenses.mjs --base HEAD
+          fi
+
       # Skipped only on a pull request, which cannot reach the release-gate
       # environment (#3541); every other run must pass it.
       - name: Review findings closed (#3937)
