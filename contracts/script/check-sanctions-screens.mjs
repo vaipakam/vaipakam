@@ -418,6 +418,11 @@ export const LENIENT_SITES = [
     reason: "Borrower lists collateral to repay: a close-out.",
   },
   {
+    site: "src/libraries/LibProtectedAccount.sol:LibProtectedAccount.hasCountingCosign",
+    uses: 1,
+    reason: "Strict: a co-signature counts only while its signer reads Clean, so an unreadable list counts nobody. The row keeps its place and another signer may sign.",
+  },
+  {
     site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.depositLocked",
     uses: 1,
     reason: "Routing: locks proceeds for a flagged recipient.",
