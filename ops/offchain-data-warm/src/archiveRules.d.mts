@@ -22,6 +22,7 @@ export class RestoreError extends Error {
    *  whole archive is. */
   where?: string;
 }
+export function primaryKeyTypes(table: string): Readonly<Record<string, 'TEXT' | 'INTEGER'>> | undefined;
 export const RE_DERIVABLE_TABLES: ReadonlySet<string>;
 export function judgeSection<T extends ArchivedTable>(
   tables: readonly T[],
