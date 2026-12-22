@@ -6,7 +6,7 @@ import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { PAGES, currentAppHref } from '../../routes/pageMap';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
 import { storedSource } from '../../shared/accept/acceptSource';
-import { readSaleFacts, saleTopUp } from '../../shared/accept/saleFacts';
+import { readSaleFacts, saleCollateralAssets, saleTopUp } from '../../shared/accept/saleFacts';
 import { AddressActions } from '../../shared/address/AddressActions';
 import { RentAccept } from '../../shared/rent/RentAccept';
 import { TakeRequest } from '../../shared/rent/TakeRequest';
@@ -27,6 +27,7 @@ import { viewerWouldBorrow } from '../../shared/offers/allInRow';
 import type { OfferState } from '../../shared/offers/reads';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../../shared/positions/model';
 import { useScreenChain } from '../../shared/reads/chainRead';
+import { equivalentText } from '../../shared/reads/numeraireValue';
 import { tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { TermsPrompt } from '../../shared/terms/TermsPrompt';
@@ -325,6 +326,7 @@ function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDet
   const { text, format } = useCopy();
   const diamond = chain.diamondAddress;
   const read = useOwnRead(['saleFacts', diamond, d.linkedLoanId.toString(), d.block.toString()], (c) => readSaleFacts(c, diamond, d.linkedLoanId, d.block).then((f) => ({ f, now: Math.floor(Date.now() / 1000) })));
+  const legMeta = useTokenMeta(read.data === null ? [] : saleCollateralAssets(read.data.f.collateral)).data;
   const unknown = text('receipt.unknown');
   const lending = d.offer.lendingAsset;
   if (read.state === 'failed') return <Notice tone="warn" tier="A">{format('saleTake.factsUnread', { reason: read.error ?? 'no answer' })}</Notice>;
@@ -349,7 +351,25 @@ function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDet
       <Fact label={text('saleTake.rowSellerEarned')} value={format('saleTake.sellerEarnedValue', { amount: amt(f.sellerEarnedNow) })} unknown={unknown} />
       <Fact label={text('saleTake.rowHeld')} value={format('saleTake.heldValue', { amount: amt(f.heldNow) })} unknown={unknown} />
       {f.advance !== null && <Fact label={text('saleTake.rowAdvance')} value={amt(f.advance.owed)} unknown={unknown} />}
-      <Fact label={text('saleTake.rowCollateral')} value={tokenAmount(f.collateralAmount, f.collateralAsset, meta, format)} unknown={unknown} />
+      {f.collateral.kind === 'single' ? (
+        <Fact label={text('saleTake.rowCollateral')} value={tokenAmount(f.collateral.amount, f.collateral.asset, meta, format)} unknown={unknown} />
+      ) : (
+        f.collateral.legs.map((l, i, all) => {
+          const amount = tokenAmount(l.amount, l.asset, legMeta, format);
+          return (
+            <Fact
+              key={l.asset}
+              label={format('saleTake.rowCollateralOf', { n: String(i + 1), total: String(all.length) })}
+              value={
+                l.value === null
+                  ? format('saleTake.collateralLegUnpriced', { amount })
+                  : format('saleTake.collateralLegValue', { amount, value: equivalentText({ kind: 'value', value: l.value }, null, l.asset, { text, format }) })
+              }
+              unknown={unknown}
+            />
+          );
+        })
+      )}
       <Fact
         label={text('saleTake.rowRisk')}
         value={f.risk === null ? null : format('saleTake.riskValue', { hf: formatScaled(f.risk.healthFactor), ltv: formatBps(f.risk.ltvBps) })}

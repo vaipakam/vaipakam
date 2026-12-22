@@ -3,7 +3,7 @@ import { encodeEventTopics, type Abi, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import type { PublicClient } from 'viem';
-import { readSaleFacts, saleCompleted, saleFactsKey, saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
+import { readSaleFacts, saleCollateral, saleCollateralAssets, saleCompleted, saleFactsKey, saleInterestToDue, saleTopUp, signedSaleCollateral, type SaleFacts } from './saleFacts';
 
 type Hex = `0x${string}`;
 const DIAMOND: Hex = '0x00000000000000000000000000000000000000e5';
@@ -19,8 +19,7 @@ const facts: SaleFacts = {
   principal: 1000n,
   loanRateBps: 800n,
   durationDays: 90n,
-  collateralAsset: '0x00000000000000000000000000000000000000b2',
-  collateralAmount: 5n,
+  collateral: { kind: 'single', asset: '0x00000000000000000000000000000000000000b2', amount: 5n },
   treasuryFeeBps: 200n,
   liquidationLtvBps: 8000n,
   owedNow: 1010n,
@@ -115,6 +114,8 @@ describe('readSaleFacts', () => {
               status: 0,
               collateralAsset: '0x00000000000000000000000000000000000000b2',
               collateralAmount: 5n,
+              collateralKind: 0,
+              collateralLegs: [],
               owedNow: 1010n,
               owedKnown: true,
               ltvBps: 1n,
@@ -155,5 +156,37 @@ describe('readSaleFacts', () => {
   it('refuses when the position read could not read the loan clock (Codex #4440 r7)', async () => {
     await expect(readSaleFacts(client([90n, 5n, 100n, 200n], 0n, 0n), LIVE, 9n)).rejects.toThrow('loan clock');
     await expect(readSaleFacts(client([0n, 0n, 0n, 0n], 0n, 0n), LIVE, 9n)).rejects.toThrow('loan clock');
+  });
+});
+
+describe('the collateral of a loan for sale (#4537)', () => {
+  const A: Hex = '0x00000000000000000000000000000000000000a1';
+  const C: Hex = '0x00000000000000000000000000000000000000a2';
+  const ZERO: Hex = '0x0000000000000000000000000000000000000000';
+  const leg = (asset: Hex, amount: bigint, value: bigint, valueKnown = true) => ({ asset, amount, value, valueKnown, tier: 3 });
+  const basket = saleCollateral({ collateralKind: 1, collateralAsset: ZERO, collateralLegs: [leg(A, 5n, 7n), leg(C, 6n, 0n, false)] }, 0n);
+
+  it('states each asset of a basket, an unread value as unread and never as zero', () => {
+    expect(basket).toEqual({ kind: 'basket', legs: [{ asset: A, amount: 5n, value: 7n }, { asset: C, amount: 6n, value: null }] });
+    expect(saleCollateralAssets(basket)).toEqual([A, C]);
+  });
+  it('states one asset as one asset', () => {
+    expect(saleCollateral({ collateralKind: 0, collateralAsset: A, collateralLegs: [] }, 5n)).toEqual({ kind: 'single', asset: A, amount: 5n });
+  });
+  it('refuses a kind it does not know and a basket with no asset stated', () => {
+    expect(() => saleCollateral({ collateralKind: 2, collateralAsset: A, collateralLegs: [] }, 5n)).toThrow('collateral could not be read');
+    expect(() => saleCollateral({ collateralKind: 1, collateralAsset: ZERO, collateralLegs: [] }, 0n)).toThrow('collateral could not be read');
+  });
+  it('never binds a signature to a basket’s empty single amount', () => {
+    expect(signedSaleCollateral(facts)).toBe(5n);
+    expect(() => signedSaleCollateral({ ...facts, collateral: basket })).toThrow('basket');
+  });
+  it('is part of what the review states, by asset and amount and not by value', () => {
+    const held = { ...facts, collateral: basket };
+    expect(saleFactsKey(held)).not.toBe(saleFactsKey(facts));
+    if (basket.kind !== 'basket') throw new Error('a basket');
+    const [first, second] = [basket.legs[0]!, basket.legs[1]!];
+    expect(saleFactsKey(held)).toBe(saleFactsKey({ ...facts, collateral: { kind: 'basket', legs: [{ ...first, value: 8n }, second] } }));
+    expect(saleFactsKey(held)).not.toBe(saleFactsKey({ ...facts, collateral: { kind: 'basket', legs: [{ ...first, amount: 4n }, second] } }));
   });
 });

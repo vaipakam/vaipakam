@@ -13,7 +13,7 @@
  * to another wallet, and anything beyond the cap below.
  */
 import type { Abi, PublicClient } from 'viem';
-import { MetricsFacetABI, VaipakamNFTFacetABI } from '@vaipakam/contracts/abis';
+import { PositionWorthFacetABI, VaipakamNFTFacetABI } from '@vaipakam/contracts/abis';
 import { POSITION_ERC721_ABI } from '@vaipakam/lib/positionNft';
 import { positionNftForDiamond } from '../positions/positionNft';
 import { answerOrNull } from './answer';
@@ -21,7 +21,7 @@ import { mapLimit } from './mapLimit';
 
 type Hex = `0x${string}`;
 
-const METRICS = MetricsFacetABI as Abi;
+const WORTH = PositionWorthFacetABI as Abi;
 const NFT_FACET = VaipakamNFTFacetABI as Abi;
 
 /** How many of a wallet's tokens one walk reads. */
@@ -70,7 +70,7 @@ export async function walkPositionTokens(c: PublicClient, diamond: Hex, wallet: 
   const described = await mapLimit(indexes, WALK_READS, async (index) => {
     const tokenId = (await c.readContract({ address: nft, abi: POSITION_ERC721_ABI, functionName: 'tokenOfOwnerByIndex', args: [wallet, index], ...at })) as bigint;
     const [summary, retired] = await Promise.all([
-      answerOrNull(c.readContract({ address: diamond, abi: METRICS, functionName: 'getNFTPositionSummary', args: [tokenId], ...at }) as Promise<SummaryTuple>),
+      answerOrNull(c.readContract({ address: diamond, abi: WORTH, functionName: 'getNFTPositionSummary', args: [tokenId], ...at }) as Promise<SummaryTuple>),
       answerOrNull(c.readContract({ address: diamond, abi: NFT_FACET, functionName: 'isPositionRetired', args: [tokenId], ...at }) as Promise<boolean>),
     ]);
     return summary === null || retired === null ? null : { tokenId, loanId: summary.loanId, isLender: summary.isLender, retired };

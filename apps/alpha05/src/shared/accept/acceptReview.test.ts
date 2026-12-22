@@ -262,6 +262,15 @@ describe('sale routes on token collateral', () => {
   });
 });
 
+const LEG_A = '0x00000000000000000000000000000000000000a1' as const;
+const BASKET: SaleFacts['collateral'] = {
+  kind: 'basket',
+  legs: [
+    { asset: LEG_A, amount: 5n, value: 7n * 10n ** 18n },
+    { asset: '0x00000000000000000000000000000000000000a2', amount: 6n, value: null },
+  ],
+};
+
 /** A lender funding a borrow request: the wallet pays the principal. */
 function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
   return {
@@ -273,8 +282,7 @@ function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
     principal: 2n * 10n ** 18n,
     loanRateBps: 800n,
     durationDays: 30n,
-    collateralAsset: '0x00000000000000000000000000000000000000b2',
-    collateralAmount: 10n ** 18n,
+    collateral: { kind: 'single', asset: '0x00000000000000000000000000000000000000b2', amount: 10n ** 18n },
     treasuryFeeBps: 150n,
     liquidationLtvBps: 8000n,
     owedNow: 2n * 10n ** 18n,
@@ -318,6 +326,17 @@ describe('a lender funding a borrow request', () => {
     expect(reviewBlockers(lenderReview({ linkedLoanId: 9n }), null, copy)).toEqual(['saleTake.blockUnread']);
     expect(reviewBlockers(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ active: false }) }), null, copy)).toEqual(['saleTake.blockNotRunning']);
     expect(reviewBlockers(lenderReview({ linkedLoanId: 9n, sale: saleFacts() }), null, copy)).toEqual([]);
+    expect(reviewBlockers(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ collateral: BASKET }) }), null, copy)).toEqual(['saleTake.blockBasket']);
+  });
+
+  it('shows each asset of a basket loan with its own value, and no single collateral', () => {
+    const { rows } = acceptReceipt(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ collateral: BASKET }) }), null, copy);
+    const labels = rows.map((x) => x.label);
+    expect(labels.filter((l) => l.startsWith('saleTake.rowCollateralOf'))).toHaveLength(2);
+    expect(labels).not.toContain('saleTake.rowCollateral');
+    expect(labels).not.toContain('numeraire.rowCollateral');
+    expect(rows.filter((x) => x.value.kind === 'amount' && x.value.asset === LEG_A)).toMatchObject([{ value: { amount: 5n } }]);
+    expect(rows.filter((x) => x.label.startsWith('saleTake.rowCollateralValueOf')).map((x) => x.value.kind)).toEqual(['text', 'unknown']);
   });
 
   it('states the running loan a sale sells, and who is paid ahead of the buyer', () => {

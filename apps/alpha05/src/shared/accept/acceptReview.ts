@@ -425,6 +425,9 @@ export function reviewBlockers(r: AcceptReview, meta: TokenMetaMap | null, copy:
   // while that loan runs.
   if (isSaleTake(r) && r.sale === null) out.push(copy.format('saleTake.blockUnread', { id: r.linkedLoanId.toString() }));
   else if (isSaleTake(r) && r.sale !== null && !r.sale.active) out.push(copy.format('saleTake.blockNotRunning', { id: r.linkedLoanId.toString() }));
+  // The buyer's signature binds one collateral amount: a basket loan has
+  // none to bind, so it is shown and never signed for here.
+  else if (isSaleTake(r) && r.sale?.collateral.kind === 'basket') out.push(copy.format('saleTake.blockBasket', { id: r.linkedLoanId.toString() }));
   for (const [asset, cls] of [
     [r.offer.lendingAsset, r.lendingClass],
     [r.offer.collateralAsset, r.collateralClass],

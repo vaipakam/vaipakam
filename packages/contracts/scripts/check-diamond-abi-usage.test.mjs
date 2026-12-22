@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findViolations, generatedAbiNonFunctions, generatedAbis, namesUsed } from './check-diamond-abi-usage.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { findViolations, generatedAbiNonFunctions, generatedAbis, importedAliases, namesUsed } from './check-diamond-abi-usage.mjs';
 
 test('the tree sends only functions the generated Diamond ABI carries', () => {
   const bad = findViolations();
@@ -52,4 +55,24 @@ test('an event name passed after its ABI is not a function use', () => {
   // passed the same way is still checked).
   const src = `const PAYOUT = VaultPayoutFacetABI as Abi;\nlog(D, PAYOUT, 'PayoutQueued', {});`;
   assert.deepEqual(namesUsed(src).map((u) => [u.name, u.shape]), [['PayoutQueued', 'abi argument']]);
+});
+
+test("an alias another file exports is checked against the facet it names", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abi-usage-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'reads.ts'), `export const METRICS = MetricsFacetABI as Abi;\nexport const LIMIT = 5;\n`);
+    fs.writeFileSync(path.join(dir, 'door.ts'), `export { METRICS as M } from './reads';\n`);
+    const src = `import { METRICS, LIMIT } from './reads';\nimport { M as SAME } from './door';\nc.readContract({ abi: METRICS, functionName: 'ownerOf' });\nread(SAME, 'balanceOf', []);`;
+    const abis = generatedAbis();
+    const imported = importedAliases(src, path.join(dir, 'page.ts'), abis);
+    assert.deepEqual([...imported], [['METRICS', 'MetricsFacetABI'], ['SAME', 'MetricsFacetABI']]);
+    assert.deepEqual(namesUsed(src, abis, imported).map((u) => [u.name, u.abi]), [['ownerOf', 'MetricsFacetABI'], ['balanceOf', 'MetricsFacetABI']]);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
+test('a choice between two literal names checks both, never its condition', () => {
+  const src = `write({ abi: DIAMOND_ABI, functionName: side === 'lender' ? 'claimAsLender' : ('claimAsBorrower' as const), args: [id] });`;
+  assert.deepEqual(namesUsed(src).map((u) => u.name), ['claimAsLender', 'claimAsBorrower']);
 });
