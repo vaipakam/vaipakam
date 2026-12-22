@@ -46,6 +46,7 @@ export const ABIS = {
   offerAccept: abi('OfferAcceptFacet'),
   loan: abi('LoanFacet'),
   metrics: abi('MetricsFacet'),
+  positionWorth: abi('PositionWorthFacet'),
   risk: abi('RiskFacet'),
   repay: abi('RepayFacet'),
   vaultFactory: abi('VaultFactoryFacet'),
@@ -880,7 +881,7 @@ async function nftSide(side, tokenId, loanId) {
   if (owner === null) {
     return { ...out, [`${side}NftStatus`]: null, [`${side}NftLock`]: null, [`${side}NftBinding`]: null };
   }
-  const summary = await read(ABIS.metrics, 'getNFTPositionSummary', [tokenId]);
+  const summary = await read(ABIS.positionWorth, 'getNFTPositionSummary', [tokenId]);
   const held = await read(ABIS.nft, 'balanceOf', [owner]);
   let indexed = false;
   for (let i = 0n; i < held && !indexed; i++) {

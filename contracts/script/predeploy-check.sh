@@ -588,6 +588,19 @@ else
   FAIL=1
 fi
 
+# ── 1f1. Basket steps (#4537) ─────────────────────────────────────────
+# Every entry whose code can refuse a basket has a recorded decision. Reads
+# the raisers map the step above just held to the source.
+echo
+echo "[predeploy 1f1/4] basket steps (#4537)"
+if node "$SCRIPT_DIR/check-basket-steps.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ basket steps — decide what each entry named above does on a basket" >&2
+  echo "    loan, and record it in contracts/basket-steps.json" >&2
+  FAIL=1
+fi
+
 # ── 1f2. Function comments (#3951) ────────────────────────────────────
 # The comment standard of CanonicalSpecDesign §13, read from the compiler's
 # devdoc / userdoc in the same artifacts as 1c.

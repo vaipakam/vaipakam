@@ -1,0 +1,1408 @@
+{
+ "_readme": "One row per entry whose code can refuse a basket loan or offer (LibLoanCollateral.BasketNotSupported), saying what the entry does with a basket. Kept exact by contracts/script/check-basket-steps.mjs, which explains each class. A part of #4537 that carries a step changes its row in the same commit.",
+ "rows": {
+  "AddCollateralFacet.addCollateral": {
+   "class": "pending",
+   "part": "part 2",
+   "why": "a named leg"
+  },
+  "AddCollateralFacet.addCollateralFromVault": {
+   "class": "pending",
+   "part": "part 2",
+   "why": "a named leg"
+  },
+  "AggregatorAdapterFactoryFacet.createAggregatorAdapter": {
+   "class": "n/a",
+   "why": "no basket reaches it"
+  },
+  "AggregatorAdapterImplementation.claimAndCompound": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.claimInteractionRewards": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.initialize": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.matchLoan": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.recommitHeld": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.redeem": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.rollLoan": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.windDownIntent": {
+   "class": "outside"
+  },
+  "AggregatorAdapterImplementation.withdraw": {
+   "class": "outside"
+  },
+  "AutoExtendChargeFacet.chargeExtension": {
+   "class": "internal"
+  },
+  "AutoLifecycleFacet.extendLoanInPlace": {
+   "class": "refused",
+   "why": "in-place extension"
+  },
+  "AutoLifecycleFacet.extensionPlan": {
+   "class": "refused",
+   "why": "in-place extension"
+  },
+  "AutoLifecycleFacet.getAutoExtendWindow": {
+   "class": "refused",
+   "why": "in-place extension"
+  },
+  "AutoLifecycleFacet.previewExtension": {
+   "class": "refused",
+   "why": "in-place extension"
+  },
+  "AutoLifecycleSettingsFacet.setAutoRefinanceCaps": {
+   "class": "refused",
+   "why": "refinance and its limits"
+  },
+  "BasketAcceptFacet.acceptBasketOffer": {
+   "class": "basket"
+  },
+  "BasketExitFacet.runBasketExit": {
+   "class": "basket"
+  },
+  "BasketExitFacet.runBasketReduce": {
+   "class": "basket"
+  },
+  "BasketExitPlanFacet.planBasketExit": {
+   "class": "basket"
+  },
+  "BasketExitPlanFacet.previewBasketExit": {
+   "class": "basket"
+  },
+  "BasketHolderStepFacet.swapToRepayBasketFull": {
+   "class": "basket"
+  },
+  "BasketHolderStepFacet.swapToRepayBasketPartial": {
+   "class": "basket"
+  },
+  "BasketInKindFacet.claimBasketSlices": {
+   "class": "basket"
+  },
+  "BasketInKindFacet.handOverLenderSlices": {
+   "class": "internal"
+  },
+  "BasketInKindFacet.moveLenderSlice": {
+   "class": "internal"
+  },
+  "BasketInKindFacet.releaseHeldRest": {
+   "class": "internal"
+  },
+  "BasketInKindFacet.returnRestInKind": {
+   "class": "internal"
+  },
+  "BasketInKindFacet.returnUnsoldLeg": {
+   "class": "internal"
+  },
+  "BasketInKindFacet.settleBasketRest": {
+   "class": "internal"
+  },
+  "BasketLiquidationFacet.triggerBasketDefault": {
+   "class": "basket"
+  },
+  "BasketLiquidationFacet.triggerBasketLiquidation": {
+   "class": "basket"
+  },
+  "BasketLoanFacet.openBasketCollateral": {
+   "class": "internal"
+  },
+  "BasketMatchFacet.fillBasketSlot": {
+   "class": "internal"
+  },
+  "BasketMatchFacet.matchBasketOffers": {
+   "class": "basket"
+  },
+  "BasketOfferFacet.createBasketOffer": {
+   "class": "basket"
+  },
+  "BasketOfferFacet.createSignedBasketOfferVault": {
+   "class": "internal"
+  },
+  "BasketOpenSaleFacet.sellBasketForHolder": {
+   "class": "internal"
+  },
+  "BasketOpenSaleFacet.sellBasketPeriodic": {
+   "class": "internal"
+  },
+  "BasketOpenStepFacet.settleBasketPeriodicInterest": {
+   "class": "basket"
+  },
+  "BasketReduceFacet.bookBasketReduce": {
+   "class": "internal"
+  },
+  "BasketSaleFacet.reduceBasketOrClose": {
+   "class": "internal"
+  },
+  "BasketSaleFacet.sellBasketToNeed": {
+   "class": "internal"
+  },
+  "BasketSignedOfferFacet.acceptSignedBasketOffer": {
+   "class": "basket"
+  },
+  "BasketSlotMatchFacet.matchBasketSlot": {
+   "class": "basket"
+  },
+  "BorrowingFacet.completeGather": {
+   "class": "refused",
+   "why": "a basket loan is a borrowing of its own"
+  },
+  "BorrowingFacet.gather": {
+   "class": "refused",
+   "why": "a basket loan is a borrowing of its own"
+  },
+  "ClaimFacet.claimAsBorrower": {
+   "class": "carried",
+   "why": "claims"
+  },
+  "ClaimFacet.claimAsLender": {
+   "class": "carried",
+   "why": "claims"
+  },
+  "ClaimFacet.claimAsLenderWithRetry": {
+   "class": "carried",
+   "why": "claims"
+  },
+  "ClaimFacet.claimHeldForBorrower": {
+   "class": "carried",
+   "why": "claims"
+  },
+  "ClaimFacet.claimHeldForLender": {
+   "class": "carried",
+   "why": "claims"
+  },
+  "ClaimFacet.runClaim": {
+   "class": "carried",
+   "why": "claims"
+  },
+  "CollateralConcentrationFacet.countPledged": {
+   "class": "carried",
+   "why": "each leg counts in its own asset"
+  },
+  "CollateralConcentrationFacet.openingCap": {
+   "class": "carried",
+   "why": "each leg counts in its own asset"
+  },
+  "CollateralConcentrationFacet.openingStampOutsideBound": {
+   "class": "carried",
+   "why": "each leg counts in its own asset"
+  },
+  "CollateralConcentrationFacet.previewOpeningExposure": {
+   "class": "carried",
+   "why": "each leg counts in its own asset"
+  },
+  "CollateralConcentrationFacet.requireHandoverAdmitted": {
+   "class": "refused",
+   "why": "obligation handover"
+  },
+  "CollateralConcentrationFacet.setPledgedAmount": {
+   "class": "carried",
+   "why": "each leg counts in its own asset"
+  },
+  "CollateralLienFacet.consolidateBasketLegs": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.decrementBasketLegLien": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.decrementCollateralLien": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.encumberLenderProceeds": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.incrementBasketLegLien": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.incrementCollateralLien": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.recreateCollateralLien": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.rekeyCollateralLienOnRefinance": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.releaseCollateralLien": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.returnCollateralAndRelien": {
+   "class": "internal"
+  },
+  "CollateralLienFacet.stateCollateralTerms": {
+   "class": "internal"
+  },
+  "CollateralSwapCheckFacet.previewSwapCollateral": {
+   "class": "refused",
+   "why": "collateral swap"
+  },
+  "CollateralSwapCheckFacet.requireSwapAdmissible": {
+   "class": "internal"
+  },
+  "CollateralSwapCheckFacet.requireSwapOpen": {
+   "class": "internal"
+  },
+  "CollateralSwapCheckFacet.setSwapInSlot": {
+   "class": "refused",
+   "why": "collateral swap"
+  },
+  "CollateralSwapFacet.simulateSwapCollateral": {
+   "class": "internal"
+  },
+  "CollateralSwapFacet.swapCollateral": {
+   "class": "refused",
+   "why": "collateral swap"
+  },
+  "CollectionOfferFacet.createCollectionOffer": {
+   "class": "n/a",
+   "why": "collection offers lend against one NFT"
+  },
+  "CollectionOfferFacet.fillCollectionOffer": {
+   "class": "n/a",
+   "why": "collection offers lend against one NFT"
+  },
+  "CollectionOfferFacet.matchCollectionOffer": {
+   "class": "n/a",
+   "why": "collection offers lend against one NFT"
+  },
+  "CollectionOfferFacet.reduceCollectionLoans": {
+   "class": "n/a",
+   "why": "collection offers lend against one NFT"
+  },
+  "ConsolidationFacet.consolidateCollateralToHolder": {
+   "class": "carried",
+   "why": "moves the legs with their lien to the holder now"
+  },
+  "ConsolidationFacet.consolidatePrincipalToHolder": {
+   "class": "carried",
+   "why": "moves the legs with their lien to the holder now"
+  },
+  "ConsolidationFacet.consolidateStrictInternal": {
+   "class": "internal"
+  },
+  "ConsolidationFacet.eagerConsolidateBothSides": {
+   "class": "internal"
+  },
+  "ConsolidationFacet.eagerConsolidateToHolder": {
+   "class": "internal"
+  },
+  "DefaultedFacet.defaultKycAdmission": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "DefaultedFacet.triggerDefault": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "EarlyWithdrawalDirectFacet.previewDirectSale": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "EarlyWithdrawalDirectFacet.requireDirectSaleAdmissible": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "EarlyWithdrawalDirectFacet.sellLoanViaBuyOfferFor": {
+   "class": "internal"
+  },
+  "EarlyWithdrawalFacet.createLoanSaleOffer": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "EarlyWithdrawalSettleFacet.completeLoanSaleInternal": {
+   "class": "internal"
+  },
+  "EncumbranceMutateFacet.holdBorrowerSurplus": {
+   "class": "internal"
+  },
+  "EncumbranceMutateFacet.payHeldBorrowerExtra": {
+   "class": "internal"
+  },
+  "EncumbranceMutateFacet.refreshTierExclusion": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "EncumbranceMutateFacet.syncTierExclusion": {
+   "class": "internal"
+  },
+  "EncumbranceMutateFacet.terminalize": {
+   "class": "internal"
+  },
+  "EncumbranceMutateFacet.terminalizeFromAny": {
+   "class": "internal"
+  },
+  "ExitInstructionFacet.previewExit": {
+   "class": "refused",
+   "why": "the basket has its own entries, runBasketExit and runBasketReduce"
+  },
+  "ExitInstructionFacet.requireExitCarriable": {
+   "class": "carried",
+   "why": "one instruction; the basket has its own run"
+  },
+  "ExitInstructionFacet.requireExitSettingsCarriable": {
+   "class": "carried",
+   "why": "one instruction; the basket has its own run"
+  },
+  "ExitInstructionFacet.runExit": {
+   "class": "refused",
+   "why": "the basket has its own entries, runBasketExit and runBasketReduce"
+  },
+  "ExitInstructionFacet.runReduce": {
+   "class": "refused",
+   "why": "the basket has its own entries, runBasketExit and runBasketReduce"
+  },
+  "ExitInstructionSettingsFacet.setExitInstruction": {
+   "class": "carried",
+   "why": "one instruction; the basket has its own run"
+  },
+  "FallbackCustodyFacet.disposeFallbackCustody": {
+   "class": "internal"
+  },
+  "FallbackCustodyFacet.distributeRetryProceeds": {
+   "class": "internal"
+  },
+  "FallbackCustodyFacet.enterFallback": {
+   "class": "internal"
+  },
+  "FallbackCustodyFacet.finishFallbackInKind": {
+   "class": "n/a",
+   "why": "a basket is split in kind at once and never waits in the fallback state"
+  },
+  "FallbackCustodyFacet.retryFallbackSwap": {
+   "class": "internal"
+  },
+  "FallbackMatchLegFacet.settleMatchLeg": {
+   "class": "internal"
+  },
+  "FeeEntitlementFacet.chargeFullTariff": {
+   "class": "internal"
+  },
+  "FlashLoanFacet.flashLoan": {
+   "class": "n/a",
+   "why": "no basket reaches it"
+  },
+  "FlashLoanLiquidator.executeOperation": {
+   "class": "outside"
+  },
+  "FlashLoanLiquidator.liquidateViaAaveV3": {
+   "class": "outside"
+  },
+  "FlashLoanLiquidator.liquidateViaBalancerV2": {
+   "class": "outside"
+  },
+  "FlashLoanLiquidator.receiveFlashLoan": {
+   "class": "outside"
+  },
+  "ForcedSaleFacet.sellOrRefuse": {
+   "class": "internal"
+  },
+  "ForcedSaleFacet.sellToNeed": {
+   "class": "internal"
+  },
+  "ForcedSalePreviewFacet.previewDiscountedLiquidation": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "ForcedSalePreviewFacet.previewForcedSale": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "GraceSaleFacet.cancelGraceSale": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleFacet.clearGraceSaleByAnyone": {
+   "class": "internal"
+  },
+  "GraceSaleFacet.postGraceSale": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleFacet.postGraceSaleByAnyone": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleFacet.requireIntentFillAllowed": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleQuoteFacet.getGraceSale": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleQuoteFacet.getMakingAmount": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleQuoteFacet.getTakingAmount": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleQuoteFacet.graceSalePriceNow": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleQuoteFacet.graceSaleRouteNow": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "GraceSaleQuoteFacet.planGraceSaleByAnyone": {
+   "class": "n/a",
+   "why": "an asset with no price or market; every leg is priced and liquid at opening"
+  },
+  "InstantFillFacet.fillInstant": {
+   "class": "internal"
+  },
+  "InstantFillFacet.quoteFill": {
+   "class": "refused",
+   "why": "instant market"
+  },
+  "InstantMarketFacet.borrowInstant": {
+   "class": "refused",
+   "why": "instant market"
+  },
+  "InstantMarketFacet.previewBorrowInstant": {
+   "class": "refused",
+   "why": "instant market"
+  },
+  "InstantMarketFacet.setInstantSlot": {
+   "class": "refused",
+   "why": "instant market"
+  },
+  "InstantTakeoverFacet.requireSellToSlotAdmissible": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "InstantTakeoverFacet.requireTakeoverAdmissible": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "InstantTakeoverFacet.sellToSlot": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "InstantTakeoverFacet.sellToSlotFor": {
+   "class": "internal"
+  },
+  "InstantTakeoverFacet.slotSalePositionRefusal": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "InstantTakeoverFacet.takeoverInstant": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "InstantTakeoverFacet.takeoverInstantFor": {
+   "class": "internal"
+  },
+  "InstantTakeoverFacet.takeoverPositionRefusal": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "IntegratorFacet.deliverIntegratorShare": {
+   "class": "internal"
+  },
+  "IntegratorFacet.nameLenderIntentIntegrator": {
+   "class": "refused",
+   "why": "slot settings a basket slot does not carry"
+  },
+  "IntentDispatchFacet.postInteraction": {
+   "class": "refused",
+   "why": "the signed limit-order form of swap-to-repay"
+  },
+  "IntentDispatchFacet.preInteraction": {
+   "class": "refused",
+   "why": "the signed limit-order form of swap-to-repay"
+  },
+  "IntentPreviewFacet.previewIntent": {
+   "class": "refused",
+   "why": "the basket slot has its own entries"
+  },
+  "LenderAdvanceFacet.advanceRefusals": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "must answer with the refusal, not fail"
+  },
+  "LenderAdvanceFacet.previewAdvance": {
+   "class": "refused",
+   "why": "the advance"
+  },
+  "LenderAdvanceFacet.requireAdvanceHealth": {
+   "class": "refused",
+   "why": "the advance"
+  },
+  "LenderAdvanceFacet.requireAdvanceSlotLive": {
+   "class": "refused",
+   "why": "the advance"
+  },
+  "LenderAdvanceFacet.setAdvanceSlot": {
+   "class": "refused",
+   "why": "the advance"
+  },
+  "LenderAdvanceFacet.takeAdvance": {
+   "class": "refused",
+   "why": "the advance"
+  },
+  "LenderCashOutFacet.cashOptions": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "must answer with the refusal, not fail"
+  },
+  "LenderCashOutFacet.previewSellToSlot": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "LenderCashOutFacet.previewTakeover": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "LenderCashOutFacet.screenTakeoverIncoming": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "LenderCashOutFacet.sellNowFill": {
+   "class": "internal"
+  },
+  "LenderCashOutFacet.setBuyingSlot": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "LenderCashOutFacet.simulateSellNowFill": {
+   "class": "internal"
+  },
+  "LenderIntentFacet.cancelLenderIntent": {
+   "class": "refused",
+   "why": "the basket slot has its own entries"
+  },
+  "LenderIntentFacet.recommitHeldToIntent": {
+   "class": "refused",
+   "why": "slot settings a basket slot does not carry"
+  },
+  "LenderIntentFacet.rollIntentLoan": {
+   "class": "refused",
+   "why": "slot settings a basket slot does not carry"
+  },
+  "LenderIntentFacet.setLenderIntent": {
+   "class": "refused",
+   "why": "the basket slot has its own entries"
+  },
+  "LenderIntentFacet.setLenderIntentPriority": {
+   "class": "refused",
+   "why": "slot settings a basket slot does not carry"
+  },
+  "LenderSideFacet.bookArrival": {
+   "class": "internal"
+  },
+  "LenderSideFacet.bookFinal": {
+   "class": "internal"
+  },
+  "LenderSideFacet.bookHeldArrival": {
+   "class": "internal"
+  },
+  "LenderSideFacet.payAdvance": {
+   "class": "refused",
+   "why": "the advance"
+  },
+  "LenderSideFacet.payOutAtTake": {
+   "class": "internal"
+  },
+  "LenderSideFacet.repayAdvance": {
+   "class": "refused",
+   "why": "the advance"
+  },
+  "LenderSideFacet.settleAtTake": {
+   "class": "internal"
+  },
+  "LendingBalanceFacet.setRelendReturns": {
+   "class": "refused",
+   "why": "slot settings a basket slot does not carry"
+  },
+  "LendingBalanceFacet.withdrawLendingBalance": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "LoanFacet.initiateLoan": {
+   "class": "internal"
+  },
+  "LoanOpenRecordFacet.recordLoanOpened": {
+   "class": "internal"
+  },
+  "MatchPreviewFacet.previewMatch": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "MetricsDashboardFacet.getLoansBatch": {
+   "class": "carried",
+   "why": "the row states the kind; the assets are read from getLoanCollateral"
+  },
+  "MetricsDashboardFacet.getOffersWithState": {
+   "class": "carried",
+   "why": "the row states the kind; the assets are read from getLoanCollateral"
+  },
+  "MetricsDashboardFacet.getUserDashboardLoans": {
+   "class": "carried",
+   "why": "the row states the kind; the assets are read from getLoanCollateral"
+  },
+  "MetricsDashboardFacet.getUserDashboardLoansBothSides": {
+   "class": "carried",
+   "why": "the row states the kind; the assets are read from getLoanCollateral"
+  },
+  "MetricsDashboardFacet.getUserDashboardOffers": {
+   "class": "carried",
+   "why": "the row states the kind; the assets are read from getLoanCollateral"
+  },
+  "MetricsFacet.getLoanSummary": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+  },
+  "MetricsFacet.getMatchEligibleLoans": {
+   "class": "refused",
+   "why": "internal match"
+  },
+  "MetricsFacet.getProtocolHealth": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+  },
+  "MetricsFacet.getProtocolTVL": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+  },
+  "MetricsFacet.getTreasuryMetrics": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+  },
+  "MetricsFacet.getUserAllOffersWithDetails": {
+   "class": "carried",
+   "why": "the row states the kind; the assets are read from getLoanCollateral"
+  },
+  "MetricsFacet.getUserNFTsInVault": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+  },
+  "MetricsFacet.getUserSummary": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+  },
+  "MetricsFacet.getVaultStats": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_networkAndWallet_countEveryLeg"
+  },
+  "MetricsFacet.hasInternalMatchCandidate": {
+   "class": "refused",
+   "why": "internal match"
+  },
+  "NFTPrepayAutoListFacet.autoListAtFloorOnGrace": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayDutchListingFacet.postPrepayDutchListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayDutchListingFacet.updatePrepayDutchListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayListingAtomicFacet.matchOpenSeaOffer": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayListingFacet.cancelExpiredPrepayListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayListingFacet.cancelPrepayListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayListingFacet.postPrepayListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayListingFacet.syncPrepaySaleListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NFTPrepayListingFacet.updatePrepayListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "NotificationFeeFacet.markNotifBilled": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "OfferAcceptFacet.acceptOffer": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferAcceptFacet.acceptOfferInternal": {
+   "class": "internal"
+  },
+  "OfferAcceptFacet.acceptOfferWithPermit": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferAcceptFacet.acceptStoredInternal": {
+   "class": "internal"
+  },
+  "OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver": {
+   "class": "internal"
+  },
+  "OfferAcceptFeeFacet.deliverMatcherSlice": {
+   "class": "internal"
+  },
+  "OfferAcceptTermsFacet.calculateTransactionValueNumeraire": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferAcceptTermsFacet.requireOfferAcceptable": {
+   "class": "internal"
+  },
+  "OfferAcceptTermsFacet.requireStoredMatchable": {
+   "class": "internal"
+  },
+  "OfferAcceptTermsFacet.verifyAndBindAccept": {
+   "class": "internal"
+  },
+  "OfferAcceptTermsFacet.verifyAndBindBasketAccept": {
+   "class": "internal"
+  },
+  "OfferBookFacet.openOfferOnBook": {
+   "class": "internal"
+  },
+  "OfferCancelFacet.cancelOffer": {
+   "class": "carried",
+   "why": "cancel returns every leg"
+  },
+  "OfferCancelFacet.collectOfferRefund": {
+   "class": "carried",
+   "why": "cancel returns every leg"
+  },
+  "OfferCancelFacet.refundOfferEscrow": {
+   "class": "internal"
+  },
+  "OfferCancelFacet.teardownStaleSaleListing": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "with the listing"
+  },
+  "OfferCreateFacet.buildOfferValue": {
+   "class": "internal"
+  },
+  "OfferCreateFacet.createCollectionParent": {
+   "class": "internal"
+  },
+  "OfferCreateFacet.createOffer": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferCreateFacet.createOfferInternal": {
+   "class": "internal"
+  },
+  "OfferCreateFacet.createTakeoverOffer": {
+   "class": "refused",
+   "why": "takeover and sale to a buying slot"
+  },
+  "OfferMatchFacet.matchCoreInternal": {
+   "class": "internal"
+  },
+  "OfferMatchFacet.matchCoreValues": {
+   "class": "internal"
+  },
+  "OfferMatchFacet.matchOffers": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferMatchIntentFacet.matchIntent": {
+   "class": "refused",
+   "why": "the basket slot has its own entries"
+  },
+  "OfferMaterializeFacet.createCollectionSlice": {
+   "class": "internal"
+  },
+  "OfferMaterializeFacet.createSignedCollectionSlice": {
+   "class": "internal"
+  },
+  "OfferMaterializeFacet.createSignedOfferVault": {
+   "class": "internal"
+  },
+  "OfferMaterializeFacet.createSignedOfferWallet": {
+   "class": "internal"
+  },
+  "OfferMutateFacet.modifyOffer": {
+   "class": "refused",
+   "why": "cancel and post again"
+  },
+  "OfferMutateFacet.setOfferAmount": {
+   "class": "refused",
+   "why": "cancel and post again"
+  },
+  "OfferMutateFacet.setOfferCollateral": {
+   "class": "refused",
+   "why": "cancel and post again"
+  },
+  "OfferMutateFacet.setOfferRate": {
+   "class": "refused",
+   "why": "cancel and post again"
+  },
+  "OfferParallelSaleFacet.postParallelSaleListing": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "OfferParallelSaleFacet.releaseParallelSaleLock": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "OfferParallelSaleFacet.syncPrepaySaleOffer": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "OfferPreviewFacet.previewAccept": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferPreviewFacet.previewSignedOfferAccept": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferPriceGuardFacet.getOfferPriceGuard": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferPriceGuardFacet.previewAcceptOrigination": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferPriceGuardFacet.previewOriginationRefusal": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferPriceGuardFacet.requireOfferPriceGuardsClear": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "OfferPriceGuardFacet.setIntentCalmCheck": {
+   "class": "refused",
+   "why": "a guard measures one pair"
+  },
+  "OfferPriceGuardFacet.setOfferPriceGuard": {
+   "class": "refused",
+   "why": "a guard measures one pair"
+  },
+  "OracleFacet.getIlliquidAssets": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_illiquidLegListed"
+  },
+  "PartialWithdrawalFacet.calculateMaxWithdrawable": {
+   "class": "pending",
+   "part": "part 2",
+   "why": "a named leg"
+  },
+  "PartialWithdrawalFacet.partialWithdrawCollateral": {
+   "class": "pending",
+   "part": "part 2",
+   "why": "a named leg"
+  },
+  "PerkFacet.purchasePerk": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "PositionNFT.tokenURI": {
+   "class": "outside"
+  },
+  "PositionWorthFacet.getNFTPositionSummary": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_summaryAndTokenURI"
+  },
+  "PositionWorthFacet.positionWorth": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_positionWorth_statesEachLeg"
+  },
+  "PrecloseFacet.precloseDirect": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_preclose_returnsEveryLeg"
+  },
+  "PrecloseFacet.transferObligationViaOffer": {
+   "class": "refused",
+   "why": "obligation handover"
+  },
+  "PrecloseOffsetFacet.completeOffsetInternal": {
+   "class": "internal"
+  },
+  "PrecloseOffsetFacet.offsetWithNewOffer": {
+   "class": "refused",
+   "why": "offset"
+  },
+  "PrepayListingFacet.executorCloseListingGrant": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "PrepayListingFacet.executorFinalizePrepaySale": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "PrepayListingFacet.executorOpenListingGrant": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "PrepayListingFacet.getPrepayContext": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "PrepayListingFacet.markOfferConsumedBySale": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "PrepayListingFacet.recordOfferSaleProceeds": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "RateAuctionSettleFacet.settleAuctionBid": {
+   "class": "internal"
+  },
+  "RateAuctionSettleFacet.settleRateAuction": {
+   "class": "refused",
+   "why": "the rate auction"
+  },
+  "RecoveryClawbackFacet.applyClawback": {
+   "class": "carried",
+   "why": "moves free balance only; the reach is the outflow policy's internal-match row"
+  },
+  "RecoveryClawbackFacet.sweepRecovered": {
+   "class": "carried",
+   "why": "moves free balance only; the reach is the outflow policy's internal-match row"
+  },
+  "ReferralFacet.payReferralShare": {
+   "class": "internal"
+  },
+  "RefinanceFacet.checkRefinanceRequest": {
+   "class": "refused",
+   "why": "refinance and its limits"
+  },
+  "RefinanceFacet.refinanceLoanFromAccept": {
+   "class": "internal"
+  },
+  "RefinanceFacet.refinanceLoanFromMatch": {
+   "class": "internal"
+  },
+  "RepayFacet.repayLoan": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_full_fromWallet_returnsEveryLeg"
+  },
+  "RepayFacet.repayPartial": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_part_walletThenVault_legsUntouched"
+  },
+  "RepayPeriodicFacet.autoDeductDaily": {
+   "class": "n/a",
+   "why": "NFT rental or NFT collateral only"
+  },
+  "RepayPeriodicFacet.bookInterestPayment": {
+   "class": "internal"
+  },
+  "RepayPeriodicFacet.payInterest": {
+   "class": "carried",
+   "why": "reads no collateral; the reach is through shared settlement code"
+  },
+  "RepayPeriodicFacet.settlePeriodicInterest": {
+   "class": "refused",
+   "why": "the basket has its own entry, settleBasketPeriodicInterest"
+  },
+  "RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "RiskFacet.calculateHealthFactor": {
+   "class": "refused",
+   "why": "the basket has its own reads, basketHealthFactor and basketValueOf"
+  },
+  "RiskFacet.calculateLTV": {
+   "class": "refused",
+   "why": "the basket has its own reads, basketHealthFactor and basketValueOf"
+  },
+  "RiskFacet.isCollateralValueCollapsed": {
+   "class": "refused",
+   "why": "the basket has its own reads, basketHealthFactor and basketValueOf"
+  },
+  "RiskFacet.triggerLiquidation": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "RiskFacet.triggerPartialLiquidation": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "RiskMatchLiquidationFacet.attemptInternalMatchAutoDispatch": {
+   "class": "internal"
+  },
+  "RiskMatchLiquidationFacet.executeAutoDispatchMatch": {
+   "class": "internal"
+  },
+  "RiskMatchLiquidationFacet.triggerInternalMatchLiquidation": {
+   "class": "refused",
+   "why": "internal match"
+  },
+  "RiskPreviewFacet.acceptMidTierAckPair": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "RiskPreviewFacet.assertMatchAllowed": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "RiskPreviewFacet.assertObligationTransferAllowed": {
+   "class": "refused",
+   "why": "obligation handover"
+  },
+  "RiskPreviewFacet.previewCreatorBlock": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "RiskPreviewFacet.previewMatchRiskBlock": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "RiskPreviewFacet.previewOfferAcceptBlock": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "RiskSplitLiquidationFacet.triggerLiquidationSplit": {
+   "class": "refused",
+   "why": "the basket has its own entries, triggerBasketLiquidation and triggerBasketDefault"
+  },
+  "SaleAdmissionFacet.saleAdmission": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "SaleExitVerdictFacet.requireSaleAdmission": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "SaleExitVerdictFacet.requireSaleExitOpen": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "SaleExitVerdictFacet.saleExitVerdict": {
+   "class": "pending",
+   "part": "part 3",
+   "why": "the lender's sale"
+  },
+  "SaleFloorFacet.saleFloorBps": {
+   "class": "refused",
+   "why": "the basket has its own read, basketLegFloorBps"
+  },
+  "SellerClaimFacet.claimAsSeller": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "SellerClaimFacet.paySellersFromVault": {
+   "class": "internal"
+  },
+  "SellerClaimFacet.resolveSellerClaims": {
+   "class": "internal"
+  },
+  "SellerClaimFacet.settleParkedInterestAtSale": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.deliverLenderDueFromVaultOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.fallbackSliceMove": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.freezeLenderProceedsOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.holdLenderFromPayerOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.holdLenderFromVaultOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.holdLenderResidentOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.inKindMove": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.moveFallbackSliceOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.moveInKindCollateralOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.payMatchedLeg": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.payRentalLegs": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.payRepaymentLegs": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.refinancePayoffMove": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.refinancePayoffOrPark": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.releaseParkedHeldLeg": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "SettlementLegFacet.releaseParkedLeg": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.vaultLegToStoredLender": {
+   "class": "internal"
+  },
+  "SettlementLegFacet.vaultLegToStoredLenderOut": {
+   "class": "internal"
+  },
+  "SharedTopUpFacet.drawShared": {
+   "class": "internal"
+  },
+  "SharedTopUpFacet.moveShared": {
+   "class": "internal"
+  },
+  "SharedTopUpFacet.previewSharedTopUp": {
+   "class": "refused",
+   "why": "a basket loan is a borrowing of its own, so it has no other loan to draw from"
+  },
+  "SharedTopUpFacet.previewSharedTopUpAfter": {
+   "class": "refused",
+   "why": "a basket loan is a borrowing of its own, so it has no other loan to draw from"
+  },
+  "SharedTopUpFacet.setSharedTopUp": {
+   "class": "refused",
+   "why": "a basket loan is a borrowing of its own, so it has no other loan to draw from"
+  },
+  "SignedCollectionOfferFacet.fillSignedCollectionOffer": {
+   "class": "n/a",
+   "why": "collection offers lend against one NFT"
+  },
+  "SignedOfferFacet.acceptSignedOffer": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "SignedOfferFacet.acceptSignedOfferWithPermit": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "SignedOfferFacet.takeSignedMatchSlice": {
+   "class": "internal"
+  },
+  "SignedOfferMatchFacet.matchSignedOffer": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "StandingInstructionFacet.requireInstructionsCarriable": {
+   "class": "carried",
+   "why": "the standing top-up and its reserve"
+  },
+  "StandingInstructionFacet.runCollateralTopUp": {
+   "class": "carried",
+   "why": "the standing top-up and its reserve"
+  },
+  "StandingInstructionFacet.runPayments": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_full_fromPaymentReserve_onTheDueDate"
+  },
+  "StandingInstructionFacet.setStandingInstructions": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_interest_fromPaymentReserve"
+  },
+  "StandingInstructionFacet.withdrawBorrowingReserve": {
+   "class": "carried",
+   "why": "the standing top-up and its reserve"
+  },
+  "StandingInstructionPlanFacet.getBorrowingReserve": {
+   "class": "carried",
+   "why": "the standing top-up and its reserve"
+  },
+  "StandingInstructionPlanFacet.previewCollateralTopUp": {
+   "class": "carried",
+   "why": "the standing top-up and its reserve"
+  },
+  "StandingInstructionPlanFacet.topUpLiftsTo": {
+   "class": "carried",
+   "why": "the standing top-up and its reserve"
+  },
+  "StandingInstructionPlanFacet.topUpNowFor": {
+   "class": "carried",
+   "why": "the standing top-up and its reserve"
+  },
+  "StandingOfferCheckFacet.checkAgainstRequest": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "StandingOfferCheckFacet.checkForAmount": {
+   "class": "refused",
+   "why": "the basket has its own opening entries and previews"
+  },
+  "SwapToRepayFacet.previewSwapToRepayFull": {
+   "class": "refused",
+   "why": "the basket has its own entries, swapToRepayBasketFull and swapToRepayBasketPartial"
+  },
+  "SwapToRepayFacet.swapToRepayFull": {
+   "class": "refused",
+   "why": "the basket has its own entries, swapToRepayBasketFull and swapToRepayBasketPartial"
+  },
+  "SwapToRepayFacet.swapToRepayFullByInstruction": {
+   "class": "internal"
+  },
+  "SwapToRepayIntentFacet.cancelExpiredIntent": {
+   "class": "refused",
+   "why": "the signed limit-order form of swap-to-repay"
+  },
+  "SwapToRepayIntentFacet.cancelSwapToRepayIntent": {
+   "class": "refused",
+   "why": "the signed limit-order form of swap-to-repay"
+  },
+  "SwapToRepayIntentFacet.commitSwapToRepayIntent": {
+   "class": "refused",
+   "why": "the signed limit-order form of swap-to-repay"
+  },
+  "SwapToRepayIntentFacet.forceCancelIntentFor": {
+   "class": "internal"
+  },
+  "SwapToRepayIntentFacet.getIntentCommit": {
+   "class": "refused",
+   "why": "the signed limit-order form of swap-to-repay"
+  },
+  "SwapToRepayIntentFacet.previewSwapToRepayIntentLot": {
+   "class": "refused",
+   "why": "the signed limit-order form of swap-to-repay"
+  },
+  "SwapToRepayPartialFacet.swapToRepayPartial": {
+   "class": "refused",
+   "why": "the basket has its own entries, swapToRepayBasketFull and swapToRepayBasketPartial"
+  },
+  "SwapToRepayPartialFacet.swapToRepayPartialByInstruction": {
+   "class": "internal"
+  },
+  "SwapToRepaySettleFacet.previewSwapToRepayPartial": {
+   "class": "refused",
+   "why": "the basket has its own entries, swapToRepayBasketFull and swapToRepayBasketPartial"
+  },
+  "SwapToRepaySettleFacet.settleBasketPartialProceeds": {
+   "class": "internal"
+  },
+  "SwapToRepaySettleFacet.settleFullSwapProceeds": {
+   "class": "internal"
+  },
+  "SwapToRepaySettleFacet.settlePartialSwapProceeds": {
+   "class": "internal"
+  },
+  "TreasuryFeeFacet.collectFeeFromVault": {
+   "class": "internal"
+  },
+  "TreasuryParkFacet.releaseParkedTreasury": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "TreasuryParkFacet.treasuryShareOrPark": {
+   "class": "internal"
+  },
+  "VPFIDiscountFacet.resolveLenderYieldFeeFor": {
+   "class": "internal"
+  },
+  "VPFIDiscountFacet.withdrawVPFIFromVault": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "VaipakamNFTFacet.retirePosition": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "VaipakamNFTFacet.retireTerminalOfferTokens": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "VaipakamNFTMetadataFacet.tokenURI": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_reads_summaryAndTokenURI"
+  },
+  "VaultAssetRepayFacet.payPartialFromSale": {
+   "class": "internal"
+  },
+  "VaultAssetRepayFacet.payRepaymentFromSale": {
+   "class": "internal"
+  },
+  "VaultAssetRepayFacet.repayWithVaultAsset": {
+   "class": "refused",
+   "why": "selling one of the payer's own vault assets to repay is offered on a single-collateral loan only; the preview gives the same refusal"
+  },
+  "VaultDepositoryFacet.withdrawCredited": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "VaultDepositoryFacet.withdrawFromVault": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "VaultOutflowFacet.vaultGrant": {
+   "class": "internal"
+  },
+  "VaultOutflowFacet.vaultOutflow": {
+   "class": "internal"
+  },
+  "VaultOutflowFacet.vaultOutflowArgs": {
+   "class": "internal"
+  },
+  "VaultOutflowFacet.vaultOutflowToDiamondERC20": {
+   "class": "internal"
+  },
+  "VaultOutflowFacet.vaultOutflowToOwner": {
+   "class": "internal"
+  },
+  "VaultPayoutFacet.escapeWithdraw": {
+   "class": "carried",
+   "why": "moves free balance only; the reach is the outflow policy's internal-match row"
+  },
+  "VaultPayoutFacet.releasePayout": {
+   "class": "carried",
+   "why": "reaches the refusal only through shared settlement code (not traced one by one)"
+  },
+  "VaultRecovery.clawback": {
+   "class": "outside"
+  },
+  "VaultRecovery.runRecoveryClaim": {
+   "class": "outside"
+  },
+  "VaultRepayFacet.payPartialFromVault": {
+   "class": "internal"
+  },
+  "VaultRepayFacet.payRepaymentFromVault": {
+   "class": "internal"
+  },
+  "VaultRepayFacet.repayLoanFromVault": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_full_fromVault_returnsEveryLeg"
+  },
+  "VaultRepayFacet.repayPartialFromVault": {
+   "class": "carried",
+   "test": "BasketRepayTest.t.sol::test_part_walletThenVault_legsUntouched"
+  }
+ }
+}
