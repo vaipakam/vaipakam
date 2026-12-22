@@ -26,7 +26,7 @@ import { captureTxError } from '../lib/errors';
 import { formatDateTime, formatTokenAmountExact } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite } from '../contracts/diamond';
-import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
+import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import type { PeriodicSettleRoute, PeriodicView } from '../data/periodicInterest';
 import {
   periodicInterestKey,
@@ -112,9 +112,9 @@ export function PeriodicInterestCard({
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const read = usePeriodicInterest({ loanId, enabled });
-  /** The settlement screens its caller with the plain sanctions answer, which
-   *  lets a wallet through while the list can't be read. */
-  const sender = useSanctionsCheck();
+  /** The settlement refuses its caller by `isRecipientBarred` (#4944 r7):
+   *  listed now, or confirmed as listed before while the list can't be read. */
+  const sender = useRecipientBarCheck();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // The deadline of the period this page recorded, so the button stays
@@ -162,7 +162,7 @@ export function PeriodicInterestCard({
       }
       // The settlement screens its caller (a Tier-1 gate); asking first
       // turns a flagged wallet's revert into a sentence.
-      await assertWalletNotSanctionedLive(publicClient, readChain.diamondAddress, address);
+      await assertRecipientNotBarredLive(publicClient, readChain.diamondAddress, address);
       // No sale: a zero sale size and an empty route list, which the
       // contract ignores on a fully paid period.
       await write(flow, 'settlePeriodicInterest', [BigInt(loanId), 0n, []], { loanStep: feeLoanStep });
@@ -227,7 +227,7 @@ export function PeriodicInterestCard({
           <span className="banner-body">{periodicRouteText(view.route, role)}</span>
         </div>
       ) : null}
-      {sender.flagged && view.phase === 'due' && (view.route === 'record' || view.route === 'sale') ? (
+      {sender.barred && view.phase === 'due' && (view.route === 'record' || view.route === 'sale') ? (
         <p className="muted" data-testid="periodic-interest-sender-blocked">
           {t.senderBlocked}
         </p>

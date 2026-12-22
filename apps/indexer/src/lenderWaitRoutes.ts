@@ -109,7 +109,8 @@ interface SignedOfferRow {
   collateral_asset: string;
   created_at: number;
   status: string;
-  updated_at: number;
+  /** When it ended on chain, unix seconds; NULL while active (0166). */
+  ended_at: number | null;
   expires_at: number;
   deadline: number;
   /** #4810 — when it opens to everyone (0 = from posting, NULL = never). */
@@ -133,7 +134,9 @@ interface FillEventRow {
 
 /**
  * The posted lender offers of one chain whose posting time is after `since`,
- * as the rule reads them. Returns null when a scan hit its cap.
+ * as the rule reads them. Returns null when no figure can be stated: a scan hit
+ * its cap, or an ended signed order does not say when it ended (guessing would
+ * count it as having been in the market, or not, on no evidence).
  */
 export async function readWaitOffers(db: D1Database, chainId: number, since: number): Promise<WaitOffer[] | null> {
   // Lender offers (offer_type 0) with ERC-20 legs, not a sale, offset or
@@ -159,7 +162,7 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
       // signed-offer-read: the hold is applied in code: lenderWait counts a held
       // order only from its public_from (heldUntil), never before.
       `SELECT order_hash, signer, lending_asset, collateral_asset, created_at, status,
-              updated_at, expires_at, deadline, public_from
+              ended_at, expires_at, deadline, public_from
          FROM signed_offers
         WHERE chain_id = ?1 AND offer_type = 0 AND (created_at > ?2 OR public_from > ?2)
           AND ${signedOfferCurrentSql('signed_offers')}
@@ -199,6 +202,8 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
   ) {
     return null;
   }
+
+  if (signed.some((o) => o.status !== 'active' && o.ended_at === null)) return null;
 
   const borrowerOf = (l: LoanRow) => lc(l.init_borrower) ?? lc(l.borrower);
   const loanById = new Map<number, LoanRow>();
@@ -293,15 +298,13 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
       postedAt: o.created_at,
       firstFillAt: fill ? fill.at : null,
       firstFillBorrower: loan ? borrowerOf(loan) : null,
-      // The signed book records when it saw the cancellation, not the block's
-      // time; the gap is the index's own lag, minutes at most.
-      cancelledAt: ended ? o.updated_at : null,
+      cancelledAt: ended ? o.ended_at : null,
       expiresAt: signedOfferEndsAt(o.expires_at, o.deadline),
       madeAtFill: false,
       // #4810 — a reserved order joins the market when it opens to everyone.
       heldUntil: o.public_from === 0 ? null : o.public_from === null ? Number.POSITIVE_INFINITY : o.public_from,
       // Filled with no fill since it joined: its reserved takers used it up.
-      usedUpHeldAt: reserved && o.status === 'filled' && fill === null ? (lastFillAt ?? o.updated_at) : null,
+      usedUpHeldAt: reserved && o.status === 'filled' && fill === null ? (lastFillAt ?? o.ended_at) : null,
     });
   }
   return out.filter((o) => o.lendingAsset !== ZERO);
@@ -457,7 +460,7 @@ export async function refreshLenderWait(
       if ('behind' in r) {
         console.log(`[lenderWait] chain ${chainId}: index not caught up; nothing written this run`);
       } else if ('capped' in r) {
-        console.warn(`[lenderWait] chain ${chainId}: a scan reached its cap; nothing written this run`);
+        console.warn(`[lenderWait] chain ${chainId}: a scan reached its cap, or an ended order's time is unknown; nothing written this run`);
       } else {
         console.log(`[lenderWait] chain ${chainId}: ${r.rows} rows`);
       }

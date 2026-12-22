@@ -524,10 +524,15 @@ describe('POST /signed-offers — who may take the order, in stages (#4810)', ()
     ).toEqual({ error: 'taker-open-after-end' });
     expect(
       validateOrder(
-        staged({ allowedTaker: TAKER, openToAllAt: String(NOW() + 5 * DAY), deadline: String(NOW() + 5 * DAY) }) as unknown as Record<string, unknown>,
+        staged({ allowedTaker: TAKER, openToAllAt: String(NOW() + 5 * DAY), deadline: String(NOW() + 5 * DAY - 1) }) as unknown as Record<string, unknown>,
         NOW(),
       ),
     ).toEqual({ error: 'taker-open-after-end' });
+    // The deadline's own second is still inside the signature (#4944 r7).
+    const sign = NOW() + 5 * DAY;
+    expect(
+      validateOrder(staged({ allowedTaker: TAKER, openToAllAt: String(sign), deadline: String(sign) }) as unknown as Record<string, unknown>, NOW()),
+    ).toHaveProperty('order');
     // An order that never ends (no expiry, no deadline) may open any time.
     const forever = makeOrder({ expiresAt: '0', deadline: '0', allowedTaker: TAKER, openToAllAt: String(NOW() + 40 * DAY) });
     expect(validateOrder(forever as unknown as Record<string, unknown>, NOW())).toHaveProperty('order');

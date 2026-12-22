@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REGISTRY_SITES, screenSites, unscreenedRouteSenders, verdict } from '../../../contracts/script/check-sanctions-screens.mjs';
+import { forgetfulReads, REGISTRY_SITES, screenSites, unscreenedRouteSenders, verdict } from '../../../contracts/script/check-sanctions-screens.mjs';
 
 const libCall = (name) => ({
   nodeType: 'FunctionCall',
@@ -73,6 +73,28 @@ test('a step anyone may send on a route of its sender screens msg.sender; the ho
   const at = (statements) => unscreenedRouteSenders([unit('src/facets/X.sol', 'X', 'close', statements)], steps);
   assert.deepEqual(at([screen('assertRecipientNotBarred', 'sender')]), { problems: [], count: 1 });
   assert.ok(at([]).problems[0].startsWith('X.close:'));
+  assert.ok(at([screen('_assertNotSanctioned', 'sender')]).problems[0].startsWith('X.close:'), 'the rule that forgets a confirmed flag is not enough');
   assert.ok(at([screen('assertRecipientNotBarred', 'borrower')]).problems[0].startsWith('X.close:'), 'screening a party is not screening the sender');
   assert.equal(unscreenedRouteSenders([], { 'X.finish(uint256)': { class: 'keeper' } }).problems.length, 1, 'an empty set is a fault');
+});
+
+test('the sender of a step anyone may send, and a reward, never ask the rule that forgets a confirmed flag', () => {
+  const id = (name) => ({ nodeType: 'Identifier', name });
+  const member = (of, name) => ({ nodeType: 'MemberAccess', memberName: name, expression: id(of) });
+  const ask = (name, who) => ({ ...libCall(name), arguments: [who] });
+  const steps = { 'X.close(uint256)': { class: 'keeper' }, 'X.own(uint256)': { class: 'user' } };
+  const at = (fn, statements, listed = []) => forgetfulReads([unit('src/facets/X.sol', 'X', fn, statements)], steps, listed);
+  const sender = member('msg', 'sender');
+  assert.ok(at('close', [ask('_assertNotSanctioned', sender)])[0].startsWith('X.close:'));
+  assert.deepEqual(at('close', [ask('assertRecipientNotBarred', sender)]), []);
+  assert.deepEqual(at('own', [ask('_assertNotSanctioned', sender)]), [], "a wallet's own step is not asked");
+  const row = [{ step: 'X.close', reason: 'its own withdrawal' }];
+  assert.deepEqual(at('close', [ask('_assertNotSanctioned', sender)], row), []);
+  assert.ok(at('close', [], row)[0].includes('remove the entry'));
+  assert.ok(at('close', [ask('_assertNotSanctioned', sender)], [{ step: 'X.close', reason: ' ' }])[0].includes('without a reason'));
+  for (const who of [id('matcher'), member('j', 'keeper'), id('integrator'), member('e', 'payout'), libCall('activeInviter')]) {
+    assert.ok(at('_settle', [ask('isSanctionedAddress', who)])[0].startsWith('X._settle:'));
+    assert.deepEqual(at('_settle', [ask('isRecipientBarred', who)]), []);
+    assert.deepEqual(at('previewClose', [ask('isSanctionedAddress', who)]), [], 'a preview reports, it pays nobody');
+  }
 });

@@ -277,7 +277,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // Tier-1 sanctions: the matcher receives a fee per leg;
         // blocking sanctioned wallets here keeps the value-receipt
         // path closed.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.internalMatchEnabled) revert InternalMatchDisabled();
@@ -527,7 +527,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
     {
         uint256 feeBps = LibVaipakam.cfgInternalMatchIncentivePerLegBps();
         MatchFeeReason waived = MatchFeeReason.None;
-        if (LibVaipakam.isSanctionedAddress(matcher)) waived = MatchFeeReason.FlaggedMatcher;
+        if (LibVaipakam.isRecipientBarred(matcher)) waived = MatchFeeReason.FlaggedMatcher;
         else if (_isParty(ids, n, matcher)) waived = MatchFeeReason.PartyToLoan;
         if (waived != MatchFeeReason.None) {
             feeBps = 0;
@@ -1341,7 +1341,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         // loan into FallbackPending). Instead the objective internal match still
         // runs and the fee is denied to the flagged matcher inside
         // `_executeMatch` (the incentive is zeroed, folding it into the
-        // honest lender's share). See the `isSanctionedAddress(matcher)` guard
+        // honest lender's share). See the `isRecipientBarred(matcher)` guard
         // there. The explicit `triggerInternalMatchLiquidation` entry still
         // reverts a sanctioned `msg.sender` (the caller chose that path purely
         // to earn the incentive); only this auto-dispatch path keeps going.

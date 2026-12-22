@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -668,5 +670,57 @@ contract ForcedSalePeriodicTest is SetupTest {
         );
         _settle();
         assertGt(_held(), 0);
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The settlement refuses a sender confirmed listed while the list
+    ///         cannot be read, and settles for any other sender.
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec PLT-066 functional
+    function test_periodicSettle_senderConfirmedFlagRemembered() public {
+        _toPeriodEnd(1);
+        uint256 quote = periodicQuote(address(diamond), LOAN);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = _bal(settler);
+            bool barred = LibTestListCase.put(address(diamond), settler, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, settler));
+            vm.prank(settler);
+            RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(LOAN, quote, _calls());
+            assertEq(_bal(settler) > before, !barred, "paid only when not barred");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice The forced sale itself, whoever sent the step: a keeper confirmed
+    ///         listed is paid nothing while the list cannot be read, the sale
+    ///         still settles, and any other keeper is paid.
+    /// @custom:spec PLT-063 functional
+    /// @custom:spec PLT-065 functional
+    function test_forcedSale_rewardConfirmedFlagRemembered() public {
+        _toPeriodEnd(1);
+        uint256 quote = periodicQuote(address(diamond), LOAN);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = _bal(settler);
+            bool barred = LibTestListCase.put(address(diamond), settler, LibTestListCase.Case(c));
+            LibTestGuard.hold(address(diamond)); // the guarded settlement's stand-in (#3432)
+            vm.prank(address(diamond));
+            ForcedSaleFacet.ForcedSaleOutcome memory out = ForcedSaleFacet(address(diamond)).sellToNeed(
+                LOAN,
+                ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement,
+                quote,
+                _calls(),
+                new LibSwap.SplitCall[](0),
+                settler
+            );
+            LibTestGuard.release(address(diamond));
+            assertTrue(out.sold, "the sale settles for everyone");
+            assertGt(out.lenderPaid, 0, "the lender is paid");
+            assertEq(out.keeperBonus > 0, !barred, "the reward");
+            assertEq(_bal(settler) - before, out.keeperBonus, "what reached the keeper");
+            vm.revertToState(snap);
+        }
     }
 }

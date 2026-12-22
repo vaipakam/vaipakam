@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
+import { processOfferLogs } from '../src/chainIndexer';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { DAY, MIN_POSTED, nearestRank, outcomeOf, waitFigures, type WaitOffer } from '../src/lenderWait';
 import {
@@ -244,10 +245,10 @@ describe('lender wait against the migrated schema', () => {
         `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
            lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
            interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days)
-         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '1000', '0', '2000', '0', 0, 0, 0, '0', 'filled', ?, ?, 1)`,
+           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days, ended_at)
+         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '1000', '0', '2000', '0', 0, 0, 0, '0', 'filled', ?, ?, 1, ?)`,
       )
-      .run(BASE, hash, addr(40), USDC, WETH, now - 2 * DAY, now);
+      .run(BASE, hash, addr(40), USDC, WETH, now - 2 * DAY, now, now - 2 * DAY + 1800);
     insertLoan.run(BASE, 15, 15, addr(40), addr(800), USDC, WETH, 400, now - 2 * DAY + 1800, now, addr(40), addr(800));
     h.db
       .prepare(
@@ -368,16 +369,16 @@ describe('lender wait against the migrated schema', () => {
   });
 
   /** A reserved signed order of the pair, and its fills. */
-  function reserved(h: ReturnType<typeof seeded>, o: { hash: string; signer: string; postedAt: number; publicFrom: number; status: string; fills: number[] }) {
+  function reserved(h: ReturnType<typeof seeded>, o: { hash: string; signer: string; postedAt: number; publicFrom: number; status: string; fills: number[]; endedAt?: number | null; seenAt?: number }) {
     h.db
       .prepare(
         `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
            lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
            interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days, public_from)
-         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '20', '100', '40', '200', 0, 0, 0, '0', ?, ?, ?, 1, ?)`,
+           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days, public_from, ended_at)
+         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '20', '100', '40', '200', 0, 0, 0, '0', ?, ?, ?, 1, ?, ?)`,
       )
-      .run(BASE, o.hash, o.signer, USDC, WETH, o.status, o.postedAt, o.postedAt, o.publicFrom);
+      .run(BASE, o.hash, o.signer, USDC, WETH, o.status, o.postedAt, o.seenAt ?? o.postedAt, o.publicFrom, o.endedAt ?? null);
     o.fills.forEach((at, i) =>
       h.db
         .prepare(
@@ -413,7 +414,7 @@ describe('lender wait against the migrated schema', () => {
     const opens = now - 2 * DAY;
     const figure = async (status: string, fills: number[]) => {
       const h = seeded(now);
-      reserved(h, { hash: `0x${'cd'.repeat(32)}`, signer: addr(60), postedAt: now - 3 * DAY, publicFrom: opens, status, fills });
+      reserved(h, { hash: `0x${'cd'.repeat(32)}`, signer: addr(60), postedAt: now - 3 * DAY, publicFrom: opens, status, fills, endedAt: status === 'filled' ? fills.at(-1) : null });
       cursor(h, now);
       await pass(h, now);
       return wait30(h);
@@ -424,6 +425,46 @@ describe('lender wait against the migrated schema', () => {
     expect(await figure('active', [opens - 3600, opens + 3600])).toMatchObject({ posted: 13, filled: 12, open: 0, endedHeld: 0 });
     // All of it taken privately: never in the market.
     expect(await figure('filled', [opens - 7200, opens - 3600])).toMatchObject({ posted: 12, filled: 11, endedHeld: 1 });
+  });
+
+  it('dates a cancelled reserved order by its block, not by when the index saw it (#4944 r7)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const opens = now - 60;
+    const figure = async (status: string, endedAt: number | null) => {
+      const h = seeded(now);
+      // Seen twenty seconds after the opening, with the index five past it.
+      reserved(h, { hash: `0x${'cd'.repeat(32)}`, signer: addr(60), postedAt: now - DAY, publicFrom: opens, status, fills: [], endedAt, seenAt: opens + 20 });
+      cursor(h, opens + 5);
+      return { result: await pass(h, now), row: wait30(h) };
+    };
+    for (const status of ['cancelled', 'nonce_burned']) {
+      // Ten seconds before it opened: never in the market.
+      expect((await figure(status, opens - 10)).row).toMatchObject({ posted: 12, open: 0, endedHeld: 1 });
+      // Once open: it was in the market, and is cancelled, not still open.
+      expect((await figure(status, opens + 2)).row).toMatchObject({ posted: 13, open: 0, endedHeld: 0 });
+    }
+    // An ended order that does not say when: no figure, never a guess.
+    expect(await figure('cancelled', null)).toEqual({ result: { capped: true }, row: undefined });
+  });
+
+  it('dates an on-chain offer that left the book by its block too (#4944 r7)', async () => {
+    const h = seeded(Math.floor(Date.now() / 1000));
+    const log = (eventName: string, args: Record<string, unknown>, logIndex: number) =>
+      ({ eventName, args, blockNumber: 900n, transactionHash: '0xt', transactionIndex: 0, logIndex });
+    await processOfferLogs(
+      [
+        log('OfferCanceled', { offerId: 12n, creator: addr(31) }, 0),
+        log('OfferClosed', { offerId: 13n, reason: 2 }, 1),
+        log('OfferConsumedBySale', { offerId: 14n, executor: addr(1) }, 2),
+      ],
+      env(h), BASE, new Map([[900n, 1_234]]), {} as never, '0x0000000000000000000000000000000000000001',
+    );
+    const rows = h.db.prepare('SELECT status, cancelled_at FROM offers WHERE offer_id IN (12, 13, 14) ORDER BY offer_id').all();
+    expect(rows).toEqual([
+      { status: 'cancelled', cancelled_at: 1_234 },
+      { status: 'cancelled', cancelled_at: 1_234 },
+      { status: 'consumed_by_sale', cancelled_at: 1_234 },
+    ]);
   });
 
   it('checks the history from the time the figure is stated for, not when the pass ran (#4984 r1)', async () => {

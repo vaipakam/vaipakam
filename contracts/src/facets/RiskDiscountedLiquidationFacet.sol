@@ -256,7 +256,7 @@ contract RiskDiscountedLiquidationFacet is
         }
         // Tier-1 sanctions gate — `msg.sender` authored the trade and
         // earns the discount-net-of-execution-cost profit.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         // Master kill-switch — discount path off by default.
         if (!LibVaipakam.cfgDiscountPathEnabled()) revert DiscountPathDisabled();
