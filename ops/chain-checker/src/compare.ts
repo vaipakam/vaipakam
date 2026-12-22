@@ -5,6 +5,7 @@
  */
 import { decodeEventLog, type Abi, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { POSITION_NFT_INDEXED_EVENTS } from '@vaipakam/lib/positionNft';
 import { autoLendRanges, type BookSlot } from '@vaipakam/lib/lendBookAnswer';
 import { CHAIN_LOAN_STATUS, type ChainFunded, type ChainLoan, type ChainSlot, type Finding, type IndexActivityRow, type IndexLendBook, type IndexLoan, type ReceiptLog } from './types';
 
@@ -70,6 +71,11 @@ export function compareLoans(i: LoanInputs): Finding[] {
     }
     if (!statusMatches(v.loan.status, idx.status)) {
       out.push({ key: `loan:${c}:${id}:status`, kind: 'loan-status', text: `loan ${id}: the chain says ${status}, the index says ${idx.status}` });
+    }
+    // The active list is an answer of its own: a reader who lists the active
+    // loans never asks for this one by id.
+    if (v.loan.status === 0 && idx.status === 'active' && !indexActive.has(id)) {
+      out.push({ key: `loan:${c}:${id}:not-in-list`, kind: 'loan-missing', text: `loan ${id} is Active on the chain and in its own index record, but missing from the index's active list` });
     }
     if (String(v.loan.principal) !== String(idx.principal)) {
       out.push({ key: `loan:${c}:${id}:principal`, kind: 'loan-principal', text: `loan ${id}: principal on the chain ${v.loan.principal}, in the index ${idx.principal}` });
@@ -223,6 +229,9 @@ export interface ActivityEmitters {
   accountVault: string | null;
 }
 
+/** The key an activity row's difference is recognised by from run to run. */
+export const activityKey = (chainId: number, row: Pick<IndexActivityRow, 'txHash' | 'logIndex'>): string => `activity:${chainId}:${row.txHash.toLowerCase()}:${row.logIndex}`;
+
 /**
  * One sampled activity row against its transaction's receipt: the log at that
  * log index must be in the same block, come from a contract the indexer reads
@@ -232,7 +241,7 @@ export interface ActivityEmitters {
  * for its own readers; only shared fields are compared.
  */
 export function compareActivityRow(chainId: number, row: IndexActivityRow, log: ReceiptLog | null | 'no-receipt', emitters: ActivityEmitters): ActivityVerdict {
-  const key = `activity:${chainId}:${row.txHash.toLowerCase()}:${row.logIndex}`;
+  const key = activityKey(chainId, row);
   const where = `activity row ${row.kind} at ${row.txHash}#${row.logIndex}`;
   if (log === 'no-receipt') return { finding: { key, kind: 'activity', text: `${where}: the chain has no such transaction` } };
   if (log === null) return { finding: { key, kind: 'activity', text: `${where}: the transaction has no log at that index` } };
@@ -242,18 +251,18 @@ export function compareActivityRow(chainId: number, row: IndexActivityRow, log: 
   // The emitter first: the same event from any other contract (another
   // Diamond, a copy of a vault's events) is not this deployment's activity.
   const emitter = log.address.toLowerCase();
-  const who =
+  const from: { who: string; abi: Abi } | null =
     emitter === emitters.diamond.toLowerCase()
-      ? 'the Diamond'
+      ? { who: 'the Diamond', abi: DIAMOND_ABI_VIEM as Abi }
       : emitter === emitters.positionNft.toLowerCase()
-        ? 'the position token'
+        ? { who: 'the position token', abi: POSITION_NFT_INDEXED_EVENTS as Abi }
         : emitters.accountVault !== null && emitter === emitters.accountVault.toLowerCase()
-          ? "the account's vault"
+          ? { who: "the account's vault", abi: VaultProtectionABI as Abi }
           : null;
-  if (who === null) {
+  if (from === null) {
     return { finding: { key, kind: 'activity', text: `${where}: the log was emitted by ${emitter}, not by the Diamond, the position token or the account's recorded vault` } };
   }
-  const abi = who === "the account's vault" ? (VaultProtectionABI as Abi) : DIAMOND_ABI_VIEM;
+  const { who, abi } = from;
   let decoded: { eventName: string; args: Record<string, unknown> };
   try {
     const d = decodeEventLog({ abi, topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex, strict: false });

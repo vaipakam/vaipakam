@@ -3,7 +3,7 @@ import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { encodeAbiParameters, type AbiFunction, type AbiParameter } from 'viem';
 import { chainReader } from '../src/chainReader';
 import { compareLoans } from '../src/compare';
-import type { Rpc } from '../src/rpc';
+import { statedText, type Rpc } from '@vaipakam/lib/nodeRpc';
 import { chainLoan, DIAMOND, indexLoan, POSITION_NFT } from './model';
 
 const C = 84532;
@@ -45,6 +45,16 @@ describe('one loan read from the chain', () => {
     expect(loan).toMatchObject({ id: 42n, status: 0, principal: 7n });
     const f = compareLoans({ chainId: C, chainOpen: [], indexActive: [indexLoan(chainLoan(42))], indexById: new Map(), chainById: new Map([[42, loan]]), chainListedNoRecord: [] });
     expect(f.map((x) => x.key)).toEqual([`loan:${C}:42:not-listed`]);
+  });
+
+  it('takes nothing but numbers and hex from the node', async () => {
+    const mark = 'MARKER-7f3a';
+    const reader = (answer: unknown) => chainReader({ call: async () => answer } as unknown as Rpc, { diamond: DIAMOND, positionNft: POSITION_NFT });
+    const said = async (p: Promise<unknown>) => statedText(await p.catch((e: unknown) => e));
+    expect(await said(reader({ number: mark, timestamp: '0x1' }).latest())).toBe('eth_getBlockByNumber: the answer is not in the expected form');
+    expect(await said(reader({ timestamp: mark }).blockTimestamp(1n))).toBe('eth_getBlockByNumber: the answer is not in the expected form');
+    expect(await said(reader({ logs: [{ address: mark, topics: [], data: '0x', blockNumber: '0x1', logIndex: '0x3' }] }).receiptLog('0xaa', 3))).toBe('eth_getTransactionReceipt: the answer is not in the expected form');
+    expect(await said(reader(mark).activeLoanIds(1n))).toMatch(/^getActiveLoansCount: the answer does not decode/);
   });
 
   it('refuses an answer for another loan', async () => {
