@@ -130,6 +130,7 @@ export async function readTakeBackReview(
       borrowerLock: facts.borrowerLock,
       swapOrderDead: facts.swapOrderDead,
       refinanceLive: facts.refinanceLive,
+      collateralAsset: facts.loan.collateralAsset,
       collateralLiquid: facts.collateralLiquid,
       maxWithdrawable: facts.maxWithdrawable,
     },

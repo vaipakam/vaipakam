@@ -14,7 +14,9 @@
  * - a loan that is neither running nor in fallback: there is nothing to
  *   secure (a loan in fallback takes a top-up, which can cure it);
  * - a rental: it has no collateral leg;
- * - a loan backed by an NFT: only ERC-20 collateral can be added to.
+ * - a loan backed by an NFT: only ERC-20 collateral can be added to;
+ * - a loan backed by a basket: this step adds to one collateral token, and a
+ *   basket has its own top-up.
  * Deliberately NOT held: the protocol pause and a pause of the collateral
  * token (a borrower can always lower their risk), collateral with no price
  * now or none when the loan opened (PLT-041: adding the loan's own
@@ -26,6 +28,7 @@
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { orderHold, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, swapOrderKey } from './repay';
+import { isBasketCollateral } from './singleCollateral';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -49,6 +52,8 @@ export interface AddCollateralInputs {
   orderByAnyone?: boolean | null;
   /** The collateral's `LibVaipakam.AssetType`. */
   collateralAssetType: number;
+  /** The loan's one collateral token; zero on a basket loan. */
+  collateralAsset: string;
 }
 
 export function addCollateralVerdict(i: AddCollateralInputs, payer: Hex, copy: Pick<CopyAccess, 'text'>, readAt: number): Verdict {
@@ -62,6 +67,7 @@ export function addCollateralVerdict(i: AddCollateralInputs, payer: Hex, copy: P
   if (i.status !== STATUS_ACTIVE && i.status !== STATUS_FALLBACK_PENDING) return refuse('LoanNotActive', text('repay.notRunning'));
   if (i.assetType !== ASSET_ERC20) return refuse('RentalCollateralNotAllowed', text('addColl.rental'));
   if (i.collateralAssetType !== ASSET_ERC20) return refuse('IlliquidAsset', text('addColl.nftCollateral'));
+  if (isBasketCollateral(i.collateralAsset)) return refuse('BasketNotSupported', text('addColl.basket'));
   return { ...OPEN, readAt, rail: 'own' };
 }
 
