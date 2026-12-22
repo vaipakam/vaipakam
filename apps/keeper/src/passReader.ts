@@ -101,6 +101,12 @@ export class PassReader {
     return (await boundedCall(this.cutoff, functionName, () => this.bounded.readContract({ address, abi, functionName, args }))) as T;
   }
 
+  /** One read at `blockNumber`, by the cutoff: the state as it stood then
+   *  (for a recent block; a node that no longer keeps it refuses). */
+  async oneAt<T>(blockNumber: bigint, functionName: string, args: readonly unknown[] = [], address: Address = this.diamond, abi: Abi = this.abi): Promise<T> {
+    return (await boundedCall(this.cutoff, functionName, () => this.bounded.readContract({ address, abi, functionName, args, blockNumber }))) as T;
+  }
+
   /** Any other call on the pass's client (the clock, the chain id, a
    *  simulation), by the cutoff. */
   call<T>(what: string, work: (client: PublicClient) => Promise<T>): Promise<T> {
