@@ -1029,9 +1029,11 @@ journalctl -u vaipakam-keeper -f
    a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
    lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
    deploy as soon as the Diamond exists, not at launch**, so readings count
-   from hour 0. The pass reads the assets on loans, offers and Auto-lend slots,
-   and a fresh Diamond has none, so set `CONFIDENCE_EXTRA_ASSETS` at the same
-   time to every asset that should start earning its tier, lent ones included
+   from hour 0. The pass reads the assets named in `CONFIDENCE_EXTRA_ASSETS` first,
+   then those on loans, then at most 12 an hour, by turns, that only an offer or
+   a funded Auto-lend slot names. A fresh Diamond has none of the last two, so
+   set the list at the same time to every asset that should start earning its
+   tier, lent ones included, and keep every asset the platform relies on in it
    (`chainId:0xaddress` entries, comma separated; an entry with no chain id
    applies to every chain). Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing

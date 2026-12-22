@@ -331,7 +331,12 @@ function db(): unknown {
 /** No random start in these tests: the reads, not the timing, are under test. */
 const NO_WAIT = { sleep: async () => {}, random: () => 0 };
 
-async function run(deadlineMs: number = Date.now() + 60_000, keeperDb: unknown = db()): Promise<void> {
+async function run(
+  deadlineMs: number = Date.now() + 60_000,
+  keeperDb: unknown = db(),
+  env: Record<string, unknown> = {},
+  scheduledTimeMs?: number,
+): Promise<void> {
   const { runLiquidityConfidence } = await import('../src/liquidityConfidence');
   // The fence holds for the chain the pass resolves (#2569 r5).
   armHeldFence([{ id: 84532, diamond: getDeployment(84532)!.diamond }]);
@@ -339,7 +344,8 @@ async function run(deadlineMs: number = Date.now() + 60_000, keeperDb: unknown =
     DB: db(),
     KEEPER_DB: keeperDb,
     RPC_BASE_SEPOLIA: 'https://mock-rpc.invalid/base-sepolia',
-  } as never, { scheduledTimeMs: undefined, deadlineMs }, NO_WAIT);
+    ...env,
+  } as never, { scheduledTimeMs, deadlineMs }, NO_WAIT);
 }
 
 /** How many times `x` appears in `xs`. */
@@ -544,8 +550,8 @@ describe('which assets the confidence pass covers', () => {
     expect(out.unread).toBe(1);
   });
 
-  it('takes both sides of open offers and active Auto-lend slots, and what a basket slot accepts', async () => {
-    const { bookAndAskedAssets } = await import('../src/liquidityConfidence');
+  it('takes both sides of open offers and funded Auto-lend slots, and what a basket slot accepts', async () => {
+    const { bookAssets } = await import('../src/liquidityConfidence');
     const h = createSharedD1();
     const offer = (id: number, status: string, at: number, ct: number, stub = 0, chain = CHAIN) =>
       h.db
@@ -572,6 +578,22 @@ describe('which assets the confidence pass covers', () => {
            VALUES (?, '0xo', ?, ?, ?, ?, 5000, 1, 1, 1)`,
         )
         .run(CHAIN, asset(lent), n, leg, asset(a));
+    const funds = (lent: number, balance: string) =>
+      h.db
+        .prepare(`INSERT INTO lending_balance (chain_id, owner, lending_asset, balance, open_room, block_number, log_index, updated_at) VALUES (?, '0xo', ?, ?, '0', 1, 1, 1)`)
+        .run(CHAIN, asset(lent), balance);
+    const smallestFill = (lent: number, min: string) =>
+      h.db.prepare('UPDATE auto_lend_slot SET min_fill = ? WHERE lending_asset = ?').run(min, asset(lent));
+    for (const lent of [40, 42, 44, 47]) funds(lent, '1000');
+    slot(50, 51, 0, 1); // no lending balance at all
+    slot(52, 53, 0, 1);
+    funds(52, '0'); // emptied
+    slot(54, 55, 0, 1);
+    smallestFill(54, '1000');
+    funds(54, '999'); // below the slot's smallest fill
+    slot(56, 57, 0, 1);
+    smallestFill(56, '999');
+    funds(56, '1000'); // above it, though it sorts below it as text
     slot(40, 41, 0, 1);
     slot(42, 43, 0, 0); // cancelled
     slot(44, 0, 1, 1); // a basket slot
@@ -579,12 +601,12 @@ describe('which assets the confidence pass covers', () => {
     accepts(44, 1, 1, 46);
     slot(47, 0, 0, 0); // a cancelled basket slot
     accepts(47, 0, 0, 48);
-    const got = await bookAndAskedAssets({ DB: h.d1, CONFIDENCE_EXTRA_ASSETS: `${asset(60)}, 97:${asset(61)}, ${CHAIN}:${asset(62)}, junk` } as never, CHAIN);
-    expect([...got].sort()).toEqual([20, 21, 22, 40, 41, 44, 45, 46, 60, 62].map(asset).sort());
+    const got = await bookAssets({ DB: h.d1 } as never, CHAIN);
+    expect([...got].sort()).toEqual([20, 21, 22, 40, 41, 44, 45, 46, 56, 57].map(asset).sort());
   });
 
-  it('keeps the offers and the named assets when the slots cannot be read', async () => {
-    const { bookAndAskedAssets } = await import('../src/liquidityConfidence');
+  it('keeps the offers when the slots cannot be read', async () => {
+    const { bookAssets } = await import('../src/liquidityConfidence');
     const DB = {
       prepare: (sql: string) => ({
         bind: () => ({
@@ -595,12 +617,74 @@ describe('which assets the confidence pass covers', () => {
         }),
       }),
     };
-    expect(await bookAndAskedAssets({ DB, CONFIDENCE_EXTRA_ASSETS: asset(60) } as never, CHAIN)).toEqual([asset(20), asset(60)]);
+    expect(await bookAssets({ DB } as never, CHAIN)).toEqual([asset(20)]);
   });
 
   it('refuses an extra entry of neither shape instead of guessing', async () => {
     const { extraConfidenceAssets } = await import('../src/liquidityConfidence');
     expect(extraConfidenceAssets(`x:${asset(1)},0x12,${asset(2)},`, CHAIN)).toEqual({ assets: [asset(2)], refused: [`x:${asset(1)}`, '0x12'] });
+    expect(extraConfidenceAssets(`97:${asset(1)}, ${CHAIN}:${asset(2)}`, CHAIN).assets).toEqual([asset(2)]);
     expect(extraConfidenceAssets(undefined, CHAIN)).toEqual({ assets: [], refused: [] });
+  });
+
+  it('covers a bounded number of book assets an hour, holds them for the hour, and reaches all by turns', async () => {
+    const { bookTurn, MAX_BOOK_ASSETS_PER_HOUR: MAX, resetHourReadings } = await import('../src/liquidityConfidence');
+    resetHourReadings();
+    const HOUR = 3_600_000;
+    const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => asset(from + i) as `0x${string}`);
+    const book = many(100, 5 * MAX);
+    const t0 = 1000 * HOUR;
+    const first = bookTurn(CHAIN, book, t0);
+    expect(first.covered).toHaveLength(MAX);
+    expect(first.waiting).toBe(4 * MAX);
+    // More assets put on the book inside the hour change nothing.
+    const flooded = bookTurn(CHAIN, [...many(1, 90), ...book], t0 + HOUR - 1);
+    expect(flooded.covered).toEqual(first.covered);
+    // Swapping the whole book inside the hour does not buy a wider hour.
+    expect(bookTurn(CHAIN, many(5000, 50), t0 + HOUR - 1).covered).toEqual([]);
+    // Another chain has its own hour.
+    expect(bookTurn(97, many(5000, 3), t0).covered).toHaveLength(3);
+    const reached = new Set(first.covered);
+    for (let h = 1; h < 5; h++) for (const a of bookTurn(CHAIN, book, t0 + h * HOUR).covered) reached.add(a);
+    expect(reached.size).toBe(book.length);
+    // A free place is taken by an asset that arrives inside the hour.
+    const quiet = t0 + 10 * HOUR;
+    expect(bookTurn(CHAIN, many(1, 2), quiet).covered).toHaveLength(2);
+    expect(bookTurn(CHAIN, many(1, 3), quiet + 60_000).covered).toHaveLength(3);
+    resetHourReadings();
+  });
+
+  it('reads the named assets first, then the loans, then the book, on every run', async () => {
+    const { resetHourReadings } = await import('../src/liquidityConfidence');
+    const { restore } = install();
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((l: unknown) => void lines.push(String(l)));
+    const named = [asset(0x901), asset(0x902)];
+    const offered = Array.from({ length: 40 }, (_, i) => asset(0x10 + i)); // all sort below the rest
+    const DB = db() as { prepare: (sql: string) => unknown };
+    const plain = DB.prepare;
+    DB.prepare = (sql: string) =>
+      sql.includes('FROM offers') ? { bind: () => ({ all: async () => ({ results: offered.map((a) => ({ asset: a })) }) }) } : plain(sql);
+    try {
+      for (const minute of [0, 1, 2]) {
+        resetHourReadings();
+        lines.length = 0;
+        // eslint-disable-next-line no-await-in-loop
+        await run(Date.now() + 60_000, db(), { DB, CONFIDENCE_EXTRA_ASSETS: named.join(',') }, minute * 60_000);
+        const order: string[] = [];
+        for (const l of lines) {
+          const a = / asset=(0x[0-9a-f]{40}) held=/.exec(l)?.[1];
+          if (a !== undefined && !order.includes(a)) order.push(a);
+        }
+        expect(order.slice(0, 2).sort()).toEqual(named);
+        expect(order.slice(2, 4).sort()).toEqual([...ASSETS].sort());
+        expect(order).toHaveLength(2 + 2 + 12);
+        expect(order.slice(4).every((a) => offered.includes(a))).toBe(true);
+      }
+    } finally {
+      log.mockRestore();
+      restore();
+      resetHourReadings();
+    }
   });
 });
