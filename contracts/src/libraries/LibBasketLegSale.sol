@@ -5,6 +5,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibSwap} from "./LibSwap.sol";
 import {LibFallback} from "./LibFallback.sol";
+import {LibFallbackGate} from "./LibFallbackGate.sol";
 import {LibSaleSizing} from "./LibSaleSizing.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
 import {LibFacet} from "./LibFacet.sol";
@@ -28,8 +29,11 @@ import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
  *         Every route failing never passes a leg over for another: on a
  *         liquidation or a time-based default the leg goes back under its
  *         lien and the loan goes to the in-kind close-out (#4537 C4,
- *         `BasketInKindFacet`); on every other step the whole step reverts
- *         naming the leg.
+ *         `BasketInKindFacet`), once the loan's fallback is open by the same
+ *         gate a single-asset sale follows ({LibFallbackGate}, #3538); while
+ *         it is not open, and on every other step, the whole step reverts
+ *         naming the leg. The basket entries (`BasketLiquidationFacet`)
+ *         record that refusal and leave the loan open.
  */
 library LibBasketLegSale {
     /// @notice A sale's working figures.
@@ -40,9 +44,10 @@ library LibBasketLegSale {
     ///                 lending asset (the reward's execution-quality base).
     /// @param reason   The outflow reason the legs leave the vault under
     ///                 (an `OutflowReason` ordinal).
-    /// @param inKind   #4537 C4 — whether a leg whose every route fails sends
-    ///                 the loan to the in-kind close-out (a liquidation or a
-    ///                 time-based default) instead of refusing the step.
+    /// @param inKind   #4537 C4 — whether a leg whose every route fails may
+    ///                 send the loan to the in-kind close-out (a liquidation
+    ///                 or a time-based default, once {LibFallbackGate} is
+    ///                 open) instead of refusing the step.
     /// @param failed   The leg whose every route failed, once one has
     ///                 (`inKind` steps only); zero until then. The step sells
     ///                 no further leg after it.
@@ -111,7 +116,13 @@ library LibBasketLegSale {
             calls
         );
         if (!ok) {
-            if (!j.inKind) revert IBasketSaleEvents.BasketLegSaleFailed(j.loanId, lp.asset);
+            // #3538 — the fallback gate, as on a single-asset sale: until an
+            // earlier failed sale of the loan is old enough, this one undoes
+            // the whole step, the earlier legs' sales included. A leg with no
+            // price has no sale to try, so {sellPlanned} never asks the gate.
+            if (!j.inKind || !LibFallbackGate.opensNow(j.loanId)) {
+                revert IBasketSaleEvents.BasketLegSaleFailed(j.loanId, lp.asset);
+            }
             // #4537 C4 — the loan goes to the in-kind close-out: what was
             // taken out for this leg goes back under its lien, and the step
             // sells no further leg.
