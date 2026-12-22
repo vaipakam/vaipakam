@@ -211,7 +211,7 @@ contract FallbackMatchLegFacet {
         // partial branch.
         if (lenderProceeds > 0) {
             // #3379 — the fallback can still be cured and the loan run on.
-            LibLenderSide.notePrincipalArrived(s, loan, lenderProceeds);
+            LibLenderSide.notePrincipalArrived(s, loan, loan.lenderTokenId, lenderProceeds);
             lenderProceeds = LibLenderSide.addHeld(s, loan.id, loan.principalAsset, lenderProceeds);
             // #998 S10 (#1006) — same as the Active partial branch: record the
             // frozen marker now (match is HF-gated, oracle up) since these

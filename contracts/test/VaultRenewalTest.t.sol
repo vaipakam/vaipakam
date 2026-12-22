@@ -7,6 +7,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
+import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -426,8 +427,9 @@ contract VaultRenewalTest is SetupTest {
     ///      Diamond's booking of an arrival does.
     function _arrive(uint256 loanId, uint256 amount) internal {
         VaipakamVaultImplementation v = _vault(lender);
+        uint256 position = _funded(loanId).position;
         vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, loanId, amount)));
+        v.ledger(abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, loanId, position, amount)));
     }
 
     /// @dev Past the loan's principal nothing more counts; a loan with no
@@ -526,33 +528,99 @@ contract VaultRenewalTest is SetupTest {
         SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(t, b, interest, interest);
     }
 
-    /// @dev A payment parked while another lender held the position repays
-    ///      principal the present holder never funded: released into their
-    ///      vault, it states nothing back.
-    function test_parkedBeforeTheVaultChanged_statesNothing() public {
+    /// @dev Codex #4900: 100 of principal waits with the payer when the loan
+    ///      is sold and the same owner buys it back for 900. That purchase
+    ///      paid for what was still owed, so the 100 repays nothing it
+    ///      funded: released, it states nothing back. A payment made to the
+    ///      new position counts, also in a record that already holds the
+    ///      older one.
+    function test_parkedBeforeASale_neverCountsForALaterPurchase() public {
         partialRepay = true;
         _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
         (uint256 loanId, address b) = _fill();
         address lVault = address(_vault(lender));
         vm.etch(mockERC20, address(new WeirdERC20Mock("Weird", "WRD", 18)).code);
-        WeirdERC20Mock(mockERC20).setFrozen(lVault, true);
+        _repayFrozen(loanId, b, lVault, 100 ether);
 
-        // Parked under a different stored lender, then the loan is this
-        // lender's (what a sale or a takeover leaves).
-        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        address other = _newBorrower("otherLender");
-        WeirdERC20Mock(mockERC20).setFrozen(address(_vault(other)), true);
-        l.lender = other;
-        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        vm.prank(b);
-        RepayFacet(address(diamond)).repayPartial(loanId, 100 ether);
-        l = LoanFacet(address(diamond)).getLoanDetails(loanId);
-        l.lender = lender;
-        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        _fund(900 ether, type(uint256).max, false, type(uint64).max);
+        this.sellAndBuyBack(loanId, 900 ether);
+        assertEq(_funded(loanId).drew, 900 ether, "a new record for the new purchase");
+        _repayFrozen(loanId, b, lVault, 50 ether);
 
-        WeirdERC20Mock(mockERC20).setFrozen(lVault, false);
+        LibVaipakam.ParkedLeg memory p = _parked(loanId, b);
+        assertEq(p.principalPart, 150 ether, "both payments wait in one record");
+        assertEq(p.positionPrincipal, 50 ether, "only the later one is for this position");
+        SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(loanId, b);
+        assertEq(_funded(loanId).back, 50 ether, "the earlier position's 100 is not counted");
+    }
+
+    /// @dev The same with nothing paid to the new position: nothing counts.
+    function test_parkedBeforeASale_aloneStatesNothing() public {
+        partialRepay = true;
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId, address b) = _fill();
+        address lVault = address(_vault(lender));
+        vm.etch(mockERC20, address(new WeirdERC20Mock("Weird", "WRD", 18)).code);
+        _repayFrozen(loanId, b, lVault, 100 ether);
+        _fund(900 ether, type(uint256).max, false, type(uint64).max);
+        this.sellAndBuyBack(loanId, 900 ether);
         SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(loanId, b);
         assertEq(_funded(loanId).back, 0);
+    }
+
+    /// @dev Sold and bought back inside one transaction: a new position, so
+    ///      the ended record does not come back; the new draw is recorded.
+    ///      What the row's loans owe it is the new draw alone.
+    function test_soldAndBoughtBackInOneTransaction_opensANewRecord() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        _arrive(loanId, 100 ether);
+        _fund(900 ether, type(uint256).max, false, type(uint64).max);
+        uint256 first = _funded(loanId).position;
+        this.sellAndBuyBack(loanId, 900 ether);
+        LT.Funded memory f = _funded(loanId);
+        assertEq(f.drew, 900 ether);
+        assertEq(f.back, 0, "nothing has arrived for it yet");
+        assertTrue(f.position != first, "named by its own position");
+        assertEq(_owedOut(), 900 ether);
+    }
+
+    /// @dev What a sale of the slot's loan and a purchase back leave: the
+    ///      first record ended, a new lender position token on the loan, and
+    ///      `paid` drawn from the row and recorded for it. One call, as the
+    ///      vault's notes are transient.
+    function sellAndBuyBack(uint256 loanId, uint256 paid) external {
+        VaipakamVaultImplementation v = _vault(lender);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.lenderTokenId += 1_000;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        vm.startPrank(address(diamond));
+        VaipakamNFTFacet(address(diamond)).mintNFT(
+            lender, l.lenderTokenId, l.offerId, loanId, true, LibVaipakam.LoanPositionStatus.LoanInitiated
+        );
+        v.ledger(abi.encodeCall(VaultLedger.lienFundingClosed, (loanId)));
+        v.ledger(
+            abi.encodeCall(
+                VaultLedger.lienAdjust, (LT.LENDING_MANDATE, uint256(uint160(mockERC20)), mockERC20, 0, paid, false)
+            )
+        );
+        v.ledger(
+            abi.encodeCall(VaultLedger.lienFunded, (mockERC20, loanId, l.lenderTokenId, paid, l.principal))
+        );
+        vm.stopPrank();
+    }
+
+    /// @dev `b` repays `amount` while the token refuses the lender's vault,
+    ///      so the payment waits with `b`.
+    function _repayFrozen(uint256 loanId, address b, address lVault, uint256 amount) private {
+        WeirdERC20Mock(mockERC20).setFrozen(lVault, true);
+        vm.prank(b);
+        RepayFacet(address(diamond)).repayPartial(loanId, amount);
+        WeirdERC20Mock(mockERC20).setFrozen(lVault, false);
+    }
+
+    function _parked(uint256 loanId, address b) private view returns (LibVaipakam.ParkedLeg memory p) {
+        (p,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(loanId, b);
     }
 
     // ─── A loan bought below par ───────────────────────────────────────
@@ -568,7 +636,7 @@ contract VaultRenewalTest is SetupTest {
                 VaultLedger.lienAdjust, (LT.LENDING_MANDATE, uint256(uint160(mockERC20)), mockERC20, 0, paid, false)
             )
         );
-        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, paid, face)));
+        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, 1, paid, face)));
         vm.stopPrank();
     }
 
@@ -703,7 +771,7 @@ contract VaultRenewalTest is SetupTest {
         _fund(PRINCIPAL, type(uint256).max, true, type(uint64).max);
         VaipakamVaultImplementation v = _vault(lender);
         vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, PRINCIPAL, PRINCIPAL)));
+        v.ledger(abi.encodeCall(VaultLedger.lienFunded, (mockERC20, 777, 1, PRINCIPAL, PRINCIPAL)));
         assertEq(_funded(777).key, bytes32(0), "no draw in this transaction, no record");
         assertEq(_owedOut(), 0);
     }

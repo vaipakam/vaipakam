@@ -972,7 +972,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             purpose: LibVaipakam.LegPurpose.None,
             principalPart: 0,
             inKind: inKind,
-            lender: address(0)
+            positionTokenId: 0,
+            positionPrincipal: 0
         });
         emit SettlementLegParked(loanId, payer, asset, assetType, tokenId, amount);
     }
@@ -998,7 +999,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             p.payer = payer;
             p.asset = asset;
             p.purpose = t.purpose;
-            p.lender = s.loans[loanId].lender;
             ++s.parkedHeldCount[loanId];
         } else if (p.asset != asset || p.purpose != t.purpose) {
             // #3268 — one record carries one asset and one purpose, so it
@@ -1006,7 +1006,15 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             revert SettlementLegAlreadyParked(loanId);
         }
         p.amount += amount;
-        p.principalPart += _principalIn(t, amount);
+        uint256 principal = _principalIn(t, amount);
+        p.principalPart += principal;
+        // #3379 — a sale since the last payment starts the count again: what
+        // was parked for the earlier position repays no later purchase.
+        if (p.positionTokenId != t.positionTokenId) {
+            p.positionTokenId = t.positionTokenId;
+            p.positionPrincipal = 0;
+        }
+        p.positionPrincipal += principal;
         p.interestGross += gross;
         p.interestNet += net;
         emit HeldLegParked(loanId, payer, asset, amount, p.amount);

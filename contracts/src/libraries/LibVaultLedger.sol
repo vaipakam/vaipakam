@@ -25,13 +25,13 @@ interface IVaultLedgerCode {
     function lienRekey(uint8 class_, uint256 fromRef, uint256 toRef) external;
     function lienOpenBasket(uint8 class_, uint256 ref, LibVaultLienTypes.Leg[] calldata legs) external;
     function setCollateralTerms(uint256 loanId, LibVaultLienTypes.Lien calldata terms) external;
-    function lienFunded(address asset, uint256 loanId, uint256 amount, uint256 face) external;
+    function lienFunded(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount, uint256 face) external;
     function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 finalPrincipal, bool closes)
         external
         returns (uint256 setAside);
     function lienFundingClosed(uint256 loanId) external;
     function lienReturnPaid(address asset, uint256 loanId, uint256 amount) external;
-    function lienPrincipalBack(address asset, uint256 loanId, uint256 amount) external;
+    function lienPrincipalBack(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount) external;
     function lienAdvance(address asset, uint256 loanId, uint256 principal, bool taken) external;
     function lienAdvanceOwed(address asset, uint256 loanId, uint256 from, uint256 to) external;
 }
@@ -105,10 +105,18 @@ library LibVaultLedger {
     /// @notice #3379 B3 part 2c-3b — `user`'s lending balance in `asset`
     ///         funded the loan `loanId`: the vault records what the row gave
     ///         up for it in this transaction, at most `amount`, against the
-    ///         loan's outstanding principal `face`.
-    function lienFunded(address user, address asset, uint256 loanId, uint256 amount, uint256 face) internal {
+    ///         loan's outstanding principal `face`, for the lender position
+    ///         `positionTokenId` it bought.
+    function lienFunded(
+        address user,
+        address asset,
+        uint256 loanId,
+        uint256 positionTokenId,
+        uint256 amount,
+        uint256 face
+    ) internal {
         IVaultLedgerWrite(vaultOf(user)).ledger(
-            abi.encodeCall(IVaultLedgerCode.lienFunded, (asset, loanId, amount, face))
+            abi.encodeCall(IVaultLedgerCode.lienFunded, (asset, loanId, positionTokenId, amount, face))
         );
     }
 
@@ -147,14 +155,19 @@ library LibVaultLedger {
     }
 
     /// @notice #3379 B3 part 2c-3b — `amount` of the principal of the loan
-    ///         `loanId` arrived for the lender side, into `user`'s vault. A
-    ///         loan the vault holds no record of, or a user with no vault, is
-    ///         left as it is. Reached only through
+    ///         `loanId` arrived for the lender side, into `user`'s vault, for
+    ///         the lender position `positionTokenId`. A position the vault
+    ///         holds no record of funding, or a user with no vault, is left
+    ///         as it is. Reached only through
     ///         `LibLenderSide.notePrincipalArrived`.
-    function lienPrincipalBack(address user, address asset, uint256 loanId, uint256 amount) internal {
+    function lienPrincipalBack(address user, address asset, uint256 loanId, uint256 positionTokenId, uint256 amount)
+        internal
+    {
         address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
         if (vault == address(0)) return;
-        IVaultLedgerWrite(vault).ledger(abi.encodeCall(IVaultLedgerCode.lienPrincipalBack, (asset, loanId, amount)));
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienPrincipalBack, (asset, loanId, positionTokenId, amount))
+        );
     }
 
     /// @notice #3379 B3 part 2c-3b — `user`, the holder of the loan

@@ -293,27 +293,34 @@ contract VaultLedger {
      *         `face` is the loan's outstanding principal then: what the row
      *         paid buys that much of the loan's principal.
      *
-     *         A loan whose record ended earlier in THIS transaction and is
-     *         put back in a slot with no new draw (the same lender's loan
-     *         moved between slots, as a collateral swap does) gets that
-     *         record back exactly as it was: a move between slots neither
-     *         ends nor changes what the loan drew.
+     *         `positionTokenId` is the lender position the funding bought,
+     *         and names the record. When a loan's record ended earlier in
+     *         THIS transaction and the same position is put back in a slot
+     *         (a move between slots, as a collateral swap makes), it gets
+     *         that record back exactly as it was, whatever else left the row
+     *         in the transaction: a move neither ends nor changes what the
+     *         loan drew. A loan sold and bought back is a new position, so it
+     *         opens a new record from its own draw.
      */
-    function lienFunded(address asset, uint256 loanId, uint256 amount, uint256 face) external {
+    function lienFunded(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount, uint256 face)
+        external
+    {
         _write();
         L.Layout storage l = L.layout();
         if (l.funded[loanId].key != bytes32(0)) return;
         bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
-        uint256 drew = R.takeDrawn(k, amount);
-        if (drew == 0) {
-            LT.Funded memory was = _closedThisTx(loanId);
-            if (was.key != k) return;
+        LT.Funded memory was = _closedThisTx(loanId);
+        if (was.key == k && was.position == positionTokenId) {
             l.funded[loanId] = was;
             l.owedOut[k] += was.drew - was.renewed - was.advanced;
             emit LienFunded(k, loanId, was.drew);
             return;
         }
-        l.funded[loanId] = LT.Funded({key: k, drew: drew, renewed: 0, face: face, advanced: 0, back: 0});
+        uint256 drew = R.takeDrawn(k, amount);
+        if (drew == 0) return;
+        l.funded[loanId] = LT.Funded({
+            key: k, drew: drew, renewed: 0, face: face, advanced: 0, back: 0, position: positionTokenId
+        });
         l.owedOut[k] += drew;
         emit LienFunded(k, loanId, drew);
     }
@@ -454,17 +461,21 @@ contract VaultLedger {
     /**
      * @notice #3379 B3 part 2c-3b — `amount` of the principal of the loan
      *         `loanId` this row funded arrived for the lender side, as the
-     *         step that booked the arrival measured it. The one figure a
+     *         step that booked the arrival measured it, for the lender
+     *         position `positionTokenId` the payment was made to. A payment
+     *         made to another position (one parked before the loan was sold)
+     *         repays nothing this record funded and is not counted, also
+     *         where the same owner bought the loan again. The one figure a
      *         renewal or a claim reads as principal back. Widens nothing and
      *         never reverts on a repayment: a loan with no record here is left
      *         as it is, and what is past `face` is not counted. Only the
      *         vault's Diamond.
      */
-    function lienPrincipalBack(address asset, uint256 loanId, uint256 amount) external {
+    function lienPrincipalBack(address asset, uint256 loanId, uint256 positionTokenId, uint256 amount) external {
         _write();
         bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
         LT.Funded storage f = L.layout().funded[loanId];
-        if (f.key != k) return;
+        if (f.key != k || f.position != positionTokenId) return;
         uint256 room = f.face - f.back;
         if (amount > room) amount = room;
         if (amount == 0) return;
@@ -554,6 +565,7 @@ contract VaultLedger {
         uint256 face = f.face;
         uint256 advanced = f.advanced;
         uint256 back = f.back;
+        uint256 position = f.position;
         assembly {
             tstore(slot, key)
             tstore(add(slot, 1), drew)
@@ -561,6 +573,7 @@ contract VaultLedger {
             tstore(add(slot, 3), face)
             tstore(add(slot, 4), advanced)
             tstore(add(slot, 5), back)
+            tstore(add(slot, 6), position)
         }
     }
 
@@ -572,6 +585,7 @@ contract VaultLedger {
         uint256 face;
         uint256 advanced;
         uint256 back;
+        uint256 position;
         assembly {
             key := tload(slot)
             drew := tload(add(slot, 1))
@@ -579,9 +593,12 @@ contract VaultLedger {
             face := tload(add(slot, 3))
             advanced := tload(add(slot, 4))
             back := tload(add(slot, 5))
+            position := tload(add(slot, 6))
             tstore(slot, 0)
         }
-        f = LT.Funded({key: key, drew: drew, renewed: renewed, face: face, advanced: advanced, back: back});
+        f = LT.Funded({
+            key: key, drew: drew, renewed: renewed, face: face, advanced: advanced, back: back, position: position
+        });
     }
 
     /// @dev A write: by delegatecall from a vault, asked by its Diamond.

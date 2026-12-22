@@ -83,13 +83,19 @@ library LibLenderSide {
      *         state it leaves that money counted as interest, which only the
      *         owner's own consent renews. An open advance's part is included:
      *         the vault nets the advance itself (`VaultLedger.lienAdvance`).
-     *         No-op for a loan no slot funded.
+     *         `positionTokenId` is the lender position the payment was made
+     *         to: the loan's current one, or for a parked payment the one it
+     *         was parked under. The vault counts it only for the position it
+     *         funded. No-op for a loan no slot funded.
      */
-    function notePrincipalArrived(LibVaipakam.Storage storage s, LibVaipakam.Loan storage loan, uint256 principal)
-        internal
-    {
+    function notePrincipalArrived(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Loan storage loan,
+        uint256 positionTokenId,
+        uint256 principal
+    ) internal {
         if (principal == 0 || s.intentOrigin[loan.id].owner == address(0)) return;
-        LibVaultLedger.lienPrincipalBack(loan.lender, loan.principalAsset, loan.id, principal);
+        LibVaultLedger.lienPrincipalBack(loan.lender, loan.principalAsset, loan.id, positionTokenId, principal);
     }
 
     /**

@@ -13,8 +13,8 @@ library LibTestVaultEndpoints {
     ///         marketplace).
     function none() internal pure returns (VaultOutflowTypes.VaultEndpoints memory e) {}
 
-    /// @notice #3379 B3 part 2c-2 — a fresh code set (the vault's three code
-    ///         contracts) for a test-built vault implementation.
+    /// @notice #3379 B3 part 2c-2 — a fresh code set (the vault's
+    ///         balance-record and commitments code) for a test-built vault implementation.
     function codeSet() internal returns (address) {
         return ArtifactDeploy.deploy(type(VaultCodeSet).name);
     }

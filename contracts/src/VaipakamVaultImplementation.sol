@@ -26,6 +26,7 @@ import {OrderComponents, ISeaportOrderHash} from "./seaport/ISeaportOrderHash.so
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
 import {AddressLib, Address as LopAddress} from "@1inch/solidity-utils/contracts/libraries/AddressLib.sol";
 import {VaultLedger} from "./vault/VaultLedger.sol";
+import {VaultOutsideCalls} from "./vault/VaultOutsideCalls.sol";
 import {IVaultCodeSet} from "./vault/IVaultCodeSet.sol";
 
 /// @dev The one PositionNFT read a vault makes: who holds a position now.
@@ -109,12 +110,13 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     address public immutable PROTECTION;
     /// @notice #3379 B3 — the balance-record code this vault delegatecalls
     ///         (`VaultLedger`). Read once, at construction, from the code set
-    ///         (`VaultCodeSet`) that created it with the other two, so the
-    ///         three always come from one build and no deploy can omit one.
+    ///         (`VaultCodeSet`) that created it with `COMMITMENTS`, so the two
+    ///         always come from one build and no deploy can omit one.
     address public immutable LEDGER;
     /// @notice The swap and flash-loan bodies this vault delegatecalls
-    ///         (`VaultOutsideCalls`, #3431 / #3748), from the code set like
-    ///         `LEDGER`.
+    ///         (`VaultOutsideCalls`, #3431 / #3748). Created by this code's own
+    ///         constructor, so it is this build's and nothing can be passed
+    ///         in for it.
     address public immutable OUTSIDE_CALLS;
     /// @notice #3379 B3 part 2 — the commitments code this vault delegatecalls
     ///         (`VaultCommitments`), which also hosts the NFT receive hooks.
@@ -262,8 +264,9 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
      *      immutables of the CODE, so every vault running this version reads
      *      the same contracts, and no Diamond write can redirect them.
      *      #3379 B3 part 2c-2 — `codeSet` is the `VaultCodeSet` deployed
-     *      beside this code, from the same build: the three code contracts
-     *      this vault delegatecalls are read from it once, here.
+     *      beside this code, from the same build: the balance-record and
+     *      commitments code are read from it once, here. The outside-calls
+     *      code is created here.
      * @custom:oz-upgrades-unsafe-allow constructor
      */
     constructor(address positionNft, VaultOutflowTypes.VaultEndpoints memory e, address codeSet) {
@@ -276,16 +279,17 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
         CONDUIT_KEY = e.conduitKey;
         PRICE_GUARD = e.priceGuard;
         PROTECTION = e.protection;
-        // #3379 B3 part 2c-2 — the three code contracts come from one code
-        // set, deployed beside this code; a set missing any refuses.
+        // #3379 B3 part 2c-2 — the two large code contracts come from one
+        // code set, deployed beside this code; a set missing either refuses.
+        // The small third one is created here: the set's creation code has
+        // no room for it (EIP-3860), and this code's has.
         address ledger = IVaultCodeSet(codeSet).LEDGER();
-        address outsideCalls = IVaultCodeSet(codeSet).OUTSIDE_CALLS();
         address commitments = IVaultCodeSet(codeSet).COMMITMENTS();
-        if (ledger.code.length == 0 || outsideCalls.code.length == 0 || commitments.code.length == 0) {
+        if (ledger.code.length == 0 || commitments.code.length == 0) {
             revert VaultCodeSetIncomplete(codeSet);
         }
         LEDGER = ledger;
-        OUTSIDE_CALLS = outsideCalls;
+        OUTSIDE_CALLS = address(new VaultOutsideCalls());
         COMMITMENTS = commitments;
         _requirePriorEndpoints(e);
         PRIOR_PRICE_GUARD_0 = e.priorPriceGuards[0];
@@ -476,7 +480,7 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     ///      or leave a conduit without its key.
     error PriorEndpointsInvalid();
     /// @notice #3379 B3 part 2c-2 — the code set named at construction does
-    ///         not hold all three code contracts.
+    ///         not hold both code contracts.
     error VaultCodeSetIncomplete(address codeSet);
     /// @dev #3431 — the protocol this order needs is not set in this code.
     error OrderProtocolUnset();

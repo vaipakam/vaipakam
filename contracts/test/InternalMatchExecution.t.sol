@@ -677,11 +677,12 @@ contract InternalMatchExecutionTest is SetupTest {
     function _expectPrincipalBack(uint256 amount) private {
         TestMutatorFacet(address(diamond)).setIntentOriginOwnerRaw(LOAN_A, lender);
         address v = OfferCreateFacet(address(diamond)).getUserVault(lender);
+        uint256 position = LoanFacet(address(diamond)).getLoanDetails(LOAN_A).lenderTokenId;
         vm.expectCall(
             v,
             abi.encodeCall(
                 VaipakamVaultImplementation.ledger,
-                (abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, LOAN_A, amount)))
+                (abi.encodeCall(VaultLedger.lienPrincipalBack, (mockERC20, LOAN_A, position, amount)))
             )
         );
     }

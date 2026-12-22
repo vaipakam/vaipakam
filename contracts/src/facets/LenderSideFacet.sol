@@ -246,16 +246,26 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         uint256 principal
     ) external returns (uint256 kept) {
         _onlySelf();
-        return _bookHeldArrival(loanId, asset, amount, interestGross, interestNet, principal);
+        return _bookHeldArrival(
+            loanId,
+            asset,
+            amount,
+            interestGross,
+            interestNet,
+            principal,
+            LibVaipakam.storageSlot().loans[loanId].lenderTokenId
+        );
     }
 
     /**
      * @notice #3396 — a payment parked with `payer` was moved into the stored
      *         lender's vault: end its record and book the `arrived` amount as
      *         {bookHeldArrival} books a delivered one.
-     * @dev    #3379 — its principal arrives now. A record parked while another
-     *         lender was stored repays principal the present holder never
-     *         funded, so none is stated for it.
+     * @dev    #3379 — its principal arrives now, stated for the position it
+     *         was parked under: the vault counts it only where that position
+     *         is the one it funded. What an earlier position was owed is not
+     *         stated, and anything the token kept on the way counts against
+     *         the principal stated, never for it.
      */
     function bookHeldRelease(uint256 loanId, address payer, uint256 arrived) external {
         _onlySelf();
@@ -263,14 +273,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibVaipakam.ParkedLeg memory p = s.parkedHeldLeg[loanId][payer];
         delete s.parkedHeldLeg[loanId][payer];
         --s.parkedHeldCount[loanId];
-        _bookHeldArrival(
-            loanId,
-            p.asset,
-            arrived,
-            p.interestGross,
-            p.interestNet,
-            p.lender == s.loans[loanId].lender ? p.principalPart : 0
-        );
+        uint256 short = p.amount > arrived ? p.amount - arrived : 0;
+        uint256 principal = p.positionPrincipal > short ? p.positionPrincipal - short : 0;
+        _bookHeldArrival(loanId, p.asset, arrived, p.interestGross, p.interestNet, principal, p.positionTokenId);
     }
 
     /// @dev The body of {bookHeldArrival} and {bookHeldRelease}.
@@ -280,7 +285,8 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         uint256 amount,
         uint256 interestGross,
         uint256 interestNet,
-        uint256 principal
+        uint256 principal,
+        uint256 positionTokenId
     ) private returns (uint256 kept) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
@@ -296,7 +302,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibInterestLedger.holderParked(s, loan, interestGross, interestNet, amount, kept, true);
         // #3379 — a short arrival counts against the principal, never for it.
         uint256 beyond = amount > interestNet ? amount - interestNet : 0;
-        LibLenderSide.notePrincipalArrived(s, loan, principal < beyond ? principal : beyond);
+        LibLenderSide.notePrincipalArrived(s, loan, positionTokenId, principal < beyond ? principal : beyond);
         // #3396 — the advance's end waited for this record (the last one
         // still parked): it has arrived and paid the advance first, so the
         // end is booked now, in the order of payment (LenderCashOutDesign

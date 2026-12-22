@@ -136,6 +136,11 @@ library LibVaultLienTypes {
     ///         arrived, never worked out from the debt, so a payment that
     ///         lowered the debt but has not reached the lender side (one the
     ///         token refused, parked with its payer) does not count.
+    ///         `position` is the lender position token the funding bought. A
+    ///         sale or a takeover mints a new one, so it is what makes one
+    ///         funding of a loan distinct from another: only an arrival for
+    ///         that position counts here, and only that position's record is
+    ///         kept through a move between slots.
     struct Funded {
         bytes32 key;
         uint256 drew;
@@ -143,6 +148,7 @@ library LibVaultLienTypes {
         uint256 face;
         uint256 advanced;
         uint256 back;
+        uint256 position;
     }
 
     /// @notice #3379 B3 part 2c-3b — an advance the lending balance row `key`

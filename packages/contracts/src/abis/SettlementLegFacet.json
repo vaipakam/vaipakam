@@ -302,9 +302,14 @@
             "internalType": "bool"
           },
           {
-            "name": "lender",
-            "type": "address",
-            "internalType": "address"
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionPrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       },
@@ -393,9 +398,14 @@
             "internalType": "bool"
           },
           {
-            "name": "lender",
-            "type": "address",
-            "internalType": "address"
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionPrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }

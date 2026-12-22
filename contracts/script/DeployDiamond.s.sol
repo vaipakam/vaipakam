@@ -1588,9 +1588,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3205 part 2 / #3431 — the vault code fixes, as immutables, the
         // PositionNFT core (5c, a holder payout's payee) and every endpoint a
         // vault may pay or approve (5c-iii): it reads no registry.
-        // #3379 B3 part 2c-2 — the three code contracts every vault
-        // delegatecalls are created together by one code set, deployed just
-        // before the vault code that reads them.
+        // #3379 B3 part 2c-2 — the balance-record and commitments code every
+        // vault delegatecalls are created together by one code set, deployed
+        // just before the vault code that reads them; the vault code creates
+        // its outside-calls code itself.
         address vaultImpl = ArtifactDeploy.deploy(
             type(VaipakamVaultImplementation).name,
             abi.encode(positionNFT, _vaultEndpoints(treasury), ArtifactDeploy.deploy(type(VaultCodeSet).name))

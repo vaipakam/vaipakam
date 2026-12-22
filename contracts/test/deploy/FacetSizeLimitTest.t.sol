@@ -124,12 +124,10 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
         _assertUnderLimit(type(VaipakamVaultImplementation).name);
         _assertUnderLimit(type(VaultLedger).name);
         _assertUnderLimit(type(VaultOutsideCalls).name);
-        // The vault's creation code carries the ledger's and the outside
-        // calls' (swap and flash bodies), which it creates.
         _assertUnderLimit(type(VaultCommitments).name);
-        // #3379 B3 part 2c-2 — the code set creates the three code contracts,
-        // so its creation code carries theirs; the vault code only reads
-        // their addresses from it.
+        // #3379 B3 part 2c-2 — a creation code carries that of everything it
+        // creates: the code set carries the ledger's and the commitments',
+        // the vault code the outside calls' (swap and flash bodies).
         assertLe(
             type(VaipakamVaultImplementation).creationCode.length,
             EIP3860_INITCODE_LIMIT,

@@ -134,8 +134,16 @@ contract MarketLedgerFacet {
         // lending balance funded, from what the row gave up for it in this
         // transaction, against the loan's outstanding principal (a purchase
         // below par pays less than that): what a later renewal of the loan's
-        // returns may draw on.
-        LibVaultLedger.lienFunded(io.owner, io.lendingAsset, loanId, io.amount, s.loans[loanId].principal);
+        // returns may draw on. The record is for this lender position: a loan
+        // sold and bought back is a new one.
+        LibVaultLedger.lienFunded(
+            io.owner,
+            io.lendingAsset,
+            loanId,
+            s.loans[loanId].lenderTokenId,
+            io.amount,
+            s.loans[loanId].principal
+        );
         _sync(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot, loanId);
     }
 

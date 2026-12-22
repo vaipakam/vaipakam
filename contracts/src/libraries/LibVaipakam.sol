@@ -10118,11 +10118,17 @@ library LibVaipakam {
         ///      held payment, and it repays no principal (`purpose` None,
         ///      `principalPart` zero).
         bool inKind;
-        /// @dev #3379 B3 part 2c-3b — for an open-loan record, the stored
-        ///      lender when it was first parked (zero for a terminal one). A
-        ///      release into another lender's vault, after a sale or a
-        ///      takeover, states no principal back to that vault.
-        address lender;
+        /// @dev #3379 B3 part 2c-3b — for an open-loan record, the lender
+        ///      position token its latest payment was made to (zero for a
+        ///      terminal one). Every sale and takeover mints a new token, so
+        ///      this tells one purchase of the loan from the next, also by
+        ///      the same lender, where a wallet address cannot.
+        uint256 positionTokenId;
+        /// @dev #3379 B3 part 2c-3b — the part of `principalPart` parked
+        ///      under `positionTokenId`: what a release states back to the
+        ///      vault that funded that position. What an earlier position
+        ///      was owed is not in it.
+        uint256 positionPrincipal;
     }
 
     /// @notice #3268 — what a lender leg pays for. Part 3 of the vault work

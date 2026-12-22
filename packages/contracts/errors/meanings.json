@@ -1942,7 +1942,7 @@
     "VaultCodeSetIncomplete": {
       "actor": "operator",
       "internal": true,
-      "message": "A deployment named a vault code set that does not hold all three of the vault's code contracts, so the vault code was not created. Deploy the code set from the same build and retry."
+      "message": "A deployment named a vault code set that does not hold both the vault's balance-record code and its commitments code, so the vault code was not created. Deploy the code set from the same build and retry."
     },
     "CommitmentHeldAlready": {
       "actor": "nobody",
