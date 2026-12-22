@@ -15,8 +15,9 @@
 //   provider and moves the session's NEXT request to the next one in order.
 //   The read that saw the fault is never repeated on another provider: the
 //   pass drops what it was deciding and decides again.
-// - HTTP 401 or 403 is a configuration fault: the provider rests longer and
-//   one ops alert names its position (never its URL).
+// - HTTP 401 or 403 is a configuration fault: the provider rests longer. That,
+//   and a provider that keeps faulting, is kept as the network's health
+//   (`networkHealth`), which `providerNotices.ts` turns into ops alerts.
 // - An ANSWER never moves on: a revert, an empty result, a null receipt or
 //   "not found" is the chain's answer, passed through untouched.
 // - The head never goes backward: the highest block a network has served
@@ -32,11 +33,15 @@
 //   provider, its wallet included, and the first fault anywhere in it spends
 //   all of it. Its final gate (`attemptGate`) is a decision whose block is
 //   never below a head the attempt already saw.
-//
-// Stage 1 of #4921 serves only the FIRST provider of each list
-// (`SERVED_PROVIDER_LIMIT`): the send path and the confirm read land in
-// stages 2 and 3, and until then a second entry is parsed, counted and
-// ignored, so no second provider can be armed early.
+// - LOGS come only from a provider known to have the blocks asked for: a node
+//   asked for logs past its own head answers with none, which a scan would
+//   take for "nothing happened" and move its cursor past. A session that moves
+//   on between a scan's head and its logs asks the new provider for its head
+//   first.
+// - A CONFIRM read (`confirmRead`) asks two DIFFERENT providers the same
+//   question at the same block. It is for a role-gated act the contract cannot
+//   check itself, and it is never a failover: when they differ, or one does
+//   not answer, there is no act.
 
 import {
   createPublicClient,
@@ -46,10 +51,8 @@ import {
   type PublicClient,
   type Transport,
 } from 'viem';
+import { providerDomain } from './submissionRoute';
 import { SubrequestBudgetExhausted } from './subrequestBudget';
-
-/** How many entries of a list are served. Stage 3 of #4921 lifts it. */
-export const SERVED_PROVIDER_LIMIT = 1;
 
 /** How long a provider rests after a transport fault or a lagging head. */
 export const FAULT_REST_MS = 60_000;
@@ -57,8 +60,8 @@ export const FAULT_REST_MS = 60_000;
 /** How long a provider rests after refusing the keeper's credentials. */
 export const AUTH_REST_MS = 15 * 60_000;
 
-/** One ops alert per provider in this time (seconds), however many sessions see the refusal. */
-export const PROVIDER_ALERT_INTERVAL_SEC = 6 * 3600;
+/** An outage ends once its provider answers this long after its last fault. */
+export const OUTAGE_QUIET_MS = 10 * 60_000;
 
 /** How long a network's highest served head is remembered. */
 export const HEAD_MEMORY_MS = 10 * 60_000;
@@ -110,46 +113,39 @@ const urlsOf = new WeakMap<ProviderList, readonly string[]>();
 export class ProviderList {
   /** The network the list serves. */
   readonly chainId: number;
-  /** Entries the settings name. */
-  readonly configured: number;
-  /** Entries the keeper serves (at most {@link SERVED_PROVIDER_LIMIT}). */
+  /** How many providers the settings name; every one is served, in order. */
   readonly served: number;
 
-  private constructor(chainId: number, urls: readonly string[], limit: number) {
+  private constructor(chainId: number, urls: readonly string[]) {
     this.chainId = chainId;
-    this.configured = urls.length;
-    this.served = Math.min(urls.length, limit);
-    urlsOf.set(this, urls.slice(0, this.served));
+    this.served = urls.length;
+    urlsOf.set(this, urls);
   }
 
   /** @internal Built by {@link parseProviderList} only. */
-  static build(chainId: number, urls: readonly string[], limit: number): ProviderList {
-    return new ProviderList(chainId, urls, limit);
+  static build(chainId: number, urls: readonly string[]): ProviderList {
+    return new ProviderList(chainId, urls);
   }
 
   /** No URL ever reaches a log line through the list itself. */
-  toJSON(): { chainId: number; configured: number; served: number } {
-    return { chainId: this.chainId, configured: this.configured, served: this.served };
+  toJSON(): { chainId: number; served: number } {
+    return { chainId: this.chainId, served: this.served };
   }
 
   toString(): string {
-    return `providers(${this.chainId}: ${this.served} of ${this.configured} served)`;
+    return `providers(${this.chainId}: ${this.served})`;
   }
 }
 
 /**
  * The list a setting names: URLs separated by whitespace or commas, in order.
- * An unset or empty setting is no list. `limit` is a test seam: the keeper
- * always serves {@link SERVED_PROVIDER_LIMIT}.
+ * An unset or empty setting is no list. A URL named twice is one provider.
  */
-export function parseProviderList(chainId: number, raw: string | undefined, limit = SERVED_PROVIDER_LIMIT): ProviderList | null {
+export function parseProviderList(chainId: number, raw: string | undefined): ProviderList | null {
   if (typeof raw !== 'string') return null;
-  const urls = raw
-    .split(/[\s,]+/)
-    .map((u) => u.trim())
-    .filter((u) => u !== '');
+  const urls = [...new Set(raw.split(/[\s,]+/).filter((u) => u !== ''))];
   if (urls.length === 0) return null;
-  return ProviderList.build(chainId, urls, limit);
+  return ProviderList.build(chainId, urls);
 }
 
 function urls(list: ProviderList): readonly string[] {
@@ -163,45 +159,79 @@ function urls(list: ProviderList): readonly string[] {
 type Rest = { untilMs: number; kind: 'fault' | 'auth'; why: string };
 
 const rests = new Map<string, Rest>();
-/** When each provider's credentials alert was last handed to the sink. Kept
- *  apart from the rest, which every further refusal extends: the sink is asked
- *  again while refusals go on, so an alert that failed to deliver is retried
- *  (the sink itself holds back a repeat of a delivered one). */
-const authAlertedAt = new Map<string, number>();
 const heads = new Map<number, { block: bigint; atMs: number }>();
 
-let alertSink: (chainId: number, position: number, line: string) => void | Promise<void> = (chainId, _position, line) => {
-  // eslint-disable-next-line no-console
-  console.error(`[providers] ${chainId}: ${line}`);
-};
+/** A provider's run of faults: from the first to the latest. */
+export interface ProviderOutage {
+  kind: Rest['kind'];
+  why: string;
+  sinceMs: number;
+  lastMs: number;
+}
+const outages = new Map<string, ProviderOutage>();
+/** When each provider last answered. */
+const answered = new Map<string, number>();
+/** Per network: how many providers it has, and the one that answered last. */
+const serving = new Map<number, { index: number; of: number }>();
 
-/** Where a provider's configuration fault is reported (the tick wires the ops channel). */
-export function setProviderAlertSink(sink: (chainId: number, position: number, line: string) => void | Promise<void>): void {
-  alertSink = sink;
+/** One network's providers as this process last saw them. Positions only, 1-based. */
+export interface NetworkHealth {
+  chainId: number;
+  /** The provider that answered last, or null when none has. */
+  serving: number | null;
+  /** How many the settings name. */
+  of: number;
+  providers: { position: number; outage: ProviderOutage | null; answeredMs: number | null }[];
+}
+
+/** Every network this process asked anything, in chain order. */
+export function networkHealth(): NetworkHealth[] {
+  return [...serving]
+    .sort(([a], [b]) => a - b)
+    .map(([chainId, n]) => ({
+      chainId,
+      serving: n.index < 0 ? null : n.index + 1,
+      of: n.of,
+      providers: Array.from({ length: n.of }, (_, i) => ({
+        position: i + 1,
+        outage: outages.get(restKey(chainId, i)) ?? null,
+        answeredMs: answered.get(restKey(chainId, i)) ?? null,
+      })),
+    }));
 }
 
 /** Test seam: forget every rest and head. */
 export function resetProviderHealth(): void {
   rests.clear();
-  authAlertedAt.clear();
   heads.clear();
+  outages.clear();
+  answered.clear();
+  serving.clear();
 }
 
 function restKey(chainId: number, position: number): string {
   return `${chainId}:${position}`;
 }
 
-function rest(chainId: number, position: number, kind: Rest['kind'], why: string, now: number): void {
-  const ms = kind === 'auth' ? AUTH_REST_MS : FAULT_REST_MS;
-  const key = restKey(chainId, position);
-  rests.set(key, { untilMs: now + ms, kind, why });
-  const alertedAt = authAlertedAt.get(key);
-  if (kind === 'auth' && (alertedAt === undefined || now - alertedAt >= AUTH_REST_MS)) {
-    authAlertedAt.set(key, now);
-    void Promise.resolve(
-      alertSink(chainId, position + 1, `provider ${position + 1} refused the keeper's credentials (${why}); it is tried last for ${AUTH_REST_MS / 60_000} minutes. Check that provider's key on the machine.`),
-    ).catch(() => {});
-  }
+function rest(list: ProviderList, index: number, kind: Rest['kind'], why: string, now: number): void {
+  const { chainId } = list;
+  const key = restKey(chainId, index);
+  rests.set(key, { untilMs: now + (kind === 'auth' ? AUTH_REST_MS : FAULT_REST_MS), kind, why });
+  const prior = outages.get(key);
+  // Nothing is known of a provider nobody asked for a while: a fault after
+  // such a gap starts its own outage. Refused credentials rest for longer.
+  const gapMs = prior?.kind === 'auth' ? AUTH_REST_MS + OUTAGE_QUIET_MS : OUTAGE_QUIET_MS;
+  outages.set(key, { kind, why, sinceMs: prior && now - prior.lastMs <= gapMs ? prior.sinceMs : now, lastMs: now });
+  serving.set(chainId, { index: serving.get(chainId)?.index ?? -1, of: list.served });
+}
+
+/** A provider answered: it serves the network, and an outage long quiet is over. */
+function noteAnswer(list: ProviderList, index: number, now: number): void {
+  const key = restKey(list.chainId, index);
+  serving.set(list.chainId, { index, of: list.served });
+  answered.set(key, now);
+  const o = outages.get(key);
+  if (o && now - o.lastMs >= OUTAGE_QUIET_MS) outages.delete(key);
 }
 
 /**
@@ -345,6 +375,8 @@ class Binding {
   /** The span in force ({@link SendSession.hold}), or null. */
   #span: Span | null = null;
   readonly #requests = new Map<number, RequestFn>();
+  /** The highest head each provider gave this session. */
+  readonly #heads = new Map<number, bigint>();
 
   constructor(
     readonly list: ProviderList,
@@ -391,7 +423,7 @@ class Binding {
 
   /** Rests a provider that serves an old head, and returns the refusal. */
   lagging(index: number, why: string): ProviderFault {
-    rest(this.list.chainId, index, 'fault', why, this.now());
+    rest(this.list, index, 'fault', why, this.now());
     this.release(index);
     return new ProviderFault(this.list.chainId, index, 'lagging', why);
   }
@@ -411,11 +443,14 @@ class Binding {
       this.#requests.set(index, request);
     }
     try {
-      return await request(args);
+      const result = await request(args);
+      noteAnswer(this.list, index, this.now());
+      return result;
     } catch (err) {
       const c = classifyProviderError(err);
-      if (c.kind !== 'answer') {
-        rest(this.list.chainId, index, c.kind, c.why, this.now());
+      if (c.kind === 'answer') noteAnswer(this.list, index, this.now());
+      else {
+        rest(this.list, index, c.kind, c.why, this.now());
         this.release(index);
         // After the signature nothing holds the attempt, but a further send
         // of it still needs the provider that judged it.
@@ -439,14 +474,34 @@ class Binding {
   };
 
   async #serve(index: number, args: Request): Promise<unknown> {
+    await this.#hasLogs(index, args);
     const result = await this.ask(index, args);
     const head = headIn(args, result);
     if (head !== null) {
       const lag = noteHead(this.list.chainId, head, this.now());
       if (lag !== null && this.list.served > 1) throw this.lagging(index, behind(lag));
       this.attempt?.saw(head);
+      this.#sawHead(index, head);
     }
     return result;
+  }
+
+  #sawHead(index: number, head: bigint): void {
+    if (head > (this.#heads.get(index) ?? -1n)) this.#heads.set(index, head);
+  }
+
+  /** Refuses logs up to a block this provider has not reached: it would
+   *  answer with none. Its head is asked for only when the session does not
+   *  already know it is far enough. */
+  async #hasLogs(index: number, args: Request): Promise<void> {
+    if (args.method !== 'eth_getLogs' || this.list.served === 1) return;
+    const to = (Array.isArray(args.params) ? (args.params[0] as { toBlock?: unknown } | undefined) : undefined)?.toBlock;
+    if (typeof to !== 'string' || !to.startsWith('0x')) return;
+    const need = BigInt(to);
+    if ((this.#heads.get(index) ?? -1n) >= need) return;
+    const head = BigInt((await this.ask(index, { method: 'eth_blockNumber' })) as string);
+    if (head < need) throw this.lagging(index, `serves a head ${need - head} blocks behind the logs asked for`);
+    this.#sawHead(index, head);
   }
 }
 
@@ -755,6 +810,53 @@ function decisionRequest(session: Binding): RequestFn {
     if (args.method === 'eth_blockNumber') return block;
     return ask({ ...args, params: pinParams(args.method, args.params, block) });
   };
+}
+
+// ─── The confirm read ───────────────────────────────────────────────
+
+/** Two providers' word on one question, both at `block`. */
+export type Confirmation<T> =
+  /** The settings name one provider only (two URLs of one company are one). */
+  | { kind: 'one-provider' }
+  | { kind: 'read'; block: bigint; answers: readonly [T, T]; positions: readonly [number, number] };
+
+/** The first pair of `list` run by two companies, those not resting first; null when there is none. */
+function differentPair(list: ProviderList, now: number): readonly [number, number] | null {
+  const domains = urls(list).map((u) => providerDomain(new URL(u).hostname).toLowerCase());
+  const resting = (i: number): boolean => (rests.get(restKey(list.chainId, i))?.untilMs ?? 0) > now;
+  const order = domains.map((_, i) => i).sort((a, b) => Number(resting(a)) - Number(resting(b)) || a - b);
+  const first = order[0]!;
+  const second = order.find((i) => domains[i] !== domains[first]);
+  return second === undefined ? null : [first, second];
+}
+
+/** Whether a confirm read over `list` has two different providers to ask. */
+export function canConfirm(list: ProviderList): boolean {
+  return differentPair(list, 0) !== null;
+}
+
+/**
+ * Asks `question` of two different providers, both at the older of their two
+ * heads. Each answer comes whole from its own provider: a fault of either
+ * fails the read, and nothing is made up from a third. The caller compares.
+ */
+export async function confirmRead<T>(
+  list: ProviderList,
+  options: ProviderTransportOptions | undefined,
+  question: (client: PublicClient, block: bigint) => Promise<T>,
+  now: () => number = Date.now,
+): Promise<Confirmation<T>> {
+  const pair = differentPair(list, now());
+  if (pair === null) return { kind: 'one-provider' };
+  const [a, b] = pair.map((index) => {
+    const session = new Binding(list, options, now, new AttemptState(list.chainId, index));
+    return createPublicClient({ transport: transportOf(session.request, undefined, session) }) as PublicClient;
+  }) as [PublicClient, PublicClient];
+  // A decision's pin carries the head rules: recent, and not behind.
+  const [headA, headB] = await Promise.all([a, b].map((c) => decisionOn(c)!.getBlockNumber({ cacheTime: 0 })));
+  const block = headA! < headB! ? headA! : headB!;
+  const answers = await Promise.all([question(a, block), question(b, block)]);
+  return { kind: 'read', block, answers, positions: [pair[0] + 1, pair[1] + 1] };
 }
 
 /** How long a readiness check waits for an endpoint's chain id. */
