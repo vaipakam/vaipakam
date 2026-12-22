@@ -10,6 +10,8 @@ The renewal now runs on one Diamond host on the lending-balance facet, and the r
 
 The rule for widening a row without a fresh owner proof is one shared helper in the vault. The borrowing reserve's refill rule will use it next.
 
+The Auto-lend form and its review now say so: the vault applies the signed limit, the interest choice and the end date, a limit of 0 stops re-lending even with the re-lend setting on, and without the interest choice a repayment that includes interest is not lent again.
+
 Advances #3379.
 
 > Caveat: the interest part of a renewal is bounded by the owner's ceiling and the vault's free balance, not by the loan's rate. The lender's vault does not record the rate.
