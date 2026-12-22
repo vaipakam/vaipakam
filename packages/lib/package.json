@@ -415,6 +415,10 @@
       "types": "./src/protectionPrompt.ts",
       "default": "./src/protectionPrompt.ts"
     },
+    "./reserveRefillView": {
+      "types": "./src/reserveRefillView.ts",
+      "default": "./src/reserveRefillView.ts"
+    },
     "./sharedTopUpView": {
       "types": "./src/sharedTopUpView.ts",
       "default": "./src/sharedTopUpView.ts"
