@@ -24,6 +24,7 @@ import { maintenanceD1Stub } from '@vaipakam/lib/d1Maintenance';
 import { getChainConfigs, resolveEnv, type WorkerEnv } from '../env';
 import { armEpochFenceWith, configuredDiamonds, type IndexerAdoptionRow } from '../epochFence';
 import { armDecisionRecord, setRunSink, type JournaledRun, type SendNote } from '../decisionRecord';
+import { disarmPassPosture } from '../passPosture';
 import { armSigningGuard, armedGasCeiling, runUnderLeaseFence, type LeaseFence, type LeaseVerdict, type PreparedFees } from '../signingGuard';
 import { armSubmissionRoutes, readSubmissionRoutes } from '../submissionRoute';
 import { d1NonceReservations } from '../privateNonce';
@@ -213,6 +214,9 @@ export async function runChainOnlyTick(
   // The epoch fence, held by the record. The host checked that the record
   // names exactly these Diamonds; a mismatch here still refuses every send.
   armEpochFenceWith(async () => recordAdoptions(deps.record), configuredDiamonds(chains));
+  // #4584 — the pass posture goes to the shared database, which this stay does
+  // not use. Nothing is reported from here, so the app's rows age to unknown.
+  disarmPassPosture();
 
   armSigningGuard(
     {

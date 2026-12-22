@@ -329,6 +329,7 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason: "the fee relayer's display copy (#4201), rewritten by the relayer on every run; its real limits and spend ledger are in the keeper's private database",
   },
+  keeper_pass_posture: { class: 'replay-derived', reason: "whether each keeper pass judged its switch on (#4584), rewritten by the keeper on every run of the pass; a restored copy would vouch for a stale posture, and a cleared table reads as unknown until the next run" },
   keeper_step_status: { class: 'replay-derived', reason: 'recent keeper registry observations refreshed by the matcher, stale on restore' },
   push_rail_status: { class: 'replay-derived', reason: "the keeper's Push rail readiness, republished every watcher run; a restored copy would vouch for a stale configuration" },
   recycle_backing_snapshot: { class: 'replay-derived', reason: 'periodic snapshot of live contract state; re-captured by the scheduled pass, and a restored copy would republish a stale backing verdict' },

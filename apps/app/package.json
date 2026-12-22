@@ -2,6 +2,7 @@
   "name": "@vaipakam/app",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The Vaipakam connected app \u2014 app.vaipakam.com. Naive-user-first: intent-first guided flows, Basic/Advanced mode, light/dark theme, mobile-first. Replaced the retired apps/defi surface.",
   "engines": {
