@@ -191,6 +191,9 @@ const ARCHIVE_TABLES_OPTIONAL = [
  *   - a failed-transaction cursor past failures the archive does not have, so
  *     a restored pass would never look for them again.
  * A table that relates to none is read alone.
+ *
+ * At most FIVE tables in a group: their columns are read by one statement that
+ * joins a query per table, and D1 refuses a sixth. The nightly's tests hold it.
  */
 const SNAPSHOT_GROUPS: readonly (readonly string[])[] = [
   ['signed_offers', 'signed_offer_withdrawals'],
