@@ -495,7 +495,7 @@ async function remitFromCanonical(env: Env, chain: ChainConfig, deadlineMs: numb
       // The plan only chooses and sizes the days: the contract sizes them
       // again as it sends and refuses what is not owed, so the gas estimate is
       // the last check. The mirror's own reads are another network's.
-      const settled = await withAttempt(ctx, { cutoffMs: readCutoff, gated: false }, (on) =>
+      const settled = await withAttempt(ctx, { cutoffMs: readCutoff }, (on) =>
         remitToMirror(on.client, on, diamond, mirrorId, currentDay, lookback, laneCap, armedFromDay, readCutoff, sizing),
       );
       if (settled) {

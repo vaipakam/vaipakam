@@ -5,8 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWalletClient, parseAbi, type Hex, type PublicClient, type WalletClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { decisionOf, gateOf, sendChecked, sendSimulated, withAttempt, type Attemptable } from '../src/attempt';
+import { decisionOf, gateOf, openingHead, sendChecked, sendSimulated, withAttempt, type Attemptable } from '../src/attempt';
 import { deadlineClient, PastRunDeadline } from '../src/batchRead';
+import { READS_PAST_CUTOFF, readsBy } from '../src/closeOut';
+import { queuedWallet } from '../src/submissionQueue';
 import { parseProviderList, readClient, resetProviderHealth, sendSessionOf, sendTransport, setProviderAlertSink } from '../src/providers';
 
 const CHAIN = 84532;
@@ -67,8 +69,7 @@ function world(over: (c: Call, nth: number) => Answer = () => undefined, heads: 
   return { calls, at, heads, ctx: onto(readClient(list, options)) };
 }
 
-const LIMITS = { cutoffMs: T0 + 30_000, gated: false };
-const GATED = { cutoffMs: T0 + 30_000, gated: true };
+const LIMITS = { cutoffMs: T0 + 30_000 };
 const DOWN = { status: 503 };
 
 beforeEach(() => {
@@ -164,6 +165,14 @@ describe('one attempt', () => {
     await expect(withAttempt(bounded, LIMITS, (on) => on.client.readContract(TIER))).rejects.toBeInstanceOf(PastRunDeadline);
   });
 
+  it('refuses a nonce the caller chose, which the attempt could not know was signed', async () => {
+    const w = world();
+    const send = (on: Attemptable) =>
+      queuedWallet(on.wallet, CHAIN, T0 + 60_000).sendTransaction({ account: ACCOUNT, chain: null, to: DIAMOND, nonce: 3 } as never);
+    await expect(withAttempt(w.ctx, LIMITS, send)).rejects.toThrow(/takes its nonce from the submission slot/);
+    expect(w.at('eth_sendRawTransaction')).toEqual([]);
+  });
+
   it('one inside another is the same attempt', async () => {
     const w = world((c) => (c.at === 'A' && c.method === 'eth_estimateGas' ? DOWN : undefined));
     let outer = 0;
@@ -179,7 +188,8 @@ describe('one attempt', () => {
 describe('the final gate', () => {
   it('reads at one block, after what the attempt saw move', async () => {
     const w = world();
-    await withAttempt(w.ctx, GATED, async (on) => {
+    await withAttempt(w.ctx, LIMITS, async (on) => {
+      await openingHead(on.client);
       await on.client.readContract(TIER);
       w.heads.A = 105;
       const gate = gateOf(on.client);
@@ -196,7 +206,8 @@ describe('the final gate', () => {
         ? { result: { number: hex(nth === 1 ? 99 : 98), timestamp: hex(T0 / 1000), transactions: [] } }
         : undefined,
     );
-    const out = await withAttempt(w.ctx, GATED, async (on) => {
+    const out = await withAttempt(w.ctx, LIMITS, async (on) => {
+      await openingHead(on.client);
       const tier = await gateOf(on.client).readContract(TIER);
       return { tier };
     });
@@ -208,6 +219,31 @@ describe('the final gate', () => {
   it('needs an attempt that read its opening head', async () => {
     const w = world();
     await expect(withAttempt(w.ctx, LIMITS, async (on) => gateOf(on.client))).rejects.toThrow(/opening head/);
+  });
+});
+
+describe('the opening head', () => {
+  it('is bounded by the read cutoff: a hung provider ends the attempt with nothing sent', async () => {
+    vi.restoreAllMocks();
+    const w = world();
+    const hung = { ...w.ctx.client, getBlockNumber: () => new Promise<bigint>(() => {}) } as PublicClient;
+    const cutoff = Date.now() + 50;
+    const judge = vi.fn();
+    const out = await withAttempt(w.ctx, { cutoffMs: cutoff }, (on) =>
+      readsBy(cutoff, { ...hung, transport: on.client.transport } as PublicClient, judge),
+    );
+    expect(out).toEqual({ kind: 'skipped', reason: READS_PAST_CUTOFF });
+    expect(judge).not.toHaveBeenCalled();
+    expect(w.at('eth_sendRawTransaction')).toEqual([]);
+  });
+
+  it('is read by an attempt inside another one too, and by nothing outside one', async () => {
+    const w = world();
+    const reads = (c: PublicClient) => readsBy(T0 + 30_000, c, async () => ({ kind: 'send' as const }));
+    await withAttempt(w.ctx, LIMITS, (on) => withAttempt(on, LIMITS, (inner) => reads(inner.client)));
+    expect(w.at('eth_blockNumber')).toEqual(['A']);
+    await reads(w.ctx.client);
+    expect(w.at('eth_blockNumber')).toEqual(['A']);
   });
 });
 
@@ -231,7 +267,7 @@ describe('a client the builder did not make', () => {
     const client = { getBlockNumber: async () => 1n } as unknown as PublicClient;
     let runs = 0;
     await expect(
-      withAttempt({ client, wallet: {} as WalletClient }, GATED, async (on) => {
+      withAttempt({ client, wallet: {} as WalletClient }, LIMITS, async (on) => {
         runs += 1;
         expect(gateOf(on.client)).toBe(client);
         expect(decisionOf(on.client)).toBe(client);

@@ -777,7 +777,11 @@ export function queuedWallet(
       // no submission slot. It is still signed by the local key, so it is held
       // to the same ceilings before signing (#3543): every signature this
       // wallet makes passes the guard, whichever path reaches it.
+      // Never inside an attempt (#4921): the attempt learns from the slot that
+      // it has signed, and one that did not could be made again as a second
+      // transaction.
       if (args.nonce !== undefined) {
+        if (sendSessionOf(base).attempt) throw new Error('send refused: a send inside an attempt takes its nonce from the submission slot');
         const request = withGasLimitRule(
           args,
           await prepareTransactionRequest(base, { ...(args as object), account } as never),

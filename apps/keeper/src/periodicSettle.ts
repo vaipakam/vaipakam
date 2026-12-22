@@ -346,7 +346,7 @@ export async function findSettleable(
  *  simulation), submit. Never sends when a step cannot establish its answer,
  *  and reads nothing past the run's read cutoff. */
 export function attemptPeriodicSettle(deps: PeriodicSettleDeps, loanId: bigint): Promise<PeriodicSettleOutcome> {
-  return withAttempt(deps, { cutoffMs: deps.readCutoff, gated: true }, (on) => settleOn(on, loanId));
+  return withAttempt(deps, { cutoffMs: deps.readCutoff }, (on) => settleOn(on, loanId));
 }
 
 async function settleOn(deps: PeriodicSettleDeps, loanId: bigint): Promise<PeriodicSettleOutcome> {

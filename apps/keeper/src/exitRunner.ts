@@ -401,7 +401,7 @@ export async function findDue(
  *  block (preview, form and loan again, simulation), then the send. Never sends when a step cannot establish its
  *  answer, and reads nothing past the run's read cutoff. */
 export function attemptExit(deps: ExitDeps, loanId: bigint): Promise<ExitOutcome> {
-  return withAttempt(deps, { cutoffMs: deps.readCutoff, gated: true }, (on) => exitOn(on, loanId));
+  return withAttempt(deps, { cutoffMs: deps.readCutoff }, (on) => exitOn(on, loanId));
 }
 
 async function exitOn(deps: ExitDeps, loanId: bigint): Promise<ExitOutcome> {

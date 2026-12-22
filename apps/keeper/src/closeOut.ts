@@ -89,7 +89,7 @@ import { keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { PastRunDeadline, readPhaseClient } from './batchRead';
 import { boundedCall } from './passReader';
 import { positionNftForDiamond } from './positionNft';
-import { gateOf, withAttempt } from './attempt';
+import { gateOf, openingHead, withAttempt } from './attempt';
 import type { KeeperContext } from './keeper';
 
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
@@ -141,7 +141,7 @@ export const READS_PAST_CUTOFF = 'reads-past-cutoff (the run reached its read cu
 
 /**
  * An attempt's read phase, stopped at `cutoff` (`runWindow.ts` rule 3): every
- * read before the send, the gate's included, either finishes by then or is
+ * read before the send, the opening head and the gate's included, either finishes by then or is
  * abandoned, and the attempt sends nothing, so a slow RPC cannot use the time
  * the send needs. The judge reads only through `reads`, which refuses any
  * request past the cutoff, so a judge abandoned there and then let go on by
@@ -154,7 +154,11 @@ export async function readsBy<T>(
   judge: (reads: PublicClient) => Promise<T | Skipped>,
 ): Promise<T | Skipped> {
   try {
-    return await boundedCall(cutoff, 'the attempt\'s reads', () => judge(readPhaseClient(client, cutoff)));
+    return await boundedCall(cutoff, 'the attempt\'s reads', async () => {
+      const reads = readPhaseClient(client, cutoff);
+      await openingHead(reads);
+      return judge(reads);
+    });
   } catch (err) {
     if (err instanceof PastRunDeadline) return { kind: 'skipped', reason: READS_PAST_CUTOFF };
     throw err;
@@ -198,7 +202,7 @@ export function attemptCloseOut(
   loanId: bigint,
   role: CloseOutRole,
 ): Promise<GraceDefaultOutcome> {
-  return withAttempt(deps, { cutoffMs: deps.readCutoff, gated: true }, (on) => closeOutOn(on, loanId, role));
+  return withAttempt(deps, { cutoffMs: deps.readCutoff }, (on) => closeOutOn(on, loanId, role));
 }
 
 async function closeOutOn(deps: GraceDefaultDeps, loanId: bigint, role: CloseOutRole): Promise<GraceDefaultOutcome> {

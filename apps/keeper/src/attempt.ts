@@ -28,8 +28,6 @@ export interface Attemptable {
 export interface AttemptLimits {
   /** No attempt is made again at or after this: the run's read cutoff. */
   cutoffMs: number;
-  /** The attempt ends in a gate, so it reads the head it starts from first. */
-  gated: boolean;
 }
 
 /**
@@ -43,17 +41,9 @@ export interface AttemptLimits {
  */
 export async function withAttempt<C extends Attemptable, T>(ctx: C, limits: AttemptLimits, body: (ctx: C) => Promise<T>): Promise<T> {
   const first = ctx.over ? openAttempt(ctx.client) : null;
-  if (!first) {
-    if (limits.gated && sendSessionOf(ctx.client).attempt) await ctx.client.getBlockNumber({ cacheTime: 0 });
-    return body(ctx);
-  }
+  if (!first) return body(ctx);
 
-  const run = async (over: PublicClient): Promise<T> => {
-    const client = sameBounds(ctx.client, over);
-    const bound = { ...ctx, ...ctx.over!(client) };
-    if (limits.gated) await client.getBlockNumber({ cacheTime: 0 });
-    return body(bound);
-  };
+  const run = async (over: PublicClient): Promise<T> => body({ ...ctx, ...ctx.over!(sameBounds(ctx.client, over)) });
 
   let ended: { value: T } | { error: unknown };
   try {
@@ -84,11 +74,12 @@ function write(on: Attemptable, call: AttemptCall): Promise<Hex> {
 
 /**
  * Send `call` as an attempt of its own. For a call the contract checks in full
- * and reverts: the gas estimate is then the last check, and what the pass read
- * before it only chose or sized the call.
+ * and reverts, or one that does no harm when it is no longer needed: the gas
+ * estimate is then the last check, and what the pass read before it only chose
+ * or sized the call.
  */
 export function sendChecked(ctx: Bounded, call: AttemptCall): Promise<Hex> {
-  return withAttempt(ctx, { cutoffMs: ctx.notAfterMs, gated: false }, (on) => write(on, call));
+  return withAttempt(ctx, { cutoffMs: ctx.notAfterMs }, (on) => write(on, call));
 }
 
 /** How far {@link sendSimulated} went. */
@@ -116,7 +107,7 @@ export interface SimulatedSendOptions<C> {
  * caller counts, logs and records from the answer.
  */
 export function sendSimulated<C extends Bounded>(ctx: C, call: AttemptCall, o: SimulatedSendOptions<C> = {}): Promise<SimulatedSend> {
-  return withAttempt(ctx, { cutoffMs: ctx.notAfterMs, gated: false }, async (on): Promise<SimulatedSend> => {
+  return withAttempt(ctx, { cutoffMs: ctx.notAfterMs }, async (on): Promise<SimulatedSend> => {
     o.opening?.(on);
     let result: unknown;
     try {
@@ -132,6 +123,15 @@ export function sendSimulated<C extends Bounded>(ctx: C, call: AttemptCall, o: S
       return { at: 'send', result, err };
     }
   });
+}
+
+/**
+ * The head an attempt starts from. An attempt that ends in {@link gateOf}
+ * reads it first, inside its own read phase, so the read cutoff that bounds
+ * its other reads bounds this one too. Nothing outside an attempt.
+ */
+export async function openingHead(client: PublicClient): Promise<void> {
+  if (sendSessionOf(client).attempt) await client.getBlockNumber({ cacheTime: 0 });
 }
 
 /**
