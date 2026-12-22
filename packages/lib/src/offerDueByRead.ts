@@ -5,7 +5,7 @@
  * can name a date.
  */
 import type { Address, PublicClient } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { OfferCancelFacetABI } from '@vaipakam/contracts/abis';
 import { canNameDueBy, type KnownDueBy } from './dueBy';
 
 /** One {@link KnownDueBy} per offer, in order. A failed read is `null`, so a
@@ -21,7 +21,7 @@ export async function readOfferDueBys(
       try {
         const offer = (await client.readContract({
           address: diamond,
-          abi: DIAMOND_ABI_VIEM,
+          abi: OfferCancelFacetABI,
           functionName: 'getOffer',
           args: [o.id],
         } as never)) as { dueBy: bigint | number };
