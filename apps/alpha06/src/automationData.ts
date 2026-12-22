@@ -1,3 +1,5 @@
+import { reserveArgs, reserveCommitment } from '@vaipakam/lib/vaultFundingCommitment'
+import { signCommitment } from './vaultCommitment.ts'
 import {networkId} from './chains.ts'
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
 import lifecycle from '@vaipakam/contracts/abis/AutoLifecycleFacet.json'
@@ -160,7 +162,7 @@ export type Change = {
   name: string
   args: unknown[]
   label: string
-  deposit?: { kind: number; amount: bigint }
+  deposit?: { kind: number; amount: bigint; borrowingId: bigint; loanId: bigint }
   token?: Address
 }
 function fingerprint(s: State) {
@@ -194,16 +196,29 @@ export async function submit(s: State, c: Change, progress: Progress) {
     if (fingerprint(next) !== fingerprint(s)) throw Error()
     return next
   }
-  const next = await check()
+  let next = await check()
   if (c.deposit) {
     const { kind, amount } = c.deposit,
       { balance, allowance } = next.funds[kind]
     if (balance < amount || allowance !== s.funds[kind].allowance) throw Error()
     if (!allowance) {
       await send('approve', [diamond, amount], s.tokens[kind])
-      const updated = (await check()).funds[kind]
+      next = await check()
+      const updated = next.funds[kind]
       if (updated.balance < amount || updated.allowance !== amount) throw Error()
     } else if (allowance !== amount) throw Error()
+    // The reserve's owner signs which tokens join which reserve. The call is
+    // built from what was signed, never from the caller's own arguments.
+    const fund = { asset: s.tokens[kind], amount, kind, borrowingId: c.deposit.borrowingId, loanId: c.deposit.loanId }
+    const proof = await signCommitment(
+      clients(provider, account),
+      diamond,
+      next.time + 600n,
+      (window) => reserveCommitment(fund, window),
+      () => progress('Sign the reserve terms in your wallet'),
+    )
+    await check()
+    return send(c.name, [...reserveArgs(fund), proof])
   }
   return send(c.name, c.args, c.token)
 }

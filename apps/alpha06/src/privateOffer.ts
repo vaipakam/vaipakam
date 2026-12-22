@@ -36,7 +36,7 @@ const fields = signed
   .find((f) => f.name === 'acceptSignedOffer')!
   .inputs[0].components!.map(({ name, type }) => ({ name, type }))
 const set = { others: [], index: 0 },
-  auth = { validUntil: 0n, coSignature: '0x' }
+  auth = { validUntil: 0n, coSignature: '0x', takerProof: [] }
 export type Invite = {
   maker: Address
   taker: Address
@@ -96,8 +96,13 @@ export function typed(o: Invite) {
     exclusionsHash: zeroHash,
     loans: 0n,
     startTime: 0n,
+    // One named wallet, open from signing. No list of wallets and no opening date.
+    takerRoot: zeroHash,
+    listOpenAt: 0n,
+    openToAllAt: 0n,
   }
-  if (fields.length !== 49 || fields.some((f) => values[f.name] === undefined))
+  // A field this version does not set means the format moved on. Never sign or send it.
+  if (fields.some((f) => values[f.name] === undefined))
     throw Error('Signed offer version unavailable.')
   const message = Object.fromEntries(fields.map((f) => [f.name, values[f.name]]))
   return {

@@ -13,11 +13,14 @@ import admin from '@vaipakam/contracts/abis/AdminFacet.json'
 import offerBook from '@vaipakam/contracts/abis/OfferCancelFacet.json'
 import create from '@vaipakam/contracts/abis/OfferCreateFacet.json'
 import clock from '@vaipakam/contracts/abis/LoanClockFacet.json'
+import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
+import { readStamp, stampText } from './openingStamp.ts'
 import { assets, pairs, type SymbolName, exact } from './model.ts'
 import {
   clients,
   diamond,
   post,
+  postOffer,
   sender,
   type Review,
   type Offer,
@@ -39,6 +42,7 @@ const abi = [
   ...offerBook,
   ...create,
   ...clock,
+  ...exposure,
 ] as Abi
 type Options = { enabled: boolean; maxRateBps: number; maxNewExpiry: bigint }
 type Call = { name: string; args: unknown[] }
@@ -187,6 +191,7 @@ async function warning(d: Details, rate: number, days: number) {
       '%.'
     )
 }
+export const transferred = (d: Details) => !isAddressEqual(d.old.borrower, d.p.account)
 export async function createRequest(
   d: Details,
   rate: number,
@@ -195,30 +200,41 @@ export async function createRequest(
   label: string,
 ): Promise<Task> {
   const tokenWarning = await requireTokens(legs(d.p.pair), d.p.provider)
+  // The existing collateral stays in place only for the wallet that opened the
+  // loan. Its vault holds it. Any other holder would have to pledge again.
+  if (transferred(d)) throw Error('Transferred position')
   const consent = await warning(d, rate, days)
+  const limits = await readStamp(d.read, d.s.tokens[1])
   const t = { pair: d.p.pair, lend: false, amount: d.old.principal, collateral: d.old.collateralAmount, days, rate }
   return {
-    label,
+    label: label + ' ' + stampText(limits),
     warning: [consent, tokenWarning].filter(Boolean).join(' '),
     run: async (report) => {
       if (tokenWarning !== await requireTokens(legs(d.p.pair), d.p.provider))
         throw Error('Token risks changed. Review again.')
-      const next = await details(d.p)
-      if (
-        next.key !== d.key ||
-        next.now > d.now + 300n ||
-        next.s.funds[1].allowance ||
-        (await warning(next, rate, days)) !== consent
-      )
-        throw Error()
-      return sender(
+      const recheck = async () => {
+        const next = await details(d.p)
+        const live = await readStamp(next.read, d.s.tokens[1])
+        if (
+          next.key !== d.key ||
+          next.now > d.now + 300n ||
+          next.s.funds[1].allowance ||
+          live.line !== limits.line ||
+          live.discount !== limits.discount ||
+          (await warning(next, rate, days)) !== consent
+        )
+          throw Error()
+      }
+      await recheck()
+      return postOffer(
         d.p.account,
         d.p.provider,
         report,
-        false,
-        undefined,
-        abi,
-      )('createOffer', [{ ...post(t, d.now, !!consent), expiresAt, refinanceTargetLoanId: d.s.id }, d.now + 300n])
+        { ...post(t, d.now, !!consent, limits), expiresAt, refinanceTargetLoanId: d.s.id },
+        d.now + 300n,
+        { carryOver: true },
+        recheck,
+      )
     },
   }
 }
