@@ -472,6 +472,7 @@ contract RateAuctionTest is SetupTest {
     function test_settle_screensItsSender() public {
         uint256 id = _open(_req());
         _bid(bidderA, id, 6_000 ether, 800);
+        _bid(bidderB, id, 4_000 ether, 900);
         vm.warp(_view(id).auction.closeAt);
         address sender = makeAddr("settler");
         MockSanctionsList m = new MockSanctionsList();

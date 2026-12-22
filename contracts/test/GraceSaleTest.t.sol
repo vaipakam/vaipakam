@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
@@ -27,6 +26,7 @@ import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -853,12 +853,12 @@ contract GraceSaleTest is CustodyInvariantBase {
         uint256 before = _collateral(loanId);
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
         l.borrower = makeAddr("earlier borrower");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(l.borrower);
         TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(ConsolidationFacet.eagerConsolidateBothSides.selector, loanId),
-            abi.encode(false, false)
-        );
+        // While the borrower's own offer is listed for sale the position is
+        // not moved, so the loan stays in the earlier borrower's name.
+        bytes32 slot = LibTestStorageSlots.offerPrepayListingOrderHash(uint96(l.offerId));
+        vm.store(address(diamond), slot, keccak256("listed"));
         _mockHealth(loanId);
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(loanId, 1, 8, 0, address(this));
