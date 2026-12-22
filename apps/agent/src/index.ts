@@ -102,9 +102,9 @@
  *                                             ticket into D1 + ops-Telegram
  *                                             notify (#1040 phase 1)
  *
- * The `/thresholds`, `/link/telegram`, `/diag/record`,
- * `/diag/erasure`, `/diag/erasure/status` and `/diag/legal-hold`
- * endpoints are CORS-locked to `FRONTEND_ORIGIN` — `/diag/legal-hold`
+ * Every endpoint except the Telegram webhook, the keeper's routes and the
+ * Frames is behind the one origin rule in `originGate.ts` (#4891): the
+ * preflight and the request from another origin are refused. `/diag/legal-hold`
  * is driven from the protocol console — still on the legacy
  * `apps/defi` deployment, not ported in #1854 (see #1959) — so it is a
  * browser-facing endpoint; its authorization is the signer's
@@ -522,38 +522,42 @@ const worker = {
       return handleActiveLoansFrameImage(req);
     }
 
+    // Every route below is a page-facing route, and the one origin rule in
+    // `originGate.ts` (#4891) answers for all of them: a preflight from an
+    // origin it does not allow is refused (403), and so is the request.
+    // Only the three server or embed callers above (the Telegram webhook,
+    // the keeper's routes, the Frames) are answered ahead of it, each with
+    // its own credential or none. No route below keeps a CORS rule of its
+    // own (#4891 follow-up: `/diag/record` and the three public reads used
+    // to be served ahead of this gate and answered any origin).
+    if (req.method === 'OPTIONS') {
+      return preflight(req, resolved);
+    }
+    if (!isAllowedOrigin(req, resolved)) {
+      return new Response('Forbidden', { status: 403, headers: { Vary: 'Origin' } });
+    }
+
     // #2463 round 15 — which aggregator keys this Worker holds. A read
-    // that spends no key; an origin outside the allow-list cannot read the
-    // answer (see `handleQuoteReadiness`).
+    // that spends no key.
     if (url.pathname === '/quote/readiness' && req.method === 'GET') {
       return handleQuoteReadiness(resolved, resolveAllowedOrigin(req, resolved));
     }
     // #2251 — whether Push can be sent, read by the app before it offers the
-    // opt-in; both senders' rails when the keeper's is known (#2667). Same
-    // shape and CORS handling as the readiness probe above.
+    // opt-in; both senders' rails when the keeper's is known (#2667).
     if (url.pathname === '/push/status' && req.method === 'GET') {
       return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
     // Whether alpha05 offers NEW passkey accounts: a dashboard var the app
     // reads at run time, so a flip needs no rebuild. Existing passkey
-    // accounts never read it. Same CORS handling as the reads above.
+    // accounts never read it.
     if (url.pathname === '/passkey/signup' && req.method === 'GET') {
       return handlePasskeySignupStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
-
-    // Diagnostics record. CORS-locked + per-IP rate-limited inside
-    // `handleDiagRecord` itself, which reads `FRONTEND_ORIGIN` and
-    // the `DIAG_RECORD_RATELIMIT` binding directly.
+    // Diagnostics record. Per-IP rate-limited inside `handleDiagRecord`
+    // (the `DIAG_RECORD_RATELIMIT` binding), whose refusal keeps the
+    // record's own `{ recorded: false, reason }` shape.
     if (url.pathname === '/diag/record') {
-      return handleDiagRecord(req, resolved);
-    }
-
-    // Frontend-facing endpoints below — Origin gate.
-    if (req.method === 'OPTIONS') {
-      return preflight(req, resolved);
-    }
-    if (!isAllowedOrigin(req, resolved)) {
-      return new Response('Forbidden', { status: 403 });
+      return handleDiagRecord(req, resolved, resolveAllowedOrigin(req, resolved));
     }
 
     // One caller budget per limited route, taken here before the route
@@ -808,8 +812,9 @@ type CallerBudget =
  *     scripted caller, which can forge an Origin, these budgets and the
  *     per-key credential budgets (`rateLimit.ts`) are the bound.
  *
- * `/diag/record` meters itself, because it is served ahead of the Origin
- * gate with its own CORS handling; it uses the same `rateLimit.ts` rule.
+ * `/diag/record` meters itself inside its handler, so its refusal keeps the
+ * record's own `{ recorded: false, reason }` shape; it uses the same
+ * `rateLimit.ts` rule, behind the same Origin gate as every other route.
  */
 export function callerBudgetFor(method: string, path: string): CallerBudget | null {
   if (method === 'PUT' && path === '/thresholds') return 'ALERT_WRITE_RATELIMIT';
