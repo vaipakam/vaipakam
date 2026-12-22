@@ -10,6 +10,7 @@
 //   LAUNCH_CHECK_PRICE_SOURCES=<counts>|ok|differs|unknown   (#3937)
 //   LAUNCH_CHECK_FLASH=<fee bounds; probe counts>|ok|differs|unknown   (#3937)
 //   LAUNCH_CHECK_GRACE=<grace read back; row counts>|ok|differs|unknown   (#4423)
+//   LAUNCH_CHECK_BASKET_TIER=<basket lowest tier read back>|ok|differs|unknown   (#4829)
 //   LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
 //   LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365)
 //   LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365)
@@ -103,6 +104,8 @@ export function judge(log, pauseLogText = '', slug = '') {
   // #4423: the grace schedule. Read when printed; a run that predates it
   // does not print it.
   let grace = null;
+  // #4829: the lowest tier allowed in a basket. Read when printed.
+  let basketTier = null;
   const paused = new Set();
   const tiers = [];
   let tiersRead = null;
@@ -118,6 +121,7 @@ export function judge(log, pauseLogText = '', slug = '') {
     else if ((m = /^LAUNCH_CHECK_FLASH=(.*)\|(ok|differs|unknown)$/.exec(line))) flash = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_ADDRESS_PLAN=(.*)\|(ok|differs|unknown)$/.exec(line))) plan = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_GRACE=(.*)\|(ok|differs|unknown)$/.exec(line))) grace = { text: m[1], status: m[2] };
+    else if ((m = /^LAUNCH_CHECK_BASKET_TIER=(.*)\|(ok|differs|unknown)$/.exec(line))) basketTier = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_TOKEN_IDS=(.*)\|(ok|differs|unknown)$/.exec(line))) tokenIds = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_PAUSED=(0x[0-9a-fA-F]{40})$/.exec(line))) paused.add(m[1].toLowerCase());
     else if ((m = /^LAUNCH_CHECK_TIER=(0x[0-9a-fA-F]{40}): (measured [0-3], confidence [0-3], effective [0-3])$/.exec(line))) tiers.push(`${m[1].toLowerCase()}: ${m[2]}`);
@@ -163,6 +167,10 @@ export function judge(log, pauseLogText = '', slug = '') {
   // The grace schedule (#4423): the key carries the status only.
   if (grace && grace.status !== 'ok') {
     problems.push({ text: `grace schedule — ${grace.text}`, key: `grace:${grace.status}` });
+  }
+  // The lowest tier allowed in a basket (#4829): the key carries the status only.
+  if (basketTier && basketTier.status !== 'ok') {
+    problems.push({ text: `basket lowest tier — ${basketTier.text}`, key: `basket-tier:${basketTier.status}` });
   }
   // The script's own verdict and the lines must agree: a pass with a
   // difference listed (or the reverse) is a broken run, not a pass.
@@ -287,6 +295,12 @@ function selftest() {
   ok(grD.problems.length === 1 && grD.problems[0].key === 'grace:differs', 'the compiled 1-hour default differs');
   ok(judge(`${ap}LAUNCH_CHECK_GRACE=the grace rows are unreadable|unknown\nLAUNCH_CHECK_VERDICT=unknown`).problems[0].key === 'grace:unknown', 'unread grace is unknown');
   ok(judge(`${ap}LAUNCH_CHECK_GRACE=grace 1d 3600s; 0 rows, 6 differ|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a grace difference is broken');
+  const btOk = judge(`${ap}LAUNCH_CHECK_BASKET_TIER=basket lowest tier 3 (holds)|ok\nLAUNCH_CHECK_VERDICT=pass`);
+  ok(!btOk.broken && btOk.problems.length === 0, 'the expected basket lowest tier passes');
+  const btD = judge(`${ap}LAUNCH_CHECK_BASKET_TIER=basket lowest tier 1, expected 3|differs\nLAUNCH_CHECK_VERDICT=differences`);
+  ok(btD.problems.length === 1 && btD.problems[0].key === 'basket-tier:differs', 'a basket lowest tier that differs is a problem');
+  ok(judge(`${ap}LAUNCH_CHECK_BASKET_TIER=basket lowest tier not read|unknown\nLAUNCH_CHECK_VERDICT=unknown`).problems[0].key === 'basket-tier:unknown', 'an unread basket lowest tier is unknown');
+  ok(judge(`${ap}LAUNCH_CHECK_BASKET_TIER=basket lowest tier 1, expected 3|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a basket tier difference is broken');
   const T = '0x' + 'ef'.repeat(20);
   const withTiers = judge(`${clean}\nLAUNCH_CHECK_TIER=${T}: measured 3, confidence 0, effective 0\nLAUNCH_CHECK_TIERS=read`);
   ok(withTiers.verdict === 'pass' && withTiers.problems.length === 0, 'an asset with no confidence yet is a report, not a problem');

@@ -2308,6 +2308,7 @@
     "L|vaipakam|803|0|bool|basketsEnabled",
     "L|vaipakam|803|1|uint16|basketClosingLineBps",
     "L|vaipakam|803|3|uint16|basketWeakestLegShareBps",
+    "L|vaipakam|809|0|uint8|basketLowestTier",
     "L|vaipakam|80|0|address|retiredSequencerUptimeFeed",
     "L|vaipakam|85|0|uint256|activeLoansCount",
     "L|vaipakam|86|0|uint256|totalLoansEverCreated",

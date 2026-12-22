@@ -1055,6 +1055,12 @@ library LibVaipakam {
     ///         default (owner decision 2026-12-14), bounded 25% to 75%,
     ///         changed by ADMIN_ROLE (behind the timelock).
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT = 5000;
+    /// @dev #4829 (PRM-133) — the lowest tier allowed in a basket: unset
+    ///      reads the deepest tier; the setting runs from the thinnest (1) to
+    ///      the deepest (3).
+    uint8 constant BASKET_LOWEST_TIER_DEFAULT = 3;
+    uint8 constant BASKET_LOWEST_TIER_MIN = 1;
+    uint8 constant BASKET_LOWEST_TIER_MAX = 3;
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MIN = 2500;
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MAX = 7500;
 
@@ -9727,6 +9733,11 @@ library LibVaipakam {
         ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
         ///      Written only by `BasketInKindFacet`.
         mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
+        /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
+        ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
+        ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketLowestTier`.
+        uint8 basketLowestTier;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -11985,6 +11996,13 @@ library LibVaipakam {
     function cfgLifMatcherFeeBps() internal view returns (uint256) {
         FeeShareConfig storage c = storageSlot().feeShareCfg;
         return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
+    }
+
+    /// @dev #4829 (PRM-133) — the lowest liquidity tier allowed in a basket
+    ///      now, 1 (thinnest) to 3 (deepest); unset reads the deepest.
+    function cfgBasketLowestTier() internal view returns (uint8) {
+        uint8 v = storageSlot().basketLowestTier;
+        return v == 0 ? BASKET_LOWEST_TIER_DEFAULT : v;
     }
 
     /// @dev #4537 A2 — the weakest-leg share in force, basis points.

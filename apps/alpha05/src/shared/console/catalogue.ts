@@ -124,6 +124,8 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   notificationFeeVpfi: s('fees', 'vpfi'),
   // #4537 — collateral baskets (new basket offers and loans only).
   basketsEnabled: s('offers', 'switch'),
+  // #4829 — the lowest liquidity tier a basket asset may have, 1 to 3.
+  basketLowestTier: s('offers', 'count'),
   // Periodic interest.
   periodicInterestEnabled: s('periodic', 'switch'),
   numeraireSymbol: s('periodic', 'symbol', 'unset'),
