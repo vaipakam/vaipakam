@@ -29,6 +29,7 @@ interface IVaultLedgerCode {
     function lienRenew(address asset, uint256 loanId, uint256 amount, uint256 principalLeft, bool closes)
         external;
     function lienFundingClosed(uint256 loanId) external;
+    function lienReturnPaid(address asset, uint256 loanId, uint256 amount, uint256 principalLeft) external;
 }
 
 /**
@@ -115,6 +116,21 @@ library LibVaultLedger {
     {
         IVaultLedgerWrite(vaultOf(user)).ledger(
             abi.encodeCall(IVaultLedgerCode.lienRenew, (asset, loanId, amount, principalLeft, closes))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `amount` the loan `loanId` returned
+    ///         into `user`'s vault was paid out to its holder, not renewed;
+    ///         `principalLeft` as {lienRenew}. The vault counts its principal
+    ///         as accounted for. A loan the vault holds no record of, or a
+    ///         user with no vault, is left as it is.
+    function lienReturnPaid(address user, address asset, uint256 loanId, uint256 amount, uint256 principalLeft)
+        internal
+    {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienReturnPaid, (asset, loanId, amount, principalLeft))
         );
     }
 

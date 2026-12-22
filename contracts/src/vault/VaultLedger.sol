@@ -259,6 +259,9 @@ contract VaultLedger {
     /// @notice The funding record of `loanId` ended with `owedLeft` of what
     ///         it drew not renewed: no longer owed to the row.
     event LienFundingClosed(bytes32 indexed key, uint256 indexed loanId, uint256 owedLeft);
+    /// @notice `principal` of what the loan `loanId` returned was paid out to
+    ///         its holder rather than renewed: no longer owed to the row.
+    event LienReturnPaid(bytes32 indexed key, uint256 indexed loanId, uint256 principal);
 
     /**
      * @notice #3379 B3 part 2c-3b — record that this vault's lending balance
@@ -299,10 +302,10 @@ contract VaultLedger {
      *         balance row for `asset`, `amount` that the loan `loanId` this
      *         row funded returned, without a fresh owner proof. Principal is
      *         at most what the loan drew less `principalLeft` (what of its
-     *         principal the loan still owes) and less what was renewed
-     *         before; the rest is interest, which the owner's terms must
-     *         allow. The
-     *         row widens only within its standing terms
+     *         principal the loan still owes) and less the principal already
+     *         accounted for (renewed, or paid out by {lienReturnPaid}); the
+     *         rest is interest, which the owner's terms must allow. The row
+     *         widens only within its standing terms
      *         (`LibVaultLienRows.widenStanding`). `closes`: the loan's last
      *         return, which ends its record. Only the vault's Diamond.
      */
@@ -315,10 +318,7 @@ contract VaultLedger {
         LT.Funded storage f = l.funded[loanId];
         if (f.key != k) revert R.StandingWidenRefused(k, 10);
         uint256 left = f.drew - f.renewed;
-        // Principal back so far: what the loan drew and no longer owes.
-        uint256 back = closes ? f.drew : (principalLeft >= f.drew ? 0 : f.drew - principalLeft);
-        uint256 room = back > f.renewed ? back - f.renewed : 0;
-        uint256 principal = amount < room ? amount : room;
+        uint256 principal = _principalBack(f, amount, principalLeft, closes);
         f.renewed += principal;
         uint256 owed = l.owedOut[k] - principal;
         if (closes) {
@@ -328,6 +328,42 @@ contract VaultLedger {
         }
         l.owedOut[k] = owed;
         R.widenStanding(l, LT.LENDING_MANDATE, uint256(uint160(asset)), loanId, asset, amount, amount > principal);
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — `amount` the loan `loanId` this row
+     *         funded returned was paid out to its holder, not renewed (a
+     *         claim of what was held for the position while the loan is
+     *         open). The principal in it, by the same rule as {lienRenew},
+     *         counts as accounted for, so a later renewal can never count it
+     *         as principal again, and leaves what the loan owes the row.
+     *         Widens nothing. A loan with no record here is left as it is.
+     *         Only the vault's Diamond.
+     */
+    function lienReturnPaid(address asset, uint256 loanId, uint256 amount, uint256 principalLeft) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = l.funded[loanId];
+        if (f.key != k) return;
+        uint256 principal = _principalBack(f, amount, principalLeft, false);
+        if (principal == 0) return;
+        f.renewed += principal;
+        l.owedOut[k] -= principal;
+        emit LienReturnPaid(k, loanId, principal);
+    }
+
+    /// @dev The principal in a return of `amount`: what the loan drew and no
+    ///      longer owes (all of it on its last return), less the principal
+    ///      already accounted for, never more than `amount`.
+    function _principalBack(LT.Funded storage f, uint256 amount, uint256 principalLeft, bool closes)
+        private
+        view
+        returns (uint256)
+    {
+        uint256 back = closes ? f.drew : (principalLeft >= f.drew ? 0 : f.drew - principalLeft);
+        uint256 room = back > f.renewed ? back - f.renewed : 0;
+        return amount < room ? amount : room;
     }
 
     /**

@@ -40,6 +40,9 @@ contract VaultRenewalTest is SetupTest {
     uint32 internal constant MAX_DURATION = 30;
     uint256 internal constant MIN_FILL = 100 ether;
 
+    /// @dev Whether the borrower's offer allows partial repayment.
+    bool internal partialRepay;
+
     function setUp() public {
         setupHelper();
         solver = makeAddr("intentSolver");
@@ -55,7 +58,7 @@ contract VaultRenewalTest is SetupTest {
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).setLenderIntent(
             mockERC20, mockCollateralERC20, 0, MAX_EXPOSURE, MIN_RATE_BPS,
-            MAX_INIT_LTV_BPS, MAX_DURATION, MIN_FILL, false, 0, false, true,
+            MAX_INIT_LTV_BPS, MAX_DURATION, MIN_FILL, false, 0, partialRepay, true,
             LibVaipakam.IntentRateTerms(0, 0, false),
             type(uint64).max
         );
@@ -146,7 +149,7 @@ contract VaultRenewalTest is SetupTest {
                 collateralAssetType: LibVaipakam.AssetType.ERC20,
                 collateralTokenId: 0,
                 collateralQuantity: 0,
-                allowsPartialRepay: false,
+                allowsPartialRepay: partialRepay,
                 allowsPrepayListing: false,
                 allowsParallelSale: false,
                 amountMax: PRINCIPAL,
@@ -156,7 +159,7 @@ contract VaultRenewalTest is SetupTest {
                 expiresAt: 0,
                 fillMode: LibVaipakam.FillMode.Partial,
                 refinanceTargetLoanId: 0,
-                useFullTermInterest: true,
+                useFullTermInterest: !partialRepay,
                 linkKind: 0,
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
@@ -268,6 +271,78 @@ contract VaultRenewalTest is SetupTest {
         v.ledger(
             abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, PRINCIPAL / 2 + 1, PRINCIPAL / 2, false))
         );
+    }
+
+    // ─── Principal paid out is not principal again ─────────────────────
+
+    /// @dev Principal a return paid out (not renewed) counts as back: a
+    ///      later last return can renew only the principal still owed, and
+    ///      the rest is interest the owner's terms must allow.
+    function test_returnPaid_principalPaidOutIsNotRenewedAgain() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+        uint256 owedBefore = _owedOut();
+        vm.expectEmit(true, true, false, true, address(v));
+        emit VaultLedger.LienReturnPaid(k, loanId, 100 ether);
+        vm.prank(address(diamond));
+        v.ledger(
+            abi.encodeCall(VaultLedger.lienReturnPaid, (mockERC20, loanId, 110 ether, PRINCIPAL - 100 ether))
+        );
+        assertEq(_funded(loanId).renewed, 100 ether, "the repaid principal is accounted for");
+        assertEq(_owedOut(), owedBefore - 100 ether, "and no longer owed to the row");
+
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, PRINCIPAL - 100 ether + 1, 0, true)));
+    }
+
+    /// @dev A return with no principal in it (interest only) books nothing.
+    function test_returnPaid_interestOnlyBooksNothing() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        VaipakamVaultImplementation v = _vault(lender);
+        uint256 owedBefore = _owedOut();
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienReturnPaid, (mockERC20, loanId, 5 ether, PRINCIPAL)));
+        assertEq(_funded(loanId).renewed, 0);
+        assertEq(_owedOut(), owedBefore);
+    }
+
+    /// @dev A loan the vault holds no record of is left as it is.
+    function test_returnPaid_noRecordIsANoOp() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienReturnPaid, (mockERC20, 777, 5 ether, 0)));
+        assertEq(_funded(777).key, bytes32(0));
+    }
+
+    /// @dev End to end: the lender claims a partial repayment mid-loan; the
+    ///      vault counts its principal as back, so the final roll cannot
+    ///      renew that principal a second time, and a row whose terms do not
+    ///      renew interest refuses the roll.
+    function test_claimMidLoan_thenRollCannotRenewTheClaimedPrincipal() public {
+        partialRepay = true;
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId, address b) = _fill();
+        uint256 owedBefore = _owedOut();
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        vm.prank(b);
+        RepayFacet(address(diamond)).repayPartial(loanId, 400 ether);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimHeldForLender(loanId);
+        assertEq(_funded(loanId).renewed, 400 ether, "the claimed principal is back");
+        assertEq(_owedOut(), owedBefore - 400 ether, "and no longer owed to the row");
+
+        // The last return carries interest on what is still out.
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        vm.prank(b);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, _key(), uint8(8)));
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
     }
 
     // ─── Only the Diamond, only a recorded loan ─────────────────────────

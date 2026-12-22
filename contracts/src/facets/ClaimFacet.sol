@@ -9,6 +9,7 @@ import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
@@ -248,6 +249,12 @@ contract ClaimFacet is
         _stampFrozenClaimants(loanId);
         (uint256 amount, address asset) = LibLenderSide.takeHeld(s, loanId, loan);
         if (amount == 0) revert NothingToClaim();
+        // #3379 B3 part 2c-3b — paid out, not renewed: the funding vault
+        // counts the principal in it as back, so no later renewal can count
+        // it again (no-op where that vault keeps no record of the loan).
+        if (loan.assetType == LibVaipakam.AssetType.ERC20) {
+            LibVaultLedger.lienReturnPaid(loan.lender, asset, loanId, amount, loan.principal);
+        }
         LibSanctionedLock.beginMoveOut(s, loan.lender);
         uint256 paid = LibVaultOutflow.toPositionHolder(
             loan.lender, LibVaultOutflow.ERC20, asset, 0, amount, loanId, loan.lenderTokenId, OutflowReason.CLAIM
