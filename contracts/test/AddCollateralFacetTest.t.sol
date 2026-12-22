@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
@@ -470,7 +471,7 @@ contract AddCollateralFacetTest is Test {
 
         vm.prank(borrower);
         vm.expectEmit(true, true, false, false);
-        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0, true, true);
+        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, addAmount);
 
         LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond)).getLoanDetails(loanId);
@@ -584,7 +585,7 @@ contract AddCollateralFacetTest is Test {
             uint256 before = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
             vm.expectEmit(true, true, false, true, address(diamond));
             emit AddCollateralFacet.CollateralAdded(
-                loanId, borrower, 100 ether, before + 100 ether, 0, 0, false, false
+                loanId, borrower, 100 ether, before + 100 ether, 0, 0
             );
             vm.prank(borrower);
             AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
@@ -603,6 +604,23 @@ contract AddCollateralFacetTest is Test {
         vm.prank(borrower);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, 100 ether);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount, before + 100 ether);
+    }
+
+    /// @dev A loan backed by an NFT has no amount to add to: refused by name,
+    ///      and nothing is pulled from the wallet.
+    function testAddCollateral_nftPledge_refused() public {
+        uint256 loanId = _createActiveLiquidLoan();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.collateralAssetType = LibVaipakam.AssetType.ERC721;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        uint256 wallet = ERC20Mock(mockCollateralERC20).balanceOf(borrower);
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.IlliquidAsset.selector);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 1);
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.IlliquidAsset.selector);
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 1);
+        assertEq(ERC20Mock(mockCollateralERC20).balanceOf(borrower), wallet, "nothing left the wallet");
     }
 
     function testAddCollateralRevertsIfLoanNotActive() public {
@@ -662,7 +680,7 @@ contract AddCollateralFacetTest is Test {
         // Should not revert — failures in HF/LTV calc are swallowed (best-effort)
         vm.prank(borrower);
         vm.expectEmit(true, true, false, false);
-        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0, false, false);
+        emit AddCollateralFacet.CollateralAdded(loanId, borrower, addAmount, loanBefore.collateralAmount + addAmount, 0, 0);
         AddCollateralFacet(address(diamond)).addCollateral(loanId, addAmount);
 
         vm.clearMockedCalls();

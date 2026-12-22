@@ -78,13 +78,11 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
     /// @param borrower The borrower's address.
     /// @param amountAdded The additional collateral deposited.
     /// @param newCollateralAmount The total collateral after the addition.
-    /// @param newHf The updated Health Factor (scaled to 1e18) after adding collateral; means
-    ///              nothing (0) when `hfKnown` is false.
-    /// @param newLtv The updated LTV (in basis points) after adding collateral; means
-    ///               nothing (0) when `ltvKnown` is false.
-    /// @param hfKnown False when the Health Factor could not be read, because a
-    ///                price is missing or not vouched for: it is unknown, not 0.
-    /// @param ltvKnown False when the LTV could not be read, for the same reason.
+    /// @param newHf The updated Health Factor (scaled to 1e18) after adding collateral; 0 means
+    ///              it was not read.
+    /// @param newLtv The updated LTV (in basis points) after adding collateral; 0 means
+    ///               it was not read. When either figure could not be read, because a
+    ///               price is missing or not vouched for, both are logged as 0.
     /// @custom:event-category state-change/loan-mutation
     event CollateralAdded(
         uint256 indexed loanId,
@@ -92,9 +90,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 amountAdded,
         uint256 newCollateralAmount,
         uint256 newHf,
-        uint256 newLtv,
-        bool hfKnown,
-        bool ltvKnown
+        uint256 newLtv
     );
 
     // Shared errors inherited from IVaipakamErrors
@@ -292,28 +288,22 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             bytes4(0)
         );
 
-        // The new HF and LTV, for the event and the cure check below. A read
-        // the price rules refuse leaves the figure unknown: the event says so and
-        // the loan is not cured. A read that ran short of gas reverts by name
-        // (#3504).
+        // The new HF and LTV, for the event and the cure check below. When
+        // the price rules refuse either read, neither figure stands: both are
+        // logged as 0 ("not read") and the loan is not cured. A read that ran
+        // short of gas reverts by name (#3504).
         uint256 newHf;
         uint256 newLtv;
-        bool hfKnown;
-        bool ltvKnown;
-        (bool success, bytes memory result) = LibPriceRead.trySelfRead(
-            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId)
-        );
-        if (success && result.length > 0) {
+        (bool read, bytes memory result) =
+            LibPriceRead.trySelfRead(abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId));
+        read = read && result.length > 0;
+        if (read) {
             newHf = abi.decode(result, (uint256));
-            hfKnown = true;
-        }
-
-        (success, result) = LibPriceRead.trySelfRead(
-            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId)
-        );
-        if (success && result.length > 0) {
-            newLtv = abi.decode(result, (uint256));
-            ltvKnown = true;
+            (read, result) =
+                LibPriceRead.trySelfRead(abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId));
+            read = read && result.length > 0;
+            if (read) newLtv = abi.decode(result, (uint256));
+            else newHf = 0;
         }
 
         if (fromVault) emit CollateralAddedFromVault(loanId, msg.sender, amount);
@@ -323,19 +313,16 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             amount,
             LibLoanCollateral.amount(loan),
             newHf,
-            newLtv,
-            hfKnown,
-            ltvKnown
+            newLtv
         );
 
         // Cure path: a FallbackPending loan reactivates only when both HF and
-        // LTV were read and
-        // LTV are back within the same caps enforced at initiation
+        // LTV were read and are back within the same caps enforced at initiation
         // (MIN_HEALTH_FACTOR and assetRiskParams[collateral].loanInitMaxLtvBps).
         // Anything looser leaves the loan in FallbackPending and the lender
         // can still claim at any time.
         if (
-            loan.status == LibVaipakam.LoanStatus.FallbackPending && hfKnown && ltvKnown &&
+            loan.status == LibVaipakam.LoanStatus.FallbackPending && read &&
             // #394 Lever A (Codex #647 P1 + round-3 P1) — cure to THIS loan's
             // snapshotted admission terms (HF floor + init-LTV cap incl. the
             // tier buffer), not the live knob / per-asset cap, so a cure can't
