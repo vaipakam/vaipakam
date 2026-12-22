@@ -229,6 +229,29 @@ test('the keeper arming list is printed per chain', () => {
   assert.match(plan(), /# {3}arb-sepolia: KEEPER_ENABLED GRACE_DEFAULT_ENABLED/);
 });
 
+test('a mainnet names its launch assets before confidence readings are armed', () => {
+  const A = `0x${'a1'.repeat(20)}`;
+  const about = (d) => validate(d, ctx).filter((x) => x.includes('launchAssets'));
+  const at = (network, keeper) => {
+    const d = real();
+    d.network = network;
+    d.keeper.armed['base-sepolia'] = ['KEEPER_ENABLED', 'CONFIDENCE_READING_ENABLED'];
+    d.keeper.armed['arb-sepolia'] = d.keeper.armed['bnb-testnet'] = [];
+    return Object.assign(d, { keeper: { ...d.keeper, ...keeper } });
+  };
+  assert.match(about(at('mainnet', {})).join(), /base-sepolia: CONFIDENCE_READING_ENABLED needs every launch asset/);
+  assert.equal(about(at('mainnet', { launchAssets: { 'arb-sepolia': [A] } })).length, 1, 'another chain\'s list does not count');
+  assert.deepEqual(about(at('mainnet', { launchAssets: { 'base-sepolia': [A] } })), []);
+  assert.deepEqual(about(at('testnet', {})), []);
+  for (const list of [[], 'x', ['0x12'], [`0x${'0'.repeat(40)}`]]) assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': list } })).join(), /must be a list of asset addresses/);
+  assert.match(about(at('mainnet', { launchAssets: { 'base-sepolia': [A, A.toUpperCase().replace('0X', '0x')] } })).join(), /listed twice/);
+  assert.match(about(at('mainnet', { launchAssets: { mars: [A] } })).join(), /mars is not one of/);
+
+  const text = plan(at('testnet', { launchAssets: { 'base-sepolia': [A] } }));
+  assert.match(text, new RegExp(`CONFIDENCE_EXTRA_ASSETS before[^\\n]*\\n#\\s+base-sepolia \\(84532\\): ${A}`));
+  assert.doesNotMatch(plan(), /CONFIDENCE_EXTRA_ASSETS/);
+});
+
 test('the plan names the desired file and its hash, so the plan digest covers it', () => {
   assert.match(plan().split('\n')[0], /^# desired x\.json sha256 f{64}$/);
 });

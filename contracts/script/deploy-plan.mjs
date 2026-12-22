@@ -208,6 +208,20 @@ export function validate(d, { flags, terms, getters }) {
     for (const f of list ?? []) if (!flags.has(f)) p.push(`keeper.armed.${s}: ${f} is not a flag the keeper reads (apps/keeper/src/env.ts)`);
     if ((list ?? []).length && !(list ?? []).includes('KEEPER_ENABLED')) p.push(`keeper.armed.${s}: KEEPER_ENABLED is needed for any pass to run`);
   }
+  // The launch assets the keeper's confidence readings start with, by chain:
+  // a fresh chain has no loan or offer to find them from. On mainnet they are
+  // named before the readings are armed, or the file is refused.
+  const launchAssets = d.keeper?.launchAssets ?? {};
+  for (const [s, list] of Object.entries(launchAssets)) {
+    if (!slugs.includes(s)) p.push(`keeper.launchAssets: ${s} is not one of the file's chains`);
+    if (!Array.isArray(list) || !list.length || list.some((a) => !ADDR_RE.test(a) || /^0x0{40}$/i.test(a))) p.push(`keeper.launchAssets.${s}: must be a list of asset addresses`);
+    else if (new Set(list.map((a) => a.toLowerCase())).size !== list.length) p.push(`keeper.launchAssets.${s}: an asset is listed twice`);
+  }
+  if (d.network === 'mainnet') {
+    for (const s of slugs) {
+      if ((armed[s] ?? []).includes('CONFIDENCE_READING_ENABLED') && !Object.hasOwn(launchAssets, s)) p.push(`keeper.armed.${s}: CONFIDENCE_READING_ENABLED needs every launch asset of the chain named in keeper.launchAssets.${s} first`);
+    }
+  }
 
   if (d.serviceCapacityEscrow !== undefined) {
     const e = d.serviceCapacityEscrow;
@@ -471,6 +485,9 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
 
   say('Keeper passes to arm on each chain after the deploy (applied on the keeper machine, not here):');
   for (const s of ordered) say(`  ${s}: ${(d.keeper.armed[s] ?? []).join(' ')}`);
+  const named = ordered.filter((s) => d.keeper.launchAssets?.[s]);
+  if (named.length) say('Launch assets to name in the keeper setting CONFIDENCE_EXTRA_ASSETS before CONFIDENCE_READING_ENABLED is switched on:');
+  for (const s of named) say(`  ${s} (${CHAINS[s].chainId}): ${d.keeper.launchAssets[s].join(' ')}`);
   return `${L.join('\n')}\n`;
 }
 
