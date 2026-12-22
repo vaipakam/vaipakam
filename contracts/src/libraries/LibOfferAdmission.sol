@@ -40,7 +40,7 @@ import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
  */
 library LibOfferAdmission {
     /// @notice How a creation reaches offer creation.
-    /// @dev `UserPosted`: `createOffer` / `createOfferWithPermit`, a wallet
+    /// @dev `UserPosted`: `createOffer`, a wallet
     ///      posting its own offer. `OnBehalf`: `createOfferInternal`, the
     ///      protocol creating a sale or offset offer for an existing position.
     ///      `SignedMaterialize`: a signed off-chain offer turned into an

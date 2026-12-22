@@ -152,6 +152,14 @@ contract LienHarness {
         );
     }
 
+    /// @dev #3379 B3 part 2c-3c — the lien writer states each new collateral
+    ///      row's loan to the borrower's vault through a self-call to this
+    ///      route (`CollateralLienFacet.stateCollateralTerms` on the Diamond);
+    ///      the same body here, so the harness opens liens as the Diamond does.
+    function stateCollateralTerms(uint256 loanId) external {
+        LibEncumbrance.stateTerms(loanId, LibVaipakam.storageSlot().loans[loanId]);
+    }
+
     function pledged(address asset) external view returns (uint256) {
         return LibVaipakam.storageSlot().collateralPledged[asset];
     }

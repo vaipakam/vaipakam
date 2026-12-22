@@ -61,6 +61,7 @@ import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title AddCollateralFacetTest
@@ -158,7 +159,7 @@ contract AddCollateralFacetTest is Test {
         addCollateralFacet = AddCollateralFacet(ArtifactDeploy.deploy(type(AddCollateralFacet).name));
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
         helperTest = new HelperTest();
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
 
         // Cut all facets
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](27);
@@ -366,7 +367,7 @@ contract AddCollateralFacetTest is Test {
     /// @dev Creates a lender offer and borrower accepts it to initiate a liquid ERC20 loan.
     function _createActiveLiquidLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -413,7 +414,7 @@ contract AddCollateralFacetTest is Test {
     /// @dev Creates a loan with illiquid collateral (mockIlliquidERC20).
     function _createActiveIlliquidLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

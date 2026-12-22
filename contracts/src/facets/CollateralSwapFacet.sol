@@ -230,6 +230,11 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)
         );
+        // #3379 B3 part 2c-3c — state the loan to the borrower's vault on the
+        // new row.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.stateCollateralTerms.selector, loanId), bytes4(0)
+        );
         LibCollateralStamp.stamp(loan, LibVaipakam.LiquidityStatus.Liquid, false, bound);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (s.intentOrigin[loanId].owner != address(0)) {

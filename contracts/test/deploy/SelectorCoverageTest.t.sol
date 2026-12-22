@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[164] memory facets = cutFacetNames();
+        string[168] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[164] memory facets = cutFacetNames();
+        string[168] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -368,10 +368,15 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getPositionWorthSelectors());
         _addAll(_getFallbackMatchLegSelectors());
         _addAll(_getOutflowLimitSelectors());
+        _addAll(_getGraceSaleSelectors());
+        _addAll(_getGraceSaleQuoteSelectors());
         _addAll(_getSwapToRepaySettleSelectors());
         _addAll(_getCollateralSwapSelectors());
         _addAll(_getCollateralSwapCheckSelectors());
         _addAll(_getTreasuryParkSelectors());
+        // #4132 — the rate auction.
+        _addAll(_getRateAuctionSelectors());
+        _addAll(_getRateAuctionSettleSelectors());
         _addAll(_getConfidenceTierSelectors()); // #4083
         _addAll(_getConfidenceReadingSelectors()); // #4083 split
         // T-086 step 5 — `PrepayListingFacet` (executor↔diamond trust

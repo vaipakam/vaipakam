@@ -32,6 +32,15 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
 import { useMode } from '../app/ModeContext';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import {
+  PREVIEW_PROOF,
+  creatorVaultAddress,
+  offerStake,
+  permitCanCarry,
+  signOfferPostPermitProof,
+  signOfferPostProof,
+  type VaultProof,
+} from '../contracts/offerPostProof';
 import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import {
   disablePermit2ForSession,
@@ -1223,10 +1232,14 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
+        // The placeholder proof is answered by a stand-in signer at the
+        // creator's address, so the dry run reaches every check after it.
+        standInCreatorSignature: true,
         // The submit path grants the deposit-leg allowance first, so
         // the zero-allowance revert at preview time is expected.
         allowAllowanceRevert: true,
@@ -1278,10 +1291,14 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           abi: DIAMOND_ABI_VIEM,
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
-          // read from chain time at submit (#3412).
-          args: [payload, PREVIEW_VALID_UNTIL],
+          // read from chain time at submit (#3412), and the creator's
+          // real vault proof, signed at submit (#3379 B3 part 2c).
+          args: [payload, PREVIEW_VALID_UNTIL, PREVIEW_PROOF],
         }),
         value: 0n,
+        // The placeholder proof is answered by a stand-in signer at the
+        // creator's address, so the dry run reaches every check after it.
+        standInCreatorSignature: true,
         allowAllowanceRevert: true,
       };
     } catch {
@@ -1788,12 +1805,14 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         lending: lendingMeta.data?.decimals,
         collateral: collateralMeta.data?.decimals,
       }, bookFloor, PREVIEW_STAMP_BOUND);
+      // What the post sets aside is what the approval must cover, and
+      // the post is signed: the creator's commitment, proven to its vault
+      // (#3379 B3 part 2c; the Permit2 route's one signature does both).
+      const stake = offerStake(payload, { carryOver: false });
       return {
-        token: (side === 'lender'
-          ? payload.lendingAsset
-          : payload.collateralAsset) as `0x${string}`,
-        amount: side === 'lender' ? payload.amountMax : payload.collateralAmount,
-        needsSign: false,
+        token: stake.asset,
+        amount: stake.amount,
+        needsSign: true,
       };
     } catch {
       return null; // form not yet convertible — no roadmap to show
@@ -1904,10 +1923,12 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       lending: lendingMeta.data?.decimals,
       collateral: collateralMeta.data?.decimals,
     }, bookFloor, postStampBound);
-    const token = (side === 'lender'
-      ? payload.lendingAsset
-      : payload.collateralAsset) as `0x${string}`;
-    const amount = side === 'lender' ? payload.amountMax : payload.collateralAmount;
+    // What the post sets aside in the creator's vault — the asset and
+    // amount its commitment names, and what the approval or Permit2
+    // signature must cover (#3379 B3 part 2c; `LibOfferCreate.creatorStake`).
+    const stake = offerStake(payload, { carryOver: false });
+    const token = stake.asset;
+    const amount = stake.amount;
     // Paused legs make createOffer revert (requireAssetNotPaused), and
     // the checklist's balance item is a CACHED read — re-check all
     // three live, in ONE round-trip (they're independent), before the
@@ -1951,25 +1972,29 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       consent.clear();
       throw err;
     }
+    // The commitment is signed in the creator's vault domain. A wallet
+    // without a vault signs against the address the post itself creates it
+    // at (the same transaction), so there is no separate vault step.
+    const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
     // Permit2 first (#1038): one gasless signature replaces the
     // approval TRANSACTION (and leaves no standing Diamond allowance
     // behind). Two preconditions, read live in one round-trip:
     //  - the Diamond allowance is exactly zero (or unreadable). Zero
     //    means classic would need a fresh approval — the case permit
-    //    beats. A covering allowance means classic is a single
-    //    transaction, strictly fewer prompts than sign+transact (the
-    //    #1037 roadmap promised that count); a non-zero-but-SHORT
+    //    beats. A covering allowance means classic is the commitment
+    //    signature and the transaction, no more prompts than the
+    //    permit route (the #1037 roadmap counted it); a non-zero-but-SHORT
     //    allowance routes classic too, so its zero-first reset still
     //    clears the stale approval instead of leaving it standing;
     //  - the wallet holds a standing token→Permit2 approval covering
     //    the amount. SignatureTransfer executes the transferFrom AS
     //    the Permit2 contract, so without that approval every
-    //    *WithPermit call categorically reverts — engaging permit
+    //    Permit2-proven post categorically reverts — engaging permit
     //    there would burn a doomed transaction. Wallets that have
     //    used any Permit2 app (Uniswap et al) hold the near-universal
     //    max approval; everyone else keeps the classic path with zero
     //    degradation.
-    if (permit2.canSign) {
+    if (permit2.canSign && permitCanCarry(stake)) {
       const [cur, permit2Cur] = await Promise.all([
         readAllowance({
           publicClient,
@@ -1987,25 +2012,40 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       const freshApprovalNeeded = cur === undefined || cur === 0n;
       const permit2Funded = permit2Cur !== undefined && permit2Cur >= amount;
       if (freshApprovalNeeded && permit2Funded) {
-        // Phase 1 — the signature. ANY failure here is pre-transaction
-        // by construction (nothing was broadcast), so a wallet that
-        // declines or can't do EIP-712 falls to classic unconditionally
-        // — Permit2 is an upgrade, never a gate. The consumed step is
-        // added back to the plan so the classic sequence's prompts
-        // keep an honest "x of y" (#1037).
+        // Phase 1 — the signature: a Permit2 witness transfer with the
+        // creator's VAULT as spender and the post's commitment as the
+        // witness (#3379 B3 part 2c), so this one signature proves the
+        // commitment AND lets the vault pull the stake. ANY failure here
+        // is pre-transaction by construction (nothing was broadcast), so a
+        // wallet that declines or can't do EIP-712 falls to classic
+        // unconditionally — Permit2 is an upgrade, never a gate. The
+        // consumed step is added back to the plan so the classic
+        // sequence's prompts keep an honest "x of y" (#1037).
+        //
+        // The transaction deadline (#3412) is read first: it is also the
+        // commitment's deadline, so the two cannot disagree. A failed read
+        // is not a Permit2 failure and must not trip the breaker.
+        const validUntil = await readTxValidUntil(publicClient);
         stepper.next('permit');
-        let signed: Awaited<ReturnType<typeof permit2.sign>> | null = null;
+        let proof: VaultProof | null = null;
         try {
-          signed = await permit2.sign({
-            token,
-            amount,
-            spender: walletChain.diamondAddress,
+          proof = await signOfferPostPermitProof({
+            walletClient,
+            owner: address,
+            chainId: walletChain.chainId,
+            vault,
+            params: payload,
+            stake,
+            deadline: validUntil,
           });
         } catch {
-          signed = null;
+          proof = null;
           stepper.grow(1);
         }
-        if (signed) {
+        if (proof) {
+          // The plan counted an approval AND a commitment signature; the
+          // permit was both, so one planned prompt never fires.
+          stepper.grow(-1);
           // Phase 2 — the transaction. NO classic fallback from here:
           // an ambiguous broadcast/receipt error may ride on top of a
           // transaction that still mines (double execution), and a
@@ -2015,20 +2055,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           // first, so the user's MANUAL retry routes classic instead
           // of re-entering a permit path that may be structurally
           // broken (locked-out wallets were Codex round-2's P2).
-          //
-          // The transaction deadline (#3412), read from chain time at the
-          // send and outside the catch: a failed read is not a Permit2
-          // failure and must not trip the breaker.
-          const validUntil = await readTxValidUntil(publicClient);
           stepper.next('send');
           reachedFinalSendRef.current = true;
           try {
-            const { hash } = await write('createOfferWithPermit', [
-              payload,
-              signed.permit,
-              signed.signature,
-              validUntil,
-            ]);
+            const { hash } = await write('createOffer', [payload, validUntil, proof]);
             return hash;
           } catch (permitErr) {
             disablePermit2ForSession();
@@ -2047,11 +2077,24 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       onPrompt: () => stepper.next('approve'),
     });
     // The transaction deadline (#3412), read from chain time after any
-    // approval mined, immediately before the send.
+    // approval mined, immediately before the signature: it is also the
+    // commitment's deadline.
     const validUntil = await readTxValidUntil(publicClient);
+    // The creator's commitment, signed in its vault's domain (#3379 B3
+    // part 2c). The vault refuses a post that differs from it by a field.
+    stepper.next('sign');
+    const proof = await signOfferPostProof({
+      walletClient,
+      owner: address,
+      chainId: walletChain.chainId,
+      vault,
+      params: payload,
+      stake,
+      deadline: validUntil,
+    });
     stepper.next('send');
     reachedFinalSendRef.current = true;
-    const { hash } = await write('createOffer', [payload, validUntil]);
+    const { hash } = await write('createOffer', [payload, validUntil, proof]);
     return hash;
   }
 
@@ -2489,6 +2532,8 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     // numbers the user watches match the prompts that actually fire.
     let total = 1; // the final transaction
     if (mode === 'accept') total += 1; // the terms signature
+    // A post is signed too (the creator's commitment, #3379 B3 part 2c).
+    if (mode === 'post') total += 1;
     if (planLeg?.token && publicClient && address && walletChain) {
       const cur = await readAllowance({
         publicClient,
@@ -3188,13 +3233,16 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
                     ? copy.signing.intro(planTotal)
                     : copy.signing.introUpTo(planTotal)}
                   <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                    {planLeg?.needsSign ? <li>{copy.signing.sign}</li> : null}
+                    {mode === 'accept' && planLeg?.needsSign ? <li>{copy.signing.sign}</li> : null}
                     {!planKnown ? (
                       <li>{copy.signing.approveUnknown}</li>
                     ) : planApprove === 2 ? (
                       <li>{copy.signing.approveReset}</li>
                     ) : planApprove === 1 ? (
                       <li>{copy.signing.approve}</li>
+                    ) : null}
+                    {mode === 'post' && planLeg?.needsSign ? (
+                      <li>{copy.signing.signPost}</li>
                     ) : null}
                     <li>{mode === 'accept' ? copy.signing.accept : copy.signing.post}</li>
                   </ol>

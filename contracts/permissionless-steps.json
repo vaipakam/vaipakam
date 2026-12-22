@@ -74,6 +74,13 @@
       "class": "user",
       "why": "the borrower opens its own loan against its own token, from a lender's signed collection offer, under its own signed acceptance"
     },
+    "ClaimFacet.runClaim(uint256,bool)": {
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "CLAIM_RUN_ENABLED",
+      "evidence": "apps/keeper/src/claimRunUpkeep.ts",
+      "note": "#4738: step 9, nominated by the indexer's ClaimRunConsentSet rows; runs a repaid loan's side whose holder's allowance is in force and whose claim is untaken, into the holder's own vault, paying the keeper nothing (#4736)"
+    },
     "CollectionOfferFacet.matchCollectionOffer(uint256,uint256,bytes32[])": {
       "class": "gap",
       "issue": "#3688",
@@ -131,6 +138,12 @@
       "flag": "EXIT_RUNNER_ENABLED",
       "evidence": "apps/keeper/src/exitRunner.ts"
     },
+    "GraceSaleFacet.postGraceSaleByAnyone(uint256,uint256,uint256,bytes)": {
+      "class": "keeper",
+      "pass": "graceSale",
+      "flag": "GRACE_SALE_ENABLED",
+      "evidence": "apps/keeper/src/graceSale.ts"
+    },
     "InteractionRewardsFacet.compactRewardEntryIndex(address,uint256)": {
       "class": "keeper",
       "pass": "protocolUpkeep",
@@ -174,7 +187,7 @@
       "evidence": "apps/keeper/src/matcher.ts",
       "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per held payment (the held amount is taken); the keeper pass reads getRelendReturns per slot (the AUTO_ROLL keeper bit is retired, no approval is read) and does not read keepersPaused"
     },
-    "LendingBalanceFacet.addLendingBalance(address,uint256)": {
+    "LendingBalanceFacet.addLendingBalance(address,uint256,uint256,bool,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
       "why": "the caller adds to its own lending balance from its own vault and wallet; nothing is owed to anyone else"
     },
@@ -271,6 +284,34 @@
       "class": "user",
       "why": "the caller's own lender intent slot setting; no step waits on it"
     },
+    "RateAuctionFacet.bidRateAuction(uint256,uint256,uint256,uint256,bool,bool)": {
+      "class": "user",
+      "why": "a lender places its own bid with its own money; it serves that lender alone, so no keeper is owed"
+    },
+    "RateAuctionFacet.openRateAuction(struct:RateAuctionFacet.OpenRequest)": {
+      "class": "user",
+      "why": "a borrower opens its own rate auction with its own collateral; it serves that borrower alone, so no keeper is owed"
+    },
+    "RateAuctionSettleFacet.closeRateAuction(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "records the auction's lapse, or its rate and amount to fill, from the closing time; the keeper close pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.releaseAuctionBid(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "removes a bid's lien in its owner's own vault once the bid may be released (lapse, above the clearing step, or from the end time); the keeper release pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.releaseRateAuctionCollateral(uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "removes the auction's collateral lien in the borrower's own vault after a lapse or from the end time; the keeper release pass is to be built, disarmed, with the auction's keeper work"
+    },
+    "RateAuctionSettleFacet.settleRateAuction(uint256,uint256)": {
+      "class": "gap",
+      "issue": "#4132",
+      "why": "opens the loans of the bids the close filled, from the close until the end time; a bid not settled by then is released and its loan never opens, so the keeper settle pass is to be built, disarmed, with the auction's keeper work"
+    },
     "ReferralFacet.bindInviter(address)": {
       "class": "user",
       "why": "the caller binds its own inviter, once, before its first loan as borrower; no step waits on it"
@@ -279,15 +320,11 @@
       "class": "user",
       "why": "arms a price-move guard for the caller's own next offer in this transaction (transient, keyed by the caller); no step waits on it"
     },
-    "OfferCreateFacet.createOffer(struct:LibVaipakam.CreateOfferParams,uint64)": {
+    "OfferCreateFacet.createOffer(struct:LibVaipakam.CreateOfferParams,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
-      "why": "the offer creator's own offer"
+      "why": "the offer creator's own offer, under its own commitment"
     },
-    "OfferCreateFacet.createOfferWithPermit(struct:LibVaipakam.CreateOfferParams,struct:ISignatureTransfer.PermitTransferFrom,bytes,uint64)": {
-      "class": "user",
-      "why": "the offer creator's own offer"
-    },
-    "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64)": {
+    "OfferCreateFacet.createTakeoverOffer(uint256,struct:LibVaipakam.CreateOfferParams,uint64,struct:LibVaultCommitmentTypes.VaultProof)": {
       "class": "user",
       "why": "the creator posts its own borrower offer, with its own collateral, naming the loan whose obligation it offers to take over; it serves the creator alone, so no keeper is owed"
     },
@@ -1045,6 +1082,18 @@
     "VaipakamVaultImplementation.ledger(bytes)": {
       "class": "gated",
       "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
+    },
+    "VaultCommitments.onERC721Received(address,address,uint256,bytes)": {
+      "class": "user",
+      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
+    },
+    "VaultCommitments.onERC1155Received(address,address,uint256,uint256,bytes)": {
+      "class": "user",
+      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
+    },
+    "VaultCommitments.onERC1155BatchReceived(address,address,uint256[],uint256[],bytes)": {
+      "class": "user",
+      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
     },
     "VaultBeacon.cancelPin(address,uint64,bytes)": {
       "class": "gated",

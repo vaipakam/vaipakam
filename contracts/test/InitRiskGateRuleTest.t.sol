@@ -13,6 +13,7 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  InitRiskGateRuleTest
@@ -88,12 +89,12 @@ contract InitRiskGateRuleTest is SetupTest {
         returns (uint256 lenderOfferId, uint256 borrowerOfferId)
     {
         vm.prank(lender);
-        lenderOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        lenderOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, collateralAsset),
             type(uint64).max
         );
         vm.prank(borrower);
-        borrowerOfferId = OfferCreateFacet(address(diamond)).createOffer(
+        borrowerOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, collateralAsset),
             type(uint64).max
         );

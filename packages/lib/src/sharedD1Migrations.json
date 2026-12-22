@@ -124,5 +124,6 @@
   "0149_vault_code_alerts.sql",
   "0150_rate_curve_reference_reading.sql",
   "0151_protocol_config_outage_window.sql",
-  "0154_keeper_pass_posture.sql"
+  "0154_keeper_pass_posture.sql",
+  "0155_grace_sale_orders.sql"
 ]

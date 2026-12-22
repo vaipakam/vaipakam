@@ -16,6 +16,7 @@ import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { fundBorrowingReserveSigned } from '@vaipakam/anvil-harness/vaultFunding';
 
 type Hex = `0x${string}`;
 type ReserveView = { paymentReserve: bigint };
@@ -36,7 +37,7 @@ test('a borrower’s extension reserve is listed, drawable while the loan runs, 
   await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, reserve]);
   // The payment reserve is the reserve of kind 0 (#3681); naming the loan
   // and no borrowing opens one for it.
-  await sc.diamondWrite('borrower', 'fundBorrowingReserve', [0n, loanId, 0, reserve]);
+  await fundBorrowingReserveSigned(sc, 'borrower', { asset: WETH, amount: reserve, borrowingId: 0n, loanId, kind: 0 });
   const borrowingId = await sc.read<bigint>('borrowingOf', [loanId]);
   expect(borrowingId).toBeGreaterThan(0n);
   const b = borrowingId.toString();

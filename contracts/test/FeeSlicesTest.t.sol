@@ -23,6 +23,7 @@ import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title FeeSlicesTest — #4226
 /// @notice The opening fee's fixed slices, end to end through a third-party
@@ -101,12 +102,12 @@ contract FeeSlicesTest is SetupTest {
     function _offers() internal returns (uint256 lo, uint256 bo) {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
-        lo = OfferCreateFacet(address(diamond)).createOffer(
+        lo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, address(0)), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), lo);
         vm.prank(borrower);
-        bo = OfferCreateFacet(address(diamond)).createOffer(
+        bo = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, integ), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), bo);

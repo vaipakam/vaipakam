@@ -26,6 +26,7 @@ import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Hashes} from "@openzeppelin/contracts/utils/cryptography/Hashes.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  CollectionOfferTest
@@ -442,7 +443,7 @@ contract CollectionOfferTest is SetupTest {
         p.prepayAsset = mockERC20;
         p.expiresAt = 0;
         vm.prank(borrower);
-        uint256 borrowerOffer = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 borrowerOffer = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         _aged(id);
         _aged(borrowerOffer);
         assertEq(

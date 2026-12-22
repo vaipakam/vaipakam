@@ -43,6 +43,10 @@ import IntentDispatchFacetABI from './facet/IntentDispatchFacet';
 import AutoLifecycleFacetABI from './facet/AutoLifecycleFacet';
 import AutoLifecycleSettingsFacetABI from './facet/AutoLifecycleSettingsFacet';
 import AutoExtendChargeFacetABI from './facet/AutoExtendChargeFacet';
+import RateAuctionFacetABI from './facet/RateAuctionFacet';
+import RateAuctionSettleFacetABI from './facet/RateAuctionSettleFacet';
+import GraceSaleFacetABI from './facet/GraceSaleFacet';
+import GraceSaleQuoteFacetABI from './facet/GraceSaleQuoteFacet';
 import EncumbranceMutateFacetABI from './facet/EncumbranceMutateFacet';
 import IntentConfigFacetABI from './facet/IntentConfigFacet';
 import DefaultedFacetABI from './facet/DefaultedFacet';
@@ -276,6 +280,7 @@ import RateReferenceReadsABI from './RateReferenceReads.json';
 // #3379 B2 — the vault code and its protected-mode rules (standalone).
 import VaipakamVaultImplementationABI from './VaipakamVaultImplementation.json';
 import VaultProtectionABI from './VaultProtection.json';
+import VaultCommitmentsABI from './VaultCommitments.json';
 import VaultRecoveryABI from './VaultRecovery.json';
 
 
@@ -315,6 +320,10 @@ export {
   AutoLifecycleFacetABI,
   AutoLifecycleSettingsFacetABI,
   AutoExtendChargeFacetABI,
+  RateAuctionFacetABI,
+  RateAuctionSettleFacetABI,
+  GraceSaleFacetABI,
+  GraceSaleQuoteFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,
@@ -481,6 +490,7 @@ export {
   RateReferenceReadsABI,
   VaipakamVaultImplementationABI,
   VaultProtectionABI,
+  VaultCommitmentsABI,
   VaultRecoveryABI,
 };
 

@@ -30,6 +30,8 @@ import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {LibUserVault} from "../src/libraries/LibUserVault.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {OfferPostCommit} from "../script/lib/OfferPostCommit.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -87,6 +89,7 @@ import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 contract OfferFacetTest is Test {
     VaipakamDiamond diamond;
@@ -581,7 +584,7 @@ contract OfferFacetTest is Test {
     function testCreateERC20LenderOffer() public {
         console.log("Entered into test Function");
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -646,7 +649,7 @@ contract OfferFacetTest is Test {
     function testCreateOfferRevertsWhenLendingEqualsCollateral() public {
         vm.prank(user1);
         vm.expectRevert(IVaipakamErrors.SelfCollateralizedOffer.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -729,7 +732,7 @@ contract OfferFacetTest is Test {
         });
         vm.prank(user1);
         vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
 
         p.offerType = LibVaipakam.OfferType.Lender;
         p.lendingAsset = positionCore;
@@ -744,12 +747,69 @@ contract OfferFacetTest is Test {
         p.interestRateBpsMax = 0;
         vm.prank(user1);
         vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+    }
+
+    /// @notice #3379 B3 part 2c — an NFT stake brought by the owner's own send
+    ///         naming the commitment (the NFT-send proof) is not pulled again:
+    ///         the offer posts, where a second pull of the ERC-721 the vault
+    ///         already holds would revert.
+    function testCreateNFTRentalLenderOfferByNftSendProof() public {
+        LibVaipakam.CreateOfferParams memory p = LibVaipakam.CreateOfferParams({
+            integrator: address(0),
+            lifecycleFlex: 0,
+            offerType: LibVaipakam.OfferType.Lender,
+            lendingAsset: mockNft721,
+            amount: 10,
+            interestRateBps: 0,
+            collateralAsset: address(0),
+            collateralAmount: 0,
+            durationDays: 30,
+            assetType: LibVaipakam.AssetType.ERC721,
+            tokenId: 1,
+            quantity: 0,
+            creatorRiskAndTermsConsent: true,
+            prepayAsset: mockERC20,
+            collateralAssetType: LibVaipakam.AssetType.ERC20,
+            collateralTokenId: 0,
+            collateralQuantity: 0,
+            allowsPartialRepay: false,
+            allowsPrepayListing: false,
+            allowsParallelSale: false,
+            amountMax: 10,
+            interestRateBpsMax: 0,
+            collateralAmountMax: 0,
+            periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+            expiresAt: 0,
+            fillMode: LibVaipakam.FillMode.Partial,
+            refinanceTargetLoanId: 0,
+            useFullTermInterest: false,
+            linkKind: 0,
+            linkMarginBps: 0,
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000
+        });
+        address vault = OfferCreateFacet(address(diamond)).getUserVault(user1);
+        uint256 deadline = block.timestamp + 1 days;
+        bytes32 h = OfferPostCommit.commitment(address(diamond), p, false, 11, deadline);
+        vm.prank(user1);
+        IERC721(mockNft721).safeTransferFrom(user1, vault, 1, abi.encode(h));
+        vm.prank(user1);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            p,
+            type(uint64).max,
+            LibVaultCommitmentTypes.VaultProof({
+                proof: LibVaultCommitmentTypes.PROOF_NFT, nonce: 11, deadline: deadline, sig: ""
+            })
+        );
+        assertEq(IERC721(mockNft721).ownerOf(1), vault, "the vault holds the token");
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(offerId).creator, user1);
     }
 
     function testCreateNFTRentalLenderOffer() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -823,7 +883,7 @@ contract OfferFacetTest is Test {
         TestMutatorFacet(address(diamond)).setKYCEnforcementFlag(true);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -899,7 +959,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).setUserCountry("IR");
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -947,7 +1007,7 @@ contract OfferFacetTest is Test {
 
     function testAcceptNFTRentalLocksPrepayAndSetsUser() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1013,7 +1073,7 @@ contract OfferFacetTest is Test {
 
     function testCancelOfferReleasesAssets() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1072,7 +1132,7 @@ contract OfferFacetTest is Test {
     ///      `delete s.offers[offerId]` wipes the storage slot.
     function testCancelOfferEmitsRichDetailsEvent() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1161,7 +1221,7 @@ contract OfferFacetTest is Test {
         vm.expectRevert /* Invalid */();
         vm.prank(user1);
         // Create Offer with amount=0
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1223,7 +1283,7 @@ contract OfferFacetTest is Test {
         TestMutatorFacet(address(diamond)).setKYCEnforcementFlag(true);
         // Test threshold logic for KYC: $1 price * 2010e18 tokens = $2010e18 > Tier0 threshold
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1291,7 +1351,7 @@ contract OfferFacetTest is Test {
     function testCreateOfferRevertsIfDurationZero() public {
         vm.expectRevert(OfferCreateFacet.InvalidOfferType.selector);
         vm.prank(user1);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1344,7 +1404,7 @@ contract OfferFacetTest is Test {
             )
         );
         vm.prank(user1);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1392,7 +1452,7 @@ contract OfferFacetTest is Test {
 
         vm.expectRevert(IVaipakamErrors.RiskAndTermsConsentRequired.selector);
         vm.prank(user1);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1435,7 +1495,7 @@ contract OfferFacetTest is Test {
     /// @dev Covers Borrower offer with ERC20 collateral: borrower locks collateral in vault
     function testCreateBorrowerOfferERC20() public {
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1489,7 +1549,7 @@ contract OfferFacetTest is Test {
     ///      covers the GTT-before-deadline branch.
     function testCancelOfferRevertsNotCreator() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1548,7 +1608,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1630,7 +1690,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).setUserCountry("FR");
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1691,7 +1751,7 @@ contract OfferFacetTest is Test {
     function testAcceptOfferRevertsNonLiquidNoConsent() public {
         // user1 creates NFT lender offer with consent=true
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1745,7 +1805,7 @@ contract OfferFacetTest is Test {
     /// @dev Covers cancelOffer for NFT ERC721 lender offer: withdraws ERC721 from vault
     function testCancelNFTLenderOffer() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1802,7 +1862,7 @@ contract OfferFacetTest is Test {
     function testCancelBorrowerOfferERC20() public {
         uint256 balBefore = ERC20(mockERC20).balanceOf(user2);
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1861,7 +1921,7 @@ contract OfferFacetTest is Test {
         collateralNft.approve(address(diamond), 42);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1925,7 +1985,7 @@ contract OfferFacetTest is Test {
         collateral1155.setApprovalForAll(address(diamond), true);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -1988,7 +2048,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
         // user2 creates a Borrower offer (they want to borrow)
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2044,7 +2104,7 @@ contract OfferFacetTest is Test {
     function testGetCompatibleOffersReturnsList() public {
         // user1 (US) creates offer
         vm.prank(user1);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2093,7 +2153,7 @@ contract OfferFacetTest is Test {
     function testCreateBorrowerOfferERC721PrepayPath() public {
         // user1 first creates the lender offer with NFT asset
         vm.prank(user1);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2156,7 +2216,7 @@ contract OfferFacetTest is Test {
         );
 
         vm.prank(user2);
-        uint256 offerId2 = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId2 = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2221,7 +2281,7 @@ contract OfferFacetTest is Test {
         nft1155.setApprovalForAll(lenderVault, true);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2291,7 +2351,7 @@ contract OfferFacetTest is Test {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2355,7 +2415,7 @@ contract OfferFacetTest is Test {
         vm.prank(user2);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2407,7 +2467,7 @@ contract OfferFacetTest is Test {
     /// @dev Covers cancelOffer CrossFacetCallFailed when ERC20 vault withdraw fails.
     function testCancelLenderOfferERC20WithdrawFails() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2459,7 +2519,7 @@ contract OfferFacetTest is Test {
     /// @dev Covers cancelOffer CrossFacetCallFailed when burnNFT fails.
     function testCancelLenderOfferBurnNFTFails() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2534,7 +2594,7 @@ contract OfferFacetTest is Test {
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2579,7 +2639,7 @@ contract OfferFacetTest is Test {
     /// @dev Covers cancelOffer Borrower offer CrossFacetCallFailed when unlock fails.
     function testCancelBorrowerOfferUnlockFails() public {
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2634,7 +2694,7 @@ contract OfferFacetTest is Test {
         // user1 created NFT offer (illiquid lending asset, liquid collateral)
         // already done in setUp. Create a new one for clarity.
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2696,7 +2756,7 @@ contract OfferFacetTest is Test {
     ///      100 a day for 30 days at $1 = $3,000.
     function testRentalKycValueIsTheWholeTermsRent() public {
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2747,7 +2807,7 @@ contract OfferFacetTest is Test {
         vm.prank(user1);
         MockRentableNFT721(mockNft721).approve(address(diamond), 1);
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2808,7 +2868,7 @@ contract OfferFacetTest is Test {
         vm.prank(user1);
         IERC1155(address(nft1155x)).setApprovalForAll(address(diamond), true);
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2865,7 +2925,7 @@ contract OfferFacetTest is Test {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         // Borrower ERC721 offer: lending asset is mockNft721 (ERC721), prepay deposited in ERC20
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2930,7 +2990,7 @@ contract OfferFacetTest is Test {
         vm.prank(user2);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -2988,7 +3048,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3058,7 +3118,7 @@ contract OfferFacetTest is Test {
         vm.prank(user1);
         MockRentableNFT721(mockNft721).approve(address(diamond), 1);
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3153,7 +3213,7 @@ contract OfferFacetTest is Test {
         );
         vm.prank(user1);
         vm.expectRevert(abi.encodeWithSelector(LibUserVault.GetUserVaultFailed.selector, "Get User Vault failed"));
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3203,7 +3263,7 @@ contract OfferFacetTest is Test {
         );
         vm.prank(user1);
         vm.expectRevert(IVaipakamErrors.NFTMintFailed.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3255,7 +3315,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user3, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3317,7 +3377,7 @@ contract OfferFacetTest is Test {
         vm.prank(user2);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3387,7 +3447,7 @@ contract OfferFacetTest is Test {
 
         // Creator grants illiquid consent
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3463,7 +3523,7 @@ contract OfferFacetTest is Test {
 
         // Lender offer: liquid lendingAsset, illiquid collateral, both consent
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3523,7 +3583,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3601,7 +3661,7 @@ contract OfferFacetTest is Test {
         nft1155.setApprovalForAll(lenderVault, true);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3702,13 +3762,13 @@ contract OfferFacetTest is Test {
         });
         vm.prank(user1);
         vm.expectRevert(OfferCreateFacet.RentalQuantityAboveVaultRange.selector);
-        OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         assertEq(nft1155.balanceOf(lenderVault, 1), 0, "no units moved");
 
         // The vault's own bound is the accepted edge.
         p.quantity = type(uint128).max;
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
         assertEq(OfferCancelFacet(address(diamond)).getOffer(offerId).quantity, type(uint128).max);
     }
 
@@ -3727,7 +3787,7 @@ contract OfferFacetTest is Test {
         collateralNft.approve(address(diamond), 42);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3795,7 +3855,7 @@ contract OfferFacetTest is Test {
         collateral1155.setApprovalForAll(address(diamond), true);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3866,7 +3926,7 @@ contract OfferFacetTest is Test {
         vm.prank(user2);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3935,7 +3995,7 @@ contract OfferFacetTest is Test {
         collateralNft.approve(address(diamond), 50);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -3993,7 +4053,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4078,7 +4138,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4163,7 +4223,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4234,7 +4294,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4310,7 +4370,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4406,7 +4466,7 @@ contract OfferFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(user2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4473,7 +4533,7 @@ contract OfferFacetTest is Test {
         collateral1155.setApprovalForAll(address(diamond), true);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4535,7 +4595,7 @@ contract OfferFacetTest is Test {
         collateralNft.approve(address(diamond), 42);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4590,7 +4650,7 @@ contract OfferFacetTest is Test {
         collateral1155.setApprovalForAll(address(diamond), true);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4642,7 +4702,7 @@ contract OfferFacetTest is Test {
         mockOracleLiquidity(address(collateralNft), LibVaipakam.LiquidityStatus.Illiquid);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4708,7 +4768,7 @@ contract OfferFacetTest is Test {
         mockOracleLiquidity(address(collateral1155), LibVaipakam.LiquidityStatus.Illiquid);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4774,7 +4834,7 @@ contract OfferFacetTest is Test {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4838,7 +4898,7 @@ contract OfferFacetTest is Test {
         mockOracleLiquidity(mockNft721, LibVaipakam.LiquidityStatus.Illiquid);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4900,7 +4960,7 @@ contract OfferFacetTest is Test {
         nft1155.setApprovalForAll(address(diamond), true);
 
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -4962,7 +5022,7 @@ contract OfferFacetTest is Test {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -5020,7 +5080,7 @@ contract OfferFacetTest is Test {
 
         // Lender creates ERC1155 NFT rental offer
         vm.prank(user1);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -5084,7 +5144,7 @@ contract OfferFacetTest is Test {
         collateralNft.approve(address(diamond), 55);
 
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -5189,7 +5249,7 @@ contract OfferFacetTest is Test {
             abi.encodeWithSelector(VaultFactoryFacet.NftNotDelivered.selector, mockNft721, uint256(1), vault)
         );
         vm.prank(user1);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _nftLenderParams(mockNft721, LibVaipakam.AssetType.ERC721, 1, 0), type(uint64).max
         );
         vm.clearMockedCalls();
@@ -5222,7 +5282,7 @@ contract OfferFacetTest is Test {
             )
         );
         vm.prank(user1);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _nftLenderParams(address(nft1155), LibVaipakam.AssetType.ERC1155, 1, 5), type(uint64).max
         );
         vm.clearMockedCalls();
@@ -5246,7 +5306,7 @@ contract OfferFacetTest is Test {
         p.interestRateBpsMax = 500;
         p.durationDays = 10;
         vm.prank(user2);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
 
         vm.prank(user1);
         MockRentableNFT721(mockNft721).approve(address(diamond), 78);

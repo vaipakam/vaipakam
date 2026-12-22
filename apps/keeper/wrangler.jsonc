@@ -436,6 +436,11 @@
   //     minute. Permissionless; it pays only gas and moves nothing to the
   //     keeper. Ships unset. Needs no on-chain role. Arming it is an owner
   //     decision.
+  //   - GRACE_SALE_ENABLED — 'true' arms the #3334 grace-period sale pass:
+  //     postGraceSaleByAnyone for ERC-20 loans on ERC-20 collateral in grace,
+  //     every minute. The contract sizes the lot and sets the price. Pays only
+  //     gas and moves nothing to the keeper. Ships unset. Needs no on-chain
+  //     role. Arming it is an owner decision.
   //   - PROTECTED_ACCOUNT_ENABLED — 'true' arms the #3088 protected account
   //     pass: releasePayout for queued rows past their delay, and the finalize calls of matured protected-mode
   //     changes, every minute. Permissionless; it pays only gas and moves

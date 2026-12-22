@@ -22,6 +22,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title ProtectedLoanAuthorityTest
@@ -69,7 +70,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         vm.prank(borrower);
         ERC20(mockCollateralERC20).approve(borrowerVault, type(uint256).max);
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -132,7 +133,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         vm.stopPrank();
 
         address nominee = makeAddr("borrowerController");
@@ -182,7 +183,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         ERC20Mock(mockERC20).mint(borrower, 10 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 10 ether);
-        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, 10 ether);
+        LibTestOfferPost.fundBorrowingReserve(address(diamond), 0, loanId, 0, 10 ether);
         vm.stopPrank();
 
         address nominee = makeAddr("borrowerController");
@@ -208,7 +209,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
 
         vm.prank(nominee);
         vm.expectRevert(abi.encodeWithSelector(LibTerms.TermsNotAccepted.selector, nominee, uint32(1)));
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
 
         LibVaipakam.Loan memory afterL = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(afterL.startTime, before.startTime, "no new term started");
@@ -218,7 +219,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         vm.prank(nominee);
         LegalFacet(address(diamond)).acceptTerms(1, h1);
         vm.prank(nominee);
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
         assertGt(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, before.startTime, "renews once current");
     }
 

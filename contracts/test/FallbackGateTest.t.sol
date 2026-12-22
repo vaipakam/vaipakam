@@ -15,6 +15,7 @@ import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title FallbackGateTest
 /// @notice #3538 — a terminal forced sale (HF liquidation, time-based
@@ -52,7 +53,7 @@ contract FallbackGateTest is SetupTest {
 
     function _createLoan() internal {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,

@@ -218,6 +218,10 @@ import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.s
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
 import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
@@ -708,7 +712,7 @@ contract SetupTest is Test {
         // Deploy vault impl
         vaultImpl = VaipakamVaultImplementation(
             ArtifactDeploy.deploy(
-                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none())
+                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet())
             )
         );
 
@@ -735,7 +739,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](165);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](169);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1524,6 +1528,28 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getConfidenceReadingFacetSelectors()
+        });
+        // #4132 — the rate auction.
+        cuts[165] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RateAuctionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRateAuctionFacetSelectors()
+        });
+        cuts[166] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getRateAuctionSettleFacetSelectors()
+        });
+        // #3334 — the grace-period sale.
+        cuts[167] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(GraceSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getGraceSaleFacetSelectors()
+        });
+        cuts[168] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getGraceSaleQuoteFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

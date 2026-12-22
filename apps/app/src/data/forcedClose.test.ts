@@ -35,7 +35,8 @@ const base: ForcedCloseInput = {
   internalMatchCandidate: false,
   assetType: 'erc20',
   collateralIsNft: false,
-  collateralIlliquid: false,
+  liquidAtOpening: true,
+  pairPrice: 'priced',
   ltvCollapsed: false,
 };
 
@@ -45,7 +46,7 @@ describe('decideForcedClose — execution path', () => {
   });
 
   it('routes illiquid collateral to the in-kind path', () => {
-    expect(decideForcedClose({ ...base, collateralIlliquid: true })).toBe('ready-in-kind');
+    expect(decideForcedClose({ ...base, liquidAtOpening: false })).toBe('ready-in-kind');
   });
 
   it('routes a >110% LTV collapse to the in-kind path', () => {
@@ -54,14 +55,14 @@ describe('decideForcedClose — execution path', () => {
 
   it('routes an NFT rental to its OWN state, without a liquidity read', () => {
     // A rental never swaps, so the resolver must not stall on
-    // `collateralIlliquid` — passing `undefined` here is the point of
+    // `liquidAtOpening` — passing `undefined` here is the point of
     // the case, not an oversight.
     expect(
       decideForcedClose({
         ...base,
         assetType: 'rental',
         collateralIsNft: undefined,
-        collateralIlliquid: undefined,
+        liquidAtOpening: undefined,
         ltvCollapsed: undefined,
         // A rental never enters the consent-gated illiquid branch, so
         // an unread consent flag must not stall it either.
@@ -73,17 +74,92 @@ describe('decideForcedClose — execution path', () => {
   it('routes NFT collateral on an ERC-20 loan to the in-kind path', () => {
     // Round 28 P1. This is the shape that stalled forever: not a
     // rental, so `assetType` stays `erc20`, but the liquidity read is
-    // an ERC-20 question that is never issued for an NFT — so
-    // `collateralIlliquid` is `undefined` PERMANENTLY, not briefly.
+    // an ERC-20 question that is never issued for an NFT — so the pair
+    // reads are `undefined` PERMANENTLY, not briefly.
     // Passing it undefined here is what makes the case meaningful.
     expect(
       decideForcedClose({
         ...base,
         collateralIsNft: true,
-        collateralIlliquid: undefined,
+        liquidAtOpening: undefined,
         ltvCollapsed: undefined,
       }),
     ).toBe('ready-in-kind');
+  });
+});
+
+describe('decideForcedClose — the route rule after #4474', () => {
+  // `LibDefaultRoute.erc20Route`: what the loan was AT OPENING decides
+  // first, and no live depth read takes part any more.
+  it('sells a loan liquid at opening whatever the market depth is now', () => {
+    // The distinguishing case for #4474: the old live-liquidity read
+    // would have answered in kind (or refused) here. The input has no
+    // depth field at all — the route does not ask.
+    expect(decideForcedClose({ ...base, consentFromBoth: false })).toBe('ready-needs-route');
+  });
+
+  it('sends a loan illiquid at opening in kind only with consent', () => {
+    expect(decideForcedClose({ ...base, liquidAtOpening: false })).toBe('ready-in-kind');
+    expect(
+      decideForcedClose({ ...base, liquidAtOpening: false, consentFromBoth: false }),
+    ).toBe('blocked-no-consent');
+  });
+
+  it('never asks the price of a loan illiquid at opening', () => {
+    // The route returns on the opening liquidity before the price probe,
+    // so a missing or distrusted price changes nothing here.
+    for (const pairPrice of ['unpriced', 'distrusted', undefined] as const) {
+      expect(decideForcedClose({ ...base, liquidAtOpening: false, pairPrice })).toBe(
+        'ready-in-kind',
+      );
+    }
+  });
+
+  it('enters the fallback without a sale when the pair has no price', () => {
+    expect(decideForcedClose({ ...base, pairPrice: 'unpriced' })).toBe(
+      'ready-unpriced-fallback',
+    );
+  });
+
+  it('refuses for everyone while a price is distrusted', () => {
+    expect(decideForcedClose({ ...base, pairPrice: 'distrusted' })).toBe(
+      'blocked-price-distrusted',
+    );
+  });
+
+  it('judges the price before the collapse', () => {
+    // A collapse is read through both prices, so without them the route
+    // never reaches it.
+    expect(
+      decideForcedClose({ ...base, pairPrice: 'unpriced', ltvCollapsed: true }),
+    ).toBe('ready-unpriced-fallback');
+    expect(
+      decideForcedClose({ ...base, pairPrice: 'distrusted', ltvCollapsed: undefined }),
+    ).toBe('blocked-price-distrusted');
+  });
+
+  it('keeps the internal match ahead of the price', () => {
+    for (const pairPrice of ['unpriced', 'distrusted'] as const) {
+      expect(
+        decideForcedClose({ ...base, pairPrice, internalMatchCandidate: true }),
+      ).toBe('ready-internal-match');
+    }
+  });
+
+  it('submits the unpriced fallback without a route', () => {
+    expect(canSubmitWithoutRoute('ready-unpriced-fallback')).toBe(true);
+    expect(canSubmitFromApp('ready-unpriced-fallback', 'none')).toBe(true);
+    expect(confirmRouteNeed('ready-unpriced-fallback', 'ready-unpriced-fallback')).toBe('none');
+    expect(canSubmitFromApp('blocked-price-distrusted', 'available')).toBe(false);
+  });
+
+  it('names the fallback a lost match falls through to', () => {
+    expect(
+      forcedCloseWithoutMatch({ ...base, internalMatchCandidate: true, pairPrice: 'unpriced' }),
+    ).toBe('ready-unpriced-fallback');
+    expect(
+      confirmRouteNeed('ready-internal-match', 'ready-unpriced-fallback'),
+    ).toBe('none');
   });
 });
 
@@ -92,7 +168,7 @@ describe('decideForcedClose — gates the contract applies before routing', () =
     // `whenNotPaused` is the first modifier on `triggerDefault`, so no
     // downstream read can make the call succeed. Every other field
     // here says "ready", which is what makes this distinguishing.
-    expect(decideForcedClose({ ...base, paused: true, collateralIlliquid: true })).toBe(
+    expect(decideForcedClose({ ...base, paused: true, liquidAtOpening: false })).toBe(
       'blocked-paused',
     );
   });
@@ -123,7 +199,7 @@ describe('decideForcedClose — gates the contract applies before routing', () =
     // `riskAndTermsConsentFromBoth` and falls through to
     // `revert LiquidationFailed()` without it.
     expect(
-      decideForcedClose({ ...base, collateralIlliquid: true, consentFromBoth: false }),
+      decideForcedClose({ ...base, liquidAtOpening: false, consentFromBoth: false }),
     ).toBe('blocked-no-consent');
   });
 
@@ -141,7 +217,7 @@ describe('decideForcedClose — gates the contract applies before routing', () =
     expect(
       decideForcedClose({
         ...base,
-        collateralIlliquid: true,
+        liquidAtOpening: false,
         consentFromBoth: undefined,
       }),
     ).toBe('unknown');
@@ -181,9 +257,9 @@ describe('decideForcedClose — the internal-match dispatch', () => {
     // assertion is what let the defect through the first time.
     for (const shape of [
       {} as const,
-      { collateralIlliquid: true } as const,
+      { liquidAtOpening: false } as const,
       { ltvCollapsed: true } as const,
-      { collateralIsNft: true, collateralIlliquid: undefined } as const,
+      { collateralIsNft: true, liquidAtOpening: undefined } as const,
       { assetType: 'rental' } as const,
     ]) {
       expect(
@@ -227,9 +303,9 @@ describe('decideForcedClose — the internal-match dispatch', () => {
     // Kept as one case over both shapes because the defect was the
     // ORDER, not either branch.
     for (const shape of [
-      { collateralIlliquid: true } as const,
+      { liquidAtOpening: false } as const,
       { ltvCollapsed: true } as const,
-      { collateralIsNft: true, collateralIlliquid: undefined } as const,
+      { collateralIsNft: true, liquidAtOpening: undefined } as const,
     ]) {
       expect(
         decideForcedClose({ ...base, ...shape, internalMatchCandidate: true }),
@@ -240,7 +316,7 @@ describe('decideForcedClose — the internal-match dispatch', () => {
   it('leaves each collateral route intact when there is no candidate', () => {
     // The other half: reordering must not swallow the routes it now
     // sits in front of.
-    expect(decideForcedClose({ ...base, collateralIlliquid: true })).toBe(
+    expect(decideForcedClose({ ...base, liquidAtOpening: false })).toBe(
       'ready-in-kind',
     );
     expect(decideForcedClose({ ...base, ltvCollapsed: true })).toBe(
@@ -260,21 +336,23 @@ describe('decideForcedClose — the sequencer ordering trap', () => {
     // return Illiquid`, so while the sequencer is down every asset reads
     // illiquid — including this one, whose collateral is genuinely
     // liquid. A resolver that consulted liquidity before sequencer
-    // health would see `collateralIlliquid: true` and answer
-    // `ready-in-kind`: a one-click button that `triggerDefault` refuses
-    // at its own `SequencerUnhealthy` check, plus an explanation of an
-    // in-kind transfer that will never happen — this loan swaps once the
-    // sequencer recovers.
+    // health would have answered `ready-in-kind`. Since #4474 the
+    // route reads the pair's price instead, and the price reads stop
+    // answering as priced during an outage too: a resolver that judged
+    // the price first would answer `ready-unpriced-fallback`, a one-click
+    // button that `triggerDefault` refuses at its own `SequencerUnhealthy`
+    // check, over a fallback that will never happen — this loan sells
+    // once the sequencer recovers.
     //
     // Note the input mirrors that reality rather than the loan's true
-    // nature: `collateralIlliquid: true` is what the chain WOULD return
-    // during an outage. If this assertion is ever relaxed to
-    // 'ready-in-kind', the ordering has been inverted.
+    // nature: `unpriced` is what the chain WOULD return during an
+    // outage. If this assertion is ever relaxed, the ordering has been
+    // inverted.
     expect(
       decideForcedClose({
         ...base,
         sequencerHealthy: false,
-        collateralIlliquid: true,
+        pairPrice: 'unpriced',
       }),
     ).toBe('blocked-sequencer');
   });
@@ -304,8 +382,12 @@ describe('decideForcedClose — unread reads never become verdicts', () => {
     expect(decideForcedClose({ ...base, assetType: undefined })).toBe('unknown');
   });
 
-  it('reports unknown while the liquidity read is outstanding', () => {
-    expect(decideForcedClose({ ...base, collateralIlliquid: undefined })).toBe('unknown');
+  it('reports unknown while the opening liquidity is unread', () => {
+    expect(decideForcedClose({ ...base, liquidAtOpening: undefined })).toBe('unknown');
+  });
+
+  it('reports unknown while the pair price is unread', () => {
+    expect(decideForcedClose({ ...base, pairPrice: undefined })).toBe('unknown');
   });
 
   it('reports unknown while the LTV read is outstanding', () => {
@@ -319,7 +401,7 @@ describe('decideForcedClose — unread reads never become verdicts', () => {
     // ones where a one-click close genuinely works — permanently
     // unknown.
     expect(
-      decideForcedClose({ ...base, collateralIlliquid: true, ltvCollapsed: undefined }),
+      decideForcedClose({ ...base, liquidAtOpening: false, ltvCollapsed: undefined }),
     ).toBe('ready-in-kind');
   });
 });
@@ -334,7 +416,7 @@ describe('decideForcedClose — terminal loans', () => {
     // repaid loan cannot surface a close-out button on the strength of
     // stale liquidity data.
     expect(
-      decideForcedClose({ ...base, active: false, collateralIlliquid: true }),
+      decideForcedClose({ ...base, active: false, liquidAtOpening: false }),
     ).toBe('not-applicable');
   });
 });
@@ -400,7 +482,7 @@ describe('confirmRouteNeed — the try-list a confirm sends (#2463, #2078)', () 
     // Illiquid collateral with consent, an NFT and a collapsed LTV all
     // fall through to the in-kind branch, which reads no adapter list.
     for (const perturb of [
-      { collateralIlliquid: true },
+      { liquidAtOpening: false },
       { collateralIsNft: true },
       { ltvCollapsed: true },
     ]) {
@@ -488,7 +570,7 @@ describe('forcedCloseWithoutMatch', () => {
       forcedCloseWithoutMatch({
         ...withMatch,
         collateralIsNft: false,
-        collateralIlliquid: true,
+        liquidAtOpening: false,
         consentFromBoth: true,
       }),
     ).toBe('ready-in-kind');
@@ -500,7 +582,8 @@ describe('forcedCloseWithoutMatch', () => {
         forcedCloseWithoutMatch({
           ...withMatch,
           collateralIsNft: false,
-          collateralIlliquid: false,
+          liquidAtOpening: true,
+          pairPrice: 'priced',
           ltvCollapsed: true,
           consentFromBoth,
         }),
@@ -514,7 +597,8 @@ describe('forcedCloseWithoutMatch', () => {
       forcedCloseWithoutMatch({
         ...withMatch,
         collateralIsNft: false,
-        collateralIlliquid: false,
+        liquidAtOpening: true,
+        pairPrice: 'priced',
         ltvCollapsed: false,
       }),
     ).toBe('ready-needs-route');
@@ -543,7 +627,8 @@ describe('forcedCloseWithoutMatch', () => {
       forcedCloseWithoutMatch({
         ...withMatch,
         collateralIsNft: false,
-        collateralIlliquid: false,
+        liquidAtOpening: true,
+        pairPrice: 'priced',
         ltvCollapsed: undefined,
       }),
     ).toBe('unknown');
@@ -591,7 +676,7 @@ describe('decideForcedClose — repayment window before sequencer', () => {
         ...base,
         defaultable: true,
         sequencerHealthy: false,
-        collateralIlliquid: true,
+        liquidAtOpening: false,
       }),
     ).toBe('blocked-sequencer');
   });
@@ -627,7 +712,8 @@ describe('decideForcedClose — an unread active status', () => {
     internalMatchCandidate: false,
     assetType: 'erc20' as const,
     collateralIsNft: false,
-    collateralIlliquid: false,
+    liquidAtOpening: true,
+    pairPrice: 'priced' as const,
     ltvCollapsed: false,
     consentFromBoth: true,
   };

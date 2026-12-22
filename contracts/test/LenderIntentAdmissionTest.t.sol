@@ -12,6 +12,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentAdmissionTest
@@ -172,12 +173,12 @@ contract LenderIntentAdmissionTest is SetupTest {
         ERC20Mock(mockERC20).mint(user, 100 ether);
         vm.startPrank(user);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 100 ether - 1);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 100 ether - 1);
         vm.stopPrank();
         (, uint256 total) = LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 10);
         assertEq(total, 0, "under one smallest fill: not listed");
         vm.prank(user);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1);
+        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1);
         LibMetricsTypes.FundedBalance[] memory page;
         (page, total) = LenderIntentViewFacet(address(diamond)).getFundedBalances(0, 10);
         assertEq(total, 1, "one smallest fill funded: listed");

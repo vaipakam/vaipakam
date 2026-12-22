@@ -340,6 +340,10 @@ describe('the plan', () => {
   it('carries the shown figure as the least the transaction borrows', () => {
     expect(instantRequest(terms, 700n, 99n)).toMatchObject({ minTotal: 700n, validUntil: 99n, amountWanted: 1000n, kind: 0 });
   });
+  it('#4475 — carries the stamp the review read as its bound, and none when given none', () => {
+    expect(instantRequest(terms, 700n, 99n, { minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 })).toMatchObject({ minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 });
+    expect(instantRequest(terms, 700n, 99n)).toMatchObject({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
+  });
   it('encodes against the compiled ABI, for the borrow and its preview, with a new borrowing (#4096)', () => {
     // Encoding is the check tsc alone missed: a field the contract adds that
     // the request leaves out throws here, as it did on every borrow.

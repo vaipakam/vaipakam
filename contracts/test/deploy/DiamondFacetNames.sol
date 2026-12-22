@@ -204,7 +204,9 @@ abstract contract DiamondFacetNames {
     ///      hosts, split off OfferPreviewFacet for EIP-170, #4475).
     ///      163 → 164 with `ConfidenceReadingFacet` (#4083 — one pool's part
     ///      in a reading, split off `ConfidenceTierFacet` for EIP-170).
-    function cutFacetNames() internal pure returns (string[164] memory) {
+    ///      164 → 166 with `RateAuctionFacet` and `RateAuctionSettleFacet`
+    ///      (#4132, the rate auction).
+    function cutFacetNames() internal pure returns (string[168] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -438,6 +440,9 @@ abstract contract DiamondFacetNames {
             "CollateralSwapCheckFacet",
             // Repayment from the payer's own vault balance (#4211).
             "VaultRepayFacet",
+            // #4132 — the rate auction.
+            "RateAuctionFacet",
+            "RateAuctionSettleFacet",
             // Repayment by selling a token from the holder's own vault (#4210).
             "VaultAssetRepayFacet",
             // The on-chain confidence tier (#4083).
@@ -560,7 +565,10 @@ abstract contract DiamondFacetNames {
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
             "IntentPreviewFacet",
             // #3206 — the withdrawal limit's host.
-            "OutflowLimitFacet"
+            "OutflowLimitFacet",
+            // #3334 — the grace-period sale on the limit-order route.
+            "GraceSaleFacet",
+            "GraceSaleQuoteFacet"
         ];
     }
 }

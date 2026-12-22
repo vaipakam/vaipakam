@@ -19,6 +19,7 @@ import type { Page } from '@playwright/test';
 import { scenario, txDeadline } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
 import { formField } from '../lib/wizard';
+import { addLendingBalanceSigned } from '@vaipakam/anvil-harness/vaultFunding';
 
 /** Nothing on the page is wider than the window (a phone never scrolls sideways). */
 async function fitsWidth(page: Page): Promise<void> {
@@ -97,7 +98,7 @@ test('Advanced adds a loan-to-value limit, and the standing lenders are stated w
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 350n, 7000, 60, parseEther('0.1'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('0.5'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   // A fill against an intent needs both network switches on.
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
@@ -159,7 +160,7 @@ test('with the standing-intent switch off, the lenders are not offered as a like
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 350n, 7000, 60, parseEther('0.1'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('0.5'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [false]);
 
@@ -179,7 +180,7 @@ test('with every keeper paused, the matching service is said to fill none and ot
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 350n, 7000, 60, parseEther('0.1'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('0.5'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
   await sc.diamondWrite('admin', 'setKeepersPaused', [true]);
@@ -200,7 +201,7 @@ test('with the protocol paused, nothing is said to fill against the standing len
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 350n, 7000, 60, parseEther('0.1'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('0.5'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
   await sc.diamondWrite('admin', 'pause');
@@ -221,7 +222,7 @@ test('a lender that chooses its fillers is stated apart, without a likely fill',
   await sc.diamondWrite('lender', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 350n, 7000, 60, parseEther('0.1'), true, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
   await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('0.5'));
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
-  await sc.diamondWrite('lender', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, parseEther('0.5'));
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
   await sc.diamondWrite('admin', 'setKeepersPaused', [false]);
@@ -242,7 +243,7 @@ test('a borrower’s own standing intent is never counted as a lender ready for 
   await sc.diamondWrite('borrower', 'setLenderIntent', [WETH, tliq, 0, parseEther('1'), 350n, 7000, 60, parseEther('0.1'), false, 0n, false, true, { linkKind: 0, linkMarginBps: 0, rateFarFromAverageAcknowledged: false }, await txDeadline(sc)]);
   await sc.write('borrower', WETH, WETH_ABI, 'deposit', [], parseEther('0.5'));
   await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, parseEther('0.5')]);
-  await sc.diamondWrite('borrower', 'addLendingBalance', [WETH, parseEther('0.5')]);
+  await addLendingBalanceSigned(sc, 'borrower', WETH, parseEther('0.5'));
   await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
 

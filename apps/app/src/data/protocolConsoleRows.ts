@@ -318,6 +318,8 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
         format: 'bps',
         zeroMeans: 'prepayListingBufferUnset',
       },
+      // #4736
+      { key: 'claimRunEnabled', label: 'claimRun', hint: 'claimRunHint', format: 'flag' },
     ],
   },
   {
