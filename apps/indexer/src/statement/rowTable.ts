@@ -2554,6 +2554,18 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   StandingInstructionSkipped: 'A step that did not run.',
   StandingInstructionsSet: 'A setting; moves nothing.',
   StandingInstructionsCleared: 'A setting; moves nothing.',
+  // #4534 — the shared top-up over a borrowing.
+  BorrowingReserveFundedFromVault: 'Part of the holder’s own free vault balance set aside as its reserve; nothing left the vault.',
+  SharedTopUpSet: 'A setting; moves nothing.',
+  SharedTopUpChangeQueued: 'A setting waiting its delay; moves nothing.',
+  SharedTopUpCleared: 'A setting; moves nothing.',
+  SharedTopUpMoved: 'Collateral moved between two of the owner’s loans inside its own vault; no token moved.',
+  // #4736 — a side's collection run by another.
+  ClaimRunConsentSet: 'A consent; moves nothing.',
+  ClaimRunFor: 'Names who ran the collection; the payout is the side’s own claim (LenderFundsClaimed or BorrowerFundsClaimed) in the same transaction.',
+  // #3334 — the grace-period sale order.
+  GraceSaleOrderPosted: 'An order; moves nothing until filled, and a fill is stated by SwapToRepayIntentFilled.',
+  GraceSaleOrderEnded: 'An order taken down without a fill; nothing moved.',
   CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
   // #4211 — beside-events naming the payer's own vault as the source.
   CollateralAddedFromVault: 'Collateral moved inside the borrower’s own vault, beside its CollateralAdded event.',

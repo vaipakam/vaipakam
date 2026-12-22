@@ -241,6 +241,7 @@ import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
 import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
+import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
@@ -762,7 +763,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](188);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](189);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1679,6 +1680,11 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getMatchPreviewFacetSelectors()
+        });
+        cuts[188] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SharedTopUpFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSharedTopUpFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

@@ -11,6 +11,7 @@ import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RateModelMock} from "./mocks/RateModelMock.sol";
 import {RiskPremiumRateModel} from "../src/models/RiskPremiumRateModel.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /// @title RateModelTest
 /// @notice #400 — pluggable quote-time rate model. Asserts the resolver view +
@@ -184,9 +185,13 @@ contract RateModelTest is SetupTest {
     ///      it. The floor's 1-point default must not widen the band past the
     ///      cap: the effective floor is bounded by the cap.
     function test_legacyCapBelowDefaultFloor_floorBoundedByCap() public {
-        // Write the stored cap directly (slot 276, offset 20, uint16), the way
-        // a pre-#2748 Diamond holds it; the new setter would refuse this pair.
-        bytes32 slot = bytes32(uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 276);
+        // Write the stored cap directly, the way a pre-#2748 Diamond holds
+        // it; the new setter would refuse this pair. The cap's slot is the one
+        // its own setter writes (a uint16 at bit 160), found by value.
+        vm.prank(owner);
+        LibTestStorageSlots.startRecording();
+        RateModelFacet(address(diamond)).setRateModelBand(2345, 0, 0);
+        bytes32 slot = LibTestStorageSlots.writtenSlot(address(diamond), 160, 16, 2345);
         uint256 word = uint256(vm.load(address(diamond), slot));
         word = (word & ~(uint256(0xffff) << 160)) | (uint256(50) << 160);
         vm.store(address(diamond), slot, bytes32(word));

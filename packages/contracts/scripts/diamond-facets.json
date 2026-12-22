@@ -39,6 +39,7 @@
     "RateAuctionSettleFacet",
     "GraceSaleFacet",
     "GraceSaleQuoteFacet",
+    "SharedTopUpFacet",
     "EncumbranceMutateFacet",
     "IntentConfigFacet",
     "DefaultedFacet",

@@ -15,6 +15,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /**
  * @title  MarketLedgerAvailableTest
@@ -277,11 +278,8 @@ contract MarketLedgerAvailableTest is MarketLedgerBase {
         (, , uint256 liveBefore) = _slot();
         assertEq(liveBefore, PRINCIPAL, "the slot holds the loan");
 
-        // intentOrigin is field 259 of the namespaced Storage; its owner word
-        // is the first slot of the mapping value (layout.golden.json).
-        bytes32 base = keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1))
-            & ~bytes32(uint256(0xff));
-        bytes32 ownerSlot = keccak256(abi.encode(loanId, uint256(base) + 259));
+        // The origin's owner word, the first slot of `intentOrigin[loanId]`.
+        bytes32 ownerSlot = LibTestStorageSlots.intentOrigin(loanId);
         assertTrue(vm.load(address(diamond), ownerSlot) != bytes32(0), "origin recorded before");
         vm.store(address(diamond), ownerSlot, bytes32(0));
 

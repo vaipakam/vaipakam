@@ -121,6 +121,12 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // held holder must be able to take the order down to repay. Posting an
   // order, and the opt-out switches, stay gated.
   'cancelGraceSale',
+  // #4534 — turning a borrowing's shared top-up off (and dropping a waiting
+  // change) withdraws a standing permission to move the holder's collateral
+  // between their own loans. Refusing it would keep that permission running
+  // against a user who declined new Terms. Turning it on, or changing it,
+  // stays gated.
+  'clearSharedTopUp',
   // Topping up collateral is defensive, not new business. Refusing it
   // while a position drifts toward liquidation would use a paperwork
   // rule to cost somebody their collateral — the sharpest version of

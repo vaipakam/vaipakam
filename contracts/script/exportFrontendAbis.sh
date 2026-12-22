@@ -389,6 +389,7 @@ FACETS=(
   "RateAuctionSettleFacet"
   "GraceSaleFacet"
   "GraceSaleQuoteFacet"
+  "SharedTopUpFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"

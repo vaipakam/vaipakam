@@ -122,6 +122,7 @@ import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
+import { SharedTopUpCard } from '../components/SharedTopUpCard';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -4965,6 +4966,19 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         collateralAmount={BigInt(row.collateralAmount ?? '0')}
         principalMeta={principalMeta.data}
         collateralMeta={collateralMeta.data}
+        busy={busy}
+        setBusy={setBusy}
+      />
+
+      {/* #4534 — the shared top-up: to every viewer (the lender first),
+          whether this loan's collateral may move to the borrower's other
+          loans and how far its health factor may fall that way; to the
+          borrowing's owner, the setting itself. ERC-20 loans only, the only
+          loans a borrowing takes. */}
+      <SharedTopUpCard
+        loanId={row.loanId}
+        active={row.status === 'active' && !closedThisSession}
+        erc20Pair={!isRental && !collateralIsNft}
         busy={busy}
         setBusy={setBusy}
       />

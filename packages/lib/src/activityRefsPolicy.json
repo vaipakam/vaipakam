@@ -40,6 +40,10 @@
     "InternalMatchLegSettled.loanId": {
       "path": "loanId",
       "why": "#4131 — one leg of a match: `loanId` is the loan whose debt the leg cleared, the leg's own subject; `payingLoanId`, whose collateral paid it, stays in args_json (the paying loan's own leg names it as `loanId`)."
+    },
+    "SharedTopUpMoved.loanId": {
+      "path": "fromLoanId",
+      "why": "#4534 — a shared top-up move takes collateral from one of the owner's loans and adds it to another. The row is filed under the loan the collateral LEFT, whose cover fell (the change its lender needs to see); toLoanId stays in args_json, and that loan's own collateral row carries the figure after the move."
     }
   },
   "notScoped": {

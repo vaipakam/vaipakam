@@ -1129,6 +1129,42 @@
       "notOwner": "Los ajustes del préstamo #{{oldId}} pertenecen al grupo de préstamos #{{id}}, que es de otra cuenta, así que no se pueden volver a aplicar desde esta cartera.",
       "unknown": "No pudimos comprobar si este préstamo sustituyó a uno anterior con ajustes permanentes. Inténtalo más tarde."
     },
+    "sharedTopUp": {
+      "title": "Aporte compartido",
+      "coverOn": "El aporte compartido del prestatario puede mover garantía sobrante de este préstamo a sus otros préstamos del grupo de préstamos #{{id}}, mientras el factor de salud de este préstamo se mantenga en {{keep}} o más. Nunca mueve más de lo que liberaría una retirada de garantía.",
+      "coverOff": "Ningún aporte compartido actúa sobre este préstamo, así que su garantía no puede pasar a los otros préstamos del prestatario.",
+      "coverSwitchOff": "El interruptor del aporte compartido está apagado en esta red ahora, así que no se hace ningún movimiento mientras siga apagado.",
+      "coverUnknown": "No pudimos leer si la garantía de este préstamo puede pasar a los otros préstamos del prestatario.",
+      "unsupported": "Los contratos de esta red no incluyen el aporte compartido, así que la garantía de este préstamo no puede pasar a los otros préstamos del prestatario.",
+      "noTokensMove": "Un movimiento cambia qué préstamo respalda la garantía dentro de la propia bóveda del prestatario. Ningún token sale de ella.",
+      "ownerLead": "Cuando un préstamo del grupo de préstamos #{{id}} necesita un aporte de garantía, el aporte compartido puede cubrirlo con garantía sobrante de tus otros préstamos del grupo ({{count}} cuentan en él ahora), después de tu reserva. Un movimiento cambia qué préstamo respalda la garantía dentro de tu bóveda. Ningún token sale de ella.",
+      "switchOff": "El interruptor del aporte compartido está apagado en esta red, así que ahora no se puede activar y no se hace ningún movimiento. Aun así puedes desactivar el tuyo.",
+      "needsTopUp": "Primero configura un aporte de garantía en este grupo de préstamos: el aporte compartido sirve a ese aporte.",
+      "topUpLine": "Tu aporte de garantía actúa por debajo de un factor de salud de {{trigger}}, hasta volver a {{target}}.",
+      "statusOff": "Desactivado: no se mueve garantía entre tus préstamos.",
+      "statusOn": "Activado: un préstamo cede garantía solo mientras su factor de salud se mantenga en {{keep}} o más.",
+      "statusWaiting": "Un cambio al nivel mínimo {{keep}} espera tu plazo de protección y se aplica desde {{when}}.",
+      "statusLapsed": "Un bloqueo de tu cuenta terminó tu aporte compartido, así que está desactivado. Configúralo de nuevo para volver a activarlo.",
+      "keepLabel": "Nivel mínimo (factor de salud)",
+      "keepHint": "Un préstamo cede garantía solo mientras se mantenga en este nivel o más. Lo más bajo que puedes fijar ahora es {{floor}}: el objetivo de tu aporte más un margen.",
+      "keepInvalid": "Introduce un factor de salud como 1.80.",
+      "keepTooLow": "El nivel mínimo debe ser al menos {{floor}}.",
+      "willWait": "Tu cuenta está protegida y esto activa el aporte compartido o baja su nivel mínimo, así que espera tu plazo de protección ({{delay}}). Lo que está en vigor ahora se mantiene mientras tanto.",
+      "locked": "Tu bóveda protegida está bloqueada, así que ahora no se puede configurar.",
+      "protectionUnread": "No pudimos leer tus ajustes de protección, así que aún no podemos decir si este cambio esperaría un plazo.",
+      "turnOn": "Activar",
+      "saveKeep": "Guardar nivel mínimo",
+      "saving": "Guardando…",
+      "turnOff": "Desactivar",
+      "turningOff": "Desactivando…",
+      "turnOffHint": "Desactivarlo se aplica al instante y descarta cualquier cambio en espera.",
+      "notOwner": "Solo el titular del grupo de préstamos #{{id}} puede cambiar su aporte compartido.",
+      "noBorrowing": "Este préstamo no cuenta en ningún grupo de préstamos, así que su garantía no puede pasar a otro préstamo.",
+      "unknown": "No pudimos leer el aporte compartido del grupo de préstamos de este préstamo. Inténtalo de nuevo en breve.",
+      "doneOn": "Hecho. El aporte compartido está activado.",
+      "doneQueued": "Hecho. El cambio espera tu plazo de protección.",
+      "doneOff": "Hecho. El aporte compartido está desactivado."
+    },
     "refinance": {
       "postedButUnconfirmed": "Tu solicitud se envió, pero no pudimos confirmar si se completó. Revisa tus solicitudes abiertas antes de volver a intentarlo: si sí llegó, solicitarlo otra vez crearía un duplicado. La aprobación de gasto se dejó activa, porque un prestamista que acepte la solicitud la necesita para cobrar la liquidación.",
       "receiptYouMayOwe": "~{{payoff}} para liquidar este préstamo, que se paga automáticamente cuando un prestamista acepta. El dinero del nuevo préstamo, menos su comisión de apertura, cubre la mayor parte; el resto sale de tu billetera.",
@@ -3308,7 +3344,12 @@
         "AuctionFundsReleased": "Liberado de una subasta de tipo",
         "BasketLegsStamped": "Líneas de la cesta de garantías registradas",
         "BasketSlotSet": "Ranura Auto-lend de cesta establecida",
-        "BasketSlotCancelled": "Ranura Auto-lend de cesta cancelada"
+        "BasketSlotCancelled": "Ranura Auto-lend de cesta cancelada",
+        "BorrowingReserveFundedFromVault": "Reserva del préstamo financiada desde la bóveda",
+        "SharedTopUpSet": "Recarga compartida establecida",
+        "SharedTopUpChangeQueued": "Cambio de recarga compartida programado",
+        "SharedTopUpCleared": "Recarga compartida desactivada",
+        "SharedTopUpMoved": "Garantía movida entre tus préstamos"
       },
       "unavailableFallback": "Tus préstamos y alquileres actuales siempre están disponibles en",
       "positionsLink": "Mis posiciones"
@@ -5782,6 +5823,13 @@
     "SignedOfferTakerNotListed": "Esta oferta firmada se hizo para una lista de billeteras, y no consta que esta billetera esté en ella. Solo una billetera de la lista puede tomarla.",
     "ShorterTermNeedsFullTermInterest": "«Este plazo o más corto» solo se aplica a una oferta que cobra intereses por todo el plazo. Una oferta que cobra intereses solo por el tiempo que dura ya acepta plazos más cortos, así que desactiva la opción y vuelve a intentarlo.",
     "DueByEndTooLate": "Una solicitud con fecha de devolución debe dejar de aceptar tomas al menos un día completo antes de esa fecha. Haz que la solicitud cierre antes y vuelve a intentarlo.",
-    "SignedOfferOpenTimeWithoutTaker": "Esta oferta firmada fija una hora en que se abre a todos, pero no nombra ninguna billetera ni lista para la que se reserve hasta entonces, así que no se puede tomar. Pide a quien la creó que la vuelva a firmar sin esa hora."
+    "SignedOfferOpenTimeWithoutTaker": "Esta oferta firmada fija una hora en que se abre a todos, pero no nombra ninguna billetera ni lista para la que se reserve hasta entonces, así que no se puede tomar. Pide a quien la creó que la vuelva a firmar sin esa hora.",
+    "SharedTopUpKeepTooLow": "El nivel mínimo debe ser al menos el objetivo del aporte más el margen indicado, para que un préstamo que cede garantía nunca necesite un aporte justo después. No se cambió nada.",
+    "SharedTopUpOverLimit": "Un movimiento del aporte compartido pidió a un préstamo más de lo que su garantía puede liberar con su propio límite de préstamo-valor, así que ese movimiento no se hizo. No se movió nada para él.",
+    "SharedTopUpNeedsTopUp": "El aporte compartido sirve al aporte de garantía del grupo de préstamos, así que configura primero el aporte. No se cambió nada.",
+    "SharedTopUpDisabled": "El aporte compartido está apagado en esta red, así que ahora no se puede activar. Desactivarlo sigue disponible. No se cambió nada.",
+    "SharedTopUpNotSet": "Este grupo de préstamos no tiene un aporte compartido activado ni en espera, así que no hay nada que desactivar. No se cambió nada.",
+    "ReserveFromVaultTakesNoPermit": "Una reserva financiada desde tu bóveda usa el saldo de tu bóveda, así que no lleva permiso de la cartera. Finánciala desde tu bóveda sin permiso, o desde tu cartera.",
+    "ShorterTermNeedsFullTermInterest": "«Este plazo o uno más corto» solo se aplica a una oferta que cobra intereses por todo el plazo. Una oferta que cobra intereses solo por el tiempo que se mantiene ya acepta plazos más cortos, así que desactiva la opción y vuelve a intentarlo."
   }
 }
