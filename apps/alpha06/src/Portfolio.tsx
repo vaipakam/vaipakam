@@ -1,3 +1,4 @@
+import {ManageItem} from './ItemPosition.tsx'
 import { Management } from './LenderOptions.tsx'
 import { manage, reviewManagement, submitManagement, type State, type Intent, type Review } from './management.ts'
 import { localTime } from './waitTime.ts'
@@ -262,6 +263,16 @@ export function Portfolio({
             <ReserveLookup account={account} refresh={() => reload((n) => n + 1)} />
           </div>
           </>}
+          {section==='positions' && !error && !!items?.nftPositions.length && <>
+            <div className="between section"><h2>NFT positions <Help topic="nfts/collateral"/></h2></div>
+            <section className="panel"><Pages rows={items.nftPositions} render={rows=>rows.map(l=>
+              <article key={account+l.id+String(l.borrower)} className="accountRow">
+                <strong>{l.rent?l.borrower?'Renting':'Rented out':l.borrower?'NFT collateral · Borrowing':'NFT collateral · Lending'}</strong>
+                <div className="rowFacts"><span>#{l.id} · {['Active','Repaid','Defaulted','Settled'][l.status]??'Check position'}</span>
+                <small>{l.contract.slice(0,8)}…{l.contract.slice(-6)}</small></div>
+                <div className="rowControls"><ManageItem id={l.id} borrower={l.borrower} account={account}/></div>
+              </article>)}/></section>
+          </>}
           {section === 'positions' && <div className="between section">
             <h2>Current positions<Help topic="borrowing/repayment"/></h2>
             {!!items?.loans.length && !error && <label className="listQuery">
@@ -277,7 +288,7 @@ export function Portfolio({
             section === 'positions' ?
               <section className="panel">
                 {!positions.length ? (
-                  <p className="empty">{items.loans.length ? <>No matching positions. <button onClick={()=>searchPositions('')}>Clear filter</button></> : 'No supported loan positions found.'}</p>
+                  <p className="empty">{items.loans.length ? <>No matching positions. <button onClick={()=>searchPositions('')}>Clear filter</button></> : 'No token loan positions found.'}</p>
                 ) : (
                   <Pages
                     key={positionQuery} rows={positions}

@@ -1,3 +1,5 @@
+import { localTime } from './waitTime.ts'
+import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import { requireTokens, legs } from './tokenChecks.ts'
 import { BaseError, ContractFunctionRevertedError, type Abi, type Address, parseAbi } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json'
@@ -24,9 +26,10 @@ import {
 } from './protocol.ts'
 import { networkId } from './chains.ts'
 import { assets, exact, parse, pct } from './model.ts'
-import { buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
+import { orderedSources, buyerLabel, buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
 const abi = [
   ...portfolioAbi,
+  ...views,
   ...parseAbi(['error CancelCooldownActive()']),
   ...cash,
   ...advance,
@@ -50,13 +53,20 @@ type Options = {
   openRoute: number
   advanceCeiling: bigint
 }
+type Instruction = [
+  { holder: Address; kind: number; priceBps: number; earliest: bigint; validUntil: bigint; tokenId: bigint },
+  boolean,
+  string,
+]
 type Plan = { borrowerHolder: Address; rateBps: number; durationDays: bigint; newEnd: bigint; maxExtensionFee: bigint }
 type Split = [bigint, bigint, bigint, bigint, bigint, boolean, boolean]
 type Debt = [{ open: boolean; principalOwed: bigint; rateBps: number; slotOwner: Address }, bigint]
-type Source = { kind: number; ref: string; slot: string }
+export type Source = { kind: number; ref: string; slot: string }
 export type Intent =
+  | { kind: 'setRule'; mode: number; price: string; earliest: bigint; end: bigint; consent: boolean }
+  | { kind: 'clearRule' }
   | { kind: 'list'; rate: string; hours: string; consent: boolean }
-  | { kind: 'sell'; source: Source }
+  | { kind: 'sell'; sources: Source[] }
   | { kind: 'advance'; source: Source; amount: string }
   | { kind: 'repayAdvance'; amount: string }
   | { kind: 'default' | 'retry' | 'cancel' | 'extend' | 'claim' | 'finish' }
@@ -93,7 +103,7 @@ export async function manage(p: Holding) {
   const active = loan.status === 0,
     fallback = loan.status === 4
   const optional = <T>(name: string, ...args: unknown[]) => read<T>(name, ...args).catch(() => undefined)
-  const [dates, window, options, listing, debt, finish, split, credits] = await Promise.all([
+  const [dates, window, options, listing, debt, finish, split, credits, instruction] = await Promise.all([
     active ? read<bigint[]>('getLoanDeadlines', id) : undefined,
     active ? optional<[bigint, bigint, Address]>('getAutoExtendWindow', id) : undefined,
     active && !borrower ? optional<Options>('cashOptions', token, account, 0n) : undefined,
@@ -102,6 +112,7 @@ export async function manage(p: Holding) {
     fallback ? optional<[bigint, bigint, bigint, boolean]>('getFallbackEnd', id) : undefined,
     fallback ? optional<Split>('getFallbackSnapshot', id) : undefined,
     [2, 5].includes(loan.status) ? positionCredits(read, p).catch(() => undefined) : undefined,
+    active && !borrower ? optional<Instruction>('getSaleInstruction', id) : undefined,
   ])
   if (options) requireState(options.loanId === id && idOf(options.holder) === idOf(account))
   const stage = dates
@@ -132,6 +143,7 @@ export async function manage(p: Holding) {
     stage,
     extension,
     defaultable,
+    instruction,
     read,
   }
 }
@@ -143,7 +155,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
   const { loan, id, token, read, options, at, block } = s
   const coin = (n: bigint) => exact(n) + ' ' + pair.coin
   const pledge = (n: bigint) => exact(n) + ' ' + pair.pledge
-  const opening = ['list', 'sell', 'advance', 'extend'].includes(intent.kind)
+  const opening = ['list', 'sell', 'advance', 'extend', 'setRule'].includes(intent.kind)
   if (opening && !(await read<boolean>('isTermsCurrent', account)))
     throw Error('Current terms are required for this action.')
   const warnings = opening ? await requireTokens(legs(pair), provider) : ''
@@ -213,6 +225,47 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       break
     }
 
+    case 'clearRule':
+      requireState(!borrower && s.instruction?.[0].kind)
+      method = 'clearSaleInstruction'
+      title = 'Clear sale instruction'
+      details = [
+        'No funds move. A sale confirmed first can still transfer your position. This does not cancel a listing.',
+      ]
+      break
+    case 'setRule': {
+      requireState(!borrower && s.instruction && s.dates && intent.consent)
+      const { mode, earliest, end } = intent
+      const price = mode === 1 ? 0n : parse(intent.price, 2)
+      if (
+        (mode !== 1 && mode !== 2) ||
+        (mode === 2 && !price) ||
+        price > 10000n ||
+        end > at + 90n * 86400n ||
+        end > s.dates[2] ||
+        end <= at ||
+        end <= earliest ||
+        (earliest !== 0n && earliest <= at)
+      )
+        throw Error('Check percentage and sale window. Refresh the position if the start has passed.')
+      title = 'Set sale instruction'
+      method = 'setSaleInstruction'
+      args = [id, mode, price, earliest, end]
+      details = [
+        'Anyone can transfer your whole lender position to an eligible ' +
+          (mode === 1 ? 'takeover' : 'buying') +
+          ' slot without another signature. This replaces the previous instruction. No funds move now.',
+        (mode === 1
+          ? 'Outstanding principal'
+          : pct(Number(price)) + ' of outstanding principal, even if the slot would pay more') +
+          ' to your vault at execution. At current principal · ' +
+          coin(mode === 1 ? loan.principal : (loan.principal * price + 9999n) / 10000n) +
+          '. Payments can reduce this amount.',
+        (earliest ? localTime(earliest) : 'From confirmation') + ' through ' + localTime(end) + '.',
+        'A position transfer or lock ends permission. You can clear it before execution. No automatic execution is assured.',
+      ]
+      break
+    }
     case 'list': {
       requireState(!borrower && options?.sellAtMyPrice.open && s.dates)
       const rate = parse(intent.rate, 2)
@@ -248,21 +301,29 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     }
     case 'sell': {
       requireState(!borrower && options?.sellNow.open)
-      const src = buyer(intent.source.kind, intent.source.ref, intent.source.slot)
+      const sources = orderedSources(intent.sources)
       const [, held] = await read<[Address, bigint]>('getHeldForLender', id)
-      const [preview] = (await simulate('previewSellNow', [token, account, [src], held])) as {
+      const quotes = (await simulate('previewSellNow', [token, account, sources, held])) as {
         filled: boolean
         received: bigint
       }[]
-      if (!preview.filled || preview.received <= 0n) throw Error('This buyer cannot take the position at this block.')
+      if (quotes.length !== sources.length || (!reviewed && quotes.some((q) => !q.filled || q.received <= 0n)))
+        throw Error('One or more buyers cannot take this position. Check buyers again.')
+      // At confirmation the exact original route is simulated below. A buyer
+      // dropping out must not block later sources at the same reviewed limits.
+      const ranked = quotes
+        .map((q, i) => ({ ...q, source: sources[i], label: buyerLabel(intent.sources[i]) }))
+        .sort((a, b) => (a.received < b.received ? 1 : a.received > b.received ? -1 : 0))
+      const least = (reviewed?.[2] as bigint | undefined) ?? ranked[ranked.length - 1].received
       method = 'sellNow'
-      args = [token, [src], reviewed?.[2] ?? preview.received, reviewed?.[3] ?? held, deadline]
+      args = [token, reviewed?.[1] ?? ranked.map((x) => x.source), least, reviewed?.[3] ?? held, deadline]
       title = 'Sell position'
       details = [
-        src.kind === 1 ? 'Buy offer #' + src.offerId : 'Slot ' + src.slot + ' · ' + src.slotOwner,
+        'First successful buyer takes the whole position. Estimates in execution order, with one shared minimum.',
+        ...ranked.map((q, i) => i + 1 + '. ' + q.label + ' · ' + coin(q.received)),
         'All ' + coin(loan.principal) + ' principal rights transfer. Up to ' + coin(held) + ' held transfers too.',
         'Minimum to your vault · ' +
-          coin(preview.received) +
+          coin(least) +
           '. Earned unpaid interest may remain a separate claim. The borrower’s term stays unchanged.',
       ]
       break
@@ -300,7 +361,9 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
       args = [id, amount]
       title = 'Repay advance'
       details = [
-        'Up to ' + coin(amount) + ' from free vault funds to the advance provider. Interest is paid first. The contract takes only the amount owed at execution if it is less than this maximum. Any unpaid balance keeps the position locked.',
+        'Up to ' +
+          coin(amount) +
+          ' from free vault funds to the advance provider. Interest is paid first. The contract takes only the amount owed at execution if it is less than this maximum. Any unpaid balance keeps the position locked.',
         s.debt[0].slotOwner,
       ]
       break
@@ -411,6 +474,7 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
         : null,
       token,
       s.split,
+      intent.kind === 'setRule' || intent.kind === 'clearRule' ? s.instruction?.[0] : null,
       loan.status,
       loan.principal,
       loan.collateralAmount,

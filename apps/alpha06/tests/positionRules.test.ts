@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buyer, phase, settlementAmount, listingWindow } from '../src/positionRules.ts'
+import {
+  buyer,
+  orderedSources,
+  instructionTimes,
+  phase,
+  settlementAmount,
+  listingWindow,
+} from '../src/positionRules.ts'
 import { zeroAddress } from 'viem'
 test('effective deadlines distinguish maturity, final grace second and uncompleted settlement', () => {
   assert.equal(phase(2n, 10n, 13n, 3n), 'In term')
@@ -36,4 +43,27 @@ test('settlement holds the reviewed amount through interest drift and refuses a 
   assert.throws(() => settlementAmount(20003n, 20100n, 20002n))
   assert.throws(() => settlementAmount(0n, 0n, 20002n))
   assert.throws(() => settlementAmount(20000n, 20100n, 0n))
+})
+
+test('sale alternatives preserve order, exclude duplicates and stop at eight', () => {
+  const rows = Array.from({ length: 9 }, (_, i) => ({ kind: 1, ref: String(i + 1), slot: '' }))
+  assert.throws(() => orderedSources([]))
+  assert.throws(() => orderedSources(rows))
+  assert.throws(() => orderedSources([rows[0], rows[0]]))
+  assert.deepEqual(
+    orderedSources(rows.slice(0, 8)).map((s) => s.offerId),
+    [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n],
+  )
+})
+test('sale permission uses whole hours within maturity and 90 days', () => {
+  assert.deepEqual(instructionTimes('0', '1', 10n, 3610n), { earliest: 0n, end: 3610n })
+  assert.deepEqual(instructionTimes('1', '1', 10n, 7210n), { earliest: 3610n, end: 7210n })
+  for (const [delay, hours] of [
+    ['1', '2160'],
+    ['0', '0'],
+    ['', '1'],
+    ['1', '1.5'],
+  ])
+    assert.throws(() => instructionTimes(delay, hours, 1n, 10000000n))
+  assert.throws(() => instructionTimes('0', '1', 10n, 3609n))
 })

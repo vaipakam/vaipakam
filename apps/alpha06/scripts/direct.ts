@@ -1,3 +1,4 @@
+import {discover} from '../src/buyers.ts'
 import {automatic,sendAuto,previewAuto} from '../src/automatic.ts'
 import deployments from '@vaipakam/contracts/deployments.json'
 import settings from '@vaipakam/contracts/abis/AutoLifecycleSettingsFacet.json'
@@ -216,6 +217,23 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     assert.equal(next.loan.principal,amount)
     console.log('Verified renewal and holder restrictions')
   })
+  await visit('instruction',seller,{id})
+  await isolated(async()=>{
+    const rule={kind:'setRule',mode:1,consent:true,price:'',earliest:0n,end:(await manage(sellerLoan)).at+3600n} as const
+    await assert.rejects(reviewManagement(borrowerLoan,rule))
+    await assert.rejects(reviewManagement(sellerLoan,{...rule,consent:false}))
+    await submitManagement(await reviewManagement(sellerLoan,rule),()=>{})
+    assert.equal((await manage(sellerLoan)).instruction?.[1],true)
+    await submitManagement(await reviewManagement(sellerLoan,{...rule,mode:2,price:'98.5',earliest:rule.end-1200n}),()=>{})
+    const scheduled=(await manage(sellerLoan)).instruction!
+    assert.equal(scheduled[0].priceBps,9850)
+    assert.equal(scheduled[1],false)
+    await move(rule.end+1n)
+    assert.equal((await manage(sellerLoan)).instruction?.[1],false)
+    await submitManagement(await reviewManagement(sellerLoan,{kind:'clearRule'}),()=>{})
+    assert.equal((await manage(sellerLoan)).instruction?.[0].kind,0)
+    console.log('Verified sale permission, replacement, expiry and clearing')
+  })
   await visit('listing',seller,{id})
   await isolated(async()=>{
     const review=await reviewManagement(sellerLoan,{kind:'list',rate:'5.5',hours:'6',consent:true})
@@ -314,12 +332,36 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
     assert.equal((await manage(sellerLoan)).debt?.[0].open,false)
     console.log('Verified advance, partial payment and capped payoff')
   })
+  const backupBuyer=await setup(accounts[3])
+  const backupOffer=await prepare({pair,lend:true,amount,collateral,rate:500,days:3},backupBuyer.account,backupBuyer.provider)
+  await execute(backupOffer.review,console.log,false,backupOffer.review.band.outside)
   const offer=await prepare({pair,lend:true,amount,collateral,rate:500,days:3},buyer.account,buyer.provider)
   await execute(offer.review,console.log,false,offer.review.band.outside)
   await provider.request({method:'anvil_mine',params:['0x21','0xa']} as never)
   const buyOrder=(await inventory(buyer.account,buyer.provider)).orders.find(o=>o.lender&&o.open===amount)
   assert.ok(buyOrder)
-  await visit('sell',seller,{id,other:buyer.account,proof:String(buyOrder.id)})
+  const alternate=(await inventory(backupBuyer.account,backupBuyer.provider)).orders.find(o=>o.lender&&o.open===amount)!
+  const found=await discover(sellerLoan)
+  const refs=[buyOrder.id,alternate.id].map(String)
+  const sources=refs.map(ref=>({kind:1,ref,slot:''}))
+  for(const ref of refs)assert.ok(found.quotes.some(q=>q.source.kind===1&&q.source.ref===ref),JSON.stringify([found.partial,found.more,found.quotes.map(q=>q.source.ref)]))
+  await assert.rejects(reviewManagement(sellerLoan,{kind:'sell',sources:[sources[0],sources[0]]}))
+  await isolated(async()=>{
+    const r=await reviewManagement(sellerLoan,{kind:'sell',sources})
+    await submitManagement(r,()=>{})
+    const after=await inventory(buyer.account,buyer.provider)
+    assert.ok(after.loans.some(l=>l.id===id&&!l.borrower))
+    assert.ok((await inventory(backupBuyer.account,backupBuyer.provider)).orders.some(o=>o.id===alternate.id))
+    console.log('Verified two buyers, one transfer')
+  })
+  await isolated(async()=>{
+    const reviewed=await reviewManagement(sellerLoan,{kind:'sell',sources})
+    await sender(buyer.account,buyer.provider,()=>{})('cancelOffer',[BigInt(buyOrder.id)])
+    await submitManagement(reviewed,()=>{})
+    assert.ok((await inventory(backupBuyer.account,backupBuyer.provider)).loans.some(l=>l.id===id&&!l.borrower))
+    console.log('Verified second buyer after first withdrew')
+  })
+  await visit('sell',seller,{id,other:buyer.account,proof:refs.join(',')})
   const height=(await clients(buyer.provider,buyer.account).latest()).number
   assert.ok(await provider.request({method:'evm_revert',params:[saleBranch]} as never))
   await provider.request({method:'anvil_mine',params:[toHex(height-base.number),'0xa']} as never)

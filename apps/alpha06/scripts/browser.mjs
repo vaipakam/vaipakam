@@ -225,7 +225,24 @@ export async function visit(
       await click('Back')
       assert.equal(tx.length,0)
     }
+    async function itemPosition(rent,borrower){
+      for(const theme of ['dark','light']){
+        if((await page.locator('.app.light').count()>0)!==(theme==='light'))await switchTheme()
+        await click('Manage #'+id)
+        await dialog.getByText(/Grace ends/).first().waitFor()
+        assert.equal(await btn('Return NFT').count(),Number(rent&&borrower))
+        assert.equal(await dialog.getByRole('button',{name:/Approve payment|Repay in full/}).count(),Number(!rent&&borrower))
+        await captureManagement(stage+'-'+theme)
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({state:'hidden'})
+      }
+      assert.equal(tx.length,0)
+    }
     const scenarios = {
+      pledger:()=>itemPosition(false,true),
+      nftLender:()=>itemPosition(false,false),
+      rentalOwner:()=>itemPosition(true,false),
+      renter:()=>itemPosition(true,true),
       rentalRequest:()=>itemReview(true,true),
       nftLend:()=>itemReview(false,true),
       rentalListing:()=>itemReview(true),
@@ -543,6 +560,19 @@ export async function visit(
         await see(/Confirmed. Close to refresh/)
         assert.equal(tx.length, 1)
       },
+      async instruction(){
+        await click('Manage lending',loanRow())
+        await dialog.locator('summary').filter({hasText:'Standing sale instruction'}).click()
+        await dialog.getByLabel('Duration in hours').fill('6')
+        assert.ok(await btn('Review instruction').isDisabled())
+        await dialog.getByLabel(/I authorize a sale/).check()
+        await click('Review instruction')
+        await btn('Set sale instruction').waitFor()
+        await captureManagement('permission')
+        await click('Set sale instruction')
+        await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
+        assert.equal(tx.length,1)
+      },
       async sell(){
         await click('Manage lending',loanRow())
         await dialog.locator('summary').filter({hasText:'Sell now'}).click()
@@ -551,8 +581,10 @@ export async function visit(
         await dialog.getByText(/Check the buy offer number/).waitFor()
         assert.equal(tx.length,0)
         await dialog.locator('details:not([open]) > summary').filter({hasText:'Sell now'}).click()
-        await dialog.getByLabel('Buy offer number').fill(proof)
-        await click('Review sale')
+        await click('Find buyers')
+        for(const ref of proof.split(','))await dialog.getByLabel('Buy offer #'+ref+' ·').check()
+        await captureManagement('buyers')
+        await click('Review selected buyers · 2')
         await dialog.getByText('Checking current terms…').waitFor({state:'hidden'})
         assert.ok(await btn('Sell position').isVisible(),await dialog.innerText())
         await captureManagement('sale')

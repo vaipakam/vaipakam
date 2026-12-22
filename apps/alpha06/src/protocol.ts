@@ -1007,6 +1007,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
   const block = await latest(minimum)
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber: block.number }) as Promise<T>
+  const nftPositions:{id:number;rent:boolean;borrower:boolean;status:number;contract:Address}[]=[]
   const orders: HeldOffer[] = [],
     loans: Holding[] = []
   const limit = 40n
@@ -1040,6 +1041,10 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
         })
     }
     for (const [i, { loan: l }] of views.entries()) {
+      if((l.assetType||l.collateralAssetType)&&l.id===loanIds[i]&&(l.borrowerTokenId===loanTokens[i]||l.lenderTokenId===loanTokens[i])&&l.id<=BigInt(Number.MAX_SAFE_INTEGER)){
+        nftPositions.push({id:Number(l.id),rent:!!l.assetType,borrower:l.borrowerTokenId===loanTokens[i],status:l.status,contract:l.assetType?l.principalAsset:l.collateralAsset})
+        continue
+      }
       const pair = supported(l.principalAsset, l.collateralAsset)
       if (
         pair &&
@@ -1211,7 +1216,7 @@ export async function inventory(account: Address, provider: EIP1193Provider, min
     })
   }
   await guard()
-  return { loans, orders, time: block.timestamp }
+  return { loans, orders, nftPositions, time: block.timestamp }
 }
 
 type Reader = <T>(name: string, ...args: unknown[]) => Promise<T>

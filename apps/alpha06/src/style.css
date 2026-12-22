@@ -2819,3 +2819,9 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .loanClock span { font-size:13px; color:var(--green); border-left:2px solid currentColor; padding-left:10px }
 .loanClock strong { color:var(--ink); display:block; margin-top:5px }
 .managementFrame { min-width:0; padding:0; margin:0 0 12px; border:none }
+.management label:has(input[type=checkbox]) { align-items:center; padding-block:6px; cursor:pointer }
+.management input[type=checkbox] { width:19px; height:19px; flex:none; margin:0; accent-color:var(--green) }
+.management .buyerList label { padding:12px; border-radius:12px; border:1px solid var(--line); background:var(--bg) }
+.management .buyerList label:has(input:checked) { border-color:var(--green) }
+.management .buyerList label span { display:grid; gap:4px; min-width:0 }
+.management .buyerList label strong { font-variant-numeric:tabular-nums; color:var(--green) }

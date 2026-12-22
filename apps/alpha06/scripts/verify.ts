@@ -1,3 +1,4 @@
+import {manage} from '../src/management.ts'
 import deployments from '@vaipakam/contracts/deployments.json'
 import {networkId} from '../src/chains.ts'
 import type {Address} from 'viem'
@@ -33,6 +34,12 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       : undefined
   await browser(...args)
   switch (stage) {
+    case 'renter':
+    case 'pledger':
+    case 'nftLender':
+    case 'rentalOwner':
+      assert.ok((await portfolio()).nftPositions.some(x=>x.id===fixture?.id&&x.status===0))
+      break
     case 'rentalRequest':
     case 'nftLend':
     case 'rentalListing':
@@ -96,6 +103,11 @@ export async function verified(browser: Visit, ...args: Parameters<Visit>) {
       assert.equal(config?.topUpTriggerHf, units('1.2'))
       assert.equal(config?.topUpTargetHf, units('1.4'))
       assert.ok(!config.payInterest && !config.repayAtDue)
+      break
+    }
+    case 'instruction':{
+      const loan=(await portfolio()).loans.find(l=>l.id===position.id)!
+      assert.equal((await manage(loan)).instruction?.[1],true)
       break
     }
     case 'listing': {

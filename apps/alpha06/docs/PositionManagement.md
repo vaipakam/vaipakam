@@ -11,7 +11,7 @@ Manage reads the current position owner, effective deadlines and payoff at one b
 | After maturity through grace end | Sales and new advances have closed. A held balance can still have its own collection restriction. | Show the current payoff including applicable charges. Full ordinary repayment must confirm by grace end. Other actions need their own checks. |
 | After grace | Default eligibility and completed settlement are different states. Read the outcome before presenting a claim. | Ordinary repayment closes. A pending fallback may allow full repayment before the lender claim. Read the fallback state again before confirmation. |
 
-These are conditional capabilities. Manage reads eligibility before presenting the corresponding review. The holder supplies one buy offer number or one consenting slot owner and index per sale. Automated sale instructions and multi-buyer routing remain outside this screen.
+These are conditional capabilities. Manage reads eligibility before presenting the corresponding review. The holder can also specify an individual offer or slot directly.
 
 ## Early access checks and execution
 
@@ -38,3 +38,10 @@ Manage opens with one current position, the selected network and a block-stamped
 Every new write uses an explicit review, wallet and chain guards, fresh holder and state checks, simulation, receipt and refresh. Show the user a changed quote before a new signature. Chain execution can still differ. Listing bounds and sale/advance minimums are contract arguments. Extension and fallback settlement use the protocol's live state at confirmation and cannot lock a preview.
 
 References in docs/FunctionalSpecs/ProjectDetailsREADME.md include Loan Closure & Repayment, Liquidation and Default, Dated fallback completion and Lender cash access and current position worth. See also BorrowingOperations.md and KeeperOperations.md. This scope covers the ERC-20 Manage dialog. NFT rental returns and NFT collateral auctions have separate settlement rules.
+
+## Buyer search and sale permissions
+
+1. Find buyers on request. Use a bounded network snapshot of active offers and funded slots, with a continuation for larger books. Only a positive contract simulation can show proceeds. Missing data and a refusal are different.
+2. Select up to eight alternatives. Show each quote in descending order of vault credit, with a common minimum and a held-payment ceiling. One transaction tries them in order, and the first successful buyer takes the whole position. Never lower the reviewed minimum when refreshing.
+3. A standing instruction is a separate permission. Show the eligible caller, source, percentage of remaining principal, start and end, expiry on transfer, and how clearing competes with execution. Never set it by default.
+4. NFT collateral and rentals have separate management cards. Resolve the current holder on chain, show the asset and effective deadlines, distinguish the renter's use from ownership, and separate return, payment, default and claim. Simulate using the connected account before submitting.
