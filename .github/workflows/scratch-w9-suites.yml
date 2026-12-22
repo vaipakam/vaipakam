@@ -1,0 +1,33 @@
+# Throwaway: runs named contract suites on this branch's own tree, on
+# GitHub's runners. Lives on scratch branches only; never merged.
+name: scratch-w9-suites
+on:
+  push:
+    branches: ['claude/scratch-w9-suites-*']
+permissions:
+  contents: read
+jobs:
+  suites:
+    name: ${{ matrix.s.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        s:
+          - {n: g1-vault-a, g: 'test/{VaultLienRowsTest,VaultCommitmentsTest,VaultBalanceCommitmentTest,OfferPostCommitmentTest}.t.sol'}
+          - {n: g1-vault-b, g: 'test/{VaultOutflowPolicyTest,VaultOutcomeChecksTest,VaultRepayTest,VaultAssetRepayTest}.t.sol'}
+          - {n: g2-auction, g: 'test/{RateAuctionTest,RateAuctionHoldTest,OpeningStampBoundTest}.t.sol'}
+          - {n: g3-basket-a, g: 'test/{BasketAcceptTest,BasketCollateralTest,BasketComposeTest,BasketExitTest}.t.sol'}
+          - {n: g3-basket-b, g: 'test/{BasketHolderStepTest,BasketInKindTest,BasketLiquidationTest,BasketLowestTierTest}.t.sol'}
+          - {n: g3-basket-c, g: 'test/{BasketMatchTest,BasketOfferTest,BasketOpenStepTest,BasketSaleTest}.t.sol'}
+          - {n: g3-basket-d, g: 'test/{BasketSignedOfferTest,BasketSlotTest,BasketTopUpTest,BasketValueTest,LibBasketInKindTest}.t.sol'}
+          - {n: g4-fallback, g: 'test/{FallbackGateTest,FallbackCustodyTest,FallbackCureTest,FallbackPartialLegCureTest,FallbackDatedEndTest}.t.sol'}
+          - {n: g5-signed, g: 'test/{SignedOfferBook,SignedOfferMatcher,SignedOfferTypeStringsTest,DueByRequestTest}.t.sol'}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with: {persist-credentials: false, submodules: recursive}
+      - uses: ./.github/actions/setup-foundry
+        with: {version: v1.8.6}
+      - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
+        env: {GLOB: "${{ matrix.s.g }}"}
