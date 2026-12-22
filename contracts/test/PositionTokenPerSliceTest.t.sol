@@ -11,7 +11,7 @@ import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
-import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibMetricsHooks} from "../src/libraries/LibMetricsHooks.sol";
@@ -179,7 +179,7 @@ contract PositionTokenPerSliceTest is SetupTest {
     ///      every live figure zero.
     function _assertClosedReceipt(uint256 loanId, uint256 tokenId) internal view {
         assertTrue(VaipakamNFTFacet(address(diamond)).isPositionRetired(tokenId), "claimed side retired");
-        MetricsFacet.NFTPositionSummary memory s = MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+        PositionWorthFacet.NFTPositionSummary memory s = PositionWorthFacet(address(diamond)).getNFTPositionSummary(tokenId);
         LibVaipakam.LoanStatus real = _loan(loanId).status;
         assertTrue(real != LibVaipakam.LoanStatus.Active, "precondition: the loan is closed");
         assertEq(uint8(s.loanStatus), uint8(real), "the receipt states the loan's real state");

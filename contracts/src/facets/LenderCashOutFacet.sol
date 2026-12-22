@@ -406,6 +406,9 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
                 || priceBps > LibVaipakam.BASIS_POINTS || validUntil <= block.timestamp || earliest >= validUntil
                 || validUntil > block.timestamp + LibSaleInstruction.MAX_LIFETIME
         ) revert LibSaleInstruction.SaleInstructionInvalid(uint8(kind), priceBps, earliest, validUntil);
+        // #4537 — a basket loan is not sold to a buying slot, so an
+        // instruction that could never run is refused where it is set.
+        if (LibLoanCollateral.isBasket(s.loans[loanId])) revert LibLoanCollateral.BasketNotSupported(msg.sig);
         LibSaleInstruction.requireHolderFree(holder);
         s.saleInstruction[loanId] = LibVaipakam.SaleInstruction({
             holder: holder,

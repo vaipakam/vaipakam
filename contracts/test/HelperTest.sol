@@ -992,7 +992,7 @@ contract HelperTest {
     ///      and (A2) the basket's value.
     ///      Mirrors `DeployDiamond._getBasketSelectors`.
     function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](17);
+        selectors = new bytes4[](18);
         selectors[0] = BasketFacet.setBasketsEnabled.selector;
         selectors[1] = BasketFacet.basketsEnabled.selector;
         selectors[2] = BasketFacet.getLoanCollateral.selector;
@@ -1010,6 +1010,7 @@ contract HelperTest {
         selectors[14] = BasketFacet.basketValueOf.selector;
         selectors[15] = BasketFacet.setBasketLowestTier.selector;
         selectors[16] = BasketFacet.getBasketLowestTier.selector;
+        selectors[17] = BasketFacet.basketRoutesCarried.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
@@ -1567,8 +1568,9 @@ contract HelperTest {
 
     /// @dev #3667 part D — mirrors `DeployDiamond._getPositionWorthSelectors`.
     function getPositionWorthFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         selectors[0] = PositionWorthFacet.positionWorth.selector;
+        selectors[1] = PositionWorthFacet.getNFTPositionSummary.selector;
     }
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderCashOutSelectors`.
@@ -1874,7 +1876,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](15);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566) — offer-principal lock (second lien category).
         selectors[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -1899,6 +1901,8 @@ contract HelperTest {
         // #2795 — pay a held borrower extra out on an obligation handover
         // (PrecloseFacet EIP-170 host).
         selectors[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
+        // #4537 — a closing repayment's return of the collateral.
+        selectors[14] = EncumbranceMutateFacet.returnBorrowerCollateral.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.
@@ -2584,7 +2588,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](51);
+        selectors = new bytes4[](50);
         selectors[0] = MetricsFacet.getProtocolTVL.selector;
         selectors[1] = MetricsFacet.getProtocolStats.selector;
         selectors[2] = MetricsFacet.getUserCount.selector;
@@ -2621,11 +2625,9 @@ contract HelperTest {
         selectors[30] = MetricsFacet.getLoansByStatusPaginated.selector;
         selectors[31] = MetricsFacet.getOffersByStatePaginated.selector;
         // Range Orders Phase 1 follow-ups: asset-agnostic active-offer
-        // pagination (consumed by the keeper-bot matching detector) +
-        // NFT position summary (consumed by tokenURI + frontend
-        // verifier UI).
+        // pagination (consumed by the keeper-bot matching detector).
         selectors[32] = MetricsFacet.getActiveOffersPaginated.selector;
-        selectors[33] = MetricsFacet.getNFTPositionSummary.selector;
+        selectors[33] = MetricsFacet.getLifetimeLendingAssets.selector; // #1832
         // AnalyticalGettersDesign §3.2 — rolling-window per-asset
         // treasury accrual. Overloaded with the legacy
         // `getRevenueStats(uint256)` (index 7); selector is computed
@@ -2662,7 +2664,6 @@ contract HelperTest {
         // position through it.
         selectors[48] = MetricsFacet.getUserPositionLoans.selector;
         selectors[49] = MetricsFacet.isSaleVehicleLoan.selector; // #1503 item 26
-        selectors[50] = MetricsFacet.getLifetimeLendingAssets.selector; // #1832
         return selectors;
     }
 

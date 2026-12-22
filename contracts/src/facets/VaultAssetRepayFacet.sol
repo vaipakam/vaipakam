@@ -10,6 +10,7 @@ import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -427,6 +428,11 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
     ) private view returns (bytes memory) {
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
             return abi.encodeWithSelector(VaultAssetRepayNeedsErc20Loan.selector, loanId);
+        }
+        // #4537 — a basket loan is repaid from the wallet, the vault's own
+        // balance, the payment reserve or a sale of its legs, not this way.
+        if (LibLoanCollateral.isBasket(loan)) {
+            return abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, this.repayWithVaultAsset.selector);
         }
         if (LibPositionNFT.holderOrZero(loan.borrowerTokenId) != caller) {
             return abi.encodeWithSelector(NotNFTOwner.selector);

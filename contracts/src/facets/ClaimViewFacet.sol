@@ -115,7 +115,7 @@ contract ClaimViewFacet {
     ///         an overload of the single collateral asset/amount slot.
     /// @dev    Discoverable by the CURRENT holder: resolve the holder's loanIds
     ///         via `MetricsFacet.getUserPositionLoans(holder)` (NFT-owner-indexed)
-    ///         and query this per loan; `MetricsFacet.getNFTPositionSummary`
+    ///         and query this per loan; `PositionWorthFacet.getNFTPositionSummary`
     ///         also carries the surplus lane keyed by the position NFT.
     /// @param loanId The loan to query.
     /// @return asset   Principal asset of the frozen surplus (0x0 if none).

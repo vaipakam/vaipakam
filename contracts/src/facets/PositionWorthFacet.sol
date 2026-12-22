@@ -3,16 +3,19 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCollateralFigures} from "../libraries/LibCollateralFigures.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
+import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
-import {RiskFacet} from "./RiskFacet.sol";
 import {RepayFacet} from "./RepayFacet.sol";
 import {LoanClockFacet} from "./LoanClockFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LenderSideFacet} from "./LenderSideFacet.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {LibPositionMoveVerdict} from "../libraries/LibPositionMoveVerdict.sol";
 
@@ -36,7 +39,11 @@ interface IPositionLockRead {
  *         read that refuses) is reported as unknown, never as a guess. The
  *         token's state number and the time it may next move are repeated
  *         from `VaipakamNFTFacet.positionState`, not recomputed.
- * @dev    A view on its own facet. It moves nothing and holds no state.
+ *         It also hosts the position's summary ({getNFTPositionSummary}):
+ *         the loan's terms, what is locked and what is claimable, which
+ *         `VaipakamNFTMetadataFacet.tokenURI` renders. #4537 moved it here
+ *         from `MetricsFacet`, which had no EIP-170 room for a basket's legs.
+ * @dev    Views on their own facet. They move nothing and hold no state.
  */
 contract PositionWorthFacet {
     /// @notice `tokenId` was never minted.
@@ -100,6 +107,13 @@ contract PositionWorthFacet {
     ///                         wallet (`LibPositionMoveVerdict`, in its
     ///                         order), then the core's holder lock and the
     ///                         flagged-payee note on an advance lock.
+    /// @param collateralKind   One collateral or a basket. For a basket
+    ///                         `collateralAsset`, `collateralAmount` and
+    ///                         `collateralTier` are zero and
+    ///                         `collateralLegs` states each asset, while
+    ///                         `collateralValue`, `ltvBps` and `healthFactor`
+    ///                         are the whole basket's.
+    /// @param collateralLegs   A basket's legs now ({LegWorth}); else empty.
     struct PositionWorth {
         uint256 tokenId;
         uint256 loanId;
@@ -133,6 +147,23 @@ contract PositionWorthFacet {
         uint64 readyAt;
         LibPositionNFT.RouteReason openRoute;
         bytes[] blocks;
+        LibVaipakam.CollateralKind collateralKind;
+        LegWorth[] collateralLegs;
+    }
+
+    /// @notice #4537 — one leg of a basket: what is pledged and its value.
+    /// @param asset      The leg's asset.
+    /// @param amount     Pledged now.
+    /// @param value      Its value now, 1e18 numeraire. Valid only with
+    ///                   `valueKnown`.
+    /// @param valueKnown Its price could be read.
+    /// @param tier       The asset's effective liquidity tier.
+    struct LegWorth {
+        address asset;
+        uint256 amount;
+        uint256 value;
+        bool valueKnown;
+        uint8 tier;
     }
 
     /// @notice What `tokenId` is worth now, and what stops it moving.
@@ -153,10 +184,15 @@ contract PositionWorthFacet {
         LibVaipakam.Loan storage loan = s.loans[w.loanId];
         w.status = loan.status;
         w.principalAsset = loan.principalAsset;
-        w.collateralAsset = LibLoanCollateral.asset(loan);
         w.principal = loan.principal;
-        w.collateralAmount = LibLoanCollateral.amount(loan);
-        _figures(w);
+        if (LibLoanCollateral.isBasket(loan)) {
+            w.collateralKind = LibVaipakam.CollateralKind.Basket;
+            _legs(w, LibLoanCollateral.legs(loan));
+        } else {
+            w.collateralAsset = LibLoanCollateral.asset(loan);
+            w.collateralAmount = LibLoanCollateral.amount(loan);
+        }
+        _figures(w, loan);
         _claims(s, w);
     }
 
@@ -164,7 +200,7 @@ contract PositionWorthFacet {
 
     /// @dev The loan's figures from the reads its settlement uses; each one
     ///      that refuses is left unknown.
-    function _figures(PositionWorth memory w) private view {
+    function _figures(PositionWorth memory w, LibVaipakam.Loan storage loan) private view {
         address self = address(this);
         try RepayFacet(self).calculateRepaymentAmount(w.loanId) returns (uint256 owed) {
             w.owedNow = owed;
@@ -175,28 +211,50 @@ contract PositionWorthFacet {
             w.graceEnd = uint64(grace);
             w.pastDue = w.status == LibVaipakam.LoanStatus.Active && block.timestamp > due;
         } catch {}
-        try RiskFacet(self).calculateLTV(w.loanId) returns (uint256 ltv) {
-            try RiskFacet(self).calculateHealthFactor(w.loanId) returns (uint256 hf) {
-                (w.ltvBps, w.healthFactor, w.riskKnown) = (ltv, hf, true);
-            } catch {}
-        } catch {}
+        (bool ltvKnown, uint256 ltv) = LibCollateralFigures.ltvBps(loan);
+        (bool hfKnown, uint256 hf) = LibCollateralFigures.healthFactor(loan);
+        if (ltvKnown && hfKnown) (w.ltvBps, w.healthFactor, w.riskKnown) = (ltv, hf, true);
         try OracleFacet(self).getEffectiveLiquidityTier(w.principalAsset) returns (uint8 t) {
             w.principalTier = t;
         } catch {}
-        try OracleFacet(self).getEffectiveLiquidityTier(w.collateralAsset) returns (uint8 t) {
-            w.collateralTier = t;
-        } catch {}
-        if (w.owedKnown) {
-            try NumeraireValueFacet(self).getNumeraireValue(w.collateralAsset, w.collateralAmount, false)
-                returns (uint256 cv)
-            {
-                try NumeraireValueFacet(self).getNumeraireValue(w.principalAsset, w.owedNow, true)
-                    returns (uint256 dv)
-                {
-                    (w.collateralValue, w.debtValue, w.valueKnown) = (cv, dv, true);
-                } catch {}
+        bool cvKnown;
+        uint256 cv;
+        if (w.collateralKind == LibVaipakam.CollateralKind.Basket) {
+            // The whole basket is known only when every leg is.
+            cvKnown = true;
+            for (uint256 i; i < w.collateralLegs.length; ++i) {
+                cvKnown = cvKnown && w.collateralLegs[i].valueKnown;
+                cv += w.collateralLegs[i].value;
+            }
+        } else {
+            (cvKnown, cv, w.collateralTier) = _valueAndTier(w.collateralAsset, w.collateralAmount);
+        }
+        if (w.owedKnown && cvKnown) {
+            try NumeraireValueFacet(self).getNumeraireValue(w.principalAsset, w.owedNow, true) returns (uint256 dv) {
+                (w.collateralValue, w.debtValue, w.valueKnown) = (cv, dv, true);
             } catch {}
         }
+    }
+
+    /// @dev Each leg of a basket with its own value and tier.
+    function _legs(PositionWorth memory w, LibVaipakam.BasketLeg[] memory legs) private view {
+        w.collateralLegs = new LegWorth[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            LegWorth memory l = w.collateralLegs[i];
+            (l.asset, l.amount) = (legs[i].asset, legs[i].amount);
+            (l.valueKnown, l.value, l.tier) = _valueAndTier(l.asset, l.amount);
+        }
+    }
+
+    /// @dev What `amount` of `asset` is worth as collateral now, when its
+    ///      price can be read, and the asset's effective liquidity tier.
+    function _valueAndTier(address asset, uint256 amount) private view returns (bool known, uint256 value, uint8 tier) {
+        try NumeraireValueFacet(address(this)).getNumeraireValue(asset, amount, false) returns (uint256 v) {
+            (known, value) = (true, v);
+        } catch {}
+        try OracleFacet(address(this)).getEffectiveLiquidityTier(asset) returns (uint8 t) {
+            tier = t;
+        } catch {}
     }
 
     /// @dev What is held for, claimable by and owed ahead of the holder.
@@ -293,5 +351,386 @@ contract PositionWorthFacet {
         uint256 tokenId;
         uint256 amount;
         uint256 quantity;
+    }
+
+    // ─── The position summary (moved whole from MetricsFacet in #4537) ──────────
+
+    /// @notice Live snapshot of everything an NFT-holder needs to know about
+    ///         the position represented by a Vaipakam position NFT — the
+    ///         loan's current state, what's locked in vault against it,
+    ///         and what (if anything) is claimable right now.
+    /// @dev    Pure view. Consumed by:
+    ///           1. `VaipakamNFTMetadataFacet.tokenURI` for marketplace metadata
+    ///              (OpenSea reads the JSON returned there).
+    ///           2. The frontend's NFT verifier UI for a structured render
+    ///              that doesn't need to parse JSON.
+    ///         Reads from `loan` storage when `loanId != 0` so a partial-
+    ///         fill NFT shows the matched principal/rate/collateral, NOT
+    ///         the lender offer's range bounds. Pre-Range-Orders the NFT
+    ///         derived from `offer.amount`; that's incorrect after PR3-B.
+    // forge-lint: disable-next-line(pascal-case-struct)
+    struct NFTPositionSummary {
+        uint256 tokenId;
+        uint256 offerId;
+        uint256 loanId;
+        bool isLender;
+        LibVaipakam.LoanPositionStatus nftStatus;
+        LibVaipakam.LoanStatus loanStatus;
+        // The realized loan terms (or offer terms for offer-only NFTs,
+        // though Phase 1 only mints NFTs at loan-init).
+        address principalAsset;
+        // #2957 — the lent asset's kind: ERC20 for a loan, ERC721 / ERC1155
+        // for a rental. A rental has no collateral leg (#2949), so every
+        // collateral field below is empty for it.
+        LibVaipakam.AssetType principalAssetType;
+        string principalSymbol;        // ERC-20 symbol; an NFT's contract name
+        uint8 principalDecimals;       // 0 for an NFT
+        // The lent amount for a loan. For a rental it is the DAILY RENTAL
+        // FEE, in the prepay asset below, never an amount of the NFT.
+        uint256 principalAmount;
+        uint256 principalTokenId;      // the rented NFT (rental only)
+        uint256 principalQuantity;     // ERC-1155 units rented (rental only)
+        // The rental's prepay asset and what the borrower prepaid in it (the
+        // rental fees, then the buffer). Empty for a loan.
+        address prepayAsset;
+        string  prepaySymbol;
+        uint8   prepayDecimals;
+        uint256 prepayAmount;
+        uint256 bufferAmount;
+        uint256 interestRateBps;
+        uint256 durationDays;
+        address collateralAsset;
+        string collateralSymbol;
+        uint8 collateralDecimals;
+        uint256 collateralAmount;
+        LibVaipakam.AssetType collateralAssetType;
+        // Live vault + claim state.
+        uint256 collateralLockedNow;     // collateral still in borrower vault against this loan; 0 once claimed/forfeit
+        address claimableAsset;          // asset the holder receives at terminal (0x0 if none)
+        uint256 claimableAmount;
+        // #2957 — the claim's own shape, read from its claim row, so a renderer
+        // scales and names the claim by the asset it is actually in (a rental's
+        // claim is in the prepay token; a lender's can be the collateral after
+        // an in-kind default) instead of guessing from the holder's role.
+        LibVaipakam.AssetType claimableAssetType;
+        string  claimableSymbol;         // ERC-20 symbol; an NFT's contract name; "" if none
+        uint8   claimableDecimals;       // 0 for an NFT or no claim
+        uint256 claimableTokenId;        // NFT claim only
+        uint256 claimableQuantity;       // ERC-1155 claim only
+        bool    isClaimable;             // !claim.claimed && something to claim
+        // #954 (§2.3) — borrower-side frozen swap-to-repay principal SURPLUS lane
+        // (parked in loan.borrower's vault for THIS holder when the holder was
+        // sanctioned at the swap-to-repay-full close). A SECOND claimable lane
+        // in the principal asset, distinct from the collateral `claimableAmount`
+        // above — a claim can owe BOTH. Discoverable here because this view is
+        // keyed by the position NFT (current holder), not the stored borrower.
+        address surplusClaimAsset;       // principal asset of the frozen surplus (0x0 if none)
+        uint256 surplusClaimAmount;      // pending surplus amount; 0 once claimed / none
+        uint256 createdAt;               // Unix timestamp from offer.createdAt — display_type "date"
+        uint256 chainId;
+        // #3667 part D / #3760 — a lender position with an open advance: what
+        // is owed on it now (its principal and its interest to this moment,
+        // in the principal asset), paid ahead of the holder from what next
+        // arrives for the position. 0 when none is open.
+        bool    advanceOpen;
+        uint256 advanceOwed;
+        // A lender claim recorded but not yet split with an open advance (a
+        // leg still parked in the payer's vault, or a fallback waiting for
+        // its retry): the holder's part is not known until it is, so
+        // `claimableAmount` reads 0 and this says why.
+        bool    claimSplitPending;
+        // #4537 — the kind of collateral, and a basket's legs as they stand
+        // now, in the leg record's order. For a basket every single
+        // collateral field above is empty and the legs state each asset;
+        // for any other collateral this list is empty. A leg is locked while
+        // the loan is open, so its amount is also what is locked now, and a
+        // closed or retired position's legs state their assets with no amount.
+        LibVaipakam.CollateralKind collateralKind;
+        CollateralLegSummary[] collateralLegs;
+    }
+
+    /// @notice #4537 — one leg of a basket, as {NFTPositionSummary} states it.
+    // forge-lint: disable-next-line(pascal-case-struct)
+    struct CollateralLegSummary {
+        address asset;
+        string symbol;
+        uint8 decimals;
+        uint256 amount;
+    }
+
+    /// @notice Full position summary for a Vaipakam position NFT.
+    /// @param tokenId Position NFT id (works for both lender + borrower
+    ///                NFTs; the `isLender` flag in the return shape
+    ///                disambiguates).
+    /// @return s     The structured summary; see {NFTPositionSummary}.
+    // forge-lint: disable-next-line(mixed-case-function)
+    function getNFTPositionSummary(uint256 tokenId)
+        external
+        view
+        returns (NFTPositionSummary memory s)
+    {
+        LibPositionNFT.ERC721Storage storage es = LibPositionNFT._storage();
+        // Reverts for a never-minted id. A retired token (closed position,
+        // kept by its holder as a receipt) still summarises, so it renders.
+        if (LibPositionNFT.core().holderOf(tokenId) == address(0)) revert("NFT does not exist");
+
+        s.tokenId = tokenId;
+        s.offerId = es.offerIds[tokenId];
+        s.loanId = es.loanIds[tokenId];
+        s.isLender = es.isLenderRoles[tokenId];
+        s.nftStatus = es.nftStatuses[tokenId];
+        s.chainId = block.chainid;
+
+        LibVaipakam.Storage storage vs = LibVaipakam.storageSlot();
+        LibVaipakam.Offer storage offer = vs.offers[s.offerId];
+        // #3851 — a loan opened from an offer that was never stored has offer
+        // id 0, whose row is empty: its position was created when the loan
+        // started, never at time 0.
+        s.createdAt = s.offerId == 0 && s.loanId != 0
+            ? vs.loans[s.loanId].startTime
+            : offer.createdAt;
+        // #3205 — a retired token is a receipt of a closed position: it names
+        // its offer, loan, side, the loan's REAL lifecycle state and what was
+        // lent and pledged (assets and their kinds, which the identity traits
+        // render), and no live figure (no principal, collateral or claim), so
+        // a marketplace cannot show it as the live position it once was, nor
+        // as an active loan (#3318 Codex r4).
+        if (es.retired[tokenId]) {
+            _retiredIdentity(s, vs, offer);
+            return s;
+        }
+
+        // Resolve realized loan terms when a loan exists (the common case
+        // since Phase 1 only mints NFTs at loan-init); otherwise fall back
+        // to the offer's bounds as a defensive default.
+        if (s.loanId != 0) {
+            LibVaipakam.Loan storage loan = vs.loans[s.loanId];
+            s.loanStatus = loan.status;
+            s.principalAsset = loan.principalAsset;
+            s.principalAssetType = loan.assetType;
+            s.principalAmount = loan.principal;
+            s.principalTokenId = loan.tokenId;
+            s.principalQuantity = loan.quantity;
+            s.prepayAsset = loan.prepayAsset;
+            s.prepayAmount = loan.prepayAmount;
+            s.bufferAmount = loan.bufferAmount;
+            s.interestRateBps = loan.interestRateBps;
+            s.durationDays = loan.durationDays;
+            (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k) = LibMetricsTypes.collateralOf(loan);
+            (s.collateralAsset, s.collateralAmount, s.collateralAssetType) = (c.asset, c.amount, c.assetType);
+            s.collateralKind = k;
+            if (k == LibVaipakam.CollateralKind.Basket) _summaryLegs(s, LibLoanCollateral.legs(loan), true);
+        } else {
+            s.principalAsset = offer.lendingAsset;
+            s.principalAssetType = offer.assetType;
+            s.principalAmount = offer.amount;
+            s.principalTokenId = offer.tokenId;
+            s.principalQuantity = offer.quantity;
+            s.prepayAsset = offer.prepayAsset;
+            s.interestRateBps = offer.interestRateBps;
+            s.durationDays = offer.durationDays;
+            (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k) = LibMetricsTypes.collateralOf(offer);
+            (s.collateralAsset, s.collateralAmount, s.collateralAssetType) = (c.asset, c.amount, c.assetType);
+            s.collateralKind = k;
+            if (k == LibVaipakam.CollateralKind.Basket) _summaryLegs(s, LibLoanCollateral.legs(offer), true);
+        }
+
+        // Symbol + decimals — try/catch each so any non-standard token
+        // doesn't block the whole tokenURI render. Falls back to "?" /
+        // 18 which is what a marketplace would render anyway for a
+        // contract that doesn't implement IERC20Metadata.
+        (s.principalSymbol, s.principalDecimals) =
+            _assetMeta(s.principalAsset, s.principalAssetType);
+        // #2957 — a rental has no collateral leg (#2949): its collateral
+        // fields are left empty rather than read as an ERC-20 at address 0.
+        if (s.collateralKind == LibVaipakam.CollateralKind.Basket) {
+            // Each leg carries its own symbol and decimals.
+        } else if (s.principalAssetType == LibVaipakam.AssetType.ERC20) {
+            (s.collateralSymbol, s.collateralDecimals) =
+                _assetMeta(s.collateralAsset, s.collateralAssetType);
+        } else {
+            (s.prepaySymbol, s.prepayDecimals) = _erc20Meta(s.prepayAsset);
+        }
+
+        // Claim state — read whichever side this NFT represents.
+        if (s.loanId != 0) {
+            LibVaipakam.ClaimInfo storage claim = s.isLender
+                ? vs.lenderClaims[s.loanId]
+                : vs.borrowerClaims[s.loanId];
+            s.claimableAsset = claim.asset;
+            // #1209 — a lender NFT shows what its holder is paid: the row less
+            // the part the terminal split moves to past sellers.
+            s.claimableAmount = s.isLender
+                ? LibInterestLedger.holderClaimAmount(vs, s.loanId)
+                : claim.amount;
+            if (claim.asset != address(0)) {
+                s.claimableAssetType = claim.assetType;
+                (s.claimableSymbol, s.claimableDecimals) =
+                    _assetMeta(claim.asset, claim.assetType);
+                s.claimableTokenId = claim.tokenId;
+                s.claimableQuantity = claim.quantity;
+            }
+            // A claim is actionable when it's been recorded (claim.asset != 0)
+            // and not yet collected. Mirrors the gate in claimAsLender /
+            // claimAsBorrower; doesn't capture every nuance (heldForLender,
+            // rental-NFT-return) but is the right top-line signal for the
+            // marketplace card.
+            s.isClaimable = claim.asset != address(0) && !claim.claimed;
+
+            // An open advance is paid ahead of the holder (#3760). While it
+            // is open a recorded lender row has not been split yet, so the
+            // holder's part is not known: state that, never the whole row.
+            if (s.isLender && vs.advances[s.loanId].open) {
+                s.advanceOpen = true;
+                s.advanceOwed = _advanceOwedNow(s.loanId);
+                if (s.isClaimable) {
+                    s.claimSplitPending = true;
+                    s.claimableAmount = 0;
+                }
+            }
+
+            // Borrower-side: the frozen swap-surplus lane (#954 §2.3).
+            // Surfaced here so a delisted
+            // transferee holder (this NFT's owner) can discover the surplus even
+            // though it sits in the STORED borrower's vault and isn't in their
+            // `userLoanIds` index.
+            if (!s.isLender) {
+                LibVaipakam.ClaimInfo storage sc = vs.borrowerSurplusClaims[s.loanId];
+                if (!sc.claimed && sc.amount > 0) {
+                    s.surplusClaimAsset = sc.asset;
+                    s.surplusClaimAmount = sc.amount;
+                    // A pending surplus alone makes the position actionable.
+                    s.isClaimable = true;
+                }
+            }
+
+            // Locked-collateral signal: still in vault against this loan
+            // until terminal + claimed/forfeit. Conservative: shows
+            // `loan.collateralAmount` while loan is Active or
+            // FallbackPending; zero once the loan is in any terminal
+            // state (the actual vault accounting at terminal is
+            // governed by the swap / claim path and not directly
+            // reflected by a single mapping read).
+            if (
+                s.loanStatus == LibVaipakam.LoanStatus.Active ||
+                s.loanStatus == LibVaipakam.LoanStatus.FallbackPending
+            ) {
+                s.collateralLockedNow = s.collateralAmount;
+            }
+        }
+    }
+
+    /// @dev #4537 — a basket's legs into the summary, each with its own
+    ///      symbol and decimals; `live` false leaves the amounts at zero (a
+    ///      retired receipt states no live figure).
+    function _summaryLegs(NFTPositionSummary memory s, LibVaipakam.BasketLeg[] memory legs, bool live) private view {
+        s.collateralLegs = new CollateralLegSummary[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            CollateralLegSummary memory out = s.collateralLegs[i];
+            out.asset = legs[i].asset;
+            (out.symbol, out.decimals) = _erc20Meta(legs[i].asset);
+            if (live) out.amount = legs[i].amount;
+        }
+    }
+
+    /// @dev What an open advance on `loanId` is owed now: its principal and
+    ///      its interest brought to this moment, from the advance's own read.
+    function _advanceOwedNow(uint256 loanId) private view returns (uint256) {
+        (LibVaipakam.Advance memory a, uint256 interestNow) = LenderSideFacet(address(this)).getAdvance(loanId);
+        return a.principalOwed + interestNow;
+    }
+
+    /// @dev The identity a retired receipt keeps: the loan's status and the
+    ///      lent and pledged assets with their kinds and symbols (from the
+    ///      loan, or the offer when no loan exists). Every amount stays zero.
+    ///      Its position status reads `LoanClosed` whatever was stored when it
+    ///      retired (#3339): a retired token governs no claim, and some paths
+    ///      retire a token without first marking it closed (a zero-residual
+    ///      matched loan's borrower token), so passing the stored status
+    ///      through would let a transferable receipt read as governing
+    ///      claim rights. The loan's real lifecycle stays in `loanStatus`.
+    function _retiredIdentity(
+        NFTPositionSummary memory s,
+        LibVaipakam.Storage storage vs,
+        LibVaipakam.Offer storage offer
+    ) private view {
+        s.nftStatus = LibVaipakam.LoanPositionStatus.LoanClosed;
+        if (s.loanId != 0) {
+            LibVaipakam.Loan storage loan = vs.loans[s.loanId];
+            s.loanStatus = loan.status;
+            s.principalAsset = loan.principalAsset;
+            s.principalAssetType = loan.assetType;
+            (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k) = LibMetricsTypes.collateralOf(loan);
+            (s.collateralAsset, s.collateralAssetType) = (c.asset, c.assetType);
+            s.collateralKind = k;
+            if (k == LibVaipakam.CollateralKind.Basket) _summaryLegs(s, LibLoanCollateral.legs(loan), false);
+            s.prepayAsset = loan.prepayAsset;
+        } else {
+            s.principalAsset = offer.lendingAsset;
+            s.principalAssetType = offer.assetType;
+            (LibLoanCollateral.Single memory c, LibVaipakam.CollateralKind k) = LibMetricsTypes.collateralOf(offer);
+            (s.collateralAsset, s.collateralAssetType) = (c.asset, c.assetType);
+            s.collateralKind = k;
+            if (k == LibVaipakam.CollateralKind.Basket) _summaryLegs(s, LibLoanCollateral.legs(offer), false);
+            s.prepayAsset = offer.prepayAsset;
+        }
+        (s.principalSymbol, s.principalDecimals) = _assetMeta(s.principalAsset, s.principalAssetType);
+        if (s.collateralKind == LibVaipakam.CollateralKind.Basket) {
+            // Each leg carries its own symbol and decimals.
+        } else if (s.principalAssetType == LibVaipakam.AssetType.ERC20) {
+            (s.collateralSymbol, s.collateralDecimals) = _assetMeta(s.collateralAsset, s.collateralAssetType);
+        } else {
+            (s.prepaySymbol, s.prepayDecimals) = _erc20Meta(s.prepayAsset);
+        }
+    }
+
+    /// @dev Best-effort ERC-20 symbol + decimals lookup. Falls back to
+    ///      `("?" , 18)` when the asset doesn't implement IERC20Metadata
+    ///      (rare on production tokens but possible on bespoke deploys).
+    /// @dev #2957 — symbol and decimals for an asset of a known kind. An
+    ///      ERC-20 reads its own metadata; an NFT shows its contract name and
+    ///      has no decimals, so it is never scaled as a fungible amount.
+    function _assetMeta(address asset, LibVaipakam.AssetType kind)
+        private
+        view
+        returns (string memory symbol, uint8 decimals)
+    {
+        if (kind == LibVaipakam.AssetType.ERC20) return _erc20Meta(asset);
+        return (_erc721Name(asset), 0);
+    }
+
+    function _erc20Meta(address asset)
+        private
+        view
+        returns (string memory symbol, uint8 decimals)
+    {
+        if (asset == address(0)) return ("", 18);
+        try IERC20Metadata(asset).symbol() returns (string memory s) {
+            symbol = s;
+        } catch {
+            symbol = "?";
+        }
+        // Read through the one rule (#4497): an unreadable answer, or one no
+        // decimals can be, falls back to 18 like a revert, never reverts.
+        (bool decOk, uint8 d) = LibNumeraireValue.tryTokenDecimals(asset);
+        decimals = decOk ? d : 18;
+    }
+
+    /// @dev Best-effort ERC-721 collection name lookup for NFT-collateral
+    ///      offers. ERC-721 metadata is optional; falls back to "?".
+    function _erc721Name(address asset)
+        private
+        view
+        returns (string memory)
+    {
+        if (asset == address(0)) return "";
+        // Interface signature `name() returns (string)` — same selector
+        // as IERC20Metadata.name, which we reuse here to avoid a second
+        // import.
+        try IERC20Metadata(asset).symbol() returns (string memory s) {
+            return s;
+        } catch {
+            return "?";
+        }
     }
 }

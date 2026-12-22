@@ -3154,7 +3154,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      the weakest-leg share, the opening cap and verdict, the stamps
     ///      and the health and borrowing-power reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](17);
+        s = new bytes4[](18);
         s[0] = BasketFacet.setBasketsEnabled.selector;
         s[1] = BasketFacet.basketsEnabled.selector;
         s[2] = BasketFacet.getLoanCollateral.selector;
@@ -3172,6 +3172,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[14] = BasketFacet.basketValueOf.selector;
         s[15] = BasketFacet.setBasketLowestTier.selector;
         s[16] = BasketFacet.getBasketLowestTier.selector;
+        s[17] = BasketFacet.basketRoutesCarried.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the
@@ -3463,10 +3464,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one
-    ///      public read of a position token's worth and its blocks.
+    ///      public read of a position token's worth and its blocks, and
+    ///      the position's summary, which `tokenURI` renders (#4537).
     function _getPositionWorthSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](1);
+        s = new bytes4[](2);
         s[0] = PositionWorthFacet.positionWorth.selector;
+        s[1] = PositionWorthFacet.getNFTPositionSummary.selector;
     }
 
     /// @dev Selectors for `LenderAdvanceFacet` (#3760) — the advance's
@@ -3707,7 +3710,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         offer-principal-lock impl PR adds the lock create /
     ///         decrement / release surface.
     function _getEncumbranceMutateFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](15);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566, 2026-06-13) — offer-principal lock selectors.
         s[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -3734,6 +3737,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #2795 — pay a held borrower extra out on an obligation handover
         // (PrecloseFacet EIP-170 host).
         s[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
+        // #4537 — a closing repayment's return of the collateral.
+        s[14] = EncumbranceMutateFacet.returnBorrowerCollateral.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.
@@ -5929,7 +5934,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getMetricsSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](51);
+        s = new bytes4[](50);
         s[0] = MetricsFacet.getProtocolTVL.selector;
         s[1] = MetricsFacet.getProtocolStats.selector;
         s[2] = MetricsFacet.getUserCount.selector;
@@ -5970,11 +5975,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // the keeper-bot's `offerMatcher` detector to enumerate the
         // order book each tick.
         s[32] = MetricsFacet.getActiveOffersPaginated.selector;
-        // Position-NFT live summary — single source of truth for
-        // marketplace `tokenURI` rendering AND the frontend's NFT
-        // verifier UI. Returns realized loan terms, locked collateral,
-        // and claim state in one structured read.
-        s[33] = MetricsFacet.getNFTPositionSummary.selector;
+        s[33] = MetricsFacet.getLifetimeLendingAssets.selector; // #1832
         // AnalyticalGettersDesign §3.2 — rolling-window per-asset
         // treasury accrual. Overload of the legacy
         // `getRevenueStats(uint256)` at index 7; selector hashed
@@ -6026,7 +6027,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // the `ownerOf`-liveness heuristic.
         s[48] = MetricsFacet.getOfferState.selector;
         s[49] = MetricsFacet.isSaleVehicleLoan.selector; // #1503 item 26
-        s[50] = MetricsFacet.getLifetimeLendingAssets.selector; // #1832
     }
 
     /// AnalyticalGettersDesign §3.1 — per-user dashboard surface. One

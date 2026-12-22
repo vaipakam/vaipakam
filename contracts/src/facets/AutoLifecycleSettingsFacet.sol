@@ -299,6 +299,16 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
 
         _validateExtendCaps(enabled, minRateBps, maxRateBps, maxNewExpiry);
         if (enabled && br.instructions.repayAtDue) revert DueDatePlanExists(0);
+        if (enabled) {
+            // #4537 — a basket loan is not extended in place, so a limit that
+            // could never run is refused where it is set.
+            uint256[] memory loans = LibBorrowing.countedLoans(s, b);
+            for (uint256 i; i < loans.length; ++i) {
+                if (LibLoanCollateral.isBasket(s.loans[loans[i]])) {
+                    revert LibLoanCollateral.BasketNotSupported(msg.sig);
+                }
+            }
+        }
 
         LibStandingInstructions.promoteExtend(s, b, br);
         LibVaipakam.BorrowerExtendLimits memory next = LibVaipakam.BorrowerExtendLimits({
@@ -416,7 +426,11 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         _validateExtendCaps(enabled, minRateBps, maxRateBps, maxNewExpiry);
         // #3760 — an advance needs a firm due date: no extension consent while
         // the position carries one (LenderCashOutDesign §6.5).
-        if (enabled) LibAdvance.requireUnlocked(s, loanId);
+        if (enabled) {
+            LibAdvance.requireUnlocked(s, loanId);
+            // #4537 — a basket loan is not extended in place.
+            if (LibLoanCollateral.isBasket(loan)) revert LibLoanCollateral.BasketNotSupported(msg.sig);
+        }
 
         s.autoExtendLenderCaps[loanId] = LibVaipakam.AutoExtendCaps({
             enabled: enabled,

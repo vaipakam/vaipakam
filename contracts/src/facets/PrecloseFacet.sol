@@ -378,15 +378,11 @@ contract PrecloseFacet is
                 );
             }
 
-            // Record borrower's claimable (collateral stays in borrower's vault)
-            s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-                asset: LibLoanCollateral.asset(loan),
-                amount: LibLoanCollateral.amount(loan),
-                assetType: LibLoanCollateral.assetType(loan),
-                tokenId: LibLoanCollateral.tokenId(loan),
-                quantity: LibLoanCollateral.quantity(loan),
-                claimed: false
-            });
+            // The collateral goes back to the borrower position: a claim row,
+            // or a basket's assets returned in kind (one host for both).
+            LibFacet.crossFacetCall(
+                abi.encodeCall(EncumbranceMutateFacet.returnBorrowerCollateral, (loanId)), bytes4(0)
+            );
 
             LibPreclose.setLoanClaimable(loan, loanId);
             // T-086 — the active prepay listing was already cleared at the top
