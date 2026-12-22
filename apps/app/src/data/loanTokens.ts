@@ -27,7 +27,11 @@ const REFRESH_MS = 30_000;
 export type LoanTokens = Pick<
   IndexedLoan,
   'lendingAsset' | 'assetType' | 'tokenId' | 'collateralAsset' | 'collateralAssetType' | 'collateralTokenId'
->;
+> & {
+  /** What the loan holds of that collateral, in the same read: an amount means
+   *  nothing without its token's decimals, so the two are never mixed. */
+  collateralAmount: string;
+};
 
 export async function readLoanTokens(client: PublicClient, diamond: Address, loanId: number): Promise<LoanTokens> {
   const d = (await client.readContract({
@@ -43,6 +47,7 @@ export async function readLoanTokens(client: PublicClient, diamond: Address, loa
     collateralAsset: String(d.collateralAsset),
     collateralAssetType: Number(d.collateralAssetType),
     collateralTokenId: String(d.collateralTokenId),
+    collateralAmount: String(d.collateralAmount),
   };
 }
 
@@ -72,18 +77,27 @@ export async function assertCollateralTokenLive(p: {
   onChanged: () => void;
 }): Promise<void> {
   const now = await readLoanTokens(p.client, p.diamond, p.loanId);
-  if (
-    now.collateralAsset.toLowerCase() !== p.expected.collateralAsset.toLowerCase() ||
-    now.collateralAssetType !== p.expected.collateralAssetType
-  ) {
+  if (!sameCollateral(now, p.expected)) {
     p.onChanged();
     throw new Error(copy.errors.collateralTokenChanged);
   }
 }
 
-/** The row with the loan's own tokens in place of its own. */
+/** Whether two records name the same collateral, so an amount from one may be
+ *  shown under the other's token. */
+export function sameCollateral(
+  a: Pick<LoanTokens, 'collateralAsset' | 'collateralAssetType'>,
+  b: Pick<LoanTokens, 'collateralAsset' | 'collateralAssetType'>,
+): boolean {
+  return a.collateralAsset.toLowerCase() === b.collateralAsset.toLowerCase() && a.collateralAssetType === b.collateralAssetType;
+}
+
+/** The row with the loan's own tokens in place of its own. The row keeps its
+ *  own collateral amount while it names the same collateral; a row recorded
+ *  before the collateral was exchanged takes the amount read with the token. */
 export function withLoanTokens<T extends LoanTokens | null | undefined>(row: T, tokens: LoanTokens | undefined): T {
-  return row && tokens ? { ...row, ...tokens } : row;
+  if (!row || !tokens) return row;
+  return { ...row, ...tokens, collateralAmount: sameCollateral(row, tokens) ? row.collateralAmount : tokens.collateralAmount };
 }
 
 /** The ERC-20 whose details each side's amounts use: absent until the loan's

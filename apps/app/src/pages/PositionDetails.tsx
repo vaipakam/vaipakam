@@ -124,7 +124,7 @@ import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
 import { BasketTopUpCard } from '../components/BasketTopUpCard';
-import { amountTokens, assertCollateralTokenLive, useLoanTokens, withLoanTokens } from '../data/loanTokens';
+import { amountTokens, assertCollateralTokenLive, sameCollateral, useLoanTokens, withLoanTokens } from '../data/loanTokens';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -537,6 +537,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // pre-match collateral as still locked.
         principal: live.principal,
         collateralAmount: live.collateralAmount,
+        // The collateral that amount is of: the two are only shown together.
+        collateralAsset: live.collateralAsset as string,
+        collateralAssetType: live.collateralAssetType,
       };
     },
   });
@@ -1401,7 +1404,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     liveRead
       ? {
           principal: liveRead.principal.toString(),
-          collateralAmount: liveRead.collateralAmount.toString(),
+          // The row's token comes from its own read; an amount read under
+          // another token is left out until both reads agree.
+          ...(sameCollateral(liveRead, loan.data)
+            ? { collateralAmount: liveRead.collateralAmount.toString() }
+            : {}),
         }
       : null;
   const row = {
