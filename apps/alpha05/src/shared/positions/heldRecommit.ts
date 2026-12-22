@@ -3,9 +3,14 @@
  * made. What such a loan pays its lender side while it runs (a partial
  * repayment, a rental day, a periodic sale's proceeds) is held in the lender's
  * vault for the position's claim. When the loan came from the owner's own
- * Auto-lend slot, `recommitHeldToIntent` moves everything held at that moment
- * into the owner's lending balance in that token, which all their Auto-lend
- * slots lending it share, so it can be lent again while the loan runs.
+ * Auto-lend slot, `recommitHeldToIntent` takes everything held at that moment
+ * and sets the principal in it aside in the owner's lending balance in that
+ * token, which all their Auto-lend slots lending it share, so it can be lent
+ * again while the loan runs. The owner's vault divides the amount: interest is
+ * set aside too only where the owner's signed renewal terms say so, and stays
+ * free in the vault otherwise. How much of a held amount is interest is not
+ * readable before the step, so the review states the rule and the outcome
+ * states both measured amounts.
  *
  * The app cannot read which slot a loan came from: the protocol keeps that
  * record private. So the step is offered only when the protocol's own dry run
@@ -107,6 +112,7 @@ export function recommitReceipt(r: RecommitReview, amount: (v: bigint) => string
     rows: [
       { label: text('heldRecommit.rowAmount'), value: { kind: 'text', text: r.held === null ? text('receipt.unknown') : amount(r.held) }, binding: false },
       { label: text('heldRecommit.rowWhere'), value: { kind: 'text', text: text('heldRecommit.whereValue') }, binding: false },
+      { label: text('heldRecommit.rowInterest'), value: { kind: 'text', text: text('heldRecommit.interestValue') }, binding: false },
     ],
     consequences: [text('heldRecommit.amountAtRun'), text('heldRecommit.staysInVault'), text('heldRecommit.slotTerms'), text('heldRecommit.noClaim'), text('heldRecommit.loanUnchanged')],
     prompts: 1,
@@ -116,7 +122,10 @@ export function recommitReceipt(r: RecommitReview, amount: (v: bigint) => string
 
 /** The step's record, from the Diamond's own log. */
 export interface Recommitted {
+  /** What was set aside in the lending balance. */
   amount: bigint;
+  /** Interest the owner's terms left out: free in their vault. */
+  leftFree: bigint;
   slot: number;
   /** The slot owner's lending balance in that asset after the step. */
   newBalance: bigint;
@@ -129,17 +138,19 @@ export function recommitted(logs: readonly Log[], diamond: Hex, loanId: bigint):
   const events = parseEventLogs({ abi: INTENT, logs: own, eventName: 'HeldRecommittedToIntent', strict: false }) as unknown as Parsed[];
   const hit = events.find((e) => BigInt(e.args.loanId as bigint) === loanId);
   if (!hit) return null;
-  return { amount: BigInt(hit.args.amount as bigint), slot: Number(hit.args.slot), newBalance: BigInt(hit.args.newBalance as bigint) };
+  return { amount: BigInt(hit.args.amount as bigint), leftFree: BigInt(hit.args.leftFree as bigint), slot: Number(hit.args.slot), newBalance: BigInt(hit.args.newBalance as bigint) };
 }
 
-/** RB-CONFIDENCE — the outcome: what the transaction's own record says went
- *  into the lending balance, never the reviewed figure. */
+/** RB-CONFIDENCE — the outcome: what the transaction's own record says was
+ *  set aside in the lending balance and what stayed free in the vault, never
+ *  the reviewed figure. */
 export function measureRecommit(r: RecommitReview, logs: readonly Log[], diamond: Hex, amount: (v: bigint) => string, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
   const done = recommitted(logs, diamond, r.loanId);
   if (done === null) return [{ status: 'not-done', label: format('heldRecommit.title', { id: r.loanId.toString() }), reason: text('heldRecommit.notDone') }];
   return [
     { status: 'done', label: format('heldRecommit.legDone', { amount: amount(done.amount), slot: String(done.slot + 1) }) },
+    { status: 'done', label: format(done.leftFree === 0n ? 'heldRecommit.legFreeNone' : 'heldRecommit.legFree', { amount: amount(done.leftFree) }) },
     { status: 'done', label: format('heldRecommit.legBalance', { amount: amount(done.newBalance) }) },
   ];
 }

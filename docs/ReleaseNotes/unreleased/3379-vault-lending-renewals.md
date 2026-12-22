@@ -12,7 +12,7 @@ The rule for widening a row without a fresh owner proof is one shared helper in 
 
 The launch list's row for this rule now reads on, and every network expects it.
 
-The Auto-lend form and its review now say so: the vault applies the signed limit, the interest choice and the end date, a limit of 0 stops re-lending even with the re-lend setting on, and interest left out stays the owner's.
+The Auto-lend form and its review now say so: the vault applies the signed limit, the interest choice and the end date, a limit of 0 stops re-lending even with the re-lend setting on, and interest left out stays the owner's. "Lend this again", the owner's own step for a payment a running loan already made, says the same before it is signed: interest goes into the lending balance only if the signed terms put interest back, and otherwise stays free in the vault. Its result shows both amounts, what was set aside and what stayed free.
 
 Advances #3379.
 
