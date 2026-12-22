@@ -46,7 +46,7 @@ import { reportSendError } from './submissionQueue';
 import { readCutoffMs, runIndex, RUN_DEADLINE_MARGIN_MS } from './runWindow';
 import { pagedWalk, rotate } from './rotate';
 import { getChainConfigs } from './env';
-import { gateOf, sendChecked, withAttempt } from './attempt';
+import { gateOf, sendChecked, withAttempt, type Attemptable } from './attempt';
 import { buildKeeperContext, describeFlagValue, isKeeperEnabled, type KeeperContext } from './keeper';
 import {
   orchestrateServerQuotes,
@@ -408,6 +408,9 @@ function baseUnitsForSizePad(
   return num / (padPrice * 1_000_000n);
 }
 
+/** What a send is made with. */
+type SendContext = Attemptable & Pick<KeeperContext, 'notAfterMs'>;
+
 /** One asset's tier record. */
 async function readConfidenceView(client: PublicClient, diamond: Address, asset: Address): Promise<ConfidenceView> {
   return toConfidenceView(
@@ -644,8 +647,10 @@ async function runRelayForChain(
   // signer of readings, steps and holds. Reads work without the key (0x is
   // then not asked); every send needs `isKeeperEnabled` and its own switch.
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs });
-  // What an asset's hold is judged with: the signer where there is one.
-  const signer = ctx ?? { client, wallet: undefined as never, notAfterMs: deadlineMs };
+  // What an asset's hold is judged with. A keeper that cannot sign still judges
+  // it, on one provider like any attempt, and `holdBlocker` stops the send.
+  const unsigned = (on: PublicClient) => ({ client: on, wallet: undefined as never, notAfterMs: deadlineMs });
+  const signer: SendContext = ctx ?? { ...unsigned(client), over: unsigned };
   const cannotSign = !isKeeperEnabled(env) || ctx === null ? 'the keeper cannot sign' : null;
   const readingBlocker =
     cannotSign ??
@@ -730,7 +735,7 @@ async function runRelayForChain(
   const cache = newTickCache();
   let submits = 0;
 
-  const send = async (fn: 'recordReading' | 'callStep' | 'holdTier', args: readonly unknown[], said: string, on: Pick<KeeperContext, 'client' | 'wallet' | 'notAfterMs' | 'over'> = ctx!) => {
+  const send = async (fn: 'recordReading' | 'callStep' | 'holdTier', args: readonly unknown[], said: string, on: SendContext = ctx!) => {
     if (submits >= MAX_SUBMITS_PER_TICK) {
       console.log(`${said}; not sent: submit cap reached`);
       return;

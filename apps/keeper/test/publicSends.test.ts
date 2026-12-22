@@ -5,15 +5,17 @@
  * nothing about a send.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWalletClient, keccak256, parseTransaction, toHex, type Hex } from 'viem';
+import { createWalletClient, keccak256, parseAbi, parseTransaction, toHex, type Hex, type PublicClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { armHeldFence } from './helpers/epochFence';
-import { FAULT_REST_MS, parseProviderList, resetProviderHealth, sendSessionOf, sendTransport } from '../src/providers';
-import { broadcastPublic, FLOOR_TTL_MS, nextPublicNonce, reofferPublic } from '../src/publicSends';
+import { FAULT_REST_MS, openAttempt, parseProviderList, readClient, resetProviderHealth, sendSessionOf, sendTransport } from '../src/providers';
+import { broadcastPublic, FLOOR_TTL_MS, nextPublicNonce, noteLateBaseline, reofferPublic } from '../src/publicSends';
 import { ALREADY_KNOWN, EarlierSendHandedOver, isDefinitiveRejection } from '../src/sendErrors';
 import { SubrequestBudgetExhausted } from '../src/subrequestBudget';
 import { keeperTxPending, sendInSubmissionSlot } from '../src/keeperSend';
-import { heldUnminedNonces, resetSubmissionQueues } from '../src/submissionQueue';
+import { heldUnminedNonces, queuedWallet, resetSubmissionQueues } from '../src/submissionQueue';
+import { StepSender } from '../src/stepSender';
+import type { KeeperContext } from '../src/keeper';
 import { safetyRelayerChain } from '../host/safetyRelayerChain';
 
 const CHAIN = 84532;
@@ -99,6 +101,23 @@ const free = async () => {};
 /** One send through the queue. */
 const queued = (wallet: ReturnType<typeof walletOver>, value = 0n) =>
   sendInSubmissionSlot(wallet, CHAIN, FAR, TO, toHex(value));
+
+const STEP_ABI = parseAbi(['function step() returns (uint256)']);
+/** A context over the two providers, made as the keeper makes one. */
+function contextOver(s: ReturnType<typeof providers>): KeeperContext {
+  const options = { fetchFn: s.fetchFn, retryCount: 0 };
+  const over = (client: PublicClient): KeeperContext => {
+    const wallet = createWalletClient({ account, transport: sendTransport(list(), options, client) });
+    noteLateBaseline(client, CHAIN, account.address);
+    return { wallet: queuedWallet(wallet, CHAIN, FAR), client, diamond: TO, chainId: CHAIN, notAfterMs: FAR, over } as KeeperContext;
+  };
+  return over(readClient(list(), options));
+}
+/** An attempt's wallet, its check made now. */
+const attemptOver = (s: ReturnType<typeof providers>) => {
+  const ctx = contextOver(s);
+  return ctx.over!(openAttempt(ctx.client)!.client).wallet as ReturnType<typeof walletOver>;
+};
 
 beforeEach(() => {
   resetProviderHealth();
@@ -269,6 +288,41 @@ describe('a nonce after a switch', () => {
     for (const r of [one, two]) expect(r).toMatchObject({ status: 'rejected', reason: expect.any(EarlierSendHandedOver) });
     expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['B', 0]]);
     expect(await keeperTxPending(client, account.address, CHAIN)).toMatch(/keeper-tx-pending \(1/);
+  });
+
+  it('defers a send whose own check was made before a late handover, though it is queued after', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    await queued(wallet, 7n);
+    clock += FLOOR_TTL_MS;
+    s.down.add('A');
+    await expect(queued(wallet, 7n)).rejects.toThrow();
+    // This attempt's check runs now, and finds nothing of the keeper's own.
+    const mine = attemptOver(s);
+    await expect(queued(wallet, 8n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    await expect(queued(mine, 7n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['B', 0]]);
+  });
+
+  it('defers every step of a run that looked for its own sends before a late handover', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    await queued(wallet, 7n);
+    clock += FLOOR_TTL_MS;
+    s.down.add('A');
+    await expect(queued(wallet, 7n)).rejects.toThrow();
+    s.say = (_at, method) => (method === 'eth_call' ? { result: `0x${'0'.repeat(63)}1` } : null);
+    const ctx = contextOver(s);
+    const run = new StepSender(
+      { pass: 'test', abi: STEP_ABI, maxSends: 4, receiptTimeoutMs: 1000, races: new Set(), pausedRefusal: 'EnforcedPause', describe: String, spends: 'the gas' },
+      { chainId: CHAIN, context: () => ctx, sendDeadline: FAR },
+    );
+    expect(await run.call('one', '1', 'step', [], 0n, () => false)).toBe('idle');
+    await expect(queued(wallet, 8n)).rejects.toBeInstanceOf(EarlierSendHandedOver);
+    // The run looked before the handover, so its next step is not judged on what it saw.
+    expect(await run.call('two', '2', 'step', [], 0n)).toBe('skipped');
+    expect(run.stopped).toBe(true);
+    expect(s.sends.map((x) => [x.at, x.nonce])).toEqual([['A', 0], ['B', 0]]);
   });
 
   it('defers a waiting send after a late handover before any read of its own can fail', async () => {
