@@ -39,7 +39,7 @@ export function Items({
   const current = active.find(({ id, o }) => id === networkId && String(o.offerId) === selected)?.o
   return (
     <>
-      <a href="#/markets">← Token markets</a>
+      <a href="#/markets">← {t('Token markets')}</a>
       <h1>{t(rent ? 'NFT rentals' : 'Borrow against an NFT')}<Help topic={rent ? 'nfts/renting' : 'nfts/collateral'}/></h1>
       <p>
         {rent
@@ -66,7 +66,7 @@ export function Items({
               {t(rent ? 'Rent out my NFT' : 'Request a loan')}
             </a>
             <a href={marketLink(available, path + (rent ? '/request' : '/lend'))}>
-              {rent ? 'Request a rental' : 'Lend against an NFT'}
+              {t(rent ? 'Request a rental' : 'Lend against an NFT')}
             </a>
           </>
         )}
@@ -90,7 +90,7 @@ export function Items({
       ) : (
         <section className="overview panel pad">
           {books.length < ids.length && <p>Some network data is missing. Check the network filter for details.</p>}
-          {books.length > 0 && active.length === 0 && <p>No matching public orders in the loaded markets.</p>}
+          {books.length > 0 && active.length === 0 && <p>{t('No matching public orders in the loaded markets.')}</p>}
           <p>
             Orders apply to a specific token number. Only supported fixed orders are shown. Verify the collection
             address and assess its value independently.

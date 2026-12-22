@@ -131,3 +131,23 @@ test('display translations cover all languages and preserve English fallback', (
   assert.equal(translate('ar','Loan asset'),'أصل القرض')
   assert.equal(translate('ta','Unknown asset'),'Unknown asset')
 })
+
+test('language choices distinguish borrower and lender actions and translate both order filters', () => {
+  for (const language of languages) {
+    for (const [a,b] of [['Lend','Borrow'],['Rent out my NFT','Request a rental'],['Borrow against an NFT','Lend against an NFT'],['Lenders','Borrowers'],['Lend offers','Borrow requests']]) {
+      assert.notEqual(translate(language,a), translate(language,b))
+      if (language !== 'en') {
+        assert.notEqual(translate(language,a),a)
+        assert.notEqual(translate(language,b),b)
+      }
+    }
+    for (const key of ['Create order','See your orders and loans','View order book','Notification settings']) {
+      const value = translate(language,key)
+      if (language === 'en') assert.equal(value,key)
+      else assert.notEqual(value,key)
+    }
+  }
+  assert.equal(translate('ar','Rent'),'استئجار')
+  assert.equal(translate('fr','Rent out my NFT'),'Louer mon NFT à un tiers')
+  assert.equal(translate('ta','All networks'),'எல்லா நெட்வொர்க்குகளும்')
+})

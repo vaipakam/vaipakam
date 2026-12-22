@@ -1,3 +1,4 @@
+import { useDisplayText } from './displayContext.ts'
 import { WalletAction } from './walletContext.ts'
 import { recentLoans } from './discovery.ts'
 import { Help } from './help/Guide.tsx'
@@ -98,10 +99,10 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <div className="hero">
         <Wave />
         <div className="eyebrow">
-          <span className="dot" /> TEST NETWORKS
+          <span className="dot" /> {t('Test networks')}
         </div>
         <h1>{t(side === 'lend' ? 'Lend' : side === 'borrow' ? 'Borrow' : 'Fixed-rate markets')}<Help topic="markets/explore"/></h1>
-        <p>Choose a token pair to lend or borrow at a fixed annual rate.</p>
+        <p>{t('Choose a token pair to lend or borrow at a fixed annual rate.')}</p>
         <div className="metrics">
           {(
             [
@@ -212,7 +213,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
           <ChartNoAxesCombined />
           {t('Recent loans')}<Help topic="settings/activity"/>
         </h2>
-        <small>Newest first · Selected networks</small>
+        <small>{t('Newest first · Selected networks')}</small>
       </div>
       <section className="panel">
         <History key={books.map(b => b.id).join()} loans={recentLoans(books)} market={(id, pair) => (
@@ -252,6 +253,7 @@ function Chart({ loans }: { loans: Loan[] }) {
 }
 
 export function Book({ rows, account, review }: { rows: Quote[]; account?: string; review: (t: Trade) => void }) {
+  const t = useDisplayText()
   const [q, set] = useState(''),
     [side, choose] = useState('All'),
     [term, days] = useState(''),
@@ -277,11 +279,11 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
         <SearchBox q={q} set={set} placeholder="Pair, #ID or address" />
         <select value={side} aria-label="Order side" onChange={(e) => choose(e.target.value)}>
           {['All', 'Lenders', 'Borrowers'].map((x) => (
-            <option key={x}>{x}</option>
+            <option key={x} value={x}>{t(x)}</option>
           ))}
         </select>
         <select value={term} aria-label="Loan term" onChange={(e) => days(e.target.value)}>
-          <option value="">All terms</option>
+          <option value="">{t('All terms')}</option>
           {[...new Set(rows.map((o) => o.days))]
             .sort((a, b) => a - b)
             .map((n) => (
@@ -292,12 +294,12 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
         </select>
         <select value={sort} aria-label="Sort orders" onChange={(e) => order(e.target.value)}>
           {['APR by side', 'Newest', 'Shortest term'].map((x) => (
-            <option key={x}>{x}</option>
+            <option key={x} value={x}>{t(x)}</option>
           ))}
         </select>
       </div>
       {!list.length ? (
-        <p className="empty">No matching posted orders.</p>
+        <p className="empty">{t('No matching posted orders.')}</p>
       ) : (
         <Pages
           key={[q, side, sort, term].join()}
@@ -354,11 +356,12 @@ export function Book({ rows, account, review }: { rows: Quote[]; account?: strin
 }
 
 function CompareNetworks({ pair, lend, account }: { pair: Pair; lend: boolean; account?: Address }) {
+  const t = useDisplayText()
   const [open, setOpen] = useState(false)
   const { all, states } = useNetworks(open ? 'home' : 'off', undefined, false)
   return (
     <details className="panel pad comparison" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Compare this pair across networks</summary>
+      <summary>{t('Compare this pair across networks')}</summary>
       <strong>Network availability<Help topic="settings/networks"/></strong>
       <p>
         Other networks use separate tokens and balances. These indicative rates include all terms and exclude your own
@@ -445,6 +448,7 @@ export function Market({
   const orders = current.orders.filter((x) => x.pair === pair.id),
     loans = feed.loans.filter((l) => l.pair === pair.id)
   const [picked, copy] = useState<PickRate>()
+  const text = useDisplayText()
   const [tab, choose] = useState('Order book')
   const [date, setDate] = useState('')
   const [budget, setBudget] = useState({ apr: 0, amount: 0n })
@@ -454,7 +458,7 @@ export function Market({
     <>
       <a href="#/markets" className="back">
         <ArrowLeft />
-        All markets
+        {text('All markets')}
       </a>
       <div className="between">
         <h1>
@@ -467,9 +471,9 @@ export function Market({
         <TokenChecks key={pair.id} pair={pair} />
       </div>
       {!orders.some(o=>!o.expiry||o.expiry>Date.now()/1000)&&<div className="panel pad">
-        <strong>No open direct orders in this snapshot</strong>
+        <strong>{text('No open direct orders in this snapshot')}</strong>
         <p>Check Auto-lend for other liquidity or post your own terms. Funding depends on matching. Cancel an unfilled order to release its reserved funds.</p>
-        <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>Post lending offer</a><a href={'#/markets/'+pair.id+'/post-borrow'}>Post borrowing request</a></div>
+        <div className="networks"><a href={'#/markets/'+pair.id+'/post-lend'}>{text('Post lending offer')}</a><a href={'#/markets/'+pair.id+'/post-borrow'}>{text('Post borrowing request')}</a></div>
       </div>}
       {account && (
         <div className="between orderCheck">
@@ -496,14 +500,14 @@ export function Market({
           document.querySelector('.marketTabs')?.scrollIntoView()
         }}
       >
-        View order book ↓
+        {text('View order book')} ↓
       </button>
       <div className="desk">
         <div>
           <div className="tabs marketTabs">
             {['Order book', 'Rates', 'Orders', 'Loan history', 'Risk'].map((t) => (
               <button aria-pressed={tab === t} key={t} onClick={() => choose(t)}>
-                {t}
+                {text(t)}
               </button>
             ))}
           </div>
