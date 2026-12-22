@@ -67,13 +67,13 @@
 //       an out-of-order request, a step the plan lacks, or anything after
 //       the plan is complete is refused, and the refusal latches the plan.
 //       The steps: caps; the borrower's Permit2 approval, bounded by the
-//       wallet's share of the payoff; the 26-field createOffer; the payoff
+//       wallet's share of the payoff; the createOffer; the payoff
 //       permit typed data (Permit2 domain, the principal token, the
 //       Diamond as spender, the request's last fillable moment as deadline,
 //       the RefinancePayoff(loan, request) witness) at EXACTLY the share
 //       the contract reports for that deadline; the attach call carrying
 //       exactly the signed permit; the lender's principal approvals; the
-//       34-field AcceptTerms (Full VPFI tariff OFF); and acceptOffer
+//       AcceptTerms (Full VPFI tariff OFF); and acceptOffer
 //       carrying EXACTLY the signed terms and signature. The borrower
 //       approves nothing to the Diamond on this route, and the lender
 //       accepting a borrower REQUEST never takes a Permit2 path. Nothing the
