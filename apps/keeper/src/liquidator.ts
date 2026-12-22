@@ -37,7 +37,7 @@
  * confidence relay. The watcher's notification pass stays unconditional.
  */
 
-import { createPublicClient, http, type Abi, type Address } from 'viem';
+import { type Abi, type Address } from 'viem';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
@@ -52,6 +52,7 @@ import { liquidationSender, maybeAutonomousLiquidate, passIsArmed, resetKeeperDe
 import { runMatchAvailability } from './matchAvailabilityPass';
 import { recordHfBandNotifications, type HfReading } from './hfBandNotifications';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { readClient } from './providers';
 
 const METRICS_ABI: Abi = MetricsFacetABI as Abi;
 const RISK_ABI: Abi = RiskFacetABI as Abi;
@@ -218,7 +219,7 @@ async function liquidatePassForChain(
   // (#2572 r5, `runWindow.ts` rule 3). A scan cut short acts on what it read
   // and is not reported complete.
   const readCutoff = readCutoffMs(deadlineMs);
-  const client = createPublicClient({ transport: http(chain.rpc) });
+  const client = readClient(chain.providers);
   const diamond = chain.diamond as Address;
 
   // PIN THE WHOLE SCAN TO ONE BLOCK (Codex #1924 r20).
@@ -485,7 +486,7 @@ async function liquidatePassForChain(
  * one batch per chunk however the RPC behaves.
  */
 async function rememberIlliquidAtFinality(
-  client: ReturnType<typeof createPublicClient>,
+  client: ReturnType<typeof readClient>,
   chain: ChainConfig,
   diamond: Address,
   seen: readonly bigint[],

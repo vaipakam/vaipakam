@@ -45,7 +45,7 @@
  * table via the shared D1 binding and only `previewMatch` on-chain.
  */
 
-import { createPublicClient, decodeEventLog, http, zeroAddress, type Abi, type Address, type Hex } from 'viem';
+import { decodeEventLog, zeroAddress, type Abi, type Address, type Hex } from 'viem';
 import { ownReceipt } from './ownReceipt';
 import {
   MetricsFacetABI,
@@ -118,6 +118,7 @@ import {
   type MatchBundleConfig,
   type MatchPair,
 } from './matchBundle';
+import { readClient } from './providers';
 
 // `getActiveOffersCount` / `getActiveOffersPaginated` live on
 // MetricsFacet; `getOffer` on OfferCancelFacet post the EIP-170 facet
@@ -3048,7 +3049,7 @@ export async function runMatcher(env: Env, tick: PassTick): Promise<void> {
   await Promise.all(
     chains.map(async (chain) => {
       try {
-        const publicClient = createPublicClient({ transport: http(chain.rpc) });
+        const publicClient = readClient(chain.providers);
         const ctx = buildKeeperContext(env, chain, publicClient, { notAfterMs: tick.deadlineMs });
         if (!ctx) return;
         // Observe a real registry read, including a successful empty scan.

@@ -60,7 +60,7 @@
 // Gated by KEEPER_ENABLED + FALLBACK_END_ENABLED (the reads and the notices);
 // the finish sends also by FALLBACK_FINISH_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { decodeEventLog, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, FallbackCustodyFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
 import type { FallbackRole, FallbackStage } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env } from './env';
@@ -77,6 +77,7 @@ import { readActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWind
 import { AlertDelivery, worthRetrying, type DeliveryOutcome } from './alertDelivery';
 import { listThresholdsForChain, type UserThresholds } from './db';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond, type PositionNftSurface } from './positionNft';
+import { readClient } from './providers';
 
 export const ABI = [...(FallbackCustodyFacetABI as Abi), ...(LoanFacetABI as Abi), ...(AdminFacetABI as Abi)] as Abi;
 
@@ -241,7 +242,7 @@ export async function runFallbackEnd(env: Env, tick: PassTick): Promise<void> {
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const diamond = chain.diamond as Address;
         const report = await fallbackEndOnce(chain.id, diamond, {
