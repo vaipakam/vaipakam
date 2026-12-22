@@ -281,6 +281,19 @@ describe('withApprovals', () => {
     expect(c.s.allowance[TOKEN_A]).toBe(0n);
   });
 
+  it('puts them back too when the batch\u2019s receipt was only found later', async () => {
+    const c = chain();
+    c.s.stepReceipt = 'success';
+    const { v, ui } = screen();
+    await withApprovals(ui, async (flow) => {
+      await c.approve(flow, TOKEN_A, 10n);
+      flowSubmitted(flow, c.publicClient, STEP_TX);
+      approvalsUnused(flow);
+    });
+    expect(c.s.allowance[TOKEN_A]).toBe(0n);
+    expect(v.error).toBeNull();
+  });
+
   it('a step that ends its approvals itself is not asked twice', async () => {
     const c = chain();
     const { v, ui } = screen();
