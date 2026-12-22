@@ -15,20 +15,26 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - 'BasketExitTest'
-          - 'BasketLiquidationTest'
-          - 'BasketFlaggedBorrowerTest'
+          - 'ForcedSaleTerminalTest,ForcedSalePeriodicTest'
+          - 'BasketLiquidationTest,BasketOpenStepTest,BasketFlaggedBorrowerTest'
+          - 'BasketExitTest,BasketSaleTest'
+          - 'InternalMatchAutoDispatch,IntegratorShareTest,ReferralShareTest,NFTPrepayAutoListFacetTest'
+          - 'SanctionsOracle,RiskFacetTest,FeeSlicesTest'
+          - 'PeriodicInterestCadenceTest,PeriodicInterestSettleTest,SanctionsGateGuardrailTest'
+          - 'deploy/FacetSizeLimitTest,deploy/SelectorCoverageTest,deploy/ExportedFacetParityTest'
+          - 'FallbackCustodyTest,FallbackDatedEndTest,FallbackPartialLegCureTest,CloseOutCrossCheckTest,FlashLoanLiquidatorTest'
+          - 'InternalMatchExecution,InternalMatchLiquidationGates,InternalMatchOwedRecord,InternalMatchPriorityWindow,InternalMatchTopUpUnwind,InternalMatchConfig'
     env:
       FOUNDRY_PROFILE: default
       SUITES: ${{ matrix.suites }}
-      TESTED: c99945a81a2a405c8a162fce0329c3e0b78a7509
+      TESTED: 080dd562522d50595ca4aa7b336466cfc2a20f38
     defaults:
       run:
         working-directory: contracts
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: c99945a81a2a405c8a162fce0329c3e0b78a7509
+          ref: 080dd562522d50595ca4aa7b336466cfc2a20f38
           persist-credentials: false
           submodules: recursive
       - uses: ./.github/actions/setup-foundry
