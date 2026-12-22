@@ -27,7 +27,6 @@ import {IntegratorFacet} from "./IntegratorFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
-import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 
 /**
@@ -856,19 +855,13 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     }
 
     /// @dev #4475 — the borrower's bound against what a loan on the
-    ///      collateral would stamp now, asked of the stamp rule's one host
-    ///      (the figures are read only to name them in a refusal). Outside it
-    ///      every loan of the auction would be refused at the settle, so the
-    ///      open, each bid and each improvement refuse it now, before
-    ///      anything is held. The settle asks again, on the stamp each loan
-    ///      records. The pair check has already found the collateral liquid.
+    ///      collateral would stamp now, refused by the stamp rule's one host.
+    ///      Outside it every loan of the auction would be refused at the
+    ///      settle, so the open, each bid and each improvement refuse it now,
+    ///      before anything is held. The settle asks again, on the stamp each
+    ///      loan records.
     function _requireStampInside(address collateralAsset, uint16 minLine, uint16 maxDiscount) private view {
-        CollateralConcentrationFacet host = CollateralConcentrationFacet(address(this));
-        if (!host.openingStampOutsideBoundOf(collateralAsset, LibVaipakam.AssetType.ERC20, minLine, maxDiscount)) {
-            return;
-        }
-        (uint16 line, uint16 discount) = host.getOpeningStamp(collateralAsset);
-        revert LibCollateralStamp.OpeningStampBelowBound(line, minLine, discount, maxDiscount);
+        CollateralConcentrationFacet(address(this)).requireOpeningStampInside(collateralAsset, minLine, maxDiscount);
     }
 
     /// @dev Every refusal of a bid but the deadline, the pause, the rate band

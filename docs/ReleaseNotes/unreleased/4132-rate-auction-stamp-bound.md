@@ -1,4 +1,4 @@
-## Rate auction — the borrower's bound on each loan's opening stamp (PR #<n>)
+## Rate auction — the borrower's bound on each loan's opening stamp (PR #4951)
 
 A loan records the collateral's liquidation line and liquidation discount
 when it opens and keeps them for its life. Every way a borrower agrees to a
