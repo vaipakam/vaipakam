@@ -223,7 +223,7 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
         BasketSaleFacet.BasketSaleOutcome memory out
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 rewardBps = LibVaipakam.isSanctionedAddress(j.keeper)
+        uint256 rewardBps = LibVaipakam.isRecipientBarred(j.keeper)
             ? 0
             : LibBasketSale.rewardBps(p.bonusCapBps, out.proceeds, j.expected);
         LibForcedSaleSplit.Split memory sp = LibForcedSaleSplit.split(

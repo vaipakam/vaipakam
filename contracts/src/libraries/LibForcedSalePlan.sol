@@ -98,12 +98,9 @@ library LibForcedSalePlan {
     }
 
     /// @dev `bMax`: the protocol's largest keeper bonus, lowered by the
-    ///      collateral's own ceiling when one is set — the same two caps
-    ///      {LibEntitlement.liquidatorIncentiveBps} applies to the bonus paid.
-    ///      #3534 — the protocol cap is the loan's own, stamped at origination.
-    function maxBonusBps(LibVaipakam.Loan storage loan) internal view returns (uint256 bps) {
-        bps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
-        uint256 assetCap = LibVaipakam.storageSlot().assetRiskParams[LibLoanCollateral.asset(loan)].liqBonusBps;
-        if (assetCap != 0 && bps > assetCap) bps = assetCap;
+    ///      collateral's own ceiling when one is set — the one cap
+    ///      ({LibEntitlement.maxIncentiveBps}) the bonus paid is held to.
+    function maxBonusBps(LibVaipakam.Loan storage loan) internal view returns (uint256) {
+        return LibEntitlement.maxIncentiveBps(loan);
     }
 }

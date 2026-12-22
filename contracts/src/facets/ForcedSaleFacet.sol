@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibRecipientScreen} from "../libraries/LibRecipientScreen.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -500,9 +501,10 @@ contract ForcedSaleFacet is IVaipakamErrors {
     /// @dev Resolves the caller's incentive rate, then divides the proceeds
     ///      by the one waterfall, {LibForcedSaleSplit.split}. `sold` prices the
     ///      execution-quality bonus against what was actually sold. A
-    ///      sanctions-flagged caller earns no bonus; it stays in the
-    ///      waterfall (the HF and periodic entries refuse such a caller
-    ///      outright, the time-based default stays open to it).
+    ///      sanctions-flagged caller earns no bonus, nor does one confirmed
+    ///      flagged before the screen stopped answering (PLT-063, PLT-065); it
+    ///      stays in the waterfall. Every entry that sells through here refuses
+    ///      such a caller itself, so this is the second check.
     function _split(
         LibVaipakam.Loan storage loan,
         uint256 debt,
@@ -511,7 +513,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
         address keeper
     ) private view returns (LibForcedSaleSplit.Split memory sp) {
         uint256 b;
-        if (!LibVaipakam.isSanctionedAddress(keeper)) {
+        if (!LibRecipientScreen.isRecipientBarred(keeper)) {
             uint256 expected = LibFallback.expectedSwapOutput(
                 address(this), LibLoanCollateral.asset(loan), loan.principalAsset, sold
             );

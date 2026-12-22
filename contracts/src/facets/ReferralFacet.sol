@@ -167,7 +167,7 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
         external
     {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
-        LibVaipakam._assertNotSanctioned(LibReferral.activeInviter(newUser));
+        LibVaipakam.assertRecipientNotBarred(LibReferral.activeInviter(newUser));
         uint256 delivered = LibVaultOutflow.toReferralShare(lender, asset, amount, newUser, offerId);
         if (delivered != amount) revert TokenDeliveryShort(asset, amount, delivered);
     }

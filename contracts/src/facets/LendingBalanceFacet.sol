@@ -188,14 +188,18 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
         nonReentrant
     {
         bool escaping = LibProtectedAccount.requireLiveOrEscape();
+        address recovery;
+        if (escaping) (recovery,) = LibProtectedAccount.recoveryOf(account);
         if (!LibProtectedAccount.isRecovered(account)) {
             LibProtectedAccount.requireManager(account);
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            // The manager is the wallet paid, screened as every other
+            // withdrawal screens it (VaultPayoutFacet.escapeWithdraw): on its
+            // own listing where a recovery address is paid instead.
+            if (recovery != address(0)) LibVaipakam.assertOwnerOwnListingClear(msg.sender, false);
+            else LibVaipakam.assertRecipientNotBarred(msg.sender);
         }
         if (amount == 0) revert LendingBalanceInvalidAmount();
         LibEncumbrance.unlienLendingBalance(account, lendingAsset, amount);
-        address recovery;
-        if (escaping) (recovery,) = LibProtectedAccount.recoveryOf(account);
         if (recovery != address(0)) {
             // VLT-091 — the escape pays a recovery address in force, as the
             // ordinary Withdraw does.
