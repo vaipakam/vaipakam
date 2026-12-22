@@ -4657,6 +4657,7 @@ export async function processSignedOfferLogs(
       const floor = a.floor as bigint;
       const rows = await env.DB.prepare(
         // signed-offer-read: the indexer's own ingest of a chain event, never served.
+        // takeable-term: the event ends every order it names, takeable or not.
         `SELECT order_hash, nonce FROM signed_offers
          WHERE chain_id = ? AND signer = ? AND status = 'active'`,
       )

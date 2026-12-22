@@ -1352,8 +1352,10 @@ For each table:
      too: after a compromise, `archive.json` is attacker-influenced;
    - per-table row counts printed, for step 4's verification — and
      because the import is replace-not-merge, the post-import `SELECT
-     COUNT(*)` must EQUAL the manifest count, with no allowance for
-     pre-existing rows.
+     COUNT(*)` must EQUAL the count the converter prints, with no
+     allowance for pre-existing rows. That is the manifest count less any
+     rows the converter names as left out on purpose (`signed_offers`
+     below).
 
 3. Apply via wrangler — targeting the matching D1 binding:
 
@@ -1410,6 +1412,17 @@ For each table:
    >   because the Diamond checks the signature at fill, but it would be
    >   listed in the book until it expires (#2899 tracks re-verifying at
    >   restore).
+   >
+   > Two kinds of archived order are left out on purpose, and the converter
+   > prints how many of each. One is an order the same archive says its maker
+   > withdrew: a withdrawal is final, so the order must not come back as live
+   > (archives written before #4944 read the two tables one after the other and
+   > can hold both). **Apply the `signed_offers` and `signed_offer_withdrawals`
+   > batches together, never one alone.** The other is an order in the format
+   > of the release before the due-by date and taker rules (#4734, #4810): the
+   > maker signed terms the contract no longer accepts, so nobody could take
+   > it. Any other row the converter does not recognise still refuses the
+   > archive.
    >
    > The converter prints the imported count, which is the figure step 4
    > checks. An archive written before #1481 carries no `signed_offers`; the

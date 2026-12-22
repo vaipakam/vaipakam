@@ -31,7 +31,7 @@
  * gracefully handle the case where rows are inserted between requests.
  */
 
-import { storedTakeableSql, storedTermAtSql } from './offerTermSql';
+import { storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';

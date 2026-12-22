@@ -4,7 +4,7 @@
 -- due by a date loses a day of term each day, so a term that admitted its
 -- schedule at posting stops admitting it later, with no event. Every read
 -- that ranks or counts offers compares the term now with this figure
--- (`src/offerTermSql.ts`), instead of reading the schedule out of the order.
+-- (`@vaipakam/lib/offerTermSql`), instead of reading the schedule out of the order.
 --
 --   signed_offers.min_term_days  NULL = not written by the current route. The
 --       order was stored in an earlier shape, whose signature the contract no

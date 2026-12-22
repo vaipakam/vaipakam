@@ -26,22 +26,51 @@ const { runNightlyBackup } = await import('../src/backup.ts');
 const committed = (await import('../backup-recipients/recipients.json', { with: { type: 'json' } })).default;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
-/** D1 holding one row in each table the nightly asks for, support_tickets included. */
-const d1 = {
-  prepare(sql) {
-    const table = /PRAGMA table_info\((\w+)\)/.exec(sql)?.[1] ?? /FROM (\w+)/.exec(sql)?.[1];
-    const pragma = sql.startsWith('PRAGMA');
-    return {
-      bind: () => this.prepare(sql),
-      all: async () => ({ results: pragma ? [{ cid: 0, name: 'id', type: 'TEXT', notnull: 1, pk: 1 }] : [{ id: `${table}-1` }] }),
-      first: async () => ({ n: 1 }),
-    };
-  },
-};
+/** The tables a fully migrated database holds, as far as the nightly asks. */
+const LIVE_TABLES = [
+  'diag_errors', 'diag_legal_holds', 'diag_legal_hold_audit', 'user_thresholds', 'notify_state', 'pre_grace_notify_state',
+  'telegram_links', 'signed_offers', 'support_tickets', 'loan_orphans', 'failed_tx', 'failed_tx_cursor', 'failed_tx_range',
+  'service_build_history', 'service_errors', 'service_error_hours', 'signed_offer_withdrawals', 'offers', 'loans',
+  'activity_events', 'oracle_snapshot_state', 'indexer_cursor', 'liquidity_confidence',
+];
+
+/**
+ * D1 holding `tables` (name to rows). `applied` answers the migration lookup.
+ * `betweenReads` runs after every round trip that is not the last word: what
+ * another writer may do between two of the nightly's reads. Statements in one
+ * `batch` see one state, as D1's transaction gives them. `reads` records each
+ * round trip's tables.
+ */
+function fakeD1(tables, { applied = true, betweenReads = () => {}, fail = () => false } = {}) {
+  const reads = [];
+  const answer = (sql) => {
+    if (/FROM sqlite_master/.test(sql)) return { results: Object.keys(tables).map((name) => ({ name })) };
+    const table = /PRAGMA table_info\((\w+)\)/.exec(sql)?.[1] ?? /FROM (\w+)/.exec(sql)[1];
+    if (fail(table)) throw new Error('D1_ERROR: storage fault');
+    if (!Object.hasOwn(tables, table)) throw new Error(`D1_ERROR: no such table: ${table}`);
+    if (sql.startsWith('PRAGMA')) return { results: [{ cid: 0, name: 'id', type: 'TEXT', notnull: 1, pk: 1 }] };
+    return { results: structuredClone(tables[table]) };
+  };
+  const trip = (sqls) => {
+    reads.push([...new Set(sqls.map((s) => /(?:table_info\(|FROM )(\w+)/.exec(s)[1]))]);
+    const out = sqls.map(answer);
+    betweenReads(tables);
+    return out;
+  };
+  return {
+    reads,
+    prepare(sql) {
+      return { sql, bind: () => this.prepare(sql), all: async () => trip([sql])[0], first: async () => ({ n: applied ? 1 : 0 }) };
+    },
+    batch: async (stmts) => trip(stmts.map((s) => s.sql)),
+  };
+}
+/** One row in each table the nightly asks for, support_tickets included. */
+const oneRowEach = () => Object.fromEntries(LIVE_TABLES.map((t) => [t, [{ id: `${t}-1` }]]));
 const r2 = { list: async () => ({ objects: [], truncated: false }), get: async () => null };
 
 /** Run the nightly at `at`, capturing every PUT it makes. */
-async function nightlyAt(at) {
+async function nightlyAt(at, d1 = fakeD1(oneRowEach())) {
   const puts = [];
   const realFetch = globalThis.fetch;
   const realNow = Date.now;
@@ -118,4 +147,65 @@ test('the watcher, reading the bucket a night left, records it in the new format
     assert.equal(e.header, 'ok');
     assert.equal(e.check, 'match');
   }
+});
+
+/** The archive's row counts by table, from the daily manifest. */
+const manifestCounts = (puts) =>
+  Object.fromEntries(
+    JSON.parse(puts.find((p) => p.key.startsWith('manifests/')).body).d1.archive.map((t) => [t.table, t.rowCount]),
+  );
+const NIGHT = Date.UTC(2027, 0, 9, 3, 17);
+
+test('a withdrawal that lands during the nightly never leaves its order and its record in one archive (#4944 r3)', async () => {
+  // The route's one batch: record the withdrawal, drop the order. It lands at
+  // each point between two reads in turn, so every interleaving is tried.
+  const trips = (await (async () => { const d = fakeD1(oneRowEach()); await nightlyAt(NIGHT, d); return d; })()).reads.length;
+  for (let at = 0; at < trips; at++) {
+    const tables = { ...oneRowEach(), signed_offers: [{ id: 'order' }], signed_offer_withdrawals: [] };
+    let trip = 0;
+    const d1 = fakeD1(tables, {
+      betweenReads: (t) => {
+        if (trip++ !== at) return;
+        t.signed_offers = [];
+        t.signed_offer_withdrawals = [{ id: 'order' }];
+      },
+    });
+    const n = manifestCounts((await nightlyAt(NIGHT, d1)).puts);
+    assert.equal(n.signed_offers + n.signed_offer_withdrawals, 1, `withdrawn after read ${at}`);
+  }
+});
+
+test('tables whose rows depend on each other are read together, and every table once', async () => {
+  const d1 = fakeD1(oneRowEach());
+  const { puts } = await nightlyAt(NIGHT, d1);
+  const together = d1.reads.filter((r) => r.length > 1).map((r) => [...r].sort().join());
+  assert.deepEqual(together.sort(), [
+    'diag_legal_hold_audit,diag_legal_holds',
+    'failed_tx,failed_tx_cursor,failed_tx_range',
+    'notify_state,pre_grace_notify_state,user_thresholds',
+    'signed_offer_withdrawals,signed_offers',
+  ]);
+  assert.deepEqual(Object.keys(manifestCounts(puts)).sort(), [...LIVE_TABLES].sort());
+});
+
+test('a table whose migration has not run is left out, and the rest of its group is still read', async () => {
+  const { signed_offer_withdrawals: _w, failed_tx: _f, ...tables } = oneRowEach();
+  const n = manifestCounts((await nightlyAt(NIGHT, fakeD1(tables, { applied: false }))).puts);
+  assert.equal(n.signed_offers, 1);
+  assert.equal(n.failed_tx_cursor, 1);
+  assert.equal(n.failed_tx_range, 1);
+  assert.ok(!('signed_offer_withdrawals' in n) && !('failed_tx' in n));
+});
+
+test('a lost table or a failed read of the record aborts the nightly; a re-derivable one is skipped', async () => {
+  const { signed_offer_withdrawals: _w, ...lost } = oneRowEach();
+  await assert.rejects(nightlyAt(NIGHT, fakeD1(lost)), /signed_offer_withdrawals is missing on a post-migration DB/);
+  const { signed_offers: _s, ...noBook } = oneRowEach();
+  await assert.rejects(nightlyAt(NIGHT, fakeD1(noBook)), /required tables missing.*signed_offers/);
+  await assert.rejects(
+    nightlyAt(NIGHT, fakeD1(oneRowEach(), { fail: (t) => t === 'notify_state' })),
+    /export of vaipakam-warm.user_thresholds, notify_state, pre_grace_notify_state failed/,
+  );
+  const n = manifestCounts((await nightlyAt(NIGHT, fakeD1(oneRowEach(), { fail: (t) => t === 'loans' }))).puts);
+  assert.ok(!('loans' in n) && n.offers === 1);
 });

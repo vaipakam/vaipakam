@@ -21,6 +21,7 @@
  * The same rule keeps out an order stored in an earlier release's shape, which
  * nobody can take ({@link signedOfferCurrentSql}).
  */
+import { signedOfferCurrentSql } from '@vaipakam/lib/offerTermSql';
 import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 
 /** The SQL predicate: the row is in the book now, by its own chain's
@@ -29,18 +30,6 @@ import { INGESTED_BEFORE_TIME_KIND } from './rewardLoopLedger';
 export function signedOfferPublicSql(alias: string): string {
   const table = alias === '' ? 'signed_offers' : alias;
   return `(${signedOfferCurrentSql(table)} AND (${table}.public_from = 0 OR ${table}.public_from <= (${chainTimeSql(`${table}.chain_id`)})))`;
-}
-
-/** The row is an order in the shape this release signs. `min_term_days` is
- *  written only by the current route (migration 0165), so NULL marks an order
- *  stored by an earlier release: its signature is over the older order, the
- *  contract can never accept it, and `parseStoredOrderJson` refuses it. The
- *  release being replaced can still write one between the migrations and the
- *  publish, after 0164 has cleared the rest. Part of the publication rule, so
- *  every read that applies that rule leaves such a row out. `table` is a
- *  literal from the calling module. */
-export function signedOfferCurrentSql(table: string): string {
-  return `${table}.min_term_days IS NOT NULL`;
 }
 
 /** The latest indexed block time of a chain (NULL before the indexer has

@@ -35,8 +35,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
-import { signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from '../src/offerTermSql';
-import { signedOfferCurrentSql, signedOfferPublicSql } from '../src/signedOfferPublic';
+import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { signedOfferPublicSql } from '../src/signedOfferPublic';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const SRC_DIR = new URL('../src/', import.meta.url);

@@ -15,7 +15,7 @@ import {
   openSync, readFileSync, statSync, symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { NO_COLLECTION, NO_RATE_LINK, NO_TAKER_LIST, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
+import { NO_COLLECTION, NO_RATE_LINK, NO_TAKER_LIST, SIGNED_OFFER_ADDED_FIELDS, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -566,6 +566,64 @@ test('signed_offers: only an order a taker can replay, in the form the route sto
   assert.throws(() => restore(signedOfferRow({ offer_set: 7 })), /offer_set is not text/);
   // The fixture itself is the route's form.
   assert.match(restore(signedOfferRow()), /VALUES/);
+});
+
+/** The row the release before this one stored: the 49-field order it signed. */
+function previousOfferRow(over = {}, order = signedOrder()) {
+  const older = Object.fromEntries(Object.entries(JSON.parse(canonicalOrderJson(order))).filter(([k]) => !SIGNED_OFFER_ADDED_FIELDS.includes(k)));
+  return { ...signedOfferRow({ order_hash: `0x${'9'.repeat(64)}` }, order), order_json: JSON.stringify(older), public_from: 0, min_term_days: null, ...over };
+}
+const OLD_FORMAT = 'signed in the previous release’s order format, which the contract no longer accepts';
+
+test('signed_offers: an order the previous release stored is set aside and counted, never a refused restore (#4944 r3)', () => {
+  const restore = (rows) => tableToBatch(tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, rows));
+  const batch = restore([previousOfferRow(), signedOfferRow()]);
+  assert.equal(batch.imported, 1);
+  assert.deepEqual(batch.setAside, { [OLD_FORMAT]: 1 });
+  assert.doesNotMatch(batch.sql, /0x9{64}/);
+  // One naming a wallet, whichever default its public_from was left at.
+  const named = signedOrder({ allowedTaker: `0x${'e'.repeat(40)}` });
+  assert.equal(restore([previousOfferRow({ public_from: 0 }, named)]).imported, 0);
+  assert.equal(restore([previousOfferRow({ public_from: null }, named)]).imported, 0);
+  // Anything else is still refused: a current order without its figure, an
+  // order missing only some of the new fields, a changed column, a bad field.
+  assert.throws(() => restore([signedOfferRow({ min_term_days: null })]), /min_term_days is null but the order says 1/);
+  const { dueBy: _d, ...noDate } = JSON.parse(canonicalOrderJson(signedOrder()));
+  assert.throws(() => restore([signedOfferRow({ min_term_days: null, order_json: JSON.stringify(noDate) })]), /order_json lacks dueBy/);
+  assert.throws(() => restore([previousOfferRow({ amount: '9' })]), /refusing to restore it/);
+  assert.throws(() => restore([previousOfferRow({ min_term_days: 1 })]), /refusing to restore it/);
+  assert.throws(() => restore([previousOfferRow({ order_json: '{"amount":"1"}' })]), /refusing to restore it/);
+  assert.throws(() => restore([previousOfferRow({ signature: '0x' })]), /signature is not the shape/);
+});
+
+test('an order its maker withdrew is not restored, though the archive holds both (#4944 r3)', () => {
+  const dir = outDir();
+  const kept = `0x${'a'.repeat(64)}`;
+  const gone = `0x${'b'.repeat(64)}`;
+  const entries = convertD1(
+    {
+      version: 1,
+      d1: {
+        archive: [
+          ...baselineArchive(),
+          tableFixture('signed_offers', SIGNED_OFFER_COLUMNS, [signedOfferRow({ order_hash: gone }), signedOfferRow({ order_hash: kept })]),
+          // The same hash withdrawn on another network says nothing about this one.
+          tableFixture('signed_offer_withdrawals', ['chain_id', 'order_hash', 'withdrawn_at'], [
+            { chain_id: 84532, order_hash: gone, withdrawn_at: 30 },
+            { chain_id: 421614, order_hash: kept, withdrawn_at: 30 },
+          ]),
+        ],
+      },
+    },
+    dir,
+  );
+  const signed = entries.find((e) => e.name === 'signed_offers');
+  assert.equal(signed.rowCount, 1);
+  assert.deepEqual(signed.setAside, { 'withdrawn by its maker': 1 });
+  const sql = readFileSync(signed.file, 'utf8');
+  assert.match(sql, new RegExp(kept));
+  assert.doesNotMatch(sql, new RegExp(gone));
+  assert.equal(entries.find((e) => e.name === 'signed_offer_withdrawals').rowCount, 2);
 });
 
 test('convertD1 counts what it imports, and an archive without the hybrid table clears it (#1481)', () => {

@@ -177,6 +177,27 @@ const ARCHIVE_TABLES_OPTIONAL = [
   'liquidity_confidence',
 ];
 
+/**
+ * Tables whose rows say something about each other. Each group is read in one
+ * D1 batch, which is one transaction, so an archive holds them as of one
+ * moment. Read one query at a time, a write between two of them leaves an
+ * archive the live database never was:
+ *   - a signed order beside the record that its maker withdrew it (#4810); a
+ *     withdrawal is final, and the live book never holds both;
+ *   - a per-loan alert state whose wallet's settings are not there, which the
+ *     restore refuses (its foreign key would fail);
+ *   - a legal hold without its audit entry, which the restore refuses too;
+ *   - a failed-transaction cursor past failures the archive does not have, so
+ *     a restored pass would never look for them again.
+ * A table that relates to none is read alone.
+ */
+const SNAPSHOT_GROUPS: readonly (readonly string[])[] = [
+  ['signed_offers', 'signed_offer_withdrawals'],
+  ['user_thresholds', 'notify_state', 'pre_grace_notify_state'],
+  ['diag_legal_holds', 'diag_legal_hold_audit'],
+  ['failed_tx', 'failed_tx_cursor', 'failed_tx_range'],
+];
+
 // #1440 — the lz-watcher D1 export was removed. `vaipakam-lz-watcher` was
 // deleted on 2026-07-28 and its database holds only alert-dedup state and
 // block cursors for a transport the T-068 CCIP migration retired, so there
@@ -214,19 +235,29 @@ async function migrationApplied(db: D1Database, namePrefix: string): Promise<boo
   }
 }
 
-async function exportTable(db: D1Database, table: string): Promise<TableExport> {
+/** The tables the database holds now. */
+async function existingTables(db: D1Database): Promise<Set<string>> {
+  const res = await db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all<{ name: string }>();
+  return new Set((res.results ?? []).map((r) => r.name));
+}
+
+/** Export `tables` as of one moment: every statement in one D1 batch, which
+ *  runs as one transaction. */
+async function exportSnapshot(db: D1Database, tables: readonly string[]): Promise<TableExport[]> {
   // PRAGMA table_info returns one row per column — captures the schema
   // so a restore can detect drift before importing into the wrong shape.
-  const schemaRes = await db
-    .prepare(`PRAGMA table_info(${table})`)
-    .all<{ cid: number; name: string; type: string; notnull: number; pk: number }>();
-  const rowsRes = await db.prepare(`SELECT * FROM ${table}`).all<Record<string, unknown>>();
-  return {
-    name: table,
-    schema: schemaRes.results ?? [],
-    rowCount: rowsRes.results?.length ?? 0,
-    rows: rowsRes.results ?? [],
-  };
+  const results = await db.batch<unknown>(
+    tables.flatMap((t) => [db.prepare(`PRAGMA table_info(${t})`), db.prepare(`SELECT * FROM ${t}`)]),
+  );
+  return tables.map((name, i) => {
+    const rows = (results[2 * i + 1]?.results ?? []) as TableExport['rows'];
+    return {
+      name,
+      schema: (results[2 * i]?.results ?? []) as TableExport['schema'],
+      rowCount: rows.length,
+      rows,
+    };
+  });
 }
 
 async function exportR2Bucket(bucket: R2Bucket): Promise<R2Object[]> {
@@ -299,42 +330,44 @@ export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<Backu
 
   // 1. Export the two D1s.
   const archiveTables: TableExport[] = [];
-  for (const t of [
+  const present = await existingTables(env.DB_ARCHIVE);
+  const wanted = [
     ...ARCHIVE_TABLES_REQUIRED,
     ...ARCHIVE_TABLES_REQUIRED_ONCE_MIGRATED.map((g) => g.table),
     ...ARCHIVE_TABLES_OPTIONAL,
-  ]) {
+  ];
+  // Migration-gated tables may be absent for exactly one reason: their
+  // migration has not run (checked against wrangler's d1_migrations
+  // bookkeeping). A missing table on a post-migration DB is a table LOSS, and
+  // a "successful" nightly silently missing the durable ticket records is the
+  // failure mode this Worker exists to prevent (Codex rounds 6+7 P2).
+  for (const g of ARCHIVE_TABLES_REQUIRED_ONCE_MIGRATED) {
+    if (!present.has(g.table) && (await migrationApplied(env.DB_ARCHIVE, g.migrationPrefix))) {
+      throw new Error(`BACKUP ABORT: vaipakam-warm.${g.table} is missing on a post-migration DB`);
+    }
+  }
+  const taken = new Set<string>();
+  for (const t of wanted) {
+    if (!present.has(t)) {
+      // A required table that is truly missing is caught by the guard after
+      // the loop; one this deploy never had must not kill the run.
+      console.warn(`[backup] skipped vaipakam-warm.${t}: no such table`);
+      continue;
+    }
+    if (taken.has(t)) continue;
+    const group = (SNAPSHOT_GROUPS.find((g) => g.includes(t)) ?? [t]).filter((x) => present.has(x));
+    for (const x of group) taken.add(x);
     try {
-      archiveTables.push(await exportTable(env.DB_ARCHIVE, t));
+      archiveTables.push(...(await exportSnapshot(env.DB_ARCHIVE, group)));
     } catch (err) {
-      // Migration-gated tables tolerate exactly ONE failure shape:
-      // "no such table" BEFORE their migration ran (checked against
-      // wrangler's d1_migrations bookkeeping — a missing table on a
-      // post-migration DB is a table LOSS, not a rollout state).
-      // Any other export error (D1 fault, permission problem, query
-      // regression) aborts like the plain required set — a
-      // "successful" nightly silently missing the durable ticket
-      // records is the failure mode this Worker exists to prevent
-      // (Codex rounds 6+7 P2).
-      const gated = ARCHIVE_TABLES_REQUIRED_ONCE_MIGRATED.find((g) => g.table === t);
-      if (gated) {
-        const tableMissing = /no such table/i.test((err as Error).message ?? '');
-        if (
-          !tableMissing ||
-          (await migrationApplied(env.DB_ARCHIVE, gated.migrationPrefix))
-        ) {
-          throw new Error(
-            `BACKUP ABORT: export of vaipakam-warm.${t} failed ` +
-            `(${tableMissing ? 'table missing on a post-migration DB' : 'export error'}): ` +
-            `${(err as Error).message}`,
-          );
-        }
+      // A re-derivable table is a restore shortcut, so failing to read one
+      // costs the shortcut. Anything else is the record itself: a D1 fault,
+      // permission problem or query regression aborts.
+      if (group.every((x) => ARCHIVE_TABLES_OPTIONAL.includes(x))) {
+        console.warn(`[backup] skipped vaipakam-warm.${group.join(', ')}: ${(err as Error).message}`);
+        continue;
       }
-      // Tables that don't exist on this deploy shouldn't kill the run —
-      // log + skip. Required tables that
-      // truly missing are detected by the row-count check after
-      // the loop.
-      console.warn(`[backup] skipped vaipakam-warm.${t}: ${(err as Error).message}`);
+      throw new Error(`BACKUP ABORT: export of vaipakam-warm.${group.join(', ')} failed: ${(err as Error).message}`);
     }
   }
   // Required-table guards — if a born-off-chain table truly isn't

@@ -28,7 +28,7 @@
  * (`lender-wait-history-from`), and a window reaching before it is answered
  * `history-incomplete`, with no counts and no figure.
  */
-import { signedOfferCurrentSql } from './signedOfferPublic';
+import { signedOfferCurrentSql } from '@vaipakam/lib/offerTermSql';
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';

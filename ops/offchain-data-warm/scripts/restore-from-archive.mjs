@@ -46,7 +46,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 // The indexer's statement of a stored signed offer (#1481). A relative path:
 // this script runs under plain Node outside the pnpm workspace.
-import { signedOfferRowProblem } from '../../../packages/lib/src/signedOfferWire.mjs';
+import { previousSignedOfferRowProblem, signedOfferRowProblem } from '../../../packages/lib/src/signedOfferWire.mjs';
 
 // ── Constants ─────────────────────────────────────────────────────────
 
@@ -450,6 +450,35 @@ const TRUSTED_ROW_CHECKS = {
   signed_offers: signedOfferRowProblem,
 };
 
+/**
+ * Archived rows a restore leaves out on purpose, each counted under its reason
+ * and printed: a row that is real and that nobody could use. Asked before the
+ * row's own check, which would refuse the archive over it. Returns the reason,
+ * or null for a row to import. `ctx` holds what the archive's other tables say.
+ *
+ *   - `signed_offers`, withdrawn (#4810): the maker withdrew the order, and a
+ *     withdrawal is final. The live book never holds both (one batch records
+ *     the withdrawal and drops the order), so an archive with both was read
+ *     while the withdrawal landed: the withdrawal is the later fact. Imported,
+ *     the order would be back in the book as live.
+ *   - `signed_offers`, the previous release's order: see
+ *     `previousSignedOfferRowProblem`. It never fills and the book hides it.
+ */
+const SET_ASIDE = {
+  signed_offers: (row, ctx) => {
+    if (previousSignedOfferRowProblem(row) === null) return 'signed in the previous release’s order format, which the contract no longer accepts';
+    if (signedOfferRowProblem(row) === null && ctx.withdrawnOrders.has(orderKey(row))) return 'withdrawn by its maker';
+    return null;
+  },
+};
+const orderKey = (row) => JSON.stringify([row.chain_id, row.order_hash]);
+
+/** What one table's rows are judged against from the archive's others. */
+function archiveContext(tables) {
+  const withdrawals = tables.find((t) => t.name === 'signed_offer_withdrawals');
+  return { withdrawnOrders: new Set((Array.isArray(withdrawals?.rows) ? withdrawals.rows : []).map(orderKey)) };
+}
+
 // The archived legal-hold tables whose rows carry `legal_doc_ref`
 // (the R2 bucket key — `diagErasure.ts`: "the bucket key becomes the
 // hold's legal_doc_ref").
@@ -554,8 +583,9 @@ export function tableToSql(table) {
 /** The batch for one TableExport, with how many archived rows it imports
  *  (`imported`, the figure the post-import COUNT(*) must equal). Every
  *  archived row is validated before a hybrid table's projection (see
- *  RESTORE_PROJECTIONS) resets the part the §6 replay rebuilds. */
-export function tableToBatch(table) {
+ *  RESTORE_PROJECTIONS) resets the part the §6 replay rebuilds. `setAside`
+ *  counts the rows left out on purpose, by reason (see SET_ASIDE). */
+export function tableToBatch(table, ctx = archiveContext([])) {
   const name = assertIdentifier(table.name, 'table');
   if (!Array.isArray(table.schema) || table.schema.length === 0) {
     fail(`table ${name}: archive carries no schema — cannot order columns`);
@@ -601,6 +631,7 @@ export function tableToBatch(table) {
   const seenKeys = uniqueSets.map(() => new Set());
   const shapes = TRUSTED_COLUMN_SHAPES[name] ?? {};
   let imported = 0;
+  const setAside = {};
   for (const [i, row] of rows.entries()) {
     const keys = Object.keys(row);
     // Strict shape check: a row keyed differently from the schema is
@@ -624,6 +655,11 @@ export function tableToBatch(table) {
         fail(`table ${name} row ${i}: column ${col} is not the shape the writer produces — refusing to restore it`);
       }
     }
+    const aside = Object.hasOwn(SET_ASIDE, name) ? SET_ASIDE[name](row, ctx) : null;
+    if (aside !== null) {
+      setAside[aside] = (setAside[aside] ?? 0) + 1;
+      continue;
+    }
     const problem = TRUSTED_ROW_CHECKS[name]?.(row);
     if (problem) fail(`table ${name} row ${i}: ${problem} — refusing to restore it`);
     const projection = Object.hasOwn(RESTORE_PROJECTIONS, name) ? RESTORE_PROJECTIONS[name] : null;
@@ -631,7 +667,7 @@ export function tableToBatch(table) {
     lines.push(...rowStatements(name, columns, colList, pkCols, restored, `table ${name} row ${i}`));
     imported++;
   }
-  return { sql: lines.join('\n') + '\n', imported };
+  return { sql: lines.join('\n') + '\n', imported, setAside };
 }
 
 /**
@@ -865,7 +901,7 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
         }
       }
       // Name presence is not dependency CONSISTENCY: the backup
-      // exports tables in separate queries, so a parent+child pair
+      // exported these tables in separate queries until #4944, so a pair
       // inserted between those queries can leave a child key with no
       // parent row in the same archive. Importing that batch commits
       // the parent (cascade-erasing live children) and then fails the
@@ -908,8 +944,9 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
     // level by level from the outdir down.
     secureStagingDir(path.resolve(outDir));
     secureStagingDir(dir);
+    const ctx = archiveContext(importable);
     for (const table of applyOrder(importable)) {
-      const { sql, imported } = tableToBatch(table);
+      const { sql, imported, setAside } = tableToBatch(table, ctx);
       const file = path.join(dir, `${table.name}.sql`);
       // Fresh inode, never write-through: a reused predictable file
       // could already be held open by another local account, and
@@ -921,6 +958,7 @@ export function convertD1(archive, outDir, { lzDatabase = 'vaipakam-lz-alerts-db
         name: table.name,
         file,
         rowCount: imported,
+        setAside,
         database,
         tier:
           database !== ARCHIVE_DATABASE
@@ -1524,6 +1562,12 @@ export function main(argv) {
   console.log('(parents before children — OffChainRestore.md §4), then verify');
   console.log('each post-import COUNT(*) EQUALS the row count printed here:\n');
   for (const [i, e] of born.entries()) console.log(`  ${i + 1}. ${cmd(e)}`);
+  // Rows left out on purpose, so the figure above is less than the manifest's.
+  const aside = d1.flatMap((e) => Object.entries(e.setAside ?? {}).map(([reason, n]) => ({ table: e.name, reason, n })));
+  if (aside.length > 0) {
+    console.log('\nLeft out on purpose, and not in the counts above (OffChainRestore.md §4):');
+    for (const { table, reason, n } of aside) console.log(`  ${table}: ${n} row(s) ${reason}`);
+  }
 
   if (derived.length > 0) {
     console.log(`\nD1 (re-derivable): ${derived.length} batch(es) written but SKIP BY DEFAULT.`);
