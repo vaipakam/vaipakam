@@ -545,7 +545,7 @@ export function AlertsCard() {
         <p className="muted">{copy.alerts.connectFirst}</p>
       ) : (
         <div className="stack" style={{ gap: 12 }}>
-          <p className="muted" style={{ margin: 0 }}>{copy.alerts.privacy}</p>
+          <p className="muted" style={{ margin: 0 }}>{copy.alerts.privacy} {copy.alerts.privacyChatName}</p>
           <p className="muted" style={{ margin: 0 }}>
             {copy.alerts.multisigNote(ALERT_REQUEST_MAX_AGE_SECONDS / 86_400)}
           </p>

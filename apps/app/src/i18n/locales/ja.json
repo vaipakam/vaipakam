@@ -479,7 +479,8 @@
       "linkStatusChatGroup": "連携中のTelegramグループ：{{label}}。メンバー全員がこのウォレットの通知を読めるため、そこでは通知フレーズは表示されません。",
       "linkStatusChatGroupUnnamed": "Telegramグループと連携しています。メンバー全員がこのウォレットの通知を読めるため、そこでは通知フレーズは表示されません。",
       "linkStatusChatUnknown": "このチャットは、通知サービスがチャットの名前と種類を記録する前に連携されたため、どちらも不明で、通知フレーズを設定できません。",
-      "linkStatusWrongAccount": "違うアカウントですか？連携を解除し、もう一度連携して、そのアカウントからコードを送ってください。"
+      "linkStatusWrongAccount": "違うアカウントですか？連携を解除し、もう一度連携して、そのアカウントからコードを送ってください。",
+      "privacyChatName": "また、Telegramが送るチャット名（@ユーザー名か名前、またはグループ名）も保存し、状態確認でどのアカウントが連携されているかを表示できるようにします。"
     },
     "notifications": {
       "bellLabel": "通知",

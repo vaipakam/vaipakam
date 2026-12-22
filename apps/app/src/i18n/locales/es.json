@@ -479,7 +479,8 @@
       "linkStatusChatGroup": "Grupo de Telegram vinculado: {{label}}. Todos sus miembros pueden leer los avisos de esta billetera, por eso allí no se muestra la frase de aviso.",
       "linkStatusChatGroupUnnamed": "Vinculado a un grupo de Telegram. Todos sus miembros pueden leer los avisos de esta billetera, por eso allí no se muestra la frase de aviso.",
       "linkStatusChatUnknown": "Este chat se vinculó antes de que el servicio de avisos guardara el nombre y el tipo de cada chat, así que no se conoce ninguno de los dos y no se le puede asignar una frase de aviso.",
-      "linkStatusWrongAccount": "¿No es la cuenta que quieres? Desvincula, vuelve a vincular y envía el código desde esa cuenta."
+      "linkStatusWrongAccount": "¿No es la cuenta que quieres? Desvincula, vuelve a vincular y envía el código desde esa cuenta.",
+      "privacyChatName": "También guarda el nombre del chat tal como lo envía Telegram (tu @usuario o nombre, o el título de un grupo), para que una consulta de estado pueda mostrarte qué cuenta está vinculada."
     },
     "notifications": {
       "bellLabel": "Notificaciones",

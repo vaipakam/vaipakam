@@ -479,7 +479,8 @@
       "linkStatusChatGroup": "연결된 Telegram 그룹: {{label}}. 그룹의 모든 사람이 이 지갑의 알림을 읽을 수 있으므로 그곳에는 알림 문구가 표시되지 않습니다.",
       "linkStatusChatGroupUnnamed": "Telegram 그룹에 연결되어 있습니다. 그룹의 모든 사람이 이 지갑의 알림을 읽을 수 있으므로 그곳에는 알림 문구가 표시되지 않습니다.",
       "linkStatusChatUnknown": "이 채팅은 알림 서비스가 채팅의 이름과 유형을 기록하기 전에 연결되어 둘 다 알 수 없으며, 알림 문구를 설정할 수 없습니다.",
-      "linkStatusWrongAccount": "원하는 계정이 아닌가요? 연결을 해제하고 다시 연결한 뒤 그 계정에서 코드를 보내세요."
+      "linkStatusWrongAccount": "원하는 계정이 아닌가요? 연결을 해제하고 다시 연결한 뒤 그 계정에서 코드를 보내세요.",
+      "privacyChatName": "또한 Telegram이 보내는 채팅 이름(@사용자 이름이나 이름, 또는 그룹 제목)을 저장하여, 상태 확인에서 어떤 계정이 연결되었는지 보여 줄 수 있습니다."
     },
     "notifications": {
       "bellLabel": "알림",

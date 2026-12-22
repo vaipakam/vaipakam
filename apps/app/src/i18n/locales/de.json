@@ -479,7 +479,8 @@
       "linkStatusChatGroup": "Verknüpfte Telegram-Gruppe: {{label}}. Alle Mitglieder können die Hinweise dieser Wallet lesen, daher wird dort keine Hinweis-Phrase angezeigt.",
       "linkStatusChatGroupUnnamed": "Mit einer Telegram-Gruppe verknüpft. Alle Mitglieder können die Hinweise dieser Wallet lesen, daher wird dort keine Hinweis-Phrase angezeigt.",
       "linkStatusChatUnknown": "Dieser Chat wurde verknüpft, bevor der Hinweisdienst Name und Art jedes Chats speicherte. Beides ist daher unbekannt, und für ihn kann keine Hinweis-Phrase gesetzt werden.",
-      "linkStatusWrongAccount": "Nicht das gewünschte Konto? Trenne die Verknüpfung, verknüpfe neu und sende den Code von diesem Konto."
+      "linkStatusWrongAccount": "Nicht das gewünschte Konto? Trenne die Verknüpfung, verknüpfe neu und sende den Code von diesem Konto.",
+      "privacyChatName": "Außerdem speichert er den Namen des Chats, wie Telegram ihn sendet (dein @Benutzername oder Name oder der Titel einer Gruppe), damit eine Statusabfrage zeigen kann, welches Konto verknüpft ist."
     },
     "notifications": {
       "bellLabel": "Benachrichtigungen",

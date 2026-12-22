@@ -479,7 +479,8 @@
       "linkStatusChatGroup": "Groupe Telegram associé : {{label}}. Tous ses membres peuvent lire les alertes de ce portefeuille, donc la phrase d’alerte n’y est pas affichée.",
       "linkStatusChatGroupUnnamed": "Associé à un groupe Telegram. Tous ses membres peuvent lire les alertes de ce portefeuille, donc la phrase d’alerte n’y est pas affichée.",
       "linkStatusChatUnknown": "Cette discussion a été associée avant que le service d’alertes enregistre le nom et le type de chaque discussion : ni l’un ni l’autre n’est connu, et aucune phrase d’alerte ne peut y être définie.",
-      "linkStatusWrongAccount": "Ce n’est pas le bon compte ? Dissociez, associez à nouveau et envoyez le code depuis ce compte."
+      "linkStatusWrongAccount": "Ce n’est pas le bon compte ? Dissociez, associez à nouveau et envoyez le code depuis ce compte.",
+      "privacyChatName": "Il conserve aussi le nom de la discussion tel que Telegram l’envoie (votre @identifiant ou nom, ou le titre d’un groupe), pour qu’une vérification d’état puisse vous montrer quel compte est associé."
     },
     "notifications": {
       "bellLabel": "Notifications",

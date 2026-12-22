@@ -382,6 +382,7 @@
       "notConfigured": "Alerts aren’t set up in this build. The operator hasn’t pointed it at an alerts backend, so nothing here would work — rather than pretend, this section stays off.",
       "connectFirst": "Connect your wallet to set up alerts for it.",
       "privacy": "Linking stores your wallet address, your alert preferences from this card, and your Telegram chat id on Vaipakam’s alert service, plus a small delivery record per alert it sends (which loan, which level, when) so you’re never messaged twice about the same thing. Unlink removes the Telegram connection.",
+      "privacyChatName": "It also keeps the chat’s name as Telegram sends it (your @username or name, or a group’s title), so a status check can show you which account is linked.",
       "linkButton": "Link Telegram",
       "linkSignNote": "Your wallet will first ask you to sign a short message — it’s free, it’s not a transaction, and it proves this request really comes from you.",
       "linkIssued": "Open our bot and press Start — or send it this code as a message. That connects this wallet to your Telegram.",
