@@ -734,6 +734,9 @@ contract OfferPreviewFacet {
             params.assetType != LibVaipakam.AssetType.ERC20
                 || params.collateralAssetType != LibVaipakam.AssetType.ERC20
                 || params.refinanceTargetLoanId != 0
+                // #4734 — the term, or the due-by date in its place, as
+                // creation admits it ({LibDueBy}).
+                || !LibDueBy.wouldCreate(params)
                 // #3621 — the lender's "either" marks: only a lender may carry
                 // them, and only the known bits. The fill refuses the rest at
                 // `OfferBookFacet.openOfferOnBook` (`LifecycleFlexNotAllowed` /

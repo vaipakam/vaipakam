@@ -20,6 +20,8 @@ An answer counts only when it is one word holding yes or no and comes within a
 fixed gas limit. Anything else reads as "cannot be read", and the rules above
 decide what that means for the step. A list must answer both questions to be
 set, and the launch check and the testnet setup ask the same of it.
+The previews of a match or an instruction's fill ask the opening question, as
+the step itself does.
 
 Adopting tokens into a vault asks the whole screen about the named source; only
 a flag from the own list bans the vault. In a sale of collateral, a flag on an
