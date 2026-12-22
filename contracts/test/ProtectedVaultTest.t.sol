@@ -880,6 +880,120 @@ contract ProtectedVaultTest is Test {
         assertEq(token.balanceOf(user), 995 ether);
     }
 
+    /// @dev Two signers, the co-sign setting on, one payout past its wait.
+    function _cosignFixture() internal returns (uint256 id) {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        _addSigner(s2);
+        vm.prank(user);
+        _prot().setRequireCosign(user, true);
+        id = _queue(1 ether, user);
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+    }
+
+    function _cosign(address by, uint256 id) internal {
+        vm.prank(by);
+        _pay().cosignPayout(id);
+    }
+
+    function _removeSigner(address who) internal {
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.signerChange, (uint8(3), who, P.direct(user))));
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        P.vaultOf(address(diamond), user).protect(abi.encodeCall(VaultProtection.finalizeSigner, (who)));
+    }
+
+    function _expectNeedsCosign(uint256 id) internal {
+        assertFalse(_pay().getPendingPayout(id).cosigned, "the read says it does not count");
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.CosignRequired.selector, id));
+        _pay().releasePayout(id);
+    }
+
+    /// @dev VLT-522 — a co-signature stops counting when its giver stops
+    ///      being a signer; another signer's then lets the payout go.
+    function testCosignOfARemovedSignerDoesNotCount() public {
+        uint256 id = _cosignFixture();
+        _cosign(s1, id);
+        assertTrue(_pay().getPendingPayout(id).cosigned, "it counts while given by a signer");
+        _removeSigner(s1);
+        _expectNeedsCosign(id);
+        _cosign(s2, id);
+        uint256 before = token.balanceOf(user);
+        _pay().releasePayout(id);
+        assertEq(token.balanceOf(user) - before, 1 ether);
+    }
+
+    /// @dev Both signed: one leaving, or one flagged, never hides the other's.
+    function testASecondCosignStandsOnItsOwn() public {
+        uint256 id = _cosignFixture();
+        _cosign(s1, id);
+        _cosign(s2, id);
+        sanctionsList.setFlagged(s1, true);
+        assertTrue(_pay().getPendingPayout(id).cosigned, "the other one counts");
+        sanctionsList.setFlagged(s1, false);
+        _removeSigner(s2);
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2, "released on the one left");
+    }
+
+    /// @dev VLT-522 — flagged since, or a list that cannot be read: it does
+    ///      not count, and it counts again once the signer reads clean. A
+    ///      flagged signer gives none.
+    function testCosignCountsOnlyWhileItsGiverReadsClean() public {
+        uint256 id = _cosignFixture();
+        sanctionsList.setFlagged(s1, true);
+        vm.prank(s1);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, s1));
+        _pay().cosignPayout(id);
+        sanctionsList.setFlagged(s1, false);
+        _cosign(s1, id);
+        sanctionsList.setFlagged(s1, true);
+        _expectNeedsCosign(id);
+        sanctionsList.setFlagged(s1, false);
+        sanctionsList.setRevertOnRead(true);
+        _expectNeedsCosign(id);
+        assertEq(_pay().getPendingPayout(id).amount, 1 ether, "still queued, whole");
+        sanctionsList.setRevertOnRead(false);
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2);
+    }
+
+    /// @dev With no list set, a co-signature counts.
+    function testCosignCountsWithNoListSet() public {
+        uint256 id = _cosignFixture();
+        _cosign(s1, id);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(0));
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2);
+    }
+
+    /// @dev VLT-511 — a flagged wallet releases nothing; the payout waits for
+    ///      anyone else. A dead row stays anyone's to cancel, that wallet's
+    ///      too. With the list unreadable a payout that needs no co-signature
+    ///      still goes.
+    function testAFlaggedCallerReleasesNothingButMayCancelADeadRow() public {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        uint256 id = _queue(1 ether, user);
+        uint256 toFriend = _queue(1 ether, friend);
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        sanctionsList.setFlagged(thief, true);
+        vm.prank(thief);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, thief));
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 1, "still queued");
+
+        P.removeAllowed(address(diamond), user, user, friend);
+        vm.prank(thief);
+        _pay().releasePayout(toFriend);
+        assertEq(_pay().getPendingPayout(toFriend).state, 3, "cancelled, nothing left the vault");
+
+        sanctionsList.setRevertOnRead(true);
+        _pay().releasePayout(id);
+        assertEq(_pay().getPendingPayout(id).state, 2);
+    }
+
     /// @dev A signer that is also a payout destination cannot co-sign a payout
     ///      to itself: the co-signature is a second key approving a payout to
     ///      someone else.
