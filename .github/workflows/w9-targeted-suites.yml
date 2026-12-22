@@ -15,32 +15,20 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - 'ProtectedVaultTest,ProtectedVaultVpfiTest'
-          - 'RecoveryClawbackTest,RecoveryClaimTest,RecoveredReplacedAccountTest'
-          - 'OutflowLimitTest,VaultOutflowPolicyTest,VaultReentrancyTest,LendingBalanceTest'
-          - 'LenderIntentCapital,MeasuredDeliveryTest,NetworkClosingTest'
-          - 'VaultAssetKindTest,WeirdErc20MatrixTest,OfferHolderRightsTest'
-          - 'ForcedSaleTerminalTest,ForcedSalePeriodicTest,SanctionsGateGuardrailTest'
-          - 'BasketSaleTest,BasketExitTest'
-          - 'BasketLiquidationTest,BasketOpenStepTest,BasketFlaggedBorrowerTest'
-          - 'RiskFacetTest,SanctionsOracle,FeeSlicesTest'
-          - 'DefaultedFacetTest,ClaimFacetTest'
-          - 'InternalMatchAutoDispatch,IntegratorShareTest,ReferralShareTest,NFTPrepayAutoListFacetTest'
-          - 'InternalMatchExecution,InternalMatchLiquidationGates,InternalMatchOwedRecord,InternalMatchPriorityWindow,InternalMatchTopUpUnwind,InternalMatchConfig'
-          - 'FallbackCustodyTest,FallbackDatedEndTest,FallbackPartialLegCureTest,CloseOutCrossCheckTest,FlashLoanLiquidatorTest'
-          - 'PeriodicInterestCadenceTest,PeriodicInterestSettleTest'
+          - 'VaultAssetKindTest'
+          - 'BasketFlaggedBorrowerTest,ProtectedVaultTest'
           - 'deploy/FacetSizeLimitTest,deploy/SelectorCoverageTest,deploy/ExportedFacetParityTest'
     env:
       FOUNDRY_PROFILE: default
       SUITES: ${{ matrix.suites }}
-      TESTED: e784b8222def9cce22769d5df7528b8e861e8a8e
+      TESTED: 05cf9ae3211383f4c6486c3c0fff92a0ad6bc2de
     defaults:
       run:
         working-directory: contracts
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: e784b8222def9cce22769d5df7528b8e861e8a8e
+          ref: 05cf9ae3211383f4c6486c3c0fff92a0ad6bc2de
           persist-credentials: false
           submodules: recursive
       - uses: ./.github/actions/setup-foundry
@@ -53,6 +41,39 @@ jobs:
           IFS=, read -ra names <<< "$SUITES"
           for n in "${names[@]}"; do ls "test/$n.t.sol"; done
           if [ "${#names[@]}" -gt 1 ]; then glob="test/{$SUITES}.t.sol"; else glob="test/$SUITES.t.sol"; fi
-          forge test --match-path "$glob" | tee run.log
+          forge test -vv --match-path "$glob" | tee run.log
           ran=$(grep -c '^Ran [0-9]* tests\? for ' run.log)
           [ "$ran" -ge "${#names[@]}" ]
+
+  records:
+    name: Generated records and source guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      FOUNDRY_PROFILE: cifast
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 05cf9ae3211383f4c6486c3c0fff92a0ad6bc2de
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.3
+      - name: Regenerate the records
+        run: |
+          set -euo pipefail
+          bash contracts/script/exportFrontendAbis.sh
+          node contracts/script/storage-layout-guard.mjs write
+      - name: What the regenerated records change
+        if: always()
+        run: |
+          git status --short | head -50
+          echo PATCH-BEGIN; git diff | head -c 200000 | base64 -w 160; echo PATCH-END
+      - name: The sanctions-screen guard
+        if: always()
+        run: node contracts/script/check-sanctions-screens.mjs
+      - name: Every pre-deploy step except the deploy suites
+        if: always()
+        working-directory: contracts
+        run: bash script/predeploy-check.sh --without-deploy-suites
