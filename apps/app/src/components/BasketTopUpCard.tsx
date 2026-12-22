@@ -42,7 +42,7 @@ import { readTxValidUntil } from '../contracts/txDeadline';
 import { signReserveProof } from '../contracts/vaultFundingProof';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { ownFundingVerdict, useProtectedAccount } from '../data/protectedAccount';
-import { COLLATERAL_RESERVE } from '../data/autoExtend';
+import { COLLATERAL_RESERVE, assertBorrowingReviewed } from '../data/autoExtend';
 import {
   collateralFunded,
   reserveLegSet,
@@ -206,8 +206,9 @@ function BasketTopUpBody({
   }
 
   /** The checks every step takes before it asks for a signature: the wallet
-   *  still holds the borrower position, and (for a step that opens or adds)
-   *  it is current on the Terms. */
+   *  still holds the borrower position, the loan still counts in the
+   *  borrowing this card shows, and (for a step that opens or adds) it is
+   *  current on the Terms. */
   async function preflight(owner: Address, diamond: Address, needsTerms: boolean) {
     if (needsTerms) {
       const terms = await termsVerdict();
@@ -220,6 +221,7 @@ function BasketTopUpBody({
       tokenId: String(loan.borrowerTokenId),
       expectedOwner: owner,
     });
+    await assertBorrowingReviewed({ client: publicClient as PublicClient, diamond }, loanId, facts.borrowingId);
   }
 
   async function run() {
@@ -237,8 +239,8 @@ function BasketTopUpBody({
       if (mode === 'leg') {
         if (!pickedLeg) return;
         await preflight(owner, diamond, true);
-        // One call: names the loan, so it opens a borrowing for it when it is
-        // in none, and names the asset the collateral reserve will hold.
+        // One call: names the borrowing shown, or the loan when it is in none
+        // (which opens one for it), and names the asset the collateral reserve will hold.
         const call = topUpCalls.setReserveLeg(facts.borrowingId, BigInt(loanId), pickedLeg.asset as Address);
         const { receipt } = await write(flow, call.functionName, call.args);
         const set = reserveLegSet(receipt.logs as Log[], diamond, owner);
@@ -263,6 +265,7 @@ function BasketTopUpBody({
         const fund = topUpFund(facts.borrowingId, BigInt(loanId), asset, amount);
         const validUntil = await readTxValidUntil(publicClient);
         const vault = await creatorVaultAddress(publicClient, diamond, owner);
+        await assertBorrowingReviewed({ client: publicClient, diamond }, loanId, facts.borrowingId);
         const proof = await signReserveProof({ flow, walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil }, fund);
         const call = topUpCalls.fund(fund, proof);
         const { receipt } = await write(flow, call.functionName, call.args);

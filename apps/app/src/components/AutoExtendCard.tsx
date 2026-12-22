@@ -28,6 +28,7 @@ import { readLoanLive } from '../contracts/loanLive';
 import { creatorVaultAddress } from '../contracts/offerPostProof';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import { signReserveProof } from '../contracts/vaultFundingProof';
+import { borrowingTarget } from '@vaipakam/lib/borrowingTarget';
 import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { accountHold, ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
@@ -35,6 +36,7 @@ import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
 import {
+  assertBorrowingReviewed,
   capsArgs,
   consentBand,
   fundingCover,
@@ -319,6 +321,9 @@ function ReservePanel({
         );
       }
       await assertWalletNotSanctionedLive(publicClient, diamond, owner);
+      // The deposit goes to the borrowing this panel shows.
+      const reviewed = borrowing?.borrowingId ?? 0n;
+      await assertBorrowingReviewed({ client: publicClient, diamond }, loanId, reviewed);
       // The deposit is refused unless the loan could be extended now:
       // check before any approval, so none is left standing for a refusal.
       const [live, loan] = await Promise.all([
@@ -350,15 +355,18 @@ function ReservePanel({
         ...approval.hooks(funding.asset),
       });
       // #3808 — the extension draws the payment reserve (kind 0) of the
-      // loan's borrowing. Naming the loan (borrowing 0) funds the borrowing
-      // it counts in, or opens one for it in the same call.
+      // loan's borrowing: the one this panel shows, named itself, or one
+      // opened for the loan in the same call when it counts in none.
       // #3379 B3 part 2c-3a — the reserve is set aside only under the
       // holder's own `Reserve` commitment, signed in its vault's domain with
-      // the transaction's deadline: it names the asset, the amount, the loan
-      // (borrowing 0) and the reserve kind exactly as the call sends them.
-      const fundArgs = { asset: funding.asset, amount, borrowingId: 0n, loanId: BigInt(loanId), kind: PAYMENT_RESERVE };
+      // the transaction's deadline: it names the asset, the amount, the
+      // borrowing or the loan, and the reserve kind exactly as the call sends
+      // them.
+      const [namedBorrowing, namedLoan] = borrowingTarget(reviewed, BigInt(loanId));
+      const fundArgs = { asset: funding.asset, amount, borrowingId: namedBorrowing, loanId: namedLoan, kind: PAYMENT_RESERVE };
       const validUntil = await readTxValidUntil(publicClient);
       const vault = await creatorVaultAddress(publicClient, diamond, owner);
+      await assertBorrowingReviewed({ client: publicClient, diamond }, loanId, reviewed);
       const proof = await signReserveProof(
         { flow, walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil },
         fundArgs,

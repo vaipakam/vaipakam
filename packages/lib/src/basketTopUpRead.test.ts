@@ -130,19 +130,19 @@ describe('topUpCleared', () => {
 
 describe('topUpTarget and topUpCalls', () => {
   const PROOF = dryRunProof({ nonce: 1n, deadline: 2n });
-  it('sends exactly the reserve funding that is signed: the leg, the amount, the loan and the kind, then the proof', () => {
+  it('sends exactly the reserve funding that is signed: the leg, the amount, the borrowing and the kind, then the proof', () => {
     const fund = topUpFund(7n, 42n, WETH, 5n);
-    expect(fund).toEqual({ asset: WETH, amount: 5n, borrowingId: 0n, loanId: 42n, kind: RESERVE_COLLATERAL });
+    expect(fund).toEqual({ asset: WETH, amount: 5n, borrowingId: 7n, loanId: 0n, kind: RESERVE_COLLATERAL });
     const call = topUpCalls.fund(fund, PROOF);
-    expect(call.args).toEqual([0n, 42n, RESERVE_COLLATERAL, 5n, PROOF]);
+    expect(call.args).toEqual([7n, 0n, RESERVE_COLLATERAL, 5n, PROOF]);
     expect(reserveCommitment(fund, { nonce: 1n, deadline: 2n }).message).toMatchObject({
-      setAsideAsset: WETH, setAsideAmount: 5n, borrowingId: 0n, loanId: 42n, reserveKind: RESERVE_COLLATERAL,
+      setAsideAsset: WETH, setAsideAmount: 5n, borrowingId: 7n, loanId: 0n, reserveKind: RESERVE_COLLATERAL,
     });
     // The arguments encode against the compiled Diamond's own signature.
     expect(() => encodeFunctionData({ abi: DIAMOND_ABI_VIEM, functionName: call.functionName, args: call.args } as never)).not.toThrow();
   });
-  it('names the loan alone when it is known, so a borrowing already opened is never named beside it', () => {
-    expect(topUpTarget(7n, 42n)).toEqual([0n, 42n]);
+  it('names the borrowing that was reviewed, and the loan alone when it counts in none', () => {
+    expect(topUpTarget(7n, 42n)).toEqual([7n, 0n]);
     expect(topUpTarget(0n, 42n)).toEqual([0n, 42n]);
     expect(topUpTarget(7n, 0n)).toEqual([7n, 0n]);
   });
@@ -152,7 +152,8 @@ describe('topUpTarget and topUpCalls', () => {
       topUpCalls.fund(topUpFund(7n, 42n, WETH, 5n), PROOF).args,
       topUpCalls.arm(7n, 42n, { any: 1 }).args,
     ];
-    for (const a of calls) expect([a[0], a[1]]).toEqual([0n, 42n]);
+    for (const a of calls) expect([a[0], a[1]]).toEqual([7n, 0n]);
+    expect(topUpCalls.fund(topUpFund(0n, 42n, WETH, 5n), PROOF).args.slice(0, 2)).toEqual([0n, 42n]);
     expect(topUpCalls.arm(7n, 42n, 'x').functionName).toBe('setStandingInstructions');
   });
 });

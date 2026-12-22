@@ -4846,6 +4846,7 @@
           "fees": "Keine Protokollgebühr.",
           "whenThisEnds": "Nach der Abhebung ist nichts mehr für diese Kreditgruppe reserviert."
         },
+        "borrowingChanged": "Dieser Kredit gehört nicht mehr zu der Kreditgruppe, die Sie geprüft haben. Es wurde nichts hinzugefügt oder geändert. Laden Sie die Seite neu und prüfen Sie erneut.",
         "unreadLeftover": "Wir konnten nicht prüfen, ob Sie eine ungenutzte Reserve für die Kreditgruppe dieses Kredits haben. Versuchen Sie es gleich noch einmal.",
         "retired": "Dieses Konto wurde auf eine neue Wallet übertragen, die jetzt von {{controller}} verwaltet wird, daher kann diese Wallet keine Reserve mehr aufstocken oder abheben.",
         "protectionUnknown": "Wir konnten die Schutzeinstellungen dieses Kontos nicht lesen, daher sind Einzahlung und Abhebung einer Reserve aus, bis wir es können.",
@@ -6059,7 +6060,7 @@
     "BasketLoanNotOpen": "Die Sicherheit eines Korbdarlehens kann ihrer Kreditnehmerposition nur zu einem neuen Inhaber folgen, solange das Darlehen offen ist. Dieses Darlehen ist beendet, daher wurde nichts bewegt.",
     "SignedOfferListTimeWithoutBoth": "Dieses signierte Angebot legt einen Zeitpunkt fest, ab dem seine Liste von Wallets es annehmen darf, nennt aber nicht sowohl die eine Wallet, für die es zuerst reserviert ist, als auch die Liste. Es kann nicht angenommen werden. Bitte den Ersteller, es neu zu signieren.",
     "DueByTooClose": "Bis zu dem Datum, an dem diese Anfrage zurückgezahlt sein muss, bleibt weniger als ein ganzer Tag, daher kann jetzt kein Darlehen daraus entstehen. Wähle ein späteres Datum und stelle eine neue Anfrage.",
-    "SignedOfferTakerListAndTaker": "Dieses signierte Angebot nennt sowohl eine einzelne Wallet als auch eine Liste von Wallets als mögliche Annehmende. Es darf nur eines von beidem enthalten und kann daher nicht angenommen werden. Bitte den Ersteller, es neu zu signieren.",
+    "SignedOfferTakerListAndTaker": "Dieses signierte Angebot nennt sowohl eine einzelne Wallet als auch eine Liste von Wallets als mögliche Annehmende, aber keinen Zeitpunkt, ab dem die Liste an der Reihe ist. Es kann daher nicht angenommen werden. Bitten Sie den Ersteller, es mit diesem Zeitpunkt oder mit nur einem von beidem neu zu signieren.",
     "DueByOnRefinanceRequest": "Eine Anfrage, die eine bestehende Kreditaufnahme auf neue Bedingungen umstellt, kann noch kein Rückzahlungsdatum nennen. Lege stattdessen eine Laufzeit in Tagen fest und versuche es erneut.",
     "SignedOfferListNotYetOpen": "Diese Wallet steht auf der Liste des Erstellers für dieses signierte Angebot, aber die Liste darf es erst ab dem vom Ersteller festgelegten Zeitpunkt annehmen. Bis dahin kann es nur die zuerst genannte Wallet annehmen. Versuche es ab diesem Zeitpunkt erneut.",
     "DueByWithTerm": "Eine Anfrage nennt entweder eine Laufzeit oder ein Rückzahlungsdatum, nicht beides. Entferne eines davon und versuche es erneut.",

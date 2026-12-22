@@ -4846,6 +4846,7 @@
           "fees": "Sin comisión del protocolo.",
           "whenThisEnds": "Una vez retirada, no queda nada reservado para este grupo de préstamos."
         },
+        "borrowingChanged": "Este préstamo ya no está en el grupo de préstamos que revisaste. No se añadió ni cambió nada. Recarga la página y revísalo de nuevo.",
         "unreadLeftover": "No pudimos comprobar si tienes una reserva sin usar para el grupo de préstamos de este préstamo. Vuelve a intentarlo en breve.",
         "retired": "Esta cuenta se trasladó a un nuevo monedero, ahora gestionado por {{controller}}, así que este monedero ya no puede añadir a una reserva ni retirarla.",
         "protectionUnknown": "No pudimos leer la configuración de protección de esta cuenta, así que añadir a una reserva o retirarla queda desactivado hasta que podamos.",
@@ -6059,7 +6060,7 @@
     "BasketLoanNotOpen": "La garantía de un préstamo de cesta solo puede seguir a su posición prestataria hacia un nuevo titular mientras el préstamo está abierto. Este préstamo ya terminó, así que no se movió nada.",
     "SignedOfferListTimeWithoutBoth": "Esta oferta firmada fija una hora a partir de la cual su lista de billeteras puede tomarla, pero no nombra a la vez la billetera para la que se reserva primero y la lista. No se puede tomar. Pide a quien la creó que la vuelva a firmar.",
     "DueByTooClose": "Queda menos de un día completo hasta la fecha en que esta solicitud debe estar devuelta, así que ahora no puede abrirse ningún préstamo con ella. Elige una fecha posterior y publica una nueva solicitud.",
-    "SignedOfferTakerListAndTaker": "Esta oferta firmada nombra a la vez una billetera y una lista de billeteras como quienes pueden tomarla. Solo puede llevar una de las dos, así que no se puede tomar. Pide a quien la creó que la vuelva a firmar.",
+    "SignedOfferTakerListAndTaker": "Esta oferta firmada nombra a la vez una billetera y una lista de billeteras como quienes pueden tomarla, pero no indica cuándo puede empezar la lista, así que no se puede tomar. Pide a quien la creó que la vuelva a firmar con ese momento, o solo con una de las dos.",
     "DueByOnRefinanceRequest": "Una solicitud que pasa un préstamo existente a nuevas condiciones todavía no puede indicar una fecha de devolución. Indica un plazo en días y vuelve a intentarlo.",
     "SignedOfferListNotYetOpen": "Esta billetera está en la lista de quien creó esta oferta firmada, pero la lista solo puede tomarla a partir de la hora fijada. Hasta entonces solo puede tomarla la billetera nombrada primero. Vuelve a intentarlo a partir de esa hora.",
     "DueByWithTerm": "Una solicitud indica un plazo o una fecha de devolución, no ambos. Quita uno de los dos y vuelve a intentarlo.",

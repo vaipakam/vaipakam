@@ -4846,6 +4846,7 @@
           "fees": "Aucuns frais de protocole.",
           "whenThisEnds": "Une fois retirée, plus rien n’est réservé pour ce groupe d’emprunts."
         },
+        "borrowingChanged": "Ce prêt n’est plus dans le groupe d’emprunts que vous avez vérifié. Rien n’a été ajouté ni modifié. Rechargez la page et vérifiez à nouveau.",
         "unreadLeftover": "Nous n’avons pas pu vérifier si vous avez une réserve inutilisée pour le groupe d’emprunts de ce prêt. Réessayez dans un instant.",
         "retired": "Ce compte a été transféré vers un nouveau portefeuille, désormais géré par {{controller}}, donc ce portefeuille ne peut plus alimenter ni retirer une réserve.",
         "protectionUnknown": "Nous n’avons pas pu lire les réglages de protection de ce compte, donc l’ajout à une réserve et son retrait sont désactivés jusqu’à ce que nous le puissions.",
@@ -6059,7 +6060,7 @@
     "BasketLoanNotOpen": "La garantie d’un prêt panier ne peut suivre sa position emprunteur vers un nouveau détenteur que tant que le prêt est ouvert. Ce prêt est terminé, donc rien n’a bougé.",
     "SignedOfferListTimeWithoutBoth": "Cette offre signée fixe une heure à partir de laquelle sa liste de portefeuilles peut la prendre, mais ne désigne pas à la fois le portefeuille pour lequel elle est d'abord réservée et la liste. Elle ne peut pas être prise. Demandez à son auteur de la signer à nouveau.",
     "DueByTooClose": "Il reste moins d'un jour entier avant la date à laquelle cette demande doit être remboursée, aucun prêt ne peut donc en naître maintenant. Choisissez une date plus tardive et publiez une nouvelle demande.",
-    "SignedOfferTakerListAndTaker": "Cette offre signée désigne à la fois un portefeuille et une liste de portefeuilles comme pouvant la prendre. Elle ne peut porter que l'un des deux, elle ne peut donc pas être prise. Demandez à son auteur de la signer à nouveau.",
+    "SignedOfferTakerListAndTaker": "Cette offre signée désigne à la fois un portefeuille et une liste de portefeuilles comme pouvant la prendre, mais n’indique pas à partir de quand la liste peut le faire ; elle ne peut donc pas être prise. Demandez à son auteur de la signer à nouveau avec ce moment, ou avec un seul des deux.",
     "DueByOnRefinanceRequest": "Une demande qui fait passer un emprunt existant à de nouvelles conditions ne peut pas encore indiquer de date de remboursement. Indiquez plutôt une durée en jours et réessayez.",
     "SignedOfferListNotYetOpen": "Ce portefeuille figure sur la liste de l'auteur de cette offre signée, mais la liste ne peut la prendre qu'à partir de l'heure fixée. D'ici là, seul le portefeuille désigné en premier peut la prendre. Réessayez à partir de cette heure.",
     "DueByWithTerm": "Une demande indique soit une durée, soit une date de remboursement, pas les deux. Retirez l'une des deux et réessayez.",

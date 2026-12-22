@@ -6031,6 +6031,8 @@ const copySource = {
         fees: 'No protocol fee.',
         whenThisEnds: 'Once it is withdrawn, nothing is reserved for this borrowing.',
       },
+      borrowingChanged:
+        'This loan is no longer in the borrowing you reviewed. Nothing was added or changed. Reload the page and review it again.',
       unreadLeftover: 'We couldn’t check whether you have an unused reserve for this loan’s borrowing. Try again shortly.',
       retired: tmpl(
         'This account was moved to a new wallet, now managed by {{controller}}, so this wallet can no longer add to or withdraw a reserve.',
