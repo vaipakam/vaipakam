@@ -15,18 +15,32 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - 'LenderIntentCapital,LendingBalanceTest,RecoveredReplacedAccountTest'
+          - 'ProtectedVaultTest,ProtectedVaultVpfiTest'
+          - 'RecoveryClawbackTest,RecoveryClaimTest,RecoveredReplacedAccountTest'
+          - 'OutflowLimitTest,VaultOutflowPolicyTest,VaultReentrancyTest,LendingBalanceTest'
+          - 'LenderIntentCapital,MeasuredDeliveryTest,NetworkClosingTest'
+          - 'VaultAssetKindTest,WeirdErc20MatrixTest,OfferHolderRightsTest'
+          - 'ForcedSaleTerminalTest,ForcedSalePeriodicTest,SanctionsGateGuardrailTest'
+          - 'BasketSaleTest,BasketExitTest'
+          - 'BasketLiquidationTest,BasketOpenStepTest,BasketFlaggedBorrowerTest'
+          - 'RiskFacetTest,SanctionsOracle,FeeSlicesTest'
+          - 'DefaultedFacetTest,ClaimFacetTest'
+          - 'InternalMatchAutoDispatch,IntegratorShareTest,ReferralShareTest,NFTPrepayAutoListFacetTest'
+          - 'InternalMatchExecution,InternalMatchLiquidationGates,InternalMatchOwedRecord,InternalMatchPriorityWindow,InternalMatchTopUpUnwind,InternalMatchConfig'
+          - 'FallbackCustodyTest,FallbackDatedEndTest,FallbackPartialLegCureTest,CloseOutCrossCheckTest,FlashLoanLiquidatorTest'
+          - 'PeriodicInterestCadenceTest,PeriodicInterestSettleTest'
+          - 'deploy/FacetSizeLimitTest,deploy/SelectorCoverageTest,deploy/ExportedFacetParityTest'
     env:
       FOUNDRY_PROFILE: default
       SUITES: ${{ matrix.suites }}
-      TESTED: be77a8cb01a143823728582b5036cd7be827ea58
+      TESTED: e784b8222def9cce22769d5df7528b8e861e8a8e
     defaults:
       run:
         working-directory: contracts
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: be77a8cb01a143823728582b5036cd7be827ea58
+          ref: e784b8222def9cce22769d5df7528b8e861e8a8e
           persist-credentials: false
           submodules: recursive
       - uses: ./.github/actions/setup-foundry
