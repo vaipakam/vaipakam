@@ -5736,7 +5736,6 @@
     "OfferCreationFailed": "offer creation에 실패했습니다. 다시 시도하세요.",
     "OfferAcceptFailed": "offer acceptance에 실패했습니다. 다시 시도하세요.",
     "LenderResolutionFailed": "lender vault resolution에 실패했습니다. 다시 시도하세요.",
-    "GetUserVaultFailed": "user vault를 확인할 수 없습니다. wallet을 다시 연결하거나 support에 문의하세요.",
     "InvalidRoyalty": "royalty configuration이 유효하지 않습니다.",
     "NotAuthorized": "권한이 없습니다. 이 작업은 특정 role 또는 caller로 제한됩니다.",
     "FunctionDoesNotExist": "이 contract deployment에서는 function을 사용할 수 없습니다(facet이 cut in되지 않았을 수 있음).",

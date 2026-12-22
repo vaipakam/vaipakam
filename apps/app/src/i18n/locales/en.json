@@ -5586,7 +5586,6 @@
     "ConfidenceAtTop": "This token already holds the top confidence tier and has proven it, so there is no further step to take.",
     "BasketLoanRequired": "This read is for basket loans, and the loan named holds a single collateral asset. Ask the single-asset read for it instead.",
     "SequencerDown": "L2 sequencer is currently down. Price reads are paused until the sequencer is healthy again.",
-    "GetUserVaultFailed": "Could not resolve your user vault. Try reconnecting your wallet or contact support.",
     "SaleOfferCollateralMustBeERC20": "Sale offer collateral must be ERC20",
     "InvalidLoan": "Invalid loan — loan not found or not in expected state.",
     "CountriesNotCompatible": "Counterparty countries are not compatible (sanctions/compliance).",

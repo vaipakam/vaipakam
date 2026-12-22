@@ -6,7 +6,6 @@ import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
 import {LibBasketOfferCreate} from "../libraries/LibBasketOfferCreate.sol";
-import {LibUserVault} from "../libraries/LibUserVault.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -76,7 +75,7 @@ contract BasketOfferFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibVaipakam.Offer memory offer = LibBasketOfferCreate.build(msg.sender, params, legs);
         offerId = LibOfferCreate.rest(msg.sender, offer);
         LibBasketOfferCreate.recordLegs(offerId, legs, params.lendingAsset);
-        LibUserVault.getOrCreate(msg.sender);
+        LibFacet.getOrCreateVault(msg.sender);
         if (params.offerType == LibVaipakam.OfferType.Lender) {
             _deposit(msg.sender, params.lendingAsset, params.amountMax == 0 ? params.amount : params.amountMax);
         } else {

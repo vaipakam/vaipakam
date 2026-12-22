@@ -24,6 +24,7 @@ import {LibOfferAdmission} from "../src/libraries/LibOfferAdmission.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibDueBy} from "../src/libraries/LibDueBy.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
@@ -175,7 +176,8 @@ contract SignedOfferBookTest is SetupTest {
         t.interestRateBps = isERC20
             ? (isLender ? o.interestRateBps : o.interestRateBpsMax)
             : o.interestRateBps;
-        t.durationDays = o.durationDays;
+        t.durationDays = LibDueBy.term(o.durationDays, o.dueBy); // #4734 — the term at the fill
+        t.dueBy = o.dueBy;
         t.tokenId = o.tokenId;
         t.collateralTokenId = o.collateralTokenId;
         t.quantity = o.quantity;
@@ -1307,24 +1309,94 @@ contract SignedOfferBookTest is SetupTest {
         );
     }
 
-    /// @dev #4734 — a dated order's fee cap is checked against the term the
-    ///      fill opens with (the whole days left to its date), never against
-    ///      its signed term of zero, so a zero cap refuses a dated order.
-    function test_4734_feeCapReadsTheDueByTermAtFill() public {
-        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1612, 0);
-        o.maxTreasuryFeeBps = 200;
-        o.maxLoanInitiationFeeBps = 0;
+    /// @dev A borrower's signed request due ten and a half days from now, open
+    ///      for nine days.
+    function _datedBorrowerRequest(uint256 nonce) internal view returns (LibSignedOffer.SignedOffer memory o) {
+        o = _lenderSignedOffer(nonce, 0);
+        o.offerType = uint8(LibVaipakam.OfferType.Borrower);
         o.durationDays = 0;
         o.dueBy = uint64(block.timestamp + 10 days + 12 hours);
-        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        o.expiresAt = uint64(block.timestamp + 9 days);
+    }
+
+    /// @dev `o` filled by the lender; expects `err` unless it is empty.
+    function _lenderFill(LibSignedOffer.SignedOffer memory o, bytes memory err) internal returns (uint256 loanId) {
+        bytes memory sig = _sign(o);
+        LibAcceptTerms.AcceptTerms memory t = _buildAcceptTerms(o, lender, true);
+        bytes memory acceptSig = _signAcceptTerms(t, lenderPk);
+        vm.prank(lender);
+        if (err.length != 0) vm.expectRevert(err);
+        loanId = SignedOfferFacet(address(diamond)).acceptSignedOffer(o, sig, _alone(), t, acceptSig, _noAuth());
+    }
+
+    /// @dev #4734 — a dated request's fee cap is checked against the term the
+    ///      fill opens with (the whole days left to its date): a zero cap
+    ///      refuses it, and a cap at that term's fee is quoted and filled.
+    function test_4734_feeCapReadsTheDueByTermAtFill() public {
+        LibSignedOffer.SignedOffer memory o = _datedBorrowerRequest(1612);
+        o.maxTreasuryFeeBps = 200;
+        o.maxLoanInitiationFeeBps = 0;
+        _fundActorVault(signer, mockCollateralERC20, COLLATERAL);
         ConfigFacet(address(diamond)).setTreasuryFeeBps(200);
         (,, uint256 rate10) = FeeLevelsFacet(address(diamond)).quoteLoanInitiationFee(PRINCIPAL, 10);
         assertGt(rate10, 0, "a ten-day term carries a fee");
-        _expectFillRevert(
-            o,
-            _noAuth(),
-            abi.encodeWithSelector(LibSignedOffer.SignedOfferLoanInitiationFeeAboveCap.selector, rate10, uint256(0))
+        _lenderFill(
+            o, abi.encodeWithSelector(LibSignedOffer.SignedOfferLoanInitiationFeeAboveCap.selector, rate10, uint256(0))
         );
+        _assertCode(_previewSigned(o, _sign(o), lender), OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap, "cap");
+
+        o.maxLoanInitiationFeeBps = uint16(rate10);
+        _assertCode(_previewSigned(o, _sign(o), lender), OfferAcceptFacet.AcceptError.None, "clear at the cap");
+        uint256 loanId = _lenderFill(o, "");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 10, "ten whole days left");
+    }
+
+    /// @dev #4734 — the preview answers for a term exactly as the fill does.
+    function test_4734_previewAndFillAgreeOnTheTermNamed() public {
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        _fundActorVault(signer, mockCollateralERC20, COLLATERAL);
+
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1613, 0);
+        o.durationDays = 0;
+        o.dueBy = uint64(block.timestamp + 10 days);
+        o.expiresAt = uint64(block.timestamp + 9 days);
+        _assertCode(_previewSigned(o, _sign(o), borrower), _shape(), "a lender names no date");
+        _expectFillRevert(o, _noAuth(), abi.encodeWithSelector(LibDueBy.DueByNotBorrowerErc20Request.selector));
+
+        o = _lenderSignedOffer(1614, 0);
+        o.durationDays = 366;
+        _assertCode(_previewSigned(o, _sign(o), borrower), _shape(), "longer than the longest term");
+        _expectFillRevert(
+            o, _noAuth(), abi.encodeWithSelector(OfferCreateFacet.OfferDurationExceedsCap.selector, 366, 365)
+        );
+
+        o = _lenderSignedOffer(1615, 0);
+        o.durationDays = 0;
+        _assertCode(_previewSigned(o, _sign(o), borrower), _shape(), "neither term nor date");
+        _expectFillRevert(o, _noAuth(), abi.encodeWithSelector(OfferCreateFacet.InvalidOfferType.selector));
+
+        o = _datedBorrowerRequest(1616);
+        o.durationDays = DURATION;
+        _assertCode(_previewSigned(o, _sign(o), lender), _shape(), "a term and a date");
+        _lenderFill(o, abi.encodeWithSelector(LibDueBy.DueByWithTerm.selector, DURATION));
+
+        o = _datedBorrowerRequest(1617);
+        uint256 lastFillAt = uint256(o.dueBy) - 1 days;
+        o.expiresAt = 0;
+        _assertCode(_previewSigned(o, _sign(o), lender), _shape(), "no end");
+        _lenderFill(o, abi.encodeWithSelector(LibDueBy.DueByEndTooLate.selector, uint64(0), lastFillAt));
+
+        o.expiresAt = uint64(lastFillAt + 1);
+        _assertCode(_previewSigned(o, _sign(o), lender), _shape(), "an end inside the last day");
+        _lenderFill(o, abi.encodeWithSelector(LibDueBy.DueByEndTooLate.selector, o.expiresAt, lastFillAt));
+
+        o.expiresAt = uint64(lastFillAt);
+        _assertCode(_previewSigned(o, _sign(o), lender), OfferAcceptFacet.AcceptError.None, "the latest end allowed");
+        assertGt(_lenderFill(o, ""), 0, "and it fills");
+    }
+
+    function _shape() private pure returns (OfferAcceptFacet.AcceptError) {
+        return OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape;
     }
 
     /// @dev An offer naming a taker fills only for that taker.

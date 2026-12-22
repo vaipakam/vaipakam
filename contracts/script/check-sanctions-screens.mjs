@@ -3,24 +3,30 @@
  * check-sanctions-screens.mjs — every sanctions screen in src/ states which
  * rule it asks (PLT-065, VLT-173).
  *
- * Three rules read the sanctions screen. The OPENING rule (`assertMayOpenScreen`,
- * `assertSettingScreen` when a setting widens, and the bool forms
- * `openingScreenBlocks` / `openingScreenRefusal` / the adapter's
- * `_openingBlocked`) refuses a new position, commitment, inflow or purchase
- * while the screen is set and cannot be read. The CLOSING rule
- * (`_assertNotSanctioned`, `isSanctionedAddress`) lets a step through on an
- * outage, so a wallet can always withdraw, collect and close out; the raw
- * `sanctionsStatus` read is the tri-state both are built on. The REMEMBERING
- * rule (`assertRecipientNotBarred`, `isRecipientBarred`) lets a step through on
- * an outage too, except for a wallet confirmed flagged while the screen
- * answered: that wallet stays flagged (PLT-065). It is the rule for whoever
- * sends a step anyone may send, and for whoever is paid a reward for it.
+ * Two rules read the sanctions screen. The OPENING rule (`assertMayOpenScreen`,
+ * `assertSettingScreen` when a setting widens, and the reads
+ * `openingScreenBlocks` / `openingScreenRefusal` / `openingScreenFlags` /
+ * `openingSanctionsStatus` / `openingListRead` / the adapter's
+ * `_openingBlocked`) asks the whole screen, a second one included, and refuses
+ * a new position, commitment, inflow or purchase while the screen is set and
+ * cannot be read. The CLOSING rule (`_assertNotSanctioned`,
+ * `isSanctionedAddress`, and the same rule as `assertRecipientNotBarred` /
+ * `isRecipientBarred`) asks the platform's own list alone (PLT-067) and lets a
+ * step through on an outage, so a wallet can always withdraw, collect and
+ * close out, except for one confirmed flagged while the list answered: that
+ * wallet stays flagged (PLT-065). The raw reads (`sanctionsStatus`,
+ * `ownListRead`) are the three-way answer of the own list, with no memory.
  *
- * A call to an opening-rule or a remembering-rule name needs no listing. Every call to a
- * closing-rule or raw name must be listed below by site (file, contract,
- * function) with its count and the reason that step may pass on an outage, so
- * a new opening step cannot ship on the lenient screen, a strict site turned
- * back to lenient fails, and a listed site that no longer reads fails too.
+ * A call to an opening-rule name, `assertRecipientNotBarred` or
+ * `isRecipientBarred` needs no listing. Every call to another closing-rule name
+ * or a raw read must be listed below by site (file, contract, function) with
+ * its count and the reason that step may pass on an outage, so a new opening
+ * step cannot ship on the closing rule, an opening site turned back to it
+ * fails, and a listed site that no longer reads fails too.
+ *
+ * The list itself is asked in ONE place, `LibVaipakam._screenAnswer`, which
+ * bounds the call and its answer: a use of either of the list's questions
+ * anywhere else in src/ (the lists themselves aside) is refused.
  *
  * Separately, the confirmed-flagged registry (`sanctionsConfirmedFlagged`, the
  * outage backstop) is read and written only at the sites listed in
@@ -32,11 +38,10 @@
  * picks the sale route (PLT-066): every row of permissionless-steps.json that
  * is not the holder's own step (class "user") and whose signature takes swap
  * routes must screen `msg.sender` in its own body. A step whose sender picks
- * nothing and is paid nothing stays open (PLT-063) and is not asked. Whichever
- * of those rows screens its sender asks the remembering or the opening rule;
- * one that asks the closing rule is listed in LENIENT_SENDERS or refused. And
- * a reward read (of a name in REWARDED) outside a preview never asks the
- * closing rule.
+ * nothing and is paid nothing stays open (PLT-063) and is not asked. No step
+ * anyone may send decides on its sender by a raw read, and no reward (a name
+ * in REWARDED) outside a preview is decided by one: a raw read does not
+ * remember a confirmed flag.
  *
  * CLI: node contracts/script/check-sanctions-screens.mjs [--out <dir>] [--draft]
  *      --draft prints the found lenient sites as ledger rows, to fill reasons.
@@ -57,11 +62,20 @@ export const STRICT = new Set([
   'assertSettingScreen',
   'openingScreenBlocks',
   'openingScreenRefusal',
+  'openingScreenFlags',
+  'openingSanctionsStatus',
+  'openingListRead',
   '_openingBlocked',
 ]);
 
+/** The own list's three-way reads: no memory of a confirmed flag. */
+export const RAW = new Set(['sanctionsStatus', 'ownListRead']);
+
 /** Names that pass on an outage (closing rule) or read the raw tri-state. */
-export const LENIENT = new Set(['_assertNotSanctioned', 'isSanctionedAddress', 'sanctionsStatus']);
+export const LENIENT = new Set(['_assertNotSanctioned', 'isSanctionedAddress', ...RAW]);
+
+/** The questions a sanctions list answers, asked only in HOME. */
+export const QUESTIONS = new Set(['isSanctioned', 'listedByOwnList']);
 
 /** The registry the outage backstop reads. */
 export const REGISTRY = 'sanctionsConfirmedFlagged';
@@ -70,29 +84,13 @@ export const REGISTRY = 'sanctionsConfirmedFlagged';
  * Names that refuse a flagged sender when given `msg.sender`, and still refuse
  * one confirmed flagged earlier while the screen cannot be read.
  */
-export const SENDER_SCREENS = new Set(['assertRecipientNotBarred', 'assertMayOpenScreen']);
+export const SENDER_SCREENS = new Set(['assertRecipientNotBarred', '_assertNotSanctioned', 'assertMayOpenScreen']);
 
 /**
  * What the code calls whoever is paid a share of somebody else's step: who ran
  * it, the integrator and its payout account, and the wallet that invited.
  */
 export const REWARDED = new Set(['keeper', 'matcher', 'integrator', 'payout', 'inviter', 'activeInviter']);
-
-/** Steps anyone may send whose sender screen is still the closing rule. */
-export const LENIENT_SENDERS = [
-  {
-    step: 'ClaimFacet.runClaim',
-    reason: "Pays the holder's own vault, never the sender, and the sender picks nothing. #4980 gives it the one sender check.",
-  },
-  {
-    step: 'ProtocolBroadcastFacet.deliverTierPush',
-    reason: 'Sends a committed tier record at the cost of its sender; no value leaves a vault. #4980 gives it the one sender check.',
-  },
-  {
-    step: 'StandingInstructionFacet.withdrawBorrowingReserve',
-    reason: "A wallet's own withdrawal. #4980 gives it the one sender check.",
-  },
-];
 
 /** Parameter types that carry a caller's choice of sale route. */
 const ROUTE_TYPE = /\b(LibSwap\.(AdapterCall|SplitCall)|BasketSaleFacet\.LegQuotes)\b/;
@@ -185,11 +183,6 @@ export const REGISTRY_SITES = [
 /** Every closing-rule or raw screen read, with why it may pass on an outage. */
 export const LENIENT_SITES = [
   {
-    site: "src/AggregatorAdapterImplementation.sol:AggregatorAdapterImplementation._openingBlocked",
-    uses: 1,
-    reason: "The adapter's strict opening read: Unavailable refuses (raw status read by design).",
-  },
-  {
     site: "src/AggregatorAdapterImplementation.sol:AggregatorAdapterImplementation._screenPrincipalForExit",
     uses: 1,
     reason: "The principal's own withdrawal from the adapter: a withdrawal stays open on an outage.",
@@ -203,16 +196,6 @@ export const LENIENT_SITES = [
     site: "src/facets/AddCollateralFacet.sol:AddCollateralFacet._addCollateral",
     uses: 1,
     reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
-  },
-  {
-    site: "src/facets/BasketMatchFacet.sol:BasketMatchFacet.previewBasketMatch",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
-    site: "src/facets/BasketSlotMatchFacet.sol:BasketSlotMatchFacet.previewBasketSlot",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
@@ -265,16 +248,6 @@ export const LENIENT_SITES = [
     reason: "The instruction only sells to close or reduce a loan; its runs are close-outs.",
   },
   {
-    site: "src/facets/FlashLoanFacet.sol:FlashLoanFacet._screenBlocked",
-    uses: 1,
-    reason: "Strict per-source read: a source lender is drawn only on a clean read; flagged or unavailable is skipped.",
-  },
-  {
-    site: "src/facets/IntentPreviewFacet.sol:IntentPreviewFacet.previewIntent",
-    uses: 2,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
     site: "src/facets/LenderIntentFacet.sol:LenderIntentFacet.setLenderIntentPriority",
     uses: 1,
     reason: "Ordering only, no new commitment.",
@@ -325,11 +298,6 @@ export const LENIENT_SITES = [
     reason: "Routing of a cancelled offer's refund, not a refusal.",
   },
   {
-    site: "src/facets/MatchPreviewFacet.sol:MatchPreviewFacet.previewMatch",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
     site: "src/facets/OfferParallelSaleFacet.sol:OfferParallelSaleFacet._syncRecipientFlag",
     uses: 1,
     reason: "Records the recipient's screen state for routing, raw by design.",
@@ -338,21 +306,6 @@ export const LENIENT_SITES = [
     site: "src/facets/OfferParallelSaleFacet.sol:OfferParallelSaleFacet.postParallelSaleListing",
     uses: 1,
     reason: "A lender's exit listing; the buyer is screened strictly at the fill.",
-  },
-  {
-    site: "src/facets/OfferPreviewFacet.sol:OfferPreviewFacet._previewAcceptCore",
-    uses: 3,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
-    site: "src/facets/OfferPreviewFacet.sol:OfferPreviewFacet._signedBlock",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
-    site: "src/facets/OfferPriceGuardFacet.sol:OfferPriceGuardFacet._holderRefusal",
-    uses: 1,
-    reason: "Preview refusal list: reports a flag only; the entry refuses an outage itself.",
   },
   {
     site: "src/facets/PartialWithdrawalFacet.sol:PartialWithdrawalFacet.partialWithdrawCollateral",
@@ -375,14 +328,9 @@ export const LENIENT_SITES = [
     reason: "Screens the EXITING side of a handover (a close-out); the incoming borrower asks the strict screen.",
   },
   {
-    site: "src/facets/PrepayListingFacet.sol:PrepayListingFacet.assertOfferFillNotSanctioned",
-    uses: 1,
-    reason: "The fill of a borrower's repayment listing: a close-out.",
-  },
-  {
     site: "src/facets/ProfileFacet.sol:ProfileFacet.isSanctionedAddress",
     uses: 1,
-    reason: "The public fail-open read for outside readers; stated as such in its NatSpec.",
+    reason: "The public yes-or-no read for outside readers, by the remembering rule; its NatSpec says so.",
   },
   {
     site: "src/facets/ProfileFacet.sol:ProfileFacet.refreshSanctionsFlag",
@@ -407,7 +355,7 @@ export const LENIENT_SITES = [
   {
     site: "src/facets/SaleExitVerdictFacet.sol:SaleExitVerdictFacet._classify",
     uses: 2,
-    reason: "Mirrors the lender-exit entries, which screen fail-open (an exit is a close-out for the seller).",
+    reason: "Mirrors the lender-exit entries, which ask the remembering rule (an exit is a close-out for the seller).",
   },
   {
     site: "src/facets/SellerClaimFacet.sol:SellerClaimFacet.claimAsSeller",
@@ -435,6 +383,11 @@ export const LENIENT_SITES = [
     reason: "Plan of a top-up that cures an open loan.",
   },
   {
+    site: "src/facets/VaultDepositoryFacet.sol:VaultDepositoryFacet.adoptUntracked",
+    uses: 1,
+    reason: "The declared source on the own list: only that list registers a source; the whole screen is asked after it.",
+  },
+  {
     site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.getOrCreateUserVault",
     uses: 2,
     reason: "A vault holds what a wallet is owed; every opening step that uses it asks the strict screen.",
@@ -458,11 +411,6 @@ export const LENIENT_SITES = [
     site: "src/libraries/LibNotificationFee.sol:LibNotificationFee._requireClearedPayer",
     uses: 1,
     reason: "A paid notice for an open position; raw status read by design.",
-  },
-  {
-    site: "src/libraries/LibOfferMatch.sol:LibOfferMatch.previewIntent",
-    uses: 2,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/libraries/LibPrepayListingWiring.sol:LibPrepayListingWiring.assertListingAuthorized",
@@ -517,32 +465,22 @@ export const LENIENT_SITES = [
   {
     site: "src/libraries/LibVaipakam.sol:LibVaipakam._assertNotSanctioned",
     uses: 1,
-    reason: "The fail-open gate itself.",
+    reason: "The closing rule's own gate.",
   },
   {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertMayOpenScreen",
+    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertNotSanctionedFailClosed",
     uses: 1,
-    reason: "The strict gate itself.",
+    reason: "The release of a frozen claim: refuses on an unreadable or unset list, so nothing passes on an outage.",
+  },
+  {
+    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertOwnerOwnListingClear",
+    uses: 1,
+    reason: "The owner wallet's own listing, for the steps that pay an account's recovery address (#4379); refuses an outage where the step needs a clear read.",
   },
   {
     site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertSettingScreen",
     uses: 1,
-    reason: "The setting gate: its narrowing branch is fail-open by rule.",
-  },
-  {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.openingScreenBlocks",
-    uses: 1,
-    reason: "The strict gate's bool twin.",
-  },
-  {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.openingScreenRefusal",
-    uses: 1,
-    reason: "The strict gate's refusal-data twin.",
-  },
-  {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.positionMovePartyBlocked",
-    uses: 1,
-    reason: "The fail-closed position-move gate's own read.",
+    reason: "The setting gate: a narrowing setting asks the closing rule.",
   },
   {
     site: "src/libraries/LibVaipakam.sol:LibVaipakam.recipientBarredRead",
@@ -663,40 +601,48 @@ export function unscreenedRouteSenders(units, steps) {
 }
 
 /**
- * Closing-rule reads where the remembering rule belongs: the sender of a step
- * anyone may send, and whoever is paid a reward for it. Pure.
+ * Raw reads that decide on the sender of a step anyone may send, or on whoever
+ * is paid a reward for it. Pure.
  * @param steps the rows of permissionless-steps.json, by `Contract.fn(types)`
  */
-export function forgetfulReads(units, steps, listed = LENIENT_SENDERS) {
+export function forgetfulReads(units, steps) {
   const open = new Set(
     Object.entries(steps)
       .filter(([, row]) => row.class !== 'user')
       .map(([sig]) => sig.slice(0, sig.indexOf('('))),
   );
-  const allowed = new Set(listed.map((e) => e.step));
-  const used = new Set();
   const problems = [];
   for (const unit of units) {
     if (typeof unit.absolutePath !== 'string' || !unit.absolutePath.startsWith('src/')) continue;
     walk(unit, (node, ancestors) => {
       if (node.nodeType !== 'FunctionCall') return;
       const name = calleeName(node.expression);
-      if (name !== '_assertNotSanctioned' && name !== 'isSanctionedAddress') return;
+      if (!RAW.has(name)) return;
       const fn = enclosingName(ancestors);
       const who = node.arguments?.[0];
       const paid = calleeName(who?.nodeType === 'FunctionCall' ? who.expression : who);
       if (isMsgSender(who)) {
         if (!open.has(fn)) return;
-        if (allowed.has(fn)) used.add(fn);
-        else problems.push(`${fn}: anyone may send it, but ${name}(msg.sender) forgets a confirmed flag while the screen cannot be read — ask assertRecipientNotBarred (PLT-065)`);
+        problems.push(`${fn}: anyone may send it, but ${name}(msg.sender) forgets a confirmed flag while the screen cannot be read — ask assertRecipientNotBarred (PLT-065)`);
       } else if (REWARDED.has(paid) && !/\.preview/.test(fn)) {
         problems.push(`${fn}: ${name}(${paid}) decides a reward and forgets a confirmed flag while the screen cannot be read — ask isRecipientBarred (PLT-063, PLT-065)`);
       }
     });
   }
-  for (const e of listed) {
-    if (!used.has(e.step)) problems.push(`${e.step}: listed in LENIENT_SENDERS, but asks no closing rule of its sender any more — remove the entry`);
-    if (!e.reason || !e.reason.trim()) problems.push(`${e.step}: listed in LENIENT_SENDERS without a reason`);
+  return problems;
+}
+
+/** Uses of a list's questions outside the one reader. Pure. */
+export function directReads(units) {
+  const problems = [];
+  for (const unit of units) {
+    const path = unit.absolutePath;
+    if (typeof path !== 'string' || !path.startsWith('src/')) continue;
+    if (path === HOME || path.startsWith('src/compliance/')) continue;
+    walk(unit, (node, ancestors) => {
+      if (node.nodeType !== 'MemberAccess' || !QUESTIONS.has(node.memberName)) return;
+      problems.push(`${path}:${enclosingName(ancestors)}: asks the list's ${node.memberName} directly — every read goes through LibVaipakam's one bounded reader`);
+    });
   }
   return problems;
 }
@@ -748,7 +694,7 @@ export function main(argv = process.argv.slice(2)) {
   }
   const { steps } = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'permissionless-steps.json'), 'utf8'));
   const senders = unscreenedRouteSenders(units, steps);
-  const problems = [...verdict(found), ...senders.problems, ...forgetfulReads(units, steps)];
+  const problems = [...verdict(found), ...senders.problems, ...forgetfulReads(units, steps), ...directReads(units)];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
