@@ -491,23 +491,10 @@ contract ClaimFacet is
             }
         }
 
-        // Codex #1122-rework r2 P1 — `_resolveFallbackIfActive` above may have run a
-        // claim-time internal match / retry that stamped a FRESH lender frozen
-        // marker: the holder was clean at the top-of-function gate (which cleared
-        // any prior marker), but a match/retry re-observed them as flagged (or,
-        // during an outage, they were previously confirmed). The top gate can't see
-        // that later stamp, so re-check here before the lender payout, mirroring it —
-        // a flagged/unverifiable recorded party fail-closes the whole claim (the
-        // objective match is permissionless and can be re-driven by anyone once the
-        // holder de-lists).
-        {
-            address frozenAfterResolve = LibSanctionedLock.frozenClaimant(s, loanId, true);
-            if (frozenAfterResolve != address(0)) {
-                LibVaipakam.assertNotSanctionedFailClosed(frozenAfterResolve);
-                LibSanctionedLock.clearConfirmedFlag(s, frozenAfterResolve);
-                LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
-            }
-        }
+        // The resolution above can record a claimant the check at the top did
+        // not see (a claim-time match or retry re-reads the holder). It is
+        // checked again below, by the one final taker
+        // ({LibLenderSide.markFinalClaimed}), before anything is paid.
 
         // #3669 — a lender leg the token refused at settlement waits, liened,
         // in the payer's vault. Move it to the lender side's vault before the

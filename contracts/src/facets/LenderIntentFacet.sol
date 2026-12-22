@@ -184,10 +184,8 @@ contract LenderIntentFacet is
     /// @notice A diamond-internal-only entry was called externally.
     error OnlyDiamondInternal();
     /// @notice `rollIntentLoan` refuses a loan whose lending asset is VPFI
-    ///         (#2860). A VPFI repayment's proceeds are reserved against the
-    ///         lender's VPFI withdraw path until the position holder claims
-    ///         them (`lenderProceedsEncumbered`), and the roll cannot release
-    ///         that reservation, so such a loan settles through the normal
+    ///         (#2860). A VPFI payout also settles the holder's tier record,
+    ///         in the claim, so such a loan settles through the normal
     ///         claim. VPFI is otherwise an ordinary lending asset for an
     ///         intent: it may be registered, funded, filled and withdrawn.
     error LenderIntentVpfiRollUnsupported();

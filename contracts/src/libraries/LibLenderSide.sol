@@ -142,12 +142,7 @@ library LibLenderSide {
         amount = s.heldForLender[loanId];
         if (amount == 0) return (0, address(0));
         asset = loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset;
-        address frozen = LibSanctionedLock.frozenClaimant(s, loanId, true);
-        if (frozen != address(0)) {
-            LibVaipakam.assertNotSanctionedFailClosed(frozen);
-            LibSanctionedLock.clearConfirmedFlag(s, frozen);
-            LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
-        }
+        _requireClaimantClean(s, loanId);
         LibEncumbrance.releaseActiveHeld(loanId, loan.lender);
         LibVaipakam.InterestLedger storage l = s.interestLedger[loanId];
         if (l.parkedInterestGross != 0 || l.parkedInterestNet != 0) {
@@ -231,10 +226,13 @@ library LibLenderSide {
     ///         #3396 — refused while an open-loan record parked on the loan
     ///         is not yet released: that record is part of what the lender
     ///         side is owed, and once the claim is final nothing could pay it.
+    ///         A wallet recorded for the lender side when the loan ended must
+    ///         read clean first, as in {takeHeld}.
     ///         Every terminal of the lender side passes here, so none can
-    ///         skip the wait, and the claim's reservation is released here:
+    ///         skip either, and the claim's reservation is released here:
     ///         the caller moves the money next, in the same step.
     function markFinalClaimed(LibVaipakam.Storage storage s, uint256 loanId) internal {
+        _requireClaimantClean(s, loanId);
         uint256 heldOpen = s.parkedHeldCount[loanId];
         if (heldOpen != 0) revert IVaipakamErrors.HeldLenderLegsParked(loanId, heldOpen);
         if (s.advances[loanId].open || LibAdvance.hasSetAside(s, loanId)) {
@@ -278,6 +276,18 @@ library LibLenderSide {
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
+
+    /// @dev The wallet recorded as the lender side's claimant, if any, must
+    ///      read clean now (refused while the screen cannot answer); its
+    ///      record and its confirmed flag are then cleared. The one rule for
+    ///      both takers, the held money's and the final claim's.
+    function _requireClaimantClean(LibVaipakam.Storage storage s, uint256 loanId) private {
+        address frozen = LibSanctionedLock.frozenClaimant(s, loanId, true);
+        if (frozen == address(0)) return;
+        LibVaipakam.assertNotSanctionedFailClosed(frozen);
+        LibSanctionedLock.clearConfirmedFlag(s, frozen);
+        LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
+    }
 
     /// @dev Rewrite the final row's amount, through the host while an advance
     ///      can still take a part, and its reservation with it.
