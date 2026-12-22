@@ -712,6 +712,16 @@ runs half of it on old code:
   treated as held by no slot, and every subtraction saturates. Only the
   opening path (`onSlotFilled`) refuses a missing origin.
 
+**In-place refreshes run on local forks only (2026-12-22).** A live network,
+main or test, takes new contract code by a fresh deploy. Every script that
+changes deployed code in place opens with
+`InPlaceChange.requireLocal("<script>")` (`contracts/script/lib/InPlaceChange.sol`),
+which allows chain 31337 or a node carrying the local-node marker and refuses
+the rest, with no override; `redeploy-testnet-inplace.sh` asks the same in
+shell. `check-in-place-change.mjs` (predeploy step 1g1) refuses a new script
+that skips it. So the families above bind local forks, rehearsals and test
+Diamonds.
+
 How the #1566 slices reach a chain is settled (owner, 2026-10-07, decision O1 = A): **every
 chain that runs slices 2–3 gets a fresh deploy.** Nothing is upgraded in place
 across this boundary and no pre-slice row is migrated; slices 2–3 make a
@@ -1209,7 +1219,7 @@ the script, so neither check runs. After one stops part-way, confirm from its
 broadcast journal that the chain runs only that partial change, re-anchor with
 `AnchorStorageLayoutRecord.s.sol` from the same commit, and run it again. Do
 not enable ffi or a `storage-layout/` read in `foundry.toml` (#2603). A new script that changes
-deployed code in place calls `StorageLayoutRecord.requireAppendOnly` and
+deployed code in place opens with `InPlaceChange.requireLocal` and calls `StorageLayoutRecord.requireAppendOnly` and
 `record` the same way.
 
 ## Conventions

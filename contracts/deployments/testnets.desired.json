@@ -252,6 +252,30 @@
     },
     {
       "chains": "all",
+      "setter": "setClaimRunEnabled(bool)",
+      "getter": "claimRunEnabled()(bool)",
+      "value": "false",
+      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. Collections run by someone other than the holder start in a later, separate step; until then a holder collects with their own claim. Turn it on with the change that opens the feature, here and nowhere else.",
+      "_what": "Permission for anyone to run a holder's collection into the holder's own vault (setClaimRunConsent, runClaim), refused while off; withdrawing a permission and the holder's own claim are not affected"
+    },
+    {
+      "chains": "all",
+      "setter": "setGraceSaleEnabled(bool)",
+      "getter": "graceSaleEnabled()(bool)",
+      "value": "false",
+      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. The grace-period sale starts in a later, separate step; until then a loan's grace period ends as it does without a posted sale. Turn it on with the change that opens the feature, here and nowhere else.",
+      "_what": "Posting a grace-period sale order, refused while off"
+    },
+    {
+      "chains": "all",
+      "setter": "setRateAuctionEnabled(bool)",
+      "getter": "getRateAuctionSettings()((bool,uint8,uint16,uint16,uint32,uint32,uint32))",
+      "value": "false",
+      "source": "Off on purpose at this deploy: an exception to the every-switch-on ruling, stated 2026-12-22 for every network. Rate auctions start in a later, separate step. The read-back is the first value of the auction settings. Turn it on with the change that opens the feature, here and nowhere else.",
+      "_what": "Opening a rate auction and bidding in one, refused while off"
+    },
+    {
+      "chains": "all",
       "setter": "setGraceBuckets((uint256,uint256)[])",
       "args": [
         [
@@ -310,6 +334,116 @@
       "_what": "The grace schedule, six rows of (loans up to N days, grace seconds), the last the catch-all: under 7 days 6 hours, under 30 days 1 day, under 90 days 3 days, under 180 days 1 week, under 365 days 2 weeks, longer 30 days. Read back at 1, 6 and 7 days. The same schedule is the launch check's expected value (script/launch/launch-settings.json, grace-schedule)."
     }
   ],
+  "switches": {
+    "setFlashLendingEnabled(bool)": {
+      "kind": "launchList",
+      "getter": "getFlashLendingConfig()(bool,uint16,uint16,uint8)",
+      "expect": [
+        "true"
+      ],
+      "reason": "The launch list row flash-lending states it, and the deploy applies it with the fee bounds (launch-settings.json)."
+    },
+    "setInternalMatchEnabled(bool)": {
+      "kind": "launchList",
+      "getter": "getInternalMatchConfigBundle()(bool,uint256,uint256,bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "The launch list row internal-match states it: off on every network until the match build is deployed."
+    },
+    "setFeeEntitlementEnabled(bool)": {
+      "kind": "byDesign",
+      "chains": [
+        "arb-sepolia",
+        "bnb-testnet"
+      ],
+      "getter": "getFeeEntitlementConfig()(bool,uint256,uint256)",
+      "expect": [
+        "false"
+      ],
+      "reason": "The Diamond refuses it on a mirror: only the canonical chain, where a settings row turns it on, can carry it."
+    },
+    "setKeepersPaused(bool)": {
+      "kind": "byDesign",
+      "getter": "keepersPaused()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on would halt every keeper's delegated steps. It stays clear unless an incident calls for it."
+    },
+    "setAggregatorAdaptersPaused(bool)": {
+      "kind": "byDesign",
+      "getter": "aggregatorAdaptersPaused()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on refuses new aggregator adapters and their fills. It stays clear unless an incident calls for it."
+    },
+    "setPeerLtvReadsPaused(bool)": {
+      "kind": "byDesign",
+      "getter": "peerLtvReadsPaused()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on makes the tier caps use the governed defaults in place of peer protocols' figures. It stays clear unless an incident calls for it."
+    },
+    "setNetworkClosing(bool)": {
+      "kind": "byDesign",
+      "getter": "getNetworkClosing()(bool,uint64)",
+      "expect": [
+        "false"
+      ],
+      "reason": "A stop, not a feature: on closes the network to new positions. A fresh network is open."
+    },
+    "setKYCEnforcement(bool)": {
+      "kind": "byDesign",
+      "getter": "isKYCEnforcementEnabled()(bool)",
+      "expect": [
+        "false"
+      ],
+      "reason": "Never on for the retail deployment, on any network (CLAUDE.md, retail-deploy policy)."
+    },
+    "setAutoRefinanceEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "getter": "getAutoRefinanceEnabled()(bool)",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Refinances filled by the matcher."
+    },
+    "setPeriodicInterestEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "getter": "getPeriodicInterestEnabled()(bool)",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Loans that pay interest by period."
+    },
+    "setAdvancesEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "getter": "advancesEnabled()(bool)",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Advances against a lender position."
+    },
+    "setPrepayListingEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "getter": "getPrepayListingEnabled()(bool)",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Sales of collateral listed before the due date."
+    },
+    "setIntentSwapToRepayEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "getter": "getIntentSwapToRepayEnabled()(bool)",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Swap-to-repay by limit order; Base Sepolia only has the order protocol."
+    },
+    "setDepthTieredLtvEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "getter": "getDepthTieredLtvEnabled()(bool)",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Opening loan-to-value caps by liquidity tier; its own notes ask for the network's price-impact census first."
+    },
+    "setKeeperRewardEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "getter": "getKeeperRewardEnabled()(bool)",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Keeper reward payouts."
+    },
+    "setDiscountPathEnabled(bool)": {
+      "kind": "awaitingRuling",
+      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. The discounted liquidation route; the Diamond has no read for this switch."
+    }
+  },
+  "_switchesWhy": "Every on/off switch an admin can set on the Diamond is stated in this file, on every chain: a row under settings, or an entry here. launchList: the launch list decides it. byDesign: it stays as deployed, for the reason given. awaitingRuling: as deployed, with no decision recorded; shown by the readback, neither met nor failed, refused on mainnet. The plan and the readback refuse the file when a switch is in neither place, so a new switch can't be left unstated.",
   "sanctionsClearance": {
     "attestor": "bnb-testnet",
     "timelocks": [

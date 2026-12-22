@@ -13,6 +13,7 @@ import {
   derivedLanes,
   derivedRewardSources,
   envDisagreements,
+  governedSwitches,
   loaderValues,
   keeperFlags,
   termsVersions,
@@ -22,7 +23,7 @@ import {
 
 const DESIRED = join(CONTRACTS_DIR, 'deployments/testnets.desired.json');
 const real = () => JSON.parse(readFileSync(DESIRED, 'utf8'));
-const ctx = { flags: keeperFlags(), terms: termsVersions() };
+const ctx = { flags: keeperFlags(), terms: termsVersions(), switches: governedSwitches() };
 const goodEnv = {
   CCIP_LANE_CHAIN_IDS_BASE_SEPOLIA: '97,421614',
   CCIP_LANE_CHAIN_IDS_ARB_SEPOLIA: '84532',
@@ -97,6 +98,15 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.settings[graceRow(d)].args[0][1] = ['30', '1;2']; }, /each value must be one plain word/],
     [(d) => { d.settings[graceRow(d)].reads = [{ getterArgs: ['6'] }]; }, /reads/],
     [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
+    [(d) => { delete d.switches['setKeepersPaused(bool)']; }, /setKeepersPaused\(bool\): a switch an admin sets on the Diamond that the file does not state/],
+    [(d) => { d.switches['setBasketsEnabled(bool)'] = d.switches['setKeepersPaused(bool)']; }, /switches\.setBasketsEnabled\(bool\): also a settings row on base-sepolia/],
+    [(d) => { delete d.switches['setFeeEntitlementEnabled(bool)']; }, /setFeeEntitlementEnabled\(bool\): .* does not state on arb-sepolia, bnb-testnet;/],
+    [(d) => { d.switches['setFeeEntitlementEnabled(bool)'].chains = ['mars']; }, /chains must list the file's chains it covers/],
+    [(d) => { d.switches['setNoSuch(bool)'] = d.switches['setKeepersPaused(bool)']; }, /setNoSuch\(bool\): not a switch an admin sets/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].expect = ['maybe']; }, /needs a getter and expect/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].kind = 'later'; }, /kind must be/],
+    [(d) => { d.switches['setKeepersPaused(bool)'].reason = 'off'; }, /needs a reason/],
+    [(d) => { d.network = 'mainnet'; }, /may hold no switch awaiting a ruling/],
     [(d) => { d.priorDiamonds._why = ' '; }, /priorDiamonds._why must record the owner decision/],
   ];
   for (const [mutate, re] of cases) {
@@ -184,6 +194,35 @@ test('the grace schedule is sent as one list and read back at 1, 6 and 7 days on
     assert.match(mine[2], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 6 --rpc-url.*= "21600"$/);
     assert.match(mine[3], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 7 --rpc-url.*= "86400"$/);
   }
+});
+
+test('claim runs, grace sales and rate auctions are stated off, set off and read back off on every testnet', () => {
+  const lines = plan().split('\n');
+  for (const [setter, getter] of [['setClaimRunEnabled(bool)', 'claimRunEnabled()'], ['setGraceSaleEnabled(bool)', 'graceSaleEnabled()'], ['setRateAuctionEnabled(bool)', 'getRateAuctionSettings()']]) {
+    assert.match(real().settings.find((s) => s.setter === setter).source, /^Off on purpose/);
+    for (const c of ['base-sepolia', 'arb-sepolia', 'bnb-testnet']) {
+      const at = lines.findIndex((l) => l.startsWith(`cmd ${c} `) && l.includes(`'${setter}' false `));
+      assert.ok(at > 0, `${c} ${setter}`);
+      assert.ok(lines[at + 1].includes(`'${getter}(`) && lines[at + 1].endsWith(`-f1-1 | tr 'A-F' 'a-f')" = "false"`), lines[at + 1]);
+    }
+  }
+});
+
+test('the switch inventory is every facet function that takes one bool and checks the admin role', () => {
+  const s = governedSwitches();
+  // A header check, a body check, and a wallet's own choice, which is neither.
+  assert.ok(s.has('setClaimRunEnabled(bool)') && s.has('setGraceSaleEnabled(bool)') && s.has('setBasketsEnabled(bool)'));
+  for (const own of ['setKeeperAccess(bool)', 'setRiskStrictMode(bool)', 'setVPFIDiscountConsent(bool)']) assert.ok(!s.has(own), own);
+});
+
+test('a switch the launch list decides is stated as the list states it', () => {
+  const list = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'script/launch/launch-list.json'), 'utf8'));
+  const row = (id) => list.rows.find((r) => r.id === id).launch.testnet;
+  const d = real();
+  const word = (v) => [String(v === 'on')];
+  assert.deepEqual(d.switches['setFlashLendingEnabled(bool)'].expect, word(row('flash-lending')));
+  assert.deepEqual(d.switches['setInternalMatchEnabled(bool)'].expect, word(row('internal-match')));
+  assert.deepEqual(Object.values(d.switches).filter((e) => e.kind === 'launchList').length, 2);
 });
 
 test('the service capacity escrow is bound and recorded before the settings switch the channel on', () => {

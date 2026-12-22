@@ -85,6 +85,8 @@ function fakeCtx(d, w, over = {}) {
     const planted = w.settings[s]?.[`${sig}${args.length ? `[${args.join(',')}]` : ''}`] ?? w.settings[s]?.[sig];
     if (planted !== undefined) return planted;
     if (st) return st.expect.join(' ');
+    const sw = Object.values(d.switches ?? {}).find((e) => e.getter === sig);
+    if (sw) return sw.expect?.[0] ?? 'false';
     switch (sig) {
       case 'paused()(bool)': return w.paused[s];
       case 'getCurrentTos()(uint32,bytes32)': return `${d.terms.version}\n${terms.get(d.terms.version)}`;
@@ -96,6 +98,7 @@ function fakeCtx(d, w, over = {}) {
       case 'owner()(address)': return w.owner[s];
       case 'getTreasury()(address)': return TREASURY;
       case 'getRewardRole()(uint8)': return d.chains[s].role === 'canonical' ? '0' : '1';
+      case 'isCanonicalVpfiChain()(bool)': return String(d.chains[s].role === 'canonical');
       case 'rewardCustodyActivated()(bool)': return 'true';
       case 'getInteractionLaunchTimestamp()(uint256)': return String(w.anchor?.[s] ?? ANCHOR);
       case 'armedFreshLedger()(uint256,uint256)': return `${BigInt(d.rewards.baseRewardPoolVpfi) * 10n ** 18n} [1e23]\n0`;
@@ -168,6 +171,20 @@ test('a chain still on the compiled 1-hour grace fails the 1- and 6-day read-bac
     'bnb-testnet setting.getEffectiveGraceSeconds[1]',
     'bnb-testnet setting.getEffectiveGraceSeconds[6]',
   ]);
+});
+
+test('a switch the file states elsewhere than settings is read back: a wrong value and a revert fail, an awaited one is shown', () => {
+  const d = desired();
+  const w = world(d);
+  w.settings['arb-sepolia']['claimRunEnabled()(bool)'] = 'true';
+  w.settings['arb-sepolia']['getRateAuctionSettings()((bool,uint8,uint16,uint16,uint32,uint32,uint32))'] = '(true, 3, 100, 50, 1000, 604800, 86400)';
+  w.settings['bnb-testnet']['getInternalMatchConfigBundle()(bool,uint256,uint256,bool)'] = 'true\n200\n100\nfalse';
+  const base = fakeCtx(d, w);
+  const call = (s, to, sig, args) => { if (s === 'base-sepolia' && sig === 'advancesEnabled()(bool)') throw new Error('execution reverted'); return base.call(s, to, sig, args); };
+  const rows = readback(d, { ...base, call });
+  assert.deepEqual(bad(rows).sort(), ['arb-sepolia setting.claimRunEnabled', 'arb-sepolia setting.getRateAuctionSettings', 'base-sepolia switch.setAdvancesEnabled', 'bnb-testnet switch.setInternalMatchEnabled']);
+  const shown = rows.filter((r) => r.result === AWAITING);
+  assert.equal(shown.length, 8 * 3 - 1);
 });
 
 test('the Diamond still paused fails the launch row', () => {

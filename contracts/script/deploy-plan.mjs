@@ -29,7 +29,7 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,6 +95,31 @@ export function addressGetters(root = REPO_ROOT) {
   );
 }
 
+/** The two switches that name the canonical chain; see {governedSwitches}. */
+const CHAIN_ROLE_SWITCHES = new Set(['setIsCanonicalRewardChain', 'setCanonicalVPFIChain']);
+
+/**
+ * The Diamond's on/off switches an admin sets: every facet function that
+ * takes one bool and checks ADMIN_ROLE, in its header or its body. A
+ * wallet's own on/off choices check no role, so they are not in it. Nor are
+ * the two that say which chain is the canonical one: the file states that
+ * once, as each chain's role, and the readback compares both with it
+ * (`rewards.role`, `rewards.vpfiCanonical`).
+ */
+export function governedSwitches(root = CONTRACTS_DIR) {
+  const dir = join(root, 'src/facets');
+  const out = new Set();
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.sol'))) {
+    const text = readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    for (const [fn, name] of text.matchAll(/\bfunction\s+(\w+)\s*\(\s*bool(?:\s+\w+)?\s*\)(?:(?!\bfunction\b)[\s\S])*/g)) {
+      if (!CHAIN_ROLE_SWITCHES.has(name) && /\b(external|public)\b/.test(fn) && /\bADMIN_ROLE\b/.test(fn)) out.add(`${name}(bool)`);
+    }
+  }
+  return out;
+}
+
+export const SWITCH_KINDS = ['launchList', 'byDesign', 'awaitingRuling'];
+
 const MIN_REASON = 20;
 
 /**
@@ -127,8 +152,11 @@ export const settingReads = (s) => [
 export const canonicalOf = (d) => Object.entries(d.chains).find(([, c]) => c.role === 'canonical')?.[0];
 export const settingChains = (s, d) => (s.chains === 'all' ? Object.keys(d.chains) : s.chains);
 
+/** The chains a `switches` entry covers: the ones it lists, or all. */
+export const switchChains = (e, d) => e?.chains ?? Object.keys(d.chains);
+
 /** Problems with a desired-state file, as strings. Pure over its inputs. */
-export function validate(d, { flags, terms, getters }) {
+export function validate(d, { flags, terms, getters, switches }) {
   const p = [];
   if (!d || typeof d !== 'object') return ['not a JSON object'];
   if (!['testnet', 'mainnet'].includes(d.network)) p.push(`network must be testnet or mainnet`);
@@ -199,6 +227,36 @@ export function validate(d, { flags, terms, getters }) {
     else if (s.source === CARRIED && d.network === 'mainnet') p.push(`${where}: a mainnet value is the owner's to decide; a carried row is refused`);
     const on = s.chains === 'all' ? slugs : s.chains;
     if (!Array.isArray(on) || !on.length || on.some((c) => !slugs.includes(c))) p.push(`${where}: chains must be "all" or a list of the file's chains`);
+  }
+
+  // Every admin switch is stated once on every chain: a settings row, or an
+  // entry here that says who decides it. A switch in neither place refuses
+  // the file, so a new one is never deployed off without a record.
+  const stated = new Set((d.settings ?? []).flatMap((s) => (s.chains === 'all' || Array.isArray(s.chains) ? settingChains(s, d).map((c) => `${s.setter} ${c}`) : [])));
+  for (const [sw, e] of Object.entries(d.switches ?? {})) {
+    const at = `switches.${sw}`;
+    if (switches && !switches.has(sw)) p.push(`${at}: not a switch an admin sets on the Diamond`);
+    if (!SWITCH_KINDS.includes(e?.kind)) p.push(`${at}: kind must be ${SWITCH_KINDS.join(', ')}`);
+    if (typeof e?.reason !== 'string' || e.reason.trim().length < MIN_REASON) p.push(`${at}: needs a reason of at least ${MIN_REASON} characters`);
+    if (e?.getter !== undefined && !GETTER_RE.test(e.getter)) p.push(`${at}: getter must be a signature with its return, like getX()(bool)`);
+    if (e?.kind === 'awaitingRuling') {
+      if (e.expect !== undefined) p.push(`${at}: a switch awaiting a ruling has no expected value`);
+      if (d.network === 'mainnet') p.push(`${at}: a mainnet file may hold no switch awaiting a ruling`);
+    } else if (!e?.getter || !Array.isArray(e?.expect) || e.expect.length !== 1 || !['true', 'false'].includes(e.expect[0])) {
+      p.push(`${at}: needs a getter and expect, ["true"] or ["false"]`);
+    }
+    if (e?.chains !== undefined && (!Array.isArray(e.chains) || !e.chains.length || e.chains.some((c) => !slugs.includes(c)))) {
+      p.push(`${at}: chains must list the file's chains it covers (leave it out for all)`);
+      continue;
+    }
+    for (const c of switchChains(e, d)) {
+      if (stated.has(`${sw} ${c}`)) p.push(`${at}: also a settings row on ${c}; state it once`);
+      stated.add(`${sw} ${c}`);
+    }
+  }
+  for (const sw of switches ?? []) {
+    const missing = slugs.filter((c) => !stated.has(`${sw} ${c}`));
+    if (missing.length) p.push(`${sw}: a switch an admin sets on the Diamond that the file does not state on ${missing.join(', ')}; add a settings row, or a switches entry with its reason`);
   }
 
   const armed = d.keeper?.armed ?? {};
@@ -497,7 +555,7 @@ export function main(argv = process.argv.slice(2), { now = () => Math.floor(Date
     return 1;
   }
   const terms = termsVersions();
-  const problems = validate(d, { flags: keeperFlags(), terms, getters: addressGetters() });
+  const problems = validate(d, { flags: keeperFlags(), terms, getters: addressGetters(), switches: governedSwitches() });
   for (const p of problems) console.error(`  ✗ ${p}`);
   if (problems.length) return 1;
   if (cmdName === 'check') {
