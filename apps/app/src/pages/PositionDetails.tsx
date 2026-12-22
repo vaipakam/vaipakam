@@ -2308,10 +2308,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['loanLiveStatus'] });
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
-      // #4537 C4 — the borrower's claim on a basket loan also releases any
-      // rest held for the borrower's side, so the held-rest card re-reads.
-      void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
-      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -3222,9 +3218,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                       ? copy.positions.owedRepaidAmountUnknown
                       : copy.positions.owedRepaid(lentStr)
                     : row.status === 'defaulted' || row.status === 'liquidated'
-                      ? collateralShape.kind === 'single' || collateralShape.kind === 'basket'
-                        ? copy.positions.owedDefaulted
-                        : copy.positions.owedDefaultedNoCollateral
+                      ? // What the lender side recovered is not known here, so
+                        // the line says only that the loan was settled.
+                        copy.positions.owedDefaulted
                       : row.status === 'internal_matched'
                         ? // #2466 — closed by the match, but not settled:
                           // it settles only once its claims are collected.

@@ -120,7 +120,7 @@ export function BasketSlicesCard({
   const queryClient = useQueryClient();
   const slices = useBasketSlices(loanId, enabled);
   const [error, setError] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState<SliceOutcome | null>(null);
+  const [outcome, setOutcome] = useState<(SliceOutcome & { at: number }) | null>(null);
 
   if (!enabled) return null;
   const data = slices.data;
@@ -129,7 +129,7 @@ export function BasketSlicesCard({
   const claimed = data !== undefined && data !== 'unconfirmed' && data.recorded ? data.claimed : null;
   // After a retry the record is read again; until it arrives the old one is
   // not shown as still waiting.
-  const showControls = stillRecorded && !(outcome && slices.isFetching);
+  const showControls = stillRecorded && !(outcome && slices.dataUpdatedAt <= outcome.at);
 
   async function retry() {
     const flow = beginFlow();
@@ -141,9 +141,9 @@ export function BasketSlicesCard({
       // sentence before the wallet prompt.
       await assertRecipientNotBarredLive(publicClient, readChain.diamondAddress, address);
       const { receipt } = await write(flow, 'claimBasketSlices', [BigInt(loanId)]);
-      setOutcome(sliceOutcome(receipt.logs, readChain.diamondAddress, BigInt(loanId)));
+      setOutcome({ ...sliceOutcome(receipt.logs, readChain.diamondAddress, BigInt(loanId)), at: Date.now() });
       onCloseConfirm();
-      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
+      void queryClient.invalidateQueries({ queryKey: ['loanLive'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
       void queryClient.invalidateQueries({ queryKey: ['loanLiveStatus'] });

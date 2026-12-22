@@ -24,6 +24,7 @@ import { usePublicClient } from 'wagmi';
 import { decodeEventLog, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
+import { loanLiveRead } from './loanLiveRead';
 import { isFunctionDoesNotExistRevert } from '@vaipakam/lib/contractRevert';
 
 /** One leg's lender slice still recorded. */
@@ -171,14 +172,9 @@ export function useBasketSlices(loanId: number, enabled: boolean) {
   const { readChain } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   return useQuery({
-    queryKey: ['basketSlices', readChain.chainId, loanId],
+    ...loanLiveRead('basketSlices', readChain, loanId),
     enabled: enabled && Boolean(client) && loanId > 0,
     queryFn: () => readBasketSlices(client!, readChain.diamondAddress, loanId),
-    refetchInterval: (q) =>
-      q.state.data === 'unconfirmed' ||
-      (typeof q.state.data === 'object' && q.state.data.recorded && (q.state.data.legs === null || q.state.data.claimed === null))
-        ? 30_000
-        : false,
   });
 }
 

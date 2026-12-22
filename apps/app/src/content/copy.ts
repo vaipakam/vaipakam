@@ -5738,8 +5738,6 @@ const copySource = {
     // #2453 — the same, when the row does not carry the initiated amount.
     owedRepaidAmountUnknown: 'Nothing — this loan was repaid in full.',
     owedDefaulted:
-      'Nothing to repay anymore — this loan ended in default and the collateral covers it.',
-    owedDefaultedNoCollateral:
       'Nothing to repay anymore — this loan ended in default and was settled.',
     owedClosed: 'Nothing — this loan is closed and settled.',
     // #2466 — an internally matched loan is closed but NOT settled until its

@@ -214,7 +214,7 @@ function BasketTopUpBody({
   const pickedMeta = useTokenMeta(pickedLeg?.asset).data;
 
   function refresh() {
-    void queryClient.invalidateQueries({ queryKey: ['basketTopUp'] });
+    void queryClient.invalidateQueries({ queryKey: ['loanLive'] });
     void queryClient.invalidateQueries({ queryKey: ['extendReserve'] });
   }
 

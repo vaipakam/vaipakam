@@ -17,13 +17,13 @@ import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
-import { tipAware } from '../chain/railHealth';
 import { useTokenMeta } from '../contracts/erc20';
 import { isFunctionDoesNotExistRevert } from '@vaipakam/lib/contractRevert';
 import { AssetType } from '../lib/types';
 import { formatTokenAmountExact } from '../lib/format';
 import type { IndexedLoan } from './indexer';
 import { freshData } from '../lib/freshData';
+import { loanLiveRead } from './loanLiveRead';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 /** `LibVaipakam.CollateralKind.Basket`. */
@@ -116,11 +116,9 @@ export function useChainCollateral(
   const client = usePublicClient({ chainId: readChain.chainId });
   const enabled = Boolean(row && client && singleColumnsEmpty(row));
   const read = useQuery({
-    // Under 'loanLive', so every step that refreshes the loan refreshes this.
-    queryKey: ['loanLive', 'collateral', readChain.chainId, row?.loanId ?? 0],
+    ...loanLiveRead('collateral', readChain, row?.loanId ?? 0),
     enabled,
     queryFn: () => readLoanCollateral(client!, readChain.diamondAddress, row!.loanId),
-    refetchInterval: tipAware('loanLive', 60_000, Boolean(readChain.wsUrl)),
   });
   return enabled ? freshData(read) : undefined;
 }
