@@ -340,6 +340,9 @@ contract BasketLiquidationTest is SetupTest {
     ///      a clean caller still closes a flagged borrower's loan.
     function test_PLT066_default_flaggedSenderRefused_cleanCallerCloses() public {
         MockSanctionsList m = _overdueUnderList();
+        // The flagged borrower's rest is held under the basket lien, which
+        // the seeded basket lacks.
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
         address outsider = makeAddr("flaggedOutsider");
         m.setFlagged(outsider, true);
         _defaultAs(outsider, true);
