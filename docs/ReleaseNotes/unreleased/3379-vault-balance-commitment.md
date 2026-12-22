@@ -8,4 +8,4 @@ Renewals themselves (the keeper rolling a repaid loan back into the same balance
 
 Advances #3379.
 
-> Caveat: keeper renewals of a lending balance are still platform-written until the next step of #3379 lands; the vault records the owner's renewal terms but does not yet enforce them.
+> The vault applies those renewal terms to keeper renewals in the next step of #3379, which lands in the same wave.
