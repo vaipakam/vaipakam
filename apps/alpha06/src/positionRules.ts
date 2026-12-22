@@ -86,3 +86,16 @@ export function payoffParts(principal: bigint, total: bigint | undefined, at: bi
   if (principal <= 0n || total === undefined || total < principal || due <= 0n) return
   return { label: at > due ? 'Interest and late charges' : 'Interest due', amount: total - principal }
 }
+
+export function recordedClaim(
+  record: { claimKnown: boolean; claimableNow: { asset: string; amount: bigint } } | undefined,
+  loan: { principalAsset: string; collateralAsset: string },
+  pair: { coin: string; pledge: string },
+) {
+  if (!record?.claimKnown) return
+  const { asset, amount } = record.claimableNow
+  const address = asset.toLowerCase()
+  if (address === loan.principalAsset.toLowerCase()) return { amount, symbol: pair.coin }
+  if (address === loan.collateralAsset.toLowerCase()) return { amount, symbol: pair.pledge }
+  if (address === zeroAddress && amount === 0n) return { amount, symbol: '' }
+}

@@ -1,4 +1,4 @@
-import { payoffParts } from './positionRules.ts'
+import { payoffParts, recordedClaim } from './positionRules.ts'
 import type { State } from './management.ts'
 import { exact, pct } from './model.ts'
 import { healthTextAtOpen } from './ltv.ts'
@@ -9,6 +9,7 @@ export function LoanSummary({ s }: { s: State }) {
   const { p, loan, dates, at } = s
   if (!dates) return null
   const coin = (n?: bigint) => (n === undefined ? 'Unavailable' : exact(n) + ' ' + p.pair.coin)
+  const claim = recordedClaim(s.worth, loan, p.pair)
   const charges = payoffParts(loan.principal, s.payoff, at, dates[2])
   const current = at > dates[3] ? 2 : at >= dates[2] ? 1 : 0
   return (
@@ -94,13 +95,7 @@ export function LoanSummary({ s }: { s: State }) {
             </div>
             <div>
               <dt>Recorded claim</dt>
-              <dd>
-                {s.worth?.claimKnown &&
-                (!s.worth.claimableNow.amount ||
-                  s.worth.claimableNow.asset.toLowerCase() === loan.principalAsset.toLowerCase())
-                  ? coin(s.worth.claimableNow.amount)
-                  : 'Unavailable'}
-              </dd>
+              <dd>{claim ? (claim.symbol ? exact(claim.amount) + ' ' + claim.symbol : 'None') : 'Unavailable'}</dd>
             </div>
           </dl>
           <small>

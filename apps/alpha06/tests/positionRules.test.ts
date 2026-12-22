@@ -128,3 +128,35 @@ test('renewal separates the first refusal from permissions, missing funding and 
   assert.match((await run()).reason!, /Both current permissions/)
   assert.match(extensionReason('0x00000000')!, /unavailable/)
 })
+
+import { readFileSync } from 'node:fs'
+import { renewalMessages } from '../src/extensionChecks.ts'
+import { recordedClaim } from '../src/positionRules.ts'
+
+test('renewal labels match the exported catalogue and keep unknown revert data private', () => {
+  const path = new URL('./errorCatalogue.json', import.meta.resolve('@vaipakam/contracts/error-catalogue'))
+  const catalogue = JSON.parse(readFileSync(path, 'utf8')).errors
+  for (const [signature, message] of renewalMessages) {
+    const selector = toFunctionSelector(signature)
+    assert.equal(catalogue[selector]?.signature, signature)
+    assert.equal(extensionReason(selector + '00'.repeat(64)), message)
+  }
+  assert.equal(
+    extensionReason(toFunctionSelector('PeriodicCadenceMustSettleFirst()')),
+    "Loans with scheduled interest payments can't be extended.",
+  )
+  assert.match(extensionReason('0xdeadbeef')!, /unavailable/)
+})
+
+test('claim follows the recorded asset and never assumes unknown amounts are zero', () => {
+  const loan = { principalAsset: '0xAa', collateralAsset: '0xBb' }
+  const pair = { coin: 'mUSDC', pledge: 'mWETH' }
+  const show = (asset: string, amount = 2n, claimKnown = true) =>
+    recordedClaim({ claimKnown, claimableNow: { asset, amount } }, loan, pair)
+  assert.deepEqual(show('0xbb'), { amount: 2n, symbol: 'mWETH' })
+  assert.deepEqual(show('0xaa'), { amount: 2n, symbol: 'mUSDC' })
+  assert.equal(show('0xcc'), undefined)
+  assert.equal(show('0xbb', 0n, false), undefined)
+  assert.equal(show(zeroAddress), undefined)
+  assert.deepEqual(show(zeroAddress, 0n), { amount: 0n, symbol: '' })
+})
