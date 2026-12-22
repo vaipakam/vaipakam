@@ -32,6 +32,7 @@ import { copy } from '../content/copy';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { ReserveWithdraw, exactAmountText } from './AutoExtendCard';
 import { useActiveChain } from '../chain/useActiveChain';
+import { beginFlow } from '../chainOnly/walletReads';
 import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
@@ -222,6 +223,7 @@ function BasketTopUpBody({
   }
 
   async function run() {
+    const flow = beginFlow();
     if (!address || !walletChain || !publicClient || !mode) return;
     const owner = address as Address;
     const diamond = walletChain.diamondAddress as Address;
@@ -238,7 +240,7 @@ function BasketTopUpBody({
         // One call: names the loan, so it opens a borrowing for it when it is
         // in none, and names the asset the collateral reserve will hold.
         const call = topUpCalls.setReserveLeg(facts.borrowingId, BigInt(loanId), pickedLeg.asset as Address);
-        const { receipt } = await write(call.functionName, call.args);
+        const { receipt } = await write(flow, call.functionName, call.args);
         const set = reserveLegSet(receipt.logs as Log[], diamond, owner);
         setDone(set && pickedMeta && set.asset.toLowerCase() === pickedLeg.asset.toLowerCase() ? b.legSaved(pickedMeta.symbol) : b.legSavedUnread);
       } else if (mode === 'fund') {
@@ -253,7 +255,7 @@ function BasketTopUpBody({
         const asset = facts.reserveLeg as Address;
         await assertErc20BalanceLive({ publicClient, token: asset, owner, amount, symbol: meta?.symbol });
         approving = true;
-        await ensureAllowance({ publicClient, walletClient, token: asset, owner, spender: diamond, amount, ...approval.hooks(asset) });
+        await ensureAllowance({ flow, publicClient, walletClient, token: asset, owner, spender: diamond, amount, ...approval.hooks(asset) });
         // #3379 B3 part 2c-3a — the reserve is set aside only under the
         // owner's own `Reserve` commitment, signed in its vault's domain with
         // the transaction's deadline. One value is signed and sent; its asset
@@ -261,9 +263,9 @@ function BasketTopUpBody({
         const fund = topUpFund(facts.borrowingId, BigInt(loanId), asset, amount);
         const validUntil = await readTxValidUntil(publicClient);
         const vault = await creatorVaultAddress(publicClient, diamond, owner);
-        const proof = await signReserveProof({ walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil }, fund);
+        const proof = await signReserveProof({ flow, walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil }, fund);
         const call = topUpCalls.fund(fund, proof);
-        const { receipt } = await write(call.functionName, call.args);
+        const { receipt } = await write(flow, call.functionName, call.args);
         approving = false;
         const funded = collateralFunded(receipt.logs as Log[], diamond, owner);
         setAmountInput('');
@@ -272,13 +274,13 @@ function BasketTopUpBody({
         if (trigger === null || target === null || boundsRefusal !== null) return;
         await preflight(owner, diamond, true);
         const call = topUpCalls.arm(facts.borrowingId, BigInt(loanId), topUpInstructionInput(trigger, target));
-        const { receipt } = await write(call.functionName, call.args);
+        const { receipt } = await write(flow, call.functionName, call.args);
         const levels = topUpLevelsSet(receipt.logs as Log[], diamond, owner);
         setDone(levels ? b.levelsSaved(formatHealthFactor(levels.trigger), formatHealthFactor(levels.target)) : b.levelsSavedUnread);
       } else {
         await preflight(owner, diamond, false);
         const call = topUpCalls.clear(facts.borrowingId);
-        const { receipt } = await write(call.functionName, call.args);
+        const { receipt } = await write(flow, call.functionName, call.args);
         setDone(topUpCleared(receipt.logs as Log[], diamond, owner, facts.borrowingId) ? b.cleared : b.clearedUnread);
       }
       setMode(null);
@@ -287,7 +289,7 @@ function BasketTopUpBody({
       // An approval this attempt granted for a deposit that did not happen
       // is put back rather than left standing.
       if (approving && walletClient) {
-        const ok = await approval.unwind({ publicClient, walletClient, owner, spender: diamond });
+        const ok = await approval.unwind({ flow, publicClient, walletClient, owner, spender: diamond });
         if (!ok) message = `${message} ${copy.errors.approvalCleanupFailed}`;
       }
       setError(message);
