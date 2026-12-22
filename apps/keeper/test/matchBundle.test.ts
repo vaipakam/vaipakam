@@ -249,7 +249,7 @@ describe('the preview after a queue', () => {
 
   it('encodes and reads the preview with the deployed function', async () => {
     const result = {
-      errorCode: 0, matchAmount: 7n, matchRateBps: 500n, reqCollateral: 1n, lenderRemainingPostMatch: 3n,
+      errorCode: 0, matchAmount: 7n, matchRateBps: 500n, reqCollateral: 1n, lenderRemainingPostMatch: 3n, rateFromLink: false,
     };
     const data = encodeFunctionResult({
       abi: DIAMOND_ABI_VIEM as Abi, functionName: 'previewMatch', result: result as never,
