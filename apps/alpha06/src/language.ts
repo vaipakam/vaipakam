@@ -33,6 +33,9 @@ export function detect(value: string): Language {
   return languages.includes(l) ? l : 'en'
 }
 export function translate(lang: Language, key: string) {
+  if (lang !== 'en' && Object.hasOwn(displayLabels, key)) {
+    return displayLabels[key as keyof typeof displayLabels][locales.indexOf(lang)] || key
+  }
   const index = phrases.en.split('|').indexOf(key)
   const i = discovery.en.split('|').indexOf(key)
   return phrases[lang].split('|')[index] || discovery[lang].split('|')[i] || key
@@ -58,4 +61,33 @@ export function remember(lang: Language) {
     localStorage.setItem('alpha06.language', lang)
   } catch {}
   applyDocumentDirection(lang)
+}
+
+// Display labels only. Stable English keys keep filter values independent of locale.
+export const displayLabels = {
+  Settings: ['Configuración','Réglages','Einstellungen','அமைப்புகள்','सेटिंग्स','设置','設定','설정','الإعدادات'],
+  Appearance: ['Apariencia','Apparence','Darstellung','தோற்றம்','दिखावट','外观','外観','화면','المظهر'],
+  System: ['Sistema','Système','System','சாதனம்','सिस्टम','系统','システム','시스템','النظام'],
+  Light: ['Claro','Clair','Hell','வெளிர்','हल्का','浅色','ライト','밝게','فاتح'],
+  Dark: ['Oscuro','Sombre','Dunkel','அடர்','गहरा','深色','ダーク','어둡게','داكن'],
+  'Account controls': ['Controles de cuenta','Contrôles du compte','Kontoeinstellungen','கணக்கு அமைப்புகள்','खाता नियंत्रण','账户控制','アカウント管理','계정 관리','إعدادات الحساب'],
+  'Market access': ['Acceso al mercado','Accès au marché','Marktzugang','சந்தை அணுகல்','बाज़ार की पहुँच','市场访问','市場へのアクセス','시장 접근','الوصول إلى السوق'],
+  Active: ['Activos','Actifs','Aktiv','செயலில்','सक्रिय','活跃','アクティブ','활성','نشطة'],
+  Name: ['Nombre','Nom','Name','பெயர்','नाम','名称','名前','이름','الاسم'],
+  'Sort markets': ['Ordenar mercados','Trier les marchés','Märkte sortieren','சந்தைகளை வரிசைப்படுத்து','बाज़ार क्रम','市场排序','市場の並べ替え','시장 정렬','ترتيب الأسواق'],
+  'Pairs with orders': ['Pares con órdenes','Paires avec ordres','Paare mit Aufträgen','ஆர்டர்கள் உள்ள ஜோடிகள்','ऑर्डर वाले जोड़े','有订单的交易对','注文のあるペア','주문이 있는 쌍','أزواج لها طلبات'],
+  'Include empty pairs': ['Incluir pares vacíos','Inclure les paires vides','Leere Paare anzeigen','காலி ஜோடிகளையும் காட்டு','खाली जोड़े दिखाएँ','显示空交易对','空のペアも表示','빈 쌍 포함','عرض الأزواج الفارغة'],
+  Offered: ['Ofrecido','Offre','Angeboten','வழங்குவது','प्रस्तावित','供应量','提供額','제공액','المعروض'],
+  Requested: ['Solicitado','Demandé','Angefragt','கோரியது','अनुरोधित','需求量','希望額','요청액','المطلوب'],
+} as const
+const locales = ['es','fr','de','ta','hi','zh','ja','ko','ar'] as const
+export function missingLabels() {
+  return languages.flatMap(lang => {
+    const missing = [phrases, discovery].flatMap(group => {
+      const values = group[lang].split('|')
+      return group.en.split('|').filter((_,i) => !values[i]?.trim())
+    })
+    return missing.concat(Object.keys(displayLabels).filter(key => !translate(lang,key).trim() ||
+      (lang !== 'en' && !displayLabels[key as keyof typeof displayLabels][locales.indexOf(lang)]?.trim())))
+  })
 }
