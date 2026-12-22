@@ -80,7 +80,7 @@ Compare the bell to Needs attention on both sides. Grant browser permission in a
 
 ## Additional device and deployment checks
 
-After building, run `node scripts/layoutBaseline.mjs` with Playwright Chromium (or CHROMIUM_PATH). Set LAYOUT_OUTPUT to a new directory for screenshots. The offline empty feed must render Home, Markets and the guide at eight widths from 320 to 1920 in both themes without page errors or horizontal overflow.
+After building, run `npm run test:layout` with Playwright Chromium (or CHROMIUM_PATH). Set LAYOUT_OUTPUT to a new directory for screenshots. The offline empty feed must render Home, Markets and the guide at eight widths from 320 to 1920 in both themes without page errors or horizontal overflow.
 
 
 Repeat critical flows with real wallet prompts, both themes and target devices. The browser harness does not run a wallet extension, real price service, keeper, notification delivery or production indexer.

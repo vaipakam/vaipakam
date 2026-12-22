@@ -19,7 +19,8 @@
     "test:browser": "npm run build && node scripts/anvil.mjs --browser",
     "test:channels": "node scripts/channelBrowser.mjs",
     "test:wallet-modes": "node scripts/walletModes.mjs",
-    "test:release": "npm test && npm run test:browser && npm run test:wallet-modes"
+    "test:layout": "node scripts/layoutBaseline.mjs",
+    "test:release": "npm test && npm run test:browser && npm run test:layout && npm run test:wallet-modes"
   },
   "dependencies": {
     "@vaipakam/wallet-lists": "workspace:*",
