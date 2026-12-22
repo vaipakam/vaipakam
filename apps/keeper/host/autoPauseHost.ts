@@ -322,7 +322,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
         autoPauseChain({
           chainId: c.id,
           name: c.name,
-          rpc: c.rpc,
+          providers: c.providers,
           secondRpc: vars[secondRpcName(c.id)] || undefined,
           diamond: c.diamond as Address,
           privateKey: key,

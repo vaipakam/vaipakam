@@ -46,7 +46,7 @@
 // named by the contract), and every read stops at its stage cutoff
 // (`runWindow.ts`, rule 3). Ships disarmed (`REWARD_DELIVERY_CONFLICT_ENABLED`).
 
-import { createPublicClient, formatUnits, http, parseEventLogs, type Abi, type Address, type Log, type PublicClient } from 'viem';
+import { formatUnits, parseEventLogs, type Abi, type Address, type Log } from 'viem';
 import { RewardEpochFacetABI, RewardRemittanceLensFacetABI, RewardReporterFacetABI, VaipakamDiamondABI } from '@vaipakam/contracts/abis';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import type { ChainConfig, Env } from './env';
@@ -61,6 +61,7 @@ import { journal, OPS_POST_TIMEOUT_MS, resolveOpsAlerts, sendOpsAlertDigest, sen
 import { priorStageCutoffMs, readCutoffMs } from './runWindow';
 import { StepSender, type CallResult } from './stepSender';
 import { discoverWork } from './workQueue';
+import { readClient } from './providers';
 
 export const ABI = [
   ...(RewardEpochFacetABI as Abi),
@@ -413,7 +414,7 @@ async function conflictsOnce(env: Env, chain: ChainConfig, sendDeadline: number,
   const diamond = chain.diamond as Address;
   const readCutoff = readCutoffMs(sendDeadline);
   const queueCutoff = priorStageCutoffMs(readCutoff);
-  const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+  const plain = readClient(chain.providers);
   const client = deadlineClient(plain, sendDeadline);
   const reads = deadlineClient(plain, readCutoff);
   const read = <T>(functionName: string, args: readonly unknown[] = []) =>

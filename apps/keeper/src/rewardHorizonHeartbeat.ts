@@ -84,7 +84,7 @@
 // Gated by KEEPER_ENABLED + REWARD_HORIZON_HEARTBEAT_ENABLED; step 5 also by
 // REWARD_ENTRY_SETTLE_ENABLED.
 
-import { BaseError, ContractFunctionRevertedError, createPublicClient, formatUnits, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { BaseError, ContractFunctionRevertedError, formatUnits, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { ownReceipt } from './ownReceipt';
 import { AdminFacetABI, ConfigFacetABI, InteractionRewardsFacetABI, InteractionRewardsLensFacetABI, RewardHorizonSweepFacetABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -112,6 +112,7 @@ import {
   type PausedHorizonEntry,
 } from './db';
 import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
+import { readClient } from './providers';
 
 const ABI = [
   ...(AdminFacetABI as Abi),
@@ -330,7 +331,7 @@ export async function runRewardHorizonHeartbeat(env: Env, tick: PassTick): Promi
 }
 
 async function heartbeatChain(env: Env, chain: ChainConfig, sendDeadline: number, runDeadline: number): Promise<void> {
-  const plainClient = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+  const plainClient = readClient(chain.providers);
   // Every read and simulation is refused past the send window (`deadlineClient`);
   // the batched entry reads carry the deadline themselves.
   const client = deadlineClient(plainClient, sendDeadline);

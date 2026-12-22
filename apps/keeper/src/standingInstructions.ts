@@ -53,7 +53,7 @@
 // Gated by KEEPER_ENABLED, then each step by its own flag. The pass does
 // publishes only status while no step is armed. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, zeroAddress, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, zeroAddress, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { AdminFacetABI, DIAMOND_ABI_VIEM, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
 import { TOP_UP_RUN_EVENTS, topUpRunMoved } from '@vaipakam/lib/basketTopUpRead';
 import type { ChainConfig, Env } from './env';
@@ -69,6 +69,7 @@ import { PassReader } from './passReader';
 import { runIndex } from './runWindow';
 import { d1ScanCursors, type ScanCursors } from './scanCursors';
 import { StepSender } from './stepSender';
+import { readClient } from './providers';
 
 const pick = (abi: unknown, names: readonly string[]): Abi =>
   (abi as Abi).filter((x) => (x.type === 'function' || x.type === 'event') && names.includes(x.name)) as Abi;
@@ -279,7 +280,7 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
       let scanned = false;
       try {
         if (!armed.size) return;
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await standingInstructionsOnce(chain.id, chain.diamond as Address, {
           client,
