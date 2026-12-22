@@ -93,6 +93,7 @@ import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, txFeeUnpricedReason } from './txFee';
 import {
+  basketReadCutoffMs,
   borrowersWithAdmittedLegs,
   previewBasketMatch,
   readBasketLegs,
@@ -1780,7 +1781,7 @@ export async function runIntentFillPass(
     !overBudget()
   ) {
     const passEnd = Math.min(passEndMs, ctx.notAfterMs);
-    const slotLegs = await readBasketSlotLegs(ctx, basketSlotList, Math.min(readCutoffMs(ctx.notAfterMs), passEnd));
+    const slotLegs = await readBasketSlotLegs(ctx, basketSlotList, basketReadCutoffMs(Date.now(), ctx.notAfterMs, passEnd));
     const bs = await runBasketSlotWalk({
       units: intentFillUnits(rotate(basketSlotList, Math.floor(Date.now() / 60_000)), basketSlots.borrowers, run),
       slotLegs,
@@ -2565,7 +2566,7 @@ async function runOfferMatcherTickForChain(
   const basketLegs = await readBasketLegs(
     ctx,
     offers,
-    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+    basketReadCutoffMs(Date.now(), ctx.notAfterMs, tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
   );
   const basketOffers = offers.filter((o) => basketLegs.has(o.id));
   const { lenders, borrowers } = partitionByBucket(
@@ -2638,7 +2639,12 @@ async function runOfferMatcherTickForChain(
   const allBasketBorrowers = [...basket.borrowers.values()].flat();
   let basketBorrowers: OfferLite[] = [];
   if ((basketArmed || basketSlotArmed) && allBasketBorrowers.length > 0 && !capacitySpent && !overBudget()) {
-    const admitted = await borrowersWithAdmittedLegs(ctx, allBasketBorrowers, basketLegs, passEnd);
+    const admitted = await borrowersWithAdmittedLegs(
+      ctx,
+      allBasketBorrowers,
+      basketLegs,
+      basketReadCutoffMs(Date.now(), ctx.notAfterMs, passEnd),
+    );
     if (admitted === null) {
       console.log(`[matcher] chain=${ctx.chainId} basket steps skipped this run: the lowest basket tier could not be read`);
     } else {

@@ -8,6 +8,7 @@ import {
   BASKET_MATCH_ABI,
   BASKET_MAX_SUBMITS_PER_RUN,
   basketFit,
+  basketReadCutoffMs,
   borrowersWithAdmittedLegs,
   mayBeBasket,
   readBasketLegs,
@@ -172,6 +173,26 @@ describe('borrowersWithAdmittedLegs (#4829)', () => {
         throw new Error('rpc down');
       }),
     ).toBeNull();
+  });
+
+  it('a tier read that hangs gives up after its share of the time left, so the later steps still run', async () => {
+    // 400 ms left to the chain's budget, the run's own deadline far off.
+    const started = Date.now();
+    const passEnd = started + 400;
+    const kept = await borrowersWithAdmittedLegs(
+      { client: { multicall: () => new Promise(() => {}) }, diamond: USDC, chainId: 97 } as never,
+      book,
+      legs,
+      basketReadCutoffMs(started, started + 60_000, passEnd),
+    );
+    expect(kept).toBeNull();
+    expect(Date.now()).toBeLessThan(passEnd);
+  });
+
+  it('a basket read keeps to the run read cutoff when that is earlier, and gets no time once it has passed', () => {
+    expect(basketReadCutoffMs(1_000, 1_000_000, 5_000)).toBe(2_000);
+    expect(basketReadCutoffMs(1_000, 15_000, 100_000)).toBe(2_000);
+    expect(basketReadCutoffMs(9_000, 15_000, 100_000)).toBe(9_000);
   });
 
   it('reads nothing for an empty book', async () => {

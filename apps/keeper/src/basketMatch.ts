@@ -38,6 +38,7 @@ import { fairPairs } from './fairPairs';
 import type { KeeperContext } from './keeper';
 import type { MatchPreview, OfferLite } from './matcher';
 import { ownReceipt } from './ownReceipt';
+import { leadStageCutoffMs, readCutoffMs } from './runWindow';
 import { reportSendError } from './submissionQueue';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -131,6 +132,22 @@ export async function readBasketLegs(
   return out;
 }
 
+/** The share of the time left that one basket read may use. Each basket read
+ *  runs ahead of steps that have nothing to do with baskets (the ordinary
+ *  match walk, the Auto-lend fills, the roll pass). */
+export const BASKET_READ_SHARE = 1 / 4;
+
+/**
+ * When a basket read started at `nowMs` must stop: a share of the time left
+ * before the earlier of the run's read cutoff and the chain's own budget
+ * (`runWindow.ts`, a stage run ahead of others). A slow or hung basket read so
+ * costs the other steps a part of their time, never all of it. Every basket
+ * read of the matcher takes its deadline from here. Pure.
+ */
+export function basketReadCutoffMs(nowMs: number, notAfterMs: number, passEndMs: number): number {
+  return leadStageCutoffMs(nowMs, Math.min(readCutoffMs(notAfterMs), passEndMs), BASKET_READ_SHARE);
+}
+
 /**
  * #4829 — the borrower basket offers a fill could admit now by its assets'
  * tiers: the one filter both basket steps (the match and the slot fill) take
@@ -145,7 +162,7 @@ export async function readBasketLegs(
  * budget for offers it could admit. The rule is on what the borrower pledges;
  * a lender naming a thinner asset too stays in the walk.
  *
- * One read under the run's deadline: the setting plus each distinct pledged
+ * One read under `deadlineMs`: the setting plus each distinct pledged
  * asset's tier. An asset whose tier read fails or is still in flight counts as
  * below (the contract reads a failed tier as 0, below every setting), so its
  * offers are passed over this run and read again next run. Returns null when
