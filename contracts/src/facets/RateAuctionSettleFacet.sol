@@ -292,7 +292,8 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     /// @notice Open the loans of the next `count` filled bids (AUC-060 to
     ///         AUC-067). Anyone may call it after the close and before the
-    ///         end time. The bids are taken in the close's order, from the
+    ///         end time, except a wallet on a sanctions list; while a list
+    ///         cannot be read nobody settles. The bids are taken in the close's order, from the
     ///         lowest rate up to the clearing step and on each step earliest
     ///         first, so the caller chooses only how many, never which. A
     ///         bid whose loan cannot open for a reason of its own is skipped
@@ -310,6 +311,9 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         whenNotPaused
         returns (uint256 opened, bool done, SettleOutcome[] memory outcomes)
     {
+        // The settle opens loans, so its sender passes the opening screen;
+        // the loans' own steps run as the Diamond and see no sender.
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.RateAuction storage a = _auction(s, auctionId);
         if (a.status != LibRateAuction.STATUS_CLOSED || a.settleDone || LibRateAuction.ended(a)) {

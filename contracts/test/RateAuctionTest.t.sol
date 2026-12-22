@@ -467,6 +467,56 @@ contract RateAuctionTest is SetupTest {
         assertEq(_view(id).auction.collateralPosted, posted + 1 ether);
     }
 
+    /// PLT-065: the settle opens loans, so its sender passes the opening
+    /// screen: refused when flagged and while the list cannot be read.
+    function test_settle_screensItsSender() public {
+        uint256 id = _open(_req());
+        _bid(bidderA, id, 6_000 ether, 800);
+        vm.warp(_view(id).auction.closeAt);
+        address sender = makeAddr("settler");
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(sender, true);
+        vm.prank(sender);
+        _settle().closeRateAuction(id);
+        vm.prank(sender);
+        vm.expectRevert(abi.encodeWithSignature("SanctionedAddress(address)", sender));
+        _settle().settleRateAuction(id, 1);
+
+        m.setFlagged(sender, false);
+        m.setRevertOnRead(true);
+        vm.prank(sender);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _settle().settleRateAuction(id, 1);
+
+        m.setRevertOnRead(false);
+        vm.prank(sender);
+        (uint256 opened,,) = _settle().settleRateAuction(id, 1);
+        assertEq(opened, 1, "a clean sender settles");
+    }
+
+    /// The close and both releases stay open to anyone, a flagged sender
+    /// included, and while the list cannot be read: they open nothing.
+    function test_closeAndRelease_openToAnySender() public {
+        uint256 id = _open(_req());
+        uint256 bidId = _bid(bidderA, id, SMALL, 1_000);
+        vm.warp(_view(id).auction.closeAt);
+        address sender = makeAddr("settler");
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(sender, true);
+        vm.prank(sender);
+        _settle().closeRateAuction(id);
+        assertEq(_view(id).auction.status, LibRateAuction.STATUS_LAPSED, "fixture-live: too little was bid");
+        vm.prank(sender);
+        _settle().releaseAuctionBid(bidId);
+        m.setRevertOnRead(true);
+        vm.prank(sender);
+        _settle().releaseRateAuctionCollateral(id);
+    }
+
     /// PLT-065: every step that sets money aside (open, add, bid, improve) is
     /// refused to a flagged wallet and while the list cannot be read.
     function test_everyFundingStep_isScreened() public {
