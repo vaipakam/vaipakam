@@ -66,7 +66,7 @@ import {
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
-import { batchedRead, settledChunkedRead, settledRead } from './batchRead';
+import { UnreadThisRun, batchedRead, settledChunkedRead, settledRead } from './batchRead';
 import { pagedWalk, rotate, walkStart } from './rotate';
 import { fairPairs, pairSpaceFrom, type FairUnit } from './fairPairs';
 import {
@@ -1125,7 +1125,7 @@ async function walkRegistry<T>(
     let page: T[];
     let size: bigint;
     try {
-      if (r === undefined || r.status !== 'success') throw r?.error ?? new Error('no result');
+      if (r === undefined || r.status !== 'success') throw r?.error ?? new UnreadThisRun(`${functionName} offset=${Number(offset)}: no result returned`);
       const [rows, total] = r.result as readonly [readonly Record<string, unknown>[], bigint];
       page = rows.map(lift);
       size = total;
