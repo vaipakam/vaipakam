@@ -285,6 +285,9 @@ export type ProviderTransportOptions = Pick<HttpTransportConfig, 'fetchFn' | 'ti
 type Request = { method: string; params?: unknown };
 type RequestFn = (args: Request) => Promise<unknown>;
 
+/** Whether `method` hands the network a transaction. */
+const isSend = (method: string): boolean => method.startsWith('eth_send');
+
 /** One session: its list, and the provider it holds until a fault. */
 class Binding {
   /** The provider held, or null before the first request and after a fault. */
@@ -318,7 +321,12 @@ class Binding {
     let request = this.#requests.get(index);
     if (!request) {
       const transport = http(urls(this.list)[index], this.options)({});
-      request = (a) => transport.request(a as never);
+      // viem asks for no retry on a send per request, an option that ends at
+      // the session's own transport; it is given again here, to the transport
+      // that would retry. A repeated send could be refused after the first
+      // one was relayed, and its refusal read as the send's outcome.
+      const send = transport.request as (a: Request, o?: { retryCount: number }) => Promise<unknown>;
+      request = (a) => (isSend(a.method) ? send(a, { retryCount: 0 }) : send(a));
       this.#requests.set(index, request);
     }
     try {

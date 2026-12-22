@@ -22,6 +22,7 @@ import {
   setProviderAlertSink,
   staleHeadSeconds,
 } from '../src/providers';
+import { isDefinitiveRejection } from '../src/submissionQueue';
 import { SubrequestBudgetExhausted } from '../src/subrequestBudget';
 import { providerSettings, problemsIn } from '../scripts/check-provider-builder.mjs';
 
@@ -264,6 +265,32 @@ describe('sends and readiness', () => {
     await expect(w.sendRawTransaction({ serializedTransaction: '0x02' })).rejects.toThrow('already known');
     expect(n.calls).toHaveLength(1);
   });
+
+  // The builder's default retries, and the one retry some callers ask for.
+  for (const retryCount of [undefined, 1]) {
+    const label = retryCount ?? 'the default';
+    const wallet = (n: ReturnType<typeof net>) =>
+      createWalletClient({ transport: sendTransport(two(), { fetchFn: n.options.fetchFn, retryCount }) });
+    const outcome = (n: ReturnType<typeof net>) =>
+      wallet(n).sendRawTransaction({ serializedTransaction: '0x02' }).then(() => null, (e: unknown) => e);
+
+    it(`a send answered HTTP 503 goes out once and stays possibly relayed (retryCount ${label})`, async () => {
+      const n = net(() => ({ status: 503 }));
+      expect(isDefinitiveRejection(await outcome(n))).toBe(false);
+      expect(n.calls).toHaveLength(1);
+    });
+
+    it(`a send whose answer is lost is not repeated into a refusal (retryCount ${label})`, async () => {
+      let first = true;
+      const n = net(() => {
+        if (!first) return { error: { code: -32000, message: 'insufficient funds for gas' } };
+        first = false;
+        return { throws: new TypeError('fetch failed') };
+      });
+      expect(isDefinitiveRejection(await outcome(n))).toBe(false);
+      expect(n.calls).toHaveLength(1);
+    });
+  }
 
   it('checks each served provider\'s chain id, in order', async () => {
     const n = net((c) => ({ result: c.at === 'A' ? hex(CHAIN) : hex(1) }));
