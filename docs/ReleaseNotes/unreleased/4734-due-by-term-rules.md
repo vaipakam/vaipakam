@@ -1,7 +1,8 @@
 ## Thread — A due-by date is read by one rule before, during and after posting (PR pending)
 
-A borrower's request may name a date to repay by in place of a term. Two more
-steps now read that date by the same rule as posting and filling do.
+A borrower's request may name a date to repay by in place of a term. Posting,
+filling, the preview of a signed order and an edit all read that date by one
+rule.
 
 The preview of a signed order answers for its term as the fill does. It reports
 the order as one that cannot be taken when a lender names a date, when a term
