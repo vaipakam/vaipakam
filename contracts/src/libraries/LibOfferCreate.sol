@@ -6,6 +6,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionTokenId} from "./LibPositionTokenId.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibAssetKind} from "./LibAssetKind.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
@@ -129,6 +130,21 @@ library LibOfferCreate {
         // decision, so the safe state is a refusal.
         LibPositionNFT.requireNotPositionToken(params.collateralAsset);
         LibPositionNFT.requireNotPositionToken(params.lendingAsset);
+
+        // Every asset the offer counts in amounts must be one (PLT-110),
+        // asked here as well as on the deposit: the creator pays in only one
+        // side, and a stake may already be in the vault. An NFT side is asked
+        // where it is deposited. A lender-sale vehicle names an open loan's
+        // assets and takes none in, so a lender's exit is never refused here.
+        if (!LibVaipakam.storageSlot().saleVehicleCreate) {
+            LibAssetKind.requireAmounts(
+                params.assetType,
+                params.lendingAsset,
+                params.collateralAssetType,
+                params.collateralAsset,
+                params.prepayAsset
+            );
+        }
 
         // Per-asset pause (governance-controlled reserve pause).
         LibFacet.requireAssetNotPaused(params.lendingAsset);

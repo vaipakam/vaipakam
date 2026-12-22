@@ -7,6 +7,7 @@ import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
@@ -232,6 +233,7 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
             ) revert BasketLegTermsInvalid(a);
             LibFacet.requireAssetNotPaused(a);
             LibPositionNFT.requireNotPositionToken(a);
+            LibAssetKind.requireFungible(a);
             (OracleFacet.PriceStatus status,,) = OracleFacet(address(this)).getAssetPriceStatus(a);
             if (status != OracleFacet.PriceStatus.Priced) revert BasketLegNotPriced(a, uint8(status));
             if (OracleFacet(address(this)).checkLiquidity(a) != LibVaipakam.LiquidityStatus.Liquid) {

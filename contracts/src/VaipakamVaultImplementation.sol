@@ -1560,14 +1560,13 @@ contract VaipakamVaultImplementation is ERC165Upgradeable {
     // the Diamond's vault registry says which addresses are vaults. Any
     // other operator means the NFT was pushed in directly by a third party;
     // we revert so the transfer fails atomically (no orphan asset, no
-    // off-ledger balance). #3379 B3 part 2: the owner's own send is accepted
-    // too, by `VaultCommitments`, which hosts the receive hooks and asks this
-    // rule for every other sender. ERC-20 cannot be gated this way (no
+    // off-ledger balance). The owner's own send is refused like any other: an
+    // NFT enters through a deposit or a post. `VaultCommitments` hosts the
+    // receive hooks and asks this rule for every sender. ERC-20 cannot be gated this way (no
     // callback) — frontend warning + operational sweep are the controls
     // there.
 
-    /// @notice Whether `operator` may deliver an NFT into this vault (other
-    ///         than the owner's own send, which `VaultCommitments` checks).
+    /// @notice Whether `operator` may deliver an NFT into this vault.
     function acceptsNftFrom(address operator) external view returns (bool) {
         if (operator == diamond || operator == address(this)) return true;
         // #3205 part 2 — one of this vault's own listing escrows returning a lot.
