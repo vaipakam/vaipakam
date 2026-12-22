@@ -35,7 +35,8 @@
  * disagreement worth knowing about, so it is logged; the row is recorded as
  * read so it does not hold the queue.
  */
-import { BaseError, ContractFunctionRevertedError, type Address, type PublicClient } from 'viem';
+import { type Address, type PublicClient } from 'viem';
+import { isFunctionDoesNotExistRevert, isRevert } from '@vaipakam/lib/contractRevert';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { DIAMOND_BASKET_ABI } from './diamondAbi';
 import { affords, type Cost, type TickBudget } from './subrequestBudget';
@@ -56,9 +57,11 @@ export interface CollateralLeg {
   minLineBps: number | null;
 }
 
-/** What one read found. `refused` is a revert: the chain's own answer that
- *  it has no record to report (for example a deleted offer), not a transport
- *  failure, which is thrown and retried next tick. */
+/** What one read found. `refused` is the Diamond's own answer that it does
+ *  not route the view (`FunctionDoesNotExist`), so no holder on it has legs
+ *  to report. Both views answer normally for every id, one no holder has
+ *  included, so nothing else is an answer: a node's passing fault, which the
+ *  client reports as a revert too, is thrown and the read is tried again. */
 export type LegReadResult =
   | { kind: 'single' }
   | { kind: 'basket'; legs: CollateralLeg[] }
@@ -104,7 +107,7 @@ export async function readCollateralLegs(
       blockNumber: atBlock,
     })) as typeof answer;
   } catch (err) {
-    if (isRevert(err)) return { kind: 'refused' };
+    if (isFunctionDoesNotExistRevert(err)) return { kind: 'refused' };
     throw err;
   }
   const [kind, legs] = answer;
@@ -121,13 +124,14 @@ export async function readCollateralLegs(
   };
 }
 
-function isRevert(err: unknown): boolean {
-  return err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionRevertedError) !== null;
-}
-
 /**
  * Record one read: the holder's legs replaced as a set, and the read itself,
  * in one D1 batch so the two never disagree.
+ *
+ * A refused read states nothing about the legs, so it touches none, and it
+ * never replaces the record of a read that found a basket: that holder reads
+ * `not-read` after its next event until a read answers, never as having no
+ * legs.
  */
 export async function recordLegRead(
   db: D1Database,
@@ -138,6 +142,20 @@ export async function recordLegRead(
   result: LegReadResult,
   now: number,
 ): Promise<void> {
+  if (result.kind === 'refused') {
+    await db
+      .prepare(
+        `INSERT INTO collateral_leg_reads (chain_id, holder_kind, holder_id, read_block, found, updated_at)
+         VALUES (?, ?, ?, ?, 'refused', ?)
+         ON CONFLICT (chain_id, holder_kind, holder_id) DO UPDATE SET
+           read_block = excluded.read_block, found = excluded.found, updated_at = excluded.updated_at
+         WHERE excluded.read_block >= collateral_leg_reads.read_block
+           AND collateral_leg_reads.found <> 'basket'`,
+      )
+      .bind(chainId, holder, id, Number(atBlock), now)
+      .run();
+    return;
+  }
   const legs = result.kind === 'basket' ? result.legs : [];
   const statements: D1PreparedStatement[] = [
     db
@@ -273,7 +291,9 @@ export async function selectLegHolders(
  * The lane: read the legs of every basket loan and offer an event has touched
  * since its last read, at the settled block. Returns how many holders of each
  * kind it read, which the pass counts as detail refreshes (push invalidation).
- * A transport failure stops the lane; the rest wait for the next tick.
+ * A transport failure stops the lane; the rest wait for the next tick. A
+ * call the node answered with a fault leaves only its own holder unread, so
+ * one holder that keeps failing never holds the others back.
  */
 export async function refreshCollateralLegs(
   client: Pick<PublicClient, 'readContract'>,
@@ -295,6 +315,7 @@ export async function refreshCollateralLegs(
         result = await readCollateralLegs(client, diamond, holder, id, atBlock);
       } catch (err) {
         console.warn(`[collateralLegs] ${holder} ${id} read failed on chain ${chainId}; retried next tick`, redactedError(err));
+        if (isRevert(err)) continue;
         return read;
       }
       if (result.kind === 'single') {

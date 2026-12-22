@@ -15,7 +15,10 @@
  *     a held order, its state from indexed events (open, partly filled with
  *     what remains, filled, cancelled, expired). There is no list of a
  *     signer's orders: the hash can only be computed from the whole order,
- *     which before a fill only the maker and the link holders have. The
+ *     which before a fill only the maker and the link holders have. While a
+ *     reorg rebuild is re-reading the order's fills and cancels from the
+ *     chain, the shared book leaves it out and both answers say so
+ *     (`rechecking`, `unknown`): it may already be filled or cancelled. The
  *     answer never carries a taker list, a proof or a taker. For an order the
  *     book does not hold, the app reads the order's state from the chain.
  *
@@ -44,15 +47,6 @@ const HEX64 = /^0x[0-9a-fA-F]{64}$/;
 /** A withdrawal body: the chain, the order hash and one signature. */
 const MAX_WITHDRAWAL_BODY_BYTES = 12 * 1024;
 const WITHDRAWAL_FIELDS: ReadonlySet<string> = new Set(['chainId', 'orderHash', 'signature']);
-
-/** The chain's indexed time, or null before the indexer has caught up. */
-async function chainTimeOf(db: D1Database, chainId: number): Promise<number | null> {
-  const row = await db
-    .prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`)
-    .bind(chainId, INGESTED_BEFORE_TIME_KIND)
-    .first<{ last_block: number }>();
-  return row ? Number(row.last_block) : null;
-}
 
 export async function handleSignedOfferWithdrawal(
   req: Request,
@@ -158,7 +152,10 @@ export type PublicationStatus =
   // `from` is null only for a row stored before the book required an open
   // time: it is never listed.
   | { publication: 'scheduled'; from: number | null }
-  | { publication: 'listed'; since: number };
+  | { publication: 'listed'; since: number }
+  // Held, but left out of the shared book until the rebuild has re-read its
+  // state from the chain.
+  | { publication: 'rechecking' };
 
 /** A held order's state from indexed events. */
 export type HeldOrderState =
@@ -166,7 +163,22 @@ export type HeldOrderState =
   | { state: 'partly-filled'; remaining: string }
   | { state: 'filled' }
   | { state: 'cancelled' }
-  | { state: 'expired'; at: number };
+  | { state: 'expired'; at: number }
+  // Its fills and cancels are being re-read after a reorg.
+  | { state: 'unknown' };
+
+/** The columns both answers are read from. */
+interface HeldRow {
+  status: string;
+  filled_amount: string;
+  amount: string;
+  amount_max: string;
+  expires_at: number;
+  deadline: number;
+  public_from: number | null;
+  created_at: number;
+  replay_pending_through: number | null;
+}
 
 export async function handleSignedOfferStatus(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
@@ -177,31 +189,28 @@ export async function handleSignedOfferStatus(req: Request, env: Env): Promise<R
   if (hashRaw === null || !HEX64.test(hashRaw)) return jsonResponse({ error: 'bad-order-hash' }, 400);
   const orderHash = hashRaw.toLowerCase();
   try {
-    const withdrawn = await env.DB.prepare(
-      `SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`,
-    )
-      .bind(chainId, orderHash)
-      .first<{ withdrawn_at: number }>();
-    if (withdrawn) return jsonResponse({ chainId, orderHash, publication: 'withdrawn', at: withdrawn.withdrawn_at });
+    // One batch, so the withdrawal record, the order and the chain's time are
+    // one state: a withdrawal landing between separate reads would drop the
+    // order after its record was looked for and read as `not-held`.
+    const [withdrawals, orders, times] = (await env.DB.batch([
+      env.DB.prepare(`SELECT withdrawn_at FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?`).bind(chainId, orderHash),
 // signed-offer-read: keyed by the order hash, which only the maker and its
 // link holders can compute (#4810 status route).
-    const row = await env.DB.prepare(
-      `SELECT status, filled_amount, amount, amount_max, expires_at, deadline, public_from, created_at
-         FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
-    )
-      .bind(chainId, orderHash)
-      .first<{
-        status: string;
-        filled_amount: string;
-        amount: string;
-        amount_max: string;
-        expires_at: number;
-        deadline: number;
-        public_from: number | null;
-        created_at: number;
-      }>();
+      env.DB.prepare(
+        `SELECT status, filled_amount, amount, amount_max, expires_at, deadline, public_from, created_at,
+                replay_pending_through
+           FROM signed_offers WHERE chain_id = ? AND order_hash = ?`,
+      ).bind(chainId, orderHash),
+      env.DB.prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?`).bind(chainId, INGESTED_BEFORE_TIME_KIND),
+    ])) as [D1Result<{ withdrawn_at: number }>, D1Result<HeldRow>, D1Result<{ last_block: number }>];
+    // Final, whatever the chain is being re-read for.
+    const withdrawn = withdrawals.results[0];
+    if (withdrawn) return jsonResponse({ chainId, orderHash, publication: 'withdrawn', at: withdrawn.withdrawn_at });
+    const row = orders.results[0];
     if (!row) return jsonResponse({ chainId, orderHash, publication: 'not-held' });
-    const chainTime = await chainTimeOf(env.DB, chainId);
+    // The chain's indexed time, or null before the indexer has caught up.
+    const time = times.results[0];
+    const chainTime = time ? Number(time.last_block) : null;
     return jsonResponse({ chainId, orderHash, chainTime, ...publicationOf(row, chainTime), ...heldStateOf(row, chainTime) });
   } catch (err) {
     console.error('[signedOfferPublication] status read failed', redactedError(err));
@@ -213,9 +222,10 @@ export async function handleSignedOfferStatus(req: Request, env: Env): Promise<R
  *  creation) if that is later. Before the indexer has a chain time, a held
  *  order is scheduled, never listed. */
 export function publicationOf(
-  row: { public_from: number | null; created_at: number },
+  row: Pick<HeldRow, 'public_from' | 'created_at' | 'replay_pending_through'>,
   chainTime: number | null,
 ): PublicationStatus {
+  if (row.replay_pending_through !== null) return { publication: 'rechecking' };
   if (row.public_from === null) return { publication: 'scheduled', from: null };
   const from = Math.max(Number(row.public_from), Number(row.created_at));
   if (Number(row.public_from) === 0 || (chainTime !== null && chainTime >= Number(row.public_from))) {
@@ -227,9 +237,10 @@ export function publicationOf(
 /** The state the indexed events give. An order past its expiry or signature
  *  deadline by the chain's indexed time is expired. */
 export function heldStateOf(
-  row: { status: string; filled_amount: string; amount: string; amount_max: string; expires_at: number; deadline: number },
+  row: Omit<HeldRow, 'public_from' | 'created_at'>,
   chainTime: number | null,
 ): HeldOrderState {
+  if (row.replay_pending_through !== null) return { state: 'unknown' };
   if (row.status === 'filled') return { state: 'filled' };
   if (row.status === 'cancelled' || row.status === 'nonce_burned') return { state: 'cancelled' };
   const ends = [Number(row.expires_at), Number(row.deadline)].filter((t) => t > 0);

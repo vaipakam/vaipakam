@@ -145,6 +145,7 @@ export function PrivatePublication({
             (p.from === null ? text('privateLink.bookScheduledNoTime') : format('privateLink.bookScheduled', { at: formatUtc(p.from) }))}
           {p.kind === 'listed' && format('privateLink.bookListed', { at: formatUtc(p.since) })}
           {p.kind === 'withdrawn' && format('privateLink.bookWithdrawn', { at: formatUtc(p.at) })}
+          {p.kind === 'rechecking' && text('privateLink.bookRechecking')}
         </p>
       )}
       {takeable && p?.kind === 'not-held' && op === 'idle' && (
@@ -157,7 +158,7 @@ export function PrivatePublication({
           </p>
         </>
       )}
-      {takeable && (p?.kind === 'scheduled' || p?.kind === 'listed') && op === 'idle' && (
+      {takeable && (p?.kind === 'scheduled' || p?.kind === 'listed' || p?.kind === 'rechecking') && op === 'idle' && (
         <p className="actions">
           <button type="button" className="btn" onClick={() => {
               setShown({ kind: 'none' });

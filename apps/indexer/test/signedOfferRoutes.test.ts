@@ -1901,8 +1901,47 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     expect(JSON.stringify(await status(env, hash))).not.toContain(TAKER.slice(2));
   });
 
+  it('says a held order is being re-checked while a reorg rebuild re-reads its fills and cancels', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    expect((await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order) })).status).toBe(201);
+    db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'ingested-before-time', ?, 0)`).run(CHAIN_ID, Number(order.openToAllAt));
+    db.prepare(`UPDATE signed_offers SET replay_pending_through = 900 WHERE order_hash = ?`).run(hash);
+    const pending = await status(env, hash);
+    expect(pending).toMatchObject({ publication: 'rechecking', state: 'unknown' });
+    expect(pending).not.toHaveProperty('since');
+    db.prepare(`UPDATE signed_offers SET replay_pending_through = NULL WHERE order_hash = ?`).run(hash);
+    expect(await status(env, hash)).toMatchObject({ publication: 'listed', state: 'open' });
+    // A withdrawal does not depend on the chain: it is final either way.
+    db.prepare(`UPDATE signed_offers SET replay_pending_through = 900 WHERE order_hash = ?`).run(hash);
+    expect((await withdraw(env, hash, await sign(env, 'WithdrawSignedOfferPublication', order))).status).toBe(201);
+    expect(await status(env, hash)).toMatchObject({ publication: 'withdrawn' });
+  });
+
+  it('reads the withdrawal and the order as one state: a withdrawal landing meanwhile never reads as not held', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const order = reserved();
+    const hash = orderHashOf(order);
+    expect((await postWith(env, order, { publication: await sign(env, 'PublishSignedOffer', order) })).status).toBe(201);
+    // The withdrawal commits when the order's own read is first run or
+    // prepared; in one batch it can only land before or after all of them.
+    const d1 = env.DB as unknown as { prepare: (sql: string) => unknown };
+    const prepare = d1.prepare.bind(d1);
+    d1.prepare = (sql: string) => {
+      if (/FROM signed_offers WHERE/.test(sql)) {
+        db.prepare(`INSERT OR IGNORE INTO signed_offer_withdrawals (chain_id, order_hash, withdrawn_at) VALUES (?, ?, 1234)`).run(CHAIN_ID, hash);
+        db.prepare(`DELETE FROM signed_offers WHERE order_hash = ?`).run(hash);
+      }
+      return prepare(sql);
+    };
+    expect(await status(env, hash)).toMatchObject({ publication: 'withdrawn', at: 1234 });
+  });
+
   it('states a held order\'s state from the indexed events', () => {
-    const row = { status: 'active', filled_amount: '0', amount: '100', amount_max: '1000', expires_at: 0, deadline: 0 };
+    const row = { status: 'active', filled_amount: '0', amount: '100', amount_max: '1000', expires_at: 0, deadline: 0, replay_pending_through: null };
     expect(heldStateOf(row, 10)).toEqual({ state: 'open' });
     expect(heldStateOf({ ...row, filled_amount: '300' }, 10)).toEqual({ state: 'partly-filled', remaining: '700' });
     expect(heldStateOf({ ...row, status: 'filled' }, 10)).toEqual({ state: 'filled' });

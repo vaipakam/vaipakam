@@ -27,10 +27,12 @@
  *   ended         the order is no longer live on chain; nothing more is sent
  *
  * No funds move here. The 1inch key spends a slot of the shared budget per
- * upstream call, and only for an order the chain confirms live.
+ * upstream call, and only for an order the chain confirms live. `attempts`
+ * counts calls to the relay and nothing else: a step that stops before the
+ * call (no slot, no key, an unreadable chain) adds none.
  */
 
-import { BaseError, ContractFunctionRevertedError, createPublicClient, http, type Address, type Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, createPublicClient, http, type Address, type Hex, type PublicClient } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { GraceSaleQuoteFacetABI, SwapToRepayIntentFacetABI } from '@vaipakam/contracts/abis';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -80,8 +82,7 @@ export type ChainRead =
 export type PostOutcome =
   | { kind: 'acknowledged' }
   | { kind: 'refused'; status: number }
-  | { kind: 'unreachable' }
-  | { kind: 'budget' };
+  | { kind: 'unreachable' };
 
 export interface RelayDeps {
   db: D1Database;
@@ -91,6 +92,9 @@ export interface RelayDeps {
   /** Whether this Worker holds the relay key. */
   keyPresent: boolean;
   read(chainId: number, loanId: bigint, orderHash: Hex): Promise<ChainRead>;
+  /** Take one slot of the shared 1inch budget for one call; false when the
+   *  budget refuses it, and then no call is made. */
+  takeSlot(): Promise<boolean>;
   post(chainId: number, submission: GraceSubmission): Promise<PostOutcome>;
 }
 
@@ -197,6 +201,10 @@ export async function relayGraceOrder(
   if (read.kind === 'notLive') return stop('failed', 'order_not_live');
   if (read.kind === 'unreadable') return stop('failed', 'chain_unreadable');
   if (!deps.keyPresent) return stop('failed', 'relay_key_missing');
+  // The slot is taken before the attempt is recorded: a call the budget
+  // refuses never reached the relay, so it is no attempt and does not
+  // lengthen the wait.
+  if (!(await deps.takeSlot())) return stop('failed', 'relay_budget');
 
   // Handed over: recorded before the call, so an attempt this Worker does
   // not live to answer still reads as sent (and is retried).
@@ -211,15 +219,12 @@ export async function relayGraceOrder(
     case 'refused':
       [status, lastError] = ['failed', `relay_refused_${outcome.status}`];
       break;
-    case 'budget':
-      [status, lastError] = ['failed', 'relay_budget'];
-      break;
     default:
       [status, lastError] = ['sent', 'relay_unreachable'];
   }
   await record(deps.db, { ...base, status, lastError, attempted: false, at: deps.now() });
   const now = await readRow(deps.db, req.chainId, orderHash);
-  return { status: now?.status ?? status, lastError: now?.last_error ?? lastError, sent: outcome.kind !== 'budget' };
+  return { status: now?.status ?? status, lastError: now?.last_error ?? lastError, sent: true };
 }
 
 // ─── The retry pass ──────────────────────────────────────────────────────
@@ -231,9 +236,11 @@ export async function relayGraceOrder(
  * the least recently tried first (never tried before any, then the oldest
  * posting), so orders that keep failing on one network rotate behind the
  * rest instead of holding the run's bound; each no sooner than its wait
- * since the last attempt
- * (5, 10, 20, 40 minutes, then hourly; a network the relay does not serve,
- * daily).
+ * since the last attempt: 5 minutes after the first call to the relay, 10
+ * after the second, then 20 and 40, then hourly. `attempts` already counts
+ * the call the wait follows, so the n-th call waits 300 s doubled n - 1
+ * times. A step that made no call waits as long as the last call did (5
+ * minutes when there was none); a network the relay does not serve, a day.
  */
 export async function runGraceSaleRelay(
   deps: RelayDeps,
@@ -265,7 +272,7 @@ export async function runGraceSaleRelay(
                    AND (r.last_attempt_at IS NULL
                         OR r.last_attempt_at + CASE
                              WHEN r.last_error = 'network_not_served' THEN 86400
-                             ELSE MIN(3600, 300 * (1 << MIN(r.attempts, 4)))
+                             ELSE MIN(3600, 300 * (1 << MIN(MAX(r.attempts - 1, 0), 4)))
                            END <= ?)))
         ORDER BY COALESCE(r.last_attempt_at, 0), g.posted_block, g.posted_log_index
         LIMIT ?`,
@@ -318,19 +325,35 @@ export function revertErrorName(err: unknown): string | null {
  * Read an order from the chain: live only when the loan's grace-period sale
  * order is live, carries this hash and has not passed its end. The order and
  * extension come from the stored commit; nothing comes from the caller.
+ *
+ * Both reads name ONE block. The hash is in one view and the contents in
+ * another, so two reads at `latest` could straddle an order replaced between
+ * them and hand the relay one order's hash over the other's contents. A node
+ * that does not hold that block yet fails the read, which is retried.
  */
 export async function readGraceOrderFromChain(env: Env, chainId: number, loanId: bigint, orderHash: Hex): Promise<ChainRead> {
   const rpc = rpcForChain(env, chainId);
   const dep = getDeployment(chainId);
   if (!rpc || !dep) return { kind: 'unreadable' };
-  const client = createPublicClient({ transport: http(rpc) });
-  const diamond = dep.diamond as Address;
+  return readGraceOrderAt(createPublicClient({ transport: http(rpc) }), dep.diamond as Address, chainId, loanId, orderHash);
+}
+
+/** {@link readGraceOrderFromChain} over the client and Diamond given. */
+export async function readGraceOrderAt(
+  client: Pick<PublicClient, 'readContract' | 'getBlockNumber'>,
+  diamond: Address,
+  chainId: number,
+  loanId: bigint,
+  orderHash: Hex,
+): Promise<ChainRead> {
   try {
+    const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
     const view = (await client.readContract({
       address: diamond,
       abi: GraceSaleQuoteFacetABI,
       functionName: 'getGraceSale',
       args: [loanId],
+      blockNumber,
     })) as { live: boolean; orderHash: Hex; endTime: bigint };
     const nowSec = BigInt(Math.floor(Date.now() / 1000));
     if (!view.live || view.orderHash.toLowerCase() !== orderHash.toLowerCase() || view.endTime < nowSec) {
@@ -341,6 +364,7 @@ export async function readGraceOrderFromChain(env: Env, chainId: number, loanId:
       abi: SwapToRepayIntentFacetABI,
       functionName: 'getIntentCommit',
       args: [loanId],
+      blockNumber,
     })) as {
       maker: Address;
       receiver: Address;
@@ -381,10 +405,9 @@ export async function readGraceOrderFromChain(env: Env, chainId: number, loanId:
   }
 }
 
-/** One submission to the order book, under the shared 1inch budget. */
+/** One submission to the order book. The caller has taken its slot of the
+ *  shared 1inch budget (`RelayDeps.takeSlot`). */
 export async function postToRelay(env: Env, chainId: number, submission: GraceSubmission): Promise<PostOutcome> {
-  const slot = await takeCredentialSlot(env, 'oneinch');
-  if (slot !== 'taken') return { kind: 'budget' };
   try {
     const res = await fetch(`${LOP_ORDERBOOK_BASE_URL}/${chainId}`, {
       method: 'POST',
@@ -413,6 +436,7 @@ export function relayDeps(env: Env): RelayDeps {
     served: (chainId) => RELAY_SERVED_CHAIN_IDS.has(chainId),
     keyPresent: Boolean(env.ONEINCH_API_KEY),
     read: (chainId, loanId, orderHash) => readGraceOrderFromChain(env, chainId, loanId, orderHash),
+    takeSlot: async () => (await takeCredentialSlot(env, 'oneinch')) === 'taken',
     post: (chainId, submission) => postToRelay(env, chainId, submission),
   };
 }

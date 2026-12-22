@@ -27,6 +27,7 @@ const revert = () =>
 type Reads = Record<string, unknown | (() => unknown)>;
 function client(reads: Reads): PublicClient {
   return {
+    getBlockNumber: async () => 50n,
     readContract: async ({ functionName }: { functionName: string }) => {
       // The holder read pairs `ownerOf` with the Diamond's retirement flag.
       if (functionName === 'isPositionRetired' && !('isPositionRetired' in reads)) return false;
