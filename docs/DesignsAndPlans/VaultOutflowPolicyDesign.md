@@ -1470,8 +1470,9 @@ reached through the vault's fallback.
   is refused if it answers as an ERC-721 or an ERC-1155, and an NFT is refused
   unless it answers as the stated standard. The rule is asked where an asset is
   admitted: a wallet's deposit, the vault's own Permit2 pull, an adoption, a
-  lending balance, an offer, a basket's legs, and every new loan. It is never asked on an open loan or
-  on a payment out of a vault.
+  lending balance, an offer and a raise of one, a basket's legs, and both sides
+  of every new loan, a refinance's included. It is never asked on an open loan
+  or on a payment out of a vault.
 - **Sizes:** the vault code is 24,070 bytes and `VaultCommitments` 6,340.
 
 **Part 2b (lien rows, 2026-11-29).** `VaultLedger` now keeps one row per lien

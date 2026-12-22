@@ -302,14 +302,14 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         if (!isLenderSaleVehicle && offer.assetType == LibVaipakam.AssetType.ERC20) {
             LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
         }
-        // PLT-110 — nor does any new loan count an NFT in amounts, on either
-        // side. Every route opens here, one that never posted an offer (an
+        // PLT-110 — and both sides of a new loan are the kinds they are
+        // stated to be. Every route opens here, one that never posted an offer (an
         // Auto-lend slot's fill, an instant borrow, a rate auction) included.
         // A sale vehicle opens no loan, so a lender's exit is never refused
         // for it. A basket's own legs are asked where they are admitted.
         if (!isLenderSaleVehicle) {
             LibLoanCollateral.Single memory coll = LibLoanCollateral.openingFieldsCd(offer);
-            LibAssetKind.requireAmounts(
+            LibAssetKind.requireSides(
                 offer.assetType, offer.lendingAsset, coll.assetType, coll.asset, offer.prepayAsset
             );
         }
