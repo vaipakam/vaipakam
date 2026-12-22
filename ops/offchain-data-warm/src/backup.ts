@@ -19,7 +19,7 @@
  *   - Every object in the R2 legal-vault bucket.
  *
  * Schema-validation note: the export captures table schemas via
- * `PRAGMA table_info(<table>)` so a future restore that hits a schema
+ * `pragma_table_info('<table>')` so a future restore that hits a schema
  * mismatch (e.g. a column was dropped in a migration after the
  * archive was created) can detect the drift cleanly instead of
  * silently re-importing into the wrong shape.
@@ -249,17 +249,30 @@ async function appliedMigrations(db: D1Database, present: ReadonlySet<string>): 
   }
 }
 
-/** Export `tables` as of one moment: every statement in one D1 batch, which
- *  runs as one transaction. */
+type SchemaRow = TableExport['schema'][number] & { tbl: string };
+
+/**
+ * Export `tables` as of one moment: every statement in one D1 batch, which
+ * runs as one transaction.
+ *
+ * ONE statement reads the columns of the whole group, and one each its rows:
+ * a statement in a batch counts against the 50 a run may make on the free
+ * plan, and a schema read per table put the nightly at 51 (#4944 r7).
+ */
 async function exportSnapshot(db: D1Database, tables: readonly string[]): Promise<TableExport[]> {
-  // PRAGMA table_info returns one row per column — captures the schema
-  // so a restore can detect drift before importing into the wrong shape.
-  const results = await db.batch<unknown>(
-    tables.flatMap((t) => [db.prepare(`PRAGMA table_info(${t})`), db.prepare(`SELECT * FROM ${t}`)]),
-  );
+  // One row per column — captures the schema so a restore can detect drift
+  // before importing into the wrong shape.
+  const columns = tables
+    .map((t) => `SELECT '${t}' AS tbl, cid, name, type, "notnull", dflt_value, pk FROM pragma_table_info('${t}')`)
+    .join(' UNION ALL ');
+  const results = await db.batch<unknown>([db.prepare(columns), ...tables.map((t) => db.prepare(`SELECT * FROM ${t}`))]);
+  const schemas = rowsOf(results[0], `the columns of ${tables.join(', ')}`) as SchemaRow[];
   return tables.map((name, i) => {
-    const rows = rowsOf(results[2 * i + 1], `the rows of ${name}`) as TableExport['rows'];
-    const schema = rowsOf(results[2 * i], `the columns of ${name}`) as TableExport['schema'];
+    const rows = rowsOf(results[i + 1], `the rows of ${name}`) as TableExport['rows'];
+    const schema = schemas
+      .filter((c) => c.tbl === name)
+      .map(({ tbl: _tbl, ...column }) => column)
+      .sort((x, y) => x.cid - y.cid);
     if (schema.length === 0) throw new Error(`BACKUP ABORT: ${name} has no columns: it is not there`);
     return {
       name,
@@ -349,6 +362,9 @@ export interface BackupRunOutput {
   recipientSet: number;
   rowsBackedUp: number;
   r2ObjectsBackedUp: number;
+  /** Open support tickets in the snapshot the archive holds, or null when the
+   *  database has no such table yet. */
+  openSupportTickets: number | null;
   durationMs: number;
   /**
    * The first record the restore would refuse, named without its contents, or
@@ -638,6 +654,7 @@ export async function runNightlyBackup(env: Env, b2Cfg: B2Config): Promise<Backu
     recipientSet: recipientSet.set,
     rowsBackedUp,
     r2ObjectsBackedUp: r2Objects.length,
+    openSupportTickets: archiveTables.find((t) => t.name === 'support_tickets')?.rows.filter((t) => t.status === 'open').length ?? null,
     durationMs: Date.now() - startedAt,
     refusedRecord: refused,
   };

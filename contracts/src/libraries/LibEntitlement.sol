@@ -321,11 +321,19 @@ library LibEntitlement {
             if (realizedSlippageBps > maxSlippageBps) realizedSlippageBps = maxSlippageBps;
         }
         incentiveBps = maxSlippageBps - realizedSlippageBps;
-        uint256 maxIncentiveBps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
-        if (incentiveBps > maxIncentiveBps) incentiveBps = maxIncentiveBps;
-        uint256 assetCapBps =
-            LibVaipakam.storageSlot().assetRiskParams[LibLoanCollateral.asset(loan)].liqBonusBps;
-        if (assetCapBps != 0 && incentiveBps > assetCapBps) incentiveBps = assetCapBps;
+        uint256 capBps = maxIncentiveBps(loan);
+        if (incentiveBps > capBps) incentiveBps = capBps;
+    }
+
+    /// @notice The largest incentive rate a caller can earn on `loan`: the
+    ///         protocol's cap, lowered by the collateral's own ceiling when
+    ///         one is set.
+    /// @dev    #3534 — the protocol cap is the loan's own, stamped at
+    ///         origination.
+    function maxIncentiveBps(LibVaipakam.Loan storage loan) internal view returns (uint256 bps) {
+        bps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
+        uint256 assetCap = LibVaipakam.storageSlot().assetRiskParams[LibLoanCollateral.asset(loan)].liqBonusBps;
+        if (assetCap != 0 && bps > assetCap) bps = assetCap;
     }
 
     /// @notice #2796 — a partial liquidation's split of its proceeds into

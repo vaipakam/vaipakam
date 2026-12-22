@@ -75,9 +75,10 @@ import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } f
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
 import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import { signedTakeableSql, signedTermAtSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
 import { checkPublicationSignature } from './signedOfferConsent';
-import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
+import { needsPublicationConsent, reservedInSet } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 import {
   DUE_BY_MIN_TERM_DAYS,
@@ -533,16 +534,16 @@ function validateOrder(
   // An order reserved for a wallet or a list with no time to open to
   // everyone is a private order and travels as a private link, never through
   // the book; one that opens to everyone only at or after it ends never
-  // becomes public either. Its end is the earlier non-zero of `expiresAt` and
-  // the signature deadline (both zero: it never ends).
+  // becomes public either. When it ends is the one shared rule
+  // (`@vaipakam/lib/signedOfferEnd`): at its expiry's second, or after its
+  // signature deadline's own second.
   {
     const reserved = out.allowedTaker !== ZERO_ADDRESS || out.takerRoot !== ZERO_BYTES32;
     const openToAllAt = BigInt(out.openToAllAt as string);
     if (reserved && openToAllAt === 0n) return { error: 'taker-never-public' };
     if (reserved) {
-      const ends = [BigInt(out.expiresAt as string), BigInt(out.deadline as string)].filter((t) => t !== 0n);
-      const end = ends.length === 0 ? null : ends.reduce((a, b) => (a < b ? a : b));
-      if (end !== null && openToAllAt >= end) return { error: 'taker-open-after-end' };
+      // Each time was held to TS_SANITY_MAX above, so a number states it exactly.
+      if (!signedOfferUnexpired(Number(out.expiresAt), Number(out.deadline), Number(openToAllAt))) return { error: 'taker-open-after-end' };
     }
   }
 
@@ -824,6 +825,15 @@ export async function handleSignedOfferPost(
     if (problem !== null) return jsonResponse({ error: problem }, 400);
     const raw = b.set as { others: string[]; index: number };
     placement = { others: raw.others as Hex[], index: raw.index };
+  }
+  if (reservedInSet(order, placement)) {
+    return jsonResponse(
+      {
+        error: 'reserved-order-in-set',
+        message: 'This order names who may take it first and was signed together with others. The book keeps it only when it is signed on its own.',
+      },
+      400,
+    );
   }
 
   // Recompute the EIP-712 struct hash (= the ledger key) and check the

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
@@ -314,20 +316,56 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
     }
 
-    /// @dev Codex #4599 r1: a flagged wallet may still close an overdue loan
-    ///      (a safety step); the sale pays it no reward.
-    function test_default_flaggedCaller_closes_withoutReward() public {
-        MockSanctionsList m = new MockSanctionsList();
+    /// @dev The loan past its grace period, under a sanctions list.
+    function _overdueUnderList() private returns (MockSanctionsList m) {
+        m = new MockSanctionsList();
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
-        m.setFlagged(keeper, true);
         vm.warp(vm.getBlockTimestamp() + 200 days);
         _prices();
+    }
+
+    function _defaultAs(address who, bool refused) private {
         LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
-        uint256 before = IERC20(mockERC20).balanceOf(keeper);
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, _quotes(p), _calls(p.legs.length));
-        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "the overdue loan closed");
-        assertEq(IERC20(mockERC20).balanceOf(keeper), before, "a flagged caller is paid no reward");
+        uint256[] memory q = _quotes(p);
+        LibSwap.AdapterCall[][] memory c = _calls(p.legs.length);
+        vm.prank(who);
+        if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who));
+        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, q, c);
+        assertEq(
+            uint8(_status()),
+            uint8(refused ? LibVaipakam.LoanStatus.Active : LibVaipakam.LoanStatus.Defaulted),
+            "open after a refusal, closed after a default"
+        );
+    }
+
+    /// @dev PLT-066: a flagged sender is refused, a party to the loan or not;
+    ///      a clean caller still closes a flagged borrower's loan.
+    function test_PLT066_default_flaggedSenderRefused_cleanCallerCloses() public {
+        MockSanctionsList m = _overdueUnderList();
+        // The flagged borrower's rest is held under the basket lien, which
+        // the seeded basket lacks.
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
+        address outsider = makeAddr("flaggedOutsider");
+        m.setFlagged(outsider, true);
+        _defaultAs(outsider, true);
+        m.setFlagged(lender, true);
+        _defaultAs(lender, true);
+        m.setFlagged(lender, false);
+        m.setFlagged(borrower, true);
+        _defaultAs(borrower, true);
+        _defaultAs(keeper, false);
+    }
+
+    /// @dev PLT-065: while the list can't be read the default stays open,
+    ///      except to a wallet already confirmed flagged.
+    function test_PLT065_default_listUnreadable_onlyConfirmedRefused() public {
+        MockSanctionsList m = _overdueUnderList();
+        address confirmed = makeAddr("confirmedFlagged");
+        m.setFlagged(confirmed, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(confirmed);
+        m.setRevertOnRead(true);
+        _defaultAs(confirmed, true);
+        _defaultAs(keeper, false);
     }
 
     /// @dev Codex #4599 r1: with KYC enforcement on, the default checks the
@@ -675,5 +713,82 @@ contract BasketLiquidationTest is SetupTest {
             LOAN, _none(), _set(_quotes(p), _calls(p.legs.length))
         );
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The basket liquidation refuses a sender confirmed listed while
+    ///         the list cannot be read, and closes for any other sender.
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec PLT-066 functional
+    function test_liquidation_senderConfirmedFlagRemembered() public {
+        _health(0.85e18);
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), keeper, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, keeper));
+            vm.prank(keeper);
+            BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
+                LOAN, _none(), _set(_quotes(p), _calls(p.legs.length))
+            );
+            assertEq(uint8(_status()), uint8(barred ? LibVaipakam.LoanStatus.Active : LibVaipakam.LoanStatus.Defaulted));
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice The closing sale, whoever sent the step: a keeper confirmed
+    ///         listed is paid nothing, the loan still closes.
+    /// @custom:spec PLT-063 functional
+    /// @custom:spec PLT-065 functional
+    function test_closingSale_rewardConfirmedFlagRemembered() public {
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = IERC20(mockERC20).balanceOf(keeper);
+            bool barred = LibTestListCase.put(address(diamond), keeper, LibTestListCase.Case(c));
+            LibTestGuard.hold(address(diamond)); // the guarded liquidation's stand-in (#3432)
+            vm.prank(address(diamond));
+            BasketSaleFacet.BasketSaleOutcome memory out = BasketSaleFacet(address(diamond)).sellBasketToNeed(
+                LOAN,
+                ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation,
+                _quotes(p),
+                _calls(p.legs.length),
+                keeper
+            );
+            LibTestGuard.release(address(diamond));
+            assertGt(out.lenderPaid, 0, "the lender is paid");
+            assertEq(out.keeperBonus > 0, !barred, "the reward");
+            assertEq(IERC20(mockERC20).balanceOf(keeper) - before, out.keeperBonus, "what reached the keeper");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice The reducing form, whoever sent the step: a keeper confirmed
+    ///         listed is paid nothing, the reduce still books.
+    /// @custom:spec PLT-063 functional
+    /// @custom:spec PLT-065 functional
+    function test_reduce_rewardConfirmedFlagRemembered() public {
+        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
+        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
+        uint256 hf = _realHealth(0.95e18);
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
+        assertFalse(v.escalates, "fixture: the reduce restores the loan");
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = IERC20(mockERC20).balanceOf(keeper);
+            bool barred = LibTestListCase.put(address(diamond), keeper, LibTestListCase.Case(c));
+            LibTestGuard.hold(address(diamond)); // the guarded liquidation's stand-in (#3432)
+            vm.prank(address(diamond));
+            (BasketSaleFacet.ReduceOutcome memory r,) = BasketSaleFacet(address(diamond)).reduceBasketOrClose(
+                LOAN, hf, _reduceQuotes(v.reduce), _none(), keeper
+            );
+            LibTestGuard.release(address(diamond));
+            assertFalse(r.escalated, "the loan stays open");
+            assertGt(r.principalRepaid, 0, "the slice is booked");
+            assertEq(r.keeperBonus > 0, !barred, "the reward");
+            assertEq(IERC20(mockERC20).balanceOf(keeper) - before, r.keeperBonus, "what reached the keeper");
+            vm.revertToState(snap);
+        }
     }
 }

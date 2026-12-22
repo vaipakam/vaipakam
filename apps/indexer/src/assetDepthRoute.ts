@@ -22,6 +22,8 @@
  * rebuild's re-read of its orders' fills and cancellations is outstanding. Expiries are judged at the later of the server clock and the
  * chain time the index holds.
  */
+import { signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import { signedOfferPublicSql } from './signedOfferPublic';
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -72,8 +74,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
                   WHERE r.chain_id = c.chain_id AND r.lending_asset = ?4
                     AND r.offer_type = 0 AND r.status = 'active' AND r.replay_pending_through IS NOT NULL
                     AND r.asset_type = 0 AND r.collateral_asset_type = 0
-                    AND (r.expires_at = 0 OR r.expires_at > ?5)
-                    AND (r.deadline = 0 OR r.deadline > ?5)
+                    AND ${signedUnexpiredSql('r.', '?5')}
                     AND ${signedOfferPublicSql('r')}) AS signed_replay_pending
            FROM indexer_cursor c
           WHERE c.chain_id = ?2 AND c.kind = ?3`,
@@ -95,8 +96,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
           WHERE chain_id = ?1 AND lending_asset = ?2
             AND offer_type = 0 AND status = 'active' AND replay_pending_through IS NULL
             AND asset_type = 0 AND collateral_asset_type = 0
-            AND (expires_at = 0 OR expires_at > ?3)
-            AND (deadline = 0 OR deadline > ?3)
+            AND ${signedUnexpiredSql('', '?3')}
             AND ${signedOfferPublicSql('')}
           LIMIT ?4`,
       ).bind(chainId, lendingAsset, judgedFloor, OFFER_READ_CAP + 1),
@@ -157,7 +157,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
           : offerTotal(
               signedRows.length,
               signedRows
-                .filter((r) => (r.expires_at === 0 || r.expires_at > judgedAt) && (r.deadline === 0 || r.deadline > judgedAt))
+                .filter((r) => signedOfferUnexpired(r.expires_at, r.deadline, judgedAt))
                 // A zero range ceiling is a single-value order: its amount.
                 .map((r) => BigInt(r.amount_max === '0' ? r.amount : r.amount_max) - BigInt(r.filled_amount)),
               OFFER_READ_CAP,

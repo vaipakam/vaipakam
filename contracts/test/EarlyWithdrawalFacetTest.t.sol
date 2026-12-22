@@ -301,7 +301,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // reads to prove a torn-down vehicle drops out of the open-position view.
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](45);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](46);
         cuts[25] = IDiamondCut.FacetCut({
             facetAddress: address(metricsFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -334,6 +334,12 @@ contract EarlyWithdrawalFacetTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(OfferPriceGuardFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getOfferPriceGuardFacetSelectors()
+        });
+        // #4734 — `previewMatch` is on MatchPreviewFacet.
+        cuts[45] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getMatchPreviewFacetSelectors()
         });
         // #980 — OfferPreviewFacet (previewAccept split out of OfferAcceptFacet).
         cuts[23] = IDiamondCut.FacetCut({

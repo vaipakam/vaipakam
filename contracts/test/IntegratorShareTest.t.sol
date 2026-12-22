@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -620,5 +621,33 @@ contract IntegratorShareTest is SetupTest {
         uint256 loanId = _acceptVia(offerId, address(0));
         assertEq(_keptFee(loanId), FEE);
         assertEq(_keptFee(loanId), _treasuryBal() - t0);
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The loan opens for every integrator; one confirmed listed, by
+    ///         its id or by its payout account, is paid nothing while the list
+    ///         cannot be read, any other is paid.
+    /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-065 functional
+    function test_integratorShare_confirmedFlagRemembered() public {
+        _register(integ, payout, 0, "Acme");
+        uint256 offerId = _lenderOffer();
+        address[2] memory asked = [integ, payout];
+        for (uint256 i; i < asked.length; ++i) {
+            for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+                uint256 snap = vm.snapshotState();
+                bool barred = LibTestListCase.put(address(diamond), asked[i], LibTestListCase.Case(c));
+                if (barred) {
+                    vm.expectEmit(true, true, true, true, address(diamond));
+                    emit IntegratorShareSettled(
+                        _nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.Flagged
+                    );
+                }
+                assertGt(_acceptVia(offerId, integ), 0, "the loan opens");
+                assertEq(_vaultBal(payout) + IERC20(mockERC20).balanceOf(payout) > 0, !barred, "the share");
+                vm.revertToState(snap);
+            }
+        }
     }
 }

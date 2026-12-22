@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
+import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -208,21 +211,23 @@ contract ForcedSaleTerminalTest is SetupTest {
         assertEq(_bal(mockERC20, borrower) - pr0, extra, "extra paid");
     }
 
-    /// @dev §3.3: a sanctioned caller may still trigger the default (Tier-2)
-    ///      but earns no bonus; it stays in the waterfall for the borrower.
-    function test_default_sanctionedCaller_earnsNoBonus() public {
+    /// @dev PLT-066: a flagged sender can't default the loan; it stays open
+    ///      with its collateral, and nothing is paid.
+    function test_default_flaggedSender_refused() public {
         _pastGrace();
         ForcedSaleFacet.ForcedSalePlan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
-        uint256 d = p.debt;
-        uint256 fee = (d * 200) / 10_000;
         _flag(keeper);
+        LibSwap.AdapterCall[] memory calls = _calls();
 
         uint256 keeper0 = _bal(mockERC20, keeper);
         vm.prank(keeper);
-        DefaultedFacet(address(diamond)).triggerDefault(LOAN, p.sell, _calls());
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, keeper));
+        DefaultedFacet(address(diamond)).triggerDefault(LOAN, p.sell, calls);
 
-        assertEq(_bal(mockERC20, keeper), keeper0, "no bonus for a flagged caller");
-        assertEq(_held(), p.sell - d - fee, "the withheld bonus is the borrower's");
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        assertEq(uint8(l.status), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+        assertEq(l.collateralAmount, PLEDGED, "with its collateral");
+        assertEq(_bal(mockERC20, keeper), keeper0, "nothing paid");
     }
 
     // ─── The quote ────────────────────────────────────────────────────────
@@ -382,5 +387,46 @@ contract ForcedSaleTerminalTest is SetupTest {
         assertEq(repaid + bonus + fee, 1_000_003, "nothing lost to rounding");
         assertEq(bonus, (repaid * 250) / 10_000);
         assertGe(fee, (repaid * 200) / 10_000, "rounding goes to the treasury");
+    }
+
+    // ─── The liquidations remember a confirmed flag ───────────────────────
+
+    /// @notice Every single-asset liquidation refuses a sender confirmed listed
+    ///         (itself, or the source its vault's recovery declared) while the
+    ///         list cannot be read, and answers any other sender exactly as it
+    ///         does with no list set.
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec PLT-066 functional
+    function test_liquidationSenders_confirmedFlagRemembered() public {
+        bytes[] memory calls = new bytes[](5);
+        calls[0] = abi.encodeCall(RiskFacet.triggerLiquidation, (999, 1, _calls()));
+        calls[1] = abi.encodeCall(RiskFacet.triggerPartialLiquidation, (999, 1_000, _calls()));
+        calls[2] = abi.encodeCall(
+            RiskSplitLiquidationFacet.triggerLiquidationSplit, (999, new LibSwap.SplitCall[](1))
+        );
+        calls[3] = abi.encodeCall(RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted, (999, ""));
+        calls[4] = abi.encodeCall(RiskMatchLiquidationFacet.triggerInternalMatchLiquidation, (998, 999, 0));
+
+        bytes memory refused = abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, keeper);
+        for (uint256 i; i < calls.length; ++i) {
+            bytes memory unscreened = _refusalOf(calls[i]);
+            assertTrue(keccak256(unscreened) != keccak256(refused), "with no list the sender is not the reason");
+            for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+                uint256 snap = vm.snapshotState();
+                bool barred = LibTestListCase.put(address(diamond), keeper, LibTestListCase.Case(c));
+                assertEq(_refusalOf(calls[i]), barred ? refused : unscreened, vm.toString(i * 10 + c));
+                vm.revertToState(snap);
+            }
+        }
+    }
+
+    /// @dev What `data`, sent by `keeper`, reverts with. The loan it
+    ///      names does not exist, so every call stops at a named refusal.
+    function _refusalOf(bytes memory data) internal returns (bytes memory why) {
+        bool ok;
+        vm.prank(keeper);
+        (ok, why) = address(diamond).call(data);
+        assertFalse(ok, "no such loan");
+        assertTrue(bytes4(why) != bytes4(0xa9ad62f8), "the entry is routed");
     }
 }

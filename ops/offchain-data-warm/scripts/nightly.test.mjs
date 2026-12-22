@@ -23,6 +23,7 @@ import { MIGRATIONS, asD1, insert, migrate, migrated } from './test-helpers/inde
 
 register('./test-helpers/worker-source-hooks.mjs', import.meta.url);
 const { runNightlyBackup } = await import('../src/backup.ts');
+const { default: worker } = await import('../src/index.ts');
 
 const committed = (await import('../backup-recipients/recipients.json', { with: { type: 'json' } })).default;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -49,6 +50,9 @@ function columnsOf(table, applied) {
   return then.length > 0 ? then : at(MIGRATIONS);
 }
 
+/** The tables whose columns a statement reads. */
+const describedBy = (sql) => [...sql.matchAll(/pragma_table_info\('(\w+)'\)/g)].map((m) => m[1]);
+
 /**
  * D1 holding `tables` (name to rows). The rows are stand-ins, not ones a
  * writer stores, so what they are judged to be is not what these tests ask. `applied` is the
@@ -60,24 +64,32 @@ function columnsOf(table, applied) {
  */
 function fakeD1(tables, { applied = MIGRATIONS, betweenReads = () => {}, fail = () => false } = {}) {
   const reads = [];
+  const statements = [];
   if (applied !== null) tables = Object.assign(tables, { d1_migrations: applied.map((name, i) => ({ id: i + 1, name })) });
   const answer = (sql) => {
     if (/FROM sqlite_master/.test(sql)) return { results: Object.keys(tables).map((name) => ({ name })) };
-    const table = /PRAGMA table_info\((\w+)\)/.exec(sql)?.[1] ?? /FROM (\w+)/.exec(sql)[1];
+    // The columns of a whole group come back in one statement.
+    const described = describedBy(sql);
+    if (described.length > 0) {
+      const there = described.filter((t) => Object.hasOwn(tables, t));
+      return { results: there.flatMap((t) => columnsOf(t, applied).map((c) => ({ tbl: t, ...c }))) };
+    }
+    const table = /FROM (\w+)/.exec(sql)[1];
     if (fail(table)) throw new Error('D1_ERROR: storage fault');
     if (!Object.hasOwn(tables, table)) throw new Error(`D1_ERROR: no such table: ${table}`);
-    if (sql.startsWith('PRAGMA')) return { results: columnsOf(table, applied) };
     if (table === 'd1_migrations') return { results: structuredClone(tables[table]) };
     return { results: tables[table].map((row) => Object.fromEntries(columnsOf(table, applied).map((c) => [c.name, row[c.name] ?? null]))) };
   };
   const trip = (sqls) => {
-    reads.push([...new Set(sqls.map((s) => /(?:table_info\(|FROM )(\w+)/.exec(s)[1]))]);
+    reads.push([...new Set(sqls.flatMap((s) => (describedBy(s).length > 0 ? describedBy(s) : [/FROM (\w+)/.exec(s)[1]])))]);
+    statements.push(...sqls);
     const out = sqls.map(answer);
     betweenReads(tables);
     return out;
   };
   return {
     reads,
+    statements,
     prepare(sql) {
       return { sql, bind: () => this.prepare(sql), all: async () => trip([sql])[0], first: async () => trip([sql])[0].results[0] ?? null };
     },
@@ -315,4 +327,40 @@ test('a re-derivable table the restore would refuse is left out, so it cannot st
   assert.ok(!('indexer_cursor' in n));
   assert.equal(n.user_thresholds, 1);
   assert.equal(out.refusedRecord, null);
+});
+
+// ── The free plan's budget (#4944 r7) ─────────────────────────────────
+
+/** Run the whole scheduled night, report included, counting what it spends. */
+async function wholeNight(tables, at) {
+  const d1 = fakeD1(tables);
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  const realNow = Date.now;
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url: String(url), body: init.body });
+    return new Response('{}', { status: 200 });
+  };
+  Date.now = () => at;
+  const pending = [];
+  try {
+    await worker.scheduled({}, {
+      DB_ARCHIVE: d1, R2_LEGAL_VAULT: r2, B2_ENDPOINT: 's3.us-west-004.backblazeb2.com', B2_BUCKET: 'b',
+      B2_WRITE_ACCESS_KEY_ID: 'k', B2_WRITE_SECRET_ACCESS_KEY: 's', TG_OPS_BOT_TOKEN: 't', TG_OPS_CHAT_ID: '1',
+    }, { waitUntil: (p) => pending.push(p) });
+    await Promise.all(pending);
+  } finally {
+    globalThis.fetch = realFetch;
+    Date.now = realNow;
+  }
+  const report = sent.filter((s) => s.url.includes('telegram')).map((s) => JSON.parse(s.body).text).join('\n');
+  return { d1, sent, report };
+}
+
+test('the whole night, with every table there and all three tiers due, stays inside the free plan’s 50 statements and 50 requests (#4944 r7)', async () => {
+  const tickets = [{ id: '1', status: 'open' }, { id: '2', status: 'closed' }, { id: '3', status: 'open' }];
+  const { d1, sent, report } = await wholeNight({ ...oneRowEach(), support_tickets: tickets }, JAN1);
+  assert.match(report, /open support tickets: 2\n/);
+  assert.equal(d1.statements.length, 44, 'each statement of a batch counts');
+  assert.ok(sent.length <= 50, `${sent.length} requests`);
 });

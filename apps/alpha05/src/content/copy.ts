@@ -1203,6 +1203,10 @@ export const copy = {
     // carries a deadline thirty minutes ahead of the chain's clock, and one
     // that lands later is refused whole.
     deadlinePassed: A('This transaction waited too long before it was included, so it expired without doing anything. Review it again and send it again.'),
+    // A flagged wallet's step, or a counterparty's (`SanctionedAddress`).
+    flaggedWallet: A(
+      'The protocol refused this step because the sanctions screen flags a wallet in it. While the screen cannot be read, a flag confirmed earlier still counts.',
+    ),
     signing: B('Your wallet is open: confirm or decline the request there.'),
     submitted: B('Sent. Waiting for the network to include it:'),
     submittedAccount: A('Sent to your account wallet for its approvals (its transaction id {{id}}). It runs once enough of the wallet’s owners approve; this page follows it while it stays open.'),
@@ -2011,6 +2015,12 @@ export const copy = {
     sectionTitle: B('Run this step yourself'),
     overdueDefault: A(
       'The grace period ended and the platform’s automatic runner has not defaulted this loan yet. The step is open to anyone, so you can send it from your own wallet.',
+    ),
+    overdueDefaultBarred: A('The grace period ended and the platform’s automatic runner has not defaulted this loan yet.'),
+    overdueSettleBarred: A('This interest period is past its grace and the platform’s automatic runner has not settled it yet.'),
+    senderFlagged: A('The sanctions screen flags this wallet, so the protocol refuses this step from it. Anyone the screen does not flag can still send it.'),
+    senderOutage: A(
+      'The sanctions screen cannot be read right now, and this wallet was confirmed flagged before, so the protocol refuses this step from it. Anyone else not confirmed flagged can still send it.',
     ),
     overdueSettle: A(
       'This interest period is past its grace and the platform’s automatic runner has not settled it yet. The step is open to anyone, so you can send it from your own wallet.',

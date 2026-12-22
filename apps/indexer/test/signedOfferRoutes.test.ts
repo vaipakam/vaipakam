@@ -524,10 +524,15 @@ describe('POST /signed-offers — who may take the order, in stages (#4810)', ()
     ).toEqual({ error: 'taker-open-after-end' });
     expect(
       validateOrder(
-        staged({ allowedTaker: TAKER, openToAllAt: String(NOW() + 5 * DAY), deadline: String(NOW() + 5 * DAY) }) as unknown as Record<string, unknown>,
+        staged({ allowedTaker: TAKER, openToAllAt: String(NOW() + 5 * DAY), deadline: String(NOW() + 5 * DAY - 1) }) as unknown as Record<string, unknown>,
         NOW(),
       ),
     ).toEqual({ error: 'taker-open-after-end' });
+    // The deadline's own second is still inside the signature (#4944 r7).
+    const sign = NOW() + 5 * DAY;
+    expect(
+      validateOrder(staged({ allowedTaker: TAKER, openToAllAt: String(sign), deadline: String(sign) }) as unknown as Record<string, unknown>, NOW()),
+    ).toHaveProperty('order');
     // An order that never ends (no expiry, no deadline) may open any time.
     const forever = makeOrder({ expiresAt: '0', deadline: '0', allowedTaker: TAKER, openToAllAt: String(NOW() + 40 * DAY) });
     expect(validateOrder(forever as unknown as Record<string, unknown>, NOW())).toHaveProperty('order');
@@ -1737,6 +1742,7 @@ describe('POST /signed-offers — an EIP-6492 signature is normalised at intake 
 
 describe('the maker\'s publication of a reserved order (#4810, "Scheduled publication")', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
   const NOW = () => Math.floor(Date.now() / 1000);
@@ -1818,6 +1824,35 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     const open = makeOrder();
     const extra = await postWith(env, open, { publication: await sign(env, 'PublishSignedOffer', open) });
     expect(await extra.json()).toEqual({ error: 'publication-not-needed' });
+  });
+
+  it('refuses a reserved order signed in a set, so nothing public names an order the book is keeping back (#4944 r6)', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const { env, db } = makeChainEnv();
+    const held = reserved();
+    const orders = [makeOrder(), held];
+    const hashes = orders.map((o) => orderHashOf(o));
+    const signature = await SIGNER.signTypedData({
+      domain: signedOfferDomain(CHAIN_ID, diamondFor(env)),
+      types: SIGNED_OFFER_SET_TYPES,
+      primaryType: 'SignedOfferSet',
+      message: { offers: orders.map(toTypedMessage) },
+    } as never);
+    const publication = await sign(env, 'PublishSignedOffer', held);
+    const [openPlace, heldPlace] = placementsOf(hashes as `0x${string}`[]);
+    const refused = await postWith(env, held, { signature, set: heldPlace, publication });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: 'reserved-order-in-set' });
+    // A list of wallets is a reservation too.
+    const listHeld = { ...held, allowedTaker: `0x${'0'.repeat(40)}`, takerRoot: `0x${'7'.repeat(64)}` };
+    expect(await (await postWith(env, listHeld, { signature, set: heldPlace, publication })).json()).toMatchObject({ error: 'reserved-order-in-set' });
+    // The order open to everyone is taken, and its placement is served; what
+    // it names of the other order leads nowhere.
+    expect((await postWith(env, orders[0], { signature, set: openPlace })).status).toBe(201);
+    expect(db.prepare(`SELECT order_hash FROM signed_offers`).all()).toEqual([{ order_hash: hashes[0] }]);
+    expect(await status(env, openPlace.others[0])).toMatchObject({ publication: 'not-held' });
+    // Signed alone, the same reserved order is taken.
+    expect((await postWith(env, held, { publication })).status).toBe(201);
   });
 
   it('a withdrawal by the order\'s signer is final: the order is dropped, its hash kept, and it is never taken again', async () => {
@@ -1937,6 +1972,7 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
   it('says an order is listed exactly when the public book lists it, and why not otherwise (#4944 r5)', async () => {
     stubRpc({ nonceUsed: false, filled: 0n });
     const { env, db } = makeChainEnv();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
     const openAt = NOW() + 2 * DAY;
     // Due in ten whole days and an hour, so its term now is 10.
     const order = makeOrder({
@@ -1967,6 +2003,13 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
       ['a term one day under it', { min_term_days: 11 }, openAt, { publication: 'not-listed', reason: 'term-too-short' }],
       ['a term too short before it opens', { min_term_days: 11 }, openAt - 1, { publication: 'not-listed', reason: 'term-too-short' }],
       ['past its expiry', { expires_at: NOW() - 1 }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      // The contract ends an offer at `expiresAt`, and takes the signature
+      // through its deadline (#4944 r6).
+      ['at its expiry', { expires_at: NOW() }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      ['a second before its expiry', { expires_at: NOW() + 1 }, openAt, { publication: 'listed' }],
+      ['at its deadline', { deadline: NOW() }, openAt, { publication: 'listed' }],
+      ['at both', { expires_at: NOW(), deadline: NOW() }, openAt, { publication: 'not-listed', reason: 'expired' }],
+      ['at its deadline, a second before its expiry', { expires_at: NOW() + 1, deadline: NOW() }, openAt, { publication: 'listed' }],
       ['past its deadline', { deadline: NOW() - 1 }, openAt, { publication: 'not-listed', reason: 'expired' }],
       ['filled', { status: 'filled' }, openAt, { publication: 'not-listed', reason: 'closed', state: 'filled' }],
       ['cancelled', { status: 'cancelled' }, openAt, { publication: 'not-listed', reason: 'closed', state: 'cancelled' }],
@@ -2009,7 +2052,10 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
     expect(heldStateOf({ ...row, filled_amount: '300' }, 10)).toEqual({ state: 'partly-filled', remaining: '700' });
     expect(heldStateOf({ ...row, status: 'filled' }, 10)).toEqual({ state: 'filled' });
     expect(heldStateOf({ ...row, status: 'nonce_burned' }, 10)).toEqual({ state: 'cancelled' });
-    expect(heldStateOf({ ...row, expires_at: 50, deadline: 40 }, 40)).toEqual({ state: 'expired', at: 40 });
+    // The signature is good through its deadline; an offer ends at its expiry.
+    expect(heldStateOf({ ...row, expires_at: 50, deadline: 40 }, 40)).toEqual({ state: 'open' });
+    expect(heldStateOf({ ...row, expires_at: 50, deadline: 40 }, 41)).toEqual({ state: 'expired', at: 41 });
+    expect(heldStateOf({ ...row, expires_at: 50 }, 50)).toEqual({ state: 'expired', at: 50 });
     expect(heldStateOf({ ...row, expires_at: 50 }, 49)).toEqual({ state: 'open' });
     // No chain time yet: not called expired on the server's clock.
     expect(heldStateOf({ ...row, expires_at: 50 }, null)).toEqual({ state: 'open' });

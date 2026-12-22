@@ -4,7 +4,7 @@ import { getDeployment } from '@vaipakam/contracts/deployments';
 import { copy } from '../content/copy';
 import { renderMarkup } from '../components/analytics/staticMarkup';
 import { graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceSaleOrder } from './graceSale';
-import { LiveOrder, checkOwnOrder, localDateTimeToSeconds } from '../components/GraceSaleCard';
+import { LiveOrder, checkOwnOrder, localDateTimeToSeconds, ownOrderReceipt, reviewStands } from '../components/GraceSaleCard';
 
 const HASH = '0x' + 'ab'.repeat(32);
 
@@ -58,6 +58,44 @@ describe('checkOwnOrder', () => {
     expect(checkOwnOrder({ ...base, end: '2029-12-30T00:00' }).end).toBeNull();
     expect(checkOwnOrder({ ...base, buyer: '0x12' }).buyer).toBe('invalid');
     expect(checkOwnOrder({ ...base, buyer: '0x' + '11'.repeat(20) }).buyer).toBe('0x' + '11'.repeat(20));
+  });
+});
+
+describe('the review of the holder\'s own order (#4944 r6)', () => {
+  const buyer = '0x' + '11'.repeat(20);
+  const form = { chainId: 84532, loanId: 7, lot: '1.5', start: '100', min: '90', end: '2030-01-01T10:00', buyer };
+
+  it('takes an empty buyer as anyone, and refuses the zero address the contract would read that way', () => {
+    const base = {
+      ...form, collateralDecimals: 18, principalDecimals: 6, pledged: 2n * 10n ** 18n,
+      graceEnd: localDateTimeToSeconds('2030-01-02T00:00')!, now: localDateTimeToSeconds('2029-12-31T00:00')!,
+    };
+    expect(checkOwnOrder({ ...base, buyer: '  ' }).buyer).toBeNull();
+    expect(checkOwnOrder({ ...base, buyer: '0x' + '0'.repeat(40) }).buyer).toBe('invalid');
+    expect(checkOwnOrder({ ...base, buyer: ' 0x' + '0'.repeat(40) + ' ' }).buyer).toBe('invalid');
+  });
+
+  it('stands only while the form says what was reviewed, for the same loan', () => {
+    expect(reviewStands(null, form)).toBe(false);
+    expect(reviewStands(form, { ...form })).toBe(true);
+    for (const edit of [
+      { buyer: '' }, { buyer: '0x' + '22'.repeat(20) }, { lot: '1' }, { start: '99' }, { min: '1' },
+      { end: '2030-01-01T11:00' }, { loanId: 8 }, { chainId: 1 },
+    ]) {
+      expect(reviewStands(form, { ...form, ...edit })).toBe(false);
+    }
+  });
+
+  it('names the whole buyer address, or anyone, and both prices', () => {
+    const o = { lot: 15n * 10n ** 17n, start: 100_000_000n, min: 90_000_000n, end: 1_900_000_000, buyer: buyer as `0x${string}` };
+    const usd = { decimals: 6, symbol: 'USDC' };
+    const eth = { decimals: 18, symbol: 'WETH' };
+    const named = ownOrderReceipt(o, usd, eth);
+    for (const part of [buyer, '100 USDC', '90 USDC']) expect(named.youReceive).toContain(part);
+    expect(named.youLock).toContain('1.5 WETH');
+    const open = ownOrderReceipt({ ...o, buyer: null }, usd, eth);
+    expect(open.youReceive).toContain('Anyone may buy');
+    for (const part of ['100 USDC', '90 USDC']) expect(open.youReceive).toContain(part);
   });
 });
 

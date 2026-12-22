@@ -336,6 +336,9 @@ export const RESTORE_PROJECTIONS = {
     ...row,
     status: 'active',
     filled_amount: '0',
+    // Migration 0166: the block time of the event that ended it, which the
+    // replay writes again with the status.
+    ended_at: null,
     last_event_block: null,
     last_event_tx_index: null,
     last_event_log_index: null,
