@@ -489,6 +489,13 @@ contract VaultLedger {
     ///      less the principal already accounted for, never more than
     ///      `amount`. A loan bought below par returns the discount as
     ///      interest, spread over its repayments.
+    ///
+    ///      An advance's PRINCIPAL is netted here (`advanced`); its interest
+    ///      is not, because it is a cost of the loan's interest, never of the
+    ///      principal lent. Where a payment's own interest does not cover it,
+    ///      later interest fills the gap: over the loan's life at most the
+    ///      principal repaid less the advance's is renewed as principal, and
+    ///      what the holder earned after the advance's interest stays free.
     function _principalBack(LT.Funded storage f, uint256 amount, uint256 finalPrincipal)
         private
         view

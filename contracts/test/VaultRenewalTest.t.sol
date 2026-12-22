@@ -720,6 +720,27 @@ contract VaultRenewalTest is SetupTest {
         _renewSplit(loanId, 910 ether, PRINCIPAL, true, 900 ether);
     }
 
+    /// @dev Codex #4900 r13: the advance's own interest is a cost of the
+    ///      loan's interest. 110 of principal and 1 of interest arrive and
+    ///      clear an advance of 100 with 10 of its interest, so 1 is held; a
+    ///      later 20 of interest makes it 21. The loan's interest was 21 and
+    ///      the advance's 10: the 11 earned stay free, and the 10 of
+    ///      principal the holder kept is renewed whole, never more.
+    function test_advance_itsInterestIsPaidFromTheLoansInterest() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvance, (mockERC20, loanId, 100 ether, true)));
+        _arrive(loanId, 110 ether);
+        _renewSplit(loanId, 21 ether, 0, false, 10 ether);
+        // Nothing of that principal is left to count again.
+        bytes32 k = _key();
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, 1 ether, 0, false)));
+    }
+
     /// @dev The holder's own repayment of the advance gives the principal
     ///      back to renew, never more than was booked.
     function test_advance_repaidByTheHolderIsRenewableAgain() public {
@@ -794,6 +815,20 @@ contract VaultRenewalTest is SetupTest {
         vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(10)));
         vm.prank(address(diamond));
         v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, 777, 1 ether, 0, false)));
+    }
+
+    /// @dev Reason 9: what a renewal names must be free in the vault. The
+    ///      keeper reports this one and leaves every other to the owner.
+    function test_renew_refusedWhenNotFree() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        _arrive(loanId, PRINCIPAL);
+        assertLt(_free(), PRINCIPAL, "stated as back, but not there to take");
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(9)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, PRINCIPAL, 0, false)));
     }
 
     function test_funded_recordsNothingWithoutADraw() public {

@@ -10,6 +10,7 @@ import {
   type Hex,
 } from 'viem';
 import { LenderIntentFacetABI } from '@vaipakam/contracts/abis';
+import { errorsByName } from '@vaipakam/contracts/error-catalogue';
 import { quoteRoll, readRollOwnerKinds, relendSlotKey, rollEstimateRefusal, rollRouteFor, rollStepFor, type RollableIntentLoan } from '../src/matcher';
 import { multicallFromReads } from './helpers/multicallFromReads';
 
@@ -135,6 +136,16 @@ describe('roll pass dry run (#3379: what the contract sets aside)', () => {
     rollRouteFor('recommit', 'adapter', OWNER, DIAMOND)!,
   ];
   const widen = (reason: number) => encodeErrorResult({ abi: ERRORS, errorName: 'StandingWidenRefused', args: [KEY, reason] });
+
+  // The vault's refusal is in no exported ABI, so the roll pass declares it by
+  // hand. The catalogue is built from the compiled contracts: a rename or a
+  // changed argument there fails here.
+  it.each(routes)('declares the vault\'s refusal as the contracts do ($functionName)', (route) => {
+    const [[selector, row] = []] = errorsByName('StandingWidenRefused');
+    const own = route.abi.find((x) => x.type === 'error' && x.name === 'StandingWidenRefused');
+    expect(own && 'inputs' in own ? own.inputs.map((i) => ({ name: i.name, type: i.type })) : null).toEqual(row?.inputs);
+    expect(selector).toBe(widen(8).slice(0, 10));
+  });
 
   it.each(routes)('values $functionName by the amount it reports it sets aside', async (route) => {
     const n = node({ answer: encodeAbiParameters([{ type: 'uint256' }], [7n]) });

@@ -59,6 +59,8 @@ library LibVaultLienRows {
     ///         owner signed, 6 past the ceiling, 7 a class with no standing
     ///         widening, 8 interest the owner's terms do not renew, 9 not
     ///         free in the vault, 10 no loan this row funded.
+    ///         The numbers are read outside: the keeper leaves every reason
+    ///         but 9 to the owner, so never renumber one.
     error StandingWidenRefused(bytes32 key, uint8 reason);
 
     /// @notice The collateral lien `key` records the loan terms its owner
