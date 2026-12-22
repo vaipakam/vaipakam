@@ -126,12 +126,16 @@ library LibVaultLienTypes {
     ///         claim has paid out, and `face` the loan's outstanding principal
     ///         when the record opened. `drew` may be less than `face` (a loan
     ///         bought below par): each unit of `face` the loan repays returns
-    ///         `drew / face` of what the row gave up.
+    ///         `drew / face` of what the row gave up. `advanced` is the
+    ///         part of `drew` the holder already received as an advance
+    ///         against the position (#3760) and has not repaid themselves:
+    ///         the loan repays that principal to the advance, not to them.
     struct Funded {
         bytes32 key;
         uint256 drew;
         uint256 renewed;
         uint256 face;
+        uint256 advanced;
     }
 
     /// @notice The loan terms an owner's commitment signs for the collateral

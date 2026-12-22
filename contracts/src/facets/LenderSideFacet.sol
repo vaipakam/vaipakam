@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {LibVaultLedger} from "../libraries/LibVaultLedger.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -429,6 +430,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         // holder may spend only its Ready balance on it (#3344), on either
         // branch below.
         LibReadyBalance.spendViaHost(msg.sender, asset, amount);
+        uint256 principalBefore = a.principalOwed;
         if (LibSanctionedLock.mustFreezeParty(s, a.slotOwner)) {
             // Held for the flagged slot owner, as any flagged lender's are:
             // set aside in the paying holder's own vault, where it is, and
@@ -445,6 +447,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
             _payOne(loanId, a, msg.sender, asset, amount, ip);
             if (a.principalOwed == 0 && a.interestOwed == 0) _close(s, loanId, a, false);
         }
+        // #3379 B3 part 2c-3b — the holder repaid advance principal from their
+        // own money: the loan's principal it frees is theirs to renew again.
+        LibVaultLedger.lienAdvance(loan.lender, asset, loanId, principalBefore - a.principalOwed, false);
         emit AdvanceRepaidByHolder(loanId, msg.sender, asset, paid);
     }
 

@@ -397,6 +397,44 @@ contract VaultRenewalTest is SetupTest {
         assertEq(_owedOut(), owedBefore - 90 ether, "the funding exposure falls by what was paid back");
     }
 
+    // ─── An advance against the position ───────────────────────────────
+
+    /// @dev An advance of 100 of the loan's principal is principal back to
+    ///      the holder: the last return of 900 principal and 10 interest
+    ///      renews only the 900, and terms without interest refuse the 10.
+    function test_advance_takenPrincipalIsNotRenewedAgain() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+        uint256 owedBefore = _owedOut();
+        vm.expectEmit(true, true, false, true, address(v));
+        emit VaultLedger.LienAdvanceBooked(k, loanId, 100 ether, true);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvance, (mockERC20, loanId, 100 ether, true)));
+        assertEq(_funded(loanId).advanced, 100 ether);
+        assertEq(_owedOut(), owedBefore - 100 ether);
+
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(8)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, 910 ether, 0, true)));
+    }
+
+    /// @dev The holder's own repayment of the advance gives the principal
+    ///      back to renew, never more than was booked.
+    function test_advance_repaidByTheHolderIsRenewableAgain() public {
+        _fund(PRINCIPAL, type(uint256).max, false, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        VaipakamVaultImplementation v = _vault(lender);
+        uint256 owedBefore = _owedOut();
+        vm.startPrank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvance, (mockERC20, loanId, 100 ether, true)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvance, (mockERC20, loanId, 500 ether, false)));
+        vm.stopPrank();
+        assertEq(_funded(loanId).advanced, 0, "never below zero");
+        assertEq(_owedOut(), owedBefore, "owed to the row again");
+    }
+
     // ─── Only the Diamond, only a recorded loan ─────────────────────────
 
     function test_renew_refusedForALoanTheRowDidNotFund() public {

@@ -263,6 +263,10 @@ contract VaultLedger {
     /// @notice `principal` of what the loan `loanId` returned was paid out to
     ///         its holder rather than renewed: no longer owed to the row.
     event LienReturnPaid(bytes32 indexed key, uint256 indexed loanId, uint256 principal);
+    /// @notice `amount` of what the row gave up for the loan `loanId` was
+    ///         received by its holder as an advance (`taken`), or the holder
+    ///         repaid that much of the advance from their own money.
+    event LienAdvanceBooked(bytes32 indexed key, uint256 indexed loanId, uint256 amount, bool taken);
 
     /**
      * @notice #3379 B3 part 2c-3b — record that this vault's lending balance
@@ -291,11 +295,11 @@ contract VaultLedger {
             LT.Funded memory was = _closedThisTx(loanId);
             if (was.key != k) return;
             l.funded[loanId] = was;
-            l.owedOut[k] += was.drew - was.renewed;
+            l.owedOut[k] += was.drew - was.renewed - was.advanced;
             emit LienFunded(k, loanId, was.drew);
             return;
         }
-        l.funded[loanId] = LT.Funded({key: k, drew: drew, renewed: 0, face: face});
+        l.funded[loanId] = LT.Funded({key: k, drew: drew, renewed: 0, face: face, advanced: 0});
         l.owedOut[k] += drew;
         emit LienFunded(k, loanId, drew);
     }
@@ -307,8 +311,9 @@ contract VaultLedger {
      *         at most the part of what the row gave up that the loan has
      *         repaid (in proportion to the principal it repaid since the
      *         record opened, `principalLeft` being what it still owes), less
-     *         the principal already accounted for (renewed, or paid out by
-     *         {lienReturnPaid}); the rest is interest, which the owner's
+     *         the principal already accounted for (renewed, paid out by
+     *         {lienReturnPaid}, or received as an advance, {lienAdvance});
+     *         the rest is interest, which the owner's
      *         terms must allow. The row
      *         widens only within its standing terms
      *         (`LibVaultLienRows.widenStanding`). `closes`: the loan's last
@@ -322,7 +327,7 @@ contract VaultLedger {
         bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
         LT.Funded storage f = l.funded[loanId];
         if (f.key != k) revert R.StandingWidenRefused(k, 10);
-        uint256 left = f.drew - f.renewed;
+        uint256 left = f.drew - f.renewed - f.advanced;
         uint256 principal = _principalBack(f, amount, principalLeft, closes);
         f.renewed += principal;
         uint256 owed = l.owedOut[k] - principal;
@@ -358,6 +363,40 @@ contract VaultLedger {
         emit LienReturnPaid(k, loanId, principal);
     }
 
+    /**
+     * @notice #3379 B3 part 2c-3b — the holder of the loan `loanId` this row
+     *         funded took an advance of `principal` of the loan's principal
+     *         (`taken`), or repaid `principal` of an advance from their own
+     *         money (not `taken`). What they received as an advance is
+     *         principal back outside a renewal: the loan repays it to the
+     *         advance, so no later renewal may count it as principal. Their
+     *         own repayment of it undoes that, never below zero. Widens
+     *         nothing. A loan with no record here is left as it is. Only the
+     *         vault's Diamond.
+     */
+    function lienAdvance(address asset, uint256 loanId, uint256 principal, bool taken) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.Funded storage f = l.funded[loanId];
+        if (f.key != k || f.face == 0 || principal == 0) return;
+        uint256 part;
+        if (taken) {
+            // Rounded up: what counts as received never falls short.
+            part = Math.mulDiv(principal, f.drew, f.face, Math.Rounding.Ceil);
+            uint256 room = f.drew - f.renewed - f.advanced;
+            if (part > room) part = room;
+            f.advanced += part;
+            l.owedOut[k] -= part;
+        } else {
+            part = Math.mulDiv(principal, f.drew, f.face);
+            if (part > f.advanced) part = f.advanced;
+            f.advanced -= part;
+            l.owedOut[k] += part;
+        }
+        if (part != 0) emit LienAdvanceBooked(k, loanId, part, taken);
+    }
+
     /// @dev The principal in a return of `amount`: the part of what the row
     ///      gave up that the loan has repaid, in proportion to the principal
     ///      it repaid since the record opened (all of it on its last return),
@@ -372,7 +411,8 @@ contract VaultLedger {
         uint256 back;
         if (closes) back = f.drew;
         else if (principalLeft < f.face) back = Math.mulDiv(f.face - principalLeft, f.drew, f.face);
-        uint256 room = back > f.renewed ? back - f.renewed : 0;
+        uint256 done = f.renewed + f.advanced;
+        uint256 room = back > done ? back - done : 0;
         return amount < room ? amount : room;
     }
 
@@ -387,7 +427,7 @@ contract VaultLedger {
         L.Layout storage l = L.layout();
         LT.Funded memory f = l.funded[loanId];
         if (f.key == bytes32(0)) return;
-        uint256 left = f.drew - f.renewed;
+        uint256 left = f.drew - f.renewed - f.advanced;
         l.owedOut[f.key] -= left;
         delete l.funded[loanId];
         _noteClosed(loanId, f);
@@ -435,11 +475,13 @@ contract VaultLedger {
         uint256 drew = f.drew;
         uint256 renewed = f.renewed;
         uint256 face = f.face;
+        uint256 advanced = f.advanced;
         assembly {
             tstore(slot, key)
             tstore(add(slot, 1), drew)
             tstore(add(slot, 2), renewed)
             tstore(add(slot, 3), face)
+            tstore(add(slot, 4), advanced)
         }
     }
 
@@ -449,14 +491,16 @@ contract VaultLedger {
         uint256 drew;
         uint256 renewed;
         uint256 face;
+        uint256 advanced;
         assembly {
             key := tload(slot)
             drew := tload(add(slot, 1))
             renewed := tload(add(slot, 2))
             face := tload(add(slot, 3))
+            advanced := tload(add(slot, 4))
             tstore(slot, 0)
         }
-        f = LT.Funded({key: key, drew: drew, renewed: renewed, face: face});
+        f = LT.Funded({key: key, drew: drew, renewed: renewed, face: face, advanced: advanced});
     }
 
     /// @dev A write: by delegatecall from a vault, asked by its Diamond.

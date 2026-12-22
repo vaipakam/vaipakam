@@ -30,6 +30,7 @@ interface IVaultLedgerCode {
         external;
     function lienFundingClosed(uint256 loanId) external;
     function lienReturnPaid(address asset, uint256 loanId, uint256 amount, uint256 principalLeft) external;
+    function lienAdvance(address asset, uint256 loanId, uint256 principal, bool taken) external;
 }
 
 /**
@@ -134,6 +135,20 @@ library LibVaultLedger {
         if (vault == address(0)) return;
         IVaultLedgerWrite(vault).ledger(
             abi.encodeCall(IVaultLedgerCode.lienReturnPaid, (asset, loanId, amount, principalLeft))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — `user`, the holder of the loan
+    ///         `loanId`, took an advance of `principal` of its principal
+    ///         (`taken`) or repaid that much of it from their own money. The
+    ///         funding vault counts an advance as principal back outside a
+    ///         renewal. A user with no vault, or a loan its vault keeps no
+    ///         record of, is left as it is.
+    function lienAdvance(address user, address asset, uint256 loanId, uint256 principal, bool taken) internal {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienAdvance, (asset, loanId, principal, taken))
         );
     }
 
