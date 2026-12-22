@@ -162,6 +162,16 @@ describe('a session', () => {
     expect(n.calls.at(-1)!.at).toBe('B');
   });
 
+  it('reports refused credentials again while refusals go on, however often they come', async () => {
+    const list = parseProviderList(CHAIN, A)!;
+    const n = net(() => ({ status: 401 }));
+    for (let minute = 0; minute <= 30; minute += 1) {
+      await readSession(list, n.options, now).client.getBalance({ address: ADDR }).catch(() => {});
+      clock += 60_000;
+    }
+    expect(alerts).toHaveLength(3);
+  });
+
   it('with every provider resting, tries one rather than refusing the read', async () => {
     const n = net(() => ({ status: 503 }));
     const c = readSession(two(), n.options, now).client;

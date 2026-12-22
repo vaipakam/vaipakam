@@ -157,6 +157,11 @@ function urls(list: ProviderList): readonly string[] {
 type Rest = { untilMs: number; kind: 'fault' | 'auth'; why: string };
 
 const rests = new Map<string, Rest>();
+/** When each provider's credentials alert was last handed to the sink. Kept
+ *  apart from the rest, which every further refusal extends: the sink is asked
+ *  again while refusals go on, so an alert that failed to deliver is retried
+ *  (the sink itself holds back a repeat of a delivered one). */
+const authAlertedAt = new Map<string, number>();
 const heads = new Map<number, { block: bigint; atMs: number }>();
 
 let alertSink: (chainId: number, position: number, line: string) => void | Promise<void> = (chainId, _position, line) => {
@@ -172,6 +177,7 @@ export function setProviderAlertSink(sink: (chainId: number, position: number, l
 /** Test seam: forget every rest and head. */
 export function resetProviderHealth(): void {
   rests.clear();
+  authAlertedAt.clear();
   heads.clear();
 }
 
@@ -182,9 +188,10 @@ function restKey(chainId: number, position: number): string {
 function rest(chainId: number, position: number, kind: Rest['kind'], why: string, now: number): void {
   const ms = kind === 'auth' ? AUTH_REST_MS : FAULT_REST_MS;
   const key = restKey(chainId, position);
-  const was = rests.get(key);
   rests.set(key, { untilMs: now + ms, kind, why });
-  if (kind === 'auth' && !(was && was.kind === 'auth' && was.untilMs > now)) {
+  const alertedAt = authAlertedAt.get(key);
+  if (kind === 'auth' && (alertedAt === undefined || now - alertedAt >= AUTH_REST_MS)) {
+    authAlertedAt.set(key, now);
     void Promise.resolve(
       alertSink(chainId, position + 1, `provider ${position + 1} refused the keeper's credentials (${why}); it is tried last for ${AUTH_REST_MS / 60_000} minutes. Check that provider's key on the machine.`),
     ).catch(() => {});
