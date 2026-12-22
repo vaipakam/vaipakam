@@ -829,15 +829,11 @@ contract PrecloseOffsetFacet is
         // Active→Repaid transition below.
         _settleOldLenderAtCompletion(loan, originalLoanId, offer);
 
-        // Record borrower's claimable (collateral stays in borrower's vault)
-        s.borrowerClaims[originalLoanId] = LibVaipakam.ClaimInfo({
-            asset: LibLoanCollateral.asset(loan),
-            amount: LibLoanCollateral.amount(loan),
-            assetType: LibLoanCollateral.assetType(loan),
-            tokenId: LibLoanCollateral.tokenId(loan),
-            quantity: LibLoanCollateral.quantity(loan),
-            claimed: false
-        });
+        // The collateral goes back to the borrower position: a claim row,
+        // or a basket's assets returned in kind (one host for both).
+        LibFacet.crossFacetCall(
+            abi.encodeCall(EncumbranceMutateFacet.returnBorrowerCollateral, (originalLoanId)), bytes4(0)
+        );
         // #998 S10 (#1006 / #1132) — Class A: the lender side is registered by
         // `_settleOldLenderAtCompletion`'s park; this deferred BORROWER collateral
         // claim's fail-closed marker is recorded centrally at the `Repaid`

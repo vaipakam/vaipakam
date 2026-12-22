@@ -991,7 +991,7 @@ contract HelperTest {
     ///      and (A2) the basket's value.
     ///      Mirrors `DeployDiamond._getBasketSelectors`.
     function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](17);
+        selectors = new bytes4[](18);
         selectors[0] = BasketFacet.setBasketsEnabled.selector;
         selectors[1] = BasketFacet.basketsEnabled.selector;
         selectors[2] = BasketFacet.getLoanCollateral.selector;
@@ -1009,6 +1009,7 @@ contract HelperTest {
         selectors[14] = BasketFacet.basketValueOf.selector;
         selectors[15] = BasketFacet.setBasketLowestTier.selector;
         selectors[16] = BasketFacet.getBasketLowestTier.selector;
+        selectors[17] = BasketFacet.basketRoutesCarried.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
@@ -1870,7 +1871,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](15);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566) — offer-principal lock (second lien category).
         selectors[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -1895,6 +1896,8 @@ contract HelperTest {
         // #2795 — pay a held borrower extra out on an obligation handover
         // (PrecloseFacet EIP-170 host).
         selectors[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
+        // #4537 — a closing repayment's return of the collateral.
+        selectors[14] = EncumbranceMutateFacet.returnBorrowerCollateral.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.

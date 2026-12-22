@@ -453,15 +453,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 );
             }
 
-            // Record borrower's claimable (collateral stays in borrower's vault)
-            s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-                asset: LibLoanCollateral.asset(loan),
-                amount: LibLoanCollateral.amount(loan),
-                assetType: LibLoanCollateral.assetType(loan),
-                tokenId: LibLoanCollateral.tokenId(loan),
-                quantity: LibLoanCollateral.quantity(loan),
-                claimed: false
-            });
+            // The collateral goes back to the borrower position: a claim row,
+            // or a basket's assets returned in kind (one host for both).
+            LibFacet.crossFacetCall(
+                abi.encodeCall(EncumbranceMutateFacet.returnBorrowerCollateral, (loanId)), bytes4(0)
+            );
             // #998 S10 (#1006 / #1132) — the returned collateral is claim-gated
             // (`claimAsBorrower`); repay is a Tier-2 close-out that completes even
             // for a flagged borrower holder. The fail-closed borrower marker is
@@ -780,7 +776,12 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // any price, and its verdict never depends on the price it cannot
         // read. Skipping it while the read refuses keeps the repayment the
         // window exists for open; everywhere else the gate runs as before.
-        bool hfGated = loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
+        //
+        // #4537 — nor on a basket loan: a part repayment lowers the debt and
+        // touches no leg, so its health can only rise, and reading it would
+        // make the repayment depend on every leg's price being available.
+        bool hfGated = !LibLoanCollateral.isBasket(loan) &&
+            loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
             loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
             !LibLoanClock.inOutageWindow();
         uint256 hfBefore;

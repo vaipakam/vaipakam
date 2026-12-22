@@ -10,6 +10,8 @@ import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibTierExclusion} from "../libraries/LibTierExclusion.sol";
 import {LibOwedAtDefault} from "../libraries/LibOwedAtDefault.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibBasketLegSale} from "../libraries/LibBasketLegSale.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 
 /**
@@ -73,6 +75,42 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
         LibCloseoutFreeze.holdBorrowerSurplus(
             s, loanId, s.loans[loanId], currentHolder, surplus
         );
+    }
+
+    /// @notice #4537 — a repayment that ends the loan gives its collateral
+    ///         back to the borrower position. The one step the full repayment,
+    ///         the preclose and the offset's completion share:
+    ///         - one collateral: it stays in the stored borrower's vault under
+    ///           its lien, and the borrower's claim row names it, for
+    ///           `ClaimFacet.claimAsBorrower`;
+    ///         - a basket: what is left of every leg returns in kind to the
+    ///           borrower position holder's vault, one event per leg, and the
+    ///           claim row closes; a flagged holder's stays held under the
+    ///           lien (`BasketInKindFacet.returnRestInKind`).
+    ///         Called while the loan is still open, before its terminal
+    ///         transition.
+    /// @dev Both holders' fail-closed markers are recorded by {terminalize},
+    ///      which every caller runs next in the same transaction; the
+    ///      borrower's is recorded here too, so the row never stands without
+    ///      it. Idempotent.
+    /// @param loanId The loan being closed by repayment.
+    function returnBorrowerCollateral(uint256 loanId) external onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibBasketLegSale.returnInKind(loanId);
+            return;
+        }
+        LibLoanCollateral.Single memory c = LibLoanCollateral.single(loan);
+        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
+            asset: c.asset,
+            amount: c.amount,
+            assetType: c.assetType,
+            tokenId: c.tokenId,
+            quantity: c.quantity,
+            claimed: false
+        });
+        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, false);
     }
 
     /// @notice #998 S10 (#1006) — record the fail-closed frozen-claimant marker

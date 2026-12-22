@@ -3149,7 +3149,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      the weakest-leg share, the opening cap and verdict, the stamps
     ///      and the health and borrowing-power reads.
     function _getBasketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](17);
+        s = new bytes4[](18);
         s[0] = BasketFacet.setBasketsEnabled.selector;
         s[1] = BasketFacet.basketsEnabled.selector;
         s[2] = BasketFacet.getLoanCollateral.selector;
@@ -3167,6 +3167,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[14] = BasketFacet.basketValueOf.selector;
         s[15] = BasketFacet.setBasketLowestTier.selector;
         s[16] = BasketFacet.getBasketLowestTier.selector;
+        s[17] = BasketFacet.basketRoutesCarried.selector;
     }
 
     /// @dev Selectors for `CollateralConcentrationFacet` (#3685) — the
@@ -3702,7 +3703,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         offer-principal-lock impl PR adds the lock create /
     ///         decrement / release surface.
     function _getEncumbranceMutateFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](15);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566, 2026-06-13) — offer-principal lock selectors.
         s[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -3729,6 +3730,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #2795 — pay a held borrower extra out on an obligation handover
         // (PrecloseFacet EIP-170 host).
         s[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
+        // #4537 — a closing repayment's return of the collateral.
+        s[14] = EncumbranceMutateFacet.returnBorrowerCollateral.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.

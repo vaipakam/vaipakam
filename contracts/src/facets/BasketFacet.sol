@@ -242,6 +242,17 @@ contract BasketFacet is IVaipakamErrors, IBasketHealth {
         }
     }
 
+    /// @notice Which steps of an open basket loan this build carries, one bit
+    ///         each, set in the change that makes the step work:
+    ///         0 full repayment, 1 part repayment, 2 adding collateral by
+    ///         hand, 3 partial withdrawal, 4 preclose, 5 the lender's direct
+    ///         sale, 6 the lender's listed sale. The mainnet launch check
+    ///         refuses a build that does not set all seven.
+    /// @return The carried steps.
+    function basketRoutesCarried() external pure returns (uint256) {
+        return (1 << 0) | (1 << 1) | (1 << 4);
+    }
+
     /// @notice Whether new basket offers and loans are admitted now.
     function basketsEnabled() external view returns (bool) {
         return LibVaipakam.storageSlot().basketsEnabled;
