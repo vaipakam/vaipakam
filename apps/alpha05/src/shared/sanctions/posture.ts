@@ -25,7 +25,7 @@
  * frozen for an EARLIER holder is refused only by the dry run, whose refusal
  * is then stated in these words too (#3340 asks for the view).
  */
-import { parseAbi, type Abi, type PublicClient } from 'viem';
+import type { Abi, PublicClient } from 'viem';
 import { ProfileFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess } from '../copy/useCopy';
 import type { Refusal } from '../eligibility/types';
@@ -34,8 +34,6 @@ import { answerOrNull } from '../reads/answer';
 type Hex = `0x${string}`;
 
 const PROFILE = ProfileFacetABI as Abi;
-/** Declared here until the exported ProfileFacet ABI carries it. */
-const OPENING = parseAbi(['function openingSanctionsStatus(address who) view returns (uint8)']);
 const ZERO = '0x0000000000000000000000000000000000000000';
 
 /** `LibVaipakam.SanctionsRead`, in its order. */
@@ -96,7 +94,7 @@ export type OpeningState = 'flagged' | 'unavailable' | 'unknown' | null;
 export async function readOpeningState(c: PublicClient, diamond: Hex, account: Hex, blockNumber?: bigint): Promise<OpeningState> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const status = await answerOrNull(
-    c.readContract({ address: diamond, abi: OPENING, functionName: 'openingSanctionsStatus', args: [account], ...at }) as Promise<number>,
+    c.readContract({ address: diamond, abi: PROFILE, functionName: 'openingSanctionsStatus', args: [account], ...at }) as Promise<number>,
   );
   const read = status === null ? undefined : READS[Number(status)];
   return read === undefined ? 'unknown' : read === 'clean' ? null : read;
