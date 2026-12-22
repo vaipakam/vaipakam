@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
 import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
+import {VaipakamDiamond} from "../../src/VaipakamDiamond.sol";
 
 /// @dev The Diamond reads the launch rows need. Declared here so the row
 ///      rules depend on the Diamond's public surface only.
@@ -23,6 +24,7 @@ interface ILaunchRowsDiamond {
         external
         view
         returns (bool enabled, uint256 externalLiquidationPriorityWindowBps, uint256 internalMatchIncentivePerLegBps);
+    function basketRoutesCarried() external view returns (uint256 routes);
 }
 
 /// @dev The vault code reads of the vault rows: the beacon's current
@@ -75,6 +77,12 @@ library LaunchRows {
     /// @dev The vault code's renewal terms rule that applies the owner's
     ///      signed renewal terms to every renewal (#3379 B3 part 2c-3b).
     uint8 private constant RENEWAL_TERMS_BOUND = 1;
+    string internal constant BASKET_LOANS_COMPLETE = "basket-loans-complete";
+    /// @dev The steps on an open basket loan the row needs, one bit each, in
+    ///      the order {_basketRouteName} names them. The Diamond's
+    ///      `basketRoutesCarried()` sets a route's bit once that route works
+    ///      on a basket (#4537, BasketCollateralDesign section 3.9).
+    uint256 private constant BASKET_ROUTES = 7;
 
     /// @dev `getRewardRole()`'s Unconfigured value (Canonical 0, Mirror 1,
     ///      Unconfigured 2, Detached 3).
@@ -93,7 +101,7 @@ library LaunchRows {
     function known(string memory id) internal pure returns (bool) {
         return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, RATE_REFERENCE)
             || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH) || _eq(id, VAULT_SIGNED_COLLATERAL)
-            || _eq(id, VAULT_SIGNED_RENEWALS);
+            || _eq(id, VAULT_SIGNED_RENEWALS) || _eq(id, BASKET_LOANS_COMPLETE);
     }
 
     /// @notice Whether `id` has an on-chain read today. Only a provable row
@@ -119,6 +127,7 @@ library LaunchRows {
         }
         if (_eq(id, VAULT_SIGNED_COLLATERAL)) return _vaultSignedCollateral(diamond);
         if (_eq(id, VAULT_SIGNED_RENEWALS)) return _vaultSignedRenewals(diamond);
+        if (_eq(id, BASKET_LOANS_COMPLETE)) return _basketLoansComplete(diamond);
         return (Observed.Unknown, "no such launch list row");
     }
 
@@ -228,6 +237,43 @@ library LaunchRows {
         if (rule > type(uint8).max) return (Observed.Unknown, malformed);
         string memory what = string.concat("the vault ", name, " rule is ", CHEATS.toString(rule));
         return rule >= onFrom ? (Observed.On, what) : (Observed.Off, what);
+    }
+
+    /// @dev Every step in {_basketRouteName} works on a basket loan: the
+    ///      Diamond's `basketRoutesCarried()` has all their bits set. One
+    ///      missing reads off, and the detail names each one missing. A
+    ///      Diamond that does not route the getter (its fallback's
+    ///      `FunctionDoesNotExist()`) states none, so it reads off too. Any
+    ///      other revert, or an answer that is not one word, is unknown.
+    function _basketLoansComplete(address diamond) private view returns (Observed, string memory) {
+        (bool ok, bytes memory ret) =
+            diamond.staticcall{gas: PROBE_GAS}(abi.encodeCall(ILaunchRowsDiamond.basketRoutesCarried, ()));
+        if (!ok) {
+            if (ret.length != 4 || bytes4(ret) != VaipakamDiamond.FunctionDoesNotExist.selector) {
+                return (Observed.Unknown, "the basket routes are unreadable");
+            }
+            return (Observed.Off, "the Diamond states no basket routes");
+        }
+        if (ret.length != 32) return (Observed.Unknown, "the basket routes read is malformed");
+        uint256 carried = abi.decode(ret, (uint256));
+        string memory missing;
+        for (uint256 i; i < BASKET_ROUTES; ++i) {
+            if (carried & (1 << i) == 0) missing = string.concat(missing, " ", _basketRouteName(i), ";");
+        }
+        return bytes(missing).length == 0
+            ? (Observed.On, "every step on an open basket loan is carried")
+            : (Observed.Off, string.concat("not carried on a basket loan:", missing));
+    }
+
+    /// @dev The route bit `i` of `basketRoutesCarried()` stands for.
+    function _basketRouteName(uint256 i) private pure returns (string memory) {
+        if (i == 0) return "full repayment";
+        if (i == 1) return "partial repayment";
+        if (i == 2) return "adding collateral by hand";
+        if (i == 3) return "partial withdrawal";
+        if (i == 4) return "preclose";
+        if (i == 5) return "the lender's direct sale";
+        return "the lender's listed sale";
     }
 
     /// @dev A Diamond switch read as the first word of a settings getter

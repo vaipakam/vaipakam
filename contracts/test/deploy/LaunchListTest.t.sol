@@ -92,6 +92,27 @@ contract LaunchListStubDiamond {
         return registry;
     }
 
+    error FunctionDoesNotExist();
+
+    uint256 public basketRoutes;
+    bytes public basketRevert = abi.encodeWithSelector(FunctionDoesNotExist.selector);
+
+    /// @dev `revertWith` non-empty = the getter reverts with it.
+    function setBasketRoutes(uint256 routes, bytes calldata revertWith) external {
+        basketRoutes = routes;
+        basketRevert = revertWith;
+    }
+
+    function basketRoutesCarried() external view returns (uint256) {
+        bytes memory r = basketRevert;
+        if (r.length != 0) {
+            assembly ("memory-safe") {
+                revert(add(r, 0x20), mload(r))
+            }
+        }
+        return basketRoutes;
+    }
+
     address public vaultBeacon;
 
     function setVaultBeacon(address b) external {
@@ -211,13 +232,14 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 6);
+        assertEq(r.length, 7);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.On);
         _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.On);
+        _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.On);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -228,6 +250,7 @@ contract LaunchListTest is Test {
         _expectRow(r[3], LaunchRows.INTERNAL_MATCH, LaunchList.State.Off);
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.Off);
         _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.Off);
+        _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -457,6 +480,46 @@ contract LaunchListTest is Test {
         diamond.setVaultBeacon(address(0xBEEF));
         (LaunchRows.Observed o,) = h.read(LaunchRows.VAULT_SIGNED_RENEWALS, address(diamond));
         assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "an unreadable beacon is unknown");
+    }
+
+    /// @notice #4537 — a main network is refused until every step on an open
+    ///         basket loan works, not repayment alone: each route's bit
+    ///         missing on its own still reads off. A test network expects off.
+    function test_Compare_BasketLoansComplete() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[6].compared && !r[6].agrees, "no routes stated is refused");
+        assertEq(h.publicLine(r[6]), "basket-loans-complete: expected on, observed off");
+        uint256 all = (1 << 7) - 1;
+        for (uint256 i; i < 7; ++i) {
+            diamond.setBasketRoutes(all ^ (1 << i), "");
+            r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+            assertTrue(r[6].compared && !r[6].agrees, "one route missing is refused");
+        }
+        diamond.setBasketRoutes(all, "");
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[6].compared && r[6].agrees, "every route carried agrees");
+        vm.chainId(TESTNET);
+        diamond.setBasketRoutes(0, "");
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[6].compared && r[6].agrees, "expected off on a test network");
+    }
+
+    /// @notice The basket row names each missing route, and a revert other
+    ///         than the Diamond's unrouted one is unknown.
+    function test_BasketLoansComplete_States() public {
+        (LaunchRows.Observed o, string memory what) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "unrouted");
+        diamond.setBasketRoutes(3, "");
+        (o, what) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "repayment alone");
+        assertEq(
+            what,
+            "not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale;"
+        );
+        diamond.setBasketRoutes(0, hex"deadbeef");
+        (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "another revert");
     }
 
     /// @notice The vault row reads the beacon's current implementation's

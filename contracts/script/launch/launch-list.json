@@ -63,6 +63,17 @@
       },
       "flashReach": "Not a feature switch: a rule of the vault code, which only refuses. No flash loan step renews a lending balance, and the rule adds no route.",
       "proof": "The vault code's renewal terms rule, VaultLedger.RENEWAL_TERMS_RULE() on the LEDGER of the vault beacon's current implementation (getVaultBeacon()). 1 or more is on: the vault itself puts repaid money back into a lending balance, only within the limit, the interest choice and the end date its owner signed. Vault code that states no rule records those terms without applying them and reads off. A main network needs on, so the launch check refuses mainnet until the vault applies them (#3379 B3 part 2c-3b)."
+    },
+    {
+      "id": "basket-loans-complete",
+      "title": "Every step on an open loan backed by a basket works",
+      "phase": "1",
+      "launch": {
+        "mainnet": "on",
+        "testnet": "off"
+      },
+      "flashReach": "Not a feature switch: a statement of which steps the deployed code carries on a basket loan. It adds no route; each step it names gets its own review when it is built.",
+      "proof": "The Diamond's basketRoutesCarried(), one bit per step, in this order: full repayment, partial repayment, adding collateral by hand, partial withdrawal, preclose, the lender's direct sale, the lender's listed sale (BasketCollateralDesign.md section 3.9). All seven set is on; any one missing is off, and so is a Diamond that does not route the getter. A bit is set in the change that makes its step work on a basket, never before. A main network needs on, so the launch check refuses mainnet until all seven work, whatever the basket switch says. Until then the switch stays off on every network (setBasketsEnabled(false) in contracts/deployments/testnets.desired.json)."
     }
   ]
 }
