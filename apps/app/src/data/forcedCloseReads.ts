@@ -297,10 +297,16 @@ export function forcedCloseReadPlan(input: {
 /** `LibVaipakam.CollateralKind.Basket`. */
 const COLLATERAL_KIND_BASKET = 1;
 
-/** Whether the loan is a basket: the view's own answer, or, when it did not
+/** Whether the loan is a basket. A rental never is: that is the loan's own
+ *  asset type, so it needs no other read. Else the view's own answer, or, when it did not
  *  answer, a named single collateral asset, which a basket never has. An
  *  empty single asset alone is unknown, never "no basket". */
-function basketFrom(answer: unknown, singleAsset: unknown): boolean | undefined {
+function basketFrom(
+  answer: unknown,
+  principalType: number | undefined,
+  singleAsset: unknown,
+): boolean | undefined {
+  if (principalType !== undefined && principalType !== AssetType.ERC20) return false;
   if (Array.isArray(answer) && (typeof answer[0] === 'number' || typeof answer[0] === 'bigint')) {
     return Number(answer[0]) === COLLATERAL_KIND_BASKET;
   }
@@ -439,7 +445,7 @@ export function forcedCloseFacts(
           ? 'erc20'
           : 'rental',
     collateralIsNft: collateralType === undefined ? undefined : collateralType !== AssetType.ERC20,
-    collateralIsBasket: basketFrom(ok.get('collateral'), loan?.collateralAsset),
+    collateralIsBasket: basketFrom(ok.get('collateral'), principalType, loan?.collateralAsset),
     defaultable: bool('defaultable'),
     sequencerHealthy: bool('sequencer'),
     paused: bool('paused'),

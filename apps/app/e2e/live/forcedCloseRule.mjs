@@ -218,7 +218,7 @@ export function forcedCloseFacts(plan, slots) {
       typeof loan?.riskAndTermsConsentFromBoth === 'boolean' ? loan.riskAndTermsConsentFromBoth : undefined,
     assetType: principalType === undefined ? undefined : principalType === ASSET_ERC20 ? 'erc20' : 'rental',
     collateralIsNft: collateralType === undefined ? undefined : collateralType !== ASSET_ERC20,
-    collateralIsBasket: basketFrom(ok.get('collateral'), loan?.collateralAsset),
+    collateralIsBasket: basketFrom(ok.get('collateral'), principalType, loan?.collateralAsset),
     defaultable: bool('defaultable'),
     sequencerHealthy: bool('sequencer'),
     paused: bool('paused'),
@@ -247,9 +247,10 @@ export function forcedCloseFacts(plan, slots) {
   };
 }
 
-/** `forcedCloseReads.basketFrom`: the view's own answer, or, when it did not
+/** `forcedCloseReads.basketFrom`: never for a rental, else the view's own answer, or, when it did not
  *  answer, a named single collateral asset, which a basket never has. */
-function basketFrom(answer, singleAsset) {
+function basketFrom(answer, principalType, singleAsset) {
+  if (principalType !== undefined && principalType !== ASSET_ERC20) return false;
   if (Array.isArray(answer) && (typeof answer[0] === 'number' || typeof answer[0] === 'bigint')) {
     return Number(answer[0]) === COLLATERAL_KIND_BASKET;
   }

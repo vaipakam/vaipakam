@@ -10,7 +10,7 @@ import { AssetType } from '../lib/types';
 import type { PositionLoan } from '../data/hooks';
 import { initiatedPrincipal } from '../lib/positionAmounts';
 import type { ClaimableLoan } from '../data/claimables';
-import { useClaimPayoutText } from '../data/useClaimPayout';
+import { payoutNotes, useClaimPayoutText } from '../data/useClaimPayout';
 import { healthView, useLoanRisk } from '../data/risk';
 
 export function LoanRow({
@@ -129,9 +129,10 @@ export function LoanRow({
           <>
             <br />
             <span className="row-sub row-payout">{copy.positions.readyToClaim(payout.what)}</span>
-            {/* #2373 r6 — the reason a provisional payout may change. */}
-            {payout.provisional && payout.note ? (
-              <span className="row-sub claim-payout-note">{payout.note}</span>
+            {/* #2373 r6 — the reason a provisional payout may change, and what
+                a claim can lose. */}
+            {payoutNotes(payout, 'consent') ? (
+              <span className="row-sub claim-payout-note">{payoutNotes(payout, 'consent')}</span>
             ) : null}
           </>
         ) : null}

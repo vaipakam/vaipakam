@@ -134,6 +134,18 @@ export interface SliceOutcome {
   kept: WaitingSlice[];
 }
 
+/** What this page's own transactions did with the slices, the claim and every
+ *  later collection together, and when the last of them settled. */
+export interface SlicesDone extends SliceOutcome {
+  at: number;
+}
+
+/** One more transaction's outcome. What moved stays said; what is kept is what
+ *  the LAST one reports, because each tries every slice still recorded. */
+export function addSliceOutcome(before: SlicesDone | null, outcome: SliceOutcome, at: number = Date.now()): SlicesDone {
+  return { handedOver: [...(before?.handedOver ?? []), ...outcome.handedOver], kept: outcome.kept, at };
+}
+
 /** What a transaction's receipt says about the lender slices of `loanId`:
  *  each slice that reached the holder's vault (recorded and measured) and each
  *  one whose token refused and stays recorded. Only the Diamond's own logs

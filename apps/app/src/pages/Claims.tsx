@@ -11,7 +11,7 @@ import { usePublicClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import { useMyClaimables, type ClaimableLoan } from '../data/claimables';
-import { useClaimPayoutText } from '../data/useClaimPayout';
+import { payoutNotes, useClaimPayoutText } from '../data/useClaimPayout';
 import { useHeldReward, useInteractionRewards } from '../data/rewards';
 import { inFinalNotice, useRewardExpiryCountdown } from '../data/rewardExpiry';
 import { useNowSec } from '../hooks/useNowSec';
@@ -263,7 +263,9 @@ function ClaimRow({ loan }: { loan: ClaimableLoan }) {
   const isRental = loan.assetType !== AssetType.ERC20;
   // #2662 — a link to the loan page, where the claim is confirmed with the
   // exact figure; the list itself rounds, like every browsing row.
-  const { what, why, note } = useClaimPayoutText(loan, 'rounded');
+  const payout = useClaimPayoutText(loan, 'rounded');
+  const { what, why } = payout;
+  const note = payoutNotes(payout, 'context');
 
   return (
     <Link to={`/positions/${loan.loanId}`} className="item-row">

@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ read: undefined as unknown }));
+const h = vi.hoisted(() => ({ read: undefined as unknown, readAt: 0 }));
 const TOKEN = `0x${'a1'.repeat(20)}` as const;
 const SYMBOL = 'tkn';
 const REASON = 'why';
@@ -30,10 +30,11 @@ vi.mock('../contracts/erc20', async (real) => ({
 }));
 vi.mock('../data/basketSlices', async (real) => ({
   ...(await real<object>()),
-  useBasketSlices: () => ({ data: h.read, isFetching: false }),
+  useBasketSlices: () => ({ data: h.read, dataUpdatedAt: h.readAt }),
 }));
 
 import { copy } from '../content/copy';
+import { addSliceOutcome, type SlicesDone } from '../data/basketSlices';
 import { BasketSlicesCard, SliceOutcomeLines } from './BasketSlicesCard';
 import { BlockedFunding } from './BasketTopUpCard';
 
@@ -48,7 +49,7 @@ async function show(node: ReactNode) {
 const slices = (claimed: boolean | null) => {
   h.read = { recorded: true, claimed, legs: [{ asset: TOKEN, amount: 10n }] };
   return show(
-    <BasketSlicesCard loanId={7} enabled confirmOpen={false} onOpenConfirm={() => {}} onCloseConfirm={() => {}} busy={false} setBusy={() => {}} />,
+    <BasketSlicesCard loanId={7} enabled done={null} onCollected={() => {}} confirmOpen={false} onOpenConfirm={() => {}} onCloseConfirm={() => {}} busy={false} setBusy={() => {}} />,
   );
 };
 const button = (el: HTMLElement) => el.querySelector('[data-testid="claim-basket-slices"]');
@@ -83,6 +84,7 @@ describe('what a collection did', () => {
     const el = await show(
       <SliceOutcomeLines
         outcome={{ handedOver: [{ asset: TOKEN, amount: 10n, arrived: 9n }], kept: [{ asset: TOKEN, amount: 3n }] }}
+        keptCurrent
       />,
     );
     expect(el.textContent).toContain(`9 of 10 ${SYMBOL} arrived. The token kept back 1 ${SYMBOL} on the move`);
@@ -91,9 +93,45 @@ describe('what a collection did', () => {
   });
 
   it('states a full arrival plainly', async () => {
-    const el = await show(<SliceOutcomeLines outcome={{ handedOver: [{ asset: TOKEN, amount: 10n, arrived: 10n }], kept: [] }} />);
+    const el = await show(<SliceOutcomeLines outcome={{ handedOver: [{ asset: TOKEN, amount: 10n, arrived: 10n }], kept: [] }} keptCurrent />);
     expect(el.querySelector('li')?.textContent).toBe(`10 ${SYMBOL}`);
     expect(el.textContent).toContain(copy.basketSlices.allCollected);
+  });
+});
+
+describe('the shares card after the page’s own transactions', () => {
+  const claim = { handedOver: [{ asset: TOKEN, amount: 5n, arrived: 5n }], kept: [{ asset: TOKEN, amount: 3n }] };
+  const collected = { handedOver: [{ asset: TOKEN, amount: 3n, arrived: 3n }], kept: [] };
+  const card = (done: SlicesDone, enabled: boolean, read: unknown, readAt: number) => {
+    h.read = read;
+    h.readAt = readAt;
+    return show(
+      <BasketSlicesCard loanId={7} enabled={enabled} done={done} onCollected={() => {}} confirmOpen={false} onOpenConfirm={() => {}} onCloseConfirm={() => {}} busy={false} setBusy={() => {}} />,
+    );
+  };
+  const text = copy.basketSlices;
+
+  it('lets the claim’s receipt say what is kept only until the record is read again', async () => {
+    const done = addSliceOutcome(null, claim, 100);
+    const old = await card(done, true, { recorded: true, claimed: true, legs: [{ asset: TOKEN, amount: 8n }] }, 50);
+    expect(old.textContent).toContain(text.keptIntro);
+    expect(button(old)).toBeNull();
+    const fresh = await card(done, true, { recorded: true, claimed: true, legs: [{ asset: TOKEN, amount: 3n }] }, 200);
+    expect(fresh.textContent).not.toContain(text.keptIntro);
+    expect(fresh.textContent).toContain(text.body);
+    expect(button(fresh)).not.toBeNull();
+    // Collected elsewhere since: nothing is called recorded any more.
+    const gone = await card(done, true, { recorded: false }, 200);
+    expect(gone.textContent).not.toContain(text.keptIntro);
+    expect(gone.textContent).toContain(text.handedOverIntro);
+  });
+
+  it('never calls a share recorded after a later collection moved it, with the position token gone', async () => {
+    const done = addSliceOutcome(addSliceOutcome(null, claim, 100), collected, 300);
+    const el = await card(done, false, undefined, 0);
+    expect(el.textContent).not.toContain(text.keptIntro);
+    expect(el.textContent).toContain(text.allCollected);
+    expect([...el.querySelectorAll('li')].map((l) => l.textContent)).toEqual([`5 ${SYMBOL}`, `3 ${SYMBOL}`]);
   });
 });
 

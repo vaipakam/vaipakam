@@ -510,10 +510,10 @@ describe('pairPriceOf', () => {
 });
 
 describe('the collateral shape in the aggregate (#4537)', () => {
-  const at = (answer: MulticallSlot, collateralAsset: string = ASSET) => {
+  const at = (answer: MulticallSlot, collateralAsset: string = ASSET, assetType = 0) => {
     const plan = planWith(ASSET);
     const slots = allGood(plan).map((slot, i) =>
-      plan[i].key === 'collateral' ? answer : plan[i].key === 'loan' ? ok({ ...LOAN, collateralAsset }) : slot,
+      plan[i].key === 'collateral' ? answer : plan[i].key === 'loan' ? ok({ ...LOAN, collateralAsset, assetType }) : slot,
     );
     return forcedCloseFacts(plan, slots).collateralIsBasket;
   };
@@ -526,5 +526,10 @@ describe('the collateral shape in the aggregate (#4537)', () => {
   it('is no basket when the view fails but a single asset is named, and unknown when none is', () => {
     expect(at(fail)).toBe(false);
     expect(at(fail, `0x${'0'.repeat(40)}`)).toBeUndefined();
+  });
+
+  it('is never a basket on a rental, which has no collateral and needs no answer from the view', () => {
+    expect(at(fail, `0x${'0'.repeat(40)}`, 1)).toBe(false);
+    expect(at(fail, `0x${'0'.repeat(40)}`, 2)).toBe(false);
   });
 });

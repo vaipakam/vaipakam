@@ -32,7 +32,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { copy } from '../content/copy';
 import type { ClaimableLoan } from '../data/claimables';
 import { useInteractionRewards } from '../data/rewards';
-import { useClaimPayoutText } from '../data/useClaimPayout';
+import { payoutNotes, useClaimPayoutText } from '../data/useClaimPayout';
 import { useVpfi } from '../data/vpfi';
 import { assertRecipientNotBarredLive, useRecipientBarCheck } from '../data/sanctions';
 import {
@@ -431,18 +431,20 @@ function ClaimAllChecklist({
  *  Its own component because the payout text reads token metadata, which
  *  is a hook and so cannot run inside the pure item builder. */
 function LoanItemLabel({ loan }: { loan: ClaimableLoan }) {
-  const { what, note, provisional } = useClaimPayoutText(loan);
+  const payout = useClaimPayoutText(loan);
+  const notes = payoutNotes(payout, 'consent');
   const isRental = loan.assetType !== AssetType.ERC20;
   return (
     <span>
       {copy.claimAll.itemLabel(
         isRental ? copy.claimAll.rentalNoun : copy.claimAll.loanNoun,
         loan.loanId,
-        what,
+        payout.what,
       )}
-      {/* #2373 r6 — a payout the claim can still change carries its reason
-          on every surface that states it, not only on the loan page. */}
-      {provisional && note ? <span className="claim-payout-note">{note}</span> : null}
+      {/* #2373 r6 — a payout the claim can still change carries its reason,
+          and one that can be lost in part says so, on every surface that
+          states it, not only on the loan page. */}
+      {notes ? <span className="claim-payout-note">{notes}</span> : null}
     </span>
   );
 }

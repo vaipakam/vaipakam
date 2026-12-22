@@ -92,7 +92,7 @@ import {
 } from '../data/forcedClose';
 import { useForcedCloseReads } from '../data/useForcedClose';
 import { probeClaim, useLoanClaim } from '../data/claimables';
-import { receiptPayout, useClaimPayoutText } from '../data/useClaimPayout';
+import { payoutNotes, receiptPayout, useClaimPayoutText } from '../data/useClaimPayout';
 import { useProtectedAccount, vaultManagerLookup } from '../data/protectedAccount';
 import { positionPayoutText } from '../lib/payoutRouteText';
 import { initiatedPrincipal, lockedCollateralLine } from '../lib/positionAmounts';
@@ -110,8 +110,8 @@ import { OffsetPendingCard } from '../components/OffsetPendingCard';
 import { SaleListingHoldCard } from '../components/SaleListingHoldCard';
 import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
 import { borrowerClaimableStatus } from '../data/basketRestHeld';
-import { BasketSlicesCard, SliceOutcomeLines } from '../components/BasketSlicesCard';
-import { sliceOutcome, type SliceOutcome } from '../data/basketSlices';
+import { BasketSlicesCard } from '../components/BasketSlicesCard';
+import { addSliceOutcome, sliceOutcome, type SlicesDone } from '../data/basketSlices';
 import { collateralLine, loanCollateralShape, singleColumnsEmpty, useBasketLegsText, useChainCollateral } from '../data/loanCollateral';
 import { healthKnownAfterTopUp } from '../data/collateralAdded';
 import {
@@ -1278,7 +1278,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     loan.data ? loanCollateralShape(loan.data, chainCollateral) : { kind: 'unread' },
   );
   /** What this session's lender claim did with a basket's shares. */
-  const [claimSlices, setClaimSlices] = useState<SliceOutcome | null>(null);
+  const [slicesDone, setSlicesDone] = useState<SlicesDone | null>(null);
 
   const forcedCloseReads = useForcedCloseReads({
     loanId: Number.isFinite(loanId) ? loanId : undefined,
@@ -2294,8 +2294,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         const slices = sliceOutcome(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId));
         const lenderDone = `${copy.claims.claimed} ${claimPaysText}`;
         // What arrived, what fell short and what stays, per leg; the claim may
-        // retire the position token, so this outlives the retry card.
-        if (slices.handedOver.length > 0 || slices.kept.length > 0) setClaimSlices(slices);
+        // retire the position token, so the page keeps it for the shares card.
+        if (slices.handedOver.length > 0 || slices.kept.length > 0) setSlicesDone(addSliceOutcome(null, slices));
         setDoneMessage(
           slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
         );
@@ -3031,7 +3031,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   : copy.positions.details.receipt.liquidationResidual),
             youLock: copy.positions.details.receipt.nothing,
             youMayOwe: copy.positions.details.receipt.nothing,
-            youCanLose: copy.positions.details.receipt.nothing,
+            youCanLose: claimPayoutText?.canLose ?? copy.positions.details.receipt.nothing,
             fees: copy.positions.details.receipt.feesNone,
             whenThisEnds: `${copy.positions.details.receipt.endsClaim} ${claimPaysText}`,
           }
@@ -3062,7 +3062,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                     })),
               youLock: copy.positions.details.receipt.nothing,
               youMayOwe: copy.positions.details.receipt.nothing,
-              youCanLose: copy.positions.details.receipt.nothing,
+              youCanLose: claimPayoutText?.canLose ?? copy.positions.details.receipt.nothing,
               fees: properClose && !isRental
                 ? copy.positions.details.receipt.feesYield
                 : isRental
@@ -3554,15 +3554,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           lender's claim. Read from the chain's own record whatever the
           loan's status (it may already read Settled); renders nothing when
           no slice is recorded. The retry is `claimBasketSlices`. */}
-      {claimSlices !== null ? (
-        <section className="card" data-testid="basket-claim-outcome">
-          <h3 className="card-title">{copy.basketSlices.claimOutcomeTitle}</h3>
-          <SliceOutcomeLines outcome={claimSlices} />
-        </section>
-      ) : null}
       <BasketSlicesCard
         loanId={loanId}
         enabled={isLenderHolder && row.status !== 'active'}
+        done={slicesDone}
+        onCollected={(outcome) => {
+          setSlicesDone((d) => addSliceOutcome(d, outcome));
+          // The claim's own line may point at shares this one collected.
+          setDoneMessage(null);
+        }}
         confirmOpen={confirmingSurface === 'basket-slices'}
         onOpenConfirm={() => setConfirmingSurface('basket-slices')}
         onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-slices' ? null : s))}
@@ -5135,8 +5135,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
               {claimPayoutText.provisional
                 ? copy.positions.details.recordedForYou(claimPayoutText.what)
                 : copy.positions.details.youWillReceive(claimPayoutText.what)}
-              {claimPayoutText.note ? (
-                <span className="claim-payout-note">{claimPayoutText.note}</span>
+              {payoutNotes(claimPayoutText, 'context') ? (
+                <span className="claim-payout-note">{payoutNotes(claimPayoutText, 'context')}</span>
               ) : null}
             </p>
           ) : claimPayoutState === 'checking' ? (
