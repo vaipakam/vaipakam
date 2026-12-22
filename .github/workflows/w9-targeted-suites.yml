@@ -1,0 +1,39 @@
+# Scratch branch only, never merged: runs named suites on one exact commit
+# under the default profile. The per-PR CI does not run these suites.
+name: Wave 9 targeted suites
+on:
+  push:
+    branches: ['claude/w9-targeted-suites-*']
+permissions:
+  contents: read
+jobs:
+  suite:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [ForcedSaleTerminalTest, BasketExitTest, BasketLiquidationTest, ExitInstructionTest, DefaultedFacetTest]
+    env:
+      FOUNDRY_PROFILE: default
+      SUITE: ${{ matrix.suite }}
+      TESTED: 87bd7c665831016b21190337b49f81f961c5ba38
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: 87bd7c665831016b21190337b49f81f961c5ba38
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+      - name: Run the suite on the exact commit
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$TESTED" ]
+          ls "test/$SUITE.t.sol"
+          forge test --match-path "test/$SUITE.t.sol"
