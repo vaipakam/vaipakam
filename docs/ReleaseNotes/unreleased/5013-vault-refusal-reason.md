@@ -12,5 +12,3 @@ without a vault. No check is added, removed or reordered, and nothing that was
 refused before is allowed now.
 
 The general error is removed, with its text in every language of the app.
-
-Closes #5013.
