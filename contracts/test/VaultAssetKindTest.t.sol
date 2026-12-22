@@ -181,17 +181,29 @@ contract VaultAssetKindTest is SetupTest {
         p.collateralAmount = 0;
     }
 
+    /// @dev One stated value on each axis: every range's top is its floor.
+    function _single(LibVaipakam.CreateOfferParams memory p)
+        internal
+        pure
+        returns (LibVaipakam.CreateOfferParams memory)
+    {
+        p.amountMax = p.amount;
+        p.interestRateBpsMax = p.interestRateBps;
+        p.collateralAmountMax = p.collateralAmount;
+        return p;
+    }
+
     function _post(LibVaipakam.CreateOfferParams memory p) internal returns (uint256) {
         TestOfferPoster poster = LibTestOfferPost.poster();
         vm.prank(acct);
-        return poster.createOffer(address(diamond), p, type(uint64).max);
+        return poster.createOffer(address(diamond), _single(p), type(uint64).max);
     }
 
     function _refusePost(LibVaipakam.CreateOfferParams memory p, address asset) internal {
         TestOfferPoster poster = LibTestOfferPost.poster();
         vm.prank(acct);
         vm.expectRevert(_notFungible(asset));
-        poster.createOffer(address(diamond), p, type(uint64).max);
+        poster.createOffer(address(diamond), _single(p), type(uint64).max);
     }
 
     // ─── every wallet's send is refused, the owner's own included ───────
@@ -271,9 +283,10 @@ contract VaultAssetKindTest is SetupTest {
             T.VaultProof({proof: PROOF_NFT_SEND, nonce: 3, deadline: block.timestamp + 1 days, sig: ""});
         LibVaipakam.CreateOfferParams[2] memory ps = [_rental(9), _nftCollateral(9)];
         for (uint256 i; i < 2; ++i) {
+            LibVaipakam.CreateOfferParams memory p = _single(ps[i]);
             vm.prank(acct);
             vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentProofUnknown.selector, PROOF_NFT_SEND));
-            OfferCreateFacet(address(diamond)).createOffer(ps[i], type(uint64).max, proof);
+            OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max, proof);
         }
         assertEq(nft.ownerOf(9), acct, "the refused post took nothing");
     }
@@ -459,7 +472,7 @@ contract VaultAssetKindTest is SetupTest {
         p.collateralAmount = 2000 ether;
         TestOfferPoster poster = LibTestOfferPost.poster();
         vm.prank(lender);
-        uint256 offerId = poster.createOffer(address(diamond), p, type(uint64).max);
+        uint256 offerId = poster.createOffer(address(diamond), _single(p), type(uint64).max);
         bytes memory ask = abi.encodeWithSignature("supportsInterface(bytes4)", ID_721);
         vm.mockCall(mockERC20, ask, abi.encode(true));
         vm.expectRevert(_notFungible(mockERC20));
