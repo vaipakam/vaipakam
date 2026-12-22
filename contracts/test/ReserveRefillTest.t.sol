@@ -18,6 +18,7 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 import {LibVaultLienTypes} from "../src/vault/LibVaultLienTypes.sol";
+import {LibVaultLedger} from "../src/libraries/LibVaultLedger.sol";
 import {LibVaultLienRows} from "../src/vault/LibVaultLienRows.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -461,7 +462,13 @@ contract ReserveRefillTest is SetupTest {
         bytes32 key = LibVaultLienTypes.key(
             LibVaultLienTypes.RESERVE, LibVaultLienTypes.reserveRef(B, LibVaultLienTypes.REFILL_RESERVE_KIND)
         );
-        vm.expectEmit(true, false, false, true, _vaultOf(borrower));
+        bytes32 signed = _plan().vault.rule.commitment;
+        address vault = _vaultOf(borrower);
+        // The Diamond says it, naming the borrowing, its owner and why; then
+        // the vault does.
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LibVaultLedger.RefillRuleEndedByPlatform(B, borrower, signed, LibVaultLedger.REFILL_END_HOLDER_CHANGED);
+        vm.expectEmit(true, false, false, true, vault);
         emit LibVaultLienRows.RefillRuleEnded(key, bytes32(0), 2);
         BorrowingFacet(address(diamond)).prune(B);
         assertTrue(_plan().vault.rule.ended, "ended by the platform");

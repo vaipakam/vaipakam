@@ -324,7 +324,9 @@ library LibBorrowing {
             if (why == DROP_TOKEN_MOVED) holderChanged = true;
             emit BorrowingLoanDropped(b, loanId, why);
         }
-        if (holderChanged) LibVaultLedger.endRefillRule(s.borrowings[b].owner, b);
+        if (holderChanged) {
+            LibVaultLedger.endRefillRule(s.borrowings[b].owner, b, LibVaultLedger.REFILL_END_HOLDER_CHANGED);
+        }
     }
 
     /// @notice Take `loanId` out of borrowing `b` (the owner's separate):

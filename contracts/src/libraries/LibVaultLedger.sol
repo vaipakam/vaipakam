@@ -54,6 +54,23 @@ library LibVaultLedger {
     /// @notice A vault's record could not be read.
     error LedgerReadFailed(address user);
 
+    /// @notice #4534 — the platform ended `owner`'s refill rule on the
+    ///         collateral reserve of `borrowingId`, because of a fact only it
+    ///         sees. Emitted beside the vault's own `RefillRuleEnded`, so the
+    ///         owner can be told without watching each vault; an owner ending
+    ///         their own rule emits the vault's event alone.
+    /// @param commitment The signed rule that ended.
+    /// @param reason     1 a loan of the borrowing changed holder, 2 the
+    ///                   reserve is to hold another asset.
+    /// @custom:event-category state-change/vault-mutation
+    event RefillRuleEndedByPlatform(
+        uint256 indexed borrowingId, address indexed owner, bytes32 commitment, uint8 reason
+    );
+
+    /// @notice {RefillRuleEndedByPlatform} reasons.
+    uint8 internal constant REFILL_END_HOLDER_CHANGED = 1;
+    uint8 internal constant REFILL_END_ASSET_CHANGED = 2;
+
     /// @notice Raise or lower one figure of `user`'s vault record.
     function adjust(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) internal {
         if (amount == 0) return;
@@ -135,9 +152,13 @@ library LibVaultLedger {
     }
 
     /// @notice #4534 — end `user`'s refill rule on `borrowingId` for a fact
-    ///         only the platform sees (a loan changing holder, the borrowing
-    ///         closing).
-    function endRefillRule(address user, uint256 borrowingId) internal {
+    ///         only the platform sees (`reason`: the `REFILL_END_*`
+    ///         constants). The one place a rule ends without its owner; does
+    ///         nothing when no rule stands.
+    function endRefillRule(address user, uint256 borrowingId, uint8 reason) internal {
+        LibVaultLienTypes.Refill memory rule = refillRoomOf(user, borrowingId).rule;
+        if (rule.commitment == bytes32(0) || rule.ended) return;
+        emit RefillRuleEndedByPlatform(borrowingId, user, rule.commitment, reason);
         IVaultLedgerWrite(vaultOf(user)).ledger(abi.encodeCall(IVaultLedgerCode.endRefillRule, (borrowingId)));
     }
 
