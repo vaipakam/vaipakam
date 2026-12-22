@@ -164,25 +164,6 @@ export default {
   },
 };
 
-/** Open-ticket count for the daily ops message. This is the DAILY
- *  backstop behind the agent Worker's instant new-ticket notify: if
- *  that Telegram send fails persistently (bad chat id, outage), the
- *  operator still sees a non-zero open count here within 24 h — a
- *  ticket can never sit in D1 unnoticed indefinitely (#1040 phase 1,
- *  Codex round-3). Read-only, same posture as the backup SELECTs. */
-async function openSupportTicketCount(env: Env): Promise<string> {
-  try {
-    const row = await env.DB_ARCHIVE
-      .prepare(`SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'`)
-      .first<{ n: number }>();
-    return String(row?.n ?? 0);
-  } catch (err) {
-    // Pre-migration-0028 environments have no table yet — say so rather than
-    // reporting a misleading 0. Any other failure is a read that failed.
-    return /no such table/i.test((err as Error)?.message ?? '') ? 'n/a (table missing)' : 'could not be read';
-  }
-}
-
 /**
  * One report line per archive written: tier, period, size and the full
  * SHA-256. Never the object name: the random nonce in it is what keeps a
@@ -224,7 +205,11 @@ async function handleNightlyBackup(env: Env, cfg: B2Config): Promise<void> {
         // is here so the operator can match the two.
         `  encrypted to recipient set ${out.recipientSet}`,
         `  rows: ${out.rowsBackedUp}, R2 objects: ${out.r2ObjectsBackedUp}`,
-        `  open support tickets: ${await openSupportTicketCount(env)}`,
+        // The DAILY backstop behind the agent Worker's instant new-ticket
+        // notify: if that send fails persistently, the operator still sees a
+        // non-zero count here within 24 h (#1040 phase 1). Counted in the
+        // snapshot the archive holds, so it costs no read of its own.
+        `  open support tickets: ${out.openSupportTickets ?? 'n/a (table missing)'}`,
         `  took ${(out.durationMs / 1000).toFixed(1)} s`,
       ].join('\n'),
     );
