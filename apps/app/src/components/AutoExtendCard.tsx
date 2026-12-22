@@ -429,7 +429,7 @@ function ReservePanel({
           disabled={!onSupportedChain}
           data={{
             youReceive: r.receiptAdd.youReceive(exactAmountText(amount, meta)),
-            youLock: r.receiptAdd.youLock(exactAmountText(amount, meta)),
+            youLock: `${r.receiptAdd.youLock(exactAmountText(amount, meta))} ${r.releaseRule}`,
             youMayOwe: r.receiptAdd.youMayOwe(meta?.symbol ?? ''),
             youCanLose: r.receiptAdd.youCanLose,
             fees: r.receiptAdd.fees(exactAmountText(amount, meta)),

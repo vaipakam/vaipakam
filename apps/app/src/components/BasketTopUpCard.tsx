@@ -405,7 +405,7 @@ function BasketTopUpBody({
             data={{
               ...b.receiptAdd,
               youReceive: b.receiptAdd.youReceive(exactAmountText(amount, meta)),
-              youLock: b.receiptAdd.youLock(exactAmountText(amount, meta)),
+              youLock: `${b.receiptAdd.youLock(exactAmountText(amount, meta))} ${copy.autoExtend.reserve.releaseRule}`,
               fees: b.receiptAdd.fees(exactAmountText(amount, meta)),
             }}
           />

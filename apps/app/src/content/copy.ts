@@ -3738,16 +3738,12 @@ const copySource = {
     unavailable: 'We couldn’t read your protection settings right now, so no controls are shown. Try again in a moment.',
     loading: 'Reading your protection settings…',
     vaultLink: 'Vault protection',
-    payoutRouteQueued: tmpl('Protection is on, so what this pays you waits {{delay}} in your account’s queue before it reaches your wallet. Find it on the Vault protection page.', ['delay']),
+    claimPaysVault: 'A loan claim pays into your vault as free balance, not to your wallet. Withdraw it from your vault to move it to your wallet. With vault protection on, that withdrawal waits your delay.',
+    batchVpfiQueued: tmpl('Protection is on, so the VPFI withdrawal in this batch waits {{delay}} in your account’s queue before it reaches your wallet. Find it on the Vault protection page.', ['delay']),
     payoutRouteCosign: 'A recovery signer must also co-sign it.',
-    payoutRouteVault: 'Your account is locked or its queue is full, so what this pays you stays in your vault. Withdraw it from there once the account can queue a payout.',
     payoutRouteRewardsToVault: 'Protection is on, so interaction rewards in this batch are credited to your vault rather than your wallet. They do not queue.',
-    payoutRouteCreditedToVault: 'Protection is on, and this is paid out of another account’s vault, so it is credited to your vault rather than your wallet. Nothing is queued: withdraw it from your vault yourself, which waits the delay.',
-    payoutRouteUnknown: 'We couldn’t read your protection settings, so we can’t say whether this pays your wallet now, queues the payment or keeps it in your vault.',
-    payoutRouteQueuedTo: tmpl('This account was moved to a new wallet, so what this pays waits {{delay}} in the account’s queue and is then paid to {{controller}}, not to this wallet.', ['delay', 'controller']),
     payoutOutcomeQueuedTo: tmpl('The payment is queued in the account and, because the account was moved to a new wallet, is paid to {{controller}} after the delay, not to this wallet.', ['controller']),
     payoutOutcomeQueued: 'The payment is queued in your account and reaches your wallet after the delay. Follow it on the Vault protection page.',
-    payoutRouteVaultManaged: tmpl('This account was moved to a new wallet and is locked or its queue is full, so what this pays stays in its vault. Only {{manager}}, which now manages the account, can withdraw it.', ['manager']),
     payoutRouteCreditedManaged: tmpl('This account was moved to a new wallet, so what this pays is credited to its vault rather than this wallet. Only {{manager}}, which now manages the account, can withdraw it.', ['manager']),
     payoutOutcomeHeldManaged: tmpl('The payment stayed in this account’s vault. The account was moved to a new wallet, so only {{manager}}, which now manages it, can withdraw it.', ['manager']),
     payoutOutcomeHeld: 'Your account is locked or its queue is full, so the payment stayed in your vault. Withdraw it from there once the account can queue a payout.',
@@ -4306,15 +4302,26 @@ const copySource = {
       'The grace period has passed, so this loan can be acted on now. The protocol has an opposing position it can settle this one against, so instead of the collateral being sold you are repaid in the asset you lent, at the oracle price when the transaction runs. That opposing position may not be large enough to cover the whole loan — if it is not, only part settles and the rest stays open for you to close again later.',
     // #4474 — a loan liquid at opening whose pair has no usable price now.
     // `LibDefaultRoute.erc20Route` answers UnpricedFallback: nothing is
-    // sold and the loan enters the fallback with the whole collateral, so
+    // sold and the loan enters the fallback, so
     // neither the in-kind copy (the loan ends) nor the sale copy (an
     // exchange route) describes it.
     readyUnpricedFallback:
-      'The grace period has passed and this loan can be closed out, but no usable price can be read right now for one of its two assets. Without a price the protocol does not sell anything: the whole collateral leaves the borrower’s vault and the loan moves into the protocol’s fallback, where you can claim the collateral. Until you do, the borrower can still repay or add collateral. No exchange route is needed.',
+      'The grace period has passed and this loan can be closed out, but no usable price can be read right now for one of its two assets. Without a price the protocol does not sell anything: the loan moves into the protocol’s fallback. No exchange route is needed.',
+    // What the fallback does with the collateral when no price is usable, the
+    // one text for it: the close-out card's outcome and the grace-period
+    // order's plan both show it. The collateral returns to the borrower's
+    // vault under the loan's lien, the split is recorded at entry, and a
+    // retry or a match at the claim can rewrite it.
+    fallbackDivision:
+      'The collateral stays in the borrower’s vault, held for this loan. How it would be divided is recorded at once: with no usable price, all of it is recorded for the lender. Until the lender claims, the borrower can still repay or add collateral. When the lender claims, a sale or a match may still pay the lender in the lent asset instead.',
     // #4474 — a price the oracle quorum distrusts reverts the whole
     // default (#666), for every caller, until the sources agree.
     blockedPriceDistrusted:
       'This loan is past its grace period, but the price sources the protocol reads for one of its assets disagree with each other right now. Rather than act on a price it does not trust, the protocol refuses this close-out from anyone, not just you, until they agree again. This can clear on its own, so it is worth checking back later.',
+    // The loan-to-value read alone failed: an announced price silence, for
+    // one, lets a close-out use a price the ordinary read refuses.
+    valueUnread:
+      'This loan is past its grace period, but its debt can’t be compared with the collateral’s value at the moment, because that figure can’t be read. It decides whether a close-out sells the collateral or hands it over, so this page offers no close-out until it can be read. This does not mean the protocol refuses one. Check back later.',
     // Round 34 P2 — a rental default recovers something else entirely.
     // `DefaultedFacet` clears the renter, leaves the lender's NFT where
     // it already is, and records a claim for the PREPAID rental asset
@@ -4517,10 +4524,6 @@ const copySource = {
       'What becomes claimable is the rent that was already paid, less the protocol’s share. It does not depend on what anything is worth when the transaction runs.',
     outcomeNoteInternalMatch:
       'What comes back is the asset you lent, valued at the oracle price at the moment the transaction runs — so the amount is not known in advance, and it is not a question of what the collateral is worth.',
-    // #4474 — no sale, so what is claimable is collateral, divided at
-    // claim under the fallback's rules; no figure is known in advance.
-    outcomeNoteFallback:
-      'Nothing is sold, so what you can claim is collateral, not the asset you lent. How much of it comes to you is settled when you claim, under the fallback’s rules, so the amount is not known in advance.',
     intentNote:
       'If the borrower has a pending swap-to-repay order on this loan, closing out cancels it.',
     outcomeNote:
@@ -4603,7 +4606,7 @@ const copySource = {
     // curable; nothing is sold and no route is sent.
     fallbackReceipt: {
       youReceive:
-        'Collateral, through the protocol’s fallback: nothing is sold, and how much of it comes to you is settled when you claim. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in, instead. If prices for both assets come back before the transaction runs, a priced loan has to be sold and no exchange route is sent with this close-out, so it fails and costs only the network fee, unless the collateral’s value has collapsed past the protocol’s threshold, in which case the collateral is handed over directly and the loan ends. No figure is known in advance.',
+        'A claim on the collateral, through the protocol’s fallback: nothing is sold now, and with no usable price all of the collateral is recorded for you. When you claim, a sale or a match may still pay you in the asset you lent instead. If the protocol settles this position against an opposing one first, the amount you lent, in the asset you lent it in, instead. If prices for both assets come back before the transaction runs, a priced loan has to be sold and no exchange route is sent with this close-out, so it fails and costs only the network fee, unless the collateral’s value has collapsed past the protocol’s threshold, in which case the collateral is handed over directly and the loan ends. No figure is known in advance.',
       youLock: 'Nothing.',
       youMayOwe: 'Nothing beyond the network fee.',
       youCanLose:
@@ -5026,7 +5029,11 @@ const copySource = {
     intro:
       'An order can offer part or all of this loan’s collateral for its lending asset. A buyer’s payment repays the loan: the lender and the platform fee are paid first, and the rest is held for the borrower position. Collateral the order did not sell stays with the borrower position.',
     notSold:
-      'Your collateral may not sell. If it has not sold when the grace period ends, the lender takes all of it.',
+      'The collateral may not sell. If it has not sold when the grace period ends, the loan can be closed out as a default.',
+    // What a default does with the collateral, by the route it takes
+    // (`LibDefaultRoute`). The card and the order's review both show it.
+    atDefault:
+      'At a default, collateral with a usable price is sold only as far as the debt and charges need, and the rest stays with the borrower. Collateral that had no deep enough market when the loan opened, or whose value has fallen well below the debt, goes to the lender whole. When no usable price can be read, or no exchange can sell it, the collateral stays in the borrower’s vault for the lender’s claim, which can cover all of it.',
     off: 'This network has the sale before default switched off.',
     notAllowed: 'This loan’s terms do not allow a sale of the collateral before default.',
     readFailed: 'Could not read this loan’s sale order from the network. Nothing is shown until it can be read.',
@@ -5110,7 +5117,7 @@ const copySource = {
       youReceiveNamed: tmpl('Only {{buyer}} may buy. If they fill it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['buyer', 'end', 'start', 'min']),
       youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Repaying is refused while it is open.', ['lot']),
       youMayOwe: 'Only network gas for this one transaction.',
-      youCanLose: 'The collateral sold, at the price a buyer pays. If nothing sells by the end of the grace period, the lender takes all of the collateral at default.',
+      youCanLose: 'The collateral sold, at the price a buyer pays. If nothing sells by the end of the grace period, the loan can be closed out as a default.',
       fees: 'The platform fee on interest, taken from the buyer’s payment as at a repayment.',
       whenThisEnds: tmpl('When a buyer fills it, when you cancel it, or at {{end}}.', ['end']),
     },
@@ -5122,7 +5129,7 @@ const copySource = {
     planRoute: 'Default route read now:',
     routeSale: 'sale of the collateral',
     routeInKind: 'collateral moves to the lender as it is',
-    routeUnpricedFallback: 'no usable price, so the collateral stays in the borrower’s vault, held for the loan, until it is sold or, after a set wait, divided between the parties as it is',
+    routeUnpricedFallback: 'no usable price, so nothing is sold and the loan enters the protocol’s fallback',
     formChanged: 'The order changed after review. Review it again before posting.',
     routeOther: tmpl('route {{n}}', ['n']),
     sizingSizedToNeed: 'sized to what the loan owes',
@@ -6005,10 +6012,14 @@ const copySource = {
       amountUnread:
         'We couldn’t read this token’s details, so the amount can’t be stated exactly and the withdrawal is off until we can.',
       review: 'Review amount to add',
+      // How unused reserve comes back (`withdrawBorrowingReserve`); both
+      // funding reviews show it.
+      releaseRule:
+        'You can release what is unused into your vault’s free balance, and withdraw it to your wallet as a separate step. A release is refused while the platform is paused or while your account is restricted.',
       receiptAdd: {
         youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s borrowing.', ['amount']),
         youLock: tmpl(
-          '{{amount}} moves from your wallet into your vault, reserved for this loan’s borrowing (opened for this loan if it is in none). It stays yours, and you can withdraw what is unused at any time.',
+          '{{amount}} moves from your wallet into your vault, reserved for this loan’s borrowing (opened for this loan if it is in none). It stays yours.',
           ['amount'],
         ),
         youMayOwe: tmpl(
@@ -6175,7 +6186,7 @@ const copySource = {
     receiptAdd: {
       youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s top-up.', ['amount']),
       youLock: tmpl(
-        '{{amount}} moves from your wallet into your vault, reserved for this loan’s borrowing. It stays yours, and you can withdraw what is unused at any time.',
+        '{{amount}} moves from your wallet into your vault, reserved for this loan’s borrowing. It stays yours.',
         ['amount'],
       ),
       youMayOwe: 'Nothing more. A top-up moves only what is in this reserve into the basket.',
@@ -7197,6 +7208,8 @@ const copySource = {
       // per side; never let a clipped page read as the full set.
       signedTruncated:
         'You have more signed offers for this pair than we can list at once — this is not all of them.',
+      signedUnreadable:
+        'Some of your signed offers for this pair are in a form this version of the app can’t read, so they are not listed here.',
       // #3411 — the maker's own order while the offer book re-checks it.
       signedReplayPending:
         'The offer-book service is re-checking this offer against the blockchain, so it is not shown to others for now and the amount above may already have been taken. It can still be taken by anyone holding its signature, so you can still cancel it.',

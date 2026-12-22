@@ -29,6 +29,7 @@ import {
   dryRunProof,
   offerPostCommitment,
   offerStake,
+  permitCanCarry,
   permitProofTypedData,
   predictVaultAddress,
   randomCommitmentNonce,
@@ -44,7 +45,7 @@ import { DIAMOND_ABI_VIEM } from './diamond';
 import { PREVIEW_VALID_UNTIL } from './txDeadline';
 
 export type { VaultProof, OfferStake };
-export { offerStake };
+export { offerStake, permitCanCarry };
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 
@@ -138,11 +139,6 @@ export async function signOfferPostPermitProof(input: SignPostInput): Promise<Va
     account: input.owner,
   })) as Hex;
   return vaultProof(c, PROOF_PERMIT, sig);
-}
-
-/** Whether a post's stake can travel by Permit2 (an ERC-20 above zero). */
-export function permitCanCarry(stake: OfferStake): boolean {
-  return stake.tokenId === 0n && stake.amount > 0n;
 }
 
 /**

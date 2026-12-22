@@ -125,6 +125,9 @@ export type CreateOfferParamsLike = {
 /** What a post sets aside in the creator's vault: the commitment's header. */
 export interface OfferStake {
   asset: Address;
+  /** Whether the asset is an ERC-20. An NFT may carry token id 0, so the
+   *  id never says which kind this is. */
+  erc20: boolean;
   tokenId: bigint;
   amount: bigint;
 }
@@ -168,12 +171,14 @@ export function offerStake(
     if (erc20Loan) {
       return {
         asset: params.lendingAsset as Address,
+        erc20: true,
         tokenId: 0n,
         amount: params.amountMax === 0n ? params.amount : params.amountMax,
       };
     }
     return {
       asset: params.lendingAsset as Address,
+      erc20: false,
       tokenId: params.tokenId,
       amount: nftUnits(assetType, params.quantity),
     };
@@ -185,6 +190,7 @@ export function offerStake(
     const prepay = params.amount * BigInt(params.durationDays);
     return {
       asset: params.prepayAsset as Address,
+      erc20: true,
       tokenId: 0n,
       amount: prepay + (prepay * BigInt(opts.rentalBufferBps)) / 10_000n,
     };
@@ -193,6 +199,7 @@ export function offerStake(
   if (collateralType !== ASSET_ERC20) {
     return {
       asset: params.collateralAsset as Address,
+      erc20: false,
       tokenId: params.collateralTokenId,
       amount: nftUnits(collateralType, params.collateralQuantity),
     };
@@ -201,10 +208,11 @@ export function offerStake(
     throw new Error('offerStake: a refinance request needs its carry-over decision');
   }
   if (opts.carryOver) {
-    return { asset: params.collateralAsset as Address, tokenId: 0n, amount: 0n };
+    return { asset: params.collateralAsset as Address, erc20: true, tokenId: 0n, amount: 0n };
   }
   return {
     asset: params.collateralAsset as Address,
+    erc20: true,
     tokenId: 0n,
     amount: params.collateralAmountMax === 0n ? params.collateralAmount : params.collateralAmountMax,
   };
@@ -334,6 +342,12 @@ const TOKEN_PERMISSIONS = [
   { name: 'amount', type: 'uint256' },
 ] as const;
 
+/** Whether a stake can travel by Permit2: an ERC-20, above zero. The one
+ *  rule for the apps' choice of route and for the proof itself. */
+export function permitCanCarry(stake: OfferStake): boolean {
+  return stake.erc20 && stake.amount > 0n;
+}
+
 /**
  * Typed data for a Permit2 proof: a `PermitWitnessTransferFrom` of the
  * stake, with the creator's VAULT as spender, the commitment's nonce and
@@ -341,7 +355,7 @@ const TOKEN_PERMISSIONS = [
  * stake Permit2 cannot carry (an NFT, or nothing), as the vault would.
  */
 export function permitProofTypedData(c: VaultCommitment, chainId: number, vault: Address) {
-  if (c.stake.tokenId !== 0n || c.stake.amount === 0n) {
+  if (!permitCanCarry(c.stake)) {
     throw new Error('permitProofTypedData: a Permit2 proof carries an ERC-20 stake above zero only');
   }
   const witnessType = c.primaryType;

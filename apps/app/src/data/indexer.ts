@@ -10,7 +10,7 @@
 
 import type { ProtocolKnobKey } from '@vaipakam/lib/protocolKnobs';
 import type { SignedOrderWire } from '../lib/signedOffer';
-import type { SignedOfferPlacement } from '@vaipakam/lib/signedOfferWire';
+import { signedOrderProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferWire';
 import { indexerOrigin, indexerWsOrigin as wsOriginOf } from '../lib/endpoints';
 import { probeIndexerRead, type IndexerReadOutcome } from '../lib/readProbe';
 import { referenceOf, serviceFetch } from '../lib/serviceRequest';
@@ -957,13 +957,16 @@ export interface SignedOffersBook {
    *  (listed, flagged `replayPending`, in a signer-scoped read). Optional
    *  so an older Worker still parses. */
   awaitingReplay?: number;
+  /** How many rows of the answer were left out because this release can't
+   *  read their order ({@link fetchSignedOffers} counts them). */
+  unreadable: number;
 }
 
 /** The ACTIVE, unexpired signed book for one (pair, tenor) market. All
  *  three market params are REQUIRED by the route (an unscoped signed
  *  book has no consumer). `null` = unavailable, same contract as every
  *  other fetch here. */
-export function fetchSignedOffers(
+export async function fetchSignedOffers(
   chainId: number,
   market: {
     lendingAsset: string;
@@ -983,7 +986,13 @@ export function fetchSignedOffers(
     durationDays: String(market.durationDays),
   });
   if (signer) params.set('signer', signer.toLowerCase());
-  return getJson<SignedOffersBook>(`/signed-offers?${params}`);
+  const book = await getJson<Omit<SignedOffersBook, 'unreadable'>>(`/signed-offers?${params}`);
+  if (book === null || !Array.isArray(book.offers)) return null;
+  // The one place served orders enter the app: a row whose order is of
+  // another shape (a service from another release) is left out here and
+  // counted, so no later reader meets a missing field.
+  const offers = book.offers.filter((r) => r !== null && typeof r === 'object' && signedOrderProblem(r.order) === null);
+  return { ...book, offers, unreadable: book.offers.length - offers.length };
 }
 
 /** POST /signed-offers outcome, keeping the three cases the ticket's

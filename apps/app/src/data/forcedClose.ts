@@ -154,6 +154,11 @@ export type ForcedCloseReadiness =
    *  caller until the feeds agree. A
    *  wait, not a missing route and not a refusal on the loan's terms. */
   | 'blocked-price-distrusted'
+  /** Past grace and priced for a close-out, but the loan-to-value, which
+   *  decides between a sale and handing the collateral over, can't be read.
+   *  The other facts of the same read answered, so this is a refusal of that
+   *  one figure and not a check still running. */
+  | 'value-unread'
   /** A read this decision depends on has not answered, or failed.
    *
    *  Distinct from `not-yet` because they are opposite errors: showing
@@ -413,7 +418,7 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // over the collateral in kind. Deliberately NOT consent-gated — that
   // arm stands on the collapse alone, and adding a gate the chain does
   // not have would withhold a close-out that would in fact succeed.
-  if (input.ltvCollapsed === undefined) return 'unknown';
+  if (input.ltvCollapsed === undefined) return 'value-unread';
   if (input.ltvCollapsed) return 'ready-in-kind';
 
   return 'ready-needs-route';

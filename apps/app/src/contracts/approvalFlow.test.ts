@@ -52,6 +52,10 @@ function chain(start: { allowance?: Record<string, bigint>; tokenApproved?: `0x$
     decline: new Set<number>(),
     stepReceipt: undefined as undefined | 'success' | 'reverted',
     n: 0,
+    /** The first send is sped up: its replacement is known only to the wait
+     *  that was running, and asking for the first one again finds nothing. */
+    speedUpFirst: false,
+    waited: [] as string[],
   };
   const publicClient = {
     readContract: async (c: { functionName: string; address: string }) => {
@@ -62,11 +66,17 @@ function chain(start: { allowance?: Record<string, bigint>; tokenApproved?: `0x$
     },
     getBlockNumber: async () => s.block,
     getTransactionCount: async () => 7,
-    waitForTransactionReceipt: async ({ hash }: { hash: string }) => ({
-      status: 'success' as const,
-      transactionHash: hash,
-      blockNumber: s.block,
-    }),
+    waitForTransactionReceipt: async ({ hash, onReplaced }: { hash: string; onReplaced?: (r: { reason: string }) => void }) => {
+      const first = s.speedUpFirst && BigInt(hash) === 1n;
+      if (first && s.waited.includes(hash)) throw new Error('not found');
+      s.waited.push(hash);
+      if (first) onReplaced?.({ reason: 'repriced' });
+      return {
+        status: 'success' as const,
+        transactionHash: first ? `0x${'f1'.repeat(32)}` : hash,
+        blockNumber: s.block,
+      };
+    },
     getTransactionReceipt: async () => {
       if (!s.stepReceipt) throw new Error('not found');
       return { status: s.stepReceipt };
@@ -157,6 +167,17 @@ describe('withApprovals', () => {
     const c = chain({ tokenApproved: OTHER });
     await withApprovals(screen().ui, (flow) => c.nftToken(flow));
     expect(c.s.tokenApproved).toBe(OTHER);
+  });
+
+  it.each(['nft', 'nftToken'] as const)('puts a sped-up %s approval back without asking for its outcome again', async (kind) => {
+    const c = chain({ tokenApproved: OTHER });
+    c.s.speedUpFirst = true;
+    const { v, ui } = screen();
+    await withApprovals(ui, (flow) => c[kind](flow));
+    expect(c.s.operator).toBe(false);
+    expect(c.s.tokenApproved).toBe(OTHER);
+    expect(c.s.prompts).toHaveLength(2);
+    expect(v.error).toBeNull();
   });
 
   it('puts approvals back when the step throws, and lets the error through', async () => {
@@ -258,6 +279,19 @@ describe('withApprovals', () => {
       approvalsUnused(flow);
     });
     expect(c.s.allowance[TOKEN_A]).toBe(0n);
+  });
+
+  it('puts them back too when the batch\u2019s receipt was only found later', async () => {
+    const c = chain();
+    c.s.stepReceipt = 'success';
+    const { v, ui } = screen();
+    await withApprovals(ui, async (flow) => {
+      await c.approve(flow, TOKEN_A, 10n);
+      flowSubmitted(flow, c.publicClient, STEP_TX);
+      approvalsUnused(flow);
+    });
+    expect(c.s.allowance[TOKEN_A]).toBe(0n);
+    expect(v.error).toBeNull();
   });
 
   it('a step that ends its approvals itself is not asked twice', async () => {

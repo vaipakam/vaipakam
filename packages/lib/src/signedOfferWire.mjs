@@ -209,6 +209,28 @@ export function canonicalOrderJson(order) {
   return JSON.stringify(o);
 }
 
+/** What keeps `value` from being an order of one shape: exactly its fields,
+ *  each in its wire form. Null when nothing does. */
+function orderShapeProblem(value, fields) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'is not an object';
+  for (const k of Object.keys(value)) {
+    if (!fields.some((f) => f.name === k)) return `carries an unknown field ${k}`;
+  }
+  for (const { name, type } of fields) {
+    if (!Object.hasOwn(value, name)) return `lacks ${name}`;
+    const problem = wireValueProblem(type, value[name]);
+    if (problem) return `${name} is not ${problem}`;
+  }
+  return null;
+}
+
+/** Whether a served order is one this release can read and replay: null when
+ *  it is, else the first problem. Every reader of another service's answer
+ *  asks this before it uses a field. */
+export function signedOrderProblem(value) {
+  return orderShapeProblem(value, SIGNED_OFFER_FIELDS);
+}
+
 /** Read a stored `order_json` against one shape's field list. */
 function parseOrderOfShape(json, fields) {
   if (typeof json !== 'string') return { error: 'order_json is not text' };
@@ -218,19 +240,10 @@ function parseOrderOfShape(json, fields) {
   } catch {
     return { error: 'order_json is not JSON' };
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { error: 'order_json is not an object' };
-  }
-  for (const k of Object.keys(parsed)) {
-    if (!fields.some((f) => f.name === k)) return { error: `order_json carries an unknown field ${k}` };
-  }
+  const problem = orderShapeProblem(parsed, fields);
+  if (problem) return { error: `order_json ${problem}` };
   const canonical = {};
-  for (const { name, type } of fields) {
-    if (!Object.hasOwn(parsed, name)) return { error: `order_json lacks ${name}` };
-    const problem = wireValueProblem(type, parsed[name]);
-    if (problem) return { error: `order_json ${name} is not ${problem}` };
-    canonical[name] = parsed[name];
-  }
+  for (const { name } of fields) canonical[name] = parsed[name];
   if (JSON.stringify(canonical) !== json) {
     return { error: 'order_json is not in canonical form (field order or spacing)' };
   }

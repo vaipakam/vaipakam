@@ -17,6 +17,7 @@ import { assertFiguresReadThroughWallet, isStaleFlow, runInFlow, type ReadGenera
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { flowApprovalSettled, noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
 import { holdApproval, type ApprovalFlow, runStepCheck } from './approvalFlow';
+import { readNotBefore } from './readNotBefore';
 
 export interface TokenMeta {
   address: `0x${string}`;
@@ -180,9 +181,7 @@ async function confirmAllowanceStillLive(
 
 /**
  * The allowance NOW, from a node that has reached `notBefore` — the block
- * the caller's own last write mined in. The head is checked first and the
- * read is pinned to that head, so a load-balanced provider routing the
- * read to a laggard errors rather than answering about an earlier state.
+ * the caller's own last write mined in ({@link readNotBefore}).
  * `null` when no node answered at or beyond it: the caller says the
  * figure is unread rather than stating a stale one.
  */
@@ -193,24 +192,16 @@ export async function readAllowanceNotBefore(
   spender: `0x${string}`,
   notBefore: bigint,
 ): Promise<bigint | null> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const head = await publicClient.getBlockNumber();
-      if (head >= notBefore) {
-        return await publicClient.readContract({
-          address: token,
-          abi: erc20Abi,
-          functionName: 'allowance',
-          args: [owner, spender],
-          blockNumber: head,
-        });
-      }
-    } catch {
-      /* fall through to the backoff and ask again */
-    }
-    await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
-  }
-  return null;
+  const read = await readNotBefore(publicClient, notBefore, (head) =>
+    publicClient.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: 'allowance',
+      args: [owner, spender],
+      blockNumber: head,
+    }),
+  );
+  return read ? read.value : null;
 }
 
 /**

@@ -390,8 +390,10 @@ describe('decideForcedClose — unread reads never become verdicts', () => {
     expect(decideForcedClose({ ...base, pairPrice: undefined })).toBe('unknown');
   });
 
-  it('reports unknown while the LTV read is outstanding', () => {
-    expect(decideForcedClose({ ...base, ltvCollapsed: undefined })).toBe('unknown');
+  it('names an unread loan-to-value once everything else has answered', () => {
+    expect(decideForcedClose({ ...base, ltvCollapsed: undefined })).toBe('value-unread');
+    // Another unread fact still outranks it: that one is not this figure.
+    expect(decideForcedClose({ ...base, pairPrice: undefined, ltvCollapsed: undefined })).toBe('unknown');
   });
 
   it('does not let an unread LTV downgrade an illiquid loan', () => {
@@ -455,6 +457,7 @@ describe('canSubmitFromApp', () => {
       'blocked-paused',
       'blocked-kyc',
       'blocked-no-consent',
+      'value-unread',
       'unknown',
       'not-applicable',
     ] as const) {
@@ -495,6 +498,7 @@ describe('confirmRouteNeed — the try-list a confirm sends (#2463, #2078)', () 
     // A loss that would be refused anyway gains nothing from a route.
     expect(confirmRouteNeed('ready-internal-match', 'blocked-no-consent')).toBe('none');
     expect(confirmRouteNeed('ready-internal-match', 'unknown')).toBe('none');
+    expect(confirmRouteNeed('ready-internal-match', 'value-unread')).toBe('none');
   });
 
   it('sends the empty list on every other state', () => {
@@ -518,6 +522,7 @@ describe('shouldRenderForcedClose', () => {
       'blocked-sequencer',
       'blocked-paused',
       'blocked-no-consent',
+      'value-unread',
       'unknown',
     ] as const) {
       expect(shouldRenderForcedClose(s)).toBe(true);
@@ -631,7 +636,7 @@ describe('forcedCloseWithoutMatch', () => {
         pairPrice: 'priced',
         ltvCollapsed: undefined,
       }),
-    ).toBe('unknown');
+    ).toBe('value-unread');
   });
 });
 
