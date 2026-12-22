@@ -13,10 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        head: [{n: g4786, sha: 5574614451dfbe29f93522219de3bc9a193178ab}]
+        head: [{n: fwd, sha: 964cc587a8c8795267cabba845b37e98f97e82eb}]
         glob:
-          - 'test/{GroupOpenedLoansTest,BorrowingWalkGasTest,BorrowingFacetTest,VaultBeaconTest,SequencerOutageLoanClockTest,RecoveryClawbackTest}.t.sol'
-          - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest}.t.sol'
+          - 'test/{SharedTopUpTest,StandingInstructionTest,ExitInstructionTest,BorrowingFacetTest,FallbackDatedEndTest,NumeraireValueTest,RateModelTest}.t.sol'
+          - 'test/{BasketAcceptTest,BasketCollateralTest,BasketComposeTest,BasketExitTest,BasketHolderStepTest,BasketInKindTest,BasketLiquidationTest,BasketLowestTierTest}.t.sol'
+          - 'test/{BasketMatchTest,BasketOfferTest,BasketOpenStepTest,BasketSaleTest,BasketSignedOfferTest,BasketSlotTest,BasketTopUpTest,BasketValueTest}.t.sol'
+          - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest,VaultOutflowDoorTest,RefreshScriptFacetParityTest,RedeploySelectorParityTest}.t.sol'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: {persist-credentials: false, submodules: recursive, ref: "${{ matrix.head.sha }}"}
