@@ -22,16 +22,18 @@
  * The full banner copy is shown ONLY to a flagged wallet — never on
  * marketing surfaces (retail-deploy policy in CLAUDE.md).
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
 import {
+  keepLastAnswers,
   readOpeningScreen,
   readRecipientBarred,
   readSanctionsSnapshot,
   type OpeningScreen,
+  type SanctionsSnapshot,
   type SanctionsSource,
 } from './sanctionsSource';
 
@@ -40,6 +42,8 @@ export { readRecipientBarred };
 export interface SanctionsState {
   /** The wallet is refused in every step that opens nothing. */
   barred: boolean;
+  /** Whether the bar has ever answered; `barred` is false while it hasn't. */
+  barRead: boolean;
   /** The opening screen's answer; `unread` while none has ever arrived. */
   opening: OpeningScreen | 'unread';
   /** True once the check settled (or no wallet is connected). */
@@ -60,28 +64,37 @@ export const SANCTIONS_REFRESH_MS = 30_000;
  *  one error policy for both screens and the explanation alike. They are read
  *  together at one block ({@link readSanctionsSnapshot}), so the banner can
  *  never show a flag with an explanation from another moment, nor outlive or
- *  lag a flag that changed. */
+ *  lag a flag that changed. Each answer stands on its own read: one that
+ *  fails keeps that answer as it was and leaves the other fresh. */
 export function useSanctionsCheck(): SanctionsState {
   const { readChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
 
+  const queryClient = useQueryClient();
+  const queryKey = ['sanctions', readChain.chainId, address?.toLowerCase()];
+
   const { data, isFetched } = useQuery({
-    queryKey: ['sanctions', readChain.chainId, address?.toLowerCase()],
+    queryKey,
     enabled: Boolean(address) && Boolean(publicClient),
     staleTime: SANCTIONS_REFRESH_MS,
     refetchInterval: SANCTIONS_REFRESH_MS,
     // A failed read settles the check at once (no retry delay before `ready`)
     // and is retried on the next cycle instead.
     retry: false,
-    // A failed read THROWS rather than answering, so it never overwrites an
-    // answer: a failed refresh keeps the last one the contract gave (a known
-    // flag stays up through an outage; nothing is read as a delisting).
-    queryFn: () => readSanctionsSnapshot(publicClient!, readChain.diamondAddress, address!),
+    // A failed read never overwrites an answer: a refresh that reads neither
+    // throws, and one that reads only one keeps the other as the contract last
+    // gave it (a known flag stays up through an outage; nothing is read as a
+    // delisting).
+    queryFn: async () => {
+      const next = await readSanctionsSnapshot(publicClient!, readChain.diamondAddress, address!);
+      return keepLastAnswers(queryClient.getQueryData<SanctionsSnapshot>(queryKey), next);
+    },
   });
 
-  if (!address) return { barred: false, opening: 'clean', ready: true, reasons: [] };
+  if (!address) return { barred: false, barRead: true, opening: 'clean', ready: true, reasons: [] };
   return {
     barred: data?.barred ?? false,
+    barRead: typeof data?.barred === 'boolean',
     opening: data?.opening ?? 'unread',
     ready: isFetched,
     reasons: data?.reasons ?? [],
@@ -110,8 +123,8 @@ export function openingNotice(s: Pick<SanctionsState, 'opening' | 'ready'>): str
  *  "ready to claim" (security review of #2489): the copy says only "set
  *  aside". */
 export function useRecipientBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
-  const { barred, opening, ready } = useSanctionsCheck();
-  return { barred, ready, known: opening !== 'unread' };
+  const { barred, barRead, ready } = useSanctionsCheck();
+  return { barred, ready, known: barRead };
 }
 
 /** LIVE submit-time re-read of the bar; throws the user-facing message when

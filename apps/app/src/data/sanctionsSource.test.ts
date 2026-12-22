@@ -21,6 +21,7 @@ import {
   explain,
   isNoSuchFunction,
   EXPLANATION_BUDGET_MS,
+  keepLastAnswers,
   readSanctionsSnapshot,
 } from './sanctionsSource';
 
@@ -289,10 +290,28 @@ describe('readSanctionsSnapshot — reads', () => {
     await expect(read({ getBlock: unreachable('getBlock') })).rejects.toThrow();
   });
 
-  it('throws when either of the Diamond’s answers cannot be read, so an outage is never a delisting', async () => {
-    for (const fn of ['isRecipientBarred', 'openingSanctionsStatus']) {
-      await expect(read({ ...alone, [fn]: unreachable(fn) })).rejects.toThrow();
-    }
+  it('throws when neither of the Diamond’s answers can be read, so an outage is never a delisting', async () => {
+    await expect(
+      read({
+        ...alone,
+        isRecipientBarred: unreachable('isRecipientBarred'),
+        openingSanctionsStatus: unreachable('openingSanctionsStatus'),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('gives the answer that was read when the other could not be', async () => {
+    const snap = (answers: Parameters<typeof client>[0]) => readSanctionsSnapshot(client(answers), DIAMOND, WALLET);
+    expect(await snap({ isRecipientBarred: false, openingSanctionsStatus: unreachable('openingSanctionsStatus') })).toEqual({
+      barred: false,
+      opening: null,
+      reasons: [],
+    });
+    expect(await snap({ isRecipientBarred: unreachable('isRecipientBarred'), openingSanctionsStatus: 0 })).toEqual({
+      barred: null,
+      opening: 'clean',
+      reasons: [],
+    });
   });
 
   it('reads nothing else for a wallet the Diamond does not flag', async () => {
@@ -462,5 +481,31 @@ describe('isNoSuchFunction', () => {
     expect(isNoSuchFunction(zeroData('x'))).toBe(true);
     expect(isNoSuchFunction(unreachable('x'))).toBe(false);
     expect(isNoSuchFunction(new Error('x'))).toBe(false);
+  });
+});
+
+describe('keepLastAnswers', () => {
+  const flagged = { barred: true, opening: 'flagged', reasons: ['testList'] } as const;
+  const last = { ...flagged, reasons: [...flagged.reasons] };
+
+  it('lets the bar clear while the opening screen can’t be read, and keeps that flag explained', () => {
+    expect(keepLastAnswers(last, { barred: false, opening: null, reasons: [] })).toEqual({
+      barred: false,
+      opening: 'flagged',
+      reasons: ['testList'],
+    });
+  });
+
+  it('never reads a failed bar as cleared', () => {
+    expect(keepLastAnswers(last, { barred: null, opening: 'clean', reasons: [] })).toEqual({
+      barred: true,
+      opening: 'clean',
+      reasons: ['testList'],
+    });
+  });
+
+  it('takes a full answer as it is, and a first one with its gap', () => {
+    expect(keepLastAnswers(last, { barred: false, opening: 'clean', reasons: [] })).toEqual({ barred: false, opening: 'clean', reasons: [] });
+    expect(keepLastAnswers(undefined, { barred: false, opening: null, reasons: [] })).toEqual({ barred: false, opening: null, reasons: [] });
   });
 });

@@ -339,12 +339,25 @@ export async function readRecipientBarred(
   })) as boolean;
 }
 
-/** Both answers for a wallet, and why it is flagged, read at one block.
- *  `reasons` is empty when neither answer flags it. */
+/** Both answers for a wallet, and why it is flagged, read at one block. An
+ *  answer is null when its own read failed: the two are different screens of
+ *  the contract, and neither waits for the other. `reasons` is empty when no
+ *  answer flags the wallet. */
 export interface SanctionsSnapshot {
-  barred: boolean;
-  opening: OpeningScreen;
+  barred: boolean | null;
+  opening: OpeningScreen | null;
   reasons: SanctionsSource[];
+}
+
+const flags = (s: Pick<SanctionsSnapshot, 'barred' | 'opening'>): boolean => s.barred === true || s.opening === 'flagged';
+
+/** `next` with each answer it could not read taken from `last`, so a failed
+ *  read never overwrites the answer the contract last gave, and never holds
+ *  back the other one. A flag kept this way keeps its explanation. */
+export function keepLastAnswers(last: SanctionsSnapshot | undefined, next: SanctionsSnapshot): SanctionsSnapshot {
+  if (!last) return next;
+  const kept = { barred: next.barred ?? last.barred, opening: next.opening ?? last.opening };
+  return { ...kept, reasons: flags(next) || !flags(kept) ? next.reasons : last.reasons };
 }
 
 /** How many times {@link readSanctionsSnapshot} re-reads when the block it
@@ -376,8 +389,9 @@ async function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> 
  *  The two flags are the Diamond's own answers; the explanation never
  *  decides them.
  *
- *  THROWS when the block or either answer cannot be read, so a caller keeps the
- *  answer it already had rather than reading an outage as a delisting. Never
+ *  THROWS when the block or both answers cannot be read, and gives null for one
+ *  that can't, so a caller keeps the answer it already had
+ *  ({@link keepLastAnswers}) rather than reading an outage as a delisting. Never
  *  throws over the explanation: a failed read there yields `unknown`, or a
  *  reason saying what could not be read.
  *
@@ -403,15 +417,19 @@ export async function readSanctionsSnapshot(
   diamond: `0x${string}`,
   wallet: `0x${string}`,
 ): Promise<SanctionsSnapshot> {
-  let last: { barred: boolean; opening: OpeningScreen } | undefined;
+  let last: Pick<SanctionsSnapshot, 'barred' | 'opening'> | undefined;
   for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt++) {
     const pinned = await publicClient.getBlock({ blockTag: 'latest' });
-    const [barred, opening] = await Promise.all([
+    const [bar, screen] = await Promise.allSettled([
       readRecipientBarred(publicClient, diamond, wallet, pinned.number),
       readOpeningScreen(publicClient, diamond, wallet, pinned.number),
     ]);
-    last = { barred, opening };
-    if (!barred && opening !== 'flagged') return { ...last, reasons: [] };
+    if (bar.status === 'rejected' && screen.status === 'rejected') throw bar.reason;
+    last = {
+      barred: bar.status === 'fulfilled' ? bar.value : null,
+      opening: screen.status === 'fulfilled' ? screen.value : null,
+    };
+    if (!flags(last)) return { ...last, reasons: [] };
 
     const reasons = await within(
       explainAtBlock(publicClient, diamond, wallet, pinned.number),
