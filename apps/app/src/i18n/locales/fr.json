@@ -5405,7 +5405,6 @@
       "legBlockedAccess": "Les règles d’accès au risque bloquent {{symbol}} pour votre compte pour le moment : il faut une confirmation permanente que cet écran ne peut pas recueillir.",
       "accessClear": "La vérification d’accès de chaque actif a réussi pour le créateur de l’offre et pour vous, en l’état actuel du réseau.",
       "accessGateOff": "Ce réseau a désactivé la vérification d’accès par risque : aucun actif n’a donc été vérifié par rapport au niveau de risque du créateur de l’offre ni au vôtre.",
-      "approvalsNote": "Votre portefeuille vous demande de signer les conditions, puis d’approuver chaque jeton que le prêt prend dans votre portefeuille, puis d’envoyer la transaction.",
       "submit": "Signer et accepter",
       "waiting": "Vérification avant l’ouverture de votre portefeuille…",
       "back": "Retour au Carnet d'offres",
@@ -5417,7 +5416,8 @@
       "rateFarAbove": "Ce taux, {{pct}} par an, est très au-dessus de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
       "rateFarBelow": "Ce taux, {{pct}} par an, est très en dessous de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
       "rateFarAck": "J’accepte ce taux tel quel.",
-      "tokenDetailsFailed": "Le nom ou les décimales d’un jeton n’ont pas pu être lus, donc un montant de cet écran ne peut pas être affiché. Réessayez avant de signer."
+      "tokenDetailsFailed": "Le nom ou les décimales d’un jeton n’ont pas pu être lus, donc un montant de cet écran ne peut pas être affiché. Réessayez avant de signer.",
+      "receiveNet": "Au moins {{net}} maintenant : {{principal}} moins des frais d’initialisation de {{fee}} au maximum."
     },
     "basketTopUp": {
       "title": "Recharge automatique pour ce prêt à panier",
