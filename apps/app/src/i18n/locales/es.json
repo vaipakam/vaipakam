@@ -1822,7 +1822,7 @@
     },
     "basketRest": {
       "title": "Garantía de cesta retenida para el lado prestatario",
-      "body": "Este préstamo se cerró dividiendo su garantía de cesta en especie. Los importes de abajo se retienen para el lado prestatario. Tu reclamo como prestatario en esta página los libera en tu Vault como saldo libre.",
+      "body": "Los importes siguientes están registrados para el lado del prestatario de la garantía de cesta de este préstamo. Tu reclamo de prestatario en esta página los libera en tu Vault como saldo libre.",
       "unconfirmed": "No se pudo leer ahora la garantía de cesta retenida. No se envió nada; se vuelve a leer en breve."
     },
     "basketSlices": {
@@ -1833,17 +1833,21 @@
       "action": "Volver a intentar el cobro",
       "confirmAction": "Confirmar — cobrar la garantía de cesta",
       "handedOverIntro": "Movido a tu Vault, según lo medido al llegar:",
-      "keptIntro": "Rechazado de nuevo por su token, y aún registrado para ti:",
-      "allCollected": "Todas las partes están cobradas. No queda nada registrado para el lado prestamista de este préstamo.",
+      "keptIntro": "Rechazada por su token y todavía registrada para ti:",
+      "allCollected": "Todas las partes que intentó esta transacción se movieron. Ninguna sigue registrada para el lado del prestamista.",
       "keptAtClaim": "Parte de la garantía de cesta no se pudo mover porque su token la rechazó. Sigue registrada para ti; cóbrala desde la tarjeta de esta página.",
       "receipt": {
-        "youReceive": "Cada parte cuyo token acepte ahora el movimiento, en tu Vault como saldo libre. Una parte aún rechazada sigue registrada para otro intento.",
+        "youReceive": "Cada parte cuyo token ahora acepta el movimiento, en tu Vault como saldo libre, medida al llegar. Una parte todavía rechazada queda registrada para un intento posterior.",
         "youLock": "Nada.",
         "youMayOwe": "Solo el gas de red de esta transacción.",
-        "youCanLose": "Nada. Si todas las partes siguen rechazadas, la transacción se rechaza y nada se mueve.",
+        "youCanLose": "Si un token cobra por el movimiento, llega menos que la parte registrada, y lo que falta no queda registrado para un intento posterior. Si todas las partes siguen rechazadas, la transacción se rechaza y nada se mueve.",
         "fees": "Ninguna.",
         "whenThisEnds": "Cuando se confirme la transacción."
-      }
+      },
+      "beforeClaim": "Cuando se cerró este préstamo, las siguientes partes de su garantía de cesta quedaron registradas para el lado del prestamista. Tu reclamo de prestamista en esta página las cobra junto con todo lo demás que paga, así que no hace falta un paso aparte.",
+      "claimUnread": "Las partes siguientes están registradas para el lado del prestamista. No se pudo leer ahora si tu reclamo de prestamista ya se ejecutó, así que no se ofrece un paso aparte; se leerá de nuevo en breve.",
+      "claimOutcomeTitle": "Garantía en cesta de tu reclamo",
+      "arrivedShort": "Llegaron {{arrived}} de {{recorded}} {{symbol}}. El token retuvo {{short}} {{symbol}} en el movimiento, y esa parte ya no está registrada para ti."
     },
     "loanSale": {
       "receiptYouMayOwe": "Nada de tu billetera. Cuando un comprador acepta, la liquidación se descuenta de su pago antes de que el resto te llegue: la diferencia de tasa por el plazo restante, cuando tu tasa supera la propia del préstamo. Ahora mismo serían ~{{amount}} {{sym}}.",
@@ -2073,7 +2077,10 @@
           "removing": "Quitando la aprobación…",
           "lenderUnread": "No se pudo leer ahora si tu token de posición de prestamista tiene una aprobación de transferencia.",
           "borrowerUnread": "No se pudo leer ahora si tu token de posición de prestatario tiene una aprobación de transferencia."
-        }
+        },
+        "collateralUnread": "La garantía de este préstamo no se pudo leer ahora, por eso no se nombra aquí.",
+        "basketBackClosed": "Lo que está registrado para este lado de la garantía de cesta.",
+        "basketRecovered": "Lo que recuperó este préstamo: ingresos de la venta en {{asset}}, o partes de la propia garantía de cesta, según cómo se liquidó el impago."
       },
       "loading": "Cargando tus posiciones…",
       "openOffers": "Ofertas abiertas",
@@ -2214,7 +2221,8 @@
         "whyDefaultLender": "El préstamo cayó en incumplimiento — cobra lo que la liquidación del incumplimiento recuperó para ti.",
         "whyDefaultBorrower": "Este préstamo cayó en incumplimiento. Si la liquidación dejó un excedente, puedes reclamarlo.",
         "whyInternalMatchBorrower": "Este préstamo se cerró por matching interno — cobra cualquier residuo que haya quedado para ti.",
-        "whyRepaidBorrower": "Pagaste este préstamo, así que tu garantía queda liberada."
+        "whyRepaidBorrower": "Pagaste este préstamo, así que tu garantía queda liberada.",
+        "basketSliceMayArriveShort": "Si un token de la cesta cobra por el movimiento, llega menos que su parte registrada, y lo que falta no se puede reclamar después."
       },
       "title": "Reclamos",
       "lede": "Dinero y activos listos para que los cobres.",
@@ -4187,7 +4195,8 @@
       "routeNoQuotePartlyConfigured": "Ninguno de los exchanges a los que preguntó esta app ofreció ahora mismo un precio utilizable para esta venta, así que no se envió nada y no se gastó nada. Algunos de los exchanges que usa el protocolo en esta red no se consultaron, porque esta app no puede consultarlos desde aquí. Volver a intentarlo más tarde puede ayudar y, si sigue ocurriendo, contacta con soporte.",
       "routeSaleSizeChanged": "La cantidad de garantía que esta venta debe vender cambió mientras se obtenían los precios, así que ya no coinciden con ella. No se envió nada y no se gastó nada. Confirma de nuevo para obtener precios nuevos.",
       "routeUnverifiedPartlyConfigured": "La app no obtuvo una respuesta fiable de todos los exchanges a los que preguntó, o no pudo comprobar que el protocolo aceptaría una ruta recibida, así que no se envió nada y no se gastó nada. Además, no se consultó a algunos de los exchanges que el protocolo usa en esta red, porque esta app no puede consultarlos desde aquí. Volver a intentarlo en un momento puede ayudar; si sigue ocurriendo, contacta con soporte.",
-      "routeMissingAnswers": "No todos los exchanges a los que preguntó la app respondieron a tiempo, así que la ruta que se envía lleva menos alternativas de las que podría. Si los precios que sí lleva fallan cuando se ejecute la transacción, el cierre pasa al mecanismo de respaldo del protocolo en lugar de a una venta. Aún puedes rechazarla en tu billetera."
+      "routeMissingAnswers": "No todos los exchanges a los que preguntó la app respondieron a tiempo, así que la ruta que se envía lleva menos alternativas de las que podría. Si los precios que sí lleva fallan cuando se ejecute la transacción, el cierre pasa al mecanismo de respaldo del protocolo en lugar de a una venta. Aún puedes rechazarla en tu billetera.",
+      "basketElsewhere": "Este préstamo ya pasó su período de gracia y está garantizado por una cesta de activos. Cerrar un préstamo con cesta es un paso propio en los contratos, con un plan de venta para cada activo, y esta aplicación todavía no lo envía. Eso no significa que el protocolo lo rechace."
     },
     "recycling": {
       "title": "Cuenta de reciclaje",
@@ -5477,7 +5486,8 @@
         "principalPriceUnread": "No pudimos leer si el activo prestado tiene precio, así que esto queda desactivado hasta que podamos.",
         "nothingSet": "No hay ninguna recarga configurada.",
         "nothingReserved": "No hay nada reservado.",
-        "notBasket": "Este préstamo tiene un solo activo de garantía; su recarga se configura en la tarjeta de la reserva."
+        "notBasket": "Este préstamo tiene un solo activo de garantía; su recarga se configura en la tarjeta de la reserva.",
+        "legPricesUnread": "No pudimos leer si los activos de esta cesta tienen precio, así que esto está desactivado hasta que podamos."
       },
       "pickLeg": "¿Qué activo debe contener tu reserva?",
       "pickLegHint": "Solo los activos con precio de esta cesta pueden recibir una recarga. Puedes cambiarlo más tarde mientras la reserva esté vacía.",
@@ -5529,7 +5539,8 @@
         "youCanLose": "La garantía que una recarga mueve a la cesta pasa a ser garantía del préstamo. Puede que una recarga no baste para evitar una liquidación si el precio cae rápido.",
         "fees": "Solo la comisión de red de esta transacción.",
         "whenThisEnds": "Hasta que la desactives, el préstamo se cierre o la posición de prestatario pase a otra billetera."
-      }
+      },
+      "retryRead": "Comprobar de nuevo"
     },
     "chainOnlyCopy": {
       "title": "Esta copia de la aplicación solo lee la cadena",

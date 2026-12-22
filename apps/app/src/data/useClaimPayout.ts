@@ -149,6 +149,7 @@ export function useClaimPayoutText(
       .filter((l): l is LaneAmount => l !== null);
     what = basketSlicesWhat(slices, lenderSlices === 'unread', labels);
     why = labels.whyBasketSlicesKept;
+    note = labels.basketSliceMayArriveShort;
   } else if (loan.role === 'lender') {
     const kind = properClose ? 'proper' : loan.status === 'fallback_pending' ? 'fallback' : 'default';
     // #2440 — a fungible claim a close-out recorded at ZERO (the token
@@ -224,6 +225,8 @@ export function useClaimPayoutText(
         labels,
       });
     }
+    // A slice is paid as it arrives, and the record gives up the whole of it.
+    if (hasSlices) note = note ? `${note} ${labels.basketSliceMayArriveShort}` : labels.basketSliceMayArriveShort;
   } else {
     what = borrowerPayoutWhat({
       status: loan.status,

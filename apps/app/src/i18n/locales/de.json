@@ -1822,7 +1822,7 @@
     },
     "basketRest": {
       "title": "Für die Kreditnehmerseite gehaltene Korb-Sicherheit",
-      "body": "Dieser Kredit wurde abgeschlossen, indem seine Korb-Sicherheit in Sachwerten aufgeteilt wurde. Die Beträge unten werden für die Kreditnehmerseite gehalten. Dein Kreditnehmer-Anspruch auf dieser Seite gibt sie als freies Guthaben in deinen Vault frei.",
+      "body": "Die folgenden Beträge sind für die Kreditnehmerseite vom Korb der Sicherheit dieses Darlehens verzeichnet. Dein Kreditnehmer-Anspruch auf dieser Seite gibt sie als freies Guthaben in deinen Vault frei.",
       "unconfirmed": "Die gehaltene Korb-Sicherheit konnte gerade nicht gelesen werden. Es wurde nichts gesendet; sie wird in Kürze erneut gelesen."
     },
     "basketSlices": {
@@ -1833,17 +1833,21 @@
       "action": "Erneut abholen",
       "confirmAction": "Bestätigen — Korb-Sicherheit abholen",
       "handedOverIntro": "In deinen Vault bewegt, wie bei Ankunft gemessen:",
-      "keptIntro": "Erneut von seinem Token abgelehnt und weiter für dich verbucht:",
-      "allCollected": "Alle Anteile sind abgeholt. Für die Kreditgeberseite dieses Kredits ist nichts mehr verbucht.",
+      "keptIntro": "Von seinem Token abgelehnt und weiterhin für dich verzeichnet:",
+      "allCollected": "Jeder Anteil, den diese Transaktion versucht hat, wurde bewegt. Keiner davon ist noch für die Kreditgeberseite verzeichnet.",
       "keptAtClaim": "Ein Teil der Korb-Sicherheit konnte nicht bewegt werden, weil sein Token ihn abgelehnt hat. Er bleibt für dich verbucht; hole ihn über die Karte auf dieser Seite ab.",
       "receipt": {
-        "youReceive": "Jeder Anteil, dessen Token die Übertragung jetzt annimmt, als freies Guthaben in deinen Vault. Ein weiter abgelehnter Anteil bleibt für einen späteren Versuch verbucht.",
+        "youReceive": "Jeder Anteil, dessen Token die Bewegung jetzt annimmt, als freies Guthaben in deinen Vault, gemessen bei der Ankunft. Ein weiterhin abgelehnter Anteil bleibt für einen späteren Versuch verzeichnet.",
         "youLock": "Nichts.",
         "youMayOwe": "Nur Netzwerk-Gas für diese eine Transaktion.",
-        "youCanLose": "Nichts. Werden alle Anteile weiter abgelehnt, wird die Transaktion abgelehnt und nichts bewegt sich.",
+        "youCanLose": "Wenn ein Token für die Bewegung etwas abzieht, kommt weniger als der verzeichnete Anteil an, und der fehlende Teil ist nicht für einen späteren Versuch verzeichnet. Wird jeder Anteil weiterhin abgelehnt, wird die Transaktion abgelehnt und nichts bewegt sich.",
         "fees": "Keine.",
         "whenThisEnds": "Wenn die Transaktion bestätigt ist."
-      }
+      },
+      "beforeClaim": "Beim Schließen dieses Darlehens wurden die folgenden Anteile am Korb der Sicherheit für die Kreditgeberseite verzeichnet. Dein Kreditgeber-Anspruch auf dieser Seite holt sie zusammen mit allem anderen ab, was er auszahlt; ein eigener Schritt ist nicht nötig.",
+      "claimUnread": "Die folgenden Anteile sind für die Kreditgeberseite verzeichnet. Ob dein Kreditgeber-Anspruch schon gelaufen ist, konnte gerade nicht gelesen werden, daher wird kein eigener Schritt angeboten; es wird in Kürze erneut gelesen.",
+      "claimOutcomeTitle": "Korb-Sicherheit aus deinem Anspruch",
+      "arrivedShort": "{{arrived}} von {{recorded}} {{symbol}} sind angekommen. Der Token hat bei der Bewegung {{short}} {{symbol}} einbehalten; dieser Teil ist nicht mehr für dich verzeichnet."
     },
     "loanSale": {
       "receiptYouMayOwe": "Nichts aus Ihrer Wallet. Nimmt ein Käufer an, wird die Abrechnung von seiner Zahlung abgezogen, bevor der Rest Sie erreicht: die Zinsdifferenz für die Restlaufzeit, wenn Ihr Zinssatz über dem eigenen Satz des Kredits liegt. Derzeit wären das ~{{amount}} {{sym}}.",
@@ -2073,7 +2077,10 @@
           "removing": "Freigabe wird entfernt…",
           "lenderUnread": "Ob Ihr Kreditgeber-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden.",
           "borrowerUnread": "Ob Ihr Kreditnehmer-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden."
-        }
+        },
+        "collateralUnread": "Die Sicherheit dieses Darlehens konnte gerade nicht gelesen werden und wird deshalb hier nicht genannt.",
+        "basketBackClosed": "Was für diese Seite vom Korb der Sicherheit verzeichnet ist.",
+        "basketRecovered": "Was dieses Darlehen eingebracht hat: Verkaufserlös in {{asset}} oder Anteile am Korb der Sicherheit selbst, je nachdem, wie der Ausfall abgewickelt wurde."
       },
       "loading": "Ihre Positionen werden geladen…",
       "openOffers": "Offene Angebote",
@@ -2214,7 +2221,8 @@
         "whyDefaultLender": "Der Kredit ist ausgefallen — holen Sie ab, was die Ausfallabwicklung für Sie zurückgewonnen hat.",
         "whyDefaultBorrower": "Dieser Kredit ist ausgefallen. Wenn die Liquidation einen Überschuss hinterlassen hat, können Sie ihn beanspruchen.",
         "whyInternalMatchBorrower": "Dieser Kredit wurde durch internes Matching geschlossen — holen Sie alles ab, was für Sie übrig ist.",
-        "whyRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt, daher ist Ihre Sicherheit freigegeben."
+        "whyRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt, daher ist Ihre Sicherheit freigegeben.",
+        "basketSliceMayArriveShort": "Wenn ein Korb-Token für die Bewegung etwas abzieht, kommt weniger als sein verzeichneter Anteil an, und der fehlende Teil kann später nicht eingefordert werden."
       },
       "title": "Ansprüche",
       "lede": "Geld und Assets, die für Sie zur Abholung bereitstehen.",
@@ -4187,7 +4195,8 @@
       "routeNoQuotePartlyConfigured": "Keine der Börsen, bei denen diese App angefragt hat, hat soeben einen verwertbaren Preis für diesen Verkauf geliefert, daher wurde nichts gesendet und nichts ausgegeben. Einige der Börsen, die das Protokoll in diesem Netzwerk nutzt, wurden nicht angefragt, weil diese App sie von hier aus nicht anfragen kann. Ein späterer Versuch kann helfen; wenn es weiterhin passiert, wenden Sie sich an den Kundendienst.",
       "routeSaleSizeChanged": "Die Menge an Sicherheit, die dieser Verkauf verkaufen muss, hat sich geändert, während die Preise eingeholt wurden, daher passen sie nicht mehr dazu. Es wurde nichts gesendet und nichts ausgegeben. Bestätigen Sie erneut, um neue Preise einzuholen.",
       "routeUnverifiedPartlyConfigured": "Die App hat nicht von jeder angefragten Börse eine verlässliche Antwort erhalten oder konnte nicht prüfen, ob das Protokoll eine erhaltene Route akzeptieren würde, daher wurde nichts gesendet und nichts ausgegeben. Einige der Börsen, die das Protokoll in diesem Netzwerk nutzt, wurden außerdem nicht angefragt, weil diese App sie von hier aus nicht anfragen kann. Ein erneuter Versuch gleich kann helfen; wenn es immer wieder passiert, wenden Sie sich an den Support.",
-      "routeMissingAnswers": "Nicht jede angefragte Börse hat rechtzeitig geantwortet, daher enthält die gesendete Route weniger Ausweichmöglichkeiten, als sie haben könnte. Scheitern die enthaltenen Preise bei der Ausführung der Transaktion, geht die Schließung in das Ausweichverfahren des Protokolls statt in einen Verkauf. Sie können sie in Ihrer Wallet weiterhin ablehnen."
+      "routeMissingAnswers": "Nicht jede angefragte Börse hat rechtzeitig geantwortet, daher enthält die gesendete Route weniger Ausweichmöglichkeiten, als sie haben könnte. Scheitern die enthaltenen Preise bei der Ausführung der Transaktion, geht die Schließung in das Ausweichverfahren des Protokolls statt in einen Verkauf. Sie können sie in Ihrer Wallet weiterhin ablehnen.",
+      "basketElsewhere": "Dieses Darlehen ist über seine Nachfrist hinaus und durch einen Korb von Vermögenswerten besichert. Ein Korbdarlehen zu schließen ist ein eigener Schritt auf den Verträgen, mit einem Verkaufsplan je Vermögenswert, und diese App sendet ihn noch nicht. Das heißt nicht, dass das Protokoll ihn ablehnt."
     },
     "recycling": {
       "title": "Recyclingkonto",
@@ -5477,7 +5486,8 @@
         "principalPriceUnread": "Wir konnten nicht lesen, ob der geliehene Vermögenswert einen Preis hat, daher ist dies aus, bis wir es können.",
         "nothingSet": "Kein Nachschießen ist eingestellt.",
         "nothingReserved": "Nichts ist reserviert.",
-        "notBasket": "Dieser Kredit hat einen einzigen Sicherheiten-Vermögenswert; sein Nachschießen wird auf der Reserve-Karte eingestellt."
+        "notBasket": "Dieser Kredit hat einen einzigen Sicherheiten-Vermögenswert; sein Nachschießen wird auf der Reserve-Karte eingestellt.",
+        "legPricesUnread": "Wir konnten nicht lesen, ob die Vermögenswerte dieses Korbs einen Preis haben; bis dahin ist dies ausgeschaltet."
       },
       "pickLeg": "Welchen Vermögenswert soll Ihre Reserve enthalten?",
       "pickLegHint": "Nur Vermögenswerte dieses Korbs mit Preis können ein Nachschießen aufnehmen. Sie können das später ändern, solange die Reserve leer ist.",
@@ -5529,7 +5539,8 @@
         "youCanLose": "Sicherheiten, die ein Nachschießen in den Korb verschiebt, sind ab dann Sicherheiten des Kredits. Ein Nachschießen reicht womöglich nicht, um eine Liquidation zu verhindern, wenn der Preis schnell fällt.",
         "fees": "Nur die Netzwerkgebühr für diese Transaktion.",
         "whenThisEnds": "Bis Sie es ausschalten, der Kredit schließt oder die Kreditnehmerposition an ein anderes Wallet geht."
-      }
+      },
+      "retryRead": "Erneut prüfen"
     },
     "chainOnlyCopy": {
       "title": "Diese Kopie der App liest nur die Chain",

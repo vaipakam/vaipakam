@@ -13,7 +13,7 @@
  * (`getLoanCollateral` less `getBasketRestHeld`). Nothing here guesses an
  * amount the chain does not hold for that side.
  *
- * The three reads name ONE block, so a claim landing between them never
+ * The reads name ONE block, so a claim landing between them never
  * mixes two states. A Diamond that does not route the record's view has
  * nothing recorded; any other failure of it is `unconfirmed`, never
  * "nothing". Once the record says slices remain, an amount that cannot be
@@ -33,10 +33,14 @@ export interface WaitingSlice {
 }
 
 /** What the chain holds for the lender's side now. `legs` is null when the
- *  record says slices remain but their amounts could not be read. */
+ *  record says slices remain but their amounts could not be read. `claimed`
+ *  is whether the lender's ordinary claim has run, from the claim's own
+ *  record; null when it could not be read. The slices are recorded at the
+ *  close-out, before any claim, so a recorded slice alone never means a claim
+ *  was tried: only `claimed` slices are ones a token refused. */
 export type SlicesRead =
   | { recorded: false }
-  | { recorded: true; legs: WaitingSlice[] | null }
+  | { recorded: true; claimed: boolean | null; legs: WaitingSlice[] | null }
   | 'unconfirmed';
 
 /** Each leg's slice: the leg record less the rest held for the borrower's
@@ -78,6 +82,19 @@ export async function readBasketSlices(
     return isFunctionDoesNotExistRevert(e) ? { recorded: false } : 'unconfirmed';
   }
   if (!recorded) return { recorded: false };
+  let claimed: boolean | null = null;
+  try {
+    const claim = (await publicClient.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'getClaimable',
+      args: [BigInt(loanId), true],
+      blockNumber,
+    } as never)) as { claimed?: boolean; 2?: boolean };
+    claimed = claim.claimed ?? claim[2] ?? null;
+  } catch {
+    // Unknown: neither "still to claim" nor "refused at the claim".
+  }
   try {
     const [, legs] = (await publicClient.readContract({
       address: diamond,
@@ -94,23 +111,38 @@ export async function readBasketSlices(
       args: [BigInt(loanId)],
       blockNumber,
     } as never)) as readonly [readonly `0x${string}`[], readonly bigint[]];
-    return { recorded: true, legs: slicesFromLegs(legs, assets.map((asset, i) => ({ asset, amount: amounts[i] }))) };
+    return { recorded: true, claimed, legs: slicesFromLegs(legs, assets.map((asset, i) => ({ asset, amount: amounts[i] }))) };
   } catch {
     // Any failure, a refusal included: the record already said slices remain.
-    return { recorded: true, legs: null };
+    return { recorded: true, claimed, legs: null };
   }
 }
 
+/** One slice that left the record: `amount` is what the record held for it and
+ *  gave up, `arrived` what the holder's vault measured. When a token takes a
+ *  charge on the move `arrived` is less, and the difference is not recorded
+ *  for anyone any more. */
+export interface HandedSlice {
+  asset: `0x${string}`;
+  amount: bigint;
+  arrived: bigint;
+}
+
+export interface SliceOutcome {
+  handedOver: HandedSlice[];
+  kept: WaitingSlice[];
+}
+
 /** What a transaction's receipt says about the lender slices of `loanId`:
- *  each slice that reached the holder's vault (the measured amount) and each
+ *  each slice that reached the holder's vault (recorded and measured) and each
  *  one whose token refused and stays recorded. Only the Diamond's own logs
  *  count. Pure. */
 export function sliceOutcome(
   logs: readonly Log[],
   diamond: `0x${string}`,
   loanId: bigint,
-): { handedOver: { asset: `0x${string}`; arrived: bigint }[]; kept: WaitingSlice[] } {
-  const handedOver: { asset: `0x${string}`; arrived: bigint }[] = [];
+): SliceOutcome {
+  const handedOver: HandedSlice[] = [];
   const kept: WaitingSlice[] = [];
   for (const log of logs) {
     if (log.address.toLowerCase() !== diamond.toLowerCase()) continue;
@@ -122,7 +154,11 @@ export function sliceOutcome(
     }
     if (ev.args.loanId !== loanId) continue;
     if (ev.eventName === 'BasketSliceHandedOver') {
-      handedOver.push({ asset: ev.args.asset as `0x${string}`, arrived: ev.args.arrived as bigint });
+      handedOver.push({
+        asset: ev.args.asset as `0x${string}`,
+        amount: ev.args.amount as bigint,
+        arrived: ev.args.arrived as bigint,
+      });
     } else if (ev.eventName === 'BasketSliceKept') {
       kept.push({ asset: ev.args.asset as `0x${string}`, amount: ev.args.amount as bigint });
     }
@@ -139,7 +175,8 @@ export function useBasketSlices(loanId: number, enabled: boolean) {
     enabled: enabled && Boolean(client) && loanId > 0,
     queryFn: () => readBasketSlices(client!, readChain.diamondAddress, loanId),
     refetchInterval: (q) =>
-      q.state.data === 'unconfirmed' || (typeof q.state.data === 'object' && q.state.data.recorded && q.state.data.legs === null)
+      q.state.data === 'unconfirmed' ||
+      (typeof q.state.data === 'object' && q.state.data.recorded && (q.state.data.legs === null || q.state.data.claimed === null))
         ? 30_000
         : false,
   });

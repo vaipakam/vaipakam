@@ -152,6 +152,26 @@ export function BasketTopUpCard({
   return <BasketTopUpBody loanId={loanId} read={read.data} busy={busy} setBusy={setBusy} />;
 }
 
+/** Funding is closed for now: why, and always the way back to the other
+ *  steps, which a closed funding step never blocks. */
+export function BlockedFunding({ text, busy, onBack, onRetry }: { text: string; busy: boolean; onBack: () => void; onRetry?: () => void }) {
+  return (
+    <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+      <p className="muted">{text}</p>
+      <div className="cluster" style={{ gap: 8 }}>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onBack}>
+          {copy.common.back}
+        </button>
+        {onRetry ? (
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onRetry}>
+            {copy.basketTopUp.retryRead}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function BasketTopUpBody({
   loanId,
   read,
@@ -392,9 +412,14 @@ function BasketTopUpBody({
 
       {mode === 'fund' ? (
         fundingVerdict.kind === 'retired' ? (
-          <p className="muted">{copy.autoExtend.reserve.retired(shortAddress(fundingVerdict.controller))}</p>
+          <BlockedFunding text={copy.autoExtend.reserve.retired(shortAddress(fundingVerdict.controller))} busy={busy} onBack={() => setMode(null)} />
         ) : fundingVerdict.kind === 'unread' ? (
-          <p className="muted">{protection.isLoading ? b.loading : copy.autoExtend.reserve.protectionUnknown}</p>
+          <BlockedFunding
+            text={protection.isFetching ? b.loading : copy.autoExtend.reserve.protectionUnknown}
+            busy={busy}
+            onBack={() => setMode(null)}
+            onRetry={protection.isFetching ? undefined : () => void protection.refetch()}
+          />
         ) : confirming && amount !== null && meta ? (
           <ConfirmReceipt
             busy={busy}

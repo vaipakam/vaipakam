@@ -66,6 +66,8 @@ function allGood(plan: readonly ForcedCloseReadEntry[]): MulticallSlot[] {
         return ok(46_725_021n);
       case 'loan':
         return ok(LOAN);
+      case 'collateral':
+        return ok([0, []]);
       case 'defaultable':
         return ok(true);
       case 'sequencer':
@@ -236,6 +238,7 @@ describe('forcedCloseFacts', () => {
       active: true,
       consentFromBoth: true,
       assetType: 'erc20',
+      collateralIsBasket: false,
       collateralIsNft: false,
       defaultable: true,
       sequencerHealthy: true,
@@ -503,5 +506,25 @@ describe('pairPriceOf', () => {
       pairPriceOf({ collateral: priced, principal: priced, collateralDecimals: undefined, principalDecimals: 6 }),
     ).toBeUndefined();
     expect(at(priced, ['0', 1n, 8])).toBeUndefined();
+  });
+});
+
+describe('the collateral shape in the aggregate (#4537)', () => {
+  const at = (answer: MulticallSlot, collateralAsset: string = ASSET) => {
+    const plan = planWith(ASSET);
+    const slots = allGood(plan).map((slot, i) =>
+      plan[i].key === 'collateral' ? answer : plan[i].key === 'loan' ? ok({ ...LOAN, collateralAsset }) : slot,
+    );
+    return forcedCloseFacts(plan, slots).collateralIsBasket;
+  };
+
+  it('is the view’s own answer', () => {
+    expect(at(ok([1, []]), `0x${'0'.repeat(40)}`)).toBe(true);
+    expect(at(ok([0, []]))).toBe(false);
+  });
+
+  it('is no basket when the view fails but a single asset is named, and unknown when none is', () => {
+    expect(at(fail)).toBe(false);
+    expect(at(fail, `0x${'0'.repeat(40)}`)).toBeUndefined();
   });
 });

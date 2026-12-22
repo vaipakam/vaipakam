@@ -29,7 +29,7 @@ import { useDiamondWrite } from '../contracts/diamond';
 import { useTokenMeta } from '../contracts/erc20';
 import { useActiveChain } from '../chain/useActiveChain';
 import { assertRecipientNotBarredLive } from '../data/sanctions';
-import { sliceOutcome, useBasketSlices } from '../data/basketSlices';
+import { sliceOutcome, useBasketSlices, type HandedSlice, type SliceOutcome } from '../data/basketSlices';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { beginFlow } from '../chainOnly/walletReads';
 
@@ -43,9 +43,54 @@ function SliceLine({ asset, amount }: { asset: `0x${string}`; amount: bigint }) 
   );
 }
 
-interface Outcome {
-  handedOver: { asset: `0x${string}`; arrived: bigint }[];
-  kept: { asset: `0x${string}`; amount: bigint }[];
+/** A slice that moved: what arrived, and, when a token took a charge on the
+ *  move, what did not and is recorded for nobody any more. */
+function HandedSliceLine({ slice }: { slice: HandedSlice }) {
+  const meta = useTokenMeta(slice.asset);
+  if (slice.arrived >= slice.amount || !meta.data) return <SliceLine asset={slice.asset} amount={slice.arrived} />;
+  const show = (n: bigint) => formatTokenAmountExact(n, meta.data!.decimals);
+  return (
+    <li>
+      {copy.basketSlices.arrivedShort(
+        show(slice.arrived),
+        show(slice.amount),
+        show(slice.amount - slice.arrived),
+        meta.data.symbol,
+      )}
+    </li>
+  );
+}
+
+/** What one transaction did with the lender's slices, from its receipt: the
+ *  one statement of it, for the claim and for a later collection. */
+export function SliceOutcomeLines({ outcome }: { outcome: SliceOutcome }) {
+  const t = copy.basketSlices;
+  return (
+    <div data-testid="basket-slices-outcome">
+      {outcome.handedOver.length > 0 ? (
+        <>
+          <p className="muted">{t.handedOverIntro}</p>
+          <ul>
+            {outcome.handedOver.map((s) => (
+              <HandedSliceLine key={`h-${s.asset}`} slice={s} />
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {outcome.kept.length > 0 ? (
+        <>
+          <p className="muted">{t.keptIntro}</p>
+          <ul>
+            {outcome.kept.map((s) => (
+              <SliceLine key={`k-${s.asset}`} asset={s.asset} amount={s.amount} />
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="muted">{t.allCollected}</p>
+      )}
+    </div>
+  );
 }
 
 export function BasketSlicesCard({
@@ -75,12 +120,13 @@ export function BasketSlicesCard({
   const queryClient = useQueryClient();
   const slices = useBasketSlices(loanId, enabled);
   const [error, setError] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [outcome, setOutcome] = useState<SliceOutcome | null>(null);
 
   if (!enabled) return null;
   const data = slices.data;
   const stillRecorded = data === 'unconfirmed' || (data !== undefined && data.recorded);
   if (!outcome && !stillRecorded) return null;
+  const claimed = data !== undefined && data !== 'unconfirmed' && data.recorded ? data.claimed : null;
   // After a retry the record is read again; until it arrives the old one is
   // not shown as still waiting.
   const showControls = stillRecorded && !(outcome && slices.isFetching);
@@ -115,39 +161,19 @@ export function BasketSlicesCard({
         <PackageOpen aria-hidden />
         <h3 style={{ margin: 0 }}>{t.title}</h3>
       </div>
-      {outcome ? (
-        <div data-testid="basket-slices-outcome">
-          {outcome.handedOver.length > 0 ? (
-            <>
-              <p className="muted">{t.handedOverIntro}</p>
-              <ul>
-                {outcome.handedOver.map((s) => (
-                  <SliceLine key={`h-${s.asset}`} asset={s.asset} amount={s.arrived} />
-                ))}
-              </ul>
-            </>
-          ) : null}
-          {outcome.kept.length > 0 ? (
-            <>
-              <p className="muted">{t.keptIntro}</p>
-              <ul>
-                {outcome.kept.map((s) => (
-                  <SliceLine key={`k-${s.asset}`} asset={s.asset} amount={s.amount} />
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="muted">{t.allCollected}</p>
-          )}
-        </div>
-      ) : null}
+      {outcome ? <SliceOutcomeLines outcome={outcome} /> : null}
       {/* Codex #4824 r6 — a partial outcome sits beside the controls: the
           retry stays on the refreshed record while any slice remains. */}
       {!showControls ? null : data === 'unconfirmed' ? (
         <p className="muted">{t.unconfirmed}</p>
       ) : (
         <>
-          <p className="muted">{t.body}</p>
+          {/* The slices are recorded at the close-out, so they are named as
+              refused, and a separate collection offered, only once the claim's
+              own record says it ran. */}
+          <p className="muted" data-testid="basket-slices-why">
+            {claimed === true ? t.body : claimed === false ? t.beforeClaim : t.claimUnread}
+          </p>
           {data && data.recorded && data.legs !== null ? (
             <ul data-testid="basket-slices-lines">
               {data.legs.map((s) => (
@@ -162,7 +188,7 @@ export function BasketSlicesCard({
               {error}
             </div>
           ) : null}
-          {!confirmOpen ? (
+          {claimed !== true ? null : !confirmOpen ? (
             <button
               type="button"
               className="btn btn-primary btn-sm"

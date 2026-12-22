@@ -2493,6 +2493,7 @@ export const copy = {
     closedNoPricedLeg: A('No collateral token in this basket has a price the protocol reads, so none can be the top-up token.'),
     closedNoLeg: B('Name the top-up token first.'),
     closedLegUnpriced: A('The top-up token has no price the protocol reads now, so the top-up cannot be set.'),
+    closedLegPricesUnread: A('Whether this basket’s collateral tokens have a price could not be read, so this step is not offered yet.'),
     closedLegPriceUnread: A('The top-up token’s price could not be read, so this step is not offered yet.'),
     closedPrincipalUnpriced: A('The lending token has no price the protocol reads now, so the top-up cannot be set.'),
     closedPrincipalPriceUnread: A('The lending token’s price could not be read, so this step is not offered yet.'),

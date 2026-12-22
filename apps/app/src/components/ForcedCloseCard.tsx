@@ -794,6 +794,18 @@ export function ForcedCloseCard({
       receipt: 'standard',
       incentive: null,
     },
+    'basket-elsewhere': {
+      body: copy.forcedClose.basketElsewhere,
+      // Reached only after `defaultable` answered true.
+      overdue: true,
+      // The body names no outcome, so there is none for a match to change.
+      matchRace: false,
+      actionBlock: false,
+      outcomeNote: null,
+      claimNote: null,
+      receipt: 'standard',
+      incentive: null,
+    },
     'blocked-no-consent': {
       body: copy.forcedClose.blockedNoConsent,
       overdue: true,

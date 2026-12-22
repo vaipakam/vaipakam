@@ -1822,7 +1822,7 @@
     },
     "basketRest": {
       "title": "Garantie panier retenue pour le côté emprunteur",
-      "body": "Ce prêt a été clôturé en partageant sa garantie de panier en nature. Les montants ci-dessous sont conservés pour le côté emprunteur. Votre réclamation d’emprunteur sur cette page les libère dans votre Vault comme solde libre.",
+      "body": "Les montants ci-dessous sont enregistrés pour le côté emprunteur de la garantie de panier de ce prêt. Votre réclamation d’emprunteur sur cette page les libère dans votre Vault en solde libre.",
       "unconfirmed": "La garantie panier retenue n’a pas pu être lue pour le moment. Rien n’a été envoyé ; elle est relue sous peu."
     },
     "basketSlices": {
@@ -1833,17 +1833,21 @@
       "action": "Réessayer la récupération",
       "confirmAction": "Confirmer — récupérer la garantie de panier",
       "handedOverIntro": "Déplacé dans votre Vault, tel que mesuré à l’arrivée :",
-      "keptIntro": "Refusé à nouveau par son token, et toujours enregistré pour vous :",
-      "allCollected": "Toutes les parts sont récupérées. Plus rien n’est enregistré pour le côté prêteur de ce prêt.",
+      "keptIntro": "Refusée par son token, et toujours enregistrée pour vous :",
+      "allCollected": "Chaque part tentée par cette transaction a été déplacée. Aucune n’est encore enregistrée pour le côté prêteur.",
       "keptAtClaim": "Une partie de la garantie de panier n’a pas pu être déplacée car son token l’a refusée. Elle reste enregistrée pour vous ; récupérez-la depuis la carte de cette page.",
       "receipt": {
-        "youReceive": "Chaque part dont le token accepte désormais le transfert, dans votre Vault comme solde libre. Une part encore refusée reste enregistrée pour un nouvel essai.",
+        "youReceive": "Chaque part dont le token accepte maintenant le mouvement, dans votre Vault en solde libre, mesurée à l’arrivée. Une part encore refusée reste enregistrée pour un essai ultérieur.",
         "youLock": "Rien.",
         "youMayOwe": "Seulement le gas réseau de cette transaction.",
-        "youCanLose": "Rien. Si toutes les parts sont encore refusées, la transaction est refusée et rien ne bouge.",
+        "youCanLose": "Si un token prélève des frais sur le mouvement, il arrive moins que la part enregistrée, et la partie manquante n’est pas enregistrée pour un essai ultérieur. Si toutes les parts sont encore refusées, la transaction est refusée et rien ne bouge.",
         "fees": "Aucuns.",
         "whenThisEnds": "Quand la transaction est confirmée."
-      }
+      },
+      "beforeClaim": "À la clôture de ce prêt, les parts ci-dessous de sa garantie de panier ont été enregistrées pour le côté prêteur. Votre réclamation de prêteur sur cette page les récupère avec tout ce qu’elle verse ; aucune étape séparée n’est nécessaire.",
+      "claimUnread": "Les parts ci-dessous sont enregistrées pour le côté prêteur. Nous n’avons pas pu lire si votre réclamation de prêteur a déjà eu lieu ; aucune étape séparée n’est donc proposée. La lecture reprend sous peu.",
+      "claimOutcomeTitle": "Garantie de panier issue de votre réclamation",
+      "arrivedShort": "{{arrived}} sur {{recorded}} {{symbol}} sont arrivés. Le token a retenu {{short}} {{symbol}} lors du mouvement, et cette partie n’est plus enregistrée pour vous."
     },
     "loanSale": {
       "receiptYouMayOwe": "Rien depuis votre portefeuille. Quand un acheteur accepte, le règlement est déduit de son paiement avant que le reste ne vous parvienne : l’écart de taux pour la durée restante, lorsque votre taux dépasse celui du prêt. Actuellement, ce serait ~{{amount}} {{sym}}.",
@@ -2073,7 +2077,10 @@
           "removing": "Retrait de l’approbation…",
           "lenderUnread": "Impossible de lire pour le moment si votre jeton de position de prêteur porte une approbation de transfert.",
           "borrowerUnread": "Impossible de lire pour le moment si votre jeton de position d’emprunteur porte une approbation de transfert."
-        }
+        },
+        "collateralUnread": "La garantie de ce prêt n’a pas pu être lue pour le moment ; elle n’est donc pas nommée ici.",
+        "basketBackClosed": "Ce qui est enregistré pour ce côté de la garantie de panier.",
+        "basketRecovered": "Ce que ce prêt a récupéré : le produit de la vente en {{asset}}, ou des parts de la garantie de panier elle-même, selon le règlement du défaut."
       },
       "loading": "Chargement de vos positions…",
       "openOffers": "Offres ouvertes",
@@ -2214,7 +2221,8 @@
         "whyDefaultLender": "Le prêt est en défaut — récupérez ce que le règlement du défaut a recouvré pour vous.",
         "whyDefaultBorrower": "Ce prêt est en défaut. Si la liquidation a laissé un surplus, vous pouvez le réclamer.",
         "whyInternalMatchBorrower": "Ce prêt s’est clôturé par matching interne — récupérez tout résiduel qui vous revient.",
-        "whyRepaidBorrower": "Vous avez remboursé ce prêt, votre garantie est donc libérée."
+        "whyRepaidBorrower": "Vous avez remboursé ce prêt, votre garantie est donc libérée.",
+        "basketSliceMayArriveShort": "Si un token du panier prélève des frais sur le mouvement, il arrive moins que sa part enregistrée, et la partie manquante ne pourra pas être réclamée plus tard."
       },
       "title": "Retraits",
       "lede": "Argent et actifs prêts à être récupérés.",
@@ -4187,7 +4195,8 @@
       "routeNoQuotePartlyConfigured": "Aucune des plateformes d’échange interrogées par cette application n’a donné de prix utilisable pour cette vente à l’instant, donc rien n’a été envoyé et rien n’a été dépensé. Certaines des plateformes que le protocole utilise sur ce réseau n’ont pas été interrogées, car cette application ne peut pas les interroger d’ici. Réessayer plus tard peut aider ; si cela se reproduit, contactez le support.",
       "routeSaleSizeChanged": "La quantité de garantie que cette vente doit vendre a changé pendant la collecte des prix, qui ne lui correspondent donc plus. Rien n’a été envoyé et rien n’a été dépensé. Confirmez à nouveau pour obtenir de nouveaux prix.",
       "routeUnverifiedPartlyConfigured": "L’application n’a pas obtenu de réponse fiable de chaque plateforme d’échange interrogée, ou n’a pas pu vérifier que le protocole accepterait une route reçue, donc rien n’a été envoyé et rien n’a été dépensé. Certaines des plateformes d’échange que le protocole utilise sur ce réseau n’ont pas non plus été interrogées, car cette application ne peut pas les interroger d’ici. Réessayer dans un instant peut aider ; si cela se reproduit, contactez le support.",
-      "routeMissingAnswers": "Toutes les plateformes d’échange interrogées par l’application n’ont pas répondu à temps, la route envoyée comporte donc moins de solutions de repli qu’elle pourrait. Si les prix qu’elle contient échouent à l’exécution de la transaction, la clôture passe par le mécanisme de repli du protocole au lieu d’une vente. Vous pouvez encore la refuser dans votre portefeuille."
+      "routeMissingAnswers": "Toutes les plateformes d’échange interrogées par l’application n’ont pas répondu à temps, la route envoyée comporte donc moins de solutions de repli qu’elle pourrait. Si les prix qu’elle contient échouent à l’exécution de la transaction, la clôture passe par le mécanisme de repli du protocole au lieu d’une vente. Vous pouvez encore la refuser dans votre portefeuille.",
+      "basketElsewhere": "Ce prêt a dépassé son délai de grâce et il est garanti par un panier d’actifs. Clôturer un prêt à panier est une étape à part sur les contrats, avec un plan de vente pour chaque actif, et cette application ne l’envoie pas encore. Cela ne veut pas dire que le protocole la refuse."
     },
     "recycling": {
       "title": "Compte de recyclage",
@@ -5477,7 +5486,8 @@
         "principalPriceUnread": "Nous n’avons pas pu lire si l’actif emprunté a un prix, c’est donc désactivé jusqu’à ce que nous le puissions.",
         "nothingSet": "Aucune recharge n’est réglée.",
         "nothingReserved": "Rien n’est réservé.",
-        "notBasket": "Ce prêt a un seul actif de garantie ; sa recharge se règle sur la carte de la réserve."
+        "notBasket": "Ce prêt a un seul actif de garantie ; sa recharge se règle sur la carte de la réserve.",
+        "legPricesUnread": "Nous n’avons pas pu lire si les actifs de ce panier ont un prix ; cette étape reste désactivée d’ici là."
       },
       "pickLeg": "Quel actif votre réserve doit-elle contenir ?",
       "pickLegHint": "Seuls les actifs du panier qui ont un prix peuvent recevoir une recharge. Vous pourrez changer plus tard tant que la réserve est vide.",
@@ -5529,7 +5539,8 @@
         "youCanLose": "La garantie qu’une recharge déplace vers le panier devient la garantie du prêt. Une recharge peut ne pas suffire à empêcher une liquidation si le prix chute vite.",
         "fees": "Seulement les frais de réseau de cette transaction.",
         "whenThisEnds": "Jusqu’à ce que vous la désactiviez, que le prêt se clôture ou que la position emprunteur passe à un autre portefeuille."
-      }
+      },
+      "retryRead": "Vérifier à nouveau"
     },
     "chainOnlyCopy": {
       "title": "Cette copie de l’application ne lit que la chaîne",

@@ -159,6 +159,11 @@ export type ForcedCloseReadiness =
    *  The other facts of the same read answered, so this is a refusal of that
    *  one figure and not a check still running. */
   | 'value-unread'
+  /** Past grace on a loan whose collateral is a BASKET (#4537). Its default
+   *  is a separate entry (`triggerBasketDefault`) with a sale plan per leg,
+   *  which this app does not send, so the card says so and offers nothing.
+   *  None of the single-collateral answers below describes it. */
+  | 'basket-elsewhere'
   /** A read this decision depends on has not answered, or failed.
    *
    *  Distinct from `not-yet` because they are opposite errors: showing
@@ -221,6 +226,10 @@ export interface ForcedCloseInput {
    *  branch (its explicit ERC-721 / ERC-1155 vault-withdraw legs),
    *  consent gate included. `undefined` = the loan is unread. */
   collateralIsNft: boolean | undefined;
+  /** The collateral is a basket of ERC-20 legs. The single-collateral reads
+   *  (KYC admission, match, prices, loan-to-value) do not answer for one.
+   *  `undefined` = unread. */
+  collateralIsBasket: boolean | undefined;
   /** `loan.riskAndTermsConsentFromBoth`, as stored at init.
    *
    *  Read on the in-kind ILLIQUID route only — the LTV-collapse route
@@ -305,8 +314,13 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // The lender-KYC gate is next in `triggerDefault`, ahead of the
   // repayment window (#2083), so a lender below the tier is refused
   // whether or not the loan is due yet.
-  if (input.lenderKycAdmitted === false) return 'blocked-kyc';
-  if (input.lenderKycAdmitted === undefined) return 'unknown';
+  // It values the single collateral, so it has no answer for a basket, and
+  // the basket's own entry is not one this app sends.
+  if (input.collateralIsBasket === undefined) return 'unknown';
+  if (!input.collateralIsBasket) {
+    if (input.lenderKycAdmitted === false) return 'blocked-kyc';
+    if (input.lenderKycAdmitted === undefined) return 'unknown';
+  }
 
   // THE REPAYMENT WINDOW COMES FIRST, and this order was inverted until
   // round 42 P2. `triggerDefault` rejects a pre-grace loan at line 249
@@ -329,6 +343,9 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // The chain's answer, never a local recomputation.
   if (input.defaultable === undefined) return 'unknown';
   if (!input.defaultable) return 'not-yet';
+
+  // Everything below is the single-collateral route.
+  if (input.collateralIsBasket) return 'basket-elsewhere';
 
   // BEFORE the pair's price — see the doc comment above. Still ahead of
   // every collateral question, because the price reads fail for
