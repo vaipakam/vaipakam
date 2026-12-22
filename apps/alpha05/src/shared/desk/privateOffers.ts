@@ -10,6 +10,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { canonicalOrderJson, parseStoredOrderJson } from '@vaipakam/lib/signedOfferWire';
+import { fillable, type SignedStanding } from './mySignedOrders';
 import { lapsesAt, orderHashOf } from './signedOrder';
 import { isPrivateOrder, linksFor, namesList, type PrivateLinkOffer } from './privateLink';
 
@@ -66,9 +67,9 @@ function listedFrom(raw: unknown, offer: Omit<PrivateLinkOffer, 'proof'>): Hex[]
   return linksFor(offer, raw as Hex[]) === null ? null : (raw as Hex[]);
 }
 
-/** #4811 — the kept orders that let one of `wallets` take them and have not
- *  lapsed by this device's clock: what a wallet taken off a shared list can
- *  still take, since a signed order keeps the wallets it was signed for. */
+/** #4811 — the kept orders signed for one of `wallets` that have not lapsed by
+ *  this device's clock. Only the chain says whether each can still be taken
+ *  (it may be filled or cancelled): `lettingNow` sorts them by that. */
 export function ordersLetting(kept: readonly KeptPrivateOffer[], wallets: readonly string[], nowMs: number): KeptPrivateOffer[] {
   const of = new Set(wallets.map((w) => w.toLowerCase()));
   return kept.filter((k) => {
@@ -76,6 +77,21 @@ export function ordersLetting(kept: readonly KeptPrivateOffer[], wallets: readon
     if (lapse !== null && lapse * 1000 <= nowMs) return false;
     return of.has(k.order.allowedTaker) || (k.listed ?? []).some((w) => of.has(w.toLowerCase()));
   });
+}
+
+/** #4811 — of the orders signed for a wallet, how many the chain holds as
+ *  still takeable and how many it could not be asked about. One filled,
+ *  cancelled or lapsed is in neither. `standings` is null when the read gave
+ *  no current answer. */
+export function lettingNow(orders: readonly KeptPrivateOffer[], standings: ReadonlyMap<Hex, SignedStanding> | null): { open: number; unread: number } {
+  let open = 0;
+  let unread = 0;
+  for (const o of orders) {
+    const s = standings?.get(o.orderHash) ?? 'unread';
+    if (fillable(s)) open++;
+    else if (s === 'unread') unread++;
+  }
+  return { open, unread };
 }
 
 /** A stored list read back, keeping only rows that still read as a private

@@ -5575,6 +5575,8 @@ export const copy = {
     removed: B('Removed in this version'),
     removedNote: A('Removing a wallet from a list does not change offers already sent: each offer keeps the wallets it was signed for. The wallets stay in your contacts unless you remove them.'),
     ordersStillLet: A('{{count}} private order(s) you signed on this network still let a removed wallet take them. A signed order keeps the wallets it was signed for; only a cancel on the chain stops it.'),
+    ordersMayLet: A('{{count}} private order(s) you signed on this network name a removed wallet, but where the chain stands on them could not be read, so whether it can still take them is not known. A signed order keeps the wallets it was signed for.'),
+    ordersChecking: B('Checking the private orders you signed that name a removed wallet…'),
     ordersPlace: B('See your private orders'),
     removeContactsToo: B('Also remove these from my contacts'),
     removedFromContacts: B('Removed from your contacts on this device.'),

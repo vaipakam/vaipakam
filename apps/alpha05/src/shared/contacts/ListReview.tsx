@@ -47,7 +47,7 @@ export function ListReview({ signed, copy }: { signed: SignedList; copy: CopyAcc
 function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }) {
   const { text, format } = copy;
   const client = usePublicClient();
-  const { address, chainId } = useAccount();
+  const { address } = useAccount();
   const own = (address as Hex | undefined) ?? null;
   const contacts = useContacts();
   const kept = useKeptLists();
@@ -214,8 +214,8 @@ function ListReviewOf({ signed, copy }: { signed: SignedList; copy: CopyAccess }
           </button>
         </p>
       )}
-      {done === 'imported' && removedAtImport.length > 0 && own !== null && chainId !== undefined && (
-        <OrdersStillLetting chainId={chainId} account={own} wallets={removedAtImport.map((w) => w.wallet)} copy={copy} />
+      {done === 'imported' && removedAtImport.length > 0 && (
+        <OrdersStillLetting wallets={removedAtImport.map((w) => w.wallet)} />
       )}
       {removedGone && <p className="tier-b" role="status">{text('sharedList.removedFromContacts')}</p>}
     </div>

@@ -8,7 +8,7 @@ The order itself carries one value standing for the whole list, never the list. 
 
 The review also says what a link does reveal. Someone holding one can tell roughly how many wallets are on the list, and may be able to check whether an address they already know is one of them. A wallet given the first turn is written in the order, so everyone with a link can find its address.
 
-The wallets behind each list are kept on the maker's device only, with the order, so the links can be shown again. When a wallet is taken off a shared list, the app now says if any private order signed on that device still lets it take one, and points to where that order can be cancelled on the chain. A signed order keeps the wallets it was signed for.
+The wallets behind each list are kept on the maker's device only, with the order, so the links can be shown again. When a wallet is taken off a shared list, the app now asks the chain whether any private order signed on that device can still be taken by it, says so (or that it could not tell), and points to where that order can be cancelled. A signed order keeps the wallets it was signed for.
 
 No change to what moves at a fill or when: nothing is set aside at signing, and a fill draws the maker's side from the maker's own vault, as for any signed order. Advances #4811.
 

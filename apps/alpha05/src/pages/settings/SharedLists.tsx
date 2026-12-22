@@ -185,7 +185,7 @@ export function SharedLists() {
         </ul>
       )}
       {own !== null && removed !== null && sameWallet(removed.owner, own.account) && (
-        <OrdersStillLetting chainId={own.chainId} account={own.account} wallets={removed.wallets} copy={copy} />
+        <OrdersStillLetting wallets={removed.wallets} />
       )}
       {own === null ? (
         <p className="tier-b" data-testid="shared-lists-connect">{text('sharedList.yoursConnect')}</p>

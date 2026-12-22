@@ -39,8 +39,10 @@ afterEach(() => {
 
 function Host() {
   const [value, setValue] = useState<TicketInput>({ ...DEFAULT_TICKET, mode: 'private', takers: 'several' });
-  input = value;
-  return createElement(SeveralTakers, { input: value, set: (p) => setValue({ ...value, ...p }), viewer: ME, copy });
+  return createElement(SeveralTakers, { input: value, set: (p) => {
+    input = { ...value, ...p };
+    setValue(input);
+  }, viewer: ME, copy });
 }
 const render = () => act(() => root.render(createElement(MemoryRouter, null, createElement(Host))));
 const q = (id: string) => container.querySelector(`[data-testid="${id}"]`);

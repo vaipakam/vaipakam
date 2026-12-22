@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { signedTakerStage } from '@vaipakam/lib/signedOfferWire';
 import { copy as COPY } from '../../content/copy';
 import { bookOrderFromLink, linksFor, linkWallet, parsePrivateLink, privateLink, privateLinkFragment } from './privateLink';
-import { keepPrivateOffer, keptFrom, ordersLetting, resetPrivateOffersCache } from './privateOffers';
+import { keepPrivateOffer, keptFrom, lettingNow, ordersLetting, resetPrivateOffersCache } from './privateOffers';
 import { signBlockers, signDraftFrom, signNewReceipt } from './signNew';
 import { fillAuth } from './signedFill';
 import { checkTicket, DEFAULT_TICKET, firstTurn, listOpenAt, listOpenAtForExpiry, openToAllAt, severalChoices, tickAll, ticketDraft, ticketTakers, type TicketContext, type TicketInput } from './ticket';
@@ -178,5 +178,17 @@ describe('list orders kept on this device (#4811)', () => {
     expect(ordersLetting(kept(), [BEN], now)).toHaveLength(1);
     expect(ordersLetting(kept(), [DOT], now)).toHaveLength(0);
     expect(ordersLetting(kept(), [CAY], now + 7 * 86_400_000)).toHaveLength(0);
+  });
+
+  it('counts only the orders the chain holds as takeable, and never guesses an unread one', () => {
+    const [a, b] = [draft(), draft({ first: BEN })];
+    keepPrivateOffer({ ...offerOf(a), listed: a.listed }, 1);
+    keepPrivateOffer({ ...offerOf(b), listed: b.listed }, 2);
+    const orders = ordersLetting(kept(), [CAY], Number(NOW) * 1000);
+    expect(orders).toHaveLength(2);
+    expect(lettingNow(orders, new Map([[a.orderHash, 'open'], [b.orderHash, 'used']]))).toEqual({ open: 1, unread: 0 });
+    expect(lettingNow(orders, new Map([[a.orderHash, 'nonce-cancelled'], [b.orderHash, 'lapsed']]))).toEqual({ open: 0, unread: 0 });
+    expect(lettingNow(orders, new Map([[a.orderHash, 'open']]))).toEqual({ open: 1, unread: 1 });
+    expect(lettingNow(orders, null)).toEqual({ open: 0, unread: 2 });
   });
 });
