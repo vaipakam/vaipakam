@@ -14,15 +14,22 @@ import {
   buildReport,
   declarationsOf,
   ledgerProblems,
+  marksReader,
   normalize,
+  partHash,
+  partsOf,
+  piecesOf,
+  unitDeclarations,
 } from '../../../contracts/script/review-coverage.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(HERE, 'fixtures', 'review-coverage');
 const UNITS = JSON.parse(readFileSync(join(FIXTURE, 'ast.json'), 'utf8')).units;
-const decls = (file) => declarationsOf(file, UNITS[file], readFileSync(join(FIXTURE, file)));
-/** The entry check's own rules, as they will run once the dependency-aware hash (#4007) lands. */
-const lp = (ledger, at) => ledgerProblems(ledger, at, { hashRulePending: null });
+const ALL = unitDeclarations(Object.values(UNITS), (p) => readFileSync(join(FIXTURE, p)));
+const decls = (file) => ALL.filter((d) => d.path === file);
+const lp = (ledger, at) => ledgerProblems(ledger, at);
+/** Each mark made in one contract. */
+const made = (contract, ...marks) => ({ contracts: Object.fromEntries(marks.map((m) => [m, contract])) });
 const fn = (file, name) => decls(file).find((d) => d.label.endsWith(`.${name}`));
 
 test('normalize drops comments and spacing but keeps string literals and token boundaries', () => {
@@ -89,16 +96,10 @@ test('the report: code with all four marks over all code, each mark beside it, e
   assert.match(r.limit, /not every combination/);
 });
 
-test('until the dependency-aware hash lands (#4007), any ledger entry is refused; an empty ledger passes', () => {
-  const [d] = decls('src/Original.sol');
-  assert.match(ledgerProblems({ entries: { [d.hash]: { reader: 'R1', commit: 'abcdef1' } } }, () => new Set([d.hash]))[0], /#4007/);
-  assert.deepEqual(ledgerProblems({ entries: {} }, () => new Set()), []);
-});
-
 test('a cross-review mark made by the first reader thread, or naming no thread, is refused (§10.27)', () => {
   const [d] = decls('src/Original.sol');
-  const at = new Set([d.hash]);
-  const e = { reader: 'R1', readerThread: 't-a', crossReview: 'X1', commit: 'abcdef1' };
+  const at = [d];
+  const e = { reader: 'R1', readerThread: 't-a', crossReview: 'X1', commit: 'abcdef1', ...made('Original', 'reader', 'crossReview') };
   assert.match(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-a' } } }, () => at).join(), /cross review was made by the thread that made the first reader pass/);
   assert.match(lp({ entries: { [d.hash]: e } }, () => at).join(), /names no thread/);
   assert.deepEqual(lp({ entries: { [d.hash]: { ...e, crossReviewThread: 't-b' } } }, () => at), []);
@@ -116,11 +117,11 @@ test('the launch-check shape: covered, total, uncovered[{declaration, ownerAccep
 });
 
 test('entry check: a hash that matches no declaration at its commit is refused (design §10.4)', () => {
-  const at = new Set(decls('src/Original.sol').map((d) => d.hash));
+  const at = decls('src/Original.sol');
   const good = fn('src/Original.sol', 'add(uint256)').hash;
   const stale = fn('src/Edited.sol', 'add(uint256)').hash;
   const p = lp(
-    { entries: { [good]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1' }, [stale]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1' } } },
+    { entries: { [good]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1', ...made('Original', 'reader', 'reviewer') }, [stale]: { reader: 'R1', reviewer: 'V1', commit: 'abcdef1' } } },
     () => at,
   );
   assert.equal(p.length, 1);
@@ -133,14 +134,14 @@ test('entry check: a hash that matches no declaration at its commit is refused (
 
 test('entry check: a reader mark by the thread that wrote the fix is refused (design §10.11)', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
-  const at = new Set([good]);
+  const at = decls('src/Original.sol');
   const p = lp({ entries: { [good]: { reader: 'R1', readerThread: 't-a', fixThread: 't-a', commit: 'abcdef1' } } }, () => at);
   assert.match(p[0], /thread that wrote the fix/);
 });
 
 test('entry check: a reviewer mark recorded while the latest planted-fault run has a miss is refused (design §10.13)', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
-  const at = new Set([good]);
+  const at = decls('src/Original.sol');
   const ledger = {
     plantedRuns: [{ id: 'P1', at: '2026-11-22T00:00:00Z', missed: 1 }],
     entries: { [good]: { reviewer: 'V2', commit: 'abcdef1', recordedAt: '2026-11-23T00:00:00Z' } },
@@ -150,7 +151,7 @@ test('entry check: a reviewer mark recorded while the latest planted-fault run h
 
 test('entry check: the ledger holds marks only, never a finding', () => {
   const good = fn('src/Original.sol', 'add(uint256)').hash;
-  const p = lp({ entries: { [good]: { reader: 'R1', commit: 'abcdef1', finding: 'x' } } }, () => new Set([good]));
+  const p = lp({ entries: { [good]: { reader: 'R1', commit: 'abcdef1', finding: 'x' } } }, () => decls('src/Original.sol'));
   assert.match(p[0], /unknown field finding/);
 });
 
@@ -493,9 +494,139 @@ test('file-level declarations go with the first non-interface contract in their 
 });
 
 test('a slice of one declaration over the limit is refused, never reviewed whole (§3.2)', () => {
-  const big = { name: 'L', limit: 1000, slices: [{ lines: 5476, oversize: true, declarations: [{ path: 'src/L.sol', label: 'L.Storage', kind: 'StructDefinition' }] }, { lines: 10, oversize: false, declarations: [] }] };
-  assert.throws(() => requireReviewableSlice(big, 0), /split it at its fields \(#4008\)/);
-  assert.doesNotThrow(() => requireReviewableSlice(big, 1));
-  big.slices[0].declarations[0].kind = 'FunctionDefinition';
+  const big = { name: 'L', limit: 1000, slices: [{ lines: 1200, oversize: true, declarations: [{ path: 'src/L.sol', label: 'L.f()', kind: 'FunctionDefinition' }] }, { lines: 10, oversize: false, declarations: [] }] };
   assert.throws(() => requireReviewableSlice(big, 0), /split it in the source/);
+  assert.doesNotThrow(() => requireReviewableSlice(big, 1));
+});
+
+// ─── The dependency-aware hash (#4007, design §2.1) and struct parts (#4008, §3.2) ──
+
+const tree = (name) => {
+  const root = join(HERE, 'fixtures', 'declaration-hash', name);
+  return unitDeclarations(Object.values(JSON.parse(readFileSync(join(root, 'ast.json'), 'utf8')).units), (p) => readFileSync(join(root, p)));
+};
+const BEFORE = tree('before');
+const EDITED = tree('edited');
+const MOVED = tree('moved');
+const at = (list, label) => {
+  const found = list.filter((d) => d.label === label);
+  assert.equal(found.length, 1, `one ${label}`);
+  return found[0];
+};
+/** The hash a declaration has in one contract. */
+const hashIn = (list, label, contract) => at(list, label).hashes.find((h) => h.contracts.includes(contract)).hash;
+
+test('hash: an edit to a modifier changes every function that names it and no function that does not (§10.1)', () => {
+  assert.notEqual(hashIn(EDITED, 'Guarded.authorize(address)', 'Two'), hashIn(BEFORE, 'Guarded.authorize(address)', 'Two'));
+  assert.equal(hashIn(EDITED, 'Guarded.plain(uint256)', 'Two'), hashIn(BEFORE, 'Guarded.plain(uint256)', 'Two'));
+  assert.equal(hashIn(EDITED, 'Guarded.isOpen()', 'Two'), hashIn(BEFORE, 'Guarded.isOpen()', 'Two'));
+  assert.equal(hashIn(EDITED, 'Three.authorize(address)', 'Three'), hashIn(BEFORE, 'Three.authorize(address)', 'Three'), 'another contract\'s modifier of the same name');
+});
+
+test('hash: an edited constant, and a function bound by `using`, change the code that names them', () => {
+  assert.notEqual(hashIn(EDITED, 'Guarded.step(uint256)', 'Two'), hashIn(BEFORE, 'Guarded.step(uint256)', 'Two'));
+  assert.notEqual(hashIn(EDITED, 'Guarded.bound(uint256)', 'Two'), hashIn(BEFORE, 'Guarded.bound(uint256)', 'Two'));
+});
+
+test('hash: the same text behind two different modifiers is two items (§10.1)', () => {
+  assert.notEqual(hashIn(BEFORE, 'Guarded.authorize(address)', 'Two'), hashIn(BEFORE, 'Three.authorize(address)', 'Three'));
+});
+
+test('hash: inherited code has one hash per contract whose override differs, and one where none does (§10.1)', () => {
+  const open = at(BEFORE, 'Guarded.isOpen()');
+  assert.deepEqual(open.hashes.map((h) => h.contracts), [['One'], ['Two']]);
+  assert.deepEqual(at(BEFORE, 'Guarded.authorize(address)').hashes.map((h) => h.contracts), [['One', 'Two']]);
+  assert.equal(piecesOf(open, 1000).length, 2, 'each meaning owes its own marks');
+  // A mark on one meaning is not a mark on the other.
+  const r = buildReport(BEFORE, { entries: { [hashIn(BEFORE, 'Guarded.isOpen()', 'One')]: { reader: 'R1' } } }, {});
+  const rows = r.uncovered.filter((u) => u.declaration.endsWith(':Guarded.isOpen()'));
+  assert.deepEqual(rows.map((u) => [u.contracts[0], u.marks.reader]), [['One', true], ['Two', false]]);
+});
+
+test('hash: `LibX.f` folds in nothing; a library an import renamed folds in which library it is (§2.1)', () => {
+  assert.notEqual(hashIn(EDITED, 'LibX.f(uint256)', 'LibX'), hashIn(BEFORE, 'LibX.f(uint256)', 'LibX'), 'the library function itself changed');
+  assert.equal(hashIn(EDITED, 'Four.named(uint256)', 'Four'), hashIn(BEFORE, 'Four.named(uint256)', 'Four'));
+  assert.notEqual(hashIn(EDITED, 'Four.renamed(uint256)', 'Four'), hashIn(BEFORE, 'Four.renamed(uint256)', 'Four'), 'X is now another library, with the same text around it');
+});
+
+test('hash: code moved to another file, with what it names unchanged, keeps its hash (§10.1)', () => {
+  for (const label of ['authorize(address)', 'isOpen()', 'step(uint256)', 'bound(uint256)', 'plain(uint256)', 'modifier onlyOwner()']) {
+    assert.equal(hashIn(MOVED, `Guarded.${label}`, 'Facet'), hashIn(BEFORE, `Guarded.${label}`, 'Two'), label);
+  }
+});
+
+test('hash: functions that call each other change together, and stay two items', () => {
+  const h = (list, f) => hashIn(list, `LibLoop.${f}(uint256)`, 'LibLoop');
+  assert.notEqual(h(EDITED, 'odd'), h(BEFORE, 'odd'));
+  assert.notEqual(h(EDITED, 'even'), h(BEFORE, 'even'), 'even calls the edited odd');
+  assert.notEqual(h(BEFORE, 'even'), h(BEFORE, 'odd'));
+});
+
+test('hash: the report lists every place a reviewed hash sits', () => {
+  const d = at(BEFORE, 'Guarded.plain(uint256)');
+  const r = buildReport(BEFORE, { entries: { [d.hash]: { reader: 'R1', ...made('One', 'reader') } } }, {});
+  assert.deepEqual(r.places.map((p) => [p.reviewedIn.reader, p.at.map((x) => x.contract)]), [['One', ['One', 'Two']]]);
+});
+
+test('entry check: each mark names a contract that carries the code at the commit', () => {
+  const h = hashIn(BEFORE, 'Guarded.isOpen()', 'One');
+  const p = (e) => lp({ entries: { [h]: { reader: 'R1', commit: 'abcdef1', ...e } } }, () => BEFORE);
+  assert.deepEqual(p(made('One', 'reader')), []);
+  assert.match(p({})[0], /reader mark names no contract/);
+  assert.match(p(made('Two', 'reader'))[0], /Two does not carry it/, 'the other meaning');
+});
+
+const BIG = at(BEFORE, 'LibStore.Big');
+
+test('parts: a struct over the limit is cut at its fields, in order, whole and once, each part inside the limit (§3.2)', () => {
+  assert.equal(partsOf(BIG, 1000).length, 1);
+  const parts = partsOf(BIG, 4);
+  assert.deepEqual(parts.map((p) => p.range), [[1, 2], [3, 4], [5, 5]]);
+  assert.ok(parts.length > 1 && parts.every((p) => p.lines <= 4 && p.of === BIG.hash));
+  assert.equal(parts[0].start, BIG.start);
+  assert.equal(parts.at(-1).end, BIG.end);
+  for (let i = 1; i < parts.length; i++) {
+    assert.equal(parts[i].start, parts[i - 1].end);
+    assert.equal(parts[i].range[0], parts[i - 1].range[1] + 1);
+  }
+  assert.equal(new Set(parts.map((p) => p.hash)).size, parts.length);
+  const src = readFileSync(join(HERE, 'fixtures', 'declaration-hash', 'before', BIG.path));
+  assert.match(src.subarray(parts[0].start, parts[0].end).toString(), /uint256 b; \/\/ beside b\n$/, 'a comment beside a field stays with it');
+});
+
+const part = (d, first, last, marks) => [partHash(d.hash, first, last), { of: d.hash, fields: [first, last], commit: 'abcdef1', ...Object.fromEntries(marks.map((m) => [m, 'R1'])), ...made('LibStore', ...marks) }];
+const FOUR = ['reader', 'reviewer', 'specification', 'crossReview'];
+
+test('parts: not covered while any part lacks a mark, nor after an edit to any field (§10.34)', () => {
+  const ledger = (entries) => ({ sizeLimit: { lines: 4 }, entries: Object.fromEntries(entries) });
+  const rows = (list, l) => buildReport(list, l, {}).uncovered.filter((u) => u.declaration.includes(':LibStore.Big'));
+  const count = partsOf(BIG, 4).length;
+  assert.equal(rows(BEFORE, ledger([])).length, count, 'the report counts the parts');
+  assert.equal(rows(BEFORE, ledger([part(BIG, 1, 2, FOUR)])).length, count - 1);
+  assert.ok(rows(BEFORE, ledger([part(BIG, 1, 2, FOUR), part(BIG, 3, 5, FOUR.slice(0, 3))])).length > 0, 'one mark missing');
+  const all = ledger([part(BIG, 1, 2, FOUR), part(BIG, 3, 5, FOUR)]);
+  assert.deepEqual(rows(BEFORE, all), []);
+  assert.equal(rows(EDITED, all).length, count, 'an edit to one field takes every part\'s marks');
+});
+
+test('parts: marks outlive a change of the size limit', () => {
+  const entries = Object.fromEntries([part(BIG, 1, 2, FOUR), part(BIG, 3, 5, FOUR)]);
+  const marks = marksReader(entries);
+  for (const limit of [1000, 7, 3]) for (const p of partsOf(BIG, limit)) assert.ok(marks(p).reader && marks(p).crossReview, `${limit}: ${p.label}`);
+});
+
+test('parts: an entry that is not a run of the struct\'s fields is refused', () => {
+  const p = (key, e) => lp({ entries: { [key]: e } }, () => BEFORE);
+  const [key, e] = part(BIG, 1, 2, ['reader']);
+  assert.deepEqual(p(key, e), []);
+  assert.match(p(key, { ...e, fields: [1, 3] })[0], /not a run of fields/);
+  assert.match(p(...part(BIG, 4, 9, ['reader']))[0], /not a run of fields/);
+  assert.match(p(key, { ...e, of: undefined })[0], /not a run of fields/);
+});
+
+test('parts: a head records a part by name, and it is found and cut again there', () => {
+  const [first] = partsOf(BIG, 4);
+  const byPath = new Map([[BIG.path, BEFORE.filter((d) => d.path === BIG.path)]]);
+  const u = unitFromRecord({ unit: 'LibStore', slice: 1, of: 2, limit: 4, members: [[first.path, first.label]] }, { unit: 'LibStore', slice: 1 }, { byPath });
+  assert.deepEqual(u.slices[0].declarations.map((d) => [d.start, d.end]), [[first.start, first.end]]);
 });
