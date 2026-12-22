@@ -2779,6 +2779,8 @@
       "needMoreBy": "Sie benötigen etwa {{shortBy}} mehr {{asset}}, um fortzufahren.",
       "requiredAssetFallback": "das erforderliche Asset",
       "approvalCleanupFailed": "Außerdem: Die für diesen Schritt erteilte Ausgabefreigabe konnte nicht zurückgesetzt werden. Prüfen Sie die Freigaben für diesen Token in Ihrer Wallet.",
+      "approvalPuttingBack": "Die von Ihnen erteilte Freigabe wurde nicht genutzt. Ihre Wallet bittet Sie jetzt, sie auf den vorherigen Stand zurückzusetzen.",
+      "approvalKeptUnconfirmed": "Die Transaktion wurde gesendet, ihr Ergebnis ist aber noch nicht bekannt. Die Freigabe, die sie benötigt, wurde deshalb belassen. Prüfen Sie die Transaktion in Ihrer Wallet, bevor Sie es erneut versuchen.",
       "partialOverPrincipal": "Das deckt den gesamten verbleibenden Betrag des Kredits ab. Verwenden Sie stattdessen „Diesen Kredit zurückzahlen“ — damit wird der Kredit ordnungsgemäß abgeschlossen und Ihre Sicherheit freigegeben.",
       "notAToken": "Diese Adresse sieht nicht nach einem Token in diesem Netzwerk aus. Prüfen Sie sie noch einmal oder wählen Sie ein vorgeschlagenes Asset.",
       "walletConnectFirst": "Verbinden Sie zuerst eine Wallet auf einem unterstützten Netzwerk.",

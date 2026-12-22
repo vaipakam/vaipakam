@@ -57,7 +57,8 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { useMode } from '../app/ModeContext';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { readPositionHolder, readPositionOwner, readPositionRoute } from '../contracts/positionNft';
-import { ensureAllowance, useTokenBalance, useTokenMeta, trackApproval } from '../contracts/erc20';
+import { ensureAllowance, useTokenBalance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
   formatBpsAsPercent,
   formatDate,
@@ -180,14 +181,6 @@ type ConfirmSurface =
   | 'basket-slices'
   | 'forced-close';
 
-
-/** #2406 r4 — a flow stopped after its approval mined gives the approval
- *  back (`trackApproval().unwind`); when that cleanup itself fails, the
- *  failure is APPENDED to the reason the flow stopped — never swallowed,
- *  never replacing it. */
-async function withCleanup(unwound: Promise<boolean>, message: string): Promise<string> {
-  return (await unwound) ? message : `${message} ${copy.errors.approvalCleanupFailed}`;
-}
 
 /** #2406 r3 — what a surface a refinance request would strand shows in
  *  place of its action while the page does not KNOW whether one is open
@@ -2129,18 +2122,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     return null;
   })();
 
+  // What the end of a step that approved says and holds (`withApprovals`).
+  const approvalUi = { setError, setBusy: (on: boolean) => setPhase(on ? 'pending' : null) };
+
   async function run(kind: Exclude<Action, null>) {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, (flow) => runSteps(flow, kind));
+  }
+
+  async function runSteps(flow: ApprovalFlow, kind: Exclude<Action, null>) {
     if (!address || !walletChain || !walletClient || !publicClient) return;
-    // #2406 r4 — what the repay's approval did, so a late gate that stops
-    // the write after it mined gives it back (`trackApproval`).
-    const approval = trackApproval();
-    const unwindClients = {
-      publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
     // Accepted-sale completion window (Codex #1511 r4 P1 + r5 P1): a
     // repay here terminalizes the loan and permanently strands the
     // buyer's recovery completion. Cached fast-path, then a LIVE
@@ -2228,7 +2218,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             owner: address,
             spender: walletChain.diamondAddress,
             amount: plan.pull.approve,
-            ...approval.hooks(plan.pull.token),
           });
         }
         setPhase('submitting');
@@ -2241,7 +2230,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           const blockedLate = await assertSaleSettlementSafe();
           if (blockedLate) {
             setPhase(null);
-            setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
+            setError(blockedLate);
             return;
           }
         }
@@ -2319,8 +2308,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
       void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
     } catch (err) {
-      // A no-op unless the repay's approval mined (claims approve nothing).
-      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
+      setError(captureTxError(err));
     } finally {
       setPhase(null);
     }
@@ -2343,7 +2331,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     ? `${formatTokenAmountExact(interest, principal.decimals)} ${principal.symbol}`
     : '…';
   async function runAddCollateral() {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, runAddCollateralSteps);
+  }
+
+  async function runAddCollateralSteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !walletClient || !publicClient || !collateralMeta.data) return;
     // #2390 — the exact amount the receipt showed; never re-parsed here.
     const wei = collateralInputWei;
@@ -2577,17 +2568,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   }
 
   async function runPartialRepay() {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, runPartialRepaySteps);
+  }
+
+  async function runPartialRepaySteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !walletClient || !publicClient || !principalMeta.data) return;
-    // #2406 r4 — what this attempt's approval did, so the late gate (or
-    // a failed write) gives it back rather than leaving it standing.
-    const approval = trackApproval();
-    const unwindClients = {
-      publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
     // #2390 — the exact amount the receipt showed; never re-parsed here.
     const wei = partialInputWei;
     if (wei === null) return;
@@ -2738,7 +2723,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         owner: address,
         spender: walletChain.diamondAddress,
         amount: required,
-        ...approval.hooks(row.lendingAsset as `0x${string}`),
       });
       setPhase('submitting');
       // LATE re-gate (Codex #1511 r10 P1): the entry gate ran before
@@ -2750,8 +2734,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         const blockedLate = await assertBorrowerSettlementSafe();
         if (blockedLate) {
           setPhase(null);
-          // #2406 r4 — the approval above has mined: give it back.
-          setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
+          setError(blockedLate);
           return;
         }
       }
@@ -2769,24 +2752,18 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['loanRisk'] });
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
     } catch (err) {
-      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
+      setError(captureTxError(err));
     } finally {
       setPhase(null);
     }
   }
 
   async function runPreclose() {
-    const flow = beginFlow();
+    await withApprovals(approvalUi, runPrecloseSteps);
+  }
+
+  async function runPrecloseSteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !walletClient || !publicClient || !principalMeta.data) return;
-    // #2406 r4 — what this attempt's approval did, so the late gate (or
-    // a failed write) gives it back rather than leaving it standing.
-    const approval = trackApproval();
-    const unwindClients = {
-      publicClient,
-      walletClient,
-      owner: address,
-      spender: walletChain.diamondAddress,
-    };
     // NOTE deliberately NO guard for a LIVE/expired listing here
     // (Codex #1511 r2): `precloseDirect` carries no
     // `loanToSaleOfferId` check on-chain — the listing's hold is on
@@ -2840,7 +2817,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           owner: address,
           spender: walletChain.diamondAddress,
           amount: plan.pull.approve,
-          ...approval.hooks(plan.pull.token),
         });
       }
       setPhase('submitting');
@@ -2853,8 +2829,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         const blockedLate = await assertBorrowerSettlementSafe();
         if (blockedLate) {
           setPhase(null);
-          // #2406 r4 — the approval above has mined: give it back.
-          setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), blockedLate));
+          setError(blockedLate);
           return;
         }
       }
@@ -2870,7 +2845,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
     } catch (err) {
-      setError(await withCleanup(approval.unwind({ ...unwindClients, flow }), captureTxError(err)));
+      setError(captureTxError(err));
     } finally {
       setPhase(null);
     }

@@ -2779,6 +2779,8 @@
       "needMoreBy": "Il vous manque environ {{shortBy}} {{asset}} pour continuer.",
       "requiredAssetFallback": "l’actif requis",
       "approvalCleanupFailed": "De plus : l’autorisation de dépense demandée à cette étape n’a pas pu être rétablie. Vérifiez les autorisations de ce jeton dans votre portefeuille.",
+      "approvalPuttingBack": "Rien n’a utilisé l’autorisation que vous avez donnée. Votre portefeuille va maintenant vous demander de la remettre comme avant.",
+      "approvalKeptUnconfirmed": "La transaction a été envoyée, mais son résultat n’est pas encore connu. L’autorisation dont elle a besoin a donc été laissée en place. Vérifiez la transaction dans votre portefeuille avant de réessayer.",
       "partialOverPrincipal": "Cela couvre la totalité du montant restant du prêt. Utilisez plutôt « Rembourser ce prêt » — cela règle correctement le prêt et libère votre garantie.",
       "notAToken": "Cette adresse ne ressemble pas à un token sur ce réseau. Vérifiez-la ou choisissez un actif suggéré.",
       "walletConnectFirst": "Connectez d’abord un wallet sur un réseau pris en charge.",

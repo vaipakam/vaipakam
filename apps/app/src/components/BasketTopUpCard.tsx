@@ -32,9 +32,9 @@ import { copy } from '../content/copy';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { ReserveWithdraw, exactAmountText } from './AutoExtendCard';
 import { useActiveChain } from '../chain/useActiveChain';
-import { beginFlow } from '../chainOnly/walletReads';
 import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
-import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
+import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
 import { creatorVaultAddress } from '../contracts/offerPostProof';
@@ -225,12 +225,13 @@ function BasketTopUpBody({
   }
 
   async function run() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, runSteps);
+  }
+
+  async function runSteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !publicClient || !mode) return;
     const owner = address as Address;
     const diamond = walletChain.diamondAddress as Address;
-    const approval = trackApproval();
-    let approving = false;
     setConfirming(false);
     setBusy(true);
     setError(null);
@@ -256,8 +257,7 @@ function BasketTopUpBody({
         await assertWalletNotSanctionedLive(publicClient, diamond, owner);
         const asset = facts.reserveLeg as Address;
         await assertErc20BalanceLive({ publicClient, token: asset, owner, amount, symbol: meta?.symbol });
-        approving = true;
-        await ensureAllowance({ flow, publicClient, walletClient, token: asset, owner, spender: diamond, amount, ...approval.hooks(asset) });
+        await ensureAllowance({ flow, publicClient, walletClient, token: asset, owner, spender: diamond, amount });
         // #3379 B3 part 2c-3a — the reserve is set aside only under the
         // owner's own `Reserve` commitment, signed in its vault's domain with
         // the transaction's deadline. One value is signed and sent; its asset
@@ -269,7 +269,6 @@ function BasketTopUpBody({
         const proof = await signReserveProof({ flow, walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil }, fund);
         const call = topUpCalls.fund(fund, proof);
         const { receipt } = await write(flow, call.functionName, call.args);
-        approving = false;
         const funded = collateralFunded(receipt.logs as Log[], diamond, owner);
         setAmountInput('');
         setDone(funded && meta ? b.added(exactAmountText(funded.amount, meta), exactAmountText(funded.reserved, meta)) : b.addedUnread);
@@ -288,14 +287,7 @@ function BasketTopUpBody({
       }
       setMode(null);
     } catch (err) {
-      let message = captureTxError(err);
-      // An approval this attempt granted for a deposit that did not happen
-      // is put back rather than left standing.
-      if (approving && walletClient) {
-        const ok = await approval.unwind({ flow, publicClient, walletClient, owner, spender: diamond });
-        if (!ok) message = `${message} ${copy.errors.approvalCleanupFailed}`;
-      }
-      setError(message);
+      setError(captureTxError(err));
     } finally {
       setBusy(false);
       refresh();

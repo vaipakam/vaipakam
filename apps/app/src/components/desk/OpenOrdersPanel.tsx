@@ -36,6 +36,7 @@ import {
 } from '../../data/tariff';
 import { VPFI_DECIMALS } from '../../data/vpfi';
 import { ensureAllowance, useTokenMeta } from '../../contracts/erc20';
+import { type ApprovalFlow, approvalsUsed, withApprovals } from '../../contracts/approvalFlow';
 import { readTxValidUntil } from '../../contracts/txDeadline';
 import {
   assertAssetNotPausedLive,
@@ -406,7 +407,10 @@ function AmendForm({
   }
 
   async function approve() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy: (on) => setBusy(on ? 'approve' : null) }, approveSteps);
+  }
+
+  async function approveSteps(flow: ApprovalFlow) {
     // Same validity gates as Save (Codex #1134 round-7 P2): a grow
     // with an otherwise-invalid shape (lender raising `amountMax`
     // while setting `amount > amountMax`, or zeroing a required
@@ -432,6 +436,8 @@ function AmendForm({
         spender: walletChain.diamondAddress,
         amount: growInfo.delta,
       });
+      // The approval is what this button asks for; saving is a step of its own.
+      approvalsUsed(flow);
       await allowance.refetch();
     } catch (err) {
       setError(captureTxError(err));

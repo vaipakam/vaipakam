@@ -22,7 +22,8 @@ import { copy } from '../content/copy';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
-import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20';
+import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
 import { creatorVaultAddress } from '../contracts/offerPostProof';
@@ -294,20 +295,17 @@ function ReservePanel({
   const amount = typeof parsed === 'bigint' && parsed > 0n ? parsed : null;
 
   async function fund() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, fundSteps);
+  }
+
+  async function fundSteps(flow: ApprovalFlow) {
     if (!address || !walletChain || !publicClient || !walletClient || amount === null) return;
     const owner = address as Address;
     const diamond = walletChain.diamondAddress as Address;
-    const approval = trackApproval();
     setConfirming(false);
     setBusy(true);
     setError(null);
     setDone(null);
-    // Set before `ensureAllowance` runs, not after it returns: it can throw
-    // with an approval already sent (a failed receipt wait, or a zero-first
-    // token's second approve refused after its reset). `unwind` restores
-    // only what the hooks saw change, so calling it is always safe.
-    let approving = false;
     try {
       // The deposit is not a Terms-gate exit: refuse it here, before any
       // approval, rather than after one has been paid for.
@@ -344,7 +342,6 @@ function ReservePanel({
       // #3887 — a deposit to a reserve is not refused under the per-asset
       // pause: it only adds what pays the loans down or backs them.
       await assertErc20BalanceLive({ publicClient, token: funding.asset, owner, amount, symbol: meta?.symbol });
-      approving = true;
       await ensureAllowance({ flow,
         publicClient,
         walletClient,
@@ -352,7 +349,6 @@ function ReservePanel({
         owner,
         spender: diamond,
         amount,
-        ...approval.hooks(funding.asset),
       });
       // #3808 — the extension draws the payment reserve (kind 0) of the
       // loan's borrowing: the one this panel shows, named itself, or one
@@ -372,20 +368,12 @@ function ReservePanel({
         fundArgs,
       );
       await write(flow, 'fundBorrowingReserve', [...reserveArgs(fundArgs), proof]);
-      approving = false;
       setInput('');
       // A deposit makes an earlier withdrawal's outcome stale.
       if (ownKey) record(ownKey, null);
       setDone(r.added);
     } catch (err) {
-      let message = captureTxError(err);
-      // An approval this attempt granted for a deposit that did not happen
-      // is put back rather than left standing.
-      if (approving) {
-        const ok = await approval.unwind({ flow, publicClient, walletClient, owner, spender: diamond });
-        if (!ok) message = `${message} ${copy.errors.approvalCleanupFailed}`;
-      }
-      setError(message);
+      setError(captureTxError(err));
     } finally {
       setBusy(false);
       void queryClient.invalidateQueries({ queryKey: ['extendReserve'] });

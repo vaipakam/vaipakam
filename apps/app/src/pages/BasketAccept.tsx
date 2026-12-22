@@ -32,6 +32,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import { ensureAllowance, useTokenMeta } from '../contracts/erc20';
+import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import { assertAssetNotPausedLive, assertErc20BalanceLive } from '../contracts/preflights';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { readLiveProtocolFees, useProtocolFees } from '../data/fees';
@@ -73,7 +74,6 @@ import {
 } from '../data/basketAcceptReview';
 import { hfText } from '../components/RefinanceCarryCard';
 import { acceptLoanStep } from '../data/networkFeeConfirm';
-import { beginFlow } from '../chainOnly/walletReads';
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -275,8 +275,20 @@ export function BasketAccept() {
     fees.ready &&
     consent.given;
 
-    const flow = beginFlow();
   async function submit() {
+    await withApprovals(
+      {
+        setError: setSubmitError,
+        setBusy: (on) => {
+          submitLock.current = on;
+          setProgress(on ? { kind: 'approve', current: 0, total: 0 } : null);
+        },
+      },
+      submitSteps,
+    );
+  }
+
+  async function submitSteps(flow: ApprovalFlow) {
     if (submitLock.current || !reviewed || !o || offerId === undefined) return;
     if (!address || !walletChain || !walletClient || !publicClient) {
       setSubmitError(copy.wallet.connectFirst);

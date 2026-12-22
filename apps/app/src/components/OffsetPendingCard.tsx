@@ -26,6 +26,7 @@ import {
 } from '../contracts/loanLive';
 import { LOCK_PRECLOSE_OFFSET } from '../data/offsetPending';
 import { ensureAllowance } from '../contracts/erc20';
+import { type ApprovalFlow, approvalsUsed, withApprovals } from '../contracts/approvalFlow';
 import type { OffsetPendingState } from '../data/offsetPending';
 import { formatTokenAmountExact } from '../lib/format';
 import type { TokenMeta } from '../contracts/erc20';
@@ -111,7 +112,10 @@ export function OffsetPendingCard({
   }
 
   async function restoreApproval() {
-    const flow = beginFlow();
+    await withApprovals({ setError, setBusy }, restoreApprovalSteps);
+  }
+
+  async function restoreApprovalSteps(flow: ApprovalFlow) {
     // #1961 review round 8 P1 — RESTORE is not cancellation.
     //
     // I left these cards alone last round on the reasoning that their
@@ -169,6 +173,8 @@ export function OffsetPendingCard({
         // Sized from the LIVE loan, not the polled snapshot.
         amount: offsetCompletionBoundOf(live),
       });
+      // The approval is what this button asks for: the posted offset uses it.
+      approvalsUsed(flow);
       onDone(copy.offset.approvalRestored);
       void queryClient.invalidateQueries({ queryKey: ['offsetPending'] });
     } catch (err) {

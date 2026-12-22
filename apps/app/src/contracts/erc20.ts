@@ -12,10 +12,11 @@ import { usePublicClient } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 import { idleAware } from '../lib/idle';
-import { settled } from './ownReceipt';
+import { ownerHasPendingTx, settled } from './ownReceipt';
 import { assertFiguresReadThroughWallet, isStaleFlow, runInFlow, type ReadGeneration } from '../chainOnly/walletReads';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { flowApprovalSettled, noteFlowApproval, noteStandingApproval } from '../chainOnly/standingApprovals';
+import { holdApproval, type ApprovalFlow } from './approvalFlow';
 
 export interface TokenMeta {
   address: `0x${string}`;
@@ -213,18 +214,36 @@ export async function readAllowanceNotBefore(
 }
 
 /**
- * Ensure the Diamond may pull `amount` of `token` from the connected
- * wallet: read the live allowance, send `approve` only when short,
- * and wait for it to mine. Returns the approve tx hash, or null when
- * the existing allowance already covers the amount.
- */
-/**
- * The step's approval runs inside its flow (Codex #4636 r13): refused at once
- * when the step started before a read-again.
+ * Ensure `spender` may pull `amount` of `token` from the connected wallet:
+ * read the live allowance, send `approve` only when short, and wait for it to
+ * mine. Returns the approve tx hash, or null when the existing allowance
+ * already covers the amount.
+ *
+ * What it changes is recorded on the step (`approvalFlow`), before the first
+ * prompt, so the step's end puts it back when nothing used it. The caller
+ * passes no record of its own and has none to forget.
  */
 export async function ensureAllowance(
-  opts: Parameters<typeof ensureAllowanceInFlow>[0],
-): ReturnType<typeof ensureAllowanceInFlow> {
+  opts: Omit<RaiseAllowance, 'flow' | 'onWrote' | 'onObserved' | 'onConfirmed'> & { flow: ApprovalFlow },
+): Promise<`0x${string}` | null> {
+  const record = trackApproval();
+  const { flow, publicClient, walletClient, token, owner, spender } = opts;
+  holdApproval(flow, {
+    changed: record.changed,
+    putBack: () => record.unwind({ flow, publicClient, walletClient, owner, spender }),
+    lastMinedBlock: record.lastMinedBlock,
+  });
+  return raiseAllowance({ ...opts, ...record.hooks(token) });
+}
+
+type RaiseAllowance = Parameters<typeof ensureAllowanceInFlow>[0];
+
+/**
+ * The approve itself, without the step's record: `ensureAllowance` is the
+ * only caller outside the tests. It runs inside its flow (Codex #4636 r13):
+ * refused at once when the step started before a read-again.
+ */
+export async function raiseAllowance(opts: RaiseAllowance): Promise<`0x${string}` | null> {
   return runInFlow(opts.flow, () => ensureAllowanceInFlow(opts));
 }
 
@@ -517,42 +536,6 @@ async function restoreAllowanceSteps(opts: {
   // This attempt changed nothing, so it has nothing to put back.
   if (wrote === null || wrote === previous) return null;
 
-  /**
-   * True when this wallet has a transaction IN FLIGHT.
-   *
-   * An allowance read answers from mined state, so it cannot see an
-   * approve another tab has submitted but that has not landed yet. Read
-   * "the allowance is still ours", queue a restore behind that pending
-   * transaction, and the other grant mines first — our restore overwrites
-   * it at the next nonce, which is the clobber this function exists to
-   * prevent, just displaced by one block (#1529 review).
-   *
-   * The signal is coarse on purpose: it cannot tell an unrelated pending
-   * transaction from a competing approve, so an unrelated one also
-   * abstains. That direction is the right one to be wrong in. Abstaining
-   * leaves the allowance where this flow last put it — and on the
-   * zero-first path that is zero, which every spender reads as "no
-   * permission" and the user can re-approve. Proceeding instead risks
-   * silently re-granting spending authority over a decision someone else
-   * has already made.
-   *
-   * Our own transactions never trip it: each approve here is awaited to
-   * its receipt, so by the time this runs it is mined state, not pending.
-   */
-  const ownerHasPendingTx = async (): Promise<boolean> => {
-    try {
-      const [pending, mined] = await Promise.all([
-        publicClient.getTransactionCount({ address: owner, blockTag: 'pending' }),
-        publicClient.getTransactionCount({ address: owner, blockTag: 'latest' }),
-      ]);
-      return pending !== mined;
-    } catch {
-      // Cannot tell — treat as in-flight and abstain. An unwind is a
-      // best-effort courtesy; guessing wrong costs someone their grant.
-      return true;
-    }
-  };
-
   const readAllowance = () =>
     publicClient.readContract({
       address: token,
@@ -685,7 +668,7 @@ async function restoreAllowanceSteps(opts: {
   // even evidence of a pending transaction. Returning null told both
   // callers the cleanup was clean and left that approval standing with no
   // warning (#1529 review round 20). Abstain, but say so.
-  if (await ownerHasPendingTx()) {
+  if (await ownerHasPendingTx(publicClient, owner)) {
     throw new Error(
       `The approval could not be cleaned up because another transaction is` +
         ` in flight on this account. The earlier approval is still standing —` +
@@ -848,7 +831,7 @@ async function restoreAllowanceSteps(opts: {
     // cleanup is the one outcome they cannot act on (#1529 review
     // round 20). Same treatment as the `unknown` re-read just above,
     // which is the same predicament reached by a different route.
-    if (await ownerHasPendingTx()) {
+    if (await ownerHasPendingTx(publicClient, owner)) {
       throw new Error(
         `The earlier approval was cleared, but it could not be restored` +
           ` because another transaction is in flight on this account.` +
@@ -906,26 +889,15 @@ async function restoreAllowanceSteps(opts: {
 }
 
 /**
- * #2406 r4 — one record of what an approve-then-write attempt did to an
- * allowance, and the unwind that puts it back when the write is never sent.
+ * #2406 r4 — one record of what an approve did to an allowance, and the
+ * unwind that puts it back. `ensureAllowance` makes one per call and hands it
+ * to the step; screens never hold one.
  *
- * Every flow that approves and then runs a LATE gate (a refinance request
- * found just before the write, a sale accepted meanwhile, a due date come
- * too close) can stop after the approval mined. Review kept finding flows
- * that stopped without giving it back — offset in round 3, partial
- * repayment and close-early in round 4 — because each carried, or forgot,
- * its own copy of the same four variables. This is that copy, once:
- *
- *   const approval = trackApproval();
- *   await ensureAllowance({ ..., ...approval.hooks(token) });
- *   if (blockedLate) { await approval.unwind(clients); return; }
- *
- * The rules are `restoreAllowance`'s, unchanged: the PRIOR value is put
- * back (never zero over a partial grant), and only if the allowance still
- * reads what this attempt wrote. `unwind` is idempotent and never throws:
- * it resolves `true` when nothing was left to do or the restore went
- * through, `false` when the cleanup itself failed — which the caller must
- * SAY, appended to its own message, never swallow.
+ * The rules are `restoreAllowance`'s: the PRIOR value is put back (never zero
+ * over a partial grant), and only if the allowance still reads what this
+ * attempt wrote. `unwind` is idempotent and never throws: it resolves `true`
+ * when nothing was left to do or the restore went through, `false` when the
+ * cleanup itself failed, which the step's end says.
  */
 export function trackApproval() {
   let token: `0x${string}` | null = null;
@@ -957,6 +929,10 @@ export function trackApproval() {
           sawBlock(blockNumber);
         },
       };
+    },
+    /** Whether this attempt has changed the allowance, as far as known. */
+    changed(): boolean {
+      return prior !== null && wrote !== null && wrote !== prior;
     },
     async unwind(opts: {
       /** The generation the flow being unwound started in (#4431). */

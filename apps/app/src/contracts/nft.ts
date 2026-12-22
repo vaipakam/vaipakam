@@ -5,8 +5,8 @@
  * into vault custody at offer creation.
  */
 import { parseAbi, zeroAddress } from 'viem';
-import { assertSettled, settled } from './ownReceipt';
-import type { PublicClient, WalletClient } from 'viem';
+import { assertSettled, ownerHasPendingTx, settled } from './ownReceipt';
+import type { PublicClient, TransactionReceipt, WalletClient } from 'viem';
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient, useReadContract } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -18,7 +18,13 @@ import {
   runInFlow,
   type ReadGeneration,
 } from '../chainOnly/walletReads';
-import { noteFlowApproval, type ApprovalWhat } from '../chainOnly/standingApprovals';
+import {
+  flowApprovalSettled,
+  noteFlowApproval,
+  noteStandingApproval,
+  type ApprovalWhat,
+} from '../chainOnly/standingApprovals';
+import { holdApproval, type ApprovalFlow } from './approvalFlow';
 import { isChainOnlyBuild } from '../lib/endpoints';
 import { publishReceiptInvalidationGlobal } from '../chain/receiptSync';
 
@@ -167,9 +173,9 @@ export async function ensureNftApproval(
 }
 
 async function ensureNftApprovalInFlow(opts: {
-  /** The read-again generation the user's step started in (`beginFlow`,
-   *  #4431): every send this helper makes is refused once it is stale. */
-  flow: ReadGeneration;
+  /** The user's step (`withApprovals`): the approval is recorded on it, and
+   *  every send this helper makes is refused once its figures are stale. */
+  flow: ApprovalFlow;
   publicClient: PublicClient;
   walletClient: WalletClient;
   contract: `0x${string}`;
@@ -179,6 +185,9 @@ async function ensureNftApprovalInFlow(opts: {
    *  entirely when the collection is already approved) — drives the
    *  "step x of y" submit-progress label (#1037). */
   onPrompt?: () => void;
+  /** AWAITED right before the prompt, and may THROW to stop the step: the
+   *  checks the opening makes, asked again before the wallet is. */
+  beforeEachApprove?: () => Promise<void>;
 }): Promise<void> {
   const { publicClient, walletClient, contract, owner, operator, onPrompt } = opts;
   const already = await publicClient.readContract({
@@ -188,6 +197,7 @@ async function ensureNftApprovalInFlow(opts: {
     args: [owner, operator],
   });
   if (already) return;
+  await opts.beforeEachApprove?.();
   onPrompt?.();
   assertFiguresReadThroughWallet(walletClient, opts.flow);
   const hash = await walletClient.writeContract({
@@ -199,7 +209,8 @@ async function ensureNftApprovalInFlow(opts: {
     chain: walletClient.chain,
   });
   noteNftApproval(opts.flow, publicClient, walletClient, { kind: 'nftOperator' }, contract, owner, operator);
-  await assertSettled(publicClient, hash, 'The NFT approval');
+  const mined = holdNftApproval(opts.flow, publicClient, walletClient, { what: { kind: 'nftOperator' }, contract, owner, spender: operator }, zeroAddress, hash);
+  mined((await assertSettled(publicClient, hash, 'The NFT approval')).blockNumber);
 }
 
 /**
@@ -225,12 +236,62 @@ function noteNftApproval(
 }
 
 /**
+ * Records a submitted NFT approval on its step: how to put it back if nothing
+ * used it. Returns the setter for the block it mined in.
+ *
+ * An operator approval goes back to off (it was off, or none was sent). A
+ * token's approval goes back to `previous`, the address it named before: a
+ * token names one address at a time, so approving it replaced that one.
+ */
+function holdNftApproval(
+  flow: ApprovalFlow,
+  publicClient: PublicClient,
+  walletClient: WalletClient,
+  approval: NftApprovalAt,
+  previous: `0x${string}`,
+  hash: `0x${string}`,
+): (block: bigint) => void {
+  let mined: bigint | null = null;
+  const at = { ...approval.what, token: approval.contract, owner: approval.owner, spender: approval.spender };
+  holdApproval(flow, {
+    changed: () => true,
+    lastMinedBlock: () => mined,
+    putBack: async () => {
+      const chainId = walletClient.chain?.id ?? publicClient.chain?.id;
+      try {
+        // Asked again rather than assumed: the step may have stopped because
+        // the approval itself did not run, or its result never arrived.
+        const own = await settled(publicClient, hash);
+        if (own.ok) {
+          mined = own.receipt.blockNumber;
+          if (await ownerHasPendingTx(publicClient, approval.owner)) {
+            throw new Error('Another transaction of this wallet is in flight.');
+          }
+          // Someone else's since, or already gone: nothing of ours is left.
+          if (await nftApprovalInForceNotBefore(publicClient, approval, mined)) {
+            mined = (await sendNftApprovalChange({ flow, publicClient, walletClient, approval, previous })).blockNumber;
+          }
+        }
+        if (chainId !== undefined) flowApprovalSettled(flow, { ...at, chainId });
+        return true;
+      } catch {
+        if (chainId !== undefined && isChainOnlyBuild(import.meta.env)) noteStandingApproval({ ...at, chainId });
+        return false;
+      }
+    },
+  });
+  return (block) => {
+    mined = block;
+  };
+}
+
+/**
  * One ERC-721 token approved for `spender` (the deposit's approval): skipped
  * when the token is already approved for it, or the collection is. Runs
  * inside the step's flow, like `ensureNftApproval`.
  */
 export async function ensureNftTokenApproval(opts: {
-  flow: ReadGeneration;
+  flow: ApprovalFlow;
   publicClient: PublicClient;
   walletClient: WalletClient;
   contract: `0x${string}`;
@@ -264,8 +325,9 @@ export async function ensureNftTokenApproval(opts: {
       chain: walletClient.chain,
     });
     noteNftApproval(opts.flow, publicClient, walletClient, { kind: 'nftToken', tokenId }, contract, owner, spender);
+    const mined = holdNftApproval(opts.flow, publicClient, walletClient, { what: { kind: 'nftToken', tokenId }, contract, owner, spender }, approved, hash);
     // Only a successful run of this approval lets the step go on.
-    await assertSettled(publicClient, hash, 'The NFT approval');
+    mined((await assertSettled(publicClient, hash, 'The NFT approval')).blockNumber);
   });
 }
 
@@ -321,8 +383,44 @@ export async function revokeNftApproval(opts: {
   walletClient: WalletClient;
   approval: NftApprovalAt;
 }): Promise<`0x${string}` | null> {
-  const { publicClient, walletClient, approval } = opts;
+  const { publicClient, approval } = opts;
   if (!(await readNftApprovalInForce(publicClient, approval))) return null;
+  return (await sendNftApprovalChange({ ...opts, previous: zeroAddress })).transactionHash;
+}
+
+/**
+ * Is it in force now, asked of a node that has reached `notBefore`, the block
+ * the approval mined in? A node behind it would answer about the time before
+ * the approval. Throws when none answers.
+ */
+async function nftApprovalInForceNotBefore(
+  publicClient: PublicClient,
+  approval: NftApprovalAt,
+  notBefore: bigint,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const head = await publicClient.getBlockNumber();
+      if (head >= notBefore) return await readNftApprovalInForce(publicClient, approval, head);
+    } catch {
+      /* ask again below */
+    }
+    await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+  }
+  throw new Error('The NFT approval could not be read.');
+}
+
+/** Sends the removal (an operator) or the change back to `previous` (one
+ *  token; the zero address clears it), and returns its receipt once the chain
+ *  shows it took effect. */
+async function sendNftApprovalChange(opts: {
+  flow: ReadGeneration;
+  publicClient: PublicClient;
+  walletClient: WalletClient;
+  approval: NftApprovalAt;
+  previous: `0x${string}`;
+}): Promise<TransactionReceipt> {
+  const { publicClient, walletClient, approval, previous } = opts;
   let hash: `0x${string}`;
   if (approval.what.kind === 'nftOperator') {
     assertFiguresReadThroughWallet(walletClient, opts.flow);
@@ -340,7 +438,7 @@ export async function revokeNftApproval(opts: {
       address: approval.contract,
       abi: NFT_ABI,
       functionName: 'approve',
-      args: [zeroAddress, approval.what.tokenId],
+      args: [previous, approval.what.tokenId],
       account: approval.owner,
       chain: walletClient.chain,
     });
@@ -358,7 +456,7 @@ export async function revokeNftApproval(opts: {
     throw new Error(`The NFT approval removal did not take effect (${hash}).`);
   }
   publishReceiptInvalidationGlobal();
-  return r.receipt.transactionHash;
+  return r.receipt;
 }
 
 

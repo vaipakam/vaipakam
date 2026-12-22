@@ -7492,6 +7492,14 @@ const copySource = {
     // is still what they were trying to do.
     approvalCleanupFailed:
       'Also: the spending approval this step asked for could not be put back. Check this token’s approvals in your wallet.',
+    // The step stopped before anything used its approval: the wallet is about
+    // to ask for one more confirmation, and this says why.
+    approvalPuttingBack:
+      'Nothing used the approval you gave, so your wallet will now ask you to put it back as it was.',
+    // The transaction was sent and its result never arrived. The approval
+    // stays, because the transaction may still need it.
+    approvalKeptUnconfirmed:
+      'The transaction was sent, but its result isn’t known yet, so the approval it needs was left in place. Check the transaction in your wallet before you try again.',
     partialOverPrincipal:
       'That covers the loan’s whole remaining amount. Use “Repay this loan” instead — it settles the loan properly and releases your collateral.',
     notAToken:

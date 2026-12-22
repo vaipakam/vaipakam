@@ -2779,6 +2779,8 @@
       "needMoreBy": "你大约还需要 {{shortBy}} {{asset}} 才能继续。",
       "requiredAssetFallback": "所需资产",
       "approvalCleanupFailed": "此外：此步骤申请的支出授权未能还原。请在钱包中检查该代币的授权。",
+      "approvalPuttingBack": "您给出的授权没有被使用，因此钱包现在会请您将其恢复原状。",
+      "approvalKeptUnconfirmed": "交易已发送，但结果尚未知晓，因此保留了它所需的授权。请先在钱包中查看该交易，然后再重试。",
       "partialOverPrincipal": "这已覆盖贷款的全部剩余金额。请改用“还清此贷款”——它会正确结清贷款并释放你的抵押品。",
       "notAToken": "该地址在此网络上不像 token。请仔细检查或选择建议资产。",
       "walletConnectFirst": "请先在支持的网络上连接钱包。",

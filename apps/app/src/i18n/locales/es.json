@@ -2779,6 +2779,8 @@
       "needMoreBy": "Necesitas aproximadamente {{shortBy}} más {{asset}} para continuar.",
       "requiredAssetFallback": "el activo requerido",
       "approvalCleanupFailed": "Además: no se pudo restablecer la autorización de gasto que pidió este paso. Revisa las autorizaciones de este token en tu billetera.",
+      "approvalPuttingBack": "Nada usó la autorización que diste, así que tu billetera te pedirá ahora que la dejes como estaba.",
+      "approvalKeptUnconfirmed": "La transacción se envió, pero aún no se conoce su resultado, así que la autorización que necesita se dejó como está. Revisa la transacción en tu billetera antes de volver a intentarlo.",
       "partialOverPrincipal": "Eso cubre todo el importe restante del préstamo. Usa “Pagar este préstamo” en su lugar — cierra el préstamo correctamente y libera tu garantía.",
       "notAToken": "Esa dirección no parece un token en esta red. Revísala o elige un activo sugerido.",
       "walletConnectFirst": "Conecta primero una billetera en una red admitida.",

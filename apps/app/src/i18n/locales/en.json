@@ -3821,6 +3821,8 @@
       "needMoreBy": "You need about {{shortBy}} more {{asset}} to continue.",
       "requiredAssetFallback": "the required asset",
       "approvalCleanupFailed": "Also: the spending approval this step asked for could not be put back. Check this token’s approvals in your wallet.",
+      "approvalPuttingBack": "Nothing used the approval you gave, so your wallet will now ask you to put it back as it was.",
+      "approvalKeptUnconfirmed": "The transaction was sent, but its result isn’t known yet, so the approval it needs was left in place. Check the transaction in your wallet before you try again.",
       "partialOverPrincipal": "That covers the loan’s whole remaining amount. Use “Repay this loan” instead — it settles the loan properly and releases your collateral.",
       "notAToken": "That address doesn’t look like a token on this network. Double-check it or pick a suggested asset.",
       "acceptBlocked": {
