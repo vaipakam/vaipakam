@@ -69,7 +69,7 @@ import { useProtocolFees, readLiveProtocolFees } from '../data/fees';
 import { formatLifRate, sameLifTerms } from '../lib/initiationFee';
 import { useOfferBookFloor, useOpenOfferCount } from '../data/offerFloor';
 import { useGraceLabel } from '../data/protocol';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertCounterpartyMayOpenLive, assertMayOpenLive } from '../data/sanctions';
 import {
   assertAcceptPreviewClearLive,
   assertAssetNotPausedLive,
@@ -1877,7 +1877,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     }
     // The checklist's sanctions item is a CACHED read — re-screen the
     // wallet live before any approval can mine.
-    await assertWalletNotSanctionedLive(
+    await assertMayOpenLive(
       publicClient,
       walletChain.diamondAddress,
       address,
@@ -2140,25 +2140,15 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     }
     // Re-screen the CONNECTED wallet live — the checklist's sanctions
     // item is a cached read and a flag can land inside its window.
-    await assertWalletNotSanctionedLive(
+    await assertMayOpenLive(
       publicClient,
       walletChain.diamondAddress,
       address,
     );
     // The contract screens the offer CREATOR too — if they were
     // flagged after posting, the accept is doomed; fail before any
-    // signature or approval (fail-open on read errors).
-    const creatorFlagged = await publicClient
-      .readContract({
-        address: walletChain.diamondAddress,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: 'isSanctionedAddress',
-        args: [selected.creator as `0x${string}`],
-      })
-      .catch(() => false);
-    if (creatorFlagged) {
-      throw new Error(copy.match.counterpartyBlocked);
-    }
+    // signature or approval.
+    await assertCounterpartyMayOpenLive(publicClient, walletChain.diamondAddress, selected.creator as `0x${string}`);
     // The reviewed receipt quoted fee percentages from the CACHED
     // config — refuse to sign against a stale fee quote.
     const liveFees = await readLiveProtocolFees(

@@ -40,7 +40,7 @@ import { readLoanLive } from '../contracts/loanLive';
 import { creatorVaultAddress } from '../contracts/offerPostProof';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import { signReserveProof } from '../contracts/vaultFundingProof';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertRecipientNotBarredLive } from '../data/sanctions';
 import { ownFundingVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { COLLATERAL_RESERVE } from '../data/autoExtend';
 import {
@@ -251,7 +251,7 @@ function BasketTopUpBody({
           );
         }
         await preflight(owner, diamond, true);
-        await assertWalletNotSanctionedLive(publicClient, diamond, owner);
+        await assertRecipientNotBarredLive(publicClient, diamond, owner);
         const asset = facts.reserveLeg as Address;
         await assertErc20BalanceLive({ publicClient, token: asset, owner, amount, symbol: meta?.symbol });
         approving = true;

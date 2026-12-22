@@ -785,6 +785,7 @@
     },
     "checks": {
       "sanctionsChecking": "Vérification du statut de conformité…",
+      "sanctionsUnread": "Impossible de vérifier le statut de conformité pour le moment. Nouvelle vérification sous peu.",
       "walletConnected": "Portefeuille connecté",
       "supportedChain": "Sur un réseau pris en charge",
       "balanceSufficient": "Assez de {{asset}} dans votre wallet",
@@ -1942,6 +1943,7 @@
           "rentalClosed": "Location clôturée. Tout buffer remboursable est prêt — réclamez-le depuis le centre de retraits.",
           "repaid": "Remboursement confirmé. Votre garantie est prête — réclamez-la ci-dessous ou depuis le centre de retraits.",
           "collateralAdded": "Garantie ajoutée — le prêt est maintenant plus sûr.",
+          "collateralAddedHealthUnknown": "Garantie ajoutée. Le facteur de santé et le ratio prêt-valeur de ce prêt ne sont pas connus pour le moment, car le protocole n'a pas de prix utilisable pour ses actifs.",
           "collateralWithdrawn": "Garantie récupérée — elle est maintenant dans votre Vault en solde libre.",
           "partialRepaid": "Remboursement partiel confirmé — vous devez maintenant moins."
         },
@@ -1990,11 +1992,13 @@
           "confirm": "Confirmer — ajouter la garantie",
           "receiveFallbackCure": "Une chance de rétablir la santé du prêt — UNIQUEMENT si cet ajout restaure le niveau de santé requis (voir l’avertissement ci-dessus).",
           "receiveSafer": "Rien maintenant — un prêt plus sûr (la liquidation s’éloigne).",
+          "receiveMoreCollateral": "Rien maintenant — le prêt détient davantage de garantie.",
           "oweNothingMore": "Rien de plus — cela ne change pas ce que vous devez.",
           "loseFallback": "Le montant ajouté rejoint la garantie en jeu — si l’ajout ne régularise pas complètement, le prêteur peut encore tout réclamer.",
           "loseNormal": "Le montant ajouté rejoint la garantie existante — il est exposé de la même façon si le prêt fait défaut.",
           "endsImmediately": "L’ajout s’applique immédiatement.",
-          "fallbackWarn": "Ce prêt est dans un état de liquidation échouée. Ajouter une garantie ne le ramène à Actif que si l’ajout rétablit le niveau de santé requis — sinon le prêteur peut toujours réclamer, et la garantie ajoutée est aussi en jeu. Un remboursement complet régularise toujours. En cas de doute, remboursez plutôt."
+          "healthUnknown": "Le facteur de santé et le ratio prêt-valeur de ce prêt ne sont pas connus pour le moment, car le protocole n'a pas de prix utilisable pour ses actifs. La garantie est ajoutée malgré tout.",
+          "fallbackWarn": "Ce prêt est dans un état de liquidation échouée. Ajouter une garantie ne le ramène à Actif que si l’ajout rétablit le niveau de santé requis — sinon le prêteur peut toujours réclamer, et la garantie ajoutée est aussi en jeu. Tant que le protocole n'a pas de prix utilisable pour ses actifs, un complément est ajouté mais ne peut pas rétablir le prêt. Un remboursement complet régularise toujours. En cas de doute, remboursez plutôt."
         },
         "withdrawCollateral": {
           "title": "Récupérer la garantie en trop",
@@ -2789,11 +2793,12 @@
       "txRejected": "Vous avez annulé dans votre portefeuille. Rien n'a été envoyé.",
       "txFailed": "La transaction n'est pas passée. Rien n'a été pris au-delà du gas réseau. Réessayez.",
       "sanctionsBlocked": "Ce portefeuille est signalé par le contrôle de sanctions de Vaipakam : les nouvelles positions et les retraits de fonds sont donc bloqués. Rien n'a été envoyé. Rembourser et clôturer les positions existantes reste ouvert.",
+      "openingBlocked": "Ce portefeuille est signalé par le contrôle de sanctions de Vaipakam : les nouvelles positions sont donc bloquées. Rien n'a été envoyé. Rembourser et clôturer les positions existantes reste ouvert.",
+      "openingScreenUnavailable": "Le contrôle de sanctions de Vaipakam est illisible pour le moment, et aucune nouvelle position ne peut être ouverte tant qu'il l'est. Rien n'a été envoyé. Rembourser et clôturer les positions existantes reste ouvert. Réessayez plus tard.",
       "sanctionsCheckRetry": "Impossible d'exécuter le contrôle de conformité pour le moment — rien n'a été envoyé. Réessayez dans un instant.",
       "checkRetry": "Impossible de vérifier cela on-chain pour le moment — rien n'a été envoyé. Réessayez dans un instant.",
       "assetPaused": "Un des actifs de cette opération est temporairement mis en pause par le protocole, cette action ne peut donc pas passer pour le moment. Rien n'a été envoyé — réessayez plus tard.",
       "positionMoved": "Cette position n'est plus détenue par le portefeuille connecté (elle a peut-être été transférée ou déjà retirée). Rien n'a été envoyé — actualisez pour voir l'état actuel.",
-      "collateralNotPriced": "La garantie de ce prêt n'est pas actuellement valorisée par le protocole, les ajouts de garantie ne sont donc pas disponibles. Rien n'a été envoyé.",
       "pastGrace": "Ce prêt a dépassé son échéance et son délai de grâce : le remboursement est donc fermé sur la blockchain — la procédure de défaut s’applique désormais. Rien n’a été envoyé.",
       "loanAlreadySettled": "Ce prêt semble déjà réglé on-chain — rien n'a été envoyé. Actualisez dans un instant pour voir son état final.",
       "nothingToClaim": "Il n’y a rien à réclamer sur la blockchain pour cette partie pour le moment — le montant à recevoir est peut-être nul ou déjà récupéré. Rien n’a été envoyé.",
@@ -3448,6 +3453,8 @@
       "line1": "Le portefeuille connecté est signalé par le contrôle de sanctions de Vaipakam, qui vérifie le portefeuille et tout expéditeur qu'il a déclaré lors de la récupération de jetons auprès de l'oracle de sanctions on-chain configuré.",
       "line2": "Les nouvelles positions (offres, prêts, locations, ajouts au coffre) sont bloquées et ne passeront pas.",
       "line3": "Rembourser vos prêts reste possible afin que vos contreparties puissent être indemnisées. Ce portefeuille ne peut ni clôturer un prêt en retard ni exécuter une instruction de sortie, alors que tout autre portefeuille le peut, et les réclamations et versements vers lui sont bloqués tant qu’il est signalé.",
+      "line3OpeningOnly": "Tout le reste demeure ouvert à ce portefeuille : rembourser et clôturer des prêts, réclamer, et retirer de votre coffre.",
+      "line3BarUnread": "Rembourser vos prêts reste possible. Il n’a pas encore été possible de lire si les réclamations et les retraits sont ouverts à ce portefeuille ; le contrat en décide lorsque vous essayez.",
       "recourseTestList": "Ce portefeuille figure sur la liste de test propre à ce réseau de test, tenue par son opérateur à des fins de test. Si vous ne vous y attendiez pas, contactez l'opérateur de ce réseau de test.",
       "recourseBoth": "Ce portefeuille figure à la fois sur la liste de test propre à ce réseau de test et sur la liste de sanctions qu'elle étend. Le retirer de la liste de test ne lèverait pas le signalement de l'autre liste ; si vous pensez que ce signalement est une erreur, contactez le fournisseur de cette liste.",
       "recourseTestListUpstreamUnread": "Ce portefeuille figure sur la liste de test propre à ce réseau de test. Il n'a pas été possible de vérifier pour l'instant si la liste de sanctions qu'elle étend le signale aussi. Si vous ne vous y attendiez pas, contactez l'opérateur de ce réseau de test.",
@@ -3500,7 +3507,7 @@
     },
     "risk": {
       "healthTitle": "Santé {{ratio}} — 1,00 est la ligne de liquidation",
-      "notPriced": "Les actifs de ce prêt ne sont pas valorisés par le protocole, il n'y a donc pas de liquidation automatique — la garantie est transférée telle quelle en cas de défaut.",
+      "notPriced": "Le facteur de santé et le ratio prêt-valeur ne sont pas connus : le protocole n'a pas de prix utilisable pour les actifs de ce prêt en ce moment. Tant que c'est le cas, le prêt ne peut pas être liquidé pour sa santé.",
       "healthy": "Sain",
       "watch": "À surveiller",
       "danger": "Proche de la liquidation",
@@ -3514,7 +3521,7 @@
       "liquidationPricePassed": "Environ {{price}} {{unit}} par {{symbol}}. Le prix de la garantie est déjà en dessous, le prêt peut donc être liquidé maintenant.",
       "liquidationPriceUnitUnknown": "dans la monnaie de référence du protocole",
       "liquidationPriceNone": "Aucun au montant dû actuel : aucun prix de la garantie n’amène ce prêt au seuil de liquidation.",
-      "liquidationPriceNotPriced": "Aucun : le protocole ne valorise pas les actifs de ce prêt, donc aucune variation de prix ne déclenche de liquidation.",
+      "liquidationPriceNotPriced": "Non connu : le protocole n'a pas de prix utilisable pour les actifs de ce prêt en ce moment. Tant que c'est le cas, aucun mouvement de prix ne déclenche de liquidation.",
       "liquidationPriceUnknown": "Inconnu : le prix de la garantie n’a pas pu être lu pour l’instant, aucun chiffre n’est donc affiché.",
       "liquidationPriceTokenUnknown": "Inconnu : les informations du jeton de garantie n’ont pas pu être lues, aucun chiffre n’est donc affiché."
     },

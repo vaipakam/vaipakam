@@ -27,7 +27,7 @@ import { ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useProtectedAcc
 import { formatExactSpan, shortAddress } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useLatestAttempt } from '../lib/useLatestAttempt';
-import { assertWalletNotSanctionedLive, useSanctionsCheck } from '../data/sanctions';
+import { assertMayOpenLive, assertRecipientNotBarredLive, openingNotice, useSanctionsCheck } from '../data/sanctions';
 import { assertErc20BalanceLive } from '../contracts/preflights';
 import { readVpfiTokenLive, useVpfi, useVpfiTierTable, VPFI_DECIMALS, clearVpfiTokenCache } from '../data/vpfi';
 import {
@@ -115,12 +115,14 @@ export function Vpfi() {
   // Figures only from a read of THIS chain (#2812 r3): while the table is
   // loading or unreadable the page shows none, never a default set.
   const tierRows = tierTable.state === 'live' ? tierTable.rows : [];
-  // Deposits (and consent writes) revert for flagged wallets — block
-  // BEFORE the approval tx, same gate as the offer flows. Held pending
-  // while the check loads.
+  // A deposit is new money into a vault, so it asks the opening screen and
+  // is blocked BEFORE the approval tx, like the offer flows. A withdrawal
+  // and the discount consent ask only whether the wallet is barred. Held
+  // pending while the check loads.
   const sanctions = useSanctionsCheck();
-  const sanctionsClear = sanctions.ready && !sanctions.flagged;
+  const sanctionsClear = sanctions.barReady && !sanctions.barred;
   const [action, setAction] = useState<VaultAction>('deposit');
+  const depositNotice = action === 'deposit' && address ? openingNotice(sanctions) : null;
   const [amount, setAmount] = useState('');
   const [reviewing, setReviewing] = useState(false);
   // #1037 — which prompt the in-flight action is on (null = idle).
@@ -232,9 +234,9 @@ export function Vpfi() {
     setPhase('pending');
     setError(null);
     try {
-      // The page gates on a CACHED sanctions read — re-screen live
-      // before any approval/write (deposit AND withdraw are Tier-1).
-      await assertWalletNotSanctionedLive(
+      // The page gates on a CACHED read — re-screen live before any
+      // approval/write, by the rule the contract asks of each action.
+      await (action === 'deposit' ? assertMayOpenLive : assertRecipientNotBarredLive)(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -382,7 +384,7 @@ export function Vpfi() {
       // Tier-1 write — re-screen live (the page gate is a cached read;
       // the setter itself doesn't re-read sanctions).
       if (address && walletChain && publicClient) {
-        await assertWalletNotSanctionedLive(
+        await assertRecipientNotBarredLive(
           publicClient,
           walletChain.diamondAddress,
           address,
@@ -856,6 +858,12 @@ export function Vpfi() {
                 {action === 'deposit' ? copy.vpfi.reviewDeposit : copy.vpfi.reviewWithdraw}
               </button>
             ) : (
+              <>
+              {depositNotice !== null ? (
+                <p className="muted" role="status">
+                  {depositNotice}
+                </p>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-primary btn-block"
@@ -863,7 +871,7 @@ export function Vpfi() {
                 disabled={
                   busy ||
                   !onSupportedChain ||
-                  !sanctionsClear ||
+                  !(action === 'deposit' ? sanctions.openingReady && sanctions.opening === 'clean' : sanctionsClear) ||
                   (action === 'deposit' && flowDisabled('vpfi-deposit')) ||
                   // clients hydrate async after connect — without this
                   // the click lands in runVaultAction's early return
@@ -890,6 +898,7 @@ export function Vpfi() {
                     ? copy.vpfi.depositCta
                     : copy.vpfi.withdrawCta}
               </button>
+              </>
             )}
           </section>
         </>

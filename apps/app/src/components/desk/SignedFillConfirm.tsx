@@ -44,7 +44,7 @@ import {
   assertSignedFillKycEligibleLive,
   assertSignedFillRiskAccessLive,
 } from '../../contracts/preflights';
-import { assertWalletNotSanctionedLive } from '../../data/sanctions';
+import { assertCounterpartyMayOpenLive, assertMayOpenLive } from '../../data/sanctions';
 import { ConsentLabel } from '../ConsentLabel';
 import { useReviewConsent } from '../../hooks/useReviewConsent';
 import { ConsentWithdrawnNote } from '../ConsentWithdrawnNote';
@@ -209,24 +209,14 @@ export function SignedFillConfirm({
       if (own) throw new Error(copy.match.ownOffer);
       // Re-screen the CONNECTED wallet live before any approval mines;
       // the maker is screened too (the fill Tier-1-gates both parties
-      // on-chain — fail before the taker spends anything; fail-open on
-      // read errors like the direct accept's creator check).
-      await assertWalletNotSanctionedLive(
+      // on-chain — fail before the taker spends anything). Both are
+      // opening screens: a screen that can't be read refuses too.
+      await assertMayOpenLive(
         publicClient,
         walletChain.diamondAddress,
         address,
       );
-      const makerFlagged = await publicClient
-        .readContract({
-          address: walletChain.diamondAddress,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'isSanctionedAddress',
-          args: [signed.signer as `0x${string}`],
-        })
-        .catch(() => false);
-      if (makerFlagged) {
-        throw new Error(copy.match.counterpartyBlocked);
-      }
+      await assertCounterpartyMayOpenLive(publicClient, walletChain.diamondAddress, signed.signer as `0x${string}`);
       // MAKER-FUNDING preflight: the vault-backed fill moves the
       // maker's leg from their vault FREE balance
       // (`SignedOfferInsufficientFreeBalance` otherwise), and nothing

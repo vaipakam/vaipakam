@@ -1,12 +1,24 @@
 /**
- * Sanctions screening read — `ProfileFacet.isSanctionedAddress(who)`.
- * FAIL-OPEN when it has NO ANSWER (matches the contract's posture: no
- * oracle configured or oracle outage → not flagged), though a failed
- * refresh keeps the last answer it had, and NOT fail-open on
- * LOADING: `ready` is false until the read settles, and write flows
- * hold their checklist pending — otherwise a genuinely flagged wallet
- * could sign an approval in the pre-read window and only then hit the
- * contract's SanctionedAddress revert.
+ * The wallet screens the app asks before a step, and the hooks and live
+ * checks every surface shares. The contract has two rules, and so does this
+ * module; a step uses the one its entry point asks:
+ *
+ * - THE OPENING SCREEN ({@link assertMayOpenLive}): offers, accepts, matches,
+ *   signed offers, new money into a vault, adoptions, lending slots, service
+ *   deposits, and turning on a setting that commits the wallet to more. The
+ *   contract refuses a flagged party, and refuses everyone while a list it
+ *   asks can't be read. The app refuses the same two, and also refuses when
+ *   its own read fails: an approval must not be paid for on a guess.
+ * - THE BAR ({@link assertRecipientNotBarredLive}): every other step —
+ *   withdrawing, claiming, repaying, closing out, moving a position, rewards,
+ *   funding a reserve. The contract lets these through when the list can't be
+ *   read, except for a wallet it confirmed flagged earlier. A failed read here
+ *   doesn't stop the step; the contract screens it itself.
+ *
+ * Each screen's readiness is false until its own first read settles, and write
+ * flows hold their checklist pending until then, so a flagged wallet never
+ * signs an approval before the answer is in. A step waits for the screen it
+ * uses and never for the other one.
  *
  * The full banner copy is shown ONLY to a flagged wallet — never on
  * marketing surfaces (retail-deploy policy in CLAUDE.md).
@@ -14,17 +26,32 @@
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { copy } from '../content/copy';
-import { readSanctionsSnapshot, type SanctionsSource } from './sanctionsSource';
+import {
+  readFlagReasons,
+  readOpeningScreen,
+  readRecipientBarred,
+  type OpeningScreen,
+  type SanctionsSource,
+} from './sanctionsSource';
+
+export { readRecipientBarred };
 
 export interface SanctionsState {
-  flagged: boolean;
-  /** True once the check settled (or no wallet is connected). */
-  ready: boolean;
-  /** Why the wallet is flagged, read at the same block as the flag itself
-   *  (#2439); empty when it is not flagged or no answer has arrived yet. */
+  /** The wallet is refused in every step that opens nothing. */
+  barred: boolean;
+  /** Whether the bar has ever answered; `barred` is false while it hasn't. */
+  barRead: boolean;
+  /** True once the bar's own read settled (or no wallet is connected). */
+  barReady: boolean;
+  /** The opening screen's answer; `unread` while none has ever arrived. */
+  opening: OpeningScreen | 'unread';
+  /** True once the opening screen's own read settled (or no wallet is
+   *  connected). */
+  openingReady: boolean;
+  /** Why the wallet is flagged (#2439); empty when it is not flagged or no
+   *  explanation has arrived yet. */
   reasons: SanctionsSource[];
 }
 
@@ -35,132 +62,143 @@ export interface SanctionsState {
  *  this cycle rather than held until a reload. */
 export const SANCTIONS_REFRESH_MS = 30_000;
 
-/** THE sanctions check — one query, one cache entry, one refresh cycle and
- *  one error policy for the flag and its explanation alike. They are read
- *  together at one block ({@link readSanctionsSnapshot}), so the banner can
- *  never show a flag with an explanation from another moment, nor outlive or
- *  lag a flag that changed. */
+/** THE sanctions check. Each screen is its own query, with its own readiness
+ *  and its own refresh cycle, so one that is slow or failing never holds back
+ *  the other, on the first read or on any later one. The explanation is a third
+ *  query, read only while a screen flags the wallet and dropped when none does,
+ *  so an earlier flag's reason is never shown for a later one.
+ *
+ *  A failed read settles its screen at once (no retry delay before ready), is
+ *  tried again on the next cycle, and never overwrites the answer the contract
+ *  last gave: a known flag stays up through an outage, and nothing is read as a
+ *  delisting. */
 export function useSanctionsCheck(): SanctionsState {
   const { readChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
+  const key = ['sanctions', readChain.chainId, address?.toLowerCase()];
+  const connected = Boolean(address) && Boolean(publicClient);
+  const cycle = { staleTime: SANCTIONS_REFRESH_MS, refetchInterval: SANCTIONS_REFRESH_MS, retry: false } as const;
 
-  const { data, isFetched } = useQuery({
-    queryKey: ['sanctions', readChain.chainId, address?.toLowerCase()],
-    enabled: Boolean(address) && Boolean(publicClient),
-    staleTime: SANCTIONS_REFRESH_MS,
-    refetchInterval: SANCTIONS_REFRESH_MS,
-    // A failed read settles the check at once (no retry delay before `ready`)
-    // and is retried on the next cycle instead.
-    retry: false,
-    // A failed flag read THROWS rather than answering `false`, so it never
-    // overwrites an answer: a failed refresh keeps the last answer the oracle
-    // gave (a known flag stays up through an outage; nothing is read as a
-    // delisting), and only a check that has never been answered falls open.
-    queryFn: () => readSanctionsSnapshot(publicClient!, readChain.diamondAddress, address!),
-  });
-
-  if (!address) return { flagged: false, ready: true, reasons: [] };
-  // Fail open on ERRORS only: no answer yet after a settled (failed) read.
-  return { flagged: data?.flagged ?? false, ready: isFetched, reasons: data?.reasons ?? [] };
-}
-
-/** The reward claims' bar (#1566), and the sender's bar on a default (#4537)
- *  and an interest settlement (#4944 r7): `ProfileFacet.isRecipientBarred(who)` —
- *  flagged now, OR carrying a committed flag (the #1123 marker), its own or
- *  its declared sender's, while the oracle is unreachable. Both reward claim entries refuse exactly this
- *  predicate, so the reward surfaces read it rather than the plain oracle
- *  answer (Codex #2489 r8): during an outage the plain read falls open for a
- *  MARKED wallet whose claim reverts deterministically, and the set-aside
- *  balance was described as ready. Still fail-open for an UNMARKED wallet in
- *  an outage, exactly as the contract is. */
-export async function readRecipientBarred(
-  publicClient: PublicClient,
-  diamondAddress: `0x${string}`,
-  wallet: `0x${string}`,
-): Promise<boolean> {
-  return (await publicClient.readContract({
-    address: diamondAddress,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'isRecipientBarred',
-    args: [wallet],
-  })) as boolean;
-}
-
-/** The cached bar check for those surfaces (same cadence and
- *  error policy as {@link useSanctionsCheck}: a failed refresh keeps its last
- *  answer, only a never-answered check falls open). `known` is false while no
- *  answer has EVER arrived — a first read that failed settles `ready` (the
- *  button stays fail-open, the contract decides) but must not be described as
- *  "ready to claim" (security review of #2489): the copy says only "set aside". */
-export function useRecipientBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
-  const { readChain, address } = useActiveChain();
-  const publicClient = usePublicClient({ chainId: readChain.chainId });
-  const { data, isFetched } = useQuery({
-    queryKey: ['rewardBar', readChain.chainId, address?.toLowerCase()],
-    enabled: Boolean(address) && Boolean(publicClient),
-    staleTime: SANCTIONS_REFRESH_MS,
-    refetchInterval: SANCTIONS_REFRESH_MS,
-    retry: false,
+  const bar = useQuery({
+    ...cycle,
+    queryKey: [...key, 'bar'],
+    enabled: connected,
     queryFn: () => readRecipientBarred(publicClient!, readChain.diamondAddress, address!),
   });
-  if (!address) return { barred: false, ready: true, known: true };
-  return { barred: data ?? false, ready: isFetched, known: data !== undefined };
+  const screen = useQuery({
+    ...cycle,
+    queryKey: [...key, 'opening'],
+    enabled: connected,
+    queryFn: () => readOpeningScreen(publicClient!, readChain.diamondAddress, address!),
+  });
+  const flagged = bar.data === true || screen.data === 'flagged';
+  const why = useQuery({
+    ...cycle,
+    queryKey: [...key, 'why', flagged],
+    enabled: connected && flagged,
+    gcTime: 0,
+    queryFn: () => readFlagReasons(publicClient!, readChain.diamondAddress, address!),
+  });
+
+  if (!address) {
+    return { barred: false, barRead: true, barReady: true, opening: 'clean', openingReady: true, reasons: [] };
+  }
+  return {
+    barred: bar.data ?? false,
+    barRead: bar.data !== undefined,
+    barReady: bar.isFetched,
+    opening: screen.data ?? 'unread',
+    openingReady: screen.isFetched,
+    reasons: !flagged ? [] : (why.data ?? (why.isError ? ['unknown'] : [])),
+  };
 }
 
-/** LIVE submit-time re-read of that bar, fail-open on a read error
- *  (the contract screens the step itself); throws the user-facing message
- *  when barred. */
+/** What an opening flow says when the wallet may not open now; null when it
+ *  may, or while the first check is still running. */
+export function openingNotice(s: Pick<SanctionsState, 'opening' | 'openingReady'>): string | null {
+  if (!s.openingReady) return null;
+  switch (s.opening) {
+    case 'clean':
+      return null;
+    case 'flagged':
+      return copy.sanctions.line2;
+    case 'unavailable':
+      return copy.errors.openingScreenUnavailable;
+    case 'unread':
+      return copy.checks.sanctionsUnread;
+  }
+}
+
+/** The bar alone, for a surface that opens nothing. `known` is false while no
+ *  answer has EVER arrived — a first read that failed settles `ready` (the
+ *  button stays open, the contract decides) but must not be described as
+ *  "ready to claim" (security review of #2489): the copy says only "set
+ *  aside". */
+export function useRecipientBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
+  const { barred, barRead, barReady } = useSanctionsCheck();
+  return { barred, ready: barReady, known: barRead };
+}
+
+/** LIVE submit-time re-read of the bar; throws the user-facing message when
+ *  the wallet is barred. The hook re-reads every {@link SANCTIONS_REFRESH_MS},
+ *  so a wallet flagged inside that window would still see enabled buttons.
+ *  `failClosed` refuses a failed read too, for a flow whose every pre-check
+ *  must have answered. */
 export async function assertRecipientNotBarredLive(
   publicClient: PublicClient,
   diamondAddress: `0x${string}`,
   wallet: `0x${string}`,
+  opts?: { failClosed?: boolean },
 ): Promise<void> {
   let barred = false;
   try {
     barred = await readRecipientBarred(publicClient, diamondAddress, wallet);
   } catch {
-    barred = false; // fail-open: the contract still screens this path
+    if (opts?.failClosed) throw new Error(copy.errors.sanctionsCheckRetry);
   }
   if (barred) throw new Error(copy.errors.sanctionsBlocked);
 }
 
-/** LIVE submit-time re-read. The hook above re-reads every
- *  {@link SANCTIONS_REFRESH_MS} — a wallet flagged inside that window would
- *  still see enabled buttons
- *  and could mine an approval before the contract's SanctionedAddress
- *  revert. Call this in submit paths BEFORE any approval; throws the
- *  user-facing message when flagged. Fail-open on read errors, same
- *  posture as the contract (oracle outage ≠ flagged); the hook differs only in
- *  keeping an answer it already has through a failed refresh. */
-export async function assertWalletNotSanctionedLive(
+/** The opening screen could not be read, by the contract or by this app: a
+ *  passing condition, unlike a flag. */
+class OpeningUnread extends Error {}
+
+export function isOpeningUnread(err: Error): boolean {
+  return err instanceof OpeningUnread;
+}
+
+async function assertScreenOpen(
+  publicClient: PublicClient,
+  diamondAddress: `0x${string}`,
+  party: `0x${string}`,
+  flaggedText: string,
+): Promise<void> {
+  let screen: OpeningScreen;
+  try {
+    screen = await readOpeningScreen(publicClient, diamondAddress, party);
+  } catch {
+    throw new OpeningUnread(copy.errors.sanctionsCheckRetry);
+  }
+  if (screen === 'unavailable') throw new OpeningUnread(copy.errors.openingScreenUnavailable);
+  if (screen === 'flagged') throw new Error(flaggedText);
+}
+
+/** LIVE submit-time opening screen of the connected wallet. Call it in an
+ *  opening flow BEFORE any signature or approval; throws the user-facing
+ *  message unless the wallet passes. */
+export function assertMayOpenLive(
   publicClient: PublicClient,
   diamondAddress: `0x${string}`,
   wallet: `0x${string}`,
-  opts?: {
-    /** Fail CLOSED on read errors. Use for paths where this UI check
-     *  is the ONLY enforcement (no on-chain screen — e.g. the
-     *  interaction-rewards claim): an unreadable oracle must block,
-     *  not wave through. Default false = fail-open, matching the
-     *  contract's own posture for paths it screens itself. */
-    failClosed?: boolean;
-  },
 ): Promise<void> {
-  let flagged: boolean;
-  try {
-    flagged = (await publicClient.readContract({
-      address: diamondAddress,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'isSanctionedAddress',
-      args: [wallet],
-    })) as boolean;
-  } catch (err) {
-    if (opts?.failClosed) {
-      throw new Error(copy.errors.sanctionsCheckRetry);
-    }
-    flagged = false; // fail-open: contract still screens this path
-    void err;
-  }
-  if (flagged) {
-    throw new Error(copy.errors.sanctionsBlocked);
-  }
+  return assertScreenOpen(publicClient, diamondAddress, wallet, copy.errors.openingBlocked);
+}
+
+/** The same screen for the other party the step opens for. */
+export function assertCounterpartyMayOpenLive(
+  publicClient: PublicClient,
+  diamondAddress: `0x${string}`,
+  party: `0x${string}`,
+): Promise<void> {
+  return assertScreenOpen(publicClient, diamondAddress, party, copy.match.counterpartyBlocked);
 }

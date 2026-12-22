@@ -82,7 +82,7 @@ import {
 } from '../data/protocol';
 import { useProtocolFees, readLiveProtocolFees } from '../data/fees';
 import { readVpfiTokenLive, useVpfi } from '../data/vpfi';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertCounterpartyMayOpenLive, assertMayOpenLive } from '../data/sanctions';
 import {
   assertAssetNotPausedLive,
   assertErc20BalanceLive,
@@ -391,7 +391,7 @@ function ListNftFlow() {
     try {
       // The checklist's sanctions item is a CACHED read — re-screen
       // the wallet live before setApprovalForAll can mine.
-      await assertWalletNotSanctionedLive(
+      await assertMayOpenLive(
         publicClient,
         walletChain.diamondAddress,
         address,
@@ -1072,24 +1072,14 @@ function RentNftFlow() {
       }
       // Re-screen the CONNECTED wallet live — the checklist's
       // sanctions item is a cached read.
-      await assertWalletNotSanctionedLive(
+      await assertMayOpenLive(
         publicClient,
         walletChain.diamondAddress,
         address,
       );
       // acceptOffer screens BOTH parties — if the owner was flagged
       // after listing, abort before any signature or prepay approval.
-      const ownerFlagged = await publicClient
-        .readContract({
-          address: walletChain.diamondAddress,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'isSanctionedAddress',
-          args: [selected.creator as `0x${string}`],
-        })
-        .catch(() => false); // fail-open, mirroring useSanctionsCheck
-      if (ownerFlagged) {
-        throw new Error(copy.match.counterpartyBlocked);
-      }
+      await assertCounterpartyMayOpenLive(publicClient, walletChain.diamondAddress, selected.creator as `0x${string}`);
       // Reviewed terms go INTO the signer — the canonical-vs-reviewed
       // comparison (incl. ERC-1155 quantity and asset type) runs
       // before the wallet is asked to sign, so the renter never signs

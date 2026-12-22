@@ -54,7 +54,7 @@ import { ensureAllowance } from '../contracts/erc20';
 import { ensureNftApproval, ensureNftTokenApproval } from '../contracts/nft';
 import { captureTxError } from '../lib/errors';
 import { formatExactSpan, parseExactUnits, shortAddress } from '../lib/format';
-import { assertWalletNotSanctionedLive } from '../data/sanctions';
+import { assertMayOpenLive } from '../data/sanctions';
 import { assertErc20BalanceLive } from '../contracts/preflights';
 import { recoverHref } from '../lib/recoverPrefill';
 import { assetLabel } from '../lib/recoverAsset';
@@ -274,7 +274,7 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
     // The deposit refuses a sanctioned wallet; screen it live BEFORE any
     // approval, so a refused deposit never leaves an allowance (or an
     // ERC-1155 operator grant) standing.
-    await assertWalletNotSanctionedLive(publicClient, diamond, address);
+    await assertMayOpenLive(publicClient, diamond, address);
     // The wallet must hold what it deposits, checked live BEFORE any
     // approval, so a deposit that cannot succeed never costs an approval
     // or leaves one standing.
