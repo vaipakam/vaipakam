@@ -4,7 +4,8 @@
  * reads as unread, never one serial request per entry.
  */
 import { describe, expect, it } from 'vitest';
-import { PastRunDeadline, boundedRead, deadlineClient, deadlineFetch, readPhaseClient, settledChunkedRead, settledGroupedRead, settledRead } from '../src/batchRead';
+import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { PastRunDeadline, UnreadThisRun, boundedRead, deadlineClient, deadlineFetch, readPhaseClient, settledChunkedRead, settledGroupedRead, settledRead } from '../src/batchRead';
 
 function client(behaviour: 'reject' | 'ok') {
   const calls = { multicall: 0, readContract: 0 };
@@ -57,6 +58,16 @@ describe('settledRead — a read in flight at the deadline is abandoned (Codex #
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(res).toHaveLength(3);
     expect(res.every((r) => r.status === 'failure')).toBe(true);
+  });
+
+  it('an unread entry says why in its log line, never a bare "Error"', async () => {
+    const stalled = { multicall: () => new Promise(() => {}), readContract: async () => 1 };
+    const [inFlight] = await settledRead(stalled as never, contracts, 'probe', Date.now() + 50);
+    const [late] = await settledRead(stalled as never, contracts, 'probe', Date.now() - 1);
+    expect(inFlight.error).toBeInstanceOf(UnreadThisRun);
+    expect(inFlight.error).not.toBeInstanceOf(PastRunDeadline);
+    expect(summarizeFailure(inFlight.error)).toBe('probe: still in flight at the read deadline — read next run');
+    expect(summarizeFailure(late.error)).toBe('probe: past the run deadline — read next run');
   });
 
   it('returns the read itself when it answers in time', async () => {
