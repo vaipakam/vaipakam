@@ -1148,6 +1148,15 @@ The deploy follows the list in three places:
   thinnest), written while the deployer still holds `ADMIN_ROLE`. The daily
   launch check compares `getBasketLowestTier()` with the row
   (`LAUNCH_CHECK_BASKET_TIER`).
+- **`basket-loans-complete`** (launch list, #4537) refuses a main network
+  until every step on an open basket loan works: full and partial repayment,
+  adding collateral by hand, partial withdrawal, preclose, the lender's
+  direct and listed sale, payments from the reserve (interest, and repaying
+  on the due date), and the public reads for the network, the wallet and the
+  position. It reads one bit for each from the Diamond's
+  `basketRoutesCarried()`; a Diamond without that read counts as none. Until
+  the row is on, do not turn on `setBasketsEnabled` on any network. The
+  testnet desired file writes it as `false`.
 - **A feature switched on beside flash lending needs a flash-reach review
   first.** A flash loan reaches every other feature in the same transaction,
   so on a main network every other row that is `on` must name its review in

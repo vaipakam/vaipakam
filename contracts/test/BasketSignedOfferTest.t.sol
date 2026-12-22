@@ -213,6 +213,17 @@ contract BasketSignedOfferTest is SetupTest {
         }
     }
 
+    /// @notice With baskets switched off, a signed basket order does not fill.
+    function test_basketsOffRefusesTheSignedFill() public {
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketsEnabled(false);
+        LibSignedOffer.SignedOffer memory o = _order(1);
+        LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
+        _expectFill(
+            o, named, _signOrder(o, named), _twoLegs(), abi.encodeWithSelector(BasketFacet.BasketsDisabled.selector)
+        );
+    }
+
     /// @notice #4475: the borrower's line bound per leg, signed in its
     ///         acceptance of the order, is checked at the stamps.
     function test_signedBasketFillHoldsTheBorrowersLineBound() public {
