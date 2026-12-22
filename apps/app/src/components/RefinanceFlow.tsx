@@ -54,11 +54,16 @@ import { parseEventLogs } from 'viem';
 import { copy } from '../content/copy';
 import { isPositiveDecimal, captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
+import { idleAware } from '../lib/idle';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
+import { creatorVaultAddress, signOfferPostProof } from '../contracts/offerPostProof';
 import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
 import { TxNotSettledError } from '../contracts/ownReceipt';
-import { assertErc20BalanceLive } from '../contracts/preflights';
+import { assertErc20BalanceLive, isAssetIlliquidLive } from '../contracts/preflights';
+import { makerBindsStamp } from '../contracts/openingStamp';
+import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
+import { OpeningStampList } from './OpeningStampList';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import { graceEndOf, loanEndTimeOf, type LoanLive } from '../contracts/loanLive';
 import type { PermitAttachProgress } from '../data/refinancePending';
@@ -74,6 +79,7 @@ import {
   REQUEST_WINDOW_DAYS,
   checkRefinanceRequest,
   reviewedBoundMoved,
+  refinanceRequestStake,
   refinanceStatements,
 } from '../data/refinancePlan';
 import { useAutoRefinancePosture } from '../data/protocol';
@@ -226,6 +232,40 @@ export function RefinanceFlow({
   });
   const quote = quoteQuery.data;
   const quoteReady = quote !== undefined;
+  // #4475 — the request is a borrower's offer, so it carries the bound on
+  // the new loan's opening stamp: the figures shown here, re-read at send
+  // (checkRefinanceRequest). Collateral that reads illiquid stamps nothing;
+  // until its liquidity is known the review shows nothing and cannot post.
+  const stampBinds = makerBindsStamp({
+    offerType: 1,
+    collateralAssetType: live.collateralAssetType,
+    collateralAsset: live.collateralAsset,
+  });
+  const stampLiquidity = useQuery({
+    queryKey: [
+      'refinanceStampLiquidity',
+      walletChain?.chainId,
+      live.collateralAsset.toLowerCase(),
+    ],
+    enabled: Boolean(publicClient && walletChain) && stampBinds,
+    staleTime: 30_000,
+    // Polled like the stamp itself, so a collateral that turns liquid while
+    // the form is open shows the figures its request must carry.
+    refetchInterval: idleAware(60_000),
+    queryFn: () =>
+      isAssetIlliquidLive({
+        publicClient: publicClient!,
+        diamondAddress: walletChain!.diamondAddress,
+        asset: live.collateralAsset,
+        failClosed: true,
+      }),
+  });
+  const stampLiquidityKnown = !stampBinds || (stampLiquidity.data !== undefined && !stampLiquidity.isError);
+  const openingStamp = useOpeningStampReview(
+    stampLiquidityKnown ? { binds: stampBinds, collateralAsset: live.collateralAsset } : null,
+    stampLiquidity.data === true,
+  );
+  const stampReady = stampLiquidityKnown && openingStamp.known;
   // #1189/#1236 — the payoff is time-aware: past maturity it carries
   // the grace-window late fee the accept-time pull now includes.
   const payoff = quote?.payoff ?? 0n;
@@ -283,6 +323,8 @@ export function RefinanceFlow({
     walletTopUp,
     payoffHeadroom,
     lifPct,
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
     fees.treasuryFeeBps,
     graceReady,
     expiryGraceClamped,
@@ -389,13 +431,13 @@ export function RefinanceFlow({
       // receipt's figures were quoted at, so the bound below is compared
       // at the same deadline, and the request posts with that expiry. A
       // review too old in chain time is refused there (re-review).
-      if (!quote || !fees.lifTerms) throw new Error(copy.match.termsChanged);
+      if (!quote || !fees.lifTerms || !stampReady) throw new Error(copy.match.termsChanged);
       const plan = await checkRefinanceRequest(
         { publicClient, diamond: walletChain.diamondAddress, holder: address },
         row,
         { rateBps, durationDays },
         { ...fees, lifTerms: fees.lifTerms },
-        { requestExpiry: quote.requestExpiry },
+        { requestExpiry: quote.requestExpiry, openingStamp: openingStamp.stamp ?? null },
       );
       if (plan.kind === 'refused') {
         if (plan.feesMoved) {
@@ -408,6 +450,10 @@ export function RefinanceFlow({
         // above all, #3311) quotes the current block.
         void queryClient.invalidateQueries({ queryKey: ['loanLive'] });
         void queryClient.invalidateQueries({ queryKey: ['refinancePayoffQuote'] });
+        // #4475 — a stamp refusal (the liquidity or the figures moved) is
+        // shown again with the current answer (Codex #4486 r3).
+        void queryClient.invalidateQueries({ queryKey: ['refinanceStampLiquidity'] });
+        void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
         setError(plan.reason);
         return;
       }
@@ -535,7 +581,23 @@ export function RefinanceFlow({
       // Distinct from the request's own expiry above: this bounds when the
       // POSTING may land, that bounds how long the request stays fillable.
       const validUntil = await readTxValidUntil(publicClient);
-      const { receipt } = await write(flow, 'createOffer', [payload, validUntil], {
+      // The holder's commitment to exactly this request, signed in its
+      // own vault's domain with the transaction's deadline (#3379 B3 part
+      // 2c). A refinance request sets nothing new aside: it carries the
+      // loan's collateral over (`refinanceRequestStake`). A holder without
+      // a vault signs against the address the post creates it at.
+      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
+      const proof = await signOfferPostProof({
+        flow,
+        walletClient,
+        owner: address,
+        chainId: walletChain.chainId,
+        vault,
+        params: payload,
+        stake: refinanceRequestStake(plan),
+        deadline: validUntil,
+      });
+      const { receipt } = await write(flow, 'createOffer', [payload, validUntil, proof], {
         onSubmitted: (hash) => {
           createOfferTx = hash;
         },
@@ -800,6 +862,26 @@ export function RefinanceFlow({
               <span>{copy.refinance.consentLabel}</span>
             </label>
             <ConsentWithdrawnNote consent={consent} />
+            {stampBinds && !stampLiquidityKnown ? (
+              stampLiquidity.isError ? (
+                <div className="banner banner-warn" role="alert" style={{ margin: '8px 0' }}>
+                  <span className="banner-body">{copy.acceptTerms.stampCheckFailed}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void stampLiquidity.refetch()}
+                  >
+                    {copy.offerFlow.retry}
+                  </button>
+                </div>
+              ) : (
+                <p className="muted" style={{ margin: '8px 0' }}>
+                  {copy.acceptTerms.stampChecking}
+                </p>
+              )
+            ) : (
+              <OpeningStampList review={openingStamp} />
+            )}
             <ConfirmReceipt
               busy={busy}
               confirmLabel={copy.refinance.confirm}
@@ -812,6 +894,7 @@ export function RefinanceFlow({
                 !consent.given ||
                 !graceReady ||
                 !quoteReady ||
+                !stampReady ||
                 flowDisabled('post-offer')
               }
               data={{

@@ -17,6 +17,7 @@ import type { Page } from '@playwright/test';
 import { scenario, txDeadline } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
+import { createOfferSigned } from '@vaipakam/anvil-harness/offerPost';
 import { ageOffer } from '@vaipakam/anvil-harness/lending';
 
 const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)', 'function approve(address to, uint256 tokenId)']);
@@ -63,7 +64,7 @@ test('an empty rental book offers the faucet; an owner lists an NFT and a renter
   await sc.write('lender', nft, NFT_ABI, 'mint', [owner, tokenId]);
   await sc.write('lender', nft, NFT_ABI, 'approve', [sc.diamond, tokenId]);
   const fee = parseEther('2');
-  const created = await sc.diamondWrite('lender', 'createOffer', [
+  const created = await createOfferSigned(sc, 'lender',
     {
       offerType: 0,
       lendingAsset: nft,
@@ -96,9 +97,10 @@ test('an empty rental book offers the faucet; an owner lists an NFT and a renter
       linkKind: 0, // #3635 A — no market link
       linkMarginBps: 0,
       rateFarFromAverageAcknowledged: false, // #3713
-    },
-    await txDeadline(sc),
-  ]);
+      minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+      maxLiqDiscountBps: 10_000,
+      dueBy: 0n, // #4734 — a term, never a due date
+    }, await txDeadline(sc));
   const offerId = BigInt(sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated')!.args.offerId as bigint);
   await ageOffer(sc, offerId);
   const id = offerId.toString();

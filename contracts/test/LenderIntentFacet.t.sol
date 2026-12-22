@@ -11,6 +11,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
  * @title  LenderIntentFacetTest
@@ -72,7 +73,7 @@ contract LenderIntentFacetTest is SetupTest {
         vm.prank(user);
         ERC20(lendAsset).approve(address(diamond), amount);
         vm.prank(user);
-        LendingBalanceFacet(address(diamond)).addLendingBalance(lendAsset, amount);
+        LibTestOfferPost.addLendingBalance(address(diamond), lendAsset, amount);
     }
 
     function _fundedCount() internal view returns (uint256 total) {

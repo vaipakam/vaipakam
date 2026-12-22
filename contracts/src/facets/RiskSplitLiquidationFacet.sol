@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
@@ -119,7 +121,7 @@ contract RiskSplitLiquidationFacet is
         }
         // Sanctions / sequencer / HF / liquidity gates — identical to
         // {RiskFacet.triggerLiquidation}.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoan();
         // T-086 step 10 — clear any active prepay listing before liquidation.
@@ -141,10 +143,9 @@ contract RiskSplitLiquidationFacet is
             ),
             bytes4(0)
         );
-        LibVaipakam.LiquidityStatus liquidity = OracleFacet(address(this))
-            .checkLiquidityOnActiveNetwork(loan.collateralAsset);
-        if (liquidity != LibVaipakam.LiquidityStatus.Liquid)
-            revert NonLiquidAsset();
+        // #4474: decided from the loan's recorded standing, never a live
+        // depth read; a distrusted price still refuses (#666).
+        if (!LibDefaultRoute.liquidationSellable(loan)) revert NonLiquidAsset();
 
         // #395 (Codex r5 P2) — preserve internal-match priority on the split
         // route too. A split is a full external liquidation, so it simply

@@ -38,6 +38,7 @@ import type { Env } from '../env';
 import { chainNotServed, parseChainId } from '../servedChain';
 import { buildLenderShare, type ShareAcquisition, type ShareEvent, type ShareSignedOffer } from './lenderShare';
 import { MAX_PERIOD_SEC, parseBound } from './route';
+import { signedOfferPublicSql } from '../signedOfferPublic';
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 /** The most events one read takes, per query. */
@@ -188,6 +189,8 @@ export async function handleLenderShare(req: Request, env: Env, addressRaw: stri
       ).bind(p.chainId, p.to, MAX_SHARE_EVENTS + 1),
       // The signed book's lender offers of the wallet in an ERC-20, each with
       // the chain time of the event that last changed it (its end, when ended).
+      // Codex #4884 r5 — only orders open to anyone: anyone may ask for any
+      // address, so a held order (#4810) stays out until it opens.
       db.prepare(
         `SELECT s.order_hash, s.lending_asset, s.amount, s.amount_max, s.created_at, s.updated_at, s.status,
                 s.expires_at, s.deadline, s.replay_pending_through, e.block_at AS ended_block_at
@@ -195,6 +198,7 @@ export async function handleLenderShare(req: Request, env: Env, addressRaw: stri
            LEFT JOIN activity_events e
              ON e.chain_id = s.chain_id AND e.block_number = s.last_event_block AND e.log_index = s.last_event_log_index
           WHERE s.chain_id = ? AND s.signer = ? AND s.offer_type = 0 AND s.asset_type = 0 AND s.created_at < ?
+            AND ${signedOfferPublicSql('s')}
           LIMIT ?`,
       ).bind(p.chainId, p.address, p.to, MAX_SHARE_EVENTS + 1),
     ]);

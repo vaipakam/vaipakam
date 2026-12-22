@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Test, Vm} from "forge-std/Test.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "../helpers/TestOfferPoster.sol";
 
 /**
  * @title  PriorityRoutingLiveFork
@@ -289,7 +290,7 @@ contract PriorityRoutingLiveFork is Test {
         ERC20Mock(collAsset).mint(b, 1_000_000 ether);
         vm.startPrank(b);
         ERC20Mock(collAsset).approve(address(d), type(uint256).max);
-        offerId = d.createOffer(
+        offerId = LibTestOfferPost.poster().createOffer(address(d), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -321,7 +322,10 @@ contract PriorityRoutingLiveFork is Test {
                 useFullTermInterest: true,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

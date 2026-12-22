@@ -34,10 +34,12 @@
  * is a list of KEYED entries, and the mapper zips keys to slots, so the
  * order is shared by construction rather than by discipline.
  */
+import { erc20Abi } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { LOAN_STATUS_ACTIVE } from '../contracts/loanLive';
 import { LIQUIDITY_LIQUID } from '../contracts/preflights';
 import { AssetType } from '../lib/types';
+import type { PairPrice } from './forcedClose';
 
 /** `Multicall3.getBlockNumber()` — on the deployed contract, though viem's
  *  bundled `multicall3Abi` does not carry it. */
@@ -51,6 +53,22 @@ export const MULTICALL3_BLOCK_NUMBER_ABI = [
   },
 ] as const;
 
+/** `PriceGuard.getAssetPriceCloseOut(asset)` — the answer a close-out entry
+ *  falls back to when the ordinary read is distrusted (#4009). One fragment
+ *  of the guard's ABI, so the card does not ship the whole guard surface. */
+export const PRICE_GUARD_CLOSE_OUT_ABI = [
+  {
+    type: 'function',
+    name: 'getAssetPriceCloseOut',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'address', internalType: 'address' }],
+    outputs: [
+      { name: 'price', type: 'uint256', internalType: 'uint256' },
+      { name: 'decimals', type: 'uint8', internalType: 'uint8' },
+    ],
+  },
+] as const;
+
 export type ForcedCloseReadKey =
   | 'block'
   | 'loan'
@@ -60,7 +78,13 @@ export type ForcedCloseReadKey =
   | 'kyc'
   | 'match'
   | 'matchConfig'
-  | 'liquidity'
+  | 'priceCollateral'
+  | 'pricePrincipal'
+  | 'decimalsCollateral'
+  | 'decimalsPrincipal'
+  | 'priceGuard'
+  | 'closeOutCollateral'
+  | 'closeOutPrincipal'
   | 'ltv'
   | 'risk';
 
@@ -131,31 +155,66 @@ export interface ForcedCloseFacts {
    *  "switched off on this deployment" does not. `undefined` = unread,
    *  including on a Diamond that predates the getter. */
   internalMatchEnabled: boolean | undefined;
-  collateralIlliquid: boolean | undefined;
+  /** Both legs were Liquid when the loan opened — `loan.collateralLiquidity`
+   *  and `loan.principalLiquidity`, stored at origination and never
+   *  re-read. See `ForcedCloseInput.liquidAtOpening`. */
+  liquidAtOpening: boolean | undefined;
+  /** The pair's price as the default's route rule reads it; see
+   *  `ForcedCloseInput.pairPrice` and {@link pairPriceOf}. */
+  pairPrice: PairPrice | undefined;
   ltvCollapsed: boolean | undefined;
 }
+
+/** `OracleFacet.PriceStatus`, in declaration order. */
+const PRICE_STATUS_PRICED = 0;
+const PRICE_STATUS_UNAVAILABLE = 1;
+const PRICE_STATUS_DIVERGENT = 2;
+
+/** `LibNumeraireValue.MAX_TOKEN_DECIMALS`: a token reporting more cannot
+ *  be valued, so its leg has no usable price. */
+const MAX_TOKEN_DECIMALS = 36;
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/** A close-out read the guard refused (the slot reverted). */
+export const CLOSE_OUT_REFUSED = 'refused' as const;
+/** A close-out read that was not asked, or not asked of the Diamond's guard. */
+export const CLOSE_OUT_UNASKED = 'unasked' as const;
+
 
 /**
  * The calls, in the order the mapper reads them back.
  *
- * `liquidity` is present only when there is an ERC-20 collateral asset to
- * ask about — `checkLiquidityOnActiveNetwork` rejects a zero address
- * outright, and the decision never asks the question for a rental.
+ * The four pair reads are present only when both assets of an ERC-20 loan
+ * are known — the decision never asks them for a rental or for NFT
+ * collateral.
  *
- * It asks `checkLiquidityOnActiveNetwork`, the classifier `triggerDefault`
- * routes on, rather than `checkLiquidity` (#666). The two answer alike
- * except when the classification would rest on an oracle price the quorum
- * distrusts: the settlement classifier then REVERTS, and so does the
- * default, where `checkLiquidity` keeps reading Illiquid. Asking the
- * creation-time question would have the card predict an in-kind close the
- * chain refuses; asking the settlement one makes that slot fail, so the
- * card states `unknown`.
+ * They are the reads `LibDefaultRoute.erc20Route` makes through
+ * `LibFallback.tryOracleRate` (#4474): `getAssetPriceStatus` for each leg
+ * (priced, no price, or a price the quorum distrusts) and each token's
+ * `decimals()`. No live depth read is asked for any more:
+ * `checkLiquidityOnActiveNetwork` stopped deciding the default's route in
+ * #4474, so predicting from it would describe a route the chain no longer
+ * takes.
+ *
+ * A distrusted leg is not the end of it. Inside `triggerDefault` the
+ * Diamond asks a distrusted price again as a close-out's
+ * (`OracleFacet.getAssetPriceStatus`, #4009): where the cross-check
+ * source's silence has been announced and its wait has passed, the
+ * primary price is used. The card cannot enter that context, so it asks
+ * the price guard's `getAssetPriceCloseOut` for each leg directly, beside
+ * the Diamond's own `getPriceGuard()` pointer so the answer is known to
+ * come from the guard the Diamond reads. `priceGuard` is that pointer as
+ * the caller last read it; without it the two close-out reads are left
+ * out and a distrusted leg resolves unread.
  */
 export function forcedCloseReadPlan(input: {
   diamond: `0x${string}`;
   multicall3: `0x${string}`;
   loanId: bigint;
   collateralAsset: `0x${string}` | undefined;
+  principalAsset: `0x${string}` | undefined;
+  priceGuard?: `0x${string}` | undefined;
 }): ForcedCloseReadEntry[] {
   const d = { address: input.diamond, abi: DIAMOND_ABI_VIEM } as const;
   const plan: ForcedCloseReadEntry[] = [
@@ -179,15 +238,48 @@ export function forcedCloseReadPlan(input: {
     // so "switched off" and "no candidate" are dated by one block.
     { key: 'matchConfig', contract: { ...d, functionName: 'getInternalMatchConfigBundle' } },
   ];
-  if (input.collateralAsset !== undefined) {
-    plan.push({
-      key: 'liquidity',
-      contract: {
-        ...d,
-        functionName: 'checkLiquidityOnActiveNetwork',
-        args: [input.collateralAsset],
+  if (input.collateralAsset !== undefined && input.principalAsset !== undefined) {
+    plan.push(
+      {
+        key: 'priceCollateral',
+        contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.collateralAsset] },
       },
-    });
+      {
+        key: 'pricePrincipal',
+        contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.principalAsset] },
+      },
+      {
+        key: 'decimalsCollateral',
+        contract: { address: input.collateralAsset, abi: erc20Abi, functionName: 'decimals' },
+      },
+      {
+        key: 'decimalsPrincipal',
+        contract: { address: input.principalAsset, abi: erc20Abi, functionName: 'decimals' },
+      },
+      { key: 'priceGuard', contract: { ...d, functionName: 'getPriceGuard' } },
+    );
+    if (input.priceGuard !== undefined) {
+      plan.push(
+        {
+          key: 'closeOutCollateral',
+          contract: {
+            address: input.priceGuard,
+            abi: PRICE_GUARD_CLOSE_OUT_ABI,
+            functionName: 'getAssetPriceCloseOut',
+            args: [input.collateralAsset],
+          },
+        },
+        {
+          key: 'closeOutPrincipal',
+          contract: {
+            address: input.priceGuard,
+            abi: PRICE_GUARD_CLOSE_OUT_ABI,
+            functionName: 'getAssetPriceCloseOut',
+            args: [input.principalAsset],
+          },
+        },
+      );
+    }
   }
   plan.push(
     { key: 'ltv', contract: { ...d, functionName: 'calculateLTV', args: [input.loanId] } },
@@ -243,7 +335,8 @@ export function forcedCloseFacts(
       lenderKycAdmitted: undefined,
       internalMatchCandidate: undefined,
       internalMatchEnabled: undefined,
-      collateralIlliquid: undefined,
+      liquidAtOpening: undefined,
+      pairPrice: undefined,
       ltvCollapsed: undefined,
     };
   }
@@ -254,7 +347,6 @@ export function forcedCloseFacts(
   const kycRaw = ok.get('kyc');
   const matchRaw = ok.get('match');
   const matchConfigRaw = ok.get('matchConfig');
-  const liquidityRaw = ok.get('liquidity');
   const ltvRaw = ok.get('ltv');
   const riskRaw = ok.get('risk');
 
@@ -268,6 +360,9 @@ export function forcedCloseFacts(
           assetType?: unknown;
           collateralAssetType?: unknown;
           collateralAsset?: unknown;
+          principalAsset?: unknown;
+          collateralLiquidity?: unknown;
+          principalLiquidity?: unknown;
           riskAndTermsConsentFromBoth?: unknown;
         })
       : undefined;
@@ -276,26 +371,39 @@ export function forcedCloseFacts(
   const status = enumField(loan?.status);
   const principalType = enumField(loan?.assetType);
   const collateralType = enumField(loan?.collateralAssetType);
+  const collateralLiquidity = enumField(loan?.collateralLiquidity);
+  const principalLiquidity = enumField(loan?.principalLiquidity);
 
-  // THE LIQUIDITY ANSWER IS ABOUT THE LOAN'S OWN COLLATERAL, OR IT IS NOT
-  // AN ANSWER (#2148 round 2 P2). The asset the plan asked the liquidity read
-  // about comes from the caller — the page's indexed row — while every
-  // other loan-scoped call in this aggregate is addressed by loan id. A row
-  // that named a different token would make the liquidity slot describe
-  // some other asset while the block claims the whole decision was
-  // evaluated here, and an "illiquid" answer about the wrong token routes
-  // a loan whose real collateral needs a sale to the in-kind arm. So the
-  // struct's own `collateralAsset` — read in this same execution — has to
-  // match what was asked; otherwise liquidity is UNREAD, and the decision
-  // resolves `unknown` rather than a route built on the wrong question.
-  // Unread rather than thrown: a stale row is a data problem, not a
-  // programming error, and `unknown` is the honest state for it.
-  const askedAsset = plan.find((e) => e.key === 'liquidity')?.contract.args?.[0];
-  const structAsset = loan?.collateralAsset;
-  const liquidityAboutThisLoan =
-    typeof askedAsset === 'string' &&
-    typeof structAsset === 'string' &&
-    askedAsset.toLowerCase() === structAsset.toLowerCase();
+  // THE PRICE ANSWERS ARE ABOUT THE LOAN'S OWN ASSETS, OR THEY ARE NOT
+  // ANSWERS (#2148 round 2 P2, kept for #4474). The assets the plan asked
+  // about come from the caller — the page's indexed row — while every
+  // other loan-scoped call in this aggregate is addressed by loan id. A
+  // row naming a different token would make the price slots describe some
+  // other asset while the block claims the whole decision was evaluated
+  // here. So the struct's own assets — read in this same execution — have
+  // to match what was asked; otherwise the pair is UNREAD and the decision
+  // resolves `unknown`. Unread rather than thrown: a stale row is a data
+  // problem, not a programming error.
+  const askedOf = (key: ForcedCloseReadKey): unknown =>
+    plan.find((e) => e.key === key)?.contract.args?.[0];
+  const sameAddress = (a: unknown, b: unknown): boolean =>
+    typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+  const pairAboutThisLoan =
+    sameAddress(askedOf('priceCollateral'), loan?.collateralAsset) &&
+    sameAddress(askedOf('pricePrincipal'), loan?.principalAsset);
+
+  // The close-out answers count only when they came from the guard the
+  // Diamond reads at this block. A close-out slot that REVERTED inside a
+  // successful aggregate is the guard's refusal (a provider failure
+  // rejects the whole aggregate instead), so it reads as `refused`; one
+  // never asked, or asked of another guard, is `unasked`.
+  const guardAsked = plan.find((e) => e.key === 'closeOutCollateral')?.contract.address;
+  const guardIsTheDiamonds =
+    sameAddress(guardAsked, ok.get('priceGuard')) && !sameAddress(guardAsked, ZERO_ADDRESS);
+  const closeOutOf = (key: ForcedCloseReadKey): unknown => {
+    if (!guardIsTheDiamonds || !plan.some((e) => e.key === key)) return CLOSE_OUT_UNASKED;
+    return ok.has(key) ? ok.get(key) : CLOSE_OUT_REFUSED;
+  };
 
   return {
     block: blockRaw,
@@ -327,10 +435,20 @@ export function forcedCloseFacts(
       Array.isArray(matchConfigRaw) && typeof matchConfigRaw[0] === 'boolean'
         ? matchConfigRaw[0]
         : undefined,
-    collateralIlliquid:
-      liquidityRaw === undefined || !liquidityAboutThisLoan
+    liquidAtOpening:
+      collateralLiquidity === undefined || principalLiquidity === undefined
         ? undefined
-        : Number(liquidityRaw) !== LIQUIDITY_LIQUID,
+        : collateralLiquidity === LIQUIDITY_LIQUID && principalLiquidity === LIQUIDITY_LIQUID,
+    pairPrice: pairAboutThisLoan
+      ? pairPriceOf({
+          collateral: ok.get('priceCollateral'),
+          principal: ok.get('pricePrincipal'),
+          collateralDecimals: ok.get('decimalsCollateral'),
+          principalDecimals: ok.get('decimalsPrincipal'),
+          collateralCloseOut: closeOutOf('closeOutCollateral'),
+          principalCloseOut: closeOutOf('closeOutPrincipal'),
+        })
+      : undefined,
     // LTV against the RESOLVED threshold — `getRiskConfig` has already
     // applied the `0 ⇒ default` rule, so no copy of 11000 lives here.
     // Both halves must have answered; an LTV revert on illiquid
@@ -340,4 +458,86 @@ export function forcedCloseFacts(
         ? ltvRaw > riskRaw[0]
         : undefined,
   };
+}
+
+/** The pair's price as `LibDefaultRoute.erc20Route` reads it (#4474):
+ *
+ *  - `unpriced` — a leg has no price (`Unavailable`, or a zero price), or
+ *    its token's decimals are above the cap. The default then sells
+ *    nothing and enters the fallback with the whole collateral. This
+ *    outranks a distrusted other leg, as in `LibFallback.tryOracleRate`.
+ *  - `distrusted` — a leg's price is one the quorum distrusts
+ *    (`Divergent`). The whole default reverts until the feeds agree.
+ *  - `priced` — both legs priced; the loan sells, or moves in kind on an
+ *    LTV collapse.
+ *
+ *  `undefined` when any of the four reads did not answer in the expected
+ *  shape. A REVERTED `decimals()` is in that set too, although the
+ *  contract reads an unreadable token as unpriced: the app cannot tell a
+ *  token that refuses the call from a read that went wrong, and a
+ *  submittable state must not rest on a failure it cannot explain. The
+ *  card says `unknown` instead. */
+export function pairPriceOf(raw: {
+  collateral: unknown;
+  principal: unknown;
+  collateralDecimals: unknown;
+  principalDecimals: unknown;
+  /** The guard's close-out answer for each leg: its `[price, decimals]`,
+   *  {@link CLOSE_OUT_REFUSED}, or {@link CLOSE_OUT_UNASKED} (also what an
+   *  omitted field means). Read only for a distrusted leg. */
+  collateralCloseOut?: unknown;
+  principalCloseOut?: unknown;
+}): PairPrice | undefined {
+  const leg = (v: unknown): { status: number; price: bigint } | undefined => {
+    if (!Array.isArray(v) || typeof v[1] !== 'bigint') return undefined;
+    const status = typeof v[0] === 'number' ? v[0] : typeof v[0] === 'bigint' ? Number(v[0]) : undefined;
+    if (
+      status !== PRICE_STATUS_PRICED &&
+      status !== PRICE_STATUS_UNAVAILABLE &&
+      status !== PRICE_STATUS_DIVERGENT
+    ) {
+      return undefined;
+    }
+    return { status, price: v[1] };
+  };
+  const decimals = (v: unknown): number | undefined =>
+    typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : undefined;
+  const c = leg(raw.collateral);
+  const p = leg(raw.principal);
+  const cd = decimals(raw.collateralDecimals);
+  const pd = decimals(raw.principalDecimals);
+  if (c === undefined || p === undefined || cd === undefined || pd === undefined) {
+    return undefined;
+  }
+  if (
+    c.status === PRICE_STATUS_UNAVAILABLE ||
+    p.status === PRICE_STATUS_UNAVAILABLE ||
+    cd > MAX_TOKEN_DECIMALS ||
+    pd > MAX_TOKEN_DECIMALS
+  ) {
+    return 'unpriced';
+  }
+  // A distrusted leg is asked again as a close-out's, as the default
+  // does: a close-out price replaces it, a refusal keeps it distrusted,
+  // and an answer the card did not get leaves the pair unread rather
+  // than claiming a refusal nobody observed.
+  const closeOut = (
+    l: { status: number; price: bigint },
+    answer: unknown,
+  ): { status: number; price: bigint } | undefined => {
+    if (l.status !== PRICE_STATUS_DIVERGENT) return l;
+    if (answer === CLOSE_OUT_REFUSED) return l;
+    if (Array.isArray(answer) && typeof answer[0] === 'bigint') {
+      return { status: PRICE_STATUS_PRICED, price: answer[0] };
+    }
+    return undefined;
+  };
+  const cc = closeOut(c, raw.collateralCloseOut);
+  const pc = closeOut(p, raw.principalCloseOut);
+  if (cc === undefined || pc === undefined) return undefined;
+  if (cc.status === PRICE_STATUS_DIVERGENT || pc.status === PRICE_STATUS_DIVERGENT) {
+    return 'distrusted';
+  }
+  if (cc.price === 0n || pc.price === 0n) return 'unpriced';
+  return 'priced';
 }

@@ -16,17 +16,19 @@ import { FormField } from '../ui/FormField';
 import { OwnStamp } from '../ui/OwnStamp';
 import { readPaused } from './sellerClaim';
 import { ChainFindsNote, chainFindsNoteFacts, useChainFinds, useRememberShown } from './chainFinds';
-import { discoverReserveBorrowings, readBorrowingOf, readReserveRow, reserveDrawable, reserveRowShown, reserveVerdict, type ReserveRow } from './reserve';
-import type { ReserveReview } from './reserveReview';
+import { discoverReserveBorrowings, readBorrowingOf, readReserveRows, reserveDrawable, reserveRowShown, reserveVerdict, type ReserveKind, type ReserveRow } from './reserve';
+import { reserveCopyKey, type ReserveReview } from './reserveReview';
 import type { FrozenState } from '../sanctions/posture';
-import { RESERVE_KEY_PREFIX, ReserveWithdraw, reserveKey, reserveWords, useReserveHeld } from './ReserveWithdraw';
+import { RESERVE_KEY_PREFIX, ReserveWithdraw, reserveKey, reserveSuffix, reserveWords, useReserveHeld } from './ReserveWithdraw';
 
 /** How often the index is asked again for the wallet's reserve borrowings. */
 const DISCOVERY_POLL_MS = 60_000;
 
 /**
- * Claims › Extension reserves (LN-62): each borrowing for which this wallet
- * set aside the lending token and has some left. The index names the
+ * Claims › Borrowing reserves (LN-62, #4537 A4): each reserve, payment or
+ * collateral, that this wallet set aside for a borrowing and has some left.
+ * This is where a reserve is taken back once its loans have ended: a loan
+ * page reads only the borrowing its loan counts in now. The index names the
  * borrowings (a funding or withdrawal filed under this wallet); each is then
  * read from the chain as the withdrawal reads it, and only the chain decides
  * what is reserved, whether an extension can still draw on it and whether it
@@ -67,16 +69,16 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
     ['reserve', diamond, ids.join(',')],
     async (c) => {
       const block = await c.getBlockNumber({ cacheTime: 0 });
-      const [paused, list] = await Promise.all([readPaused(c, diamond, block), Promise.all(ids.map((id) => readReserveRow(c, diamond, id, wallet, block)))]);
-      return { paused, list };
+      const [paused, list] = await Promise.all([readPaused(c, diamond, block), Promise.all(ids.map((id) => readReserveRows(c, diamond, id, wallet, block)))]);
+      return { paused, list: list.flat() };
     },
     { enabled: ids.length > 0 },
   );
   const list = rows.data?.list ?? [];
   const shown = list.filter((r) => reserveRowShown(r));
-  useRememberShown('borrowing', own, chain, shown.map((r) => r.borrowingId));
-  const drawn = new Set(shown.map((r) => r.borrowingId.toString()));
-  const held = useHeldReserveFlows(reviewIdentity(own)).filter((h) => !drawn.has(h.borrowingId.toString()));
+  useRememberShown('borrowing', own, chain, [...new Set(shown.map((r) => r.borrowingId))]);
+  const drawn = new Set(shown.map((r) => reserveSuffix(r.borrowingId, r.kind)));
+  const held = useHeldReserveFlows(reviewIdentity(own)).filter((h) => !drawn.has(reserveSuffix(h.borrowingId, h.kind)));
   const assets = list.flatMap((r) => (r.reserve ? [r.reserve.asset] : []));
   const meta = useTokenMeta(assets).data;
   // A failed poll keeps the last list, so a failure is said whether or not a
@@ -97,10 +99,12 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
                 : 'sellerClaim.noIndex',
         )
       : ((failure as Error | null)?.message ?? '');
-  const lookupRow = lookupBorrowing !== null ? (list.find((r) => r.borrowingId === lookupBorrowing) ?? null) : null;
+  const lookupRows = lookupBorrowing !== null ? list.filter((r) => r.borrowingId === lookupBorrowing) : [];
   // A looked-up loan that counts in no borrowing, or whose borrowing holds
-  // nothing of this wallet's, says so; an unread lookup says that instead.
-  const lookupNothing = lookup !== null && lookedUp.data !== null && lookedUp.data !== undefined && (lookedUp.data === 0n || (lookupRow !== null && !reserveRowShown(lookupRow)));
+  // nothing of this wallet's in either reserve, says so; an unread lookup
+  // says that instead.
+  const lookupNothing =
+    lookup !== null && lookedUp.data !== null && lookedUp.data !== undefined && (lookedUp.data === 0n || (lookupRows.length > 0 && !lookupRows.some((r) => reserveRowShown(r))));
   const settled = discovery.status === 'success' && discovery.data.complete && (ids.length === 0 || (rows.data !== null && rows.error === null));
 
   return (
@@ -119,10 +123,10 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
       {shown.length + held.length > 0 && (
         <ul className="rows" data-testid="reserve-rows">
           {shown.map((r) => (
-            <ReserveCard key={r.borrowingId.toString()} row={r} paused={rows.data?.paused ?? null} frozen={frozen} readAt={rows.readAt ?? 0} own={own} chain={chain} meta={meta} />
+            <ReserveCard key={reserveSuffix(r.borrowingId, r.kind)} row={r} paused={rows.data?.paused ?? null} frozen={frozen} readAt={rows.readAt ?? 0} own={own} chain={chain} meta={meta} />
           ))}
           {held.map((h) => (
-            <HeldReserveCard key={h.borrowingId.toString()} borrowingId={h.borrowingId} own={own} chain={chain} meta={meta} />
+            <HeldReserveCard key={reserveSuffix(h.borrowingId, h.kind)} borrowingId={h.borrowingId} kind={h.kind} own={own} chain={chain} meta={meta} />
           ))}
         </ul>
       )}
@@ -164,8 +168,9 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   );
 }
 
-/** One borrowing's reserve: its loans, what is reserved, whether an
- *  extension can still draw on it, and the withdrawal when the rule opens it.
+/** One reserve of one borrowing: its kind and token, its loans, what is
+ *  reserved, whether a step can still draw on it, and the withdrawal when the
+ *  rule opens it.
  *  An open withdrawal stays drawn whatever the latest read. */
 function ReserveCard({
   row,
@@ -186,13 +191,16 @@ function ReserveCard({
 }) {
   const copy = useCopy();
   const { text, format } = copy;
-  const flow = useReserveHeld(row.borrowingId);
-  const id = row.borrowingId.toString();
+  const flow = useReserveHeld(row.borrowingId, row.kind);
+  const id = reserveSuffix(row.borrowingId, row.kind);
   const words = reserveWords(meta, format);
-  const panel = flow.held ? <ReserveWithdraw borrowingId={row.borrowingId} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} /> : null;
+  const panel = flow.held ? <ReserveWithdraw borrowingId={row.borrowingId} kind={row.kind} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} /> : null;
   const head = (
     <>
-      <p className="row-head">{format('reserve.borrowingHead', { id })}</p>
+      <p className="row-head">{format('reserve.borrowingHead', { id: row.borrowingId.toString() })}</p>
+      <p className="tier-b" data-testid={`reserve-kind-${id}`}>
+        {text(reserveCopyKey(row.kind, 'kind'))}
+      </p>
       {row.loans === null ? (
         <p className="tier-a">{text('reserve.loansUnread')}</p>
       ) : (
@@ -230,7 +238,7 @@ function ReserveCard({
         <dd data-testid={`reserve-amount-${id}`}>{words.amount(f.asset, f.reserved, false)}</dd>
       </dl>
       <p className={drawable === null ? 'tier-a' : 'tier-b'} data-testid={`reserve-draw-${id}`} data-drawable={String(drawable)}>
-        {text(drawable === true ? 'reserve.drawable' : drawable === false ? 'reserve.notDrawable' : 'reserve.drawUnread')}
+        {text(reserveCopyKey(row.kind, drawable === true ? 'drawable' : drawable === false ? 'notDrawable' : 'drawUnread'))}
       </p>
       {panel ?? (
         <>
@@ -254,29 +262,33 @@ function ReserveCard({
 
 /** The reserve withdrawals the store holds for this wallet, from the review
  *  each stored, so a withdrawal outlives the row that started it. */
-function useHeldReserveFlows(identity: string | null): { borrowingId: bigint }[] {
+function useHeldReserveFlows(identity: string | null): { borrowingId: bigint; kind: ReserveKind }[] {
   const store = useTxStore();
   const entries = useTxEntries();
   if (identity === null) return [];
   return entries.flatMap(([key]) => {
     if (!key.startsWith(RESERVE_KEY_PREFIX)) return [];
     const review = store.value<ReserveReview>(`${key}:review`);
-    if (!review || review.identity !== identity || reserveKey(review.borrowingId) !== key) return [];
-    return [{ borrowingId: review.borrowingId }];
+    if (!review || review.identity !== identity) return [];
+    // A review stored before the kind was recorded is the payment reserve's.
+    const kind: ReserveKind = review.kind ?? 0;
+    if (reserveKey(review.borrowingId, kind) !== key) return [];
+    return [{ borrowingId: review.borrowingId, kind }];
   });
 }
 
 /** A borrowing the list no longer shows, drawn while its withdrawal is held
  *  so the progress and the finish card stay reachable until the reader
  *  closes them. */
-function HeldReserveCard({ borrowingId, own, chain, meta }: { borrowingId: bigint; own: OwnStateClient; chain: SupportedChain; meta: TokenMetaMap | null }) {
-  const { format } = useCopy();
-  const flow = useReserveHeld(borrowingId);
+function HeldReserveCard({ borrowingId, kind, own, chain, meta }: { borrowingId: bigint; kind: ReserveKind; own: OwnStateClient; chain: SupportedChain; meta: TokenMetaMap | null }) {
+  const { text, format } = useCopy();
+  const flow = useReserveHeld(borrowingId, kind);
   if (!flow.held) return null;
   return (
-    <li className="card" data-reserve-row={borrowingId.toString()}>
+    <li className="card" data-reserve-row={reserveSuffix(borrowingId, kind)}>
       <p className="row-head">{format('reserve.borrowingHead', { id: borrowingId.toString() })}</p>
-      <ReserveWithdraw borrowingId={borrowingId} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
+      <p className="tier-b">{text(reserveCopyKey(kind, 'kind'))}</p>
+      <ReserveWithdraw borrowingId={borrowingId} kind={kind} chain={chain} own={own} meta={meta} onClose={() => flow.setOpen(null)} />
     </li>
   );
 }

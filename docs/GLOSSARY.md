@@ -63,9 +63,12 @@ scripts; not a contract regression test.
 LTV, treasury cuts. Example: `TREASURY_FEE_BPS = 200` = 2% cut on
 interest. See `LibVaipakam.sol`.
 
-**BSL-1.1** — Business Source License 1.1. The repo's license — a
-DeFi-standard time-delayed-permissive license that converts to
-permissive (typically MIT) after a delay. See ADR-0009.
+**BSL-1.1 / BUSL-1.1** — Business Source License 1.1. The license on
+most of the repository: source visible, production use limited by the
+Additional Use Grant in `LICENSE`, and each version changes to
+GPL-3.0-or-later four years after its release. The integration surface
+(ABIs, interfaces, the lending kit) is Apache-2.0. See `LICENSING.md` and
+ADR-0012.
 
 **Buy adapter / receiver (VPFI)** — REMOVED. The cross-chain fixed-rate
 VPFI purchase flow (`VpfiBuyAdapter` / `VpfiBuyReceiver`) was deleted in

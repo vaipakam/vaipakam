@@ -68,7 +68,7 @@ contract CallbackERC20 is ERC20Mock {
         return _hook.armed;
     }
 
-    function _update(address from, address to, uint256 value) internal override {
+    function _update(address from, address to, uint256 value) internal virtual override {
         super._update(from, to, value);
         Hook storage h = _hook;
         if (!h.armed) return;

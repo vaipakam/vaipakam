@@ -61,7 +61,7 @@ describe('isExitWrite', () => {
     // the enforcement.
     for (const fn of [
       'createOffer',
-      'createOfferWithPermit',
+      'createTakeoverOffer',
       'acceptOffer',
       'acceptOfferWithPermit',
       'acceptSignedOffer',

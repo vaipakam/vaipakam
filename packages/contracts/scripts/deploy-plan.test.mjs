@@ -72,6 +72,8 @@ test('the launch waits for the armed day read from the chain, not a fixed distan
   assert.ok(!lines.includes('clock +86400'));
 });
 
+const graceRow = (d) => d.settings.findIndex((x) => x.setter.startsWith('setGraceBuckets'));
+
 test('validation refuses the mistakes the file invites', () => {
   const cases = [
     [(d) => { d.chains['arb-sepolia'].role = 'canonical'; }, /exactly one canonical/],
@@ -91,6 +93,9 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.network = 'mainnet'; d.settings[0].source = CARRIED; }, /a carried row is refused/],
     [(d) => { d.settings[4].expect = []; }, /needs value, or args and expect/],
     [(d) => { d.settings[4].args[1] = '1,2'; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].args[0] = []; }, /a list argument needs items/],
+    [(d) => { d.settings[graceRow(d)].args[0][1] = ['30', '1;2']; }, /each value must be one plain word/],
+    [(d) => { d.settings[graceRow(d)].reads = [{ getterArgs: ['6'] }]; }, /reads/],
     [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
     [(d) => { d.priorDiamonds._why = ' '; }, /priorDiamonds._why must record the owner decision/],
   ];
@@ -167,6 +172,18 @@ test('a setting with several arguments is sent whole and read back by its first 
   assert.match(lines[2], /'setCapacityCurve\(uint8,uint256,uint256,uint256,uint256\)' 1 60000000000000000000 16666666666666667 10000000000000000000000 1000000000000000000 /);
   assert.match(lines[3], /'getCapacityCurve\(uint8\)\(\(uint256,uint256,uint256,uint256,uint64,uint64\)\)' 1 --rpc-url/);
   assert.match(lines[3], /cut -d' ' -f1-4 \| tr 'A-F' 'a-f'\)" = "60000000000000000000 16666666666666667 10000000000000000000000 1000000000000000000"$/);
+});
+
+test('the grace schedule is sent as one list and read back at 1, 6 and 7 days on every testnet (#4423)', () => {
+  const lines = plan().split('\n');
+  for (const c of ['base-sepolia', 'arb-sepolia', 'bnb-testnet']) {
+    const mine = lines.filter((l) => l.startsWith(`cmd ${c} `) && /GraceBuckets|getEffectiveGraceSeconds/.test(l));
+    assert.equal(mine.length, 4, c);
+    assert.match(mine[0], /'setGraceBuckets\(\(uint256,uint256\)\[\]\)' '\[\(7,21600\),\(30,86400\),\(90,259200\),\(180,604800\),\(365,1209600\),\(0,2592000\)\]'/);
+    assert.match(mine[1], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 1 --rpc-url.*= "21600"$/);
+    assert.match(mine[2], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 6 --rpc-url.*= "21600"$/);
+    assert.match(mine[3], /'getEffectiveGraceSeconds\(uint256\)\(uint256\)' 7 --rpc-url.*= "86400"$/);
+  }
 });
 
 test('the service capacity escrow is bound and recorded before the settings switch the channel on', () => {

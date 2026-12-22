@@ -14,7 +14,8 @@
  * - `<task>.confirmToScreenMs`: from the app's read of the last receipt to
  *   the finish card showing the measured outcome.
  *
- * A task's page opens and its wallet connects before the profile applies,
+ * The app's root page is left to settle before a task starts (`lib/page.ts`).
+ * A task's page then opens and its wallet connects before the profile applies,
  * so the connect step's own retries are not timed; the reads of opening
  * the page are counted. `firstLoad` is measured cold, with the profile on
  * from the start. The figures are checked by `scripts/perf-budget.mjs
@@ -25,8 +26,9 @@ import { WETH, openLoan, postLenderOffer, repayInFull } from '@vaipakam/anvil-ha
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import { scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
-import { connectWallet, expect, test } from '../lib/wallet';
+import { connectWallet } from '../lib/wallet';
 import { PageMeter, TaskMeter, record, throttle } from './lib/measure';
+import { expect, test } from './lib/page';
 
 const SLOW = 180_000;
 const MINT_ABI = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [] }] as const;
@@ -70,7 +72,7 @@ test('borrow: take a lender offer whole', async ({ launchWallet }) => {
   await sc.write('borrower', tliq, erc20Abi, 'approve', [sc.diamond, 0n]);
 
   const { page, flags } = await launchWallet('borrower');
-  const task = new TaskMeter('borrow', new PageMeter(page), flags);
+  const task = new TaskMeter('borrow', await PageMeter.on(page), flags);
   await page.goto('/borrow');
   await connectWallet(page);
   await throttle(page);
@@ -98,7 +100,7 @@ test('lend: set up Auto-lend', async ({ launchWallet }) => {
   await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, 0n]);
 
   const { page, flags } = await launchWallet('lender');
-  const task = new TaskMeter('lend', new PageMeter(page), flags);
+  const task = new TaskMeter('lend', await PageMeter.on(page), flags);
   await page.goto('/lend');
   await connectWallet(page);
   await throttle(page);
@@ -107,6 +109,7 @@ test('lend: set up Auto-lend', async ({ launchWallet }) => {
   await expect(page.getByTestId('lend-choice')).toHaveAttribute('data-autolend', 'open', { timeout: SLOW });
   await page.getByTestId('lend-offer-open').click();
   await page.getByTestId('autolend-amount').fill('0.5');
+  await page.getByTestId('autolend-renewCeiling').fill('0');
   await page.getByTestId('autolend-rate').fill('5');
   await page.getByTestId('autolend-ltv').fill('50');
   await page.getByTestId('autolend-days').fill('30');
@@ -128,7 +131,7 @@ test('repay: repay a loan in full', async ({ launchWallet }) => {
   await sc.write('borrower', WETH, erc20Abi, 'approve', [sc.diamond, 0n]);
 
   const { page, flags } = await launchWallet('borrower');
-  const task = new TaskMeter('repay', new PageMeter(page), flags);
+  const task = new TaskMeter('repay', await PageMeter.on(page), flags);
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
   await throttle(page);
@@ -146,7 +149,7 @@ test('claim: the lender collects the payout of a repaid loan', async ({ launchWa
   await repayInFull(sc, 'borrower', loanId);
 
   const { page, flags } = await launchWallet('lender');
-  const task = new TaskMeter('claim', new PageMeter(page), flags);
+  const task = new TaskMeter('claim', await PageMeter.on(page), flags);
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
   await throttle(page);
@@ -168,7 +171,7 @@ test('withdraw: free WETH from the vault to the wallet', async ({ launchWallet }
   await sc.diamondWrite('borrower', 'depositToVault', [0, WETH, 0n, amount]);
 
   const { page, flags } = await launchWallet('freshBorrower');
-  const task = new TaskMeter('withdraw', new PageMeter(page), flags);
+  const task = new TaskMeter('withdraw', await PageMeter.on(page), flags);
   await page.goto('/vault');
   await connectWallet(page);
   await throttle(page);

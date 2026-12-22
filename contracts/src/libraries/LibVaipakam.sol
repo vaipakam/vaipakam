@@ -10,6 +10,7 @@ import {ISanctionsList} from "../interfaces/ISanctionsList.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibVaultLedger} from "./LibVaultLedger.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 // Numeraire generalization (b1) (T-047 prep): `OracleFacet.getAssetPrice`
 // returns numeraire-quoted prices directly, so every comparison site
 // compares numeraire-vs-numeraire with no boundary conversion. Since #3272
@@ -110,8 +111,14 @@ library LibVaipakam {
     ///         option "either" (it takes both borrower settings in a match).
     uint8 constant LIFECYCLE_FLEX_PARTIAL_REPAY = 1;
     uint8 constant LIFECYCLE_FLEX_PREPAY_LISTING = 2;
+    /// @notice "This term or shorter": a full-term-interest lender offer
+    ///         matches a full-term borrower offer of the same or a shorter
+    ///         term; the loan runs the borrower's term and the interest is
+    ///         owed for that term. Only on a full-term-interest offer (a
+    ///         pro-rata offer already takes shorter terms).
+    uint8 constant LIFECYCLE_FLEX_SHORTER_TERM = 4;
     /// @notice Every defined {Offer.lifecycleFlex} bit; any other is refused.
-    uint8 constant LIFECYCLE_FLEX_MASK = 3;
+    uint8 constant LIFECYCLE_FLEX_MASK = 7;
     uint256 constant HF_SCALE = 1e18; // Health Factor precision
     uint256 constant HF_LIQUIDATION_THRESHOLD = 1e18; // HF < 1 for liquidation
     uint256 constant SECONDS_PER_YEAR = 365 days;
@@ -187,6 +194,15 @@ library LibVaipakam {
     // of the lower of its measured and proven tiers. Always above the
     // platform High threshold, which is itself kept below it.
     uint16 constant EXPOSURE_LIMIT_X100_DEFAULT = 2000;
+
+    /// @notice #4537 — a basket loan's closing line, in basis points of a
+    ///         health factor of 1: below it the one basket liquidation entry
+    ///         closes the loan; at or above it (and below 1) it reduces it.
+    ///         Default 0.90 (owner decision 2026-12-15), bounded 0.80-0.95,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_CLOSING_LINE_BPS_DEFAULT = 9000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MIN = 8000;
+    uint16 constant BASKET_CLOSING_LINE_BPS_MAX = 9500;
     uint16 constant EXPOSURE_LIMIT_X100_MAX = 10000;
     /// @dev Concentration levels, as `Storage.loanConcentrationAtInit` and
     ///      the views report them.
@@ -987,6 +1003,74 @@ library LibVaipakam {
     }
 
     /**
+     * @notice #4537 — how a loan's or an offer's collateral is held.
+     * @dev    `Single`: the single collateral fields name it. `Basket`: two
+     *         or three ERC-20 legs in {Storage.loanBasketLegs} /
+     *         {Storage.offerBasketLegs}, and the single fields stay empty.
+     *         Not stored: a record holds a basket exactly when its leg record
+     *         is not empty (`LibLoanCollateral.isBasket`). The collateral
+     *         views report it (`BasketFacet.getLoanCollateral`).
+     */
+    enum CollateralKind {
+        Single,
+        Basket
+    }
+
+    /// @notice #4537 — the fewest and the most legs a basket holds.
+    uint8 constant BASKET_MIN_LEGS = 2;
+    uint8 constant BASKET_MAX_LEGS = 3;
+
+    /**
+     * @notice #4537 — one leg of a basket: an ERC-20 asset.
+     * @dev    On a loan: `amount` pledged, `openingCapBps` the leg's opening
+     *         cap stamped at opening, `lenderCapBps` the lender's own cap for
+     *         the asset. On a borrower's offer: `amount` offered, caps zero.
+     *         On a lender's offer: an accepted asset with the lender's own cap
+     *         (`lenderCapBps`, zero = the tier's cap alone), amount zero.
+     *         `minLineBps` (#4475, per leg) is the borrower's bound: the
+     *         lowest liquidation line it accepts for the leg's asset (0 =
+     *         any). On a borrower's offer and a loan it is the borrower's; on
+     *         a lender's offer it is zero, as a field that does not apply.
+     *         Written only through `LibLoanCollateral`.
+     */
+    struct BasketLeg {
+        address asset;
+        uint256 amount;
+        uint16 openingCapBps;
+        uint16 lenderCapBps;
+        uint16 minLineBps;
+    }
+
+    /**
+     * @notice #4537 A2 — what a basket loan's leg was stamped with at
+     *         opening, beside its opening cap: the leg's liquidity tier and
+     *         that tier's liquidation line. The health factor reads the line
+     *         and the borrowing power groups legs by the tier, so a later
+     *         change of either never moves an open loan's figures, as a
+     *         single-asset loan's stamps do not move.
+     * @dev    One per leg, in the leg record's order. Written once, only by
+     *         `BasketFacet.stampBasketLegs` in the opening transaction.
+     */
+    struct BasketLegStamp {
+        uint8 tier;
+        uint16 liquidationLineBps;
+    }
+
+    /// @notice #4537 A2 — the weakest-leg share W: each tier's legs count at
+    ///         most W / (1 - W) times what the tiers above it count. 50% by
+    ///         default (owner decision 2026-12-14), bounded 25% to 75%,
+    ///         changed by ADMIN_ROLE (behind the timelock).
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT = 5000;
+    /// @dev #4829 (PRM-133) — the lowest tier allowed in a basket: unset
+    ///      reads the deepest tier; the setting runs from the thinnest (1) to
+    ///      the deepest (3).
+    uint8 constant BASKET_LOWEST_TIER_DEFAULT = 3;
+    uint8 constant BASKET_LOWEST_TIER_MIN = 1;
+    uint8 constant BASKET_LOWEST_TIER_MAX = 3;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MIN = 2500;
+    uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MAX = 7500;
+
+    /**
      * @notice Enum for asset liquidity status.
      * @dev Liquid if Chainlink feed and DEX pool exist; Illiquid otherwise (includes all NFTs).
      */
@@ -1213,6 +1297,31 @@ library LibVaipakam {
         Quarterly,
         SemiAnnual,
         Annual
+    }
+
+    /**
+     * @notice Where a loan came from (#3851), stated on its opening event
+     *         with a reference whose meaning the kind sets.
+     * @dev    Accept: a direct accept of a stored offer (reference = that
+     *         offer's id). BookMatch: a match whose lender side is a stored
+     *         offer (reference = that offer's id): two stored offers, or an
+     *         instant borrow filled from a lender's offer on the book. Slot:
+     *         a fill from an Auto-lend slot (reference = the slot number; the
+     *         slot's owner is the loan's lender). SignedOffer: a
+     *         fill of an offer signed off the book (reference = the signed
+     *         offer's hash). CollectionParent: a fill of a collection offer
+     *         (reference = the parent offer's id). RateAuction: a filled bid
+     *         of a rate auction opened at its settle (#4132; reference = the
+     *         bid's id, which names its auction; the bidder is the loan's
+     *         lender). Append-only.
+     */
+    enum LoanSource {
+        Accept,
+        BookMatch,
+        Slot,
+        SignedOffer,
+        CollectionParent,
+        RateAuction
     }
 
     /**
@@ -2105,6 +2214,26 @@ library LibVaipakam {
         return keccak256(abi.encode(owner, lendingAsset, collateralAsset, slot));
     }
 
+    /**
+     * @notice #4537 — the terms behind one Auto-lend slot key: a pair slot's
+     *         from `lenderIntent`, a basket slot's (collateral key
+     *         `address(0)`) from `basketIntent`.
+     * @dev    The one read of a slot's terms for every walk over the slot
+     *         lists (`ownerIntentKeys`, `assetSlotKeys`, `intentKeyTuple`),
+     *         which hold both kinds of key. A pair entry that takes the
+     *         collateral from its caller refuses `address(0)` by name
+     *         (`LibBasketSlot.requirePairKey`) and may then read
+     *         `lenderIntent` directly; `check-intent-reads.mjs` holds the rule.
+     */
+    function intentAt(Storage storage s, address owner, address lendingAsset, address collateralAsset, uint8 slot)
+        internal
+        view
+        returns (LenderIntent storage intent)
+    {
+        if (collateralAsset == address(0)) intent = s.basketIntent[owner][lendingAsset][slot];
+        else intent = s.lenderIntent[owner][lendingAsset][collateralAsset][slot];
+    }
+
     /// @notice #625 WI-2c — register/deregister an intent-originated loan in the
     ///         `activeIntentLoans` roll-discovery set. Called at the SET site
     ///         (`OfferMatchIntentFacet.matchIntent`, when `intentOrigin` is written) and
@@ -2291,6 +2420,17 @@ library LibVaipakam {
         // rate (a lender's floor, a borrower's ceiling) is outside the band;
         // never stored. On a signed offer it is part of what is signed.
         bool rateFarFromAverageAcknowledged;
+        // #4475 — a BORROWER's bound on what the loan stamps at opening: the
+        // lowest liquidation line and the largest liquidation discount they
+        // accept ({LibCollateralStamp.Bound}; none = 0 / 10000). Read only on
+        // a borrower's offer; a lender's offer leaves both zero.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
+        // #4734 — a BORROWER's due-by date (unix seconds; 0 = none). With it,
+        // `durationDays` must be 0: each fill's term is the whole days left
+        // to this date ({LibDueBy.term}). The offer must end at least one
+        // day before it. Read only on a borrower's ERC-20 request.
+        uint64 dueBy;
     }
 
     /// @notice #3635 A / #3713 — the rate terms of an intent slot write
@@ -2584,6 +2724,18 @@ library LibVaipakam {
         // refinance request). A change of either is a change of terms. Appended.
         uint8 linkKind;
         int16 linkMarginBps;
+        // #4475 — the borrower's bound on the loan's opening stamp, from a
+        // borrower's offer ({CreateOfferParams.minLiquidationLtvBps}). Zero
+        // on a lender's offer, whose borrower states it when accepting.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
+        // #4734 — a BORROWER's due-by date (unix seconds; 0 = none). Each fill
+        // takes the whole days left to it as the loan's term, by the one rule
+        // {LibDueBy.term}; `durationDays` then holds the term as of the
+        // offer's creation or its latest fill, never a term of its own.
+        // Borrower ERC-20 requests only; never a refinance request or an
+        // obligation handover offer. Fixed at creation. Appended.
+        uint64 dueBy;
     }
 
     /**
@@ -2919,6 +3071,15 @@ library LibVaipakam {
      * @notice Struct for claimable funds after loan resolution.
      * @dev Tracks what each party can claim via ClaimFacet.
      */
+    /// @dev #4736 — a holder's allowance that anyone run one side's
+    ///      collection after repayment. It names the holder and the token's
+    ///      transfer count when granted, so it lapses once the token moves
+    ///      (a move away and back raises the count too).
+    struct ClaimRunConsent {
+        address holder;
+        uint96 transferCount;
+    }
+
     struct ClaimInfo {
         address asset;
         uint256 amount;
@@ -3583,6 +3744,40 @@ library LibVaipakam {
      *      Fusion order for the dapp to post to 1inch's resolver-pickup
      *      endpoint.
      */
+    /// @notice #3334 — the price terms of a grace-period sale order: an
+    ///         ERC-20 collateral sale order on the intent route, posted under
+    ///         {GraceSaleFacet}. The order itself (hash, lot, deadline, the
+    ///         vault's signature) is the loan's ordinary `intentCommits` row;
+    ///         this row adds only what the Diamond's price answer reads. Present
+    ///         (`endTime != 0`) exactly while that commit is a grace-sale order.
+    struct GraceSaleOrder {
+        /// @dev When the falling price starts (the posting time).
+        uint64 startTime;
+        /// @dev When the order ends: the commit's deadline, always strictly
+        ///      before the loan's grace end.
+        uint64 endTime;
+        /// @dev True for the order anyone may post inside grace
+        ///      (`GraceSaleFacet.postGraceSaleByAnyone`), whose lot and start
+        ///      price follow the default the loan would take.
+        bool byAnyone;
+        /// @dev The default route read at posting (`LibDefaultRoute.Route`,
+        ///      as a number) for an order posted by anyone;
+        ///      `LibGraceSale.ROUTE_NOT_READ` for the holder's own order.
+        uint8 route;
+        /// @dev How the lot was sized (`LibGraceSale.LotSizing`, as a number).
+        uint8 sizing;
+        /// @dev The start price (principal units for the lot): the holder's,
+        ///      or for an order by anyone the lot's guarded value when it
+        ///      falls from it; 0 when the order sits at the floor.
+        uint256 startPrice;
+        /// @dev The holder's minimum (principal units for the lot); 0 for an
+        ///      order by anyone. The live floor applies whatever it is.
+        uint256 minPrice;
+        /// @dev The one taker that may fill, when the holder named one; zero
+        ///      lets any taker fill.
+        address namedTaker;
+    }
+
     struct SwapToRepayIntentCommit {
         // ── Fusion-order projection (Codex round-7 P1 #4 + round-11
         //    P1 #5 — every field the canonical hash + the
@@ -3854,6 +4049,12 @@ library LibVaipakam {
         uint8 lowered;
         uint8 failRun;
         uint8 failMax;
+        /// @dev RETIRED (W9, #4509 r4): `restoreRun`, `restoring`,
+        ///      `restoreLastHour` and `lapseAt` tracked the held step's lapse
+        ///      alone. Every held step's lapse now lives in `stepLapsedAt` /
+        ///      `stepRunFrom`, read through `LibConfidenceTier.lapseOf`.
+        ///      Kept, always zero, so the record's layout does not move; never
+        ///      read or write them.
         uint8 restoreRun;
         bool restoring;
         uint8 holdTier;
@@ -3879,6 +4080,42 @@ library LibVaipakam {
         ///      feed ({LibPriceRoute.Route.Direct}, industrial guards) when
         ///      the record was written.
         bool sourceDirect;
+        /// @dev #4083 W9 (PRC-545): the keeper's readings in the hour
+        ///      `keeperHour`, kept so two of them the confirmation gap apart
+        ///      can be found as each arrives. `failAt[v]` is the second of
+        ///      that hour (plus one; zero = none) of the first keeper reading
+        ///      whose live figure was at most `v`; `clearAt[v - 1]` that of
+        ///      the first whose capped figure was at least `v`. `failLevel`
+        ///      is the highest step-below the hour fails down to (3 = fails
+        ///      nothing), `clearLevel` the highest step two readings cleared,
+        ///      `minLive` the lowest live figure of any keeper reading.
+        uint32 keeperHour;
+        uint16[3] failAt;
+        uint16[3] clearAt;
+        uint8 failLevel;
+        uint8 clearLevel;
+        uint8 minLive;
+        /// @dev lapse ruling (PRC-527): `clearedAtHour[s]` is the last ended hour
+        ///      whose verdict cleared step `s` (1..3; zero = none). A clearing
+        ///      hour clears every step up to its level. A held step that no
+        ///      ended hour has cleared within the confidence age is lapsed;
+        ///      the keeper's last reading no longer keeps it from lapsing.
+        uint32[4] clearedAtHour;
+        /// @dev total-bound ruling: the pool that cleared the highest size in the asset's
+        ///      last RECORDED keeper reading (ties: the lower address; zero
+        ///      = none cleared). The next reading walks it first. Written
+        ///      only by `ConfidenceTierFacet` from a recorded keeper reading.
+        address leadPool;
+        /// @dev RETIRED with `restoring` (see there); always zero.
+        uint40 lapseAt;
+        /// @dev lapse ruling (PRC-527), one record per held step, the held
+        ///      one and each below it: `stepLapsedAt[s]` is when step `s`
+        ///      lapsed, as noted (zero = not noted, or restored), and
+        ///      `stepRunFrom[s]` the first hour of the run of clearing hours
+        ///      in a row that ends at `clearedAtHour[s]`. Written only by
+        ///      `LibConfidenceTier` (and cleared when a step is earned).
+        uint40[4] stepLapsedAt;
+        uint32[4] stepRunFrom;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the
@@ -5014,15 +5251,14 @@ library LibVaipakam {
         ///      already-posted orders' cancel + cancellation flows
         ///      stay bound to the LOP they were committed against.
         address cfgFusionLimitOrderProtocol;
-        /// @dev §5.1 step 1 + Codex round-8 P1 #6 — per-token explicit
-        ///      allowlists for principal + collateral. Both default-OFF;
-        ///      admin adds tokens after operator-side transfer
-        ///      round-trip probes confirm non-fee-on-transfer +
-        ///      non-rebasing behaviour. Replaces the upstream
-        ///      "Liquid leg" check which doesn't probe transfer
-        ///      symmetry (round-7's claim that it did was wrong).
-        mapping(address => bool) cfgIntentAllowedPrincipalTokens;
-        mapping(address => bool) cfgIntentAllowedCollateralTokens;
+        /// @dev RETIRED (#4572, fresh deploy only). These were the intent
+        ///      route's admin token lists for principal and collateral.
+        ///      The route now measures every amount it moves (the lot at
+        ///      the fill's pre-hook, the proceeds at its post-hook, each
+        ///      payout leg), so nothing writes or reads them. They keep
+        ///      their slots so no later field moves; never reuse them.
+        mapping(address => bool) retiredCfgIntentAllowedPrincipalTokens;
+        mapping(address => bool) retiredCfgIntentAllowedCollateralTokens;
         /// @dev §5.1 step 9 + Codex round-2 P2 #7 — per-token
         ///      aggregate approved making amount of this Diamond, so a
         ///      second concurrent order can re-approve Fusion's
@@ -9559,6 +9795,121 @@ library LibVaipakam {
         ///      running count of its live liens. Written only through
         ///      {LibPledgeRecord}.
         mapping(address => PledgeRecord) pledgeRecord;
+        /// @dev #4132 — the rate auction's settings. Written only by
+        ///      `RateAuctionFacet`'s ADMIN setters. Appended — append-only.
+        RateAuctionConfig rateAuctionCfg;
+        /// @dev #4132 — the last auction id issued (ids start at 1).
+        uint256 lastRateAuctionId;
+        /// @dev #4132 — each rate auction, by id.
+        mapping(uint256 => RateAuction) rateAuctions;
+        /// @dev #4132 — per auction, the total of the bids standing on each
+        ///      ladder step (step 0 = the top). The close reads these and
+        ///      never the bids.
+        mapping(uint256 => mapping(uint256 => uint256)) rateAuctionStepTotal;
+        /// @dev #4132 — the last bid id issued (ids start at 1, shared by
+        ///      every auction).
+        uint256 lastAuctionBidId;
+        /// @dev #4132 — each bid, by id.
+        mapping(uint256 => AuctionBid) auctionBids;
+        /// @dev #4132 — per auction, its bid ids in the order placed.
+        mapping(uint256 => uint256[]) rateAuctionBidIds;
+        /// @dev #4132 — per auction and wallet, how many bids that wallet has
+        ///      placed (at most 8, AUC-034).
+        mapping(uint256 => mapping(address => uint8)) rateAuctionBidsOf;
+        /// @dev #4132 — per auction, wallet and step, the wallet's bid on that
+        ///      step (0 = none): a wallet's bids stand on different steps.
+        mapping(uint256 => mapping(address => mapping(uint16 => uint256))) rateAuctionBidAt;
+        /// @dev #4132 — per wallet, the auctions it has open (opened and not
+        ///      yet cancelled, closed or ended).
+        mapping(address => uint8) openRateAuctionsOf;
+        /// @dev #4132 — per owner and asset, what rests under auction
+        ///      collateral liens and bid liens in the owner's vault: the sum of
+        ///      `RateAuction.collateralHeld` and `AuctionBid.held` over the
+        ///      owner's records. Written only by `LibEncumbrance`'s auction
+        ///      hold pair, beside the vault's liened figure.
+        mapping(address => mapping(address => uint256)) auctionHeld;
+        /// @dev #4132 — per auction and step, the step's bids in the order
+        ///      they joined it (AUC-053a): a list threaded through
+        ///      `AuctionBid.prevInStep` / `nextInStep`. A new bid joins the
+        ///      back; an improved bid leaves its place and joins the back of
+        ///      the step it is then on. The close walks the clearing step's
+        ///      list from the front (AUC-053).
+        mapping(uint256 => mapping(uint16 => RateAuctionStepQueue)) rateAuctionStepQueue;
+        /// @dev #3334 — per loan, the price terms of a live grace-period sale
+        ///      order ({GraceSaleOrder}); written by `LibGraceSale` and deleted
+        ///      with the loan's intent commit at every teardown and the fill.
+        mapping(uint256 => GraceSaleOrder) graceSaleOrders;
+        /// @dev #3334 — the grace-period sale switch, beside the intents
+        ///      switch (`cfgIntentSwapToRepayEnabled`). Off by default; gates
+        ///      posting only, never a teardown or a fill already posted.
+        bool cfgGraceSaleEnabled;
+        /// @dev #4736 — per loan and side (true = borrower), the holder's
+        ///      allowance that anyone run that side's collection once the loan
+        ///      is repaid ({ClaimRunConsent}); written only by `ClaimFacet`.
+        mapping(uint256 => mapping(bool => ClaimRunConsent)) claimRunConsent;
+        /// @dev #4736 — the switch for collections run by others. Off by
+        ///      default; gates granting and running, never a withdrawal.
+        bool cfgClaimRunEnabled;
+        /// @dev #4537 — each basket loan's legs, in the order they were
+        ///      opened. Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) loanBasketLegs;
+        /// @dev #4537 — each basket offer's legs (a borrower's) or accepted
+        ///      assets (a lender's). Written only through `LibLoanCollateral`.
+        mapping(uint256 => BasketLeg[]) offerBasketLegs;
+        /// @dev #4537 — the basket switch. Off stops only new basket offers,
+        ///      slots and loans. Written only by `AdminFacet.setBasketsEnabled`.
+        bool basketsEnabled;
+        /// @dev #4537 — the basket closing line, basis points of a health
+        ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
+        ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
+        uint16 basketClosingLineBps;
+        /// @dev #4537 A2 — the weakest-leg share, basis points; zero reads
+        ///      as {BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketWeakestLegShare`.
+        uint16 basketWeakestLegShareBps;
+        /// @dev #4537 A2 — each basket loan's leg stamps, in leg order.
+        ///      Written only by `BasketFacet.stampBasketLegs`.
+        mapping(uint256 => BasketLegStamp[]) loanBasketLegStamps;
+        /// @dev #4537 — each basket Auto-lend slot's terms, keyed
+        ///      (owner, lendingAsset, slot). A basket slot's key is
+        ///      (owner, lendingAsset, address(0), slot): every walk over the
+        ///      slot lists resolves a key through {intentAt}, which reads here
+        ///      for that key. `maxInitLtvBps` is always zero: the legs' own
+        ///      caps replace it. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => LenderIntent))) basketIntent;
+        /// @dev #4537 — each basket slot's accepted assets, each with the
+        ///      lender's own cap (`lenderCapBps`, 1 to 10,000), amount and
+        ///      opening cap zero. Written only by `BasketSlotFacet`.
+        mapping(address => mapping(address => mapping(uint8 => BasketLeg[]))) basketIntentLegs;
+        /// @dev #4537 part B — each borrower basket offer's lien on its legs
+        ///      in the creator's vault, leg by leg in the offer's leg order.
+        ///      Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) offerBasketLien;
+        /// @dev #4537 part B — each basket loan's collateral lien, leg by leg
+        ///      in the loan's leg order. Written only by `LibEncumbrance`.
+        mapping(uint256 => BasketLien) loanBasketLien;
+        /// @dev #4537 C4 (Codex #4824 r2) — a borrower rest the in-kind
+        ///      close-out could not release because the borrower position's
+        ///      holder was flagged: loan, then leg index, to the amount held
+        ///      for it. It stays in the leg record and under the lien until the
+        ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
+        ///      Written only by `BasketInKindFacet`.
+        mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
+        /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
+        ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
+        ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketLowestTier`.
+        uint8 basketLowestTier;
+    }
+
+    /// @notice #4132 — the ends of one auction step's list of bids, in
+    ///         joining order (0 = empty).
+    struct RateAuctionStepQueue {
+        uint64 head;
+        uint64 tail;
+        /// @dev How many bids stand on the step, so the close counts the
+        ///      loans it fills without walking the steps below it.
+        uint32 count;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9568,6 +9919,136 @@ library LibVaipakam {
     struct FallbackEndRecord {
         uint64 enteredAt;
         uint32 waitSeconds;
+    }
+
+    /// @notice #4132 — the rate auction's governed settings
+    ///         (`RateAuctionDesign.md` section 4). A zero field reads as its
+    ///         default (`LibRateAuction`); the opening cushion may be set to
+    ///         zero, so it carries its own `cushionSet` flag.
+    /// @param enabled         The master switch. Off unless switched on.
+    /// @param minSizeWhole    The smallest auction size, in whole numeraire
+    ///                        units (default 10,000; 1,000 to 1,000,000).
+    /// @param minBidBps       The least smallest-bid share of the amount
+    ///                        wanted (default 1%; 0.5% to 10%).
+    /// @param maxCloseSecs    The ceiling on the closing time (default 72
+    ///                        hours; 1 hour to 7 days).
+    /// @param settleWindowSecs The settle window after the closing time
+    ///                        (default 6 hours; 1 to 48 hours).
+    /// @param cushionBps      The opening cushion over the loan-opening rule
+    ///                        (default 10%; 0 to 25%).
+    /// @param maxOpenPerWallet How many auctions one wallet may have open at
+    ///                        once (default 2; 1 to 8).
+    struct RateAuctionConfig {
+        bool enabled;
+        bool cushionSet;
+        uint8 maxOpenPerWallet;
+        uint16 minBidBps;
+        uint16 cushionBps;
+        uint32 minSizeWhole;
+        uint32 maxCloseSecs;
+        uint32 settleWindowSecs;
+        /// @dev The most filled bids one settle call takes (0 = the default,
+        ///      `LibRateAuction.DEFAULT_SETTLE_BATCH`).
+        uint8 settleBatch;
+    }
+
+    /// @notice #4132 — one rate auction (`RateAuctionDesign.md`). Not an
+    ///         offer: no position token, never accepted, matched or moved.
+    /// @dev    Written only by `RateAuctionFacet` and `RateAuctionSettleFacet`.
+    ///         `status` is a `LibRateAuction.STATUS_*` value. The ladder's
+    ///         step `k` (0 = the top) is `maxRateBps - k * stepBps`.
+    ///         `collateralPosted` is what the borrower committed in all
+    ///         (posted plus every addition); `collateralHeld` is what still
+    ///         rests under the auction's lien in the borrower's vault.
+    struct RateAuction {
+        address borrower;
+        uint8 status;
+        uint16 stepCount;
+        uint16 stepBps;
+        uint32 termDays;
+        bool allowsPartialRepay;
+        bool countedOpen;
+        address lendingAsset;
+        uint64 firstCloseAt;
+        uint64 closeAt;
+        address collateralAsset;
+        uint32 settleWindowSecs;
+        uint32 termsVersion;
+        uint8 riskStanding;
+        uint16 bidCount;
+        address integrator;
+        uint16 clearingStep;
+        uint16 loansOpened;
+        uint256 maxRateBps;
+        uint256 amountWanted;
+        uint256 leastAmount;
+        uint256 smallestBid;
+        uint256 collateralPosted;
+        uint256 collateralHeld;
+        uint256 totalBid;
+        uint256 fillAmount;
+        uint256 clearingLeft;
+        uint256 borrowingId;
+        /// @dev The borrowing's cap on open loans in force at the open: the
+        ///      smallest bid is at least twice the amount wanted divided by
+        ///      it (AUC-056), fixed for the auction.
+        uint8 loanCap;
+        /// @dev The smallest loan the platform opens, in the lending asset,
+        ///      read at the open from the offer value floor (AUC-054), so the
+        ///      close gives the same result whoever calls it and whenever.
+        uint256 minLoanAmount;
+        /// @dev Set by the close: the one bid on the clearing step filled in
+        ///      part (0 = none), and what was left for it but not filled
+        ///      because it is below the smallest loan (AUC-054); the amount
+        ///      to fill is already lower by it.
+        uint256 partialBidId;
+        uint256 remainderUnfilled;
+        /// @dev Set by the close: how many loans the auction fills, each a
+        ///      place it keeps in its borrowing until the end time
+        ///      (AUC-056b). The places still kept are `loansToFill -
+        ///      loansOpened - bidsSkipped`.
+        uint16 loansToFill;
+        /// @dev The settle's place in the close's order (AUC-060): the step
+        ///      it is on (from the lowest rate up to the clearing step) and
+        ///      the next bid on it in joining order (0 = move to the next
+        ///      step). `settleDone` once every filled bid has had its turn.
+        uint16 settleStep;
+        uint64 settleNext;
+        bool settleDone;
+        /// @dev Filled bids the settle skipped (AUC-063): each gives up the
+        ///      place the borrowing kept for its loan.
+        uint16 bidsSkipped;
+        /// @dev #4475 — the borrower's bound on what every loan of the
+        ///      auction stamps at its opening, stated at the open and carried
+        ///      on the borrower's side of each: the lowest liquidation line
+        ///      and the largest liquidation discount accepted
+        ///      ({LibCollateralStamp.Bound}). Fixed for the auction.
+        ///      Appended.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
+    }
+
+    /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it
+    ///         stands (it only grows); `held` is what still rests under the
+    ///         bid's lien in the bidder's vault. `state` is a
+    ///         `LibRateAuction.BID_*` value.
+    struct AuctionBid {
+        uint256 auctionId;
+        address bidder;
+        uint16 step;
+        uint8 state;
+        uint8 riskStanding;
+        uint32 termsVersion;
+        uint256 amount;
+        uint256 held;
+        uint256 loanId;
+        /// @dev The neighbours in the step's joining order (0 = none).
+        uint64 prevInStep;
+        uint64 nextInStep;
+        /// @dev Written by the close for a bid on the clearing step: what it
+        ///      fills (AUC-053). A bid below the clearing step fills its whole
+        ///      amount and one above it nothing; neither is written.
+        uint256 fill;
     }
 
     /// @notice #3344 — a protected account's Ready settings. See
@@ -9760,6 +10241,16 @@ library LibVaipakam {
         ///      ({LibAutoExtend.isBaseTerm}); 0 = unset, read as
         ///      {LibAutoExtend.DEFAULT_TERM_DAYS}.
         uint16 termAfterContinuingDays;
+        /// @dev #4132 — the rate auction whose loans this borrowing was
+        ///      opened for (0 = none). Until its end time the borrowing keeps
+        ///      a place for each of its loans not yet opened (AUC-056b).
+        uint256 rateAuctionId;
+        /// @dev #4537 A4 — on a basket borrowing (zero `collateralAsset`),
+        ///      the one leg asset its collateral reserve holds and its top-up
+        ///      adds to; zero until the owner names it
+        ///      (`StandingInstructionFacet.setReserveLeg`). Unused on a
+        ///      single-asset borrowing, whose reserve holds `collateralAsset`.
+        address reserveLegAsset;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
@@ -11348,6 +11839,25 @@ library LibVaipakam {
         bool released;      // tombstone marker — already released, ignore
     }
 
+    /// @notice #4537 part B — a basket's lien as the Diamond records it: the
+    ///         vault owner whose legs it locks, whether it has ended, and what
+    ///         it holds of each leg, in the basket's leg order (the assets are
+    ///         the basket's leg record's, fixed at opening). The vault keeps
+    ///         the same lien as one row naming every leg
+    ///         (`LibVaultLienTypes.Leg`).
+    struct BasketLien {
+        address user;
+        bool released;
+        /// @dev Set once by the close-out's split: the legs now hold only
+        ///      what the split recorded, the lender holder's slices and a
+        ///      flagged borrower's held rest, each waiting for its own
+        ///      side's claim. Only a claim's hand-over of a recorded item, to
+        ///      its own side's holder and never past the record, may lower
+        ///      them; nothing else touches the lien.
+        bool split;
+        uint256[3] amounts;
+    }
+
     /// @notice T-087 Sub 3.B — per-buyback-order state.
     /// @param token       Source asset being swapped into VPFI.
     /// @param amountIn    Amount of `token` reserved out of
@@ -11601,7 +12111,9 @@ library LibVaipakam {
         return loan.principalLiquidity == LiquidityStatus.Liquid
             && loan.collateralLiquidity == LiquidityStatus.Liquid
             && loan.assetType == AssetType.ERC20
-            && loan.collateralAssetType == AssetType.ERC20;
+            // #4537 part B — a basket pledges only liquid, priced ERC-20
+            // legs (its shape rule), each counted in its own asset's total.
+            && (LibLoanCollateral.isBasket(loan) || LibLoanCollateral.assetType(loan) == AssetType.ERC20);
     }
 
     function storageSlot() internal pure returns (Storage storage s) {
@@ -11819,6 +12331,19 @@ library LibVaipakam {
         return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
     }
 
+    /// @dev #4829 (PRM-133) — the lowest liquidity tier allowed in a basket
+    ///      now, 1 (thinnest) to 3 (deepest); unset reads the deepest.
+    function cfgBasketLowestTier() internal view returns (uint8) {
+        uint8 v = storageSlot().basketLowestTier;
+        return v == 0 ? BASKET_LOWEST_TIER_DEFAULT : v;
+    }
+
+    /// @dev #4537 A2 — the weakest-leg share in force, basis points.
+    function cfgBasketWeakestLegShareBps() internal view returns (uint256) {
+        uint16 v = storageSlot().basketWeakestLegShareBps;
+        return v == 0 ? uint256(BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT) : uint256(v);
+    }
+
     /// @dev Phase 2 liquidator hardening (item 2) — close-factor ceiling
     ///      for `RiskFacet.triggerPartialLiquidation`. Governance-tunable
     ///      via `ConfigFacet.setMaxPartialLiquidationCloseFactorBps`;
@@ -11828,6 +12353,13 @@ library LibVaipakam {
     ///      semantic meaning (would swap more than the loan's remaining
     ///      collateral). Read once at the partial-liquidation entry point
     ///      to enforce `fractionBps ≤ cap`.
+    /// @dev #4537 — the basket closing line as a 1e18 health factor
+    ///      (0.90 by default); zero in storage reads as the default.
+    function cfgBasketClosingLineHf() internal view returns (uint256) {
+        uint16 v = storageSlot().basketClosingLineBps;
+        return (v == 0 ? uint256(BASKET_CLOSING_LINE_BPS_DEFAULT) : uint256(v)) * HF_SCALE / BASIS_POINTS;
+    }
+
     function cfgMaxPartialLiquidationCloseFactorBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.maxPartialLiquidationCloseFactorBps;
         return v == 0 ? MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT : uint256(v);
@@ -12393,7 +12925,7 @@ library LibVaipakam {
         if (loan.status == LoanStatus.FallbackPending) {
             return s.fallbackVaultCustody[loanId];
         }
-        return loan.collateralAmount;
+        return LibLoanCollateral.amount(loan);
     }
 
     /// @dev Internal-liquidation match path (B.2) — global LTV
@@ -13411,7 +13943,11 @@ library LibVaipakam {
     ///     predicate
     ///   - `VPFIDiscountFacet.depositVPFIToVault` / `withdrawVPFIFromVault`
     ///     (no VPFI accumulates in, or leaves, a sanctioned wallet's vault)
-    ///   - `RiskFacet.triggerLiquidation` (3% liquidator bonus → caller)
+    ///   - every liquidation and every periodic settlement, single-asset or
+    ///     basket (`RiskFacet` and its split, discounted and match siblings,
+    ///     `BasketLiquidationFacet`, `RepayPeriodicFacet`,
+    ///     `BasketOpenStepFacet`): the caller picks the route and may be paid.
+    ///     Screened with {assertRecipientNotBarred} (see the line below)
     ///   - `EarlyWithdrawalFacet.createLoanSaleOffer` /
     ///     `EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer` (lender exits early)
     ///   - `PrecloseFacet.transferObligationViaOffer` (funds + state)
@@ -13428,8 +13964,21 @@ library LibVaipakam {
     ///     a worse path; counter-productive for compliance.
     ///   - `AddCollateralFacet.addCollateral` — borrower puts MORE
     ///     skin in to keep loan healthy; pro-protocol.
-    ///   - `DefaultedFacet.triggerDefault` — anyone unflagged calls
-    ///     this; value flows to lender, not msg.sender.
+    ///   - `StandingInstructionFacet.runPayments` and
+    ///     `FallbackCustodyFacet.finishFallbackInKind` — the caller picks
+    ///     nothing and is paid nothing (PLT-063).
+    ///
+    /// The line for a step anyone may send (PLT-066): where the caller picks
+    /// the sale route, a flagged caller is refused, a party to the loan or
+    /// not. The defaults (`DefaultedFacet.triggerDefault`,
+    /// `BasketLiquidationFacet.triggerBasketDefault`), the exit runs
+    /// (`ExitInstructionFacet` / `BasketExitFacet`), the liquidations and the
+    /// periodic settlements screen `msg.sender` with
+    /// {assertRecipientNotBarred}: open while the list can't be read, except
+    /// to a wallet already confirmed flagged (PLT-065). The reward of each is
+    /// decided with its bool twin, {isRecipientBarred}. They screen the caller only: a
+    /// flagged lender, borrower or instruction holder never holds back
+    /// someone else's call, and what it is owed is held.
     ///
     /// ─── Legal reasoning for Tier-2 carve-outs ───
     ///
