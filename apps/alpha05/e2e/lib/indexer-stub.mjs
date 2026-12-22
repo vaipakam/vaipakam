@@ -9,6 +9,10 @@
 //    protocol contract this build does not bind to) or `schema-pending`
 //    (the indexer's schema gate has stopped its scans) — the states
 //    RB-RAILS says the stamp must tell apart;
+//  - the indexer's `GET /health/keeper?chainId=` (#4582): an empty report,
+//    the indexer's answer for a chain whose keeper has written no row, so
+//    every keeper pass reads unknown. Refused with 503 while the posture is
+//    `down`;
 //  - the indexer's push rail, `GET /ws/chain/:chainId`: refused with 503,
 //    the indexer's own answer while push is off, so the stamp's "push
 //    unavailable, polling" line is exercised rather than mocked;
@@ -989,6 +993,7 @@ const server = http.createServer(async (req, res) => {
         service: 'alpha05 e2e stand-in',
         routes: [
           '/health/ingest',
+          '/health/keeper (no keeper: every pass unknown)',
           '/activity (seller and reserve kinds)',
           '/offers/active',
           '/offers/markets',
@@ -1493,6 +1498,24 @@ const server = http.createServer(async (req, res) => {
       }
       const out = req.method === 'GET' ? await signedOffers(url) : await postSignedOrder(await readBody(req));
       json(res, out.status, out.body);
+      return;
+    }
+    if (url.pathname === '/health/keeper') {
+      // #4582 — the keeper's report of which passes are on. The stand-in runs
+      // no keeper, so it answers as the indexer does for a chain whose keeper
+      // has written no row: an empty list, which the app reads as every pass
+      // unknown. Refused with 503 while the posture is `down`, as the whole
+      // index is.
+      if (posture === 'down') {
+        json(res, 503, { error: 'e2e stand-in: index posture is down' });
+        return;
+      }
+      const chainId = Number(url.searchParams.get('chainId'));
+      if (!Number.isSafeInteger(chainId) || chainId <= 0) {
+        json(res, 400, { error: 'chainId required' });
+        return;
+      }
+      json(res, 200, { chainId, reportedAt: null, rows: [] });
       return;
     }
     if (url.pathname === '/health/ingest') {

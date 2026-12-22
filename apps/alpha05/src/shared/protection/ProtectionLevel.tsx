@@ -13,6 +13,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import type { OwnRead } from '../reads/useOwnRead';
 import { tokenAmount, useTokenMeta } from '../reads/tokens';
+import { SectionHeading } from '../ui/SectionHeading';
 import { formatSpan, formatUtc } from '../ui/format';
 import { PRESETS, presetMet, stepsToward, type Preset, type PresetStep } from './preset';
 import { levelLine, PRESET_NAME as NAME } from './presetText';
@@ -96,7 +97,7 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
 
   return (
     <section className="home-section protection-level" aria-labelledby="preset-title" data-testid="preset">
-      <h2 id="preset-title">{text('preset.title')}</h2>
+      <SectionHeading id="preset-title">{text('preset.title')}</SectionHeading>
       <p className="tier-b">{text('preset.lead')}</p>
       <p className="row-head" data-testid="preset-met" data-kind={met.kind} data-preset={met.kind === 'preset' ? met.preset : ''}>
         {metLine}

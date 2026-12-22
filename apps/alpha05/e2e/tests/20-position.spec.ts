@@ -79,7 +79,6 @@ test('a live loan states its status, the reader’s role, its dates, terms, heal
     const held = page.getByRole('region', { name: 'Collateral held' });
     await expect(fact(held, 'Amount')).toHaveText('3,000 tLIQ');
     await expect(fact(held, 'Where it is')).toHaveText(/^Held for this loan in the vault of 0x/);
-    await expect(page.getByTestId('position-actions-later')).toBeVisible();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);

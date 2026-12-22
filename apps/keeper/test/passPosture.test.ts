@@ -11,7 +11,7 @@ import type { Env } from '../src/env';
 import { passIsArmed, subStepArmed } from '../src/keeper';
 import { armDecisionRecord, noteSwitch, recordedRun, resetDecisionRecordForTest } from '../src/decisionRecord';
 import { disarmEpochFence } from '../src/epochFence';
-import { armPassPosture, reportPassPosture, resetPassPostureForTest } from '../src/passPosture';
+import { armPassPosture, reportPassPosture, disarmPassPosture } from '../src/passPosture';
 import { KEEPER_PASSES } from '../src/passSchedule';
 import { createKeeperD1, createSharedD1 } from './helpers/schemas';
 import { settleIndexer } from './helpers/epochFence';
@@ -39,13 +39,21 @@ function rows(): Row[] {
 beforeEach(() => {
   shared = createSharedD1();
   disarmEpochFence();
-  resetPassPostureForTest();
+  disarmPassPosture();
   resetDecisionRecordForTest();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe('reportPassPosture', () => {
+  it('writes nothing once disarmed, as a chain-only stay runs, whatever a normal tick armed', async () => {
+    const touched = vi.fn();
+    armPassPosture({ prepare: touched, batch: touched } as unknown as D1Database, [CHAIN], () => 'b1', () => NOW);
+    disarmPassPosture();
+    await reportPassPosture('graceDefault', true, 60);
+    expect(touched).not.toHaveBeenCalled();
+  });
+
   it('writes one row per pass per network, and replaces it on the next report', async () => {
     settleIndexer(shared, CHAIN, DIAMOND);
     armPassPosture(shared.d1 as unknown as D1Database, [CHAIN], () => 'keeper@abc', () => NOW);

@@ -82,11 +82,12 @@ export async function readBorrowerRoute(
   client: { readContract: (args: any) => Promise<unknown> },
   diamond: string,
   tokenId: bigint,
+  blockNumber?: bigint,
 ): Promise<BorrowerRoute> {
-  const raw = await answerOrNull(client.readContract(positionRouteCallFor(diamond, tokenId)));
+  const raw = await answerOrNull(client.readContract({ ...positionRouteCallFor(diamond, tokenId), blockNumber }));
   const lock = raw === null ? null : Number(raw);
   if (lock !== POSITION_ROUTE.SwapToRepayIntent) return { lock, swapOrderDead: null };
-  const dead = await answerOrNull(client.readContract(positionRouteDeadCallFor(diamond, tokenId, lock)) as Promise<boolean>);
+  const dead = await answerOrNull(client.readContract({ ...positionRouteDeadCallFor(diamond, tokenId, lock), blockNumber }) as Promise<boolean>);
   return { lock, swapOrderDead: dead };
 }
 

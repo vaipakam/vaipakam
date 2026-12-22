@@ -76,7 +76,7 @@ export function AddressBookSection({ chain, own, known }: Props) {
           {book.entries.map((e) => (
             <li key={e.address} data-testid="address-book-entry" data-kind={e.kind} data-address={e.address.toLowerCase()}>
               <p className="row-head">{e.label}</p>
-              <FullAddress address={e.address} />
+              <FullAddress address={e.address} explorer={chain.blockExplorer} />
               <p className="tier-b">{e.kind === 'exchange' ? format('book.exchangeOf', { exchange: e.exchange ?? '' }) : text('book.kindWallet')}</p>
               {e.proof !== null && <p className="tier-b">{format('book.verifiedAt', { at: formatUtc(Math.floor(e.proof.at / 1000)) })}</p>}
               <p className="tier-b">{text('book.removeNote')}</p>
@@ -144,7 +144,7 @@ function PendingRow({ chain, own, pending }: { chain: SupportedChain; own: OwnSt
     <div className="home-section" data-testid="address-book-pending" data-address={destination.toLowerCase()}>
       <h3>{text('book.pendingTitle')}</h3>
       <p className="row-head">{pending.label}</p>
-      <FullAddress address={destination} />
+      <FullAddress address={destination} explorer={chain.blockExplorer} />
       <p className="tier-a">{format('book.pendingSteps', { address: destination, at: formatUtc(pending.challenge.issuedAt + CHALLENGE_LIFETIME_S) })}</p>
       <textarea readOnly value={link} rows={3} aria-label={text('book.copyLink')} data-testid="address-book-link" onFocus={(e) => e.currentTarget.select()} />
       <p className="actions">

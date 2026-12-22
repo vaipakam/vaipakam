@@ -59,6 +59,7 @@ import { txValidUntil } from '@vaipakam/lib/txDeadline';
 import { termAtFill } from '../lib/dueBy';
 import { acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
 import { creatorVaultAddress } from './offerPostProof';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 
 // The `AcceptTerms` struct `acceptOffer` takes, field for field. Field ORDER +
@@ -196,7 +197,9 @@ export function useAcceptTermsSigning() {
   const queryClient = useQueryClient();
 
   const sign = useCallback(
-    async (input: {
+    async (
+      flow: ReadGeneration,
+      input: {
       offerId: bigint;
       /** The single mandatory risk-and-terms consent checkbox. */
       consent: boolean;
@@ -572,6 +575,7 @@ export function useAcceptTermsSigning() {
       // vault: an `Accept` commitment in the vault's domain, signed against
       // the vault the Diamond records or the address the accept creates it at.
       const signature = await signAcceptCommitment(
+        flow,
         walletClient,
         address,
         terms,
@@ -794,7 +798,9 @@ export function useSignedOfferAcceptTermsSigning() {
   const queryClient = useQueryClient();
 
   const sign = useCallback(
-    async (input: {
+    async (
+      flow: ReadGeneration,
+      input: {
       order: SignedOrderWire;
       /** #2725 — every term the fill confirm SHOWED
        *  (`reviewedTermsFromOrder` of the order it displayed). Compared in
@@ -1041,6 +1047,7 @@ export function useSignedOfferAcceptTermsSigning() {
       // vault: an `Accept` commitment in the vault's domain, signed against
       // the vault the Diamond records or the address the accept creates it at.
       const signature = await signAcceptCommitment(
+        flow,
         walletClient,
         address,
         terms,
@@ -1285,12 +1292,14 @@ function resolveFullTariffInput(
 /** #3379 B3 part 2c-2 — the acceptor's signature of its `Accept`
  *  commitment to `terms`, in the domain of its vault `vault`. */
 async function signAcceptCommitment(
+  flow: ReadGeneration,
   walletClient: WalletClient,
   account: Address,
   terms: AcceptTerms,
   chainId: number,
   vault: Address,
 ): Promise<Hex> {
+  assertFiguresReadThroughWallet(walletClient, flow);
   return (await walletClient.signTypedData({
     account,
     ...acceptTypedData(terms as unknown as AcceptTermsLike, chainId, vault),

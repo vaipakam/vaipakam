@@ -94,7 +94,7 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
   await expect(confirm).toBeEnabled();
 
   const sent = flags.sentTransactions;
-  const signed = flags.typedDataRequests.AcceptTerms ?? 0;
+  const signed = flags.typedDataRequests.Accept ?? 0;
   const balance = (who: Hex) => sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'balanceOf', args: [who] });
   const before = await balance(borrower);
   const vaultBefore = hasVault ? await balance(vault!) : 0n;
@@ -107,7 +107,7 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
   await expect(finish).not.toContainText('previewed');
   await expect(review.getByTestId('accept-withdraw')).toHaveAttribute('href', '/vault');
   await expect(finish).toContainText('locked in your vault');
-  expect(flags.typedDataRequests.AcceptTerms ?? 0).toBe(signed + 1);
+  expect(flags.typedDataRequests.Accept ?? 0).toBe(signed + 1);
   expect(flags.sentTransactions).toBe(sent + 2);
 
   // The chain agrees: the offer is taken, the borrower's new vault holds
@@ -152,7 +152,7 @@ test('a wallet without the collateral is told the shortfall and cannot confirm, 
   await expect(review.getByTestId('accept-consent')).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Confirm in wallet' })).toBeDisabled();
   expect(flags.sentTransactions).toBe(0);
-  expect(flags.typedDataRequests.AcceptTerms ?? 0).toBe(0);
+  expect(flags.typedDataRequests.Accept ?? 0).toBe(0);
   await fitsWidth(page);
 
   // RB-RAILS: the review is read again each block, so funding the wallet
@@ -169,8 +169,8 @@ test('without a wallet no offer is read and Borrow asks for one; once it connect
   const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.06', collateralTliq: '300', rateBps: 520, days: 10 });
   const { page } = await launchWallet('visitor', { preAuthorized: false });
   await page.goto('/borrow');
-  await expect(page.getByText('Connect a wallet to see the offers open for a pair and to take one.')).toBeVisible();
-  // Nothing about the book is read or offered before a wallet connects.
+  await expect(page.getByText('Connect your wallet to check what you can borrow or post a request.')).toBeVisible();
+  await expect(page.getByTestId('pair-browser')).toBeVisible();
   await expect(page.getByTestId('pick-lending')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Offers you can take' })).toHaveCount(0);
   await fitsWidth(page);

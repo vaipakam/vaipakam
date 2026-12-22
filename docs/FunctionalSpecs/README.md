@@ -522,8 +522,8 @@ keeper are separate facts. Unknown evidence never establishes activation.
 
 The later approved borrowing-design decision that floating loans are not
 adopted remains in force; cap and floor preparation is not an offered floating
-loan. The backstop retirement decision likewise takes precedence over retained
-contract descriptions without pretending its immutable address is removed.
+loan. The December 14 fresh deployment removes the retired treasury
+origination and fallback buyout routes.
 
 ## Release-note consolidation: December 3 through December 10, 2026
 
@@ -547,3 +547,18 @@ served; the rule that published versions stay immutable remains. No contract
 refactoring, source examples, test recipes or deployment commands are imported
 as functional rules. Feature reads, app surfaces and operator activation remain
 separate facts.
+
+## December 10–15, 2026 release-note consolidation
+
+| Reference | Functional homes |
+| --- | --- |
+| [December 10](../ReleaseNotes/ReleaseNotes-2026-12-10.md) | Lender receipts and parked legs, vault-funded repayment, protection and cross-check readings, trusted position identity |
+| [December 13](../ReleaseNotes/ReleaseNotes-2026-12-13.md) | Sale and manual servicing reviews, index fallback, protection settings, support and incidents |
+| [December 14](../ReleaseNotes/ReleaseNotes-2026-12-14.md) | Measured vault balances, loan clocks, extension and re-lending, backstop removal, fees, confidence and exposure, watcher, Lend now and cost review |
+| [December 15](../ReleaseNotes/ReleaseNotes-2026-12-15.md) | Configured grace, entry wizard, dashboard, waiting money, reported keeper posture and artwork |
+
+December 11 and 12 have no dated files on main at this cutoff. December 10
+is now available and closes the preceding consolidation's source gap.
+Canonical statements remain authoritative for their covered rules. Tooling
+changes for CI, translations, release-note assembly and ABI organization
+belong to the release notes and operating documents.

@@ -35,20 +35,8 @@ export function ReadyToClaim({
 }) {
   const copy = useCopy();
   const { text, format } = copy;
-  const nowMs = useNow();
   const data = claims.data;
-  const inputs: ReadyInput[] = (data?.rows ?? []).map((r) => {
-    if (r.loan === null || r.claim === null) return { lanes: r.lanes, state: 'unknown' };
-    const v = claimVerdict(
-      { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: data!.paused, holder: r.holder, claim: r.claim, frozen },
-      account,
-      copy,
-      nowMs,
-    );
-    if (v.state === 'open' && r.side === 'lender' && isFallback(Number(r.loan.status))) return { lanes: r.lanes, state: 'contingent' };
-    return { lanes: r.lanes, state: v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : 'closed' };
-  });
-  const sum = readyToClaim(inputs);
+  const sum = useReadySum(claims, frozen, account);
   const meta = useTokenMeta(sum.totals.map((t) => t.asset)).data;
   const H = heading;
 
@@ -107,4 +95,28 @@ export function ReadyToClaim({
       {sum.totals.length > 0 && <p className="tier-b">{text('claimWithdraw.readyNote')}</p>}
     </section>
   );
+}
+
+/**
+ * What every payout in `claims` adds up to now, each counted only when its
+ * claim rule is open (RB-ELIG, the verdict its button reads). The one sum
+ * Claims, Home's ready-to-claim section and Home's money glance (#4521) all
+ * state, so they never disagree.
+ */
+export function useReadySum(claims: OwnRead<LoanClaimRows>, frozen: FrozenState | undefined, account: Hex) {
+  const copy = useCopy();
+  const nowMs = useNow();
+  const data = claims.data;
+  const inputs: ReadyInput[] = (data?.rows ?? []).map((r) => {
+    if (r.loan === null || r.claim === null) return { lanes: r.lanes, state: 'unknown' };
+    const v = claimVerdict(
+      { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: data!.paused, holder: r.holder, claim: r.claim, frozen },
+      account,
+      copy,
+      nowMs,
+    );
+    if (v.state === 'open' && r.side === 'lender' && isFallback(Number(r.loan.status))) return { lanes: r.lanes, state: 'contingent' };
+    return { lanes: r.lanes, state: v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : 'closed' };
+  });
+  return readyToClaim(inputs);
 }

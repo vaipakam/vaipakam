@@ -1,0 +1,66 @@
+name: Alpha06 checks
+on:
+  pull_request:
+    paths:
+      - 'apps/alpha06/**'
+      - '.github/workflows/alpha06-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Require regression cases with feature changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node apps/alpha06/scripts/coverage.mjs "$BASE_SHA" "$HEAD_SHA"
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: alpha06-release
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-foundry
+        with:
+          version: v1.8.6
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vaipakam/alpha06 exec playwright install --with-deps chromium
+      - name: Rehearse this release commit
+        working-directory: apps/alpha06
+        env:
+          BASE_SEPOLIA_RPC_URL: ${{ secrets.BASE_SEPOLIA_RPC_URL }}
+        run: npm run test:release
+      - name: Record verified commit
+        run: echo "Alpha06 release checks passed for $GITHUB_SHA on fork block 73702120" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify candidate is still current
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD -- apps/alpha06
+          printf 'commit=%s\nrun=%s\nfork=73702120\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/alpha06-verified.txt"
+      - name: Publish verification record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: alpha06-verified-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/alpha06-verified.txt
+          if-no-files-found: error

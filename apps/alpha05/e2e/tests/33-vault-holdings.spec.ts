@@ -55,6 +55,9 @@ test('a wallet with no vault creates one, and the page then shows its address', 
   expect(vault.toLowerCase()).not.toBe(ZERO);
 
   await finish.getByRole('button', { name: 'Close' }).click();
+  const address = page.getByTestId('vault-address');
+  await expect(address).not.toHaveAttribute('open', '');
+  await address.locator('summary').click();
   await expect(page.getByTestId('vault-address-value')).toHaveText(new RegExp(vault, 'i'), { timeout: 60_000 });
   await expect(page.getByTestId('vault-none')).toHaveCount(0);
   await expect(page.getByTestId('vault-empty')).toBeVisible();
@@ -89,6 +92,19 @@ test('the holdings show the protocol’s figures: counted, free, held by a loan,
   await expect(page.getByTestId(`vault-untracked-${weth}`)).toContainText('0.001 WETH reached your vault outside the protocol');
   await expect(page.getByTestId(`vault-untracked-${weth}`).getByRole('link', { name: 'Adopt or disown it' })).toHaveAttribute('href', new RegExp(`/recover\\?asset=${WETH}$`, 'i'));
   await expect(row).toContainText('Found through deposited, a loan');
+  const address = page.getByTestId('vault-address');
+  await expect(address).not.toHaveAttribute('open', '');
+  await expect(page.getByTestId('vault-address-value')).toBeHidden();
+  await expect(page.getByTestId('vault-deposit-open')).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Withdraw' })).toBeVisible();
+  const balances = page.getByTestId('vault-balances');
+  await expect(balances).toBeVisible();
+  await expect(balances).not.toHaveAttribute('open', '');
+  await balances.locator('summary').click();
+  await expect(balances.getByTestId(`vault-free-${WETH.toLowerCase()}`)).toHaveText('0.02 WETH');
+  await address.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('vault-address-value')).toBeVisible();
   await expect(page.getByTestId('vault-address-value')).toHaveText(new RegExp(lenderVault, 'i'));
   await fitsWidth(page);
   await ctx.close();

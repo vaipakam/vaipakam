@@ -24,8 +24,11 @@ import {
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
 import { reserveCommitment, type ReserveFund } from '@vaipakam/lib/vaultFundingCommitment';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 export interface SignFundingInput {
+  /** The step's starting point (`beginFlow()`), read before its first read. */
+  flow: ReadGeneration;
   walletClient: WalletClient;
   owner: Address;
   chainId: number;
@@ -37,6 +40,7 @@ export interface SignFundingInput {
 
 async function signCommitment(input: SignFundingInput, c: VaultCommitment): Promise<VaultProof> {
   const td = signatureProofTypedData(c, input.chainId, input.vault);
+  assertFiguresReadThroughWallet(input.walletClient, input.flow);
   const sig = (await input.walletClient.signTypedData({
     ...(td as unknown as Parameters<WalletClient['signTypedData']>[0]),
     account: input.owner,

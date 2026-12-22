@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck } from 'lucide-react';
-import { useModal } from 'connectkit';
+import { useWalletModal } from '../../chain/walletModal';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { encodeFunctionData, isAddress } from 'viem';
@@ -104,6 +104,7 @@ import {
 } from '../../contracts/openingStamp';
 import { NO_STAMP_BOUND, type StampBound } from '../../lib/offerSchema';
 import { noteReference, referenceOf } from '../../lib/serviceRequest';
+import { beginFlow } from '../../chainOnly/walletReads';
 
 /** #4475 — the stamp bound every PREVIEW of an order carries (the fee
  *  summary, the dry runs, the tariff quote). `createOffer` only stores the
@@ -210,9 +211,9 @@ export function OrderTicket({
   const { address, walletChain, readChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
-  const { write } = useDiamondWrite();
+  const { write, checkOpening } = useDiamondWrite();
   const termsVerdict = useTermsBlockNonExitWrites();
-  const { setOpen } = useModal();
+  const { setOpen } = useWalletModal();
   const permit2 = usePermit2Signing();
   const queryClient = useQueryClient();
   const fees = useProtocolFees();
@@ -684,6 +685,7 @@ export function OrderTicket({
 
   // ---- submit — same sequence as OfferFlow.submitPost -----------------
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -742,6 +744,9 @@ export function OrderTicket({
             : copy.desk.ticket.expiryInvalid,
         );
       }
+      // #4431 rule C — the opening rule before any prompt: the copy never
+      // asks for an approval or a permit for an offer it would refuse.
+      await checkOpening('createOffer', [payload, 0n]);
       // Re-screen the wallet live before any approval can mine.
       await assertWalletNotSanctionedLive(
         publicClient,
@@ -838,6 +843,7 @@ export function OrderTicket({
           let proof: VaultProof | null = null;
           try {
             proof = await signOfferPostPermitProof({
+              flow,
               walletClient,
               owner: address,
               chainId: walletChain.chainId,
@@ -855,7 +861,7 @@ export function OrderTicket({
             // not trip the session breaker).
             await assertExpiryStillValidLive(publicClient, payload.expiresAt);
             try {
-              const { hash } = await write('createOffer', [payload, validUntil, proof]);
+              const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
               afterPost(hash);
               return;
             } catch (permitErr) {
@@ -865,7 +871,7 @@ export function OrderTicket({
           }
         }
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token,
@@ -881,6 +887,7 @@ export function OrderTicket({
       // vault's domain (#3379 B3 part 2c).
       const validUntil = await readTxValidUntil(publicClient);
       const proof = await signOfferPostProof({
+        flow,
         walletClient,
         owner: address,
         chainId: walletChain.chainId,
@@ -889,7 +896,7 @@ export function OrderTicket({
         stake,
         deadline: validUntil,
       });
-      const { hash } = await write('createOffer', [payload, validUntil, proof]);
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
       afterPost(hash);
     } catch (err) {
       setError(captureTxError(err));
@@ -915,6 +922,7 @@ export function OrderTicket({
   // free balance at fill time (`createSignedOfferVault`), which is why
   // the balance preflight below WARNS instead of blocking.
   async function submitGasless() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -1138,7 +1146,7 @@ export function OrderTicket({
         },
         makerFullIntent,
       );
-      const signature = await signedOffer.sign(order);
+      const signature = await signedOffer.sign(flow, order);
       const res = await postSignedOffer(
         walletChain.chainId,
         order,

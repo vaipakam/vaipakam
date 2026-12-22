@@ -263,6 +263,31 @@ run, so set `NONCE_CHECK_RPCS` on every keeper machine. Every receipt wait
 refuses a replacement's receipt, so a pass never reads a cancelled send as
 landed.
 
+**The sender pool (#4783).** One keeper decides, under the lease; with
+`SENDER_POOL_ENABLED=true` and `KEEPER_SENDER_KEYS` set (comma separated, at
+most 8 keys, none the primary key) it sends each HF liquidation from the pool
+wallet chosen by the loan id (loan id mod the number of wallets), so one loan
+is always on one wallet and nothing races. Every other pass stays on
+`KEEPER_PRIVATE_KEY`. Each wallet has its own nonce sequence, so a send stuck
+at a low fee holds back only that wallet's share. The takeover above reconciles
+the primary key, then each pool wallet, and a network is done only when every
+one is. `keeperFeeBalance` checks each pool wallet's gas and alerts on it by
+address. An armed pool that cannot be used (a malformed, repeated or missing
+key, the primary key listed, more than 8) sends everything from the primary
+key and raises one ops alert. Arm or change the pool only while the keeper is
+stopped, and set the same pool on every machine that may hold the lease, so a
+takeover reconciles every wallet that may still have a send in flight. The
+pool wallets are funded with gas only, but each receives the liquidation
+incentive for the loans it sends (the contract pays it to the sender, named
+as `liquidator` in the liquidation event), as the primary key does today;
+nothing moves it on automatically. `LIQ_MAX_SUBMITS_PER_TICK` (default 12, at most
+100) is the per-chain, per-tick liquidation cap; whatever it says, one wallet
+sends at most 12 a run, so what any wallet leaves unmined stays within the 16
+nonces a takeover fills, and a higher cap is reached only across the pool. On a
+chain where the flash-loan discount path is armed (`DISCOUNT_PATH_CHAIN_IDS`
+and a route), every liquidation stays on the primary key, the
+FlashLoanLiquidator's one owner, so no loan is ever on two wallets.
+
 The lease is a guard, not the plan. It cannot tell two runners apart if they
 share a name. So the procedure still holds:
 
@@ -684,6 +709,168 @@ transaction in `keeper_auto_pause_send`.
 To stop it, `systemctl disable --now vaipakam-auto-pause`. Stopping it
 lifts no pause it sent: a window ends by itself.
 
+## 4d. Machine status and the standby readiness check (#4795)
+
+What each keeper machine is doing, for the operator only. Nothing here is
+public: the rows name a machine by its `KEEPER_RUNNER_ID`, never by host name
+or address, and live in the keeper's private database (`keeper_machine`,
+migration 0024). The public `/health/keeper` stays posture and build only.
+
+- **`OPS_STATUS_ENABLED=true`** in `keeper.env` on every machine that may hold
+  the lease. Each tick records that machine's row: lease holder or declined
+  (naming the holder), the build, the address it signs with and the updater's
+  last run. The lease holder raises an ops alert for a standby that is not
+  ready or has stopped reporting, and for a machine whose updater failed or
+  has not finished a run for 15 minutes. A sent alert means Telegram accepted
+  it, not that anyone read it: check the operator chat by hand after any
+  change to the alert settings.
+- **The updater's record.** Each run of `vaipakam-keeper-update.service`
+  writes `<unix seconds> <result> <exit status>` to
+  `/opt/vaipakam-keeper/update-status` (`ExecStopPost`), success or not.
+- **The standby readiness check**, on the standby only:
+  1. Set `STANDBY_READINESS_ENABLED=true` in the standby's `keeper.env`.
+  2. `sudo systemctl enable --now vaipakam-keeper-readiness.timer`.
+  3. `journalctl -u vaipakam-keeper-readiness -n 5` shows `READY` or `NOT
+     READY` with every reason.
+
+  Every 5 minutes it confirms the schemas, reads the lease (it never claims
+  or renews it), checks the key derives to the address the holder recorded,
+  asks each network's RPC for its chain id, checks it has an RPC for every
+  network the keeper ran on in the last hour and that at least two of the
+  RPCs a takeover reads nonces from answer for each network (its own and its
+  `NONCE_CHECK_RPCS` entries; fewer and the takeover would sign nothing there),
+  that the indexer has settled on the Diamond this build names for each
+  network (else a takeover would decline every tick),
+  reads the updater's record, and
+  compares its arming switches with the ones the keeper last recorded. A
+  standby whose switches differ would take over with a different set of
+  passes armed, so that counts as not ready. When no machine holds the lease
+  (it lapses 10 minutes after the last tick), it raises an ops alert: the
+  keeper is running nowhere. It does not fail over by itself; follow "Move
+  hosts" in §6, primary first.
+- **Read it all at once:** `sudo /usr/bin/env -i /usr/local/bin/node
+  --env-file=/etc/vaipakam/keeper.env
+  /opt/vaipakam-keeper/current/keeper-host.mjs --status` prints who holds
+  the lease now (from the lease row; a machine's own row says only what it saw
+  at its last tick, so a stopped primary still reads "held the lease at its
+  last tick"), each machine's row and, per network, the last scan of that network by each pass,
+  the last send the RPC accepted, and the last skip or refusal with its reason.
+  "Last scan" means a pass ran over the network; it never says a particular
+  loan was looked at.
+- **Watched from outside (#4429).** These checks cannot speak when the
+  machine that would raise the alert is the one that is down, or when both
+  keeper machines are down at once. The machine cross-watch
+  ([`ops/cross-watch/README.md`](../../ops/cross-watch/README.md)) runs on a
+  third machine with no key and tells the ops chat when a keeper machine or
+  the services machine has not answered on its SSH port for 15 minutes, and
+  once when it answers again.
+
+  **Testnet drill, 2026-12-21.** Installed on the third machine from the
+  merged kit and armed on the owner's word, watching the keeper primary, the
+  services machine and the keeper standby; the first run found all three
+  answering. For the drill a fake entry on a documentation address was added
+  with the silence set to 5 minutes. The watch sent one silent message for it
+  about 5 minutes after the first silent run, Telegram accepted it, and the
+  owner confirmed it arrived in the ops chat. No second message followed.
+  With the entry removed and the settings restored, the next run found all
+  three answering and sent no recovery message for the removed entry, as the
+  kit's README says.
+
+## 4e. Chain-only mode (#4850)
+
+When a database the keeper reads is unreachable, the normal tick stops at its
+schema or lease check and nothing is sent. Chain-only mode keeps a short list
+of passes running in that case, passes that find their work by reading the
+chain rather than the databases. It ships off.
+
+**Arm it** with `CHAIN_ONLY_MODE_ENABLED=true` in the env file, then restart
+the unit. While it is armed, every good normal tick writes a local record of
+itself (`record.json`): this runner, this build, the lease acquisition it
+holds, every configured Diamond, the networks still held for a nonce takeover
+and every private send not yet mined, of any age. The mode trusts nothing
+else from the time before the outage.
+
+**When it runs.** Each tick probes both databases first. A refusal (a 4xx, an
+auth failure, a statement error) from either one always holds the keeper, even
+when the refusal's body is then lost: only a transport fault counts as an
+outage. A transport fault is no answer, a 5xx, or a body that never arrived
+after 2xx or 5xx headers. The probe waits at most 5 seconds, so a database that
+times out still leaves the minute's passes their time.
+
+- **Case A, shared database down, keeper database answering.** Entered on the
+  first such tick. The lease, nonce records and private-send records work as
+  normal, so a stay continues only the same lease acquisition the record
+  names, and a network held for a nonce takeover stays held.
+- **Case B, keeper database down.** Entered only after the faults have run
+  unbroken for a full lease time-to-live on the machine's monotonic clock,
+  and only when the record names this runner, this build and every
+  configured Diamond, and its lease renewal was less than one time-to-live
+  old when the faults began. With no lease to renew, nothing else can be
+  running by then. A network the record shows held for a takeover sends
+  nothing, and so does a network with a recorded private send until the
+  chain's mined nonce for that account passes it (or while that cannot be
+  read). Each such network is read on its own and the passes never wait for
+  it: until its read answers, that network alone is held, so a dead RPC on
+  one network costs the others nothing. A pass that sells
+  collateral is paused on a network that sends sales privately with no public
+  fallback (`PRIVATE_TX_FALLBACK_CHAIN_IDS`), and the alerts name it.
+
+A restart in the middle of a stay continues it on the next transport fault
+without waiting again.
+
+**The passes.** `liquidator`, `graceDefault`, `periodicSettle`, `exitRunner`,
+`matcher`, `autoLifecycle`, `fallbackEnd`, `sequencerRecord` and
+`rateReferenceUpdate`, each only where its own flag is already armed. The list
+and the reason each pass is on it are in `src/chainOnly/allowedPasses.ts`. The
+tests show each listed pass runs against a live chain with no database use at
+all; they do not show it finds every piece of its work that way, so the list
+rests on the code reading recorded there. Add a pass only with that reading.
+
+**Caps.** A stay lasts at most `CHAIN_ONLY_MAX_HOURS` (1 to 72, default 24).
+Each network may spend at most `CHAIN_ONLY_SENDS_PER_HOUR` (default 20) and
+`CHAIN_ONLY_SENDS_PER_MODE` (default 200) times its `GAS_MAX_TX_FEE_WEI`,
+counted at the signing guard before each send. The spend is kept in
+`spend.json`, so a restart does not reset it; a spend file that cannot be read
+holds the keeper rather than reading as zero. A malformed setting holds too.
+
+**Files.** In the unit's state directory, `/var/lib/vaipakam-keeper` (mode
+0700, files 0600), or `CHAIN_ONLY_STATE_DIR`: `record.json`, `stay.json`,
+`spend.json` and `journal.ndjson`: one line per send, written and flushed the
+moment the send is made, one per finished pass run and one per change of mode.
+
+**Changing mode.** The keeper moves between normal, case A and case B only
+when every pass it launched in the mode it leaves has finished; a tick that
+comes sooner is held and says which passes it waits for.
+
+**Coming back.** When both databases answer again, the next tick first uploads
+the journal into the keeper database (`keeper_chain_only_journal`, plus a
+`keeper_send` row per send, idempotent), archives the file and only then runs
+the normal tick. If the upload fails, the tick holds and tries again next
+time; a journal line that cannot be read is alerted, never dropped silently.
+
+**Alerts** go to the ops chat directly, since the agent may be the thing that
+is down: on entry, every 6 hours of a stay, when a cap is reached and on exit.
+In case B the entry and 6-hour alerts also name, per network, the sales that
+are paused. A post Telegram did not accept is
+logged as not accepted by Telegram. No tick waits for a post: each line is
+logged and its post started, and the passes go on, so a slow Telegram never
+costs them their minute.
+
+**Never start the standby** while either database is down or the primary is
+in a stay, unless the primary machine is confirmed stopped (the machine, not
+only the unit). The standby has no record, so it never enters the mode itself,
+but a second runner with the same key would send beside the primary.
+
+**A refusal means stop.** A 4xx or auth refusal from a database holds the
+keeper; it is never an outage to ride out. Revoking the database token is the
+owner's way to stop a stay from outside the machine, but only while a
+database still answers: with both unreachable the refusal is never seen, so
+stop the unit on the machine instead.
+
+**Turn it off** by setting `CHAIN_ONLY_MODE_ENABLED=` and restarting. A stay in
+progress ends on the next tick, and the journal is still uploaded once the
+databases answer.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -715,11 +902,34 @@ journalctl -u vaipakam-keeper -f
    it (§6, "Apply an env-file change"). Cover at least one full 5-minute
    cycle. A pass's `done in Nms` line does not prove it acted: a pass that is
    not armed returns at once, and its log line names the flag that held it.
+   Before arming, run the gas pricing check on this machine and on the
+   standby (#4855):
+
+   ```bash
+   sudo /usr/bin/env -i /usr/local/bin/node \
+     --env-file=/etc/vaipakam/keeper.env \
+     /opt/vaipakam-keeper/current/keeper-host.mjs --gas-readiness
+   ```
+
+   It reads only, and prints READY or NOT READY per network with a named
+   reason: `GAS_TOKEN_UNCONFIGURED` (the network has no entry in
+   `contracts/deployments/network-gas.json`), `FEE_MODEL_UNSUPPORTED` (no
+   fee model there, or a recent receipt disagrees with it) or
+   `GAS_PRICE_UNAVAILABLE` (the gas price or the Diamond's value of the gas
+   token cannot be read). The Auto-lend roll runs this same check each
+   minute and does not roll on a network that fails it; its keeper steps
+   row carries the reason. The other steps that weigh their own fee (the
+   discounted liquidation, the flash-loan discount path, the safety
+   relayer's quote) read the same record and fail closed when it is missing
+   or a read fails. Both machines run
+   the same bundle, so they read the same record; a network that differs
+   between them points at its RPC, not the configuration.
 3. **Per-pass flags** are each the owner's decision: `GRACE_DEFAULT_ENABLED`
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
    re-commit step, #3629), `BASKET_MATCH_ENABLED` (the matcher's basket
-   match step, #4537 part D), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
+   match step, #4537 part D), `MATCH_BUNDLE_ENABLED` (the matcher's bundled
+   send, several matches to a transaction, #4540), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
    loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
    `REWARD_REMIT_ACK_ENABLED` (`remitAck`; its own flag since #3100, so
    disarming remits for the pre-deploy drain leaves the acks running), `REWARD_COMMIT_ENABLED` (`commitmentReport`),
@@ -766,8 +976,9 @@ journalctl -u vaipakam-keeper -f
    `PRICE_CHECKPOINT_ENABLED` (`priceCheckpoint`, at :11 and :41: writes
    each UTC hour's price checkpoint for the assets of active ERC-20 loans,
    which the #3359 forced-sale floor reads, and of open offers carrying a
-   #3358 price-move guard; while it is unarmed every forced sale uses the
-   full slippage cap and a guarded offer cannot be filled),
+   #3358 price-move guard, plus both assets of funded Auto-lend rules
+   with available capacity and a calm check. Missing samples can block
+   matches and leave forced sales on the full slippage cap),
    `RATE_REFERENCE_UPDATE_ENABLED` (`rateReferenceUpdate`, every minute:
    calls `RateReference.update` for each asset whose series would pass its
    interval before the next run; while it is unarmed every series goes stale
@@ -901,9 +1112,11 @@ empty.
 
 ## 7. Not yet true
 
-- **The standby host is not yet drilled** (#4320). The fence and the takeover
-  are in place; a second machine runs only after the testnet failover drill
-  records the takeover time, the first send and a stalled pass.
+- **The standby is drilled on testnets only** (#4796). The first drill, on a
+  1 GB standby, proved the hand-over but the standby could not keep up while it
+  held the lease. The standby role then moved to a 5.9 GB machine, and the
+  second drill (both recorded under "Failover drill record" below) ran clean.
+  Repeat the drill on the mainnet machines before mainnet arming.
 - **Batch atomicity over the D1 HTTP API is unverified, and nothing relies on
   it.** Both `batch` call sites ([`apps/keeper/src/hfBandNotifications.ts`](../../apps/keeper/src/hfBandNotifications.ts)) are idempotent
   and already run as two separate batches, so a partial write leaves the same
@@ -912,3 +1125,165 @@ empty.
 - **The lease stays in the shared database** for now, while every other
   keeper-only table moves to the private one (§4a). Moving it later is its own
   change, because two runners must agree on one lease while they cut over.
+
+## Failover drill record (#4796)
+
+Testnets (Base Sepolia, Arbitrum Sepolia, BNB testnet), 2026-12-21, build
+f97b08f on both machines, `OPS_STATUS_ENABLED=true` on both. Machines are named
+by runner id: `host:vaipakam-keeper` is the primary (5.9 GB), `host:pper-trade-vnic`
+the standby (954 MB). Times are UTC.
+
+| Step | What happened |
+| --- | --- |
+| Negative test | The standby was started (not enabled) at 00:47:48 while the primary held the lease. Both its ticks declined, naming the primary as the lease holder; the last send the RPC accepted on every chain stayed the primary's. Stopped at 00:51:08. |
+| Primary stopped | Last tick 00:51:00; keeper and update timer disabled, update service stopped, 00:51:42. |
+| Standby takes over | Enabled 00:51:54, declined 9 ticks until the lease lapsed, took it at 01:01:02. The nonce takeover reconciled every chain with no fills (Base Sepolia mined 1558 = pending 1558; Arbitrum Sepolia 757/757; BNB testnet 757/757). First sends: two `recordReading` transactions on Base Sepolia from the same keeper address. |
+| Switch back | Standby's last chain-resolving tick 01:07:00, disabled 01:10:48. Primary re-enabled 01:11:25, declined 6 ticks, took the lease at 01:18:00, nonce takeover clean (Base Sepolia 1560/1560, counting the standby's two sends). Clean ticks after. |
+
+- **No-keeper gaps:** 10 minutes (primary to standby) and 11 minutes (back).
+  Almost all of it is the 10-minute lease TTL, by design.
+- **Stalled passes:** as lease holder the standby logged run-deadline misses
+  and failed reads in three of its five complete ticks ("past the run
+  deadline", "chains not reached before the deadline"), and its last tick never
+  resolved chains before it was stopped. Swap rose from about 380 MB to 560 MB
+  with load near 5. It never ran out of memory, but it was CPU- and swap-bound.
+  The primary runs the same passes at about 750 MB with no swap.
+- **What follows:** the hand-over itself is proven. A standby that may have to
+  run for hours needs at least 2 GB of memory. Repeat the drill before mainnet
+  arming (#4787 changes how releases reach the machines).
+
+### Second drill: the 5.9 GB standby (2026-12-21)
+
+The standby role moved to a new 5.9 GB machine (aarch64, Ubuntu 24.04), set up
+as in §4d with its own runner id, `OPS_STATUS_ENABLED` and
+`STANDBY_READINESS_ENABLED` on, its keeper stopped and disabled, and its update
+and readiness timers on. Its arming switches matched the primary's. The old 1 GB
+standby's env file was shredded and its keeper units disabled. Times are UTC.
+
+| Step | What happened |
+| --- | --- |
+| Readiness | `--readiness` reported READY, naming the primary as the lease holder. |
+| Negative test | Started at 04:25:26 while the primary held the lease. Its ticks at 04:26 and 04:27 declined, naming the primary, with no sends. Stopped at 04:27:06. |
+| Standby takes over | Primary's last tick 04:27:00, disabled 04:27:24. Standby enabled 04:27:26, declined 9 ticks, took the lease at 04:37:00. Nonce takeover clean with no fills (Base Sepolia 1588/1588, Arbitrum Sepolia 769/769, BNB testnet 769/769). Five clean ticks with no missed run deadlines and no failed reads, at 600 to 650 MB, no swap, load under 0.25. Its sends: two `recordReading` transactions on Base Sepolia. |
+| Switch back | Standby disabled 04:41:29, primary enabled 04:41:31, took the lease at 04:51:00, nonce takeover clean (Base Sepolia 1590/1590, counting the standby's two sends). Clean ticks after. |
+
+- **No-keeper gaps:** 10 minutes each way, the lease TTL by design.
+- **What follows:** the standby can carry the full set of passes. Repeat the
+  drill on the mainnet machines before mainnet arming (#4787).
+
+## Verify automatic re-lending on Base Sepolia
+
+The Oracle VM runs the monorepo service in `apps/keeper/host`. The standalone
+`vaipakam-keeper-bot` does not implement the intent roll pass. Do not run a
+second signer alongside the VM.
+
+1. Deploy the indexer with shared migration `0159_keeper_step_status.sql`
+   before the updated keeper. Follow the normal signed release and machine
+   update procedure above. Check the units without printing credentials.
+
+   ```sh
+   systemctl is-active vaipakam-keeper.service vaipakam-keeper-update.timer
+   systemctl show vaipakam-keeper.service -p ActiveState -p SubState -p NRestarts
+   ```
+
+2. Confirm the machine resolves chain 84532, holds the one-runner lease,
+   passes both schema checks and completes nonce reconciliation. Check the
+   shared D1 binding and the independent readers in `NONCE_CHECK_RPCS` on
+   the machine. Keep the environment file and journal private. The main
+   matcher requires `RPC_BASE_SEPOLIA`, a funded keeper signer, and the
+   existing owner-approved master switch. Changing `KEEPER_ENABLED` affects
+   other passes too. Follow the arming procedure above.
+3. After a matcher tick, query the public indexer. This command has no
+   credentials and requires no inbound port on the VM.
+
+   ```sh
+   curl --fail --silent --show-error 'https://indexer.vaipakam.com/keeper/steps?chainId=84532'
+   ```
+
+   Look for `matcher` / `roll`, the current deployment address and a recent
+   `observedAt` in Unix seconds. A successful scan of an empty registry
+   counts. A 404 indicates missing route or routing configuration. A 503
+   means the shared read failed. An empty list means no report for the
+   settled deployment. A scan older than 15 minutes, a future timestamp
+   or an unsupported gas model cannot report running. A busy matcher can
+   exhaust its tick before it reaches the roll scan. The separate
+   `/health/keeper` pass report does not establish roll readiness.
+4. For guarded Auto-lend, check that `PRICE_CHECKPOINT_ENABLED=true` in
+   the running host configuration alongside the master switch. Restart
+   the service after editing the environment. At :11 and :41 UTC look for
+   `priceCheckpoint`, `auto-lend-assets` and any unread or skipped counts
+   in the private journal. Discovery reads the funded registry directly
+   even when the pair has no open orders or active loans. It still requires
+   a healthy host tick. Check `getHourlyPriceCheckpoint(asset, hour)` on
+   the current Diamond for **both** assets for the two previous UTC hours
+   (hour = floor(block timestamp / 3600)). A missing hour cannot be filled
+   later. After a gap, collect two consecutive hours and check
+   `intentCalmStatus` in the following hour. Check price movement, loan
+   terms and the collateral floor before relying on a successful match.
+5. For a new Auto-lend rule with an end date, verify **Re-lend repayments
+   for me** in the review and check the resulting `getRelendReturns`
+   setting. A dated rule defaults off at contract level. Test with an
+   eligible loan retained by its originating lender. Leave at least a full
+   day after repayment for the next loan. The keeper requires a priced
+   return worth at least 100 times its gas cost. Confirm the roll receipt
+   and increase in the shared lending balance before expecting another
+   match. The balance can also fund other eligible slots for that asset.
+   A successful scan alone proves neither repayment nor a new match.
+5. Recommitting held partial payments while a loan is open requires the
+   separate owner-approved `HELD_RECOMMIT_ENABLED` switch. It is unnecessary
+   for a clean full repayment. Loan extension is a separate operation.
+
+## Network readiness reference: Auto-lend lifecycle (#4855)
+
+Before a network is called ready for automatic Auto-lend, repeat this
+lifecycle on it and record the receipts here. It is the reference a
+network's readiness is measured against, alongside a READY line for its
+chain id from `--gas-readiness` (§5) and the `matcher` / `roll` row on
+`/keeper/steps` (above).
+
+The lifecycle, with no manual match, claim, roll or extra lender funding:
+
+1. The lender enables re-lending on a funded Auto-lend slot.
+2. A borrower request is matched by the keeper (loan A opens).
+3. The borrower repays part; the keeper recommits the held payment to the
+   slot (`HeldRecommittedToIntent`, needs `HELD_RECOMMIT_ENABLED`).
+4. The borrower repays the rest; the keeper rolls the proceeds back into the
+   slot (`IntentLoanRolled`).
+5. A second request larger than the balance before the roll is matched by
+   the keeper (loan B opens), which shows the roll's proceeds were lent.
+
+Check that every keeper step was sent by the keeper wallet to the current
+Diamond, and that the slot balance moves by exactly the recommitted and
+rolled amounts.
+
+**Arbitrum Sepolia (421614), 2026-12-21**, 120 mUSDC per loan at 6.05% APR,
+mWETH collateral. Run by an integrator's test wallets.
+
+| Step | Result | Transaction |
+| --- | --- | --- |
+| Keeper match | Loan 10 opened, 120 mUSDC | [0x02a0c50e…](https://sepolia.arbiscan.io/tx/0x02a0c50e199fe99435464c7cbef5a509b2cd9e8b126813bd6441d4efbdb01bc4) |
+| Partial repayment | 30 mUSDC principal repaid | [0x273d1335…](https://sepolia.arbiscan.io/tx/0x273d13351a37d4a38671a8a4397cf3480025544c2eb137860b32de4ad3d48194) |
+| Keeper recommit | 30.00001533 mUSDC back to the slot | [0xe930d409…](https://sepolia.arbiscan.io/tx/0xe930d4096b1712a031ddd43409cc828f86c84f1b243460c115fa71d0a0bb5a51) |
+| Full repayment | Rest of principal and interest | [0xfcdbae2d…](https://sepolia.arbiscan.io/tx/0xfcdbae2deba5aea14c3e67a9f1e6520a7b7e2d6ef6d253d0979cabac107dcdeb) |
+| Keeper roll | 90.00001647 mUSDC back to the slot | [0xe3bfca27…](https://sepolia.arbiscan.io/tx/0xe3bfca2726ebf01f7bb812fa3461479ce0bf105fe50f643ad93b4f499cd1e14a) |
+| Keeper match | Loan 11 opened, 120 mUSDC | [0x4b0055bb…](https://sepolia.arbiscan.io/tx/0x4b0055bb1fad3d9f3943df6ae3dab34ef4930696e86b39b4f2ce2904692f8ccc) |
+
+**BNB testnet (97), 2026-12-21 10:47-10:52 UTC**, same terms. All 15
+receipts succeeded. The four keeper steps were sent by the keeper wallet
+to the Diamond in consecutive nonces. The slot balance went from
+110.000005801369863014 mUSDC after the recommit to 200.000013571061643836
+after the roll, and loan 11 (120 mUSDC) left 80.000013571061643836.
+
+| Step | Result | Transaction |
+| --- | --- | --- |
+| Keeper match | Loan 10 opened, 120 mUSDC | [0x0def3226…](https://testnet.bscscan.com/tx/0x0def3226ee78ba752e4ec02351f484fc65b754f6cd59666ef916e14c2b11e65d) |
+| Partial repayment | 30 mUSDC principal repaid | [0xdcab7b34…](https://testnet.bscscan.com/tx/0xdcab7b342e1f7d9351d08219d806f3b7a472c685119a22a70fb142d6b541551b) |
+| Keeper recommit | 30.000005801369863014 mUSDC back to the slot | [0xc2fb4f97…](https://testnet.bscscan.com/tx/0xc2fb4f97280fe1f2146d75577e2674984030f8823152f0890aabbb6b291cacde) |
+| Full repayment | Rest of principal and interest | [0x54b822e6…](https://testnet.bscscan.com/tx/0x54b822e6eb914d26360b1cb8c7b12df757d653fb2847a23090b1cec163958225) |
+| Keeper roll | 90.000007769691780822 mUSDC back to the slot | [0x28e373ba…](https://testnet.bscscan.com/tx/0x28e373ba4eb263847a99b403003b7c85ecf06cb497bedae582ee30c3990161d9) |
+| Keeper match | Loan 11 opened, 120 mUSDC | [0x79917d09…](https://testnet.bscscan.com/tx/0x79917d0967c80a01a9c2a478820907c8140c96540c6a6f5e7445ed320fea396d) |
+
+What these runs do not show: the named skip reasons on `/keeper/steps`
+(#4864) need the indexer deployed from a build that carries them; check the
+`reason` field there separately before calling a network's refusals
+reportable.

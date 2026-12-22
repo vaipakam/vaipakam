@@ -29,10 +29,10 @@ async function session(b, opts, label) {
     await lending.selectOption(l);
     await collateral.selectOption(c);
     console.log(`===== ${label}: pair ${l} / ${c}`);
-    const ways = p.getByRole('region', { name: 'Two ways to borrow' });
+    const ways = p.getByRole('region', { name: 'Set your own rate' });
     await ways.waitFor({ timeout: 60000 });
     await p.waitForTimeout(8000);
-    console.log(`--- ways: ${(await ways.locator('h3').allInnerTexts()).join(' | ')}`);
+    console.log(`--- request: ${await ways.getByRole('heading', { name: 'Set your own rate' }).innerText()}`);
     console.log(`--- standing: ${(await ways.getByTestId('standing-lenders').innerText()).replace(/\n/g, ' ')}`);
     const offers = p.getByRole('region', { name: 'Offers you can take' });
     const heads = await offers.locator('.ladder-head').allInnerTexts();

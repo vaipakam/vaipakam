@@ -305,6 +305,12 @@ interface BaseEnv {
   // wrangler.jsonc:vars.
   FRONTEND_ORIGIN: string;
 
+  /** #4891 — CSV of another team's app origins, allowed only the
+   *  `alert-preferences` route class (`originGate.ts`). Honoured only while
+   *  every chain this build serves is a test network: a build carrying any
+   *  other chain ignores it. Never set on a mainnet agent. */
+  PARTNER_ORIGINS?: string;
+
   // T-086 Round-5 Block A (#313) — recipient-validating-token
   // allow-list (JSON-encoded). See the `Env` interface comment
   // below for the shape; set in wrangler.jsonc:vars per chain

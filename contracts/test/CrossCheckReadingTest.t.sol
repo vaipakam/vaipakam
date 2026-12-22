@@ -575,21 +575,27 @@ contract CrossCheckReadingTest is Test {
     /// @custom:spec PRC-115 unit
     /// @custom:spec PRC-115 extra
     function test_Wait_TimeInASequencerOutageDoesNotCount() public {
-        MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp - 3 hours, 0);
+        MockSequencerUptimeFeed seq = new MockSequencerUptimeFeed(0, block.timestamp - 3 hours);
         LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
         _oldPrimary();
         uint256 t = vm.getBlockTimestamp(); // via-IR may re-read block.timestamp after a warp
         g.noteCrossCheckWait(asset);
-        // The sequencer was down and came back up 20 minutes after the notice.
-        seq.setRound(0, t + 20 minutes);
+        // The sequencer went down 5 minutes after the notice and came back up
+        // 20 minutes after it. Both rounds are on the record: a feed with no
+        // readable round before the latest counts the unread time as outage
+        // too (PLT-091), which test_Wait_WalkBoundCountsUnreadHistoryAsOutage
+        // covers on its own.
         vm.warp(t + 1 hours + 21 minutes); // past the recovery grace
+        seq.setStatus(1, t + 5 minutes);
+        seq.setStatus(0, t + 20 minutes);
         _oldPrimary();
         vm.expectRevert(_needed());
         g.getAssetPriceCloseOut(asset);
-        // PRC-115: the outage window after the notice (its 20 minutes down
+        // PRC-115: the outage window after the notice (its 15 minutes down
         // and its recovery grace) moves both waits later by its length.
-        (, uint256 windowEnd) = g.sequencerOutageWindow();
-        uint256 shift = windowEnd - (t + 20 minutes);
+        (uint256 downAt, uint256 windowEnd) = g.sequencerOutageWindow();
+        assertEq(downAt, t + 5 minutes, "the window starts when the sequencer went down");
+        uint256 shift = windowEnd - (t + 5 minutes);
         IPriceGuard.CrossCheckState memory st = g.crossCheckState(asset);
         assertEq(st.waitOpensAt, t + 1 hours + shift, "the first wait, outage time not counted");
         assertEq(st.waitClosesAt, t + 2 hours + shift, "the second wait too");
@@ -608,7 +614,7 @@ contract CrossCheckReadingTest is Test {
     ///         after the shifted end is refused.
     /// @custom:spec PRC-115 extra
     function test_Wait_OutageInsideTheSecondWait() public {
-        MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp - 3 hours, 0);
+        MockSequencerUptimeFeed seq = new MockSequencerUptimeFeed(0, block.timestamp - 3 hours);
         LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
         _oldPrimary();
         uint256 t = vm.getBlockTimestamp();
@@ -616,11 +622,15 @@ contract CrossCheckReadingTest is Test {
         vm.warp(t + 1 hours + 5 minutes);
         _oldPrimary();
         g.getAssetPriceCloseOut(asset); // inside the span, no outage yet
-        // The sequencer is back up 20 minutes into the span.
+        // The sequencer goes down 10 minutes into the span and is back up 20
+        // minutes into it; both rounds are on the record (see
+        // test_Wait_TimeInASequencerOutageDoesNotCount).
         vm.warp(t + 1 hours + 20 minutes);
-        seq.setRound(0, t + 1 hours + 20 minutes);
-        (, uint256 windowEnd) = g.sequencerOutageWindow();
-        uint256 shift = windowEnd - (t + 1 hours + 20 minutes);
+        seq.setStatus(1, t + 1 hours + 10 minutes);
+        seq.setStatus(0, t + 1 hours + 20 minutes);
+        (uint256 downAt, uint256 windowEnd) = g.sequencerOutageWindow();
+        assertEq(downAt, t + 1 hours + 10 minutes, "the window starts when the sequencer went down");
+        uint256 shift = windowEnd - (t + 1 hours + 10 minutes);
         assertGt(shift, 0);
         // At the shifted end (an instant past the unshifted one), with a
         // primary older than the general limit but answered after the

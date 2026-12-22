@@ -47,6 +47,7 @@ async function openDeposit(page: Page): Promise<void> {
   await page.goto('/vault');
   await connectWallet(page);
   await page.getByTestId('vault-deposit-open').click();
+  await expect(page.getByRole('heading', { name: 'Deposit into your vault', exact: true, level: 2 })).toBeFocused();
   await expect(page.getByTestId('vault-deposit-form')).toBeVisible({ timeout: 60_000 });
 }
 

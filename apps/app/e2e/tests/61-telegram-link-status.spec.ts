@@ -93,6 +93,7 @@ test.beforeAll(async () => {
           linked: true,
           linked_at: 1_700_000_000,
           pending: { kind: 'unlink', delay_seconds: 3 * 86_400, requested_at: 1_700_000_100, effective_at: EFFECTIVE_AT },
+          chat: { kind: 'private', label: '@owner_account' },
         });
       });
       return;
@@ -180,6 +181,10 @@ test('a link with a removal waiting under protected mode is stated with its end 
   const pending = page.getByTestId('telegram-link-status-pending');
   await expect(pending).toHaveAttribute('data-kind', 'unlink');
   await expect(pending).toContainText(/a removal is waiting/i);
+  // Which Telegram account the alerts go to, from the signed read.
+  const chat = page.getByTestId('telegram-link-status-chat');
+  await expect(chat).toHaveAttribute('data-kind', 'private');
+  await expect(chat).toContainText('@owner_account');
   await expect(page.getByRole('button', { name: /^unlink$/i })).toBeVisible();
 });
 

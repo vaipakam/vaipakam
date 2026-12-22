@@ -28,8 +28,9 @@ import {
 } from '../contracts/useTosNotice';
 import { formatDateTime } from '../lib/format';
 import { useNowSec } from '../hooks/useNowSec';
-import { termsUrlForVersion } from '../lib/legalUrls';
+import { copyTermsRefusal, copyTermsVerdictFor, termsHref } from '../chainOnly/copyTerms';
 import { submitErrorText } from '../lib/errors';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function TosNoticeBanner() {
   const { address, readChain, onSupportedChain } = useActiveChain();
@@ -57,10 +58,11 @@ export function TosNoticeBanner() {
   if (noticeHiddenByLater(notice, readLater(readChain.chainId, address), nowSec)) return null;
 
   const accept = async () => {
+    const flow = beginFlow();
     setSubmitting(true);
     setError(null);
     try {
-      await write('acceptTerms', [notice.version, notice.hash]);
+      await write(flow, 'acceptTerms', [notice.version, notice.hash]);
       setAcceptedVersion(notice.version);
       await queryClient.invalidateQueries({
         queryKey: tosNoticeQueryKey(readChain.chainId, address),
@@ -77,9 +79,17 @@ export function TosNoticeBanner() {
     setLaterTick((n) => n + 1);
   };
 
+  // #4431 ruling C — the chain-only copy offers the accept only for Terms
+  // it carries, byte for byte (the write path refuses the same case).
+  const copyRefusal = copyTermsRefusal(
+    copyTermsVerdictFor({ version: notice.version, hash: notice.hash }),
+    notice.version,
+    'notice',
+  );
+
   const readLink = (
     <a
-      href={termsUrlForVersion(notice.version)}
+      href={termsHref(notice.version)}
       target="_blank"
       rel="noreferrer"
       className="legal-gate-link"
@@ -96,18 +106,21 @@ export function TosNoticeBanner() {
         <span>{copy.legalGate.smallLine(notice.version)}</span>
         <span className="tos-notice-actions">
           {readLink}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => void accept()}
-            disabled={submitting || !onSupportedChain}
-          >
-            {submitting ? copy.legalGate.signing : copy.legalGate.acceptOptional}
-          </button>
+          {copyRefusal ? null : (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void accept()}
+              disabled={submitting || !onSupportedChain}
+            >
+              {submitting ? copy.legalGate.signing : copy.legalGate.acceptOptional}
+            </button>
+          )}
           <button type="button" className="btn btn-ghost btn-sm" onClick={later}>
             {copy.legalGate.later}
           </button>
         </span>
+        {copyRefusal ? <div data-testid="copy-terms-refusal">{copyRefusal}</div> : null}
         {error ? (
           <div className="banner banner-danger" role="alert">
             {error}
@@ -125,18 +138,21 @@ export function TosNoticeBanner() {
       <p className="banner-body">{copy.legalGate.materialBody}</p>
       <div className="tos-notice-actions">
         {readLink}
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => void accept()}
-          disabled={submitting || !onSupportedChain}
-        >
-          {submitting ? copy.legalGate.signing : copy.legalGate.acceptVersion(notice.version)}
-        </button>
+        {copyRefusal ? null : (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => void accept()}
+            disabled={submitting || !onSupportedChain}
+          >
+            {submitting ? copy.legalGate.signing : copy.legalGate.acceptVersion(notice.version)}
+          </button>
+        )}
         <button type="button" className="btn btn-ghost btn-sm" onClick={later}>
           {copy.legalGate.later}
         </button>
       </div>
+      {copyRefusal ? <p className="banner-body" data-testid="copy-terms-refusal">{copyRefusal}</p> : null}
       {error ? (
         <div className="banner banner-danger" role="alert">
           {error}

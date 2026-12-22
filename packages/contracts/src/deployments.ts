@@ -385,6 +385,21 @@ export const PLATFORM_TOKEN_AND_TRANSPORT: LaunchListRowId = 'platform-token-and
  * boolean discriminators (`isCanonicalVPFI`, `isCanonicalReward`)
  * before consuming the scoped fields, OR check truthiness directly.
  */
+/** How a network charges for a transaction (#4855).
+ *
+ *  - `gasOnly`: gas used times the gas price (Ethereum, Arbitrum, whose L1
+ *    data is in its gas, Polygon PoS, BNB Chain).
+ *  - `opStack`: that plus the L1 data fee and the operator fee. */
+export type TxFeeModel = 'gasOnly' | 'opStack';
+
+/** A network's gas data, from `contracts/deployments/network-gas.json`. */
+export interface NetworkGas {
+  /** The canonical wrapped form of the gas coin (18 decimals). One wei of
+   *  fee is valued as one base unit of it. */
+  wrappedNativeToken: HexAddress;
+  feeModel: TxFeeModel;
+}
+
 export interface Deployment {
   // ── Universal (every chain) ─────────────────────────────────────
   chainId: number;
@@ -553,6 +568,14 @@ export interface Deployment {
 
   // ── Universal cross-chain plumbing ──────────────────────────────
   weth?: HexAddress;
+
+  /** How this network charges for a transaction, and the token its gas coin
+   *  is valued through (#4855). Copied by the export from the reviewed
+   *  `contracts/deployments/network-gas.json`, never written by a deploy;
+   *  absent where that file has no entry, and then nothing on this network
+   *  can value its own transaction fee. On a network whose gas coin is not
+   *  ETH it is never the `weth` above, which there may be a test mock. */
+  gas?: NetworkGas;
 
   /** Optional per-chain override for the token-icon URL template.
    *

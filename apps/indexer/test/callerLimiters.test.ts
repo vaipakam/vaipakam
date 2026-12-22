@@ -11,8 +11,8 @@
  *   2. `resolveEnv` carries it into the resolved `Env`, since every route
  *      after the early ones is handed that env, not the raw bindings.
  *
- * The one limiter taken before `resolveEnv` (the WebSocket subscribe, read
- * off the raw env in `index.ts`) is named below with its reason.
+ * The limiters taken before `resolveEnv` (WebSocket subscriptions and receipt hints, read
+ * off the raw env in `index.ts`) are named below with its reason.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,7 +23,7 @@ const WRANGLER = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'ut
 const ENV_TS = readFileSync(new URL('../src/env.ts', import.meta.url), 'utf8');
 
 /** Taken off the RAW env before `resolveEnv` runs, so `resolveEnv` need not carry it. */
-const RAW_ENV_LIMITERS = new Set(['WS_SUBSCRIBE_RATELIMIT']);
+const RAW_ENV_LIMITERS = new Set(['WS_SUBSCRIBE_RATELIMIT', 'RECEIPT_RATELIMIT']);
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {

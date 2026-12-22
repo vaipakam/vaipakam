@@ -43,6 +43,7 @@ import { AssetType } from '../lib/types';
 import { formatTokenAmount, shortAddress } from '../lib/format';
 import { LIST_WINDOW_PAGE } from '../lib/visibleWindow';
 import { signalAware } from '../chain/railHealth';
+import { beginFlow } from '../chainOnly/walletReads';
 
 interface ApprovalRow {
   token: `0x${string}`;
@@ -205,12 +206,13 @@ export function ApprovalsCard() {
   });
 
   async function revoke(row: ApprovalRow) {
+    const flow = beginFlow();
     if (!address || !walletClient || !walletPublicClient || !walletChain) return;
     setBusy(true);
     setError(null);
     setDone(null);
     try {
-      await revokeAllowance({
+      await revokeAllowance({ flow,
         publicClient: walletPublicClient,
         walletClient,
         token: row.token,

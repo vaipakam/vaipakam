@@ -1,4 +1,5 @@
 import { useCopy } from '../copy/useCopy';
+import { DisclosureCard } from '../ui/DisclosureCard';
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import type { OwnRead } from '../reads/useOwnRead';
 import { lendingLadder } from './ladder';
@@ -17,9 +18,8 @@ export function LadderSection({ read, meta }: { read: OwnRead<LiveLoans>; meta: 
   const l = lendingLadder(data.rows, data.deadlines, data.complete);
   if (l.rungs.length === 0 && l.undated.length === 0) return null;
   const amount = (v: bigint, asset: `0x${string}`) => (l.complete ? tokenAmount(v, asset, meta, format) : format('positions.ladderAtLeast', { amount: tokenAmount(v, asset, meta, format) }));
-  return (
-    <section className="home-section" aria-labelledby="positions-ladder" data-testid="positions-ladder">
-      <h2 id="positions-ladder">{text('positions.ladderTitle')}</h2>
+  const contents = (
+    <>
       <p className="tier-b">{text('positions.ladderLead')}</p>
       {!l.complete && <p className="tier-a">{text('positions.ladderPartial')}</p>}
       <div className="table-scroll">
@@ -49,6 +49,16 @@ export function LadderSection({ read, meta }: { read: OwnRead<LiveLoans>; meta: 
           </tbody>
         </table>
       </div>
+    </>
+  );
+  const title = text('positions.ladderTitle');
+  if (l.complete && l.undated.length === 0) {
+    return <DisclosureCard id="positions-ladder" title={title}>{contents}</DisclosureCard>;
+  }
+  return (
+    <section className="home-section portfolio-panel" aria-labelledby="positions-ladder" data-testid="positions-ladder">
+      <h2 id="positions-ladder">{title}</h2>
+      {contents}
     </section>
   );
 }

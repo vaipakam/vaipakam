@@ -17,6 +17,7 @@ import { POSITION_NFT_ABI } from '../contracts/positionNft';
 import { captureTxError } from '../lib/errors';
 import { CopyAddress } from './CopyAddress';
 import { positionApprovalQueryKey, usePositionApproval } from '../data/positionApproval';
+import { beginFlow } from '../chainOnly/walletReads';
 
 const ZERO = '0x0000000000000000000000000000000000000000' as const;
 
@@ -48,11 +49,12 @@ export function PositionApprovalNotice({
   }
 
   async function remove() {
+    const flow = beginFlow();
     if (!walletChain) return;
     setBusy(true);
     setError(null);
     try {
-      await write('approve', [ZERO, BigInt(tokenId)], {
+      await write(flow, 'approve', [ZERO, BigInt(tokenId)], {
         target: { address: walletChain.positionNft.nft, abi: POSITION_NFT_ABI },
       });
       await queryClient.invalidateQueries({

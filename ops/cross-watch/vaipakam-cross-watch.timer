@@ -1,0 +1,14 @@
+# Runs the machine cross-watch every five minutes, so a machine silent for 15
+# minutes is told within 20.
+#   systemctl enable --now vaipakam-cross-watch.timer
+
+[Unit]
+Description=Vaipakam machine cross-watch: every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

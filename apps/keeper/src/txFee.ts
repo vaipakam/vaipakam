@@ -18,74 +18,125 @@
  * directly, so it is valued through the chain's WRAPPED native token: one wei
  * of fee is one base unit of the wrapped token (both 18 decimals), valued by
  * the Diamond's own pricing rule (`NumeraireValueFacet.getNumeraireValue`).
- * Where this keeper does not know a chain's wrapped native token or fee model,
- * or the Diamond cannot price the token, the fee has no value as far as the
+ * Where a chain's deployment record names no wrapped native token or fee model
+ * (#4855: `contracts/deployments/network-gas.json`), or the Diamond cannot
+ * price the token, the fee has no value as far as the
  * keeper can tell, and the caller says so instead of acting unpriced.
  */
 import { NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
-import { getDeployment } from '@vaipakam/contracts/deployments';
+import { getDeployment, type TxFeeModel } from '@vaipakam/contracts/deployments';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { encodeFunctionData, type Abi, type Account, type Address, type Hex, type PublicClient } from 'viem';
 import { estimateL1Fee } from 'viem/op-stack';
 
-/** Chains whose native gas coin is ETH: their wrapped native token is the
- *  deployment's `weth`. */
-const ETH_GAS_CHAINS: ReadonlySet<number> = new Set([
-  1, // Ethereum
-  8453, // Base
-  42161, // Arbitrum One
-  10, // Optimism
-  11155111, // Ethereum Sepolia
-  84532, // Base Sepolia
-  421614, // Arbitrum Sepolia
-  11155420, // OP Sepolia
-]);
-
-/** Chains whose native gas coin is not ETH, with their canonical wrapped
- *  native token. BNB Testnet is deliberately absent: its deployment's `weth` is
- *  a mock WETH stand-in, not wrapped BNB, so pricing BNB gas through it would
- *  be a made-up figure. */
-const OTHER_GAS_TOKENS: Readonly<Record<number, Address>> = {
-  137: '0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270', // Polygon: WPOL
-};
-
-/** The token the keeper values a chain's gas in, or null when it has none. */
+/** The token the keeper values a chain's gas in, or null when it has none.
+ *  Read from the deployment record's `gas` (#4855: the reviewed
+ *  `contracts/deployments/network-gas.json`), never from the deployment's
+ *  `weth`, which on a non-ETH network may be a test mock. */
 export function wrappedNativeToken(chainId: number): Address | null {
-  if (ETH_GAS_CHAINS.has(chainId)) {
-    return (getDeployment(chainId)?.weth as Address | undefined) ?? null;
-  }
-  return OTHER_GAS_TOKENS[chainId] ?? null;
+  return (getDeployment(chainId)?.gas?.wrappedNativeToken as Address | undefined) ?? null;
 }
 
-/** How a chain charges for a transaction, as far as this keeper knows.
+/** How a chain charges for a transaction, as its deployment record states.
  *
- *  - `gasOnly`: the fee is the gas used times the gas price. Ethereum and
- *    Polygon PoS charge nothing else; Arbitrum charges for its L1 data in L2
- *    gas, which its gas estimate already includes.
+ *  - `gasOnly`: the fee is the gas used times the gas price. Ethereum,
+ *    Polygon PoS and BNB Chain charge nothing else; Arbitrum charges for its
+ *    L1 data in L2 gas, which its gas estimate already includes.
  *  - `opStack`: the execution gas, plus an L1 data fee and (from Isthmus) an
  *    operator fee that the gas estimate leaves out.
  *  - null: unknown, so no transaction here can be valued. */
-export type TxFeeModel = 'gasOnly' | 'opStack';
-const FEE_MODELS: Readonly<Record<number, TxFeeModel>> = {
-  1: 'gasOnly', // Ethereum
-  11155111: 'gasOnly', // Ethereum Sepolia
-  137: 'gasOnly', // Polygon PoS
-  42161: 'gasOnly', // Arbitrum One (L1 data is in the gas estimate)
-  421614: 'gasOnly', // Arbitrum Sepolia
-  8453: 'opStack', // Base
-  84532: 'opStack', // Base Sepolia
-  10: 'opStack', // Optimism
-  11155420: 'opStack', // OP Sepolia
-};
-
+export type { TxFeeModel };
 export function txFeeModel(chainId: number): TxFeeModel | null {
-  return FEE_MODELS[chainId] ?? null;
+  const model = getDeployment(chainId)?.gas?.feeModel;
+  return model === 'gasOnly' || model === 'opStack' ? model : null;
 }
 
-/** Why no transaction fee on `chainId` can be valued, or null when one can. */
+/** The named reasons a step that weighs its own fee declines (#4855). They
+ *  are public (the keeper steps rows carry them), so they name no host,
+ *  endpoint or figure.
+ *
+ *  - GAS_TOKEN_UNCONFIGURED: the network's record names no wrapped gas token.
+ *  - FEE_MODEL_UNSUPPORTED: the record names no fee model this keeper knows.
+ *  - GAS_PRICE_UNAVAILABLE: the gas price or the gas token's value could not
+ *    be read now (an RPC failure, or the Diamond's price guard refusing). */
+export type GasPricingCode = 'GAS_TOKEN_UNCONFIGURED' | 'FEE_MODEL_UNSUPPORTED' | 'GAS_PRICE_UNAVAILABLE';
+export interface GasPricingRefusal {
+  code: GasPricingCode;
+  /** Plain words for the keeper's own log, never published. */
+  detail: string;
+}
+
+/** Why no transaction fee on `chainId` can be valued from its record, or null
+ *  when the record is complete. Reads nothing on chain; see
+ *  {@link gasPricingReadiness} for the full check. */
+export function txFeeConfigRefusal(chainId: number): GasPricingRefusal | null {
+  if (!wrappedNativeToken(chainId)) {
+    return { code: 'GAS_TOKEN_UNCONFIGURED', detail: 'no wrapped native token is configured for this chain' };
+  }
+  if (!txFeeModel(chainId)) {
+    return { code: 'FEE_MODEL_UNSUPPORTED', detail: "this chain's transaction fee model is not configured" };
+  }
+  return null;
+}
+
+/** {@link txFeeConfigRefusal} as one line, or null. */
 export function txFeeUnpricedReason(chainId: number): string | null {
-  if (!wrappedNativeToken(chainId)) return 'no wrapped native token is known for this chain';
-  if (!txFeeModel(chainId)) return "this chain's transaction fee model is not known to the keeper";
+  const refusal = txFeeConfigRefusal(chainId);
+  return refusal ? `${refusal.code}: ${refusal.detail}` : null;
+}
+
+/** One wrapped-gas-token unit (1e18 wei), the amount the readiness check values. */
+const ONE_GAS_COIN = 10n ** 18n;
+
+/** Whether a fee on `chainId` can be valued now (#4855): the record is
+ *  complete, the node answers a gas price, and the Diamond values one whole
+ *  gas coin above zero. The one rule every fee-weighing step asks before it
+ *  scans, and the readiness command runs per network before arming. Never
+ *  throws: a failed read is GAS_PRICE_UNAVAILABLE. */
+export async function gasPricingReadiness(
+  client: Pick<PublicClient, 'readContract' | 'getGasPrice'>,
+  diamond: Address,
+  chainId: number,
+  timeoutMs = GAS_READINESS_TIMEOUT_MS,
+): Promise<GasPricingRefusal | null> {
+  const config = txFeeConfigRefusal(chainId);
+  if (config) return config;
+  // Bounded, so a slow node costs the pass at most this long (a hung read
+  // would otherwise spend the step's own window before it starts).
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<GasPricingRefusal>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ code: 'GAS_PRICE_UNAVAILABLE', detail: `the gas price reads did not answer within ${timeoutMs} ms` }),
+      timeoutMs,
+    );
+  });
+  try {
+    return await Promise.race([readGasPricing(client, diamond, chainId), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How long {@link gasPricingReadiness} waits for its two reads. */
+export const GAS_READINESS_TIMEOUT_MS = 5_000;
+
+async function readGasPricing(
+  client: Pick<PublicClient, 'readContract' | 'getGasPrice'>,
+  diamond: Address,
+  chainId: number,
+): Promise<GasPricingRefusal | null> {
+  // Both reads at once; neither rejects (feeNumeraireValue catches its own).
+  const [price, value] = await Promise.all([
+    Promise.resolve().then(() => client.getGasPrice()).then(
+      (p) => ({ p }),
+      (err: unknown) => ({ failed: summarizeFailure(err, 120) }),
+    ),
+    feeNumeraireValue(client, diamond, chainId, ONE_GAS_COIN),
+  ]);
+  if ('failed' in price) return { code: 'GAS_PRICE_UNAVAILABLE', detail: `the gas price could not be read: ${price.failed}` };
+  if (price.p <= 0n) return { code: 'GAS_PRICE_UNAVAILABLE', detail: 'the node reported a zero gas price' };
+  if (value.kind === 'unpriced') return { code: 'GAS_PRICE_UNAVAILABLE', detail: value.reason };
+  if (value.value <= 0n) return { code: 'GAS_PRICE_UNAVAILABLE', detail: 'the Diamond values the gas token at zero' };
   return null;
 }
 

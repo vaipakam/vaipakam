@@ -125,6 +125,7 @@ test('an expired borrowing request is cleaned up, and its collateral is freed in
       rateFarFromAverageAcknowledged: false, // #3713
       minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
       maxLiqDiscountBps: 10_000,
+      dueBy: 0n, // #4734 — a term, never a due date
     }, await txDeadline(sc));
   const ev = sc.decodeDiamondLogs(created.logs).find((e) => e.eventName === 'OfferCreated');
   const id = BigInt(ev!.args.offerId as bigint).toString();

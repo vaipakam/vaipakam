@@ -184,9 +184,15 @@ export function isFunctionDoesNotExistRevert(e: unknown): boolean {
  *  error, viem began DECODING it, and the decoded message reads
  *  `FunctionDoesNotExist()` with no selector in it — a text match on the
  *  selector alone stopped recognising the very revert it exists for. The
- *  text match stays as the fallback for errors that are not viem's. */
+ *  text match stays as the fallback for errors that are not viem's.
+ *
+ *  #4645: for a viem error the structural check IS the answer. Its message
+ *  text can carry what an RPC wrote, and a phrase there must not make a
+ *  feature read as absent (an absent feature is hidden, #4642), so the text
+ *  fallback runs only for an error viem did not produce. */
 export function isMissingSelectorError(e: unknown): boolean {
   if (isFunctionDoesNotExistRevert(e)) return true;
+  if (e instanceof BaseError) return false;
   const msg = String(
     (e as { data?: string; message?: string })?.data ??
       (e as Error)?.message ??

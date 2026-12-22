@@ -36,9 +36,33 @@
 import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getCanonicalAssetsForChain } from '@vaipakam/lib';
-import { GOPLUS_ORIGIN } from '../lib/endpoints';
+import { GOPLUS_ORIGIN, isChainOnlyBuild, type BuildEnv } from '../lib/endpoints';
+import { copy } from '../content/copy';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 const TIMEOUT_MS = 6_000;
+
+/**
+ * #4431 — whether this build runs the independent check. The chain-only
+ * copy does not: its page policy does not reach the check's host, so it
+ * never calls it, and every token it would screen reads as 'unknown'
+ * (never 'clean'), which holds back opening a position with it. Nothing
+ * reuses a verdict from the hosted app. Steps that end or protect a
+ * position never ask the screen (`tokenScreenReach.test.ts`).
+ */
+export function tokenCheckRunsHere(env: BuildEnv = import.meta.env): boolean {
+  return !isChainOnlyBuild(env);
+}
+
+/** The picker's line for a token the check could not clear. */
+export function pickerUnknownText(env: BuildEnv = import.meta.env): string {
+  return tokenCheckRunsHere(env) ? copy.tokenSecurity.pickerUnknown : copy.tokenSecurity.copyNotRun;
+}
+
+/** The gate's refusal for a leg the check could not clear. */
+export function gateUnknownText(leg: string, env: BuildEnv = import.meta.env): string {
+  return tokenCheckRunsHere(env) ? copy.tokenSecurity.gateUnknown(leg) : copy.tokenSecurity.copyGateNotRun(leg);
+}
 
 /** Chains GoPlus's token_security endpoint covers that we deploy to.
  *  A chain missing here yields verdict 'unsupported' — surfaced as a
@@ -293,11 +317,15 @@ export async function fetchTokenSecurity(
   chainId: number,
   address: string,
 ): Promise<TokenSecurityVerdict> {
+  // The copy runs no check on any network, so it says 'unknown' before the
+  // network exemption: opening with a non-curated token is held back there
+  // whatever the network (#4636 Codex r1).
+  if (!tokenCheckRunsHere()) return { kind: 'unknown' };
   if (!GOPLUS_CHAINS.has(chainId)) return { kind: 'unsupported' };
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-    const res = await fetch(
+    const res = await offChainFetch(
       `${GOPLUS_ORIGIN}/api/v1/token_security/${chainId}?contract_addresses=${address.toLowerCase()}`,
       { signal: ctrl.signal },
     );
@@ -368,6 +396,11 @@ export async function fetchTokenSecurityBatch(
 ): Promise<Map<string, TokenSecurityVerdict>> {
   const out = new Map<string, TokenSecurityVerdict>();
   const lower = [...new Set(addresses.map((a) => a.toLowerCase()))];
+  // Copy first, as in `fetchTokenSecurity`: no network exemption there.
+  if (!tokenCheckRunsHere()) {
+    for (const a of lower) out.set(a, { kind: 'unknown' });
+    return out;
+  }
   if (!GOPLUS_CHAINS.has(chainId)) {
     for (const a of lower) out.set(a, { kind: 'unsupported' });
     return out;
@@ -380,7 +413,7 @@ export async function fetchTokenSecurityBatch(
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-      const res = await fetch(
+      const res = await offChainFetch(
         `${GOPLUS_ORIGIN}/api/v1/token_security/${chainId}?contract_addresses=${chunk.join(',')}`,
         { signal: ctrl.signal },
       );

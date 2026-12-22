@@ -29,10 +29,14 @@
   },
   "scripts": {
     "translate": "tsx scripts/translate-i18n.ts",
-    "merge-patch": "tsx scripts/merge-locale-patch.ts"
+    "merge-patch": "tsx scripts/merge-locale-patch.ts",
+    "translate-guides": "tsx scripts/translate-guides.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@vaipakam/lib": "workspace:*"
+    "@vaipakam/claude-jobs": "workspace:*",
+    "@vaipakam/lib": "workspace:*",
+    "@vaipakam/user-guide": "workspace:*"
   },
   "peerDependencies": {
     "i18next": "^25.0.0 || ^26.0.0",
