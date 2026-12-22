@@ -205,6 +205,13 @@ interface BaseEnv {
    *  the two parties' own vaults; the keeper is paid the matcher's slice of
    *  the opening fee. Ships unset. */
   BASKET_MATCH_ENABLED?: string;
+  /** 'true' arms the matcher's basket slot fill step (#4537 A3d-2, in
+   *  addition to KEEPER_ENABLED): a borrower's basket offer is filled whole
+   *  from a lender's basket Auto-lend slot that names every pledged asset,
+   *  through the permissionless `matchBasketSlot`, after `previewBasketSlot`
+   *  and a simulation from the keeper account. The loan opens from the slot
+   *  owner's and the borrower's own vaults. Ships unset. */
+  BASKET_SLOT_FILL_ENABLED?: string;
   /** 'true' arms the open loan-extension pass (#3934 K3, in addition to
    *  KEEPER_ENABLED): for a loan whose borrower turned on automatic
    *  extension, submits the permissionless `extendLoanInPlace(loanId)` at
@@ -711,6 +718,7 @@ export const PLAIN_VAR_KEYS = [
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
   'BASKET_MATCH_ENABLED',
+  'BASKET_SLOT_FILL_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_CLOSE_OUT_WINDOW_DAYS',
@@ -949,6 +957,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
     BASKET_MATCH_ENABLED: raw.BASKET_MATCH_ENABLED,
+    BASKET_SLOT_FILL_ENABLED: raw.BASKET_SLOT_FILL_ENABLED,
     AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
     REWARD_CLOSE_OUT_WINDOW_DAYS: raw.REWARD_CLOSE_OUT_WINDOW_DAYS,

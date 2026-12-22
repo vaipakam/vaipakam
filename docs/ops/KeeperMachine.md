@@ -585,7 +585,8 @@ journalctl -u vaipakam-keeper -f
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
    re-commit step, #3629), `BASKET_MATCH_ENABLED` (the matcher's basket
-   match step, #4537 part D), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
+   match step, #4537 part D), `BASKET_SLOT_FILL_ENABLED` (the matcher's basket
+   slot fill step, #4537 A3d-2), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
    loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
    `REWARD_REMIT_ACK_ENABLED` (`remitAck`; its own flag since #3100, so
    disarming remits for the pre-deploy drain leaves the acks running), `REWARD_COMMIT_ENABLED` (`commitmentReport`),
