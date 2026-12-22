@@ -4,8 +4,8 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { termAtFill } from '@vaipakam/lib/dueBy';
-import { signedTermAtSql, storedTermAtSql } from '../src/offerTermSql';
+import { termAtFill } from './dueBy';
+import { signedTermAtSql, storedTermAtSql } from './offerTermSql';
 
 const DAY = 86_400;
 const NOW = 1_800_000_000;

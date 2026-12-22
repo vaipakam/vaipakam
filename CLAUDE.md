@@ -886,6 +886,12 @@ gate reports with the same "regression failed" wording as a red test — a
 green-looking suite that never ran is the failure mode this delegation
 exists to prevent.
 
+**In CI this check is split across jobs** (`ci.yml`): `contracts-build` saves
+the forge cache, then `contracts-checks` (every step but 2, via
+`--without-deploy-suites`, plus the scenarios and the deploy smoke) and one
+`contracts-deploy-suite` job per chunk of `--list-deploy-chunks` run from it.
+The required `contracts-fast` passes only when all of them passed.
+
 **When you add a facet**, it must be registered in several places. This note
 listed two until #1793; the omissions are where #1780's new facet actually went
 missing. Paths are repo-root-relative.
@@ -2218,11 +2224,22 @@ window). Once set, the Tier-1 entry points
 deposit/buy/withdraw, `triggerLiquidation`, EarlyWithdrawal,
 PrecloseFacet, RefinanceFacet, ClaimFacet) revert
 `SanctionedAddress(who)` for flagged callers, while Tier-2 close-out
-paths (`repayLoan`, `markDefaulted`, time-based liquidation) stay open
-so the unflagged counterparty can be made whole. The `_assertNotSanctioned`
-helper in `LibVaipakam` is the canonical gate — when adding a new
-state-creating or fund-receiving facet method, decide Tier-1 or Tier-2
-and gate accordingly.
+paths (`repayLoan`, and a default someone unflagged sends) stay open
+so the unflagged counterparty can be made whole. A step anyone may send
+refuses a flagged SENDER, a party to the loan or not, wherever the sender
+picks the sale route (PLT-066): the liquidations, the periodic settlements,
+both defaults and the four exit runs. A step whose sender picks nothing and
+is paid nothing stays open (PLT-063: `runPayments`,
+`finishFallbackInKind`). Never screen the holder there: a flagged party must
+not hold back someone else's call. Every such sender,
+and everyone paid a share of somebody else's step (the keeper or matcher, the
+integrator and its payout account, the inviter), is read by the rule that
+REMEMBERS a confirmed flag while the list cannot be read:
+`assertRecipientNotBarred` to refuse, `isRecipientBarred` to pay nothing.
+`_assertNotSanctioned` and `isSanctionedAddress` forget it, so they are only
+for a party closing its own position; `check-sanctions-screens.mjs` refuses
+them in either role. When adding a new state-creating or fund-receiving facet
+method, decide Tier-1 or Tier-2 and gate accordingly.
 
 **Two runtime knobs that must never be flipped on the retail deploy:**
 

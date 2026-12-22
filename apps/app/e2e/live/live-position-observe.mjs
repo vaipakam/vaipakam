@@ -753,6 +753,9 @@ function readForcedCloseCopy() {
       need(fc.blockedNoConsent, 'blockedNoConsent'),
       need(fc.blockedPriceDistrusted, 'blockedPriceDistrusted'),
       need(fc.readyNeedsRoute, 'readyNeedsRoute'),
+      // #4537 — a ready loan, held by a wallet the contract refuses as
+      // sender: said in place of the state's body, with no control.
+      need(fc.senderBlocked, 'senderBlocked'),
     ],
     // ROUND 11 P2 — every state this card can legitimately be in. A
     // card matching none of them has said SOMETHING without saying
@@ -785,6 +788,7 @@ function readForcedCloseCopy() {
       need(fc.readyInternalMatch, 'readyInternalMatch'),
       need(fc.readyRental, 'readyRental'),
       need(fc.readyNeedsRoute, 'readyNeedsRoute'),
+      need(fc.senderBlocked, 'senderBlocked'),
     ],
     // #2148 ROUND 4 P2 — THE SAME NINE, KEYED BY THE STATE THE CARD DECLARES.
     // `data-forced-close-state` carries the resolver's name for the state,

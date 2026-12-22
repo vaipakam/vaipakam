@@ -107,7 +107,8 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
      *         without a required co-sign. A payout whose destination is no
      *         longer allowed is CANCELLED instead of paid (the asset stays in
      *         the vault). The recipient is screened fail-closed, as a claim
-     *         is: a flagged recipient's row stays queued, never lost. Runs
+     *         is: a flagged recipient's row stays queued, never lost, and so does
+     *         the row of an account flagged since (the policy asks it). Runs
      *         during a long pause once the escape route is open (VLT-702).
      * @param id The pending payout.
      * @return delivered What the recipient measurably received (the amount

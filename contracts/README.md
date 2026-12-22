@@ -209,7 +209,7 @@ Required by `DeployCrosschain.s.sol`:
 | `CCIP_ROUTER`         | Chainlink CCIP `Router` on this chain (immutable on `CcipMessenger`)                  |
 | `CCIP_RMN_PROXY`      | Chainlink CCIP `RMNProxy` on this chain (passed to the token-pool constructor)         |
 | `BASE_CHAIN_ID`       | Mirror chains only — EVM chain id of canonical Base for the reward-flow target         |
-| `CCIP_DEST_GAS_LIMIT` | Optional — cross-chain callback gas, default 400_000                                   |
+| `CCIP_DEST_GAS_LIMIT` | Optional — cross-chain callback gas, default 1_000_000                                 |
 
 `DeployCrosschain` reads the diamond and (on canonical chains) the
 `VPFIToken` proxy addresses from the per-chain

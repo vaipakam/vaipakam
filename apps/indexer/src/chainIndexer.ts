@@ -57,7 +57,7 @@ import {
   type ReconcileOptions,
   type ReconcileReport,
 } from './loanReconcile';
-import { orphanMoveAffordable, withdrawOrphanLoan } from './loanOrphans';
+import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanOrphans';
 // #762/#766 — the terminal end-of-block states an `InternalMatchExecuted`
 // block-pinned read can land on. ONE definition, shared with the repair pass;
 // see the module for why the copy it replaced was a defect (#2190 round 3).
@@ -92,6 +92,7 @@ import {
   type RpcIdentityVerdict,
 } from '@vaipakam/lib/rpcIdentity';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
+import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
 import { activityValue, collectBatch, type ActivityValueContext } from './activityValue';
 import { PENDING_MAX_BLOCKS, PENDING_MAX_ROWS, writePendingLane, type PendingEventRow } from './pendingLane';
 import {
@@ -209,6 +210,14 @@ import {
 } from './userVaults';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
 import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
+import {
+  LISTING_SWEEP_ROTATION_KIND,
+  LOAN_HEAL_ROTATION_KIND,
+  MAX_FAILED_ROWS,
+  OFFER_HEAL_ROTATION_KIND,
+  saveRotation,
+  withRotationSave,
+} from './workRotation';
 import { recordBasketLegStamps, recordLegRead, refreshCollateralLegs, type CollateralLeg } from './collateralLegs';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type PositionedLog, type RowPosition } from './lastEvent';
 
@@ -776,6 +785,9 @@ export async function runChainIndexer(
  * rather than racing the scan for it — the condition #2194 recorded, where
  * the sweep's 35 and the scan's ~38 were drawn concurrently from one 50.
  */
+/** The sweep covers every chain in one page, so its rotation pointer is keyed
+ *  on no chain, as the chain round robin's is. */
+const ALL_CHAINS_ID = 0;
 /** One sweep row: seven chain reads (the live-listing check first, #1481) and
  *  the OpenSea POST, then the marker write. A bound, because the sweep's
  *  client does not retry. */
@@ -792,9 +804,10 @@ export async function sweepUnpublishedListings(
   const SWEEP_BATCH = 5;
   const SWEEP_MIN_AGE_S = 60; // give the inline publish a minute.
   const cutoff = Math.floor(Date.now() / 1000) - SWEEP_MIN_AGE_S;
-  // Cap by the union of supported chain ids — a row whose chain_id
-  // is no longer in the operator's RPC set gets skipped (we can't
-  // build a client for it).
+  // Only the supported chains: a row whose chain is no longer in the
+  // operator's RPC set has no client to be read with. Asked in the selection,
+  // like everything else that makes a row untryable, so no such row takes a
+  // place in the page (#4944 r5).
   const chains = getChainConfigs(env);
   if (chains.length === 0) return;
   const chainById = new Map(chains.map((c) => [c.id, c]));
@@ -811,7 +824,7 @@ export async function sweepUnpublishedListings(
   const nowSec = Math.floor(Date.now() / 1000);
   if (!affords(budget, { external: 0, d1Queries: 1 })) return;
   const rows = await env.DB.prepare(
-    `SELECT chain_id, loan_id, order_hash, ask_price, conduit_key,
+    `SELECT rowid AS turn, chain_id, loan_id, order_hash, ask_price, conduit_key,
             salt, executor, tx_hash, fee_legs_json,
             end_ask_price, auction_end_time, auction_mode
        FROM prepay_listings
@@ -819,11 +832,14 @@ export async function sweepUnpublishedListings(
         AND posted_at <= ?
         AND (auction_mode IS NULL OR auction_mode != 1
              OR auction_end_time IS NULL OR auction_end_time > ?)
-      ORDER BY posted_at ASC
+        AND chain_id IN (SELECT value FROM json_each(?))
+        AND conduit_key IS NOT NULL AND salt IS NOT NULL AND executor IS NOT NULL
+      ORDER BY (rowid > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, rowid ASC
       LIMIT ?`,
   )
-    .bind(cutoff, nowSec, SWEEP_BATCH)
+    .bind(cutoff, nowSec, JSON.stringify([...chainById.keys()]), ALL_CHAINS_ID, LISTING_SWEEP_ROTATION_KIND, SWEEP_BATCH)
     .all<{
+      turn: number;
       chain_id: number;
       loan_id: number;
       order_hash: string;
@@ -840,110 +856,118 @@ export async function sweepUnpublishedListings(
 
   if (!rows.results || rows.results.length === 0) return;
 
-  for (const row of rows.results) {
-    const chain = chainById.get(row.chain_id);
-    if (!chain) continue;
-    // Backfill rows from before step-14 won't have conduit_key /
-    // salt / executor — skip them. The proper migration window for
-    // those is the original-tx redrive, which is out of scope here.
-    if (!row.conduit_key || !row.salt || !row.executor) continue;
-    if (!affords(budget, SWEEP_ROW_COST)) {
-      console.warn(
-        `[chainIndexer] listing sweep stopped at loan ${row.loan_id} on chain ${row.chain_id}: ` +
-          `this invocation cannot afford another row; the rest wait for the next tick`,
+  // The rows are taken in rotation, so listings whose publish keeps failing
+  // never hold the others back.
+  let lastTried: number | null = null;
+  try {
+    for (const row of rows.results) {
+      const chain = chainById.get(row.chain_id);
+      // Backfill rows from before step-14 have no conduit_key / salt / executor
+      // and the selection leaves them out. The proper migration window for
+      // those is the original-tx redrive, which is out of scope here.
+      if (!chain || !row.conduit_key || !row.salt || !row.executor) continue;
+      if (!affords(budget, withRotationSave(SWEEP_ROW_COST))) {
+        console.warn(
+          `[chainIndexer] listing sweep stopped at loan ${row.loan_id} on chain ${row.chain_id}: ` +
+            `this invocation cannot afford another row; the rest wait for the next tick`,
+        );
+        break;
+      }
+      lastTried = row.turn;
+      const client = createChainClient(chain.rpc, env.fetchFn, { retryCount: 0 });
+      // T-086 Round-5 Block A (#313) — decode the recorded fee
+      // legs from D1 back into the shape the JS reconstruction
+      // needs. Rows from before this migration have NULL
+      // fee_legs_json (= treat as fee-free for sweep purposes).
+      let feeLegs: { recipient: string; startAmount: bigint; endAmount: bigint }[] = [];
+      if (row.fee_legs_json) {
+        try {
+          const parsed = JSON.parse(row.fee_legs_json) as Array<{
+            recipient: string; startAmount: string; endAmount: string;
+          }>;
+          feeLegs = parsed.map((l) => ({
+            recipient: l.recipient,
+            startAmount: BigInt(l.startAmount),
+            endAmount: BigInt(l.endAmount),
+          }));
+        } catch {
+          // Malformed JSON should never happen (we wrote it), but
+          // fall back to fee-free rather than crashing the sweep.
+          feeLegs = [];
+        }
+      }
+      // T-086 Round-5 Block B (#309) — Dutch params from D1. Rows
+      // from before migration 0018 have NULL columns; treat them
+      // as fixed-price (mode=0 sentinel) for sweep purposes.
+      const dutch =
+        row.auction_mode === 1 && row.end_ask_price && row.auction_end_time
+          ? {
+              startAskPrice: BigInt(row.ask_price),
+              endAskPrice: BigInt(row.end_ask_price),
+              auctionEndTime: BigInt(row.auction_end_time),
+            }
+          : undefined;
+      const result = await indexerPublishPrepayListing(
+        {
+          publicClient: client,
+          diamondAddress: chain.diamond as `0x${string}`,
+          chainId: chain.id,
+          loanId: BigInt(row.loan_id),
+          txHash: row.tx_hash as `0x${string}`,
+          askPrice: BigInt(row.ask_price),
+          salt: BigInt(row.salt),
+          conduitKey: row.conduit_key as `0x${string}`,
+          executor: row.executor as `0x${string}`,
+          expectedOrderHash: row.order_hash as `0x${string}`,
+          feeLegs,
+          dutch,
+        },
+        env,
       );
-      break;
-    }
-    const client = createChainClient(chain.rpc, env.fetchFn, { retryCount: 0 });
-    // T-086 Round-5 Block A (#313) — decode the recorded fee
-    // legs from D1 back into the shape the JS reconstruction
-    // needs. Rows from before this migration have NULL
-    // fee_legs_json (= treat as fee-free for sweep purposes).
-    let feeLegs: { recipient: string; startAmount: bigint; endAmount: bigint }[] = [];
-    if (row.fee_legs_json) {
-      try {
-        const parsed = JSON.parse(row.fee_legs_json) as Array<{
-          recipient: string; startAmount: string; endAmount: string;
-        }>;
-        feeLegs = parsed.map((l) => ({
-          recipient: l.recipient,
-          startAmount: BigInt(l.startAmount),
-          endAmount: BigInt(l.endAmount),
-        }));
-      } catch {
-        // Malformed JSON should never happen (we wrote it), but
-        // fall back to fee-free rather than crashing the sweep.
-        feeLegs = [];
+      if (result.published) {
+        const now = Math.floor(Date.now() / 1000);
+        // #757 (Codex #764) — atomic published-marker. Guard the write on the
+        // SAME `order_hash` the sweep just published. If a concurrent re-price
+        // (PrepayListingUpdated) rotated the row to a new order between our SELECT
+        // and here — resetting `opensea_published_at` to NULL for the NEW order —
+        // this UPDATE matches 0 rows, so we never falsely mark the new, still-
+        // unpublished order as published; the next sweep republishes it. This
+        // closes the read-modify-write race on BOTH the legacy and DO ingest
+        // paths (the sweep has always run concurrently with the scan via
+        // `ctx.waitUntil`), which is why the sweep no longer needs to be gated
+        // off when DO ingest is enabled.
+        await env.DB.prepare(
+          `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
+             SET opensea_published_at = ?
+           WHERE chain_id = ? AND loan_id = ? AND order_hash = ?`,
+        )
+          .bind(now, chain.id, row.loan_id, row.order_hash)
+          .run();
+      } else if (result.error?.startsWith('unsupported-chain')) {
+        // Terminal sentinel — chain isn't in `OPENSEA_CHAINS` (post
+        // 2025-07-23 testnet sunset). Set `opensea_published_at = 0`
+        // so the row stops appearing in the NULL-only sweep query
+        // and doesn't starve real mainnet retries by occupying the
+        // batch budget every tick (Codex P1 on PR #315).
+        await env.DB.prepare(
+          `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
+             SET opensea_published_at = 0
+           WHERE chain_id = ? AND loan_id = ?`,
+        )
+          .bind(chain.id, row.loan_id)
+          .run();
+      } else {
+        // Transient publish failure on a supported chain — leave
+        // NULL so the next tick retries.
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[chainIndexer] sweep retry failed loan=${row.loan_id} chain=${chain.id}: ${result.error}`,
+        );
       }
     }
-    // T-086 Round-5 Block B (#309) — Dutch params from D1. Rows
-    // from before migration 0018 have NULL columns; treat them
-    // as fixed-price (mode=0 sentinel) for sweep purposes.
-    const dutch =
-      row.auction_mode === 1 && row.end_ask_price && row.auction_end_time
-        ? {
-            startAskPrice: BigInt(row.ask_price),
-            endAskPrice: BigInt(row.end_ask_price),
-            auctionEndTime: BigInt(row.auction_end_time),
-          }
-        : undefined;
-    const result = await indexerPublishPrepayListing(
-      {
-        publicClient: client,
-        diamondAddress: chain.diamond as `0x${string}`,
-        chainId: chain.id,
-        loanId: BigInt(row.loan_id),
-        txHash: row.tx_hash as `0x${string}`,
-        askPrice: BigInt(row.ask_price),
-        salt: BigInt(row.salt),
-        conduitKey: row.conduit_key as `0x${string}`,
-        executor: row.executor as `0x${string}`,
-        expectedOrderHash: row.order_hash as `0x${string}`,
-        feeLegs,
-        dutch,
-      },
-      env,
-    );
-    if (result.published) {
-      const now = Math.floor(Date.now() / 1000);
-      // #757 (Codex #764) — atomic published-marker. Guard the write on the
-      // SAME `order_hash` the sweep just published. If a concurrent re-price
-      // (PrepayListingUpdated) rotated the row to a new order between our SELECT
-      // and here — resetting `opensea_published_at` to NULL for the NEW order —
-      // this UPDATE matches 0 rows, so we never falsely mark the new, still-
-      // unpublished order as published; the next sweep republishes it. This
-      // closes the read-modify-write race on BOTH the legacy and DO ingest
-      // paths (the sweep has always run concurrently with the scan via
-      // `ctx.waitUntil`), which is why the sweep no longer needs to be gated
-      // off when DO ingest is enabled.
-      await env.DB.prepare(
-        `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
-           SET opensea_published_at = ?
-         WHERE chain_id = ? AND loan_id = ? AND order_hash = ?`,
-      )
-        .bind(now, chain.id, row.loan_id, row.order_hash)
-        .run();
-    } else if (result.error?.startsWith('unsupported-chain')) {
-      // Terminal sentinel — chain isn't in `OPENSEA_CHAINS` (post
-      // 2025-07-23 testnet sunset). Set `opensea_published_at = 0`
-      // so the row stops appearing in the NULL-only sweep query
-      // and doesn't starve real mainnet retries by occupying the
-      // batch budget every tick (Codex P1 on PR #315).
-      await env.DB.prepare(
-        `UPDATE prepay_listings /* last-event: unchanged — a marketplace publish stamp */
-           SET opensea_published_at = 0
-         WHERE chain_id = ? AND loan_id = ?`,
-      )
-        .bind(chain.id, row.loan_id)
-        .run();
-    } else {
-      // Transient publish failure on a supported chain — leave
-      // NULL so the next tick retries.
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[chainIndexer] sweep retry failed loan=${row.loan_id} chain=${chain.id}: ${result.error}`,
-      );
-    }
+  } finally {
+    // Also when a row threw: it has had its turn.
+    if (lastTried !== null) await saveRotation(env.DB, ALL_CHAINS_ID, LISTING_SWEEP_ROTATION_KIND, lastTried);
   }
 }
 
@@ -959,7 +983,7 @@ export async function sweepUnpublishedListings(
  * `now` stamp and the sweep's read) and advances ONLY after a
  * successful sweep, so a failed window is re-covered next scan.
  */
-async function sweepMarketSummaries(
+export async function sweepMarketSummaries(
   env: Env,
   chainId: number,
   nowSec: number,
@@ -983,15 +1007,13 @@ async function sweepMarketSummaries(
     // CORRECTNESS backstop: a `since = 0` window's touched-set covers
     // EVERY market with any row regardless of age, so no matter how
     // the watermark came to be absent — chain empty at migration, or a
-    // best-effort seed that failed open — the first sweep provably
+    // release that changed the counting rules (the kind names their
+    // revision) — the first sweep provably
     // reflects reality and then persists the watermark. It is bounded
     // because the sweep is ONE atomic set-based batch (2 statements,
     // constant D1 cost) whatever the touched-set size (Codex #1288 r1);
     // the SQL compute is the same one-time recompute the 0037 backfill
-    // already does. The migration seed (existing chains) and the
-    // signed-POST seed (fresh signed-only chains) are OPTIMIZATIONS
-    // that skip this one-time full recompute in the common case — a
-    // failed seed is harmless because this fallback still corrects it.
+    // already does.
     const since = sweepMark === null ? 0 : Math.max(0, sweepMark - 60);
     // #4810 — the chain-time half: a held signed order joins its market when
     // the chain's indexed time reaches its open time. Missing watermark →
@@ -1872,7 +1894,7 @@ export async function _runLoanReconcilePass(input: {
         diamond,
         head,
         headAt: Number(settled.timestamp),
-        canStartOrphanMove: () => orphanMoveAffordable(tickBudget, reconcileAfterOrphanMoveReserve(budget)),
+        canAffordOrphanMove: orphanMoveAffords(tickBudget, reconcileAfterOrphanMoveReserve(budget)),
         readContract: (args) =>
           reconcileClient.readContract(args as never) as Promise<unknown>,
         metricsAbi: DIAMOND_METRICS_ABI,
@@ -3018,6 +3040,7 @@ async function runChainPass(
       logs,
       env,
       chainId,
+      blockTimestamps,
       client,
       diamond,
     );
@@ -3054,6 +3077,7 @@ async function runChainPass(
       logs,
       env,
       chainId,
+      blockTimestamps,
       client,
       diamond,
     );
@@ -3614,6 +3638,7 @@ export async function processOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
+  blockTimestamps: ReadonlyMap<bigint, number>,
   client: PublicClient,
   diamond: Address,
 ): Promise<{ newOffers: number; statusUpdates: number }> {
@@ -3627,7 +3652,7 @@ export async function processOfferLogs(
   // each write records as the row's last event (src/lastEvent.ts).
   const created: { offerId: bigint; creator: Address; offerType: number; blockNumber: bigint; logIndex: number; pos: RowPosition }[] = [];
   const accepted: { offerId: bigint; loanId: bigint; pos: RowPosition }[] = [];
-  const cancelled: { offerId: bigint; pos: RowPosition }[] = [];
+  const cancelled: { offerId: bigint; at: number; pos: RowPosition }[] = [];
   // T-086 Round-8 (#358) §19.7e + Codex round-3 P2 #1 — distinct bucket
   // for the no-loan parallel-sale terminal so the D1 row's status flips
   // to 'consumed_by_sale' (NOT 'cancelled'), with its own
@@ -3635,7 +3660,7 @@ export async function processOfferLogs(
   // cancelled-offer retention prune would eventually drop sold-offer
   // history rows the user expects to keep, and the UI couldn't
   // disambiguate "Sold via OpenSea" from a borrower-initiated cancel.
-  const consumedBySale: { offerId: bigint; pos: RowPosition }[] = [];
+  const consumedBySale: { offerId: bigint; at: number; pos: RowPosition }[] = [];
   // #2382 r2 — borrower offers a match consumed part of. Their filled amounts
   // are NOT read here: one RPC read per match inside the scan made a burst of
   // matches spend past the invocation allowance before the cursor write.
@@ -3653,7 +3678,7 @@ export async function processOfferLogs(
     matchAmount: bigint;
     lenderRemainingPostMatch: bigint;
   }[] = [];
-  const closed: { offerId: bigint; reason: number; pos: RowPosition }[] = [];
+  const closed: { offerId: bigint; reason: number; at: number; pos: RowPosition }[] = [];
   // #193 / Codex round-1 P1 — OfferModified and OfferMatched MUST be
   // applied in chain log order (not bucketed by type) because
   // `OfferMatched`'s UPDATE reads `amount_max` from the row at apply
@@ -3755,13 +3780,13 @@ export async function processOfferLogs(
         loanId: a.loanId as bigint,
       });
     } else if (log.eventName === 'OfferCanceled') {
-      cancelled.push({ offerId: a.offerId as bigint, pos: eventPosition(log) });
+      cancelled.push({ offerId: a.offerId as bigint, at: chainTimeOf(blockTimestamps, log.blockNumber), pos: eventPosition(log) });
     } else if (log.eventName === 'OfferConsumedBySale') {
       // T-086 Round-8 (#358) §19.7e + Codex round-3 P2 #1 — Scenario A
       // terminal (buyer-side won the race). Distinct from `cancelled`
       // so the D1 row preserves the "Sold via OpenSea" terminal
       // state + escapes the cancelled-offer retention prune.
-      consumedBySale.push({ offerId: a.offerId as bigint, pos: eventPosition(log) });
+      consumedBySale.push({ offerId: a.offerId as bigint, at: chainTimeOf(blockTimestamps, log.blockNumber), pos: eventPosition(log) });
     } else if (log.eventName === 'OfferMatched') {
       // #193 / Codex round-1 P1 — flow into the log-order pass below
       // (interleaved with OfferModified) instead of the bucketed
@@ -3788,6 +3813,7 @@ export async function processOfferLogs(
       closed.push({
         offerId: a.offerId as bigint,
         reason: Number(a.reason),
+        at: chainTimeOf(blockTimestamps, log.blockNumber),
         pos: eventPosition(log),
       });
     } else if (log.eventName === 'OfferModified') {
@@ -3910,6 +3936,8 @@ export async function processOfferLogs(
         refinanceTargetLoanId?: bigint;
         // #4734 — a borrower request's due date (0 = names a term).
         dueBy?: bigint;
+        // The interest schedule: sets the shortest term the offer is takeable at.
+        periodicInterestCadence?: number;
       };
       const result = await env.DB.prepare(
         `INSERT OR IGNORE INTO offers
@@ -3928,11 +3956,11 @@ export async function processOfferLogs(
            creator_current_owner,
            is_stub, collateral_range_stale,
            created_at, expires_at, fill_mode,
-           refinance_target_loan_id, due_by, link_kind,
+           refinance_target_loan_id, due_by, min_term_days, link_kind,
            first_seen_block, created_log_index, first_seen_at, updated_at,
            last_event_block, last_event_tx_index, last_event_log_index)
          VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -3986,6 +4014,7 @@ export async function processOfferLogs(
           Number(od.fillMode ?? 0),
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
           dueByFromDetail(od.dueBy),
+          minTermFromDetail(od.periodicInterestCadence),
           // #4147 — from the companion event, not the unpinned read; null when
           // the batch did not carry it (read as "at least", never as fixed).
           createdLink.get(o.offerId) ?? null,
@@ -4064,7 +4093,8 @@ export async function processOfferLogs(
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
   for (const c of cancelled) {
-    // Stamp `cancelled_at` alongside `status` so the Dashboard
+    // Stamp `cancelled_at` (the block's time, the clock every reader of it
+    // compares it on, #4944 r7) alongside `status` so the Dashboard
     // "Cancelled" filter can serve the row directly from D1
     // (the contract's `cancelOffer` deletes the storage slot, so
     // a re-read returns the zero creator and a follow-up
@@ -4076,7 +4106,7 @@ export async function processOfferLogs(
       `UPDATE offers SET status = 'cancelled', cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
-      .bind(now, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
+      .bind(c.at, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
       .run();
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
@@ -4094,7 +4124,7 @@ export async function processOfferLogs(
       `UPDATE offers SET status = 'consumed_by_sale', cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
-      .bind(now, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
+      .bind(c.at, now, ...lastEventBinds(c.pos), chainId, Number(c.offerId))
       .run();
     if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
   }
@@ -4281,7 +4311,7 @@ export async function processOfferLogs(
         `UPDATE offers SET status = ?, cancelled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND offer_id = ?`,
       )
-        .bind(status, now, now, ...lastEventBinds(cl.pos), chainId, Number(cl.offerId))
+        .bind(status, cl.at, now, ...lastEventBinds(cl.pos), chainId, Number(cl.offerId))
         .run();
       if ((r.meta?.changes ?? 0) > 0) statusUpdates++;
     } else {
@@ -4410,6 +4440,7 @@ export async function processSignedOfferLogs(
   logs: DecodedLog[],
   env: Env,
   chainId: number,
+  blockTimestamps: ReadonlyMap<bigint, number>,
   client: PublicClient,
   diamond: Address,
 ): Promise<number> {
@@ -4468,16 +4499,19 @@ export async function processSignedOfferLogs(
 
   for (const log of relevant) {
     const a = log.args;
+    // `ended_at` is a fact about the chain, so it is the block's time;
+    // `updated_at` stays this pass's own clock (#4944 r7).
+    const blockAt = chainTimeOf(blockTimestamps, log.blockNumber);
     if (log.eventName === 'SignedOfferFilled') {
       const orderHash = (a.orderHash as string).toLowerCase();
       const r = await env.DB.prepare(
         `UPDATE signed_offers
          SET status = 'filled',
              filled_amount = CASE WHEN amount_max = '0' THEN amount ELSE amount_max END,
-             updated_at = ?, ${LAST_EVENT_SET}
+             ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4559,13 +4593,13 @@ export async function processSignedOfferLogs(
       const r = await env.DB.prepare(
         fullyFilled
           ? `UPDATE signed_offers
-             SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+             SET status = 'filled', filled_amount = ?, ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
           : `UPDATE signed_offers
              SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(absFilled.toString(), now, ...lastEventBinds(filledAt), chainId, orderHash)
+        .bind(absFilled.toString(), ...(fullyFilled ? [blockAt] : []), now, ...lastEventBinds(filledAt), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedCollectionOfferFilled') {
@@ -4608,23 +4642,23 @@ export async function processSignedOfferLogs(
       const done = Number(a.loansLeft) === 0;
       const r = await env.DB.prepare(
         done
-          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+          ? `UPDATE signed_offers SET status = 'filled', filled_amount = ?, ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`
           : `UPDATE signed_offers SET filled_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
              WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
         // #3921 B2 — the filled amount is read at the event's block (its
         // end), so the row names that read.
-        .bind(absFilled.toString(), now, ...lastEventBinds(readPosition(log.blockNumber)), chainId, orderHash)
+        .bind(absFilled.toString(), ...(done ? [blockAt] : []), now, ...lastEventBinds(readPosition(log.blockNumber)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) updates++;
     } else if (log.eventName === 'SignedOfferCancelled') {
       const orderHash = (a.orderHash as string).toLowerCase();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'cancelled', updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE signed_offers SET status = 'cancelled', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, orderHash)
         .run();
       if ((r.meta?.changes ?? 0) > 0) {
         updates++;
@@ -4637,10 +4671,10 @@ export async function processSignedOfferLogs(
       const signer = (a.signer as string).toLowerCase();
       const nonce = (a.nonce as bigint).toString();
       const r = await env.DB.prepare(
-        `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
+        `UPDATE signed_offers SET status = 'nonce_burned', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
          WHERE chain_id = ? AND signer = ? AND nonce = ? AND status = 'active'`,
       )
-        .bind(now, ...lastEventBinds(eventPosition(log)), chainId, signer, nonce)
+        .bind(blockAt, now, ...lastEventBinds(eventPosition(log)), chainId, signer, nonce)
         .run();
       const changed = r.meta?.changes ?? 0;
       if (changed > 0) {
@@ -4655,6 +4689,7 @@ export async function processSignedOfferLogs(
       const floor = a.floor as bigint;
       const rows = await env.DB.prepare(
         // signed-offer-read: the indexer's own ingest of a chain event, never served.
+        // takeable-term: the event ends every order it names, takeable or not.
         `SELECT order_hash, nonce FROM signed_offers
          WHERE chain_id = ? AND signer = ? AND status = 'active'`,
       )
@@ -4663,11 +4698,11 @@ export async function processSignedOfferLogs(
       const below = (rows.results ?? []).filter((r) => BigInt(r.nonce) < floor);
       if (below.length > 0) {
         const stmt = env.DB.prepare(
-          `UPDATE signed_offers SET status = 'nonce_burned', updated_at = ?, ${LAST_EVENT_SET}
+          `UPDATE signed_offers SET status = 'nonce_burned', ended_at = ?, updated_at = ?, ${LAST_EVENT_SET}
            WHERE chain_id = ? AND order_hash = ? AND status = 'active'`,
         );
         const at = lastEventBinds(eventPosition(log));
-        const results = await env.DB.batch(below.map((r) => stmt.bind(now, ...at, chainId, r.order_hash)));
+        const results = await env.DB.batch(below.map((r) => stmt.bind(blockAt, now, ...at, chainId, r.order_hash)));
         for (const r of results) updates += r.meta?.changes ?? 0;
       } else {
         console.log(
@@ -4820,8 +4855,9 @@ function healRowAffordable(budget: TickBudget, cost: Cost): boolean {
  * the pass — after the cursor write — so running out can no longer freeze a
  * chain; the soft stop just avoids spending a backlog's worth of requests
  * into the ceiling. A migration that newly qualifies every active offer (0054
- * did) is that backlog for a while; the rest wait for later ticks, oldest
- * first.
+ * did) is that backlog for a while; the rest wait for later ticks, in
+ * rotation, so an offer whose read keeps failing never holds the others back
+ * (`workRotation.ts`).
  */
 export async function refreshStubOffers(
   client: PublicClient,
@@ -4869,17 +4905,27 @@ export async function refreshStubOffers(
     `SELECT offer_id FROM offers
      WHERE chain_id = ? AND (is_stub = 1 OR collateral_range_stale = 1
             OR (status = 'active' AND refinance_target_loan_id IS NULL))
-     ORDER BY updated_at ASC
+     ORDER BY (offer_id > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, offer_id ASC
      LIMIT ?`,
   )
-    .bind(chainId, DETAILS_REFRESH_BATCH)
+    .bind(chainId, chainId, OFFER_HEAL_ROTATION_KIND, DETAILS_REFRESH_BATCH)
     .all<{ offer_id: number }>();
   let refreshed = 0;
+  let failed = 0;
+  let lastTried: number | null = null;
   for (const row of stale.results ?? []) {
-    if (!healRowAffordable(budget, OFFER_DETAIL_REFRESH_COST)) break;
-    const ok = await refreshOfferDetails(client, diamond, chainId, row.offer_id, env, atBlock);
-    if (ok) refreshed++;
+    if (failed >= MAX_FAILED_ROWS || !healRowAffordable(budget, withRotationSave(OFFER_DETAIL_REFRESH_COST))) break;
+    lastTried = row.offer_id;
+    // A write that throws is this row's failure too: the lane goes on, and
+    // still says how far it got.
+    const outcome = await refreshOfferDetails(client, diamond, chainId, row.offer_id, env, atBlock).catch((err: unknown) => {
+      console.error(`[chainIndexer] offer ${row.offer_id} heal on chain ${chainId} failed`, redactedError(err));
+      return 'failed' as const;
+    });
+    if (outcome === 'healed') refreshed++;
+    else if (outcome === 'failed') failed++;
   }
+  if (lastTried !== null) await saveRotation(env.DB, chainId, OFFER_HEAL_ROTATION_KIND, lastTried);
   return refreshed;
 }
 
@@ -4905,7 +4951,7 @@ async function refreshOfferDetails(
    *  `scanTo` the row reflects exactly the events this pass processed; a
    *  later event updates it when the scan reaches it. */
   atBlock: bigint,
-): Promise<boolean> {
+): Promise<'healed' | 'gone' | 'failed'> {
   let detail: Record<string, unknown> | null = null;
   try {
     detail = (await client.readContract({
@@ -4917,17 +4963,16 @@ async function refreshOfferDetails(
     })) as Record<string, unknown>;
   } catch (err) {
     console.error(`[chainIndexer] getOfferDetails(${offerId}) failed`, redactedError(err));
-    return false;
+    return 'failed';
   }
-  if (!detail) return false;
+  if (!detail) return 'failed';
   const now = Math.floor(Date.now() / 1000);
   // #763 (Codex #767) — a GENUINELY-DELETED offer (a zero-fill cancel runs
   // `delete s.offers[offerId]`) returns a ZERO struct, not a revert. Don't
   // overwrite the row with a zero creator/assets — that would blank out the
   // event-derived creator on the cancelled row. Instead clear `is_stub` so this
   // permanently-unhealable row drops OUT of the `refreshStubOffers` queue
-  // (which orders by `updated_at ASC`) instead of sitting at its head and
-  // starving real stubs every tick. Terminal offers that still HAVE storage
+  // instead of taking a turn in it for good. Terminal offers that still HAVE storage
   // (partial-fill cancels, `consumed_by_sale`) read real data and fall through
   // to the normal heal below. Shares the inline OfferCreated-path guard.
   if (
@@ -4937,17 +4982,21 @@ async function refreshOfferDetails(
     // #2382 r4 — and a fill of 0 where none is recorded: the protocol deletes
     // an offer's struct only on a ZERO-fill cancel, so 0 is what it consumed,
     // and recording it keeps the row from being re-selected for an unread fill.
+    // #4944 r5 — and for a row still marked active, the refinance tag: an offer
+    // the chain does not have targets no loan, and a NULL would re-select it
+    // every turn and take the budget the loans behind this lane need.
     await env.DB.prepare(
       `UPDATE offers SET is_stub = 0,
               collateral_amount_filled = COALESCE(collateral_amount_filled, '0'),
               collateral_range_stale = 0,
+              refinance_target_loan_id = CASE WHEN status = 'active' THEN COALESCE(refinance_target_loan_id, 0) ELSE refinance_target_loan_id END,
               updated_at = ?,
               ${LAST_EVENT_SET}
        WHERE chain_id = ? AND offer_id = ?`,
     )
       .bind(now, ...lastEventBinds(readPosition(atBlock)), chainId, offerId)
       .run();
-    return false;
+    return 'gone';
   }
   const o = detail as {
     creator: Address;
@@ -4985,6 +5034,8 @@ async function refreshOfferDetails(
     refinanceTargetLoanId?: bigint;
     // #4734 — a borrower request's due date (0 = names a term).
     dueBy?: bigint;
+    // The interest schedule: sets the shortest term the offer is takeable at.
+    periodicInterestCadence?: number;
   };
   // #749 (Codex #768) — re-derive the offer's CURRENT position-NFT holder
   // authoritatively. A stub offer was inserted with `position_token_id = '0'`
@@ -5029,6 +5080,7 @@ async function refreshOfferDetails(
        created_at = ?, expires_at = ?, fill_mode = ?,
        refinance_target_loan_id = COALESCE(?, refinance_target_loan_id),
        due_by = COALESCE(?, due_by),
+       min_term_days = COALESCE(?, min_term_days),
        creator_current_owner = COALESCE(?, NULLIF(creator_current_owner, ''), ?),
        is_stub = 0,
        collateral_range_stale = 0,
@@ -5070,6 +5122,7 @@ async function refreshOfferDetails(
       Number(o.fillMode ?? 0),
       refinanceTargetFromDetail(o.refinanceTargetLoanId),
       dueByFromDetail(o.dueBy),
+      minTermFromDetail(o.periodicInterestCadence),
       observedOwner,
       o.creator.toLowerCase(),
       now,
@@ -5080,7 +5133,7 @@ async function refreshOfferDetails(
       offerId,
     )
     .run();
-  return true;
+  return 'healed';
 }
 
 // ──────────────────────────────────────────────────────────────────
@@ -5398,11 +5451,12 @@ export async function settleFromLedger(
       if (Number(detail.id ?? 0) === 0) {
         // #2636 r3 — the move's whole cost (both of its batches, every
         // statement in them) and still the rotation write after it.
-        if (!orphanMoveAffordable(budget, { external: 0, d1Queries: SETTLE_HEAL_POINTER_D1_QUERIES })) {
+        const canAfford = orphanMoveAffords(budget, { external: 0, d1Queries: SETTLE_HEAL_POINTER_D1_QUERIES });
+        if (!canAfford(ORPHAN_MOVE_COST)) {
           reached = before;
           break;
         }
-        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, row.status, atBlock, Math.floor(Date.now() / 1000))) {
+        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, row.status, atBlock, Math.floor(Date.now() / 1000), canAfford)) {
           withdrawn.push(row.loan_id);
         }
         continue;
@@ -5516,7 +5570,9 @@ const SETTLED_EXISTENCE_POINTER_D1_QUERIES = 2;
  * Last of the heal lanes and small (`SETTLED_EXISTENCE_BATCH` reads), so it
  * spends what the tick has left rather than competing with the heals that
  * correct a status. A lap has a fixed end, as the settlement heal's does.
- * A read that fails stops the page there; the pointer stays before that row.
+ * A read that fails stops the page there, and the next page starts after that
+ * row: a row that keeps failing costs its turn once a lap, and the rows behind
+ * it are still read (#4944 r5).
  *
  * Returns the ids it withdrew, for the caller to report and hint.
  */
@@ -5575,17 +5631,20 @@ export async function sweepSettledExistence(
         blockNumber: atBlock,
       })) as { id?: number | bigint };
     } catch (err) {
-      console.warn(`[chainIndexer] settled-row existence sweep: loan ${row.loan_id} on chain ${chainId} unread; retried next tick`, redactedError(err));
+      console.warn(`[chainIndexer] settled-row existence sweep: loan ${row.loan_id} on chain ${chainId} unread; retried next lap`, redactedError(err));
+      reached = row.loan_id;
       break;
     }
     if (Number(detail.id ?? 0) === 0) {
-      if (!orphanMoveAffordable(budget, { external: 0, d1Queries: SETTLED_EXISTENCE_POINTER_D1_QUERIES })) break;
+      const canAfford = orphanMoveAffords(budget, { external: 0, d1Queries: SETTLED_EXISTENCE_POINTER_D1_QUERIES });
+      if (!canAfford(ORPHAN_MOVE_COST)) break;
       try {
-        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, 'settled', atBlock, Math.floor(Date.now() / 1000))) {
+        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, 'settled', atBlock, Math.floor(Date.now() / 1000), canAfford)) {
           withdrawn.push(row.loan_id);
         }
       } catch (err) {
         console.warn(`[chainIndexer] settled-row existence sweep: loan ${row.loan_id} on chain ${chainId} not withdrawn; retried next lap`, redactedError(err));
+        reached = row.loan_id;
         break;
       }
     }
@@ -5810,12 +5869,16 @@ async function refreshStubLoans(
   const stale = await env.DB.prepare(
     `SELECT loan_id FROM loans
      WHERE chain_id = ? AND is_stub = 1
-     ORDER BY loan_id DESC LIMIT ?`,
+     ORDER BY (loan_id > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = ?), -1)) DESC, loan_id ASC
+     LIMIT ?`,
   )
-    .bind(chainId, LOAN_TOKEN_ID_BATCH)
+    .bind(chainId, chainId, LOAN_HEAL_ROTATION_KIND, LOAN_TOKEN_ID_BATCH)
     .all<{ loan_id: number }>();
+  let failed = 0;
+  let lastTried: number | null = null;
   for (const row of stale.results ?? []) {
-    if (!healRowAffordable(budget, LOAN_DETAIL_REFRESH_COST)) break;
+    if (failed >= MAX_FAILED_ROWS || !healRowAffordable(budget, withRotationSave(LOAN_DETAIL_REFRESH_COST))) break;
+    lastTried = row.loan_id;
     try {
       const detail = (await client.readContract({
         address: diamond,
@@ -5892,9 +5955,11 @@ async function refreshStubLoans(
       if ((updated.meta?.changes ?? 0) > 0) healed++;
     } catch (err) {
       console.error(`[chainIndexer] getLoanDetails(${row.loan_id}) failed`, redactedError(err));
-      // Soft-skip: leave row at is_stub = 1, next tick retries.
+      // Soft-skip: leave row at is_stub = 1, retried on its next turn.
+      failed++;
     }
   }
+  if (lastTried !== null) await saveRotation(env.DB, chainId, LOAN_HEAL_ROTATION_KIND, lastTried);
   return healed;
 }
 
@@ -8888,9 +8953,10 @@ export function _closedLoanSideTableStatements(
  * THE LIST of a loan's side tables — the rows that exist only while the loan
  * is running and publish an action against it (a live prepay listing, a
  * pending swap-to-repay intent). `_closedLoanSideTableStatements` adds the
- * close-out's quarantine release to it; the orphan withdrawal (#2197) takes
- * the list alone, because an orphan's marker must outlive the move. One list,
- * so the two cannot come to name different tables.
+ * close-out's quarantine release to it; the orphan withdrawal (#2197) clears
+ * these tables and every other one that names the loan, under its own move
+ * guard (`LOAN_TABLES` in `loanOrphans.ts`, which a test holds against the
+ * migrated schema).
  */
 export function _loanSideTableStatements(
   env: Env,
@@ -9156,6 +9222,16 @@ export function dueByFromDetail(v: bigint | undefined): number | null {
   if (v === undefined) return null;
   const n = Number(v);
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * `offers.min_term_days` from a detail read: the shortest term the offer's
+ * interest schedule admits. A schedule the read did not decode, or one this
+ * build does not know, writes NULL, which the column defines as UNKNOWN. The
+ * schedule is fixed at creation.
+ */
+export function minTermFromDetail(cadence: number | undefined): number | null {
+  return cadence === undefined ? null : cadenceMinTermDays(cadence);
 }
 
 /**

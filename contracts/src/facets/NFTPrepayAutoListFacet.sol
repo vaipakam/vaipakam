@@ -152,7 +152,7 @@ contract NFTPrepayAutoListFacet is DiamondPausable, DiamondReentrancyGuard {
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
         // ── Tier-1 sanctions on caller (§18.10) ────────────────────────
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         // ── Loan-shape preconditions ───────────────────────────────────
         if (loan.status != LibVaipakam.LoanStatus.Active) {

@@ -105,7 +105,7 @@ import {
   repaymentStepsOpenAt,
 } from './automationNotice';
 import { passWouldRun, resolveKeeperAccount, subStepArmed } from './keeper';
-import { AlertDelivery, worthRetrying } from './alertDelivery';
+import { AlertDelivery, delivered } from './alertDelivery';
 // #1722, #4889 — the warning's wording lives once, in the shared renderer
 // the agent (chat) and the alert seam (Push) both use.
 import type { TelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
@@ -526,9 +526,9 @@ function hoursTo(endTime: number, nowSec: number): number {
  * so the parts in one window share one message and a part whose window opens
  * later gets its own.
  */
-async function notify(
-  env: Env,
-  alerts: AlertDelivery,
+export async function notify(
+  env: Pick<Env, 'DB'>,
+  alerts: Pick<AlertDelivery, 'deliver'>,
   chain: ChainConfig,
   notice: PreGraceNotice,
   subsByWallet: Map<string, UserThresholds>,
@@ -572,9 +572,9 @@ async function notify(
     message: { chainId: chain.id, wallet: sub.wallet, alert },
     push: sub.push_channel ? { subscriber: sub.wallet, locale: sub.locale ?? null, chainName: chain.name } : null,
   });
-  // No channel took it and one may next run (the agent or the Push rail was
-  // unreachable): leave the throttle unstamped so the warning goes again.
-  if (worthRetrying(outcome)) return;
+  // No channel took it: leave the throttle unstamped, so the warning goes
+  // again next run, until one does or the window closes.
+  if (!delivered(outcome)) return;
 
   for (const loanId of stamp) {
     // eslint-disable-next-line no-await-in-loop

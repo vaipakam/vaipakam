@@ -546,6 +546,20 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         return _outside(collateralAsset, assetType, minLine, maxDiscount);
     }
 
+    /// @notice #4475 — refuses, with {LibCollateralStamp.OpeningStampBelowBound}
+    ///         and the figures on both sides, when a loan opened now against
+    ///         `collateralAsset` (an ERC-20) would record a liquidation line
+    ///         below `minLine` or a liquidation discount above `maxDiscount`.
+    ///         Collateral that is not liquid records neither and meets any
+    ///         bound.
+    /// @dev    A view: it only refuses. `RateAuctionFacet` asks it at the
+    ///         open, each bid and each improvement, before anything is held.
+    function requireOpeningStampInside(address collateralAsset, uint16 minLine, uint16 maxDiscount) external view {
+        if (!_outside(collateralAsset, LibVaipakam.AssetType.ERC20, minLine, maxDiscount)) return;
+        (uint16 line, uint16 discount) = _openingStamp(collateralAsset);
+        revert LibCollateralStamp.OpeningStampBelowBound(line, minLine, discount, maxDiscount);
+    }
+
     /// @dev #4475 — loan creation's own liquidity read for the collateral,
     ///      then the stamp's own rule against the bound.
     function _outside(address collateralAsset, LibVaipakam.AssetType assetType, uint16 minLine, uint16 maxDiscount)

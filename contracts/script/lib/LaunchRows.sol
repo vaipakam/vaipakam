@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
 import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
+import {VaipakamDiamond} from "../../src/VaipakamDiamond.sol";
 
 /// @dev The Diamond reads the launch rows need. Declared here so the row
 ///      rules depend on the Diamond's public surface only.
@@ -23,16 +24,19 @@ interface ILaunchRowsDiamond {
         external
         view
         returns (bool enabled, uint256 externalLiquidationPriorityWindowBps, uint256 internalMatchIncentivePerLegBps);
+    function basketRoutesCarried() external view returns (uint256 routes);
 }
 
-/// @dev The vault code reads of the vault signed collateral row: the beacon's
-///      current implementation, its ledger code and that code's rule.
+/// @dev The vault code reads of the vault rows: the beacon's current
+///      implementation, its ledger code and that code's rules.
 interface ILaunchRowsVaultCode {
     function implementation() external view returns (address);
     // forge-lint: disable-next-line(mixed-case-function)
     function LEDGER() external view returns (address);
     // forge-lint: disable-next-line(mixed-case-function)
     function COLLATERAL_TERMS_RULE() external view returns (uint8);
+    // forge-lint: disable-next-line(mixed-case-function)
+    function RENEWAL_TERMS_RULE() external view returns (uint8);
 }
 
 /// @dev The protocol registry's pointer read.
@@ -69,6 +73,16 @@ library LaunchRows {
     /// @dev The vault code's collateral terms rule that binds every
     ///      collateral lien to the owner's signed terms (a later #3379 B3 step).
     uint8 private constant COLLATERAL_TERMS_ALL_SIGNED = 2;
+    string internal constant VAULT_SIGNED_RENEWALS = "vault-signed-renewals";
+    /// @dev The vault code's renewal terms rule that applies the owner's
+    ///      signed renewal terms to every renewal (#3379 B3 part 2c-3b).
+    uint8 private constant RENEWAL_TERMS_BOUND = 1;
+    string internal constant BASKET_LOANS_COMPLETE = "basket-loans-complete";
+    /// @dev What an open basket loan needs for the row, one bit each, in
+    ///      the order {_basketRouteName} names them. The Diamond's
+    ///      `basketRoutesCarried()` sets a route's bit once that route works
+    ///      on a basket (#4537, BasketCollateralDesign section 3.9).
+    uint256 private constant BASKET_ROUTES = 9;
 
     /// @dev `getRewardRole()`'s Unconfigured value (Canonical 0, Mirror 1,
     ///      Unconfigured 2, Detached 3).
@@ -86,7 +100,8 @@ library LaunchRows {
     /// @notice Whether `id` is a row this library knows how to read.
     function known(string memory id) internal pure returns (bool) {
         return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, RATE_REFERENCE)
-            || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH) || _eq(id, VAULT_SIGNED_COLLATERAL);
+            || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH) || _eq(id, VAULT_SIGNED_COLLATERAL)
+            || _eq(id, VAULT_SIGNED_RENEWALS) || _eq(id, BASKET_LOANS_COMPLETE);
     }
 
     /// @notice Whether `id` has an on-chain read today. Only a provable row
@@ -111,6 +126,8 @@ library LaunchRows {
             );
         }
         if (_eq(id, VAULT_SIGNED_COLLATERAL)) return _vaultSignedCollateral(diamond);
+        if (_eq(id, VAULT_SIGNED_RENEWALS)) return _vaultSignedRenewals(diamond);
+        if (_eq(id, BASKET_LOANS_COMPLETE)) return _basketLoansComplete(diamond);
         return (Observed.Unknown, "no such launch list row");
     }
 
@@ -180,27 +197,85 @@ library LaunchRows {
         return (Observed.On, string.concat("the registry names rate reference ", CHEATS.toString(ref)));
     }
 
-    /// @dev The vault beacon's current implementation, its ledger code and
-    ///      that code's collateral terms rule: 2 or more is on, below 2 off.
-    ///      Ledger code that states no rule binds no collateral lien to the
-    ///      owner's terms, so it reads off. A beacon, implementation or
-    ///      ledger that cannot be read, or a rule that is not a small
-    ///      number, is unknown.
+    /// @dev Every collateral lien is bound to its owner's signed terms: rule
+    ///      2 or more ({_vaultRule}).
     function _vaultSignedCollateral(address diamond) private view returns (Observed, string memory) {
+        return _vaultRule(
+            diamond, ILaunchRowsVaultCode.COLLATERAL_TERMS_RULE.selector, COLLATERAL_TERMS_ALL_SIGNED, "collateral terms"
+        );
+    }
+
+    /// @dev Every renewal of a lending balance is bound to its owner's signed
+    ///      renewal terms: rule 1 or more ({_vaultRule}).
+    function _vaultSignedRenewals(address diamond) private view returns (Observed, string memory) {
+        return _vaultRule(
+            diamond, ILaunchRowsVaultCode.RENEWAL_TERMS_RULE.selector, RENEWAL_TERMS_BOUND, "renewal terms"
+        );
+    }
+
+    /// @dev The vault beacon's current implementation, its ledger code and
+    ///      the `name` rule that code states: `onFrom` or more is on, below
+    ///      it off. Ledger code that states no such rule does not apply it,
+    ///      so it reads off. A beacon, implementation or ledger that cannot
+    ///      be read, or a rule that is not a small number, is unknown.
+    function _vaultRule(address diamond, bytes4 rule_, uint8 onFrom, string memory name)
+        private
+        view
+        returns (Observed, string memory)
+    {
         (bool okB, address beacon) = _addr(diamond, abi.encodeCall(ILaunchRowsDiamond.getVaultBeacon, ()));
         if (!okB || beacon.code.length == 0) return (Observed.Unknown, "the vault beacon is unreadable");
         (bool okI, address impl) = _addr(beacon, abi.encodeCall(ILaunchRowsVaultCode.implementation, ()));
         if (!okI || impl.code.length == 0) return (Observed.Unknown, "the vault implementation is unreadable");
         (bool okL, address ledger) = _addr(impl, abi.encodeCall(ILaunchRowsVaultCode.LEDGER, ()));
         if (!okL || ledger.code.length == 0) return (Observed.Unknown, "the vault ledger code is unreadable");
-        (bool ok, bytes memory ret) =
-            ledger.staticcall{gas: PROBE_GAS}(abi.encodeCall(ILaunchRowsVaultCode.COLLATERAL_TERMS_RULE, ()));
-        if (!ok) return (Observed.Off, "the vault ledger code states no collateral terms rule");
-        if (ret.length != 32) return (Observed.Unknown, "the vault collateral terms rule read is malformed");
+        (bool ok, bytes memory ret) = ledger.staticcall{gas: PROBE_GAS}(abi.encodeWithSelector(rule_));
+        if (!ok) return (Observed.Off, string.concat("the vault ledger code states no ", name, " rule"));
+        string memory malformed = string.concat("the vault ", name, " rule read is malformed");
+        if (ret.length != 32) return (Observed.Unknown, malformed);
         uint256 rule = abi.decode(ret, (uint256));
-        if (rule > type(uint8).max) return (Observed.Unknown, "the vault collateral terms rule read is malformed");
-        string memory what = string.concat("the vault collateral terms rule is ", CHEATS.toString(rule));
-        return rule >= COLLATERAL_TERMS_ALL_SIGNED ? (Observed.On, what) : (Observed.Off, what);
+        if (rule > type(uint8).max) return (Observed.Unknown, malformed);
+        string memory what = string.concat("the vault ", name, " rule is ", CHEATS.toString(rule));
+        return rule >= onFrom ? (Observed.On, what) : (Observed.Off, what);
+    }
+
+    /// @dev Every step in {_basketRouteName} works on a basket loan: the
+    ///      Diamond's `basketRoutesCarried()` has all their bits set. One
+    ///      missing reads off, and the detail names each one missing. A
+    ///      Diamond that does not route the getter (its fallback's
+    ///      `FunctionDoesNotExist()`) states none, so it reads off too. Any
+    ///      other revert, or an answer that is not one word, is unknown.
+    function _basketLoansComplete(address diamond) private view returns (Observed, string memory) {
+        (bool ok, bytes memory ret) =
+            diamond.staticcall{gas: PROBE_GAS}(abi.encodeCall(ILaunchRowsDiamond.basketRoutesCarried, ()));
+        if (!ok) {
+            if (ret.length != 4 || bytes4(ret) != VaipakamDiamond.FunctionDoesNotExist.selector) {
+                return (Observed.Unknown, "the basket routes are unreadable");
+            }
+            return (Observed.Off, "the Diamond states no basket routes");
+        }
+        if (ret.length != 32) return (Observed.Unknown, "the basket routes read is malformed");
+        uint256 carried = abi.decode(ret, (uint256));
+        string memory missing;
+        for (uint256 i; i < BASKET_ROUTES; ++i) {
+            if (carried & (1 << i) == 0) missing = string.concat(missing, " ", _basketRouteName(i), ";");
+        }
+        return bytes(missing).length == 0
+            ? (Observed.On, "every step and public read of an open basket loan is carried")
+            : (Observed.Off, string.concat("not carried on a basket loan:", missing));
+    }
+
+    /// @dev The route bit `i` of `basketRoutesCarried()` stands for.
+    function _basketRouteName(uint256 i) private pure returns (string memory) {
+        if (i == 0) return "full repayment";
+        if (i == 1) return "partial repayment";
+        if (i == 2) return "adding collateral by hand";
+        if (i == 3) return "partial withdrawal";
+        if (i == 4) return "preclose";
+        if (i == 5) return "the lender's direct sale";
+        if (i == 6) return "the lender's listed sale";
+        if (i == 7) return "payments from the reserve";
+        return "the public reads";
     }
 
     /// @dev A Diamond switch read as the first word of a settings getter

@@ -83,7 +83,8 @@ export interface LenderWaitAnswer {
   notice: typeof LENDER_WAIT_NOTICE;
   /** The UTC day number the figure was written for, or null. */
   day: number | null;
-  /** When the pass computed it, unix seconds, or null. */
+  /** The moment the figures are stated for (the index's own time when the pass
+   *  ran), unix seconds, or null. Each window reaches back from it. */
   asOf: number | null;
   /** From when the index holds every lender offer on this network, unix seconds, or null when not yet known. */
   historyFrom: number | null;

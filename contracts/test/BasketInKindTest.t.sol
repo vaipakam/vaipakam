@@ -7,6 +7,8 @@ import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {LibFallbackGate} from "../src/libraries/LibFallbackGate.sol";
+import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -96,11 +98,12 @@ contract BasketInKindTest is SetupTest {
         BasketSaleTestHost host = new BasketSaleTestHost();
         // The real basket lien (part B) and its host: the split, the claims
         // and the release run against it.
-        bytes4[] memory sel = new bytes4[](4);
+        bytes4[] memory sel = new bytes4[](5);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.openBasketLien.selector;
         sel[2] = BasketSaleTestHost.confirmFlag.selector;
         sel[3] = BasketSaleTestHost.setBorrowerSurplus.selector;
+        sel[4] = BasketSaleTestHost.recordFailedSale.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -167,8 +170,15 @@ contract BasketInKindTest is SetupTest {
         );
     }
 
-    /// @dev Past grace: the default's plan and quotes at the leg A price given.
+    /// @dev Past grace with the fallback open (an earlier failed sale is old
+    ///      enough): the default's plan and quotes at the leg A price given.
     function _pastGrace(uint256 priceA) internal returns (uint256[] memory q) {
+        q = _pastGraceNoRecord(priceA);
+        BasketSaleTestHost(address(diamond)).recordFailedSale(LOAN, vm.getBlockTimestamp() - LibFallbackGate.MIN_SPAN);
+    }
+
+    /// @dev Past grace with no failed sale recorded.
+    function _pastGraceNoRecord(uint256 priceA) internal returns (uint256[] memory q) {
         vm.warp(vm.getBlockTimestamp() + 200 days);
         _prices(priceA);
         LibBasketSale.Plan memory p =
@@ -220,6 +230,92 @@ contract BasketInKindTest is SetupTest {
 
     function _loan() internal view returns (LibVaipakam.Loan memory) {
         return LoanFacet(address(diamond)).getLoanDetails(LOAN);
+    }
+
+    function _gate() internal view returns (uint256 fails, uint256 firstFailAt, uint256 opensAt) {
+        return ForcedSalePreviewFacet(address(diamond)).getFallbackGate(LOAN);
+    }
+
+    /// @dev Nothing left either leg's vault or record, and the loan is open.
+    function _assertUntouched(uint256 a0, uint256 b0) internal view {
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+        assertEq(_legs()[0].amount, PLEDGED_A, "leg A record");
+        assertEq(_legs()[1].amount, PLEDGED_B, "leg B record");
+        address bv = _vaultOf(borrower);
+        assertEq(IERC20(tokA).balanceOf(bv), a0, "leg A in the vault");
+        assertEq(IERC20(tokB).balanceOf(bv), b0, "leg B in the vault");
+        assertFalse(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN), "no in-kind split");
+    }
+
+    // ─── The fallback gate (#3538) ────────────────────────────────────────
+
+    /// @dev The basket close follows the single-asset fallback gate: a first
+    ///      sale with no route changes nothing but the record and says when the
+    ///      fallback opens; one before that time still waits; one at it closes
+    ///      the loan in kind.
+    function test_gate_firstFailedSaleWaits_secondAfterTheSpanCloses() public {
+        uint256[] memory q = _pastGraceNoRecord(400 * 1e8);
+        _noRouteFor(tokA);
+        address bv = _vaultOf(borrower);
+        uint256 a0 = IERC20(tokA).balanceOf(bv);
+        uint256 b0 = IERC20(tokB).balanceOf(bv);
+        uint256 t0 = vm.getBlockTimestamp();
+        uint256 opens = t0 + LibFallbackGate.MIN_SPAN;
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ForcedSaleFacet.ForcedSaleFallbackDeferred(
+            LOAN, uint8(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault), 1, opens, keeper
+        );
+        this._defaultExact(q);
+        _assertUntouched(a0, b0);
+        (uint256 fails, uint256 firstFailAt, uint256 opensAt) = _gate();
+        assertEq(fails, 1);
+        assertEq(firstFailAt, t0);
+        assertEq(opensAt, opens, "the read says when the fallback opens");
+
+        vm.warp(opens - 1);
+        _prices(400 * 1e8);
+        _default(q);
+        _assertUntouched(a0, b0);
+        (fails,, opensAt) = _gate();
+        assertEq(fails, 2);
+        assertEq(opensAt, opens, "a later failure does not move it");
+
+        vm.warp(opens);
+        _prices(400 * 1e8);
+        _default(q);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in kind");
+        assertTrue(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN));
+    }
+
+    /// @dev While the fallback is not open, a later leg with no route undoes
+    ///      the earlier leg's sale too.
+    function test_gate_laterLegWithNoRoute_undoesTheEarlierSale() public {
+        uint256[] memory q = _pastGraceNoRecord(200 * 1e8);
+        assertGt(q[1], 0, "leg B planned");
+        _noRouteFor(tokB);
+        address bv = _vaultOf(borrower);
+        uint256 a0 = IERC20(tokA).balanceOf(bv);
+        uint256 b0 = IERC20(tokB).balanceOf(bv);
+        uint256 paid = IERC20(mockERC20).balanceOf(keeper);
+        _default(q);
+        _assertUntouched(a0, b0);
+        assertEq(IERC20(mockERC20).balanceOf(keeper), paid, "no reward");
+        (uint256 fails,,) = _gate();
+        assertEq(fails, 1);
+    }
+
+    /// @dev A working route after a failed one sells the legs as usual.
+    function test_gate_workingRouteInBetween_sells() public {
+        uint256[] memory q = _pastGraceNoRecord(400 * 1e8);
+        _noRouteFor(tokA);
+        this._defaultExact(q);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Active));
+        vm.clearMockedCalls();
+        _prices(400 * 1e8);
+        _default(q);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Defaulted), "closed by sale");
+        assertFalse(BasketInKindFacet(address(diamond)).basketSlicesRecorded(LOAN), "no in-kind split");
     }
 
     // ─── The close ────────────────────────────────────────────────────────
@@ -349,7 +445,9 @@ contract BasketInKindTest is SetupTest {
 
     /// @dev Codex #4861 r1: when the priced leg sold whole still leaves debt,
     ///      the sale stops at the leg with no price and the loan goes to the
-    ///      in-kind close-out over it, in the same call, naming that leg.
+    ///      in-kind close-out over it, in the same call, naming that leg. No
+    ///      failed sale is recorded first: a leg with no price has no sale to
+    ///      try, so it is outside the fallback gate.
     function test_retiredFeed_needLeft_inKindOverUnpricedLeg() public {
         vm.warp(vm.getBlockTimestamp() + 200 days);
         _prices(200 * 1e8);

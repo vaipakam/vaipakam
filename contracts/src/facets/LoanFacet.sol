@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibPositionTokenId} from "../libraries/LibPositionTokenId.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
@@ -300,6 +301,17 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // loan's principal, which this rule already admitted.
         if (!isLenderSaleVehicle && offer.assetType == LibVaipakam.AssetType.ERC20) {
             LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
+        }
+        // PLT-110 — and both sides of a new loan are the kinds they are
+        // stated to be. Every route opens here, one that never posted an offer (an
+        // Auto-lend slot's fill, an instant borrow, a rate auction) included.
+        // A sale vehicle opens no loan, so a lender's exit is never refused
+        // for it. A basket's own legs are asked where they are admitted.
+        if (!isLenderSaleVehicle) {
+            LibLoanCollateral.Single memory coll = LibLoanCollateral.openingFieldsCd(offer);
+            LibAssetKind.requireSides(
+                offer.assetType, offer.lendingAsset, coll.assetType, coll.asset, offer.prepayAsset
+            );
         }
         // #3734 / #3864 — the opening rule, whichever route opens a new loan:
         // the network is open, and both parties have accepted the Terms in

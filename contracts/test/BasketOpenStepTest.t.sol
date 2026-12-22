@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
@@ -401,6 +403,50 @@ contract BasketOpenStepTest is SetupTest {
                 lenderPaid + handlingFee + treasuryInterest + keeperBonus + borrowerExtra,
                 "settled: every unit stated"
             );
+        }
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The basket settlement refuses a sender confirmed listed while
+    ///         the list cannot be read, and settles for any other sender.
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec PLT-066 functional
+    function test_periodicSettle_senderConfirmedFlagRemembered() public {
+        _pastGrace();
+        BasketSaleFacet.LegQuotes memory q = _quotes(_preview().plan);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = IERC20(mockERC20).balanceOf(keeper);
+            bool barred = LibTestListCase.put(address(diamond), keeper, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, keeper));
+            vm.prank(keeper);
+            BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, q);
+            assertEq(IERC20(mockERC20).balanceOf(keeper) > before, !barred, "paid only when not barred");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice The basket's periodic sale, whoever sent the step: a keeper
+    ///         confirmed listed is paid nothing, the period is still paid.
+    /// @custom:spec PLT-063 functional
+    /// @custom:spec PLT-065 functional
+    function test_periodicSale_rewardConfirmedFlagRemembered() public {
+        _pastGrace();
+        BasketSaleFacet.LegQuotes memory q = _quotes(_preview().plan);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = IERC20(mockERC20).balanceOf(keeper);
+            bool barred = LibTestListCase.put(address(diamond), keeper, LibTestListCase.Case(c));
+            LibTestGuard.hold(address(diamond)); // the guarded settlement's stand-in (#3432)
+            vm.prank(address(diamond));
+            BasketSaleFacet.BasketSaleOutcome memory out =
+                BasketOpenSaleFacet(address(diamond)).sellBasketPeriodic(LOAN, q, keeper);
+            LibTestGuard.release(address(diamond));
+            assertGt(out.lenderPaid, 0, "the lender is paid");
+            assertEq(out.keeperBonus > 0, !barred, "the reward");
+            assertEq(IERC20(mockERC20).balanceOf(keeper) - before, out.keeperBonus, "what reached the keeper");
+            vm.revertToState(snap);
         }
     }
 }

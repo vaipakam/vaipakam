@@ -47,11 +47,11 @@ library LibVaultCommitmentTypes {
     ///         acceptance only, a contract wallet's ERC-1271 approval of the
     ///         digest with an empty signature also passes, recorded as a
     ///         signature), its
-    ///         EIP-712 signature, its own NFT send naming the commitment, or a
-    ///         Permit2 witness pull with the vault as the spender.
+    ///         EIP-712 signature, or a Permit2 witness pull with the vault as
+    ///         the spender. Value 2 is reserved for the owner's own NFT send
+    ///         (B3 part 3) and is refused as unknown until then.
     uint8 internal constant PROOF_CALL = 0;
     uint8 internal constant PROOF_SIG = 1;
-    uint8 internal constant PROOF_NFT = 2;
     uint8 internal constant PROOF_PERMIT = 3;
 
     /// @notice The trailing argument of every opening entry: the proof, the

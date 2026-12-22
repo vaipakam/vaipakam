@@ -4222,6 +4222,10 @@ const copySource = {
     payCountsBorrower: 'Interest you pay on this loan during the period counts toward it.',
     routeRecord:
       'This period is fully paid. Recording it starts the next period. It moves no funds, and anyone may record it, so a keeper service may do it first.',
+    /** For a wallet the contract refuses as the caller, in place of the
+     *  button. */
+    senderBlocked:
+      'This wallet can’t record or settle this period. It is flagged by Vaipakam’s sanctions screen, and the contract refuses the call from it. Any other wallet can send it.',
     recordButton: 'Record this period',
     recording: 'Recording…',
     recorded: 'Recorded. The next period has started.',
@@ -4532,24 +4536,15 @@ const copySource = {
     // submitting wallet immediately, and it is taken out of the amount
     // the lender later claims. Saying "nothing moves to your wallet"
     // was wrong in both directions at once.
-    // Round 50 P2 — the incentive sentences moved OUT of this string,
-    // into their own strings (`matcherFeeParty` below since #4131), because whether
-    // the incentive is paid at all depends on the submitting wallet and
-    // this note does not. They are separate ELEMENTS rather than a
-    // composed sentence: `_executeTwoWayMatch` zeroes `incentiveBps` for
-    // a sanctioned matcher, so a flagged lender reading the old ending
-    // ("Submit it yourself and that part is yours immediately") was
-    // being promised a transfer the contract does not make for them.
-    // That posture is reachable, not hypothetical — `triggerDefault` is
-    // a Tier-2 close-out path that stays open to a flagged caller by
-    // design, and the auto-dispatch passes `msg.sender` as the matcher.
+    // Round 50 P2 — the fee sentences moved OUT of this string, into their
+    // own (`matcherFeeParty` below since #4131), because whether the fee is
+    // paid depends on the submitting wallet and this note does not.
     // #3819 superseded the money flow above: the fee is no longer taken
     // out of the amount the lender claims. Each leg pays its lender in full
     // and the matcher's fee comes on top, out of the collateral that pays
-    // that side; for a sanctioned matcher the fee is zero and stays with
-    // the paying borrower (`RiskMatchLiquidationFacet._planMatch`). Only a
-    // direct `matchInternal` refuses a flagged sender; the auto-dispatch
-    // inside `triggerDefault` runs for one with the fee at zero.
+    // that side (`RiskMatchLiquidationFacet._planMatch`). A wallet on the
+    // sanctions list can send neither `matchInternal` nor `triggerDefault`
+    // (#4537), so no reader of this note sends one as a flagged matcher.
     claimNoteInternalMatch:
       'The amount you are owed does not arrive in your wallet by itself — it becomes claimable once the loan reaches a terminal state. If the opposing position covers only part of this loan, the settled part is held for you and becomes claimable when the rest is closed later, not straight away.',
     // #4131 — the internal match pays the submitter a fee at a governed
@@ -4596,16 +4591,17 @@ const copySource = {
       'If the sale goes through, the collateral is sold for the asset you lent, and how much comes back depends on the price it gets when the transaction runs — so the amount is not known in advance. If no exchange can sell at the protocol’s minimum at that moment, the close-out still goes through but the sale does not: the loan moves into the protocol’s fallback, where you can claim collateral instead of sale proceeds, and until you do the borrower can still repay or add collateral.',
     // #2463 — the time-based default pays its caller the same dynamic
     // incentive as a liquidation, out of the sale proceeds and before
-    // they are divided, and withholds it from a flagged caller (the
-    // withheld part stays in what is divided). Paid only when the sale
-    // succeeds. Three full sentences, like the matcher ones above.
+    // they are divided. Paid only when the sale succeeds. A flagged wallet
+    // cannot send the default at all, so it is shown `senderBlocked` instead.
     // Round 4 P2 — the incentive is dynamic: it shrinks as the sale's
     // realised slippage grows and is zero at the maximum, so none of the
-    // three variants may promise a payment.
+    // variants may promise a payment.
+    /** Replaces the card's body, and its button, for a wallet the contract
+     *  refuses as the sender of a default (`isRecipientBarred`, #4537). */
+    senderBlocked:
+      'This wallet can’t send the close-out. It is flagged by Vaipakam’s sanctions screen, and the contract refuses the call from it. Any other wallet can send it, and what the close-out recovers still belongs to the lender position.',
     saleIncentiveYours:
       'One part is different: if the sale goes through, the protocol may pay whoever submits this transaction an incentive out of the sale proceeds, sent straight to the submitting wallet before the rest is divided. Its size depends on how close the sale comes to the protocol’s price, and it can be nothing. Submitting this yourself means any such part comes to you immediately; it is not added on top of what the sale raised.',
-    saleIncentiveNotPaid:
-      'One part works differently for your wallet. If the sale goes through, the protocol may pay whoever submits this transaction an incentive out of the sale proceeds, sized by how close the sale comes to the protocol’s price and possibly nothing — but it is never paid to a wallet the sanctions oracle has flagged, and yours is flagged. The close-out itself still runs, and any such part stays in the proceeds that are divided between you and the borrower.',
     saleIncentiveUnknown:
       'One part is not settled yet. If the sale goes through, the protocol may pay whoever submits this transaction an incentive out of the sale proceeds, sized by how close the sale comes to the protocol’s price and possibly nothing, and never to a wallet the sanctions oracle has flagged — and the check on yours has not come back. Until it does, we cannot tell you whether it could apply to you.',
     // The six receipt rows. `youReceive` is the one worth reading
@@ -5122,6 +5118,7 @@ const copySource = {
     pausedTitle: 'Order posted, not fillable now',
     pausedRouteSale: 'A default would now sell the collateral, so this whole-lot order cannot fill while that holds.',
     pausedOutage: 'The network is in its recovery time after a sequencer outage, so this order cannot fill until that time ends.',
+    pausedLocked: 'The borrower position’s holder has a position lock on, or their account was replaced or recovered, so this order cannot fill while that holds.',
     fillUnknown: 'Some of the checks a fill must pass could not be read, so whether buyers can fill this order now is unknown.',
     expiredLine: tmpl('This order ended {{end}} and can no longer be filled. It stays recorded until it is taken down: by the holder at once, or by anyone after a waiting time.', ['end']),
     cancelAction: 'Cancel this order',
@@ -5162,11 +5159,12 @@ const copySource = {
     lotInvalid: 'Enter an amount above zero and no more than the collateral pledged.',
     pricesInvalid: 'Enter a start price above zero, and a least price no higher than the start price.',
     endInvalid: 'Pick an end after now and before the grace period ends.',
-    buyerInvalid: 'Enter a full wallet address, or leave it empty.',
+    buyerInvalid: 'Enter a full wallet address other than the zero address, or leave it empty for any buyer.',
     postAction: 'Review the order',
     confirmPost: 'Confirm — post the order',
     postReceipt: {
-      youReceive: tmpl('If a buyer fills it before {{end}}: their payment, at least {{min}}, repays the loan; what is left after the lender and the fee is held for your position.', ['end', 'min']),
+      youReceiveAnyone: tmpl('Anyone may buy. If someone fills it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['end', 'start', 'min']),
+      youReceiveNamed: tmpl('Only {{buyer}} may buy. If they fill it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['buyer', 'end', 'start', 'min']),
       youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Repaying is refused while it is open.', ['lot']),
       youMayOwe: 'Only network gas for this one transaction.',
       youCanLose: 'The collateral sold, at the price a buyer pays. If nothing sells by the end of the grace period, the lender takes all of the collateral at default.',
@@ -8545,7 +8543,7 @@ const copySource = {
     // The restriction holds whoever flagged the wallet, so it is shown at
     // once; only the recourse below depends on which list flagged it.
     line3:
-      'Repaying and closing existing positions stays open so your counterparties can be made whole, but claims and payouts to this wallet are blocked while it is flagged.',
+      'Repaying your loans stays open so your counterparties can be made whole. This wallet can’t close out an overdue loan or run an exit instruction, though any other wallet can, and claims and payouts to it are blocked while it is flagged.',
     // #2439 — the recourse names why the wallet is flagged: a test network's
     // own test list, the list it extends, the list a deployment screens
     // against, or the sender the wallet declared during token recovery. No

@@ -14,9 +14,15 @@ ALTER TABLE signed_offers ADD COLUMN public_from INTEGER DEFAULT 0;
 
 -- A row written before this column existed names no list and no opening
 -- time; one naming a wallet is held for that wallet for its whole life.
+-- `json_valid` first: `json_extract` raises on text that is not JSON, and one
+-- such row would stop every later migration, 0164 (which deletes it) included.
 UPDATE signed_offers SET public_from = NULL
- WHERE json_extract(order_json, '$.allowedTaker') IS NOT NULL
-   AND json_extract(order_json, '$.allowedTaker') <> '0x0000000000000000000000000000000000000000';
+ WHERE CASE
+         WHEN json_valid(order_json) THEN
+           json_extract(order_json, '$.allowedTaker') IS NOT NULL
+           AND json_extract(order_json, '$.allowedTaker') <> '0x0000000000000000000000000000000000000000'
+         ELSE 0
+       END;
 
 -- #4810 — the maker's consent to list a reserved order (typed data
 -- `PublishSignedOffer(bytes32 orderHash)` under the deployment's signing

@@ -11,6 +11,7 @@ import {
   scheduleOnBook,
   withdrawPublication,
   type ScheduleAnswer,
+  type UnlistedReason,
   type WithdrawAnswer,
 } from '../../shared/desk/publication';
 import { openToAllTime, opensToAll } from '../../shared/desk/signNew';
@@ -38,6 +39,15 @@ type Shown =
   | { kind: 'none' }
   | { kind: 'scheduled'; answer: ScheduleAnswer }
   | { kind: 'withdrawn'; answer: WithdrawAnswer | { kind: 'not-signed'; reason: string } };
+
+/** Why the book will not list an order it keeps. No step is offered: no one
+ *  can take the order, so there is no listing to remove. */
+const UNLISTED = {
+  closed: 'privateLink.bookClosed',
+  expired: 'privateLink.bookExpired',
+  'earlier-format': 'privateLink.bookEarlierFormat',
+  'term-too-short': 'privateLink.bookTermTooShort',
+} as const satisfies Record<UnlistedReason, string>;
 
 /**
  * #4810 — where the offer book stands on one private order that opens to any
@@ -145,6 +155,8 @@ export function PrivatePublication({
             (p.from === null ? text('privateLink.bookScheduledNoTime') : format('privateLink.bookScheduled', { at: formatUtc(p.from) }))}
           {p.kind === 'listed' && format('privateLink.bookListed', { at: formatUtc(p.since) })}
           {p.kind === 'withdrawn' && format('privateLink.bookWithdrawn', { at: formatUtc(p.at) })}
+          {p.kind === 'rechecking' && text('privateLink.bookRechecking')}
+          {p.kind === 'not-listed' && text(UNLISTED[p.reason])}
         </p>
       )}
       {takeable && p?.kind === 'not-held' && op === 'idle' && (
@@ -157,7 +169,7 @@ export function PrivatePublication({
           </p>
         </>
       )}
-      {takeable && (p?.kind === 'scheduled' || p?.kind === 'listed') && op === 'idle' && (
+      {takeable && (p?.kind === 'scheduled' || p?.kind === 'listed' || p?.kind === 'rechecking') && op === 'idle' && (
         <p className="actions">
           <button type="button" className="btn" onClick={() => {
               setShown({ kind: 'none' });

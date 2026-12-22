@@ -34,12 +34,19 @@
  * heal, so it waits for that heal first. A Single answer for such a row is a
  * disagreement worth knowing about, so it is logged; the row is recorded as
  * read so it does not hold the queue.
+ *
+ * WHOSE TURN. Loans and offers are one queue, taken in rotation
+ * (`workRotation.ts`): a holder whose read keeps failing, or keeps being
+ * refused after a read that found a basket, stays owed a read and never holds
+ * the others back, of its own kind or the other (#4944 r5).
  */
-import { BaseError, ContractFunctionRevertedError, type Address, type PublicClient } from 'viem';
+import { type Address, type PublicClient } from 'viem';
+import { isFunctionDoesNotExistRevert } from '@vaipakam/lib/contractRevert';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { DIAMOND_BASKET_ABI } from './diamondAbi';
 import { affords, type Cost, type TickBudget } from './subrequestBudget';
 import type { Env } from './env';
+import { COLLATERAL_LEG_ROTATION_KIND, MAX_FAILED_ROWS, saveRotation, withRotationSave } from './workRotation';
 import { LAST_EVENT_UPSERT_SET, lastEventBinds, type RowPosition } from './lastEvent';
 
 export type LegHolderKind = 'loan' | 'offer';
@@ -56,9 +63,11 @@ export interface CollateralLeg {
   minLineBps: number | null;
 }
 
-/** What one read found. `refused` is a revert: the chain's own answer that
- *  it has no record to report (for example a deleted offer), not a transport
- *  failure, which is thrown and retried next tick. */
+/** What one read found. `refused` is the Diamond's own answer that it does
+ *  not route the view (`FunctionDoesNotExist`), so no holder on it has legs
+ *  to report. Both views answer normally for every id, one no holder has
+ *  included, so nothing else is an answer: a node's passing fault, which the
+ *  client reports as a revert too, is thrown and the read is tried again. */
 export type LegReadResult =
   | { kind: 'single' }
   | { kind: 'basket'; legs: CollateralLeg[] }
@@ -67,8 +76,8 @@ export type LegReadResult =
 /** `LibVaipakam.CollateralKind`: Single = 0, Basket = 1. */
 const COLLATERAL_KIND_BASKET = 1;
 
-/** How many holders of each kind one pass reads at most. */
-export const LEG_READ_BATCH = 10;
+/** How many holders one pass reads at most, loans and offers together. */
+export const LEG_READ_BATCH = 20;
 
 /** The most legs a basket holds (design rule: 2 to 3 legs). */
 const MAX_LEGS = 3;
@@ -78,7 +87,7 @@ const MAX_LEGS = 3;
  *  read record's INSERT. Sized for the largest basket so a holder is only
  *  started when its whole batch fits. */
 const LEG_READ_COST: Cost = { external: 1, d1Queries: 2 + MAX_LEGS };
-/** The selection: one D1 read per holder kind. */
+/** The selection: one D1 read. */
 const LEG_SELECTION_COST: Cost = { external: 0, d1Queries: 1 };
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
@@ -104,7 +113,7 @@ export async function readCollateralLegs(
       blockNumber: atBlock,
     })) as typeof answer;
   } catch (err) {
-    if (isRevert(err)) return { kind: 'refused' };
+    if (isFunctionDoesNotExistRevert(err)) return { kind: 'refused' };
     throw err;
   }
   const [kind, legs] = answer;
@@ -121,13 +130,14 @@ export async function readCollateralLegs(
   };
 }
 
-function isRevert(err: unknown): boolean {
-  return err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionRevertedError) !== null;
-}
-
 /**
  * Record one read: the holder's legs replaced as a set, and the read itself,
  * in one D1 batch so the two never disagree.
+ *
+ * A refused read states nothing about the legs, so it touches none, and it
+ * never replaces the record of a read that found a basket: that holder reads
+ * `not-read` after its next event until a read answers, never as having no
+ * legs.
  */
 export async function recordLegRead(
   db: D1Database,
@@ -138,6 +148,20 @@ export async function recordLegRead(
   result: LegReadResult,
   now: number,
 ): Promise<void> {
+  if (result.kind === 'refused') {
+    await db
+      .prepare(
+        `INSERT INTO collateral_leg_reads (chain_id, holder_kind, holder_id, read_block, found, updated_at)
+         VALUES (?, ?, ?, ?, 'refused', ?)
+         ON CONFLICT (chain_id, holder_kind, holder_id) DO UPDATE SET
+           read_block = excluded.read_block, found = excluded.found, updated_at = excluded.updated_at
+         WHERE excluded.read_block >= collateral_leg_reads.read_block
+           AND collateral_leg_reads.found <> 'basket'`,
+      )
+      .bind(chainId, holder, id, Number(atBlock), now)
+      .run();
+    return;
+  }
   const legs = result.kind === 'basket' ? result.legs : [];
   const statements: D1PreparedStatement[] = [
     db
@@ -215,65 +239,65 @@ export async function recordBasketLegStamps(
   if (statements.length > 0) await db.batch(statements);
 }
 
-/** The holders of one kind whose legs need a read at `atBlock`. */
+/** A loan or offer owed a leg read. `turn` is its place in the rotation: its
+ *  id, the loan before the offer of the same id. */
+export interface LegHolder {
+  holder: LegHolderKind;
+  id: number;
+  turn: number;
+}
+
+/** The holders whose legs need a read at `atBlock`, from the one after the
+ *  last this lane tried. */
 export async function selectLegHolders(
   db: D1Database,
   chainId: number,
-  holder: LegHolderKind,
   atBlock: bigint,
   limit: number = LEG_READ_BATCH,
-): Promise<number[]> {
-  // Two fixed statements rather than one with the table name spliced in, so
-  // the SQL-vs-schema guard reads both against the schema.
-  const binds = [chainId, ZERO_ADDRESS, Number(atBlock), limit] as const;
-  const rows =
-    holder === 'loan'
-      ? await db
-          .prepare(
-            `SELECT h.loan_id AS id FROM loans h
+): Promise<LegHolder[]> {
+  const rows = await db
+    .prepare(
+      `SELECT holder, id, turn FROM (
+            SELECT 'loan' AS holder, h.loan_id AS id, h.loan_id * 2 + 0 AS turn FROM loans h
               LEFT JOIN collateral_leg_reads r
                 ON r.chain_id = h.chain_id AND r.holder_kind = 'loan' AND r.holder_id = h.loan_id
-              WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
+              WHERE h.chain_id = ?1 AND h.is_stub = 0 AND h.collateral_asset = ?2
                 AND h.asset_type = 0 AND h.collateral_asset_type = 0
-                AND COALESCE(h.last_event_block, 0) <= ?
+                AND COALESCE(h.last_event_block, 0) <= ?3
                 AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0)
                      OR (r.found = 'basket' AND EXISTS (
                        SELECT 1 FROM collateral_legs l
                         WHERE l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
                           AND l.holder_id = r.holder_id AND l.read_block = r.read_block
                           AND l.min_line_bps IS NULL)))
-              ORDER BY COALESCE(r.read_block, -1) ASC, h.loan_id ASC
-              LIMIT ?`,
-          )
-          .bind(...binds)
-          .all<{ id: number }>()
-      : await db
-          .prepare(
-            `SELECT h.offer_id AS id FROM offers h
+            UNION ALL
+            SELECT 'offer' AS holder, h.offer_id AS id, h.offer_id * 2 + 1 AS turn FROM offers h
               LEFT JOIN collateral_leg_reads r
                 ON r.chain_id = h.chain_id AND r.holder_kind = 'offer' AND r.holder_id = h.offer_id
-              WHERE h.chain_id = ? AND h.is_stub = 0 AND h.collateral_asset = ?
+              WHERE h.chain_id = ?1 AND h.is_stub = 0 AND h.collateral_asset = ?2
                 AND h.asset_type = 0 AND h.collateral_asset_type = 0
-                AND COALESCE(h.last_event_block, 0) <= ?
+                AND COALESCE(h.last_event_block, 0) <= ?3
                 AND (r.read_block IS NULL OR r.read_block < COALESCE(h.last_event_block, 0)
                      OR (r.found = 'basket' AND EXISTS (
                        SELECT 1 FROM collateral_legs l
                         WHERE l.chain_id = r.chain_id AND l.holder_kind = r.holder_kind
                           AND l.holder_id = r.holder_id AND l.read_block = r.read_block
                           AND l.min_line_bps IS NULL)))
-              ORDER BY COALESCE(r.read_block, -1) ASC, h.offer_id ASC
-              LIMIT ?`,
           )
-          .bind(...binds)
-          .all<{ id: number }>();
-  return (rows.results ?? []).map((r) => Number(r.id));
+        ORDER BY (turn > COALESCE((SELECT last_block FROM indexer_cursor WHERE chain_id = ?1 AND kind = ?4), -1)) DESC, turn ASC
+        LIMIT ?5`,
+    )
+    .bind(chainId, ZERO_ADDRESS, Number(atBlock), COLLATERAL_LEG_ROTATION_KIND, limit)
+    .all<LegHolder>();
+  return (rows.results ?? []).map((r) => ({ holder: r.holder, id: Number(r.id), turn: Number(r.turn) }));
 }
 
 /**
  * The lane: read the legs of every basket loan and offer an event has touched
  * since its last read, at the settled block. Returns how many holders of each
  * kind it read, which the pass counts as detail refreshes (push invalidation).
- * A transport failure stops the lane; the rest wait for the next tick.
+ * A holder whose read fails is tried again on its next turn, and a few of them
+ * end the lane for this tick.
  */
 export async function refreshCollateralLegs(
   client: Pick<PublicClient, 'readContract'>,
@@ -285,26 +309,27 @@ export async function refreshCollateralLegs(
   now: number = Math.floor(Date.now() / 1000),
 ): Promise<{ loans: number; offers: number }> {
   const read = { loans: 0, offers: 0 };
-  for (const holder of ['loan', 'offer'] as const) {
-    if (!affords(budget, LEG_SELECTION_COST)) return read;
-    const ids = await selectLegHolders(env.DB, chainId, holder, atBlock);
-    for (const id of ids) {
-      if (!affords(budget, LEG_READ_COST)) return read;
-      let result: LegReadResult;
-      try {
-        result = await readCollateralLegs(client, diamond, holder, id, atBlock);
-      } catch (err) {
-        console.warn(`[collateralLegs] ${holder} ${id} read failed on chain ${chainId}; retried next tick`, redactedError(err));
-        return read;
-      }
+  if (!affords(budget, LEG_SELECTION_COST)) return read;
+  let lastTried: number | null = null;
+  let failed = 0;
+  for (const { holder, id, turn } of await selectLegHolders(env.DB, chainId, atBlock)) {
+    if (failed >= MAX_FAILED_ROWS || !affords(budget, withRotationSave(LEG_READ_COST))) break;
+    lastTried = turn;
+    try {
+      const result = await readCollateralLegs(client, diamond, holder, id, atBlock);
       if (result.kind === 'single') {
         console.warn(`[collateralLegs] ${holder} ${id} on chain ${chainId} has no single collateral recorded but the Diamond reports single collateral`);
       }
       await recordLegRead(env.DB, chainId, holder, id, atBlock, result, now);
-      if (holder === 'loan') read.loans += 1;
-      else read.offers += 1;
+    } catch (err) {
+      failed += 1;
+      console.warn(`[collateralLegs] ${holder} ${id} not read on chain ${chainId}; tried again on its next turn`, redactedError(err));
+      continue;
     }
+    if (holder === 'loan') read.loans += 1;
+    else read.offers += 1;
   }
+  if (lastTried !== null) await saveRotation(env.DB, chainId, COLLATERAL_LEG_ROTATION_KIND, lastTried);
   return read;
 }
 
