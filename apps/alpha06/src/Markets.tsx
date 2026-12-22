@@ -182,11 +182,11 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
                 </span>
                 <span>
                   <small>{t('Offered')}</small>
-                  {count(orders, true)} <em>{pair.coin}</em>
+                  <bdi dir="ltr">{count(orders, true)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>
                   <small>{t('Requested')}</small>
-                  {count(orders, false)} <em>{pair.coin}</em>
+                  <bdi dir="ltr">{count(orders, false)} <em>{pair.coin}</em></bdi>
                 </span>
                 <span>{orders.length}</span>
                 <ChevronRight />
@@ -210,7 +210,7 @@ export function Markets({ books, side,t }: { t:(key:string)=>string;books: Books
       <div className="between section">
         <h2>
           <ChartNoAxesCombined />
-          Recent loans<Help topic="settings/activity"/>
+          {t('Recent loans')}<Help topic="settings/activity"/>
         </h2>
         <small>Newest first · Selected networks</small>
       </div>

@@ -65,6 +65,14 @@ export function remember(lang: Language) {
 
 // Display labels only. Stable English keys keep filter values independent of locale.
 export const displayLabels = {
+  'Filters and recent markets': ['Filtros y mercados recientes','Filtres et marchés récents','Filter und zuletzt besuchte Märkte','வடிகட்டிகளும் சமீபத்திய சந்தைகளும்','फ़िल्टर और हाल के बाज़ार','筛选与最近访问的市场','絞り込みと最近の市場','필터 및 최근 시장','عوامل التصفية والأسواق الأخيرة'],
+  'Loan asset': ['Activo del préstamo','Actif du prêt','Darlehenswert','கடன் சொத்து','ऋण की संपत्ति','借贷资产','貸借資産','대출 자산','أصل القرض'],
+  'Collateral asset': ['Activo en garantía','Actif en garantie','Sicherheit','பிணையச் சொத்து','गिरवी की संपत्ति','抵押资产','担保資産','담보 자산','أصل الضمان'],
+  All: ['Todos','Tous','Alle','அனைத்தும்','सभी','全部','すべて','전체','الكل'],
+  'Clear asset filters and search': ['Borrar filtros y búsqueda','Effacer les filtres et la recherche','Filter und Suche löschen','வடிகட்டிகளையும் தேடலையும் அழி','फ़िल्टर और खोज साफ़ करें','清除筛选和搜索','絞り込みと検索をクリア','필터 및 검색 지우기','مسح عوامل التصفية والبحث'],
+  'Recent markets · this tab and selected networks': ['Mercados recientes · esta pestaña y redes seleccionadas','Marchés récents · cet onglet et les réseaux sélectionnés','Zuletzt besucht · dieser Tab und ausgewählte Netzwerke','சமீபத்திய சந்தைகள் · இந்தத் தாவல் மற்றும் தேர்ந்தெடுத்த வலைகள்','हाल के बाज़ार · इस टैब और चुने हुए नेटवर्क पर','最近的市场 · 当前标签页和所选网络','最近の市場 · このタブと選択したネットワーク','최근 시장 · 현재 탭과 선택한 네트워크','الأسواق الأخيرة · علامة التبويب هذه والشبكات المحددة'],
+  'No recent markets here.': ['No hay mercados recientes.','Aucun marché récent.','Keine zuletzt besuchten Märkte.','சமீபத்திய சந்தைகள் இல்லை.','कोई हाल का बाज़ार नहीं है।','暂无最近访问的市场。','最近の市場はありません。','최근 시장이 없습니다.','لا توجد أسواق حديثة هنا.'],
+  'No matching markets.': ['No hay mercados coincidentes.','Aucun marché correspondant.','Keine passenden Märkte.','பொருந்தும் சந்தைகள் இல்லை.','कोई मेल खाता बाज़ार नहीं है।','没有匹配的市场。','該当する市場はありません。','일치하는 시장이 없습니다.','لا توجد أسواق مطابقة.'],
   Settings: ['Configuración','Réglages','Einstellungen','அமைப்புகள்','सेटिंग्स','设置','設定','설정','الإعدادات'],
   Appearance: ['Apariencia','Apparence','Darstellung','தோற்றம்','दिखावट','外观','外観','화면','المظهر'],
   System: ['Sistema','Système','System','சாதனம்','सिस्टम','系统','システム','시스템','النظام'],

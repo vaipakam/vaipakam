@@ -128,5 +128,6 @@ test('recent loans retain network identity, sort across deployments and leave so
 test('display translations cover all languages and preserve English fallback', () => {
   assert.deepEqual(missingLabels(), [])
   assert.equal(translate('ar','Settings'),'الإعدادات')
+  assert.equal(translate('ar','Loan asset'),'أصل القرض')
   assert.equal(translate('ta','Unknown asset'),'Unknown asset')
 })
