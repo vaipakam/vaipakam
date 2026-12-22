@@ -75,7 +75,8 @@ const TAKER_FORM_ERROR: Record<SignedTakerFormProblem, string> = {
 import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } from '@vaipakam/lib/signedOfferSet';
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
-import { signedTermAtSql } from './offerTermSql';
+import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
+import { signedTakeableSql, signedTermAtSql } from './offerTermSql';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
@@ -183,19 +184,6 @@ const EXPIRY_HORIZON_SECONDS = 365n * 86_400n;
 /** `LibVaipakam.MAX_INTEREST_BPS` (`contractBounds`), as a bigint for the
  *  rate comparison. */
 const MAX_RATE_BPS = BigInt(MAX_INTEREST_BPS);
-/** Mirrors `LibVaipakam.intervalDays` (LibVaipakam.sol:6031-6043) — the
- *  per-cadence checkpoint interval in days, keyed by the wire enum value
- *  (`PeriodicInterestCadence`: 0 None, 1 Monthly, 2 Quarterly,
- *  3 SemiAnnual, 4 Annual). Values are the PERIODIC_INTERVAL_*_DAYS
- *  constants (LibVaipakam.sol:493-496); None maps to 0 on-chain and is
- *  handled separately by the gates below. */
-const CADENCE_INTERVAL_DAYS: Record<string, number> = {
-  '1': 30, // Monthly    — PERIODIC_INTERVAL_MONTHLY_DAYS
-  '2': 90, // Quarterly  — PERIODIC_INTERVAL_QUARTERLY_DAYS
-  '3': 180, // SemiAnnual — PERIODIC_INTERVAL_SEMI_ANNUAL_DAYS
-  '4': 365, // Annual     — PERIODIC_INTERVAL_ANNUAL_DAYS
-};
-
 /** uint256-in-decimal-string field names (beyond the specially-bounded ones
  *  handled inline below). */
 const U256_FIELDS = [
@@ -615,10 +603,8 @@ function validateOrder(
     // whose checkpoint interval lands at or after maturity is
     // meaningless — `intervalDays(cadence) >= durationDays` reverts
     // `CadenceNotAllowed` (e.g. Monthly on a 7d or 30d order).
-    if (
-      cadence !== '0' &&
-      CADENCE_INTERVAL_DAYS[cadence] >= durationDays
-    ) {
+    const minTermDays = cadenceMinTermDays(cadence);
+    if (cadence !== '0' && (minTermDays === null || durationDays < minTermDays)) {
       return { error: 'cadence-interval-too-long' };
     }
     // Multi-year mandatory-cadence floor (OfferCreateFacet.sol:994-1034):
@@ -1172,9 +1158,9 @@ export async function handleSignedOfferPost(
          interest_rate_bps, interest_rate_bps_max,
          amount, amount_max, collateral_amount, collateral_amount_max,
          fill_mode, expires_at, deadline, nonce, public_from, publication_signature,
-         status, filled_amount, created_at, updated_at, offer_set,
+         status, filled_amount, created_at, updated_at, offer_set, min_term_days,
          last_event_block, last_event_tx_index, last_event_log_index)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?
         WHERE NOT EXISTS (
           SELECT 1 FROM signed_offer_withdrawals WHERE chain_id = ? AND order_hash = ?
         )`,
@@ -1209,6 +1195,7 @@ export async function handleSignedOfferPost(
         now,
         now,
         placement === null ? null : canonicalPlacementJson(placement),
+        columns.min_term_days,
         // Born off chain: unknown (no event has changed it) unless the fill
         // seeded above was read, at the named block (see the gate above).
         ...lastEventBinds(seededAt),
@@ -1383,6 +1370,11 @@ export async function handleSignedOffersGet(
     // #4734 — an order is in the tenor of its term NOW: a dated order
     // (stored term 0) the whole days left to its date (bound to `now`).
     const BOOK_TERM = signedTermAtSql('', '?');
+    // The shared book leaves out an order nobody can take any more: a dated
+    // one whose term no longer admits its interest schedule. The maker's own
+    // read keeps it, so the maker can still see it and cancel it.
+    const TAKEABLE = signer !== null ? '' : `AND ${signedTakeableSql('', '?')}`;
+    const takeableBinds = signer !== null ? [] : [now];
     const sideQuery = (offerType: 0 | 1, orderBy: string) =>
       env.DB.prepare(
         `SELECT order_hash, signer, order_json, signature, status,
@@ -1396,6 +1388,7 @@ export async function handleSignedOffersGet(
             AND (expires_at = 0 OR expires_at > ?)
             AND (deadline = 0 OR deadline > ?)
             AND ${signedOfferPublicSql('')}
+            ${TAKEABLE}
           ORDER BY ${orderBy}, created_at ASC, order_hash
           LIMIT ?`,
       )
@@ -1410,6 +1403,7 @@ export async function handleSignedOffersGet(
             ...(signer !== null ? [signer] : []),
             now,
             now,
+            ...takeableBinds,
             // One past the cap so truncation is DETECTED, not guessed
             // (#1247 PAG-011 — the slice below keeps the cap; the flag
             // tells clients depth was dropped).
@@ -1433,7 +1427,8 @@ export async function handleSignedOffersGet(
           ${signer !== null ? 'AND signer = ?' : ''}
           AND (expires_at = 0 OR expires_at > ?)
           AND (deadline = 0 OR deadline > ?)
-          AND ${signedOfferPublicSql('')}`,
+          AND ${signedOfferPublicSql('')}
+          ${TAKEABLE}`,
     )
       .bind(
         ...[
@@ -1445,6 +1440,7 @@ export async function handleSignedOffersGet(
           ...(signer !== null ? [signer] : []),
           now,
           now,
+          ...takeableBinds,
         ],
       )
       .first<{ n: number }>();

@@ -1,5 +1,5 @@
 /**
- * Codex #4884 r5 — the two offer-book SQL rules (`scripts/check-offer-sql.mjs`):
+ * Codex #4884 r5 — the offer-book SQL rules (`scripts/check-offer-sql.mjs`):
  * a read of `signed_offers` applies the one publication rule (#4810), and a
  * read of an offer's stored `duration_days` goes through the term rule
  * (#4734). Each refusal is shown on a fixture, and the live tree is clean.
@@ -36,13 +36,21 @@ db.prepare(\`SELECT status FROM signed_offers WHERE order_hash = ?\`);`),
   });
 
   it('accepts the term rule, a stated stored read, and other tables', () => {
-    expect(scan("db.prepare(`SELECT offer_id FROM offers WHERE ${storedTermAtSql('', '?')} = ?`);")).toEqual([]);
+    expect(
+      scan("db.prepare(`SELECT offer_id FROM offers WHERE ${storedTermAtSql('', '?')} = ? AND ${storedTakeableSql('', '?')}`);"),
+    ).toEqual([]);
     expect(
       scan(`// stored-term: lender offers only, never dated.
 db.prepare(\`SELECT duration_days FROM offers WHERE offer_type = 0\`);`),
     ).toEqual([]);
     expect(scan('db.prepare(`SELECT duration_days FROM loans`);')).toEqual([]);
     expect(scan('db.prepare(`SELECT max_duration_days FROM auto_lend_slot`);')).toEqual([]);
+  });
+
+  it('refuses a read placed by term that would rank an order nobody can take', () => {
+    const sql = "db.prepare(`SELECT offer_id FROM offers WHERE ${storedTermAtSql('', '?')} = ?`);";
+    expect(scan(sql)[0]).toMatch(/without storedTakeableSql/);
+    expect(scan(`// takeable-term: which pairs to recompute, never served.\n${sql}`)).toEqual([]);
   });
 
   it('holds on the live indexer and agent', () => {

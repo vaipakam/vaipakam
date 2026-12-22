@@ -28,6 +28,7 @@
  * (`lender-wait-history-from`), and a window reaching before it is answered
  * `history-incomplete`, with no counts and no figure.
  */
+import { signedOfferCurrentSql } from './signedOfferPublic';
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
@@ -165,6 +166,7 @@ export async function readWaitOffers(db: D1Database, chainId: number, since: num
               updated_at, expires_at, deadline, public_from
          FROM signed_offers
         WHERE chain_id = ?1 AND offer_type = 0 AND (created_at > ?2 OR public_from > ?2)
+          AND ${signedOfferCurrentSql('signed_offers')}
           AND asset_type = 0 AND collateral_asset_type = 0
         LIMIT ?3`,
     )

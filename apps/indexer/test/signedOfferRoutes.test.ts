@@ -711,7 +711,9 @@ const MIGRATION_0033 =
      is_offset_vehicle INTEGER NOT NULL DEFAULT 0, takeover_loan_id INTEGER NOT NULL DEFAULT 0,
      updated_at INTEGER NOT NULL DEFAULT 0, due_by INTEGER, PRIMARY KEY (chain_id, offer_id));` +
   '\n' +
-  readFileSync(new URL('../migrations/0037_market_summary.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0037_market_summary.sql', import.meta.url), 'utf8') +
+  '\n' +
+  readFileSync(new URL('../migrations/0165_offer_min_term.sql', import.meta.url), 'utf8');
 const LEND = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const COLL = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const DAYS = 30;
@@ -745,9 +747,9 @@ function seedBook(rows: SeedRow[]): Env {
         interest_rate_bps, interest_rate_bps_max,
         amount, amount_max, collateral_amount, collateral_amount_max,
         fill_mode, expires_at, deadline, nonce,
-        status, filled_amount, created_at, updated_at)
+        status, filled_amount, created_at, updated_at, min_term_days)
      VALUES (?, ?, ?, ?, '0xsig', ?, ?, ?, ?, 0, 0, ?, ?,
-             '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', ?, ?)`,
+             '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', ?, ?, 1)`,
   );
   for (const r of rows) {
     insert.run(

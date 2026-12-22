@@ -52,7 +52,7 @@
  * so a failed window is re-covered next scan.
  */
 
-import { signedTermAtSql, storedTermAtSql } from './offerTermSql';
+import { signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from './offerTermSql';
 import { signedOfferPublicSql } from './signedOfferPublic';
 
 export interface MarketPair {
@@ -115,6 +115,7 @@ const OFFER_QUOTABLE = `o.asset_type = 0 AND o.collateral_asset_type = 0
  *  the window, with no write at all, as an expiry does. */
 // signed-offer-read: which pairs to recompute, never served; the recompute
 // applies signedOfferPublicSql.
+// takeable-term: which pairs to recompute; the recompute applies the rule.
 const TOUCHED_PAIRS = `
   SELECT DISTINCT lending_asset, collateral_asset FROM (
     SELECT o.lending_asset AS lending_asset, o.collateral_asset AS collateral_asset
@@ -173,7 +174,10 @@ const ZERO_COLLATERAL = '0x0000000000000000000000000000000000000000';
  *  `(lending_asset, collateral_asset)` names (a SQL literal from this
  *  module, never caller input). Binds: ?1 chainId, ?3 nowSec. Each offer is
  *  grouped under its term NOW (#4734: a due-by request's whole days left at
- *  ?3), and one whose term has reached 0 is in no market. */
+ *  ?3). One whose term has reached 0, or no longer admits its interest
+ *  schedule (`signedTakeableSql` / `storedTakeableSql`), is in no market:
+ *  nobody can take it. That change falls on a whole-day step of the term, so
+ *  the touched-pairs legs above already recompute its pair. */
 function recomputeWhere(inScope: string): string {
   return `
   INSERT INTO market_summary (chain_id, lending_asset, collateral_asset,
@@ -194,7 +198,8 @@ function recomputeWhere(inScope: string): string {
                WHERE o.chain_id = ?1 AND o.status = 'active'
                  AND ${OFFER_QUOTABLE}
                  AND o.collateral_asset <> '${ZERO_COLLATERAL}'
-                 AND (o.expires_at = 0 OR o.expires_at > ?3))
+                 AND (o.expires_at = 0 OR o.expires_at > ?3)
+                 AND ${storedTakeableSql('o.', '?3')})
        WHERE term >= 1
          AND ${inScope}
        GROUP BY lending_asset, collateral_asset, term
@@ -212,6 +217,7 @@ function recomputeWhere(inScope: string): string {
                  AND (s.expires_at = 0 OR s.expires_at > ?3)
                  AND (s.deadline = 0 OR s.deadline > ?3)
                  AND ${signedOfferPublicSql('s')}
+                 AND ${signedTakeableSql('s.', '?3')}
                  AND s.collateral_asset <> '${ZERO_COLLATERAL}')
        WHERE term >= 1
          AND ${inScope}

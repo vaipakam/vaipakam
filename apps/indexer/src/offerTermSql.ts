@@ -40,3 +40,20 @@ export function signedTermAtSql(p: string, at: string): string {
 export function storedTermAtSql(p: string, at: string): string {
   return `(CASE WHEN COALESCE(${p}due_by, 0) = 0 THEN ${p}duration_days ELSE ${daysLeftSql(`${p}due_by`, at)} END)`;
 }
+
+/** Whether a `signed_offers` row can still be taken at `at`: its term then is
+ *  at least the shortest its interest schedule admits (`min_term_days`,
+ *  `@vaipakam/lib/cadenceTerm`). A dated order passes that point one second
+ *  after a whole day ends, with no event, and the contract refuses every fill
+ *  from then on. Used by every read that ranks or counts orders; a maker's own
+ *  list leaves it out, so the maker can still see and cancel the order. */
+export function signedTakeableSql(p: string, at: string): string {
+  return `(${signedTermAtSql(p, at)} >= ${p}min_term_days)`;
+}
+
+/** The same for an `offers` row. Only a dated request's term moves: any other
+ *  was admitted with its schedule when it was posted (and a loan-sale vehicle
+ *  is exempt). A figure not read yet (NULL) holds nothing back. */
+export function storedTakeableSql(p: string, at: string): string {
+  return `(COALESCE(${p}due_by, 0) = 0 OR ${storedTermAtSql(p, at)} >= COALESCE(${p}min_term_days, 0))`;
+}

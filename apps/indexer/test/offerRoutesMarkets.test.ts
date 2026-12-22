@@ -34,7 +34,9 @@ const MIGRATION_0033 =
   readFileSync(new URL('../migrations/0089_signed_offer_replay_pending.sql', import.meta.url), 'utf8') +
   '\n' +
   // #4810: when each order joins the public book (needs 0033's order_json).
-  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8') +
+  '\n' +
+  readFileSync(new URL('../migrations/0165_offer_min_term.sql', import.meta.url), 'utf8');
 // #1270 — the market_summary table + backfill the route now reads.
 const MIGRATION_0037 = readFileSync(
   new URL('../migrations/0037_market_summary.sql', import.meta.url),
@@ -141,9 +143,9 @@ function insertSigned(
           interest_rate_bps, interest_rate_bps_max,
           amount, amount_max, collateral_amount, collateral_amount_max,
           fill_mode, expires_at, deadline, nonce,
-          status, filled_amount, created_at, updated_at)
+          status, filled_amount, created_at, updated_at, min_term_days)
        VALUES (?, ?, '0xsigner', ?, '0xsig', ?, ?, ?, ?, 0, 0, ?, ?,
-               '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', 1000, 1000)`,
+               '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', 1000, 1000, 1)`,
     )
     .run(
       s.chainId ?? CHAIN_ID,

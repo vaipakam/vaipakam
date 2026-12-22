@@ -592,8 +592,8 @@ describe('GET /market/lend-book', () => {
       `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
          lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount)
-       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, ?, 0, 0, ?, 0, ?, ?, '1', '0', 0, 0, ?, '0', ?, ?, ?, ?)`,
+         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount, min_term_days)
+       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, ?, 0, 0, ?, 0, ?, ?, '1', '0', 0, 0, ?, '0', ?, ?, ?, ?, 1)`,
     );
     signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, lc(USDC), lc(WETH), 400, 700, '300', '0', 0, 'active', now, now, '100');
     signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, lc(USDC), lc(WETH), 3, 700, '10', '90', 0, 'active', now, now, '0');
@@ -626,8 +626,8 @@ describe('GET /market/lend-book', () => {
       `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
          lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount)
-       VALUES (?, ?, ?, ?, '0x', 0, ?, ?, 5, 0, 0, 600, 0, ?, '0', '1', '0', 0, 0, 0, '0', 'active', ?, ?, '0')`,
+         collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount, min_term_days)
+       VALUES (?, ?, ?, ?, '0x', 0, ?, ?, 5, 0, 0, 600, 0, ?, '0', '1', '0', 0, 0, 0, '0', 'active', ?, ?, '0', 1)`,
     );
     signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, '{"linkKind":"0"}', lc(USDC), lc(WETH), '30', now, now);
     signed.run(CHAIN, '0x' + '02'.repeat(32), OWNER, '{"linkKind":"1"}', lc(USDC), lc(WETH), '20', now, now);
@@ -654,8 +654,8 @@ describe('GET /market/lend-book', () => {
          lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
          interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
          collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount,
-         replay_pending_through)
-       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '0', '1', '0', 0, ?, 0, '0', 'active', ?, ?, '0', ?)`,
+         replay_pending_through, min_term_days)
+       VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '0', '1', '0', 0, ?, 0, '0', 'active', ?, ?, '0', ?, 1)`,
     );
     signed.run(CHAIN, '0x' + '01'.repeat(32), OWNER, lc(USDC), lc(WETH), 0, now, now, null);
     // Kept by a reorg rebuild, its fills and cancellations not re-read yet.
@@ -684,8 +684,8 @@ describe('GET /market/lend-book', () => {
            lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
            interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
            collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount,
-           last_event_block)
-         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '100', '1', '2', 0, 0, 0, '0', 'active', ?, ?, '30', 1100)`,
+           last_event_block, min_term_days)
+         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 5, 0, 0, 600, 0, '50', '100', '1', '2', 0, 0, 0, '0', 'active', ?, ?, '30', 1100, 1)`,
       )
       .run(CHAIN, '0x' + '04'.repeat(32), OWNER, lc(USDC), lc(WETH), now, now);
     const held = await handleLendBook(new Request(url()), t.env);
