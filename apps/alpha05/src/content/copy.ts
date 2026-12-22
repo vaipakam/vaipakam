@@ -1765,7 +1765,7 @@ export const copy = {
       'The sanctions screen flags this wallet. Nothing held for it is taken: each payout stays locked where its loan keeps it, in a vault, and is released once the wallet is de-listed. Repayments and close-outs still run, and the other party still receives what its side recovers. Each payout below shows what is held.',
     ),
     noticeOutage: A(
-      'The sanctions screen cannot be read right now, and this wallet was confirmed flagged before. A payout frozen for it stays locked until the screen can show the wallet de-listed, and a payment due to it in this time is parked the same way, since the protocol still treats it as flagged. An outage alone never freezes a wallet never confirmed flagged.',
+      'The sanctions screen cannot be read right now, and this wallet, or a source declared in an adoption, was confirmed flagged before. A payout frozen for it stays locked until the screen can show the wallet de-listed, and a payment due to it in this time is parked the same way, since the protocol still treats it as flagged. An outage alone never freezes a wallet never confirmed flagged.',
     ),
     noticeUnknown: A('Whether the sanctions screen flags this wallet could not be read, so nothing here is shown as frozen or as free of it. Each claim’s dry run still decides.'),
     claimFlagged: A(
@@ -2020,7 +2020,7 @@ export const copy = {
     overdueSettleBarred: A('This interest period is past its grace and the platform’s automatic runner has not settled it yet.'),
     senderFlagged: A('The sanctions screen flags this wallet, so the protocol refuses this step from it. Anyone the screen does not flag can still send it.'),
     senderOutage: A(
-      'The sanctions screen cannot be read right now, and this wallet was confirmed flagged before, so the protocol refuses this step from it. Anyone else not confirmed flagged can still send it.',
+      'The sanctions screen cannot be read right now, and this wallet, or a source declared in an adoption, was confirmed flagged before. The protocol refuses this step from it. Anyone else not confirmed flagged can still send it.',
     ),
     overdueSettle: A(
       'This interest period is past its grace and the platform’s automatic runner has not settled it yet. The step is open to anyone, so you can send it from your own wallet.',
@@ -6330,6 +6330,7 @@ export const copy = {
       'The protocol is paused, and a deposit is closed until it resumes. Full and partial repayment and adding collateral stay open; new positions, deposits, claims, withdrawals, liquidations and defaults are stopped.',
     ),
     flagged: A('The sanctions screen flags this wallet, and the protocol takes no deposit from a flagged wallet.'),
+    screenUnavailable: A('The sanctions screen cannot be read right now, and the protocol takes no deposit until it answers. Try again later.'),
     retired: A('A replacement retired this wallet, so it can no longer deposit. Use the wallet that replaced it.'),
     noToken: A('No NFT with this token id exists in the collection.'),
     notHeld: A('Your wallet does not hold this NFT.'),

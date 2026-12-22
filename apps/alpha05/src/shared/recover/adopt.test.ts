@@ -48,7 +48,7 @@ const facts = (over: Partial<RecoverFacts> = {}): RecoverFacts => ({
   vault: '0x00000000000000000000000000000000000000b1',
   untracked: 500n,
   ban: null,
-  frozen: null,
+  opening: null,
   protection: {
     enabled: false,
     locked: false,
@@ -136,7 +136,8 @@ describe('what stops adopting and disowning', () => {
     expect(adoptStops(facts({ eoaStyle: false }), copy)[0]).toContain('contract account');
     expect(adoptStops(facts({ ban: { source: FROM, screen: 'flagged' } }), copy)[0]).toContain('barred');
     expect(adoptStops(facts({ ban: 'unread' }), copy)[0]).toContain('could not be read');
-    expect(adoptStops(facts({ frozen: 'flagged' }), copy)[0]).toContain('flags this wallet');
+    expect(adoptStops(facts({ opening: 'flagged' }), copy)[0]).toContain('flags this wallet');
+    for (const opening of ['unavailable', 'unknown'] as const) expect(adoptStops(facts({ opening }), copy)[0]).toContain('could not be read for this wallet');
     expect(adoptStops(facts({ screenSet: false }), copy)[0]).toContain('no sanctions screen set');
     expect(adoptStops(facts({ paused: true }), copy)[0]).toContain('paused');
     expect(adoptStops(facts({ ackMatches: false }), copy)[0]).toContain('different declaration');

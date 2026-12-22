@@ -24,7 +24,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { ASSET_TYPE, diamondMayMove, holds, readErc1155, readErc721, type Erc1155State, type Erc721State, type Standard } from '../nft/nft';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { answerOrNull } from '../reads/answer';
-import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
+import { readOpeningState, type OpeningState } from '../sanctions/posture';
 import { allowanceSteps } from '../tx/approval';
 import { payoutRoute, protectionFrom, readProtectedAccountAnswer, type PayoutRoute, type Protection } from '../protection/payout';
 import { routeChanged } from '../protection/payoutCopy';
@@ -61,7 +61,7 @@ export interface DepositReview {
   vault: Hex | null;
   /** The protocol pause; null when unread (the dry run then decides). */
   paused: boolean | null;
-  frozen: FrozenState;
+  opening: OpeningState;
   /** Whether a replacement retired this wallet; null when unread. */
   retired: boolean | null;
   /** The account's protected mode; null when unread. */
@@ -119,10 +119,10 @@ export async function readDepositReview(own: OwnStateClient, diamond: Hex, draft
     .read(async (c: PublicClient) => {
       const block = await c.getBlockNumber({ cacheTime: 0 });
       const at = { blockNumber: block };
-      const [vault, paused, posture, account_] = await Promise.all([
+      const [vault, paused, opening, account_] = await Promise.all([
         c.readContract({ address: diamond, abi: FACTORY, functionName: 'getUserVaultAddress', args: [account], ...at }) as Promise<Hex>,
         answerOrNull(c.readContract({ address: diamond, abi: ADMIN, functionName: 'paused', ...at }) as Promise<boolean>),
-        readSanctionsPosture(c, diamond, account, block),
+        readOpeningState(c, diamond, account, block),
         readProtectedAccountAnswer(c, diamond, account, block),
       ]);
       let holding: DepositHolding;
@@ -151,7 +151,7 @@ export async function readDepositReview(own: OwnStateClient, diamond: Hex, draft
         permit,
         vault: vault.toLowerCase() === ZERO ? null : vault,
         paused,
-        frozen: frozenState(posture),
+        opening,
         retired: account_ === null ? null : account_.retired,
         protection,
         holding,
@@ -170,7 +170,7 @@ export async function readDepositReview(own: OwnStateClient, diamond: Hex, draft
     );
     holding = { ...h, approvalSteps: steps.length };
   }
-  return { identity, draft, vault: facts.vault, paused: facts.paused, frozen: facts.frozen, retired: facts.retired, protection: facts.protection, holding, vpfi: facts.vpfi, permit: facts.permit, readAt: Date.now() };
+  return { identity, draft, vault: facts.vault, paused: facts.paused, opening: facts.opening, retired: facts.retired, protection: facts.protection, holding, vpfi: facts.vpfi, permit: facts.permit, readAt: Date.now() };
 }
 
 /** How what this deposit adds can leave the vault for the wallet later:
@@ -202,7 +202,8 @@ export function depositShort(r: DepositReview, account: Hex): bigint | null {
 export function depositBlockers(r: DepositReview, account: Hex, copy: Copy, shortText: (short: bigint) => string): string[] {
   const { text } = copy;
   if (r.paused === true) return [text('vaultDeposit.paused')];
-  if (r.frozen === 'flagged') return [text('vaultDeposit.flagged')];
+  if (r.opening === 'flagged') return [text('vaultDeposit.flagged')];
+  if (r.opening === 'unavailable') return [text('vaultDeposit.screenUnavailable')];
   if (r.retired === true) return [text('vaultDeposit.retired')];
   const h = r.holding;
   if (h.kind === 'erc721') {
@@ -220,7 +221,7 @@ export function depositBlockers(r: DepositReview, account: Hex, copy: Copy, shor
 export function depositChanged(a: DepositReview, b: DepositReview, copy: Pick<CopyAccess, 'text'>, route: DepositRoute = 'approve'): string | null {
   const { text } = copy;
   if ((a.vault ?? '').toLowerCase() !== (b.vault ?? '').toLowerCase()) return text('vaultDeposit.changedVault');
-  if (a.paused !== b.paused || a.frozen !== b.frozen || a.retired !== b.retired) return text('repay.changedVerdict');
+  if (a.paused !== b.paused || a.opening !== b.opening || a.retired !== b.retired) return text('repay.changedVerdict');
   if (routeChanged({ route: withdrawRoute(a.protection), protection: a.protection }, { route: withdrawRoute(b.protection), protection: b.protection }))
     return text('payout.changed');
   const x = a.holding;
