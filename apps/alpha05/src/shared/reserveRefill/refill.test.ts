@@ -204,7 +204,7 @@ describe('the measured outcome', () => {
       ({
         address: DIAMOND,
         topics: encodeEventTopics({ abi: [ev], args: Object.fromEntries(ev.inputs.filter((i) => i.indexed).map((i) => [i.name, i.name === 'borrowingId' ? id : zero(i.type)])) } as never),
-        data: encodeAbiParameters(data, data.map((i) => ('components' in i ? Object.fromEntries((i.components as { name: string }[]).map((c) => [c.name, 0n])) : zero(i.type)))),
+        data: encodeAbiParameters(data, data.map((i) => ('components' in i ? Object.fromEntries((i.components as readonly { name?: string }[]).map((c) => [c.name ?? '', 0n])) : zero(i.type)))),
       }) as unknown as Log;
     expect(measureRefill(review(), [log(7n)], DIAMOND, copy)[0]!.status).toBe('done');
     expect(measureRefill(review(), [log(8n)], DIAMOND, copy)[0]!.status).toBe('not-done');
