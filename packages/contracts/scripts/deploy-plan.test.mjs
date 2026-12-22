@@ -74,6 +74,7 @@ test('the launch waits for the armed day read from the chain, not a fixed distan
 });
 
 const graceRow = (d) => d.settings.findIndex((x) => x.setter.startsWith('setGraceBuckets'));
+const refusalRow = (d) => d.settings.find((x) => x.refusal);
 
 test('validation refuses the mistakes the file invites', () => {
   const cases = [
@@ -99,6 +100,11 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.settings[graceRow(d)].reads = [{ getterArgs: ['6'] }]; }, /reads/],
     ...[{}, [null], '6', [['6']], [{ getterArgs: '6', expect: ['1'] }]].map((reads) => [(d) => { d.settings[graceRow(d)].reads = reads; }, /reads must be a list of/]),
     ...['args', 'expect', 'getterArgs'].map((k) => [(d) => { d.settings[4][k] = '6'; }, new RegExp(`${k} must be a list`)]),
+    [(d) => { delete refusalRow(d).refusal.answers['0xde83bbec']; }, /refusal.answers must give/],
+    [(d) => { refusalRow(d).refusal.answers['0xde83bbec'] = 'true'; }, /refusal.answers must give/],
+    [(d) => { refusalRow(d).refusal.args = ['1;2']; }, /refusal needs call/],
+    [(d) => { refusalRow(d).refusal = null; }, /refusal needs call/],
+    [(d) => { refusalRow(d).getter = 'getX()(bool)'; }, /not both/],
     [(d) => { d.priorDiamonds.openState = 'keep'; }, /priorDiamonds.openState must be "orphan"/],
     [(d) => { delete d.switches['setKeepersPaused(bool)']; }, /setKeepersPaused\(bool\): a switch an admin sets on the Diamond that the file does not state/],
     [(d) => { d.switches['setBasketsEnabled(bool)'] = d.switches['setKeepersPaused(bool)']; }, /switches\.setBasketsEnabled\(bool\): also a settings row on base-sepolia/],
@@ -108,7 +114,7 @@ test('validation refuses the mistakes the file invites', () => {
     [(d) => { d.switches['setKeepersPaused(bool)'].expect = ['maybe']; }, /needs a getter and expect/],
     [(d) => { d.switches['setKeepersPaused(bool)'].kind = 'later'; }, /kind must be/],
     [(d) => { d.switches['setKeepersPaused(bool)'].reason = 'off'; }, /needs a reason/],
-    [(d) => { d.network = 'mainnet'; }, /may hold no switch awaiting a ruling/],
+    [(d) => { d.network = 'mainnet'; d.switches['setKeepersPaused(bool)'].kind = 'awaitingRuling'; }, /may hold no switch awaiting a ruling/],
     [(d) => { d.priorDiamonds._why = ' '; }, /priorDiamonds._why must record the owner decision/],
   ];
   for (const [mutate, re] of cases) {
@@ -284,4 +290,14 @@ test('the canonical reward chain is the one Deployments.isCanonicalRewardChainId
   const ids = new Set([...body.matchAll(/chainId == (\d+)/g)].map((m) => Number(m[1])));
   assert.ok(ids.size > 0);
   for (const [slug, c] of Object.entries(CHAINS)) assert.equal(Boolean(c.canonicalReward), ids.has(c.chainId), slug);
+});
+
+test('the prepay buffer is set before its switch, and a refused call is asked only after the launch, on every chain', () => {
+  const lines = plan().split('\n');
+  const at = (re) => lines.findIndex((l) => re.test(l));
+  assert.ok(at(/setPrepayListingBufferBps/) > 0 && at(/setPrepayListingBufferBps/) < at(/setPrepayListingEnabled/));
+  const asks = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('triggerLiquidationDiscounted'));
+  assert.equal(asks.length, 3);
+  const lastLaunch = lines.map((l) => / launch\b/.test(l) && l.startsWith('step ')).lastIndexOf(true);
+  assert.ok(asks.every(([l, i]) => i > lastLaunch && l.includes('*0x045f33d1*)')));
 });

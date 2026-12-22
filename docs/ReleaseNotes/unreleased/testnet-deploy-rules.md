@@ -18,7 +18,13 @@ says who decides it. Claim runs by others, grace-period sales and rate
 auctions are off on purpose at the next testnet deploy, and the readback
 checks that they are. A switch the file leaves out stops the plan.
 
-> Caveat: eight switches are recorded as awaiting a decision for the testnets
-> and stay off as deployed until one is made; the readback shows them.
+The testnets run with every feature on that is ready to run: matched
+refinances, interest by period, lender advances, prepay listings (at a 2%
+buffer), the keeper reward and the discounted liquidation, and swap-to-repay
+by limit order on Base Sepolia, the one testnet with the order protocol.
+Loan-to-value caps by liquidity tier follow later on each network, once its
+test assets have earned a tier; the keeper's hourly readings that earn it are
+armed at the deploy. The discounted liquidation has no read of its own, so the
+readback tells its state from the error a simulated call answers.
 
 The fork scenarios, which drive a deployed Diamond as a user would, now state every field of the offer and the acceptance they sign, and a test holds those fields to the checked-in contract interfaces. A deploy rehearsal can run them on its own forks before a deploy (`RH_FORK_SCENARIOS=1`); the result is a line of its report. The settings file's malformed read-backs are reported by name, and the check on collateral reads counts a value that is updated in place as read.

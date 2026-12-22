@@ -49,6 +49,8 @@ import {
   loaderValues,
   readDesired,
   settingChains,
+  refusalAnswer,
+  settingExpect,
   settingReads,
   switchChains,
   termsVersions,
@@ -206,6 +208,22 @@ export function readback(d, ctx) {
     }
     for (const st of d.settings ?? []) {
       if (!settingChains(st, d).includes(s)) continue;
+      if (st.refusal) {
+        const id = `setting.${st.setter.split('(')[0]}`;
+        const [want] = settingExpect(st);
+        let answer;
+        try {
+          call(s, D, st.refusal.call, st.refusal.args);
+          answer = 'the call was not refused';
+        } catch (e) {
+          const text = String(e.message ?? e);
+          const v = refusalAnswer(st.refusal, text);
+          if (v !== undefined) { R.push(row(id, s, want, v, v === want ? MET : NOT_MET, `setting ${st.setter}, by refusal`)); continue; }
+          answer = text.split('\n')[0];
+        }
+        R.push(row(id, s, want, answer, UNREADABLE, `setting ${st.setter}, by refusal`));
+        continue;
+      }
       for (const rd of settingReads(st)) {
         cmp(`setting.${st.getter.split('(')[0]}${rd.getterArgs.length ? `[${rd.getterArgs.join(',')}]` : ''}`, s, `setting ${st.setter}`, D, st.getter, rd.getterArgs, rd.expect);
       }

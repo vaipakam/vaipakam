@@ -122,6 +122,9 @@ export const SWITCH_KINDS = ['launchList', 'byDesign', 'awaitingRuling'];
 
 const MIN_REASON = 20;
 
+/** A word safe to reach the shell unquoted. */
+const WORD_RE = /^[A-Za-z0-9_.:-]+$/;
+
 /**
  * A setting's setter arguments, getter arguments and expected read-back words.
  * An argument is one plain word, or (#4423) a list for an array parameter:
@@ -131,6 +134,17 @@ const MIN_REASON = 20;
  */
 export const settingArgs = (s) => s.args ?? (s.value === undefined ? [] : [s.value]);
 export const settingExpect = (s) => s.expect ?? (s.value === undefined ? [] : [s.value]);
+
+/**
+ * A setting whose switch the Diamond has no read for carries `refusal` in
+ * place of `getter`: a call that is always refused, and the setting's value
+ * by the selector of the refusal. It is asked only once the network has
+ * launched (a paused Diamond refuses every such call the same way).
+ */
+export const refusalAnswer = (refusal, errorText) => {
+  const hits = Object.entries(refusal.answers).filter(([sel]) => String(errorText).toLowerCase().includes(sel));
+  return hits.length === 1 ? hits[0][1] : undefined;
+};
 
 /** Every plain word in a setting's arguments, list arguments flattened. */
 export const argWords = (args) => args.flatMap((a) => (Array.isArray(a) ? a.flatMap((t) => (Array.isArray(t) ? t : [t])) : [a]));
@@ -164,6 +178,21 @@ export function settingShapeProblems(s) {
     && (r.getterArgs === undefined || Array.isArray(r.getterArgs));
   if (s.reads !== undefined && (!Array.isArray(s.reads) || !s.reads.every(okRead))) {
     p.push('reads must be a list of { getterArgs, expect } with expected words');
+  }
+  if (s.refusal !== undefined) {
+    const { call, args, answers } = s.refusal ?? {};
+    const sels = answers && typeof answers === 'object' ? Object.keys(answers) : [];
+    const values = sels.map((x) => answers[x]);
+    if (s.getter !== undefined || s.reads !== undefined) p.push('has a refusal in place of a getter, not both');
+    if (!SIG_RE.test(call ?? '') || !Array.isArray(args) || args.some((a) => typeof a !== 'string' || !WORD_RE.test(a))) {
+      p.push('refusal needs call, a signature, and args, a list of plain words');
+    }
+    // Both answers named, so the read-back tells the other value from a call
+    // that failed for an unrelated reason.
+    const want = settingExpect(s);
+    if (sels.length < 2 || sels.some((x) => !/^0x[0-9a-f]{8}$/.test(x)) || new Set(values).size !== values.length || !Array.isArray(want) || want.length !== 1 || !values.includes(want[0])) {
+      p.push('refusal.answers must give a distinct value for each of two or more error selectors, the wanted value among them');
+    }
   }
   return p;
 }
@@ -228,7 +257,7 @@ export function validate(d, { flags, terms, getters, switches }) {
   for (const [i, s] of (d.settings ?? []).entries()) {
     const where = `settings[${i}] ${s.setter ?? ''}`;
     if (!SIG_RE.test(s.setter ?? '')) p.push(`${where}: setter must be a signature like setX(bool)`);
-    if (!GETTER_RE.test(s.getter ?? '')) p.push(`${where}: getter must be a signature with its return, like getX()(bool)`);
+    if (s.refusal === undefined && !GETTER_RE.test(s.getter ?? '')) p.push(`${where}: getter must be a signature with its return, like getX()(bool)`);
     const shape = settingShapeProblems(s);
     p.push(...shape.map((m) => `${where}: ${m}`));
     if (!shape.length) {
@@ -240,7 +269,7 @@ export function validate(d, { flags, terms, getters, switches }) {
       if (!settingArgs(s).length || !settingExpect(s).length) p.push(`${where}: needs value, or args and expect`);
       // An allow-list, not a deny-list: a word reaches the shell unquoted, so
       // anything but letters, digits and . _ : - is refused (#4423).
-      if (words.some((w) => typeof w !== 'string' || !/^[A-Za-z0-9_.:-]+$/.test(w))) p.push(`${where}: each value must be one plain word`);
+      if (words.some((w) => typeof w !== 'string' || !WORD_RE.test(w))) p.push(`${where}: each value must be one plain word`);
     }
     if (typeof s.source !== 'string' || s.source.length < 10) p.push(`${where}: source must say where the value comes from (an owner decision, or "${CARRIED}")`);
     else if (s.source === CARRIED && d.network === 'mainnet') p.push(`${where}: a mainnet value is the owner's to decide; a carried row is refused`);
@@ -480,6 +509,7 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
       cmd(s, `${on(s)} vk_cast_send ADMIN "$D" '${st.setter}' ${settingArgs(st).map(castArg).join(' ')} --rpc-url "$R"`);
       // Each read-back compares the first words of the getter's output, with
       // cast's [1e18] annotations, tuple brackets and commas removed.
+      if (st.refusal) continue; // after the launch, below
       for (const rd of settingReads(st)) {
         const exp = rd.expect;
         const gargs = rd.getterArgs.map((a) => ` ${a}`).join('');
@@ -543,6 +573,14 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   }
   for (const s of mirrors) L.push(`relay ${canon} ${s}`);
   for (const s of mirrors) step(s, 'launch');
+  const refused = (d.settings ?? []).filter((x) => x.refusal);
+  if (refused.length) say('Read back the settings that only a refused call shows, now that every network is open.');
+  for (const st of refused) {
+    const [want] = Object.entries(st.refusal.answers).find(([, v]) => v === settingExpect(st)[0]);
+    for (const s of ordered.filter((x) => settingChains(st, d).includes(x))) {
+      cmd(s, `${on(s)} A=$(cast call "$D" '${st.refusal.call}' ${st.refusal.args.join(' ')} --rpc-url "$R" 2>&1 || true); case "$A" in *${want}*) ;; *) echo "${st.setter} is not ${settingExpect(st)[0]}"; exit 1 ;; esac`);
+    }
+  }
   for (const s of ordered) step(s, 'verify');
   step(canon, 'abi-sync');
 

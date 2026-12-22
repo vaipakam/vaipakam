@@ -244,6 +244,82 @@
     },
     {
       "chains": "all",
+      "setter": "setAutoRefinanceEnabled(bool)",
+      "getter": "getAutoRefinanceEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Refinances filled by the matcher"
+    },
+    {
+      "chains": "all",
+      "setter": "setPeriodicInterestEnabled(bool)",
+      "getter": "getPeriodicInterestEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Loans that pay interest by period"
+    },
+    {
+      "chains": "all",
+      "setter": "setAdvancesEnabled(bool)",
+      "getter": "advancesEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Advances against a lender position; one opens only when both assets have earned the top liquidity tier"
+    },
+    {
+      "chains": "all",
+      "setter": "setPrepayListingBufferBps(uint16)",
+      "getter": "getPrepayListingBufferBps()(uint256)",
+      "value": "200",
+      "source": "design ruling of 2026-12-22: the design's own figure, needed for the prepay listing switch to do anything",
+      "_what": "The buffer over the payoff a listing must ask, 2%. Before the switch below: at 0 every listing is refused"
+    },
+    {
+      "chains": "all",
+      "setter": "setPrepayListingEnabled(bool)",
+      "getter": "getPrepayListingEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Sales of collateral listed before the due date"
+    },
+    {
+      "chains": [
+        "base-sepolia"
+      ],
+      "setter": "setIntentSwapToRepayEnabled(bool)",
+      "getter": "getIntentSwapToRepayEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Swap-to-repay by limit order; only Base Sepolia has the order protocol"
+    },
+    {
+      "chains": "all",
+      "setter": "setKeeperRewardEnabled(bool)",
+      "getter": "getKeeperRewardEnabled()(bool)",
+      "value": "true",
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "Keeper reward payouts; the budget is 0 until someone funds it, so it pays nothing yet"
+    },
+    {
+      "chains": "all",
+      "setter": "setDiscountPathEnabled(bool)",
+      "value": "true",
+      "refusal": {
+        "call": "triggerLiquidationDiscounted(uint256,bytes)",
+        "args": [
+          "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+          "0x"
+        ],
+        "answers": {
+          "0x045f33d1": "true",
+          "0xde83bbec": "false"
+        }
+      },
+      "source": "owner decision 2026-11-22 (Raaj): every feature on; confirmed for this switch by the design ruling of 2026-12-22; values are the contract's defaults",
+      "_what": "The discounted liquidation route. It has no read, so it is read back by a simulated liquidation of a loan that does not exist: the route off answers DiscountPathDisabled(), the route on answers InvalidLoan()"
+    },
+    {
+      "chains": "all",
       "setter": "setBasketsEnabled(bool)",
       "getter": "basketsEnabled()(bool)",
       "value": "false",
@@ -403,44 +479,25 @@
       ],
       "reason": "Never on for the retail deployment, on any network (CLAUDE.md, retail-deploy policy)."
     },
-    "setAutoRefinanceEnabled(bool)": {
-      "kind": "awaitingRuling",
-      "getter": "getAutoRefinanceEnabled()(bool)",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Refinances filled by the matcher."
-    },
-    "setPeriodicInterestEnabled(bool)": {
-      "kind": "awaitingRuling",
-      "getter": "getPeriodicInterestEnabled()(bool)",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Loans that pay interest by period."
-    },
-    "setAdvancesEnabled(bool)": {
-      "kind": "awaitingRuling",
-      "getter": "advancesEnabled()(bool)",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Advances against a lender position."
-    },
-    "setPrepayListingEnabled(bool)": {
-      "kind": "awaitingRuling",
-      "getter": "getPrepayListingEnabled()(bool)",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Sales of collateral listed before the due date."
-    },
     "setIntentSwapToRepayEnabled(bool)": {
-      "kind": "awaitingRuling",
+      "kind": "byDesign",
+      "chains": [
+        "arb-sepolia",
+        "bnb-testnet"
+      ],
       "getter": "getIntentSwapToRepayEnabled()(bool)",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Swap-to-repay by limit order; Base Sepolia only has the order protocol."
+      "expect": [
+        "false"
+      ],
+      "reason": "The limit-order protocol it uses exists only on Base Sepolia, where a settings row turns it on."
     },
     "setDepthTieredLtvEnabled(bool)": {
-      "kind": "awaitingRuling",
+      "kind": "byDesign",
       "getter": "getDepthTieredLtvEnabled()(bool)",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Opening loan-to-value caps by liquidity tier; its own notes ask for the network's price-impact census first."
-    },
-    "setKeeperRewardEnabled(bool)": {
-      "kind": "awaitingRuling",
-      "getter": "getKeeperRewardEnabled()(bool)",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. Keeper reward payouts."
-    },
-    "setDiscountPathEnabled(bool)": {
-      "kind": "awaitingRuling",
-      "reason": "Off as deployed: no decision states it for the testnets, so the every-switch-on ruling of 2026-11-22 and this file disagree until one does. The discounted liquidation route; the Diamond has no read for this switch."
+      "expect": [
+        "false"
+      ],
+      "reason": "On after the warm-up, per network: a network with no earned tier refuses every priced loan. The keeper's hourly confidence readings start it; the switch becomes a settings row once each test asset reads tier 1 or higher (design ruling of 2026-12-22)."
     }
   },
   "_switchesWhy": "Every on/off switch an admin can set on the Diamond is stated in this file, on every chain: a row under settings, or an entry here. launchList: the launch list decides it. byDesign: it stays as deployed, for the reason given. awaitingRuling: as deployed, with no decision recorded; shown by the readback, neither met nor failed, refused on mainnet. The plan and the readback refuse the file when a switch is in neither place, so a new switch can't be left unstated.",
@@ -538,7 +595,8 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
-        "PRICE_CHECKPOINT_ENABLED"
+        "PRICE_CHECKPOINT_ENABLED",
+        "CONFIDENCE_READING_ENABLED"
       ],
       "arb-sepolia": [
         "KEEPER_ENABLED",
@@ -552,7 +610,8 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
-        "PRICE_CHECKPOINT_ENABLED"
+        "PRICE_CHECKPOINT_ENABLED",
+        "CONFIDENCE_READING_ENABLED"
       ],
       "bnb-testnet": [
         "KEEPER_ENABLED",
@@ -566,7 +625,8 @@
         "REWARD_REMIT_ACK_ENABLED",
         "POSITION_UPKEEP_ENABLED",
         "ASSET_RANKINGS_ENABLED",
-        "PRICE_CHECKPOINT_ENABLED"
+        "PRICE_CHECKPOINT_ENABLED",
+        "CONFIDENCE_READING_ENABLED"
       ]
     }
   }
