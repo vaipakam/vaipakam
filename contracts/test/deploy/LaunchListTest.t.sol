@@ -490,8 +490,8 @@ contract LaunchListTest is Test {
         LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[6].compared && !r[6].agrees, "no routes stated is refused");
         assertEq(h.publicLine(r[6]), "basket-loans-complete: expected on, observed off");
-        uint256 all = (1 << 7) - 1;
-        for (uint256 i; i < 7; ++i) {
+        uint256 all = (1 << 9) - 1;
+        for (uint256 i; i < 9; ++i) {
             diamond.setBasketRoutes(all ^ (1 << i), "");
             r = h.compare(list, BOTH_DECLARED, address(diamond), true);
             assertTrue(r[6].compared && !r[6].agrees, "one route missing is refused");
@@ -515,7 +515,7 @@ contract LaunchListTest is Test {
         assertEq(uint8(o), uint8(LaunchRows.Observed.Off), "repayment alone");
         assertEq(
             what,
-            "not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale;"
+            "not carried on a basket loan: adding collateral by hand; partial withdrawal; preclose; the lender's direct sale; the lender's listed sale; payments from the reserve; the public reads;"
         );
         diamond.setBasketRoutes(0, hex"deadbeef");
         (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));

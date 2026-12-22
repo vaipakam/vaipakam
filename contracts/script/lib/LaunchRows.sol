@@ -78,11 +78,11 @@ library LaunchRows {
     ///      signed renewal terms to every renewal (#3379 B3 part 2c-3b).
     uint8 private constant RENEWAL_TERMS_BOUND = 1;
     string internal constant BASKET_LOANS_COMPLETE = "basket-loans-complete";
-    /// @dev The steps on an open basket loan the row needs, one bit each, in
+    /// @dev What an open basket loan needs for the row, one bit each, in
     ///      the order {_basketRouteName} names them. The Diamond's
     ///      `basketRoutesCarried()` sets a route's bit once that route works
     ///      on a basket (#4537, BasketCollateralDesign section 3.9).
-    uint256 private constant BASKET_ROUTES = 7;
+    uint256 private constant BASKET_ROUTES = 9;
 
     /// @dev `getRewardRole()`'s Unconfigured value (Canonical 0, Mirror 1,
     ///      Unconfigured 2, Detached 3).
@@ -261,7 +261,7 @@ library LaunchRows {
             if (carried & (1 << i) == 0) missing = string.concat(missing, " ", _basketRouteName(i), ";");
         }
         return bytes(missing).length == 0
-            ? (Observed.On, "every step on an open basket loan is carried")
+            ? (Observed.On, "every step and public read of an open basket loan is carried")
             : (Observed.Off, string.concat("not carried on a basket loan:", missing));
     }
 
@@ -273,7 +273,9 @@ library LaunchRows {
         if (i == 3) return "partial withdrawal";
         if (i == 4) return "preclose";
         if (i == 5) return "the lender's direct sale";
-        return "the lender's listed sale";
+        if (i == 6) return "the lender's listed sale";
+        if (i == 7) return "payments from the reserve";
+        return "the public reads";
     }
 
     /// @dev A Diamond switch read as the first word of a settings getter
