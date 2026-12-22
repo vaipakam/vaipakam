@@ -885,6 +885,12 @@ gate reports with the same "regression failed" wording as a red test — a
 green-looking suite that never ran is the failure mode this delegation
 exists to prevent.
 
+**In CI this check is split across jobs** (`ci.yml`): `contracts-build` saves
+the forge cache, then `contracts-checks` (every step but 2, via
+`--without-deploy-suites`, plus the scenarios and the deploy smoke) and one
+`contracts-deploy-suite` job per chunk of `--list-deploy-chunks` run from it.
+The required `contracts-fast` passes only when all of them passed.
+
 **When you add a facet**, it must be registered in several places. This note
 listed two until #1793; the omissions are where #1780's new facet actually went
 missing. Paths are repo-root-relative.

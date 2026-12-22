@@ -97,6 +97,12 @@
 #   bash script/predeploy-check.sh --full --shard 2/4 --manifest m/2.tsv
 #                                             # CI only: shard 2 of the regression
 #                                             # (#2770; see run-regression.sh)
+#   bash script/predeploy-check.sh --list-deploy-chunks
+#                                             # print step 2's chunks, run nothing
+#   bash script/predeploy-check.sh --without-deploy-suites
+#                                             # CI only: every step but 2, whose
+#                                             # chunks ci.yml runs on their own
+#                                             # runners. Not a deploy verdict.
 #
 # It is also invoked automatically as a preflight step inside
 # `deploy-chain.sh`, `deploy-testnet.sh` and `deploy-mainnet.sh`, so a
@@ -111,6 +117,7 @@
 # runs: its live-fork suites read chains and deployment records outside the
 # tree. A full pass is recorded and covers a later default step.
 # Not recorded: a shard of the regression (one shard is no verdict), a run
+# without the deploy-sanity suites (the same reason), a run
 # with a storage-layout baseline (STORAGE_LAYOUT_BASE names a file outside
 # the tree digest, so its comparison is always run, never reused), a run that
 # honours acknowledged storage breaks (a weaker check), and a run during which
@@ -125,12 +132,16 @@ cd "$CONTRACTS_DIR"
 
 # ── Arguments ─────────────────────────────────────────────────────────
 MODE_FULL=0
+SKIP_DEPLOY_SUITES=0
+LIST_DEPLOY_CHUNKS=0
 # `--shard i/N` / `--manifest FILE` (#2770) pass straight to run-regression.sh,
 # which owns the shard rule; they mean nothing without `--full`.
 REGRESSION_ARGS=()
 while (( $# )); do
   case "$1" in
     --full) MODE_FULL=1 ;;
+    --without-deploy-suites) SKIP_DEPLOY_SUITES=1 ;;
+    --list-deploy-chunks) LIST_DEPLOY_CHUNKS=1 ;;
     --shard|--manifest)
       if (( $# < 2 )); then echo "predeploy-check.sh: $1 needs a value" >&2; exit 2; fi
       REGRESSION_ARGS+=("$1" "$2"); shift ;;
@@ -143,12 +154,23 @@ if (( ${#REGRESSION_ARGS[@]} )) && [ "$MODE_FULL" -ne 1 ]; then
   echo "predeploy-check.sh: --shard / --manifest shard the full regression and need --full" >&2
   exit 2
 fi
+if (( SKIP_DEPLOY_SUITES + LIST_DEPLOY_CHUNKS + MODE_FULL > 1 )); then
+  echo "predeploy-check.sh: --full, --without-deploy-suites and --list-deploy-chunks exclude each other" >&2
+  exit 2
+fi
+
+# shellcheck source=lib/forge-chunks.sh
+source "$SCRIPT_DIR/lib/forge-chunks.sh"
+if (( LIST_DEPLOY_CHUNKS )); then
+  deploy_sanity_globs
+  exit
+fi
 
 FAIL=0
 
 # The tree as the check starts, for the once-per-tree verdict (#3896).
 PREDEPLOY_START=""
-if (( ${#REGRESSION_ARGS[@]} == 0 )) && [ -z "${STORAGE_LAYOUT_BASE:-}" ] && [ "${STORAGE_LAYOUT_HONOUR_ACKS:-}" != "1" ]; then
+if (( ${#REGRESSION_ARGS[@]} == 0 && ! SKIP_DEPLOY_SUITES )) && [ -z "${STORAGE_LAYOUT_BASE:-}" ] && [ "${STORAGE_LAYOUT_HONOUR_ACKS:-}" != "1" ]; then
   PREDEPLOY_START=$(node "$SCRIPT_DIR/predeploy-verdict.mjs" start 2>/dev/null) || PREDEPLOY_START=""
 fi
 
@@ -756,6 +778,9 @@ if [ "$MODE_FULL" -eq 1 ]; then
     fi
     rm -f "$gas_base_file"
   fi
+elif (( SKIP_DEPLOY_SUITES )); then
+  echo "[predeploy 2/4] deploy-sanity forge suite: NOT RUN HERE (--without-deploy-suites)"
+  echo "  · each chunk of --list-deploy-chunks runs on its own runner"
 else
   echo "[predeploy 2/4] deploy-sanity forge suite (test/deploy/*)"
   # In CHUNKS of DEPLOY_CHUNK_SIZE suites (default 16), cut by the same helper
@@ -773,28 +798,12 @@ else
   # EIP-170 room rather than failing them — and Foundry hides logs from passing
   # tests below `-vv`. Without this the report is invisible in exactly the
   # green run it exists to inform, which is the whole point of it.
-  # shellcheck source=lib/forge-chunks.sh
-  source "$SCRIPT_DIR/lib/forge-chunks.sh"
   DEPLOY_OK=1
-  mapfile -t DEPLOY_STEMS < <(forge_test_stems test/deploy)
-  # The chunks name files directly in test/deploy. The old single glob also
-  # reached below it, so a nested suite would now be skipped without a word:
-  # refuse one instead.
-  mapfile -t DEPLOY_NESTED < <(find test/deploy -mindepth 2 -name '*.t.sol' | LC_ALL=C sort)
-  if (( ${#DEPLOY_NESTED[@]} > 0 )); then
-    echo "  ✗ deploy-sanity suites below test/deploy/ are not run by any chunk;" >&2
-    echo "    move them up into test/deploy/:" >&2
-    printf '      %s\n' "${DEPLOY_NESTED[@]}" >&2
-    DEPLOY_OK=0
-  fi
-  if (( ${#DEPLOY_STEMS[@]} == 0 )); then
-    echo "  ✗ no deploy-sanity suites found in test/deploy/ — refusing to pass having run nothing" >&2
-    DEPLOY_OK=0
-  elif ! DEPLOY_GLOBS_OUT=$(forge_chunk_globs test/deploy "${DEPLOY_CHUNK_SIZE:-16}" "${DEPLOY_STEMS[@]}"); then
+  if ! DEPLOY_GLOBS_OUT=$(deploy_sanity_globs); then
     DEPLOY_OK=0
   else
     mapfile -t DEPLOY_GLOBS <<<"$DEPLOY_GLOBS_OUT"
-    echo "  ${#DEPLOY_STEMS[@]} suites in ${#DEPLOY_GLOBS[@]} chunk(s)"
+    echo "  ${#DEPLOY_GLOBS[@]} chunk(s)"
     i=0
     for glob in "${DEPLOY_GLOBS[@]}"; do
       i=$((i+1))
@@ -1463,6 +1472,11 @@ if (( ${#REGRESSION_ARGS[@]} )); then
   # One shard's green says nothing about the chunks other shards hold.
   echo "✓ pre-deploy sanity check passed for THIS SHARD of the regression — not a"
   echo "  deploy verdict until run-regression.sh --verify-shards accepts every shard."
+  exit 0
+fi
+if (( SKIP_DEPLOY_SUITES )); then
+  echo "✓ pre-deploy steps passed WITHOUT the deploy-sanity suites — not a deploy"
+  echo "  verdict until every chunk of --list-deploy-chunks passed too."
   exit 0
 fi
 echo "✓ pre-deploy sanity check passed — safe to proceed with the deploy."
