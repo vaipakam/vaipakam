@@ -165,6 +165,26 @@
       "actor": "user",
       "message": "A shared top-up move asked more of a loan than its collateral may release at its own loan-to-value limit, so that move did not run. Nothing moved for it."
     },
+    "ReserveRefillDisabled": {
+      "actor": "user",
+      "message": "Refilling a reserve from your vault is switched off on this network, so a refill rule cannot be set now. Nothing was changed."
+    },
+    "ReserveRefillNeedsTopUp": {
+      "actor": "user",
+      "message": "A refill rule serves the borrowing's collateral top-up, so set the top-up first. Nothing was changed."
+    },
+    "ReserveRefillNotOffered": {
+      "actor": "user",
+      "message": "This borrowing's collateral has no price the platform can use, so its reserve cannot be refilled by a rule. Nothing was changed."
+    },
+    "ReserveRefillTargetTooHigh": {
+      "actor": "user",
+      "message": "The refill rule's target health is above the highest target the platform allows. Choose a target at or below the figure shown. Nothing was changed."
+    },
+    "ReserveRefillTakesNoPermit": {
+      "actor": "user",
+      "message": "A refill rule is signed by your vault's owner and moves money only inside your vault, so it cannot be given as a wallet permit. Sign the rule itself. Nothing was changed."
+    },
     "SourceRegisterUnreadable": {
       "actor": "operator",
       "message": "The register of price feeds could not be read, so whether this token's price source is still registered is not known. Its confidence record is left as it was; try again once the register answers."
