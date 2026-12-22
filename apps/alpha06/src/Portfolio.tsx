@@ -1,3 +1,4 @@
+import { PartialCost, Release } from "./LoanPreview.tsx"
 import {PositionTarget} from "./PositionTarget.tsx"
 import {healthTextAtOpen} from "./ltv.ts"
 import { omission } from './holders.ts'
@@ -653,6 +654,7 @@ function Manage({
                     {exact(state.loan.collateralAmount)} {position.pair.pledge}
                   </p>}
                   {state.stage==='Grace ended' && <p>Adding collateral does not reopen repayment or stop default settlement. Added funds can also be sold.</p>}
+                  <strong>Payment and collateral</strong>
                   <div className="loanActions">
                     {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>
                       (state.stage==='Grace ended' && x!=='Add collateral') || (position.status===4 && x!=='Full repayment' && x!=='Add collateral') || (x === 'Partial repayment' && !position.allowsPartialRepay) ? null : (
@@ -672,6 +674,7 @@ function Manage({
                       ),
                     )}
                   </div>
+                  <small>{{'Full repayment':'Pay the total due. Claiming released funds is separate.','Partial repayment':'Enter principal only. Interest and fees are added separately.','Add collateral':'Pledge more collateral. Debt and maturity stay unchanged.','Interest only':'Principal stays unchanged.'}[purpose]}</small>
                   {purpose !== 'Interest only' && (
                     <>
                       <p>Pay from <Help topic="borrowing/payment-source"/></p>
@@ -749,6 +752,7 @@ function Manage({
                           partial
                         />
                       )}
+                      {purpose==='Partial repayment' && <PartialCost s={state} n={parse(part)}/>}
                       {purpose === 'Interest only' && (
                         <p>
                           Pay up to the amount entered, limited to unpaid interest accrued at confirmation. Principal
@@ -764,8 +768,8 @@ function Manage({
                   ? 'Review ' + purpose.toLowerCase()
                   : 'Check current position'}
               </button>}
-            </>
-          ) : r.l.status === 1 ? (
+              {position.borrower && position.status===0 && state && state.stage!=='Grace ended' && <fieldset className="managementFrame" disabled={busy}><Release s={state} review={operation}/></fieldset>}
+          </>) : r.l.status === 1 ? (
             <>
               {position.pending && <p role="status"><strong>Available to claim</strong> · {automatic || 'Checking automatic claim status…'}</p>}
               <p>

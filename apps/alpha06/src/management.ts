@@ -1,3 +1,5 @@
+import withdrawals from "@vaipakam/contracts/abis/PartialWithdrawalFacet.json"
+import { releaseBalance } from "./positionRules.ts"
 import {openingHealth} from "./ltv.ts"
 import { localTime } from './waitTime.ts'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
@@ -29,6 +31,7 @@ import { networkId } from './chains.ts'
 import { assets, exact, parse, pct } from './model.ts'
 import { orderedSources, buyerLabel, buyer, phase, settlementAmount, listingWindow } from './positionRules.ts'
 const abi = [
+  ...withdrawals,
   ...portfolioAbi,
   ...views,
   ...parseAbi(['error CancelCooldownActive()']),
@@ -64,6 +67,7 @@ type Split = [bigint, bigint, bigint, bigint, bigint, boolean, boolean]
 type Debt = [{ open: boolean; principalOwed: bigint; rateBps: number; slotOwner: Address }, bigint]
 export type Source = { kind: number; ref: string; slot: string }
 export type Intent =
+  | { kind: "release"; amount: string }
   | { kind: 'setRule'; mode: number; price: string; earliest: bigint; end: bigint; consent: boolean }
   | { kind: 'clearRule' }
   | { kind: 'list'; rate: string; hours: string; consent: boolean }
@@ -104,11 +108,12 @@ export async function manage(p: Holding) {
   const active = loan.status === 0,
     fallback = loan.status === 4
   const optional = <T>(name: string, ...args: unknown[]) => read<T>(name, ...args).catch(() => undefined)
-  const [ltv, payoff, earned, held] = await Promise.all([
+  const [ltv, payoff, earned, held, releasable] = await Promise.all([
     active ? optional<bigint>("calculateLTV", id) : undefined,
     active && borrower ? optional<bigint>("calculateRepaymentAmount", id) : undefined,
     active && !borrower ? optional<[bigint,bigint]>("getInterestLedger",id) : undefined,
     active && !borrower ? optional<[Address,bigint]>("getHeldForLender",id) : undefined,
+    active && borrower ? optional<bigint>("calculateMaxWithdrawable", id) : undefined,
   ])
   const [dates, window, options, listing, debt, finish, split, credits, instruction, hf, principalHealth] = await Promise.all([
     active ? read<bigint[]>('getLoanDeadlines', id) : undefined,
@@ -142,6 +147,7 @@ export async function manage(p: Holding) {
     block,
     dates,
     hf, principalHealth,
+    releasable,
     ltv, payoff, earned:earned?.[0], held:held && (!held[1] || idOf(held[0])===idOf(loan.principalAsset))?held[1]:undefined,
     window,
     options,
@@ -188,6 +194,16 @@ export async function reviewManagement(p: Holding, intent: Intent, until?: bigin
     return [{ adapterIdx, data: '0x' }]
   }
   switch (intent.kind) {
+    case "release": {
+      const n = parse(intent.amount)
+      const left = releaseBalance(loan.collateralAmount, s.releasable, n)
+      if (!borrower || !s.dates || at > s.dates[3] || !left) throw Error("Collateral release limit changed or unavailable.")
+      method = "partialWithdrawCollateral"
+      args = [id,n]
+      title = "Release collateral"
+      details = [pledge(n)+" from pledged collateral to your vault. A wallet withdrawal is separate.", pledge(left)+" stays pledged. Debt and deadlines stay unchanged. Health falls and liquidation remains possible."]
+      break
+    }
     case 'default': {
       requireState(s.defaultable)
       const plan = await read<{ sell: bigint; maxSell: bigint; debt: bigint; floor: bigint }>(

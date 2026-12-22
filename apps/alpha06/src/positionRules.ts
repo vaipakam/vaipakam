@@ -60,3 +60,12 @@ export function instructionTimes(start: string, hours: string, at: bigint, matur
   if (end > at + 90n * 86400n || end > maturity) throw Error('End within 90 days and no later than maturity.')
   return { earliest: start.match(/^0+$/) ? 0n : earliest, end }
 }
+
+export function releaseBalance(held:bigint,limit:bigint|undefined,amount:bigint){
+ if(limit===undefined||amount<=0n||amount>=held||amount>limit)return
+ return held-amount
+}
+export function installment(principal:bigint,amount:bigint,q:{refusal:string;interestCharged:bigint;lateFee:bigint;payerTotal:bigint;remainingAfter:bigint}){
+ if(q.refusal!=='0x'||amount<=0n||amount>=principal||q.remainingAfter!==principal-amount||q.interestCharged<q.lateFee||q.payerTotal!==amount+q.interestCharged)return
+ return q
+}
