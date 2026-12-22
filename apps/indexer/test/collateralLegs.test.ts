@@ -5,7 +5,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BaseError, ContractFunctionRevertedError, type Address } from 'viem';
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, RpcRequestError, getContractError, type Address, type BaseError } from 'viem';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import {
   collateralLegsJson,
@@ -90,9 +90,16 @@ const legsAnswer = (n = 2) =>
     ].slice(0, n),
   ] as const;
 
-function revert(): Error {
-  const inner = new ContractFunctionRevertedError({ abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral' });
-  return new BaseError('reverted', { cause: inner });
+/** The Diamond's own refusal of a view it does not route. */
+function notRouted(): Error {
+  const inner = new ContractFunctionRevertedError({ abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral', data: '0xa9ad62f8' });
+  return new ContractFunctionExecutionError(inner, { abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral', args: [9n], contractAddress: DIAMOND });
+}
+
+/** A node's passing internal error, as viem itself reports it: a revert. */
+function nodeFault(): Error {
+  const rpc = new RpcRequestError({ body: {}, url: 'http://rpc.test', error: { code: -32603, message: 'internal error' } });
+  return getContractError(rpc as BaseError, { abi: DIAMOND_BASKET_ABI, functionName: 'getOfferCollateral', args: [9n], address: DIAMOND });
 }
 
 /** A client whose answers are keyed by `${functionName}:${id}`. */
@@ -130,12 +137,20 @@ describe('readCollateralLegs', () => {
     });
   });
 
-  it('reads Single as single and a revert as refused; a transport failure throws', async () => {
+  it('reads Single as single and a view the Diamond does not route as refused; a transport failure throws', async () => {
     expect(await readCollateralLegs(stubClient({ 'getOfferCollateral:3': [0, []] }), DIAMOND, 'offer', 3, 1n)).toEqual({ kind: 'single' });
-    expect(await readCollateralLegs(stubClient({ 'getOfferCollateral:3': () => { throw revert(); } }), DIAMOND, 'offer', 3, 1n)).toEqual({ kind: 'refused' });
+    expect(await readCollateralLegs(stubClient({ 'getOfferCollateral:3': () => { throw notRouted(); } }), DIAMOND, 'offer', 3, 1n)).toEqual({ kind: 'refused' });
     await expect(
       readCollateralLegs(stubClient({ 'getOfferCollateral:3': () => { throw new Error('fetch failed'); } }), DIAMOND, 'offer', 3, 1n),
     ).rejects.toThrow('fetch failed');
+  });
+
+  it("never reads a node's internal error (-32603) as the chain's answer, though viem reports it as a revert", async () => {
+    const fault = nodeFault();
+    expect((fault as BaseError).walk((e) => e instanceof ContractFunctionRevertedError)).not.toBeNull();
+    await expect(
+      readCollateralLegs(stubClient({ 'getOfferCollateral:9': () => { throw fault; } }), DIAMOND, 'offer', 9, 1n),
+    ).rejects.toBe(fault);
   });
 });
 
@@ -181,11 +196,38 @@ describe('the collateral legs lane', () => {
     const h = createSqliteD1(migrations());
     seedOffer(h, 9);
     seedOffer(h, 10);
-    const client = stubClient({ 'getOfferCollateral:9': () => { throw revert(); }, 'getOfferCollateral:10': () => { throw new Error('fetch failed'); } });
+    const client = stubClient({ 'getOfferCollateral:9': () => { throw notRouted(); }, 'getOfferCollateral:10': () => { throw new Error('fetch failed'); } });
     expect(await refreshCollateralLegs(client, DIAMOND, CHAIN, { DB: h.d1 as D1Database }, createBudget(), 200n)).toEqual({ loans: 0, offers: 1 });
     expect(await selectLegHolders(h.d1 as D1Database, CHAIN, 'offer', 200n)).toEqual([10]);
     const read = h.db.prepare('SELECT found, read_block FROM collateral_leg_reads WHERE holder_id = 9').get();
     expect(read).toEqual({ found: 'refused', read_block: 200 });
+  });
+
+  it('keeps a basket\'s legs through a node fault and a refusal, reads the others, and reads it again', async () => {
+    const h = createSqliteD1(migrations());
+    const env = { DB: h.d1 as D1Database };
+    seedOffer(h, 9);
+    seedOffer(h, 10);
+    await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(2), 'getOfferCollateral:10': legsAnswer(2) }), DIAMOND, CHAIN, env, createBudget(), 200n);
+    const kept = legRows(h).filter((r) => (r as { holder_id: number }).holder_id === 9);
+    h.db.prepare('UPDATE offers SET last_event_block = 240').run();
+    const legsOf9 = () => legRows(h).filter((r) => (r as { holder_id: number }).holder_id === 9);
+
+    // The fault holds back only its own holder.
+    const faulty = stubClient({ 'getOfferCollateral:9': () => { throw nodeFault(); }, 'getOfferCollateral:10': legsAnswer(3) });
+    expect(await refreshCollateralLegs(faulty, DIAMOND, CHAIN, env, createBudget(), 250n)).toEqual({ loans: 0, offers: 1 });
+    expect(legsOf9()).toEqual(kept);
+    expect(await selectLegHolders(env.DB, CHAIN, 'offer', 250n)).toEqual([9]);
+
+    // Nor does a refusal replace what a read found.
+    await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': () => { throw notRouted(); } }), DIAMOND, CHAIN, env, createBudget(), 250n);
+    expect(legsOf9()).toEqual(kept);
+    const row = { id: 9, collateralAsset: ZERO, assetType: 0, collateralAssetType: 0, lastEventBlock: 240 };
+    expect((await collateralLegsJson(env.DB, CHAIN, 'offer', [row])).get(9)).toEqual({ state: 'not-read' });
+
+    await refreshCollateralLegs(stubClient({ 'getOfferCollateral:9': legsAnswer(3) }), DIAMOND, CHAIN, env, createBudget(), 250n);
+    expect(legsOf9()).toHaveLength(3);
+    expect(await selectLegHolders(env.DB, CHAIN, 'offer', 250n)).toEqual([]);
   });
 });
 

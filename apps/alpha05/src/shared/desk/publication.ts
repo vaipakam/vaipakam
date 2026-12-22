@@ -28,12 +28,15 @@ export function publicationTypedData(kind: SignedOfferPublicationKind, chainId: 
 }
 
 /** Where the book stands on one order: not kept, kept until it opens,
- *  listed, or taken off for good. */
+ *  listed, taken off for good, or being re-checked: the chain replaced some
+ *  blocks, so the book leaves the order out until it has read again whether
+ *  it was filled or cancelled. */
 export type Publication =
   | { kind: 'not-held' }
   | { kind: 'scheduled'; from: number | null }
   | { kind: 'listed'; since: number }
-  | { kind: 'withdrawn'; at: number };
+  | { kind: 'withdrawn'; at: number }
+  | { kind: 'rechecking' };
 
 /** The status answer read as a publication; null for a shape this app
  *  cannot read. */
@@ -50,6 +53,8 @@ export function publicationFrom(body: unknown): Publication | null {
       return n(b.since) === null ? null : { kind: 'listed', since: n(b.since)! };
     case 'withdrawn':
       return n(b.at) === null ? null : { kind: 'withdrawn', at: n(b.at)! };
+    case 'rechecking':
+      return { kind: 'rechecking' };
     default:
       return null;
   }

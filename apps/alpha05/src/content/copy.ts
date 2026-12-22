@@ -5545,6 +5545,7 @@ export const copy = {
     bookScheduled: B('The offer book keeps it hidden and lists it from {{at}}.'),
     bookScheduledNoTime: B('The offer book keeps it hidden until it opens to any wallet.'),
     bookListed: B('Listed on the offer book since {{at}}.'),
+    bookRechecking: A('The chain replaced some recent blocks, so the offer book is checking again whether this order was filled or cancelled. It leaves the order out until it knows. You can still take it off the book.'),
     bookWithdrawn: B('Taken off the offer book at {{at}}. That is final for this order.'),
     schedule: B('List on the offer book when it opens'),
     scheduleNote: A('You sign once more: your consent lets the offer book keep this order and list it from {{at}}. Nothing moves on the chain.'),
