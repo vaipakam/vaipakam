@@ -88,7 +88,7 @@ function standing(rateBps: bigint, room: bigint, offerId: bigint): Candidate {
 }
 
 function signed(rateBps: bigint, amount: bigint, collateral: bigint): SignedSource {
-  return { order: book(order({ interestRateBps: String(rateBps), nonce: String(amount + rateBps) })), rateBps, amount, collateral, fee: 0n };
+  return { order: book(order({ interestRateBps: String(rateBps), nonce: String(amount + rateBps) })), rateBps, amount, collateral, fee: 0n, makerFree: null };
 }
 
 describe('the switch and the route', () => {

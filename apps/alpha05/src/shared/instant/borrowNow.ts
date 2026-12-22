@@ -581,7 +581,8 @@ export interface BorrowNowReview {
    *  stopped at {@link maxFills} lenders. */
   choice: SourceChoice;
   /** The most lenders one borrow fills from in one transaction, as the
-   *  network's instant market sets it now (`getInstantMarketConfig`, #4067).
+   *  network's instant market sets it now (`getInstantMarketConfig`, #4067),
+   *  signed fills counted; lower where one borrowing holds fewer loans (#4786).
    *  Read, never assumed: governance may move it inside its bounds. */
   maxFills: number;
   /** The risk-access step a fill on the pair would refuse without, if any. */
@@ -663,7 +664,16 @@ export function restRequestInput(t: BorrowNowTerms, rest: { amount: bigint; coll
  * as the binding figure and the review key carries it, so any change to it
  * asks for a new confirmation.
  */
-export function walletDrawCeiling(r: Pick<BorrowNowReview, 'approvalNeeded' | 'walletPart' | 'allowance' | 'terms'>): bigint {
+export function walletDrawCeiling(r: Pick<BorrowNowReview, 'approvalNeeded' | 'walletPart' | 'allowance' | 'terms' | 'signedFills' | 'state'>): bigint {
   const allowanceAfter = r.approvalNeeded ? r.walletPart : r.allowance;
-  return allowanceAfter < r.terms.collateralOffered ? allowanceAfter : r.terms.collateralOffered;
+  const most = collateralCeiling(r);
+  return allowanceAfter < most ? allowanceAfter : most;
+}
+
+/** The most collateral the borrow can lock: all that is offered while an
+ *  instant borrow is sent, and exactly the signed orders' own when they are
+ *  the whole transaction. */
+export function collateralCeiling(r: Pick<BorrowNowReview, 'terms' | 'signedFills' | 'state'>): bigint {
+  const signedOnly = (r.signedFills ?? []).length > 0 && r.state.kind === 'plan' && r.state.plan.total === 0n;
+  return signedOnly ? signedTotals(r).collateral : r.terms.collateralOffered;
 }

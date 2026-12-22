@@ -39,7 +39,8 @@ import {
   type InstantSource,
   NO_INSTANT_PLAN,
 } from './borrowNow';
-import { groupedBorrowOn, readSignedSources, splitSigned, type SignedState } from './signedSources';
+import { groupedBorrowOn, readSignedSources, type SignedState } from './signedSources';
+import { planBorrow, walletNeed, withinRoom } from './borrowPlan';
 import type { IndexerClient } from '../reads/world/indexerClient';
 
 import { boundFromStamp, readStampBasis, stampBasisKey, type StampBasis } from '../risk/openingStamp';
@@ -160,92 +161,111 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
   const { lendingClass, collateralClass, stamp } = basis;
   const bound = boundFromStamp(stamp);
   const { complete: searchComplete } = found;
-  // The signed orders the borrow fills whole, walked with the standing
-  // sources in rate order; what they leave is the instant borrow's.
-  const split = signed.kind === 'read' && signed.sources.length > 0 ? splitSigned(signed.sources, found.found, t.amount, t.collateralOffered, Number.POSITIVE_INFINITY) : null;
-  const signedFills = split?.signed ?? [];
-  const grouping = signed.kind === 'read' && signedFills.length > 0 ? signed.grouping : null;
-  const it: BorrowNowTerms = split === null || signedFills.length === 0 ? t : { ...t, amount: split.restAmount, collateralOffered: split.restCollateral };
-  const signedCollateral = split === null ? 0n : split.signedCollateral;
+  // What the transaction is made of, every limit taken in before a source is
+  // chosen (planBorrow): the signed orders filled whole, and the instant
+  // borrow for what they leave.
+  const make = planBorrow(t, signed, found.found, config);
+  const { signedFills, instantTerms: it } = make;
   // The list names no more sources than this network lets one borrow name
   // (#3985), and the estimate stops where the fill bound stops (#4067), so
   // it never shows more covered than one transaction can fill.
-  const sources = orderSources(found.found, it.order, config.maxSources).map((x) => x.source);
-  const choice = sourceChoice(found.found, it.amount, it.order, spreadForOther(it), config);
-  // The instant borrow draws the vault's free collateral first, then the
-  // wallet; a signed fill takes its collateral from the wallet.
-  const fromVault = free < it.collateralOffered ? free : it.collateralOffered;
-  const instantWalletPart = it.collateralOffered - fromVault;
-  const walletPart = instantWalletPart + signedCollateral;
-  const approvalNeeded = walletPart > 0n && allowance < walletPart;
-  // The prompts the approval takes: one, or two where the token must be set
-  // to zero first.
-  const approvalSteps = approvalNeeded
-    ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
-        .length
-    : 0;
-  const base = {
-    terms: t,
-    sources,
-    searchComplete,
-    choice,
-    maxFills: config.maxFills,
-    walletPart,
-    allowance,
-    approvalNeeded,
-    approvalSteps,
-    identity,
-    risk,
-    lif,
-    stamp,
-    lendingClass,
-    collateralClass,
-    signed,
-    signedFills,
-    grouping,
-    instantTerms: it,
-    readAt: Date.now(),
+  const sources = orderSources(make.standing, it.order, config.maxSources).map((x) => x.source);
+  const choice = sourceChoice(make.standing, it.amount, it.order, spreadForOther(it), make.instantLimit);
+
+  // The review around a state: the wallet's part and its approval are what
+  // that state's transaction uses, so a borrow that sends no instant step
+  // asks for the signed orders' collateral alone.
+  const review = async (state: BorrowNowState, instantSent: boolean, named: InstantSource[] = sources): Promise<BorrowNowReview> => {
+    const walletPart = walletNeed(make, free, instantSent).all;
+    const approvalNeeded = walletPart > 0n && allowance < walletPart;
+    // The prompts the approval takes: one, or two where the token must be set
+    // to zero first.
+    const approvalSteps = approvalNeeded
+      ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
+          .length
+      : 0;
+    return {
+      terms: t,
+      sources: named,
+      searchComplete,
+      state,
+      choice,
+      maxFills: make.maxLoans,
+      walletPart,
+      allowance,
+      approvalNeeded,
+      approvalSteps,
+      identity,
+      risk,
+      lif,
+      stamp,
+      lendingClass,
+      collateralClass,
+      signed,
+      signedFills,
+      grouping: make.grouping,
+      instantTerms: it,
+      readAt: Date.now(),
+    };
   };
+  // The signed fills on their own: whole, so the wallet must hold all of
+  // their collateral.
+  const signedOnly = () =>
+    walletHas < make.signedCollateral
+      ? review({ kind: 'short-collateral', have: walletHas, need: make.signedCollateral }, false)
+      : review({ kind: 'plan', plan: NO_INSTANT_PLAN }, false);
+
+  if (signedFills.length === 0) {
+    if (!config.enabled) return review({ kind: 'market-off' }, true);
+    if (sources.length === 0) return review({ kind: searchComplete ? 'no-source' : 'none-found' }, true);
+  } else if (!make.instantWanted) {
+    return signedOnly();
+  }
+
   // A wallet short of the whole collateral may still cover a part fill: each
   // fill draws only its own share, so the simulation decides, and the
-  // shortfall is the answer only where it refuses. A signed fill is whole,
-  // so with signed fills the wallet must hold all of its part.
-  const short = walletHas < walletPart ? ({ kind: 'short-collateral', have: walletHas, need: walletPart } as const) : null;
-  if (signedFills.length > 0) {
-    if (short !== null) return { ...base, state: short };
-    // Nothing left for the instant market, or it cannot add to the signed
-    // fills: the batch sends no instant borrow.
-    if (it.amount === 0n || !config.enabled || sources.length === 0) return { ...base, state: { kind: 'plan', plan: NO_INSTANT_PLAN } };
-  } else {
-    if (!config.enabled) return { ...base, state: { kind: 'market-off' } };
-    if (sources.length === 0) return { ...base, state: { kind: searchComplete ? 'no-source' : 'none-found' } };
-  }
+  // shortfall is the answer only where it refuses. Beside signed fills the
+  // simulation cannot see what they take from the wallet, so there the
+  // wallet must hold all of its part.
+  const need = walletNeed(make, free, true);
+  const short = walletHas < need.all ? ({ kind: 'short-collateral', have: walletHas, need: need.all } as const) : null;
   // The instant borrow is asked alone, with the allowance it will find once
   // the signed fills have drawn theirs.
-  const instantAllowance = allowance > signedCollateral ? allowance - signedCollateral : 0n;
+  const instantAllowance = allowance > make.signedCollateral ? allowance - make.signedCollateral : 0n;
   let override: StateOverride | undefined;
-  if (instantWalletPart > 0n && instantAllowance < instantWalletPart) {
-    const found = await own.read((c) => findAllowanceOverride(c, t.collateral, account, diamond, instantWalletPart)).then((x) => x.value);
+  if (need.instant > 0n && instantAllowance < need.instant) {
+    const found = await own.read((c) => findAllowanceOverride(c, t.collateral, account, diamond, need.instant)).then((x) => x.value);
     // Without a way to ask before the approval exists, the approval comes
-    // first, unless the wallet holds none of the collateral at all.
+    // first, unless the wallet holds none of the collateral at all, or not
+    // all of what signed fills beside it need.
     if (found === null) {
-      if (short !== null && walletHas === 0n) return { ...base, state: short };
-      return { ...base, state: { kind: 'needs-approval', preview: await readBorrowPreview(own, diamond, it, sources, bound) } };
+      if (short !== null && (walletHas === 0n || signedFills.length > 0)) return review(short, true);
+      const first = await readBorrowPreview(own, diamond, it, sources, bound);
+      const cut = signedFills.length > 0 && first !== null ? withinRoom(first.plan.fills.map((f) => f.source), make.instantLimit.maxFills) : null;
+      const preview = cut === null ? first : await readBorrowPreview(own, diamond, it, cut, bound);
+      if (signedFills.length > 0 && preview !== null && preview.plan.total === 0n) return signedOnly();
+      return review({ kind: 'needs-approval', preview }, true, cut ?? sources);
     }
     override = found;
   }
-  const asked = await askPlan(own, diamond, it, sources, override, undefined, bound);
+  let named = sources;
+  let asked = await askPlan(own, diamond, it, named, override, undefined, bound);
   if (signedFills.length > 0) {
+    const cut = asked.kind === 'plan' ? withinRoom(asked.plan.fills.map((f) => f.source), make.instantLimit.maxFills) : null;
+    if (cut !== null) {
+      named = cut;
+      asked = await askPlan(own, diamond, it, named, override, undefined, bound);
+    }
     // The signed fills stand on their own: an instant market that fills
     // nothing leaves the batch without its step, and a refusal is the
     // instant borrow's, stated as it is.
-    if (asked.kind === 'no-source' || asked.kind === 'market-off') return { ...base, state: { kind: 'plan', plan: NO_INSTANT_PLAN } };
-    return { ...base, state: asked };
+    if (asked.kind === 'no-source' || asked.kind === 'market-off') return signedOnly();
+    return review(short ?? asked, true, named);
   }
   // Nothing filled from what was read is "none known" only when the search
   // saw every source.
   const state: BorrowNowState = asked.kind === 'no-source' && !searchComplete ? { kind: 'none-found' } : asked;
-  return { ...base, state: short !== null && state.kind !== 'plan' ? short : state };
+  return review(short !== null && state.kind !== 'plan' ? short : state, true);
 }
 
 /** The signed part of the read: none where the switch is off or no book is

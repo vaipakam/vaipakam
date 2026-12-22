@@ -92,7 +92,7 @@ describe('borrow now, each loan all in (#4444)', () => {
 
 describe('borrow now with signed lender orders (#4786 part 2)', () => {
   const H = `0x${'11'.repeat(32)}` as `0x${string}`;
-  const signedFill = { order: { orderHash: H } as never, rateBps: 625n, amount: 3n, collateral: 6n, fee: 0n };
+  const signedFill = { order: { orderHash: H } as never, rateBps: 625n, amount: 3n, collateral: 6n, fee: 0n, makerFree: null };
   const instantPlan = { fills: [{ source: { kind: 0, offerId: 1n }, amount: 2n, rateBps: 500n, collateral: 4n }], total: 2n, collateralLocked: 4n };
   const withSigned = (over: Partial<BorrowNowReview> = {}) =>
     review({

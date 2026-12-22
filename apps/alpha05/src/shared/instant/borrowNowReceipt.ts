@@ -14,7 +14,7 @@ import { lifFeeOf, lifRateText } from '../offers/initiationFee';
 import { stampRows } from '../risk/openingStamp';
 import { interestAtDue } from '../offers/model';
 import { allInRow } from '../offers/allInRow';
-import { combinedPlan, coverage, planOf, restOf, signedTotals, walletDrawCeiling, type BorrowNowReview } from './borrowNow';
+import { collateralCeiling, combinedPlan, coverage, planOf, restOf, signedTotals, walletDrawCeiling, type BorrowNowReview } from './borrowNow';
 import type { SignedSource } from './signedSources';
 
 type Hex = `0x${string}`;
@@ -152,7 +152,7 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     // What this block's fills lock; more may be ready when it confirms, and
     // the call can then lock up to all the collateral offered.
     rows.push({ label: text('borrowNow.rowLocked'), value: { kind: 'amount', asset: t.collateral, amount: whole.collateralLocked }, binding: false });
-    rows.push({ label: text('borrowNow.rowLockedMost'), value: { kind: 'amount', asset: t.collateral, amount: t.collateralOffered }, binding: true });
+    rows.push({ label: text('borrowNow.rowLockedMost'), value: { kind: 'amount', asset: t.collateral, amount: collateralCeiling(r) }, binding: true });
     if (coverage(whole, t.amount) === 'part') {
       const rest = restOf(it, plan);
       rows.push({

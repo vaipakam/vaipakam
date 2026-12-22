@@ -60,6 +60,12 @@ export async function groupRoutes(c: PublicClient, diamond: Hex): Promise<{ grou
   return { group, gather };
 }
 
+/** The most loans one borrowing may hold on this network now. */
+export async function readBorrowingCapacity(c: PublicClient, diamond: Hex): Promise<number> {
+  const [maxLoans] = (await c.readContract({ address: diamond, abi: BORROWING, functionName: 'getBorrowingConfig' })) as readonly [bigint, bigint, bigint];
+  return Number(maxLoans);
+}
+
 type RouteAnswer = 'routed' | 'absent' | 'unknown';
 
 /** How the loans a borrow with signed sources opens end up grouped.
@@ -93,6 +99,9 @@ export interface SignedSource {
   /** The loan initiation fee the preview gives, taken from the amount;
    *  null before the preview is read. */
   fee: bigint | null;
+  /** What the maker's vault holds free of the lent asset, which every signed
+   *  order of that maker draws on; null before the chain's figure is read. */
+  makerFree: bigint | null;
 }
 
 /**
@@ -115,7 +124,7 @@ export function signedSource(o: BookSignedOrder, open: boolean, lending: Hex, co
   if (stored.allowsPartialRepay !== want.allowsPartialRepay || stored.allowsPrepayListing) return null;
   const amount = stored.amountMax;
   if (amount === 0n) return null;
-  return { order: o, rateBps: stored.interestRateBps, amount, collateral: stored.collateralAmount, fee: null };
+  return { order: o, rateBps: stored.interestRateBps, amount, collateral: stored.collateralAmount, fee: null, makerFree: null };
 }
 
 /** The most signed orders one review previews: the cheapest, since only
@@ -132,8 +141,10 @@ export type SignedState =
   /** The candidates the preview accepted, cheapest first, and the grouping
    *  this network allows. `left` counts open orders the review did not
    *  preview (past {@link SIGNED_PREVIEW_MAX}); `bookPartial` says the
-   *  book answered with only part of its list. */
-  | { kind: 'read'; grouping: Grouping; sources: SignedSource[]; left: number; bookPartial: boolean };
+   *  book answered with only part of its list. `capacity` is the most loans
+   *  the one borrowing they join may hold (`getBorrowingConfig`), or null
+   *  where the loans stay separate, with no borrowing to fill. */
+  | { kind: 'read'; grouping: Grouping; capacity: number | null; sources: SignedSource[]; left: number; bookPartial: boolean };
 
 /**
  * The signed lender orders on the pair at exactly the borrow's term (a
@@ -155,18 +166,29 @@ export async function readSignedSources(
   const grouping = groupingFor(routes);
   if (grouping === null) return { kind: 'unread', why: 'route' };
   if (indexer.origin === null) return { kind: 'unread', why: 'no-index' };
+  // Without the borrowing's cap the review could plan more loans than the
+  // grouping step can take, so no signed order is used.
+  let capacity: number | null = null;
+  if (grouping !== 'separate') {
+    try {
+      capacity = await own.read((c) => readBorrowingCapacity(c, diamond)).then((x) => x.value);
+    } catch {
+      return { kind: 'unread', why: 'route' };
+    }
+  }
   let book: Awaited<ReturnType<typeof readMarketSignedBook>>;
   try {
     book = await readMarketSignedBook(indexer, chainId, { lending: t.lending, collateral: t.collateral, durationDays: t.termDays });
   } catch {
     return { kind: 'unread', why: 'book' };
   }
-  if (book.asks.length === 0) return { kind: 'read', grouping, sources: [], left: 0, bookPartial: book.truncated || book.unread > 0 };
+  if (book.asks.length === 0) return { kind: 'read', grouping, capacity, sources: [], left: 0, bookPartial: book.truncated || book.unread > 0 };
   const chain = (await own.read((c) => readSignedBookChain(c, diamond, book.asks))).value;
   const open = book.asks
     .filter((o) => makerCover(o.order, chain.standings.get(o.orderHash) ?? 'unread', chain.filled.get(o.orderHash), chain.free.get(freeKey(o.order.signer, signedStakeLeft(o.order, 0n).asset))).kind === 'covers')
     .map((o) => signedSource(o, chain.standings.get(o.orderHash) === 'open', t.lending, t.collateral, own.account, t.maxRateBps, t))
     .filter((x): x is SignedSource => x !== null)
+    .map((s) => ({ ...s, makerFree: chain.free.get(freeKey(s.order.order.signer, t.lending)) ?? null }))
     .sort((a, b) => (a.rateBps === b.rateBps ? 0 : a.rateBps < b.rateBps ? -1 : 1));
   const asked = open.slice(0, SIGNED_PREVIEW_MAX);
   const previewed = await Promise.all(
@@ -180,13 +202,18 @@ export async function readSignedSources(
         ),
     ),
   );
-  return { kind: 'read', grouping, sources: previewed.filter((x): x is SignedSource => x !== null), left: open.length - asked.length, bookPartial: book.truncated || book.unread > 0 };
+  return { kind: 'read', grouping, capacity, sources: previewed.filter((x): x is SignedSource => x !== null), left: open.length - asked.length, bookPartial: book.truncated || book.unread > 0 };
 }
 
-/** A signed source as the replay walks it: whole, at its own rate. The
- *  `source` is a placeholder the instant market never sees. */
+/** A signed source as the replay walks it: whole, at its own rate, drawing
+ *  on the free vault balance its maker's orders share. That balance is apart
+ *  from the maker's Auto-lend slots' (theirs is already committed), so its key
+ *  is its own. The `source` is a placeholder the instant market never sees. */
 function asCandidate(s: SignedSource): Candidate {
-  return { source: { kind: 1, owner: '0x0000000000000000000000000000000000000000', slot: 0, offerId: 0n }, rateBps: s.rateBps, room: s.amount, whole: true };
+  const c: Candidate = { source: { kind: 1, owner: '0x0000000000000000000000000000000000000000', slot: 0, offerId: 0n }, rateBps: s.rateBps, room: s.amount, whole: true };
+  if (s.makerFree === null) return c;
+  const o = s.order.order;
+  return { ...c, shared: { key: `signed:${freeKey(o.signer, o.lendingAsset)}`, balance: s.makerFree, minFill: s.amount } };
 }
 
 /** The borrow split in two: the signed orders filled whole, and what is
@@ -203,7 +230,8 @@ export interface SignedSplit {
  * Which signed orders the borrow takes. The signed and standing sources are
  * walked together in rate order by the one replay ({@link replayFills}), so a
  * signed order is taken only where it is at least as cheap as the standing
- * source it displaces, and stops where the fill bound stops. A signed order
+ * source it displaces, and the walk stops where the loan bound stops. A
+ * maker's orders draw one free balance between them. A signed order
  * whose collateral is more than the borrower has left to offer is passed
  * over, as is one whose whole amount is more than is still wanted.
  */
