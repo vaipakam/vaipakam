@@ -86,6 +86,7 @@ export const OPENING_FUNCTIONS: Readonly<Record<string, OpeningEntry>> = {
   transferObligationViaOffer: ends('the borrower hands their obligation over to leave it'),
   offsetWithNewOffer: ends('the borrower closes their own loan early by offset'),
   setStandingInstructions: ends('the borrower protects their own loan (top-up, payments)'),
+  setSharedTopUp: ends('the borrower protects their own loans (shared top-up)'),
   setExitInstruction: ends('the borrower protects their own loan (sell and repay before liquidation)'),
   extendLoanInPlace: ends('an open loan is extended on its own terms'),
 

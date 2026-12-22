@@ -40,6 +40,7 @@ import { readLiveProtocolFees } from '../data/fees';
 import { readSignedOfferCancelFloor, signedTakerRefusalMessage } from '../data/signedTakerRefusal';
 import { isAssetIlliquidLive, isMissingSelectorError } from './preflights';
 import { linkedOfferKind } from './linkedOfferKind';
+import { rateFieldsOf, rateToSign, readFillRate, type RateSource } from './fillRate';
 import { acceptorBindsStamp, readOpeningStamp, stampBoundToSign } from './openingStamp';
 import {
   illiquidAcknowledgements,
@@ -407,11 +408,13 @@ export function useAcceptTermsSigning() {
           ? (o.amountMax as bigint)
           : (o.amount as bigint)
         : (o.amount as bigint);
-      const roleRate = isERC20
-        ? isLender
-          ? (o.interestRateBps as bigint)
-          : (o.interestRateBpsMax as bigint)
-        : (o.interestRateBps as bigint);
+      // The typed rate, or on a rate-linked offer the rate the review showed.
+      const rateFields = rateFieldsOf(o as unknown as RateSource);
+      const roleRate = await rateToSign({
+        fields: rateFields,
+        reviewedBps: input.expected.interestRateBps,
+        readLive: () => readFillRate(publicClient, diamondAddr, rateFields, storedTermAtFill),
+      });
 
       const lendingAsset = o.lendingAsset as Address;
       const collateralAsset = o.collateralAsset as Address;
@@ -930,11 +933,13 @@ export function useSignedOfferAcceptTermsSigning() {
           ? BigInt(o.amountMax)
           : BigInt(o.amount)
         : BigInt(o.amount);
-      const roleRate = isERC20
-        ? isLender
-          ? BigInt(o.interestRateBps)
-          : BigInt(o.interestRateBpsMax)
-        : BigInt(o.interestRateBps);
+      // The typed rate, or on a rate-linked order the rate the confirm showed.
+      const rateFields = rateFieldsOf(o);
+      const roleRate = await rateToSign({
+        fields: rateFields,
+        reviewedBps: input.reviewed.interestRateBps,
+        readLive: () => readFillRate(publicClient, diamondAddr, rateFields, signedTermAtFill),
+      });
 
       const lendingAsset = o.lendingAsset as Address;
       const collateralAsset = o.collateralAsset as Address;

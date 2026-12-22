@@ -186,6 +186,7 @@ describe('openingRefusal', () => {
         'offsetWithNewOffer',
         'sellLoanViaBuyOffer',
         'setExitInstruction',
+        'setSharedTopUp',
         'setStandingInstructions',
         'transferObligationViaOffer',
       ]);

@@ -277,6 +277,8 @@ describe('#2725 signed-order review', () => {
     const borrower = reviewedTermsFromOrder({ ...order, offerType: '1' } as SignedOrderWire, null);
     expect(borrower.amount).toBe(100n);
     expect(borrower.interestRateBps).toBe(900n);
+    // A rate-linked order is reviewed, and so signed, at the live rate.
+    expect(reviewedTermsFromOrder(order, null, undefined, 710n).interestRateBps).toBe(710n);
   });
 });
 
