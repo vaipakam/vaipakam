@@ -39,7 +39,6 @@ import {EarlyWithdrawalSettleFacet} from "./EarlyWithdrawalSettleFacet.sol";
 import {PrecloseOffsetFacet} from "./PrecloseOffsetFacet.sol";
 import {FeeEntitlementFacet} from "./FeeEntitlementFacet.sol";
 import {LibFeeEntitlement} from "../libraries/LibFeeEntitlement.sol";
-import {LibUserVault} from "../libraries/LibUserVault.sol";
 import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
@@ -234,8 +233,7 @@ contract OfferAcceptFacet is
     // acceptor's signature is checked by its own vault (#3379 B3 part 2c-2).
     // NotOfferCreator inherited from IVaipakamErrors
     // Create-side errors (InvalidOfferType, OfferDurationExceedsCap, the
-    // Range Orders Phase 1 errors, GetUserVaultFailed) live on
-    // `OfferCreateFacet` / `LibUserVault` post-split (Issue #67).
+    // Range Orders Phase 1 errors) live on `OfferCreateFacet` post-split (Issue #67).
 
     // `CancelCooldownActive` moved to `OfferCancelFacet` along with
     // `cancelOffer` (Range Orders Phase 1 OfferFacet split for
@@ -914,7 +912,7 @@ contract OfferAcceptFacet is
         address borrower;
 
         // Role resolution ONLY — vault creation is deliberately NOT here
-        // (#1835, Codex #1891 F19). `LibUserVault.getOrCreate` deploys an
+        // (#1835, Codex #1891 F19). `LibFacet.getOrCreateVault` deploys an
         // `ERC1967Proxy` for a first-time party, and it used to run in both
         // branches BEFORE the two refusals below. A revert rolls the deployment
         // back but cannot refund the gas already burned executing it, so a
@@ -1006,8 +1004,8 @@ contract OfferAcceptFacet is
         // admissible (#1891 F19). Every refusal above this line costs the
         // caller no proxy deployment; the first read of either vault is in the
         // settlement block below.
-        lenderVault = LibUserVault.getOrCreate(lender);
-        borrowerVault = LibUserVault.getOrCreate(borrower);
+        lenderVault = LibFacet.getOrCreateVault(lender);
+        borrowerVault = LibFacet.getOrCreateVault(borrower);
 
         // `effectivePrincipal` was computed earlier (before KYC) so the
         // value is available for KYC, LIF math, principal transfer, and

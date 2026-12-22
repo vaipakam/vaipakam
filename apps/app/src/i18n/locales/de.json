@@ -5736,7 +5736,6 @@
     "OfferCreationFailed": "Erstellung des Angebots fehlgeschlagen — bitte erneut versuchen.",
     "OfferAcceptFailed": "Annahme des Angebots fehlgeschlagen — bitte erneut versuchen.",
     "LenderResolutionFailed": "Ermittlung des Kreditgeber-Vaults fehlgeschlagen — bitte erneut versuchen.",
-    "GetUserVaultFailed": "Ihr Benutzer-Vault konnte nicht ermittelt werden. Verbinden Sie Ihre Wallet erneut oder kontaktieren Sie den Support.",
     "InvalidRoyalty": "Ungültige Royalty-Konfiguration.",
     "NotAuthorized": "Nicht autorisiert. Diese Aktion ist auf eine bestimmte Rolle oder einen bestimmten Aufrufer beschränkt.",
     "FunctionDoesNotExist": "Funktion auf dieser Vertragsbereitstellung nicht verfügbar (Facet ist möglicherweise nicht eingebunden).",
