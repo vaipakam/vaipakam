@@ -7690,6 +7690,8 @@ const copySource = {
       'One of this deal’s assets is temporarily paused by the protocol, so this action can’t go through right now. Nothing was sent — please try again later.',
     positionMoved:
       'This position is no longer held by the connected wallet (it may have been transferred or already claimed). Nothing was sent — refresh to see the current state.',
+    collateralTokenChanged:
+      'This loan’s collateral token changed while the page was open. Nothing was sent. Check the figures and enter the amount again.',
     collateralNotPriced:
       'This loan’s collateral isn’t currently priced by the protocol, so collateral top-ups aren’t available for it. Nothing was sent.',
     pastGrace:

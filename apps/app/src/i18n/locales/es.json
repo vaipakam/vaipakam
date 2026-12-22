@@ -2797,6 +2797,7 @@
       "assetPaused": "Uno de los activos de esta operación está pausado temporalmente por el protocolo, así que esta acción no puede pasar ahora mismo. No se envió nada — inténtalo de nuevo más tarde.",
       "positionMoved": "Esta posición ya no la tiene la billetera conectada (puede haberse transferido o ya reclamado). No se envió nada — actualiza para ver el estado actual.",
       "collateralNotPriced": "La garantía de este préstamo no tiene precio actualmente por el protocolo, así que no hay recargas de garantía disponibles para él. No se envió nada.",
+      "collateralTokenChanged": "El token de garantía de este préstamo cambió mientras la página estaba abierta. No se envió nada. Revisa las cifras e introduce el importe de nuevo.",
       "pastGrace": "Este préstamo ya pasó su fecha de vencimiento y su periodo de gracia, así que la devolución está cerrada en la blockchain — ahora se aplica el proceso de impago. No se envió nada.",
       "loanAlreadySettled": "Este préstamo parece ya liquidado on-chain — no se envió nada. Actualiza en un momento para ver su estado final.",
       "nothingToClaim": "Ahora mismo no hay nada que esta parte pueda reclamar en la blockchain — el pago puede ser cero o ya se cobró. No se envió nada.",

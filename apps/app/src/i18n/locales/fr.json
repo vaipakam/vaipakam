@@ -2797,6 +2797,7 @@
       "assetPaused": "Un des actifs de cette opération est temporairement mis en pause par le protocole, cette action ne peut donc pas passer pour le moment. Rien n'a été envoyé — réessayez plus tard.",
       "positionMoved": "Cette position n'est plus détenue par le portefeuille connecté (elle a peut-être été transférée ou déjà retirée). Rien n'a été envoyé — actualisez pour voir l'état actuel.",
       "collateralNotPriced": "La garantie de ce prêt n'est pas actuellement valorisée par le protocole, les ajouts de garantie ne sont donc pas disponibles. Rien n'a été envoyé.",
+      "collateralTokenChanged": "Le token de garantie de ce prêt a changé pendant que la page était ouverte. Rien n'a été envoyé. Vérifiez les chiffres et saisissez à nouveau le montant.",
       "pastGrace": "Ce prêt a dépassé son échéance et son délai de grâce : le remboursement est donc fermé sur la blockchain — la procédure de défaut s’applique désormais. Rien n’a été envoyé.",
       "loanAlreadySettled": "Ce prêt semble déjà réglé on-chain — rien n'a été envoyé. Actualisez dans un instant pour voir son état final.",
       "nothingToClaim": "Il n’y a rien à réclamer sur la blockchain pour cette partie pour le moment — le montant à recevoir est peut-être nul ou déjà récupéré. Rien n’a été envoyé.",

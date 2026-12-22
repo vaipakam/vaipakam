@@ -124,7 +124,7 @@ import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
 import { BasketTopUpCard } from '../components/BasketTopUpCard';
-import { amountTokens, useLoanTokens, withLoanTokens } from '../data/loanTokens';
+import { amountTokens, assertCollateralTokenLive, useLoanTokens, withLoanTokens } from '../data/loanTokens';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -327,6 +327,18 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     loan.data !== undefined &&
     loan.data.collateralAssetType !== AssetType.ERC20;
   const amountToken = amountTokens(loanTokens.data);
+  // An amount typed for one collateral token says nothing about another: when
+  // the loan's collateral token changes, the typed amounts and an open review
+  // of them go with it.
+  const [typedFor, setTypedFor] = useState(amountToken.collateral);
+  if (amountToken.collateral !== undefined && typedFor !== amountToken.collateral) {
+    setTypedFor(amountToken.collateral);
+    if (typedFor !== undefined) {
+      setCollateralInput('');
+      setWithdrawInput('');
+      setConfirmingSurface(null);
+    }
+  }
   const principalDetails = useTokenMeta(amountToken.principal);
   const collateralDetails = useTokenMeta(amountToken.collateral);
   // Unread tokens are unread details: a card that waits for them says so.
@@ -2360,6 +2372,13 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // (requireBorrowerNftOwner), approve() ignores balances, and the
       // contract rejects top-ups on unpriced collateral
       // (IlliquidAsset; fail-open read — the contract still guards).
+      await assertCollateralTokenLive({
+        client: publicClient,
+        diamond: walletChain.diamondAddress,
+        loanId: Number(row.loanId),
+        expected: row,
+        onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+      });
       const [, , collateralIlliquid] = await Promise.all([
         assertPositionNftHeldLive({
           publicClient,
@@ -2452,6 +2471,13 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         address,
         { failClosed: true },
       );
+      await assertCollateralTokenLive({
+        client: publicClient,
+        diamond: walletChain.diamondAddress,
+        loanId: Number(row.loanId),
+        expected: row,
+        onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+      });
       [, saleState, swapOrder, liveMax, paused, liveRefi] = await Promise.all([
         assertPositionNftHeldLive({
           publicClient,

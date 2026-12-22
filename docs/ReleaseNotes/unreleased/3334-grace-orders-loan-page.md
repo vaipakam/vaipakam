@@ -9,3 +9,5 @@ A holder's own order holds back repayment, interest payments and added collatera
 In the indexer, an order that ended stays ended when its posting is read again. Only a later posting opens it, and an earlier ending never ends a later posting.
 
 No contract and no movement of funds changes.
+
+The loan page keeps the loan's tokens up to date while it is open. A loan's collateral can be exchanged for another token, so the page reads the tokens again with every refresh of the loan. If the collateral token changes, amounts already typed for it are cleared, and adding or taking back collateral checks the token once more before the wallet is asked to sign.

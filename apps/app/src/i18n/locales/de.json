@@ -2797,6 +2797,7 @@
       "assetPaused": "Eines der Assets dieses Geschäfts ist vorübergehend vom Protokoll pausiert, daher kann diese Aktion gerade nicht durchgeführt werden. Es wurde nichts gesendet — bitte versuchen Sie es später erneut.",
       "positionMoved": "Diese Position wird nicht mehr von der verbundenen Wallet gehalten (sie wurde möglicherweise übertragen oder bereits beansprucht). Es wurde nichts gesendet — aktualisieren Sie die Seite, um den aktuellen Stand zu sehen.",
       "collateralNotPriced": "Die Sicherheiten dieses Kredits werden derzeit nicht vom Protokoll bepreist, daher sind Sicherheiten-Aufstockungen dafür nicht verfügbar. Es wurde nichts gesendet.",
+      "collateralTokenChanged": "Der Sicherheiten-Token dieses Kredits hat sich geändert, während die Seite geöffnet war. Es wurde nichts gesendet. Prüfe die Zahlen und gib den Betrag erneut ein.",
       "pastGrace": "Dieser Kredit hat sein Fälligkeitsdatum und seine Nachfrist überschritten, daher ist die Rückzahlung auf der Blockchain geschlossen — jetzt greift das Ausfallverfahren. Es wurde nichts gesendet.",
       "loanAlreadySettled": "Dieser Kredit scheint on-chain bereits abgewickelt zu sein — es wurde nichts gesendet. Aktualisieren Sie die Seite gleich noch einmal, um den endgültigen Stand zu sehen.",
       "nothingToClaim": "Für diese Seite gibt es auf der Blockchain gerade nichts anzufordern — die Auszahlung ist möglicherweise null oder wurde bereits abgeholt. Es wurde nichts gesendet.",
