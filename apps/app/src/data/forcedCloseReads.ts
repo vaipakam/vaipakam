@@ -294,15 +294,6 @@ export function forcedCloseReadPlan(input: {
   return plan;
 }
 
-/**
- * Read the aggregate back into facts. A failed slot is `undefined` for its
- * field and touches nothing else — the independence the per-query design
- * had, kept.
- *
- * A slot count that does not match the plan is a programming error, not a
- * chain answer, and is thrown rather than mapped: zipping a short or long
- * list by position would assign facts to the wrong fields silently.
- */
 /** `LibVaipakam.CollateralKind.Basket`. */
 const COLLATERAL_KIND_BASKET = 1;
 
@@ -316,6 +307,15 @@ function basketFrom(answer: unknown, singleAsset: unknown): boolean | undefined 
   return typeof singleAsset === 'string' && singleAsset.toLowerCase() !== ZERO_ADDRESS ? false : undefined;
 }
 
+/**
+ * Read the aggregate back into facts. A failed slot is `undefined` for its
+ * field and touches nothing else — the independence the per-query design
+ * had, kept.
+ *
+ * A slot count that does not match the plan is a programming error, not a
+ * chain answer, and is thrown rather than mapped: zipping a short or long
+ * list by position would assign facts to the wrong fields silently.
+ */
 export function forcedCloseFacts(
   plan: readonly ForcedCloseReadEntry[],
   slots: readonly MulticallSlot[],

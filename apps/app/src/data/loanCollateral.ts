@@ -17,6 +17,7 @@ import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
+import { tipAware } from '../chain/railHealth';
 import { useTokenMeta } from '../contracts/erc20';
 import { isFunctionDoesNotExistRevert } from '@vaipakam/lib/contractRevert';
 import { AssetType } from '../lib/types';
@@ -105,8 +106,9 @@ export async function readLoanCollateral(
 
 /** The chain's answer for `row` (`loanCollateralShape`'s second argument), or
  *  undefined while there is none. Read only for a row whose single columns are
- *  empty; a top-up or a sale moves the legs, so the last answer counts only
- *  while its latest read succeeded. */
+ *  empty. A top-up or a sale by anyone moves the legs, so it is read again as
+ *  the loan's own live reads are, and the last answer counts only while its
+ *  latest read succeeded. */
 export function useChainCollateral(
   row: Pick<IndexedLoan, 'loanId' | 'assetType' | 'collateralAsset'> | undefined | null,
 ): LoanCollateral | undefined {
@@ -118,7 +120,7 @@ export function useChainCollateral(
     queryKey: ['loanLive', 'collateral', readChain.chainId, row?.loanId ?? 0],
     enabled,
     queryFn: () => readLoanCollateral(client!, readChain.diamondAddress, row!.loanId),
-    refetchInterval: (q) => (q.state.status === 'error' ? 30_000 : false),
+    refetchInterval: tipAware('loanLive', 60_000, Boolean(readChain.wsUrl)),
   });
   return enabled ? freshData(read) : undefined;
 }

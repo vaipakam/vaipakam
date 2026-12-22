@@ -42,6 +42,8 @@ const LOAN_STATUS_ACTIVE = 0;
 const LIQUIDITY_LIQUID = 0;
 /** `lib/types.AssetType.ERC20`. */
 const ASSET_ERC20 = 0;
+/** `LibVaipakam.CollateralKind.Basket`. */
+const COLLATERAL_KIND_BASKET = 1;
 
 /** `forcedCloseReads` price statuses (`OracleFacet.getAssetPriceStatus`). */
 const PRICE_STATUS_PRICED = 0;
@@ -107,6 +109,7 @@ export function forcedCloseReadPlan(input) {
       contract: { address: input.multicall3, abi: MULTICALL3_BLOCK_NUMBER_ABI, functionName: 'getBlockNumber' },
     },
     { key: 'loan', contract: { ...d, functionName: 'getLoanDetails', args: [input.loanId] } },
+    { key: 'collateral', contract: { ...d, functionName: 'getLoanCollateral', args: [input.loanId] } },
     { key: 'defaultable', contract: { ...d, functionName: 'isLoanDefaultable', args: [input.loanId] } },
     { key: 'sequencer', contract: { ...d, functionName: 'sequencerHealthy' } },
     { key: 'paused', contract: { ...d, functionName: 'paused' } },
@@ -143,6 +146,7 @@ export const FORCED_CLOSE_FACTS = Object.freeze([
   'consentFromBoth',
   'assetType',
   'collateralIsNft',
+  'collateralIsBasket',
   'defaultable',
   'sequencerHealthy',
   'paused',
@@ -214,6 +218,7 @@ export function forcedCloseFacts(plan, slots) {
       typeof loan?.riskAndTermsConsentFromBoth === 'boolean' ? loan.riskAndTermsConsentFromBoth : undefined,
     assetType: principalType === undefined ? undefined : principalType === ASSET_ERC20 ? 'erc20' : 'rental',
     collateralIsNft: collateralType === undefined ? undefined : collateralType !== ASSET_ERC20,
+    collateralIsBasket: basketFrom(ok.get('collateral'), loan?.collateralAsset),
     defaultable: bool('defaultable'),
     sequencerHealthy: bool('sequencer'),
     paused: bool('paused'),
@@ -240,6 +245,15 @@ export function forcedCloseFacts(plan, slots) {
         ? ltvRaw > riskRaw[0]
         : undefined,
   };
+}
+
+/** `forcedCloseReads.basketFrom`: the view's own answer, or, when it did not
+ *  answer, a named single collateral asset, which a basket never has. */
+function basketFrom(answer, singleAsset) {
+  if (Array.isArray(answer) && (typeof answer[0] === 'number' || typeof answer[0] === 'bigint')) {
+    return Number(answer[0]) === COLLATERAL_KIND_BASKET;
+  }
+  return typeof singleAsset === 'string' && singleAsset.toLowerCase() !== ZERO_ADDRESS ? false : undefined;
 }
 
 /** `forcedCloseReads.pairPriceOf`: the pair's price as the default reads
@@ -287,10 +301,14 @@ export function decideForcedClose(input) {
   if (!input.active) return 'not-applicable';
   if (input.paused === true) return 'blocked-paused';
   if (input.paused === undefined) return 'unknown';
-  if (input.lenderKycAdmitted === false) return 'blocked-kyc';
-  if (input.lenderKycAdmitted === undefined) return 'unknown';
+  if (input.collateralIsBasket === undefined) return 'unknown';
+  if (!input.collateralIsBasket) {
+    if (input.lenderKycAdmitted === false) return 'blocked-kyc';
+    if (input.lenderKycAdmitted === undefined) return 'unknown';
+  }
   if (input.defaultable === undefined) return 'unknown';
   if (!input.defaultable) return 'not-yet';
+  if (input.collateralIsBasket) return 'basket-elsewhere';
   if (input.sequencerHealthy === false) return 'blocked-sequencer';
   if (input.sequencerHealthy === undefined) return 'unknown';
   if (input.internalMatchCandidate === undefined) return 'unknown';
@@ -351,6 +369,7 @@ const VIEW_OF = Object.freeze({
   consentFromBoth: 'getLoanDetails',
   assetType: 'getLoanDetails',
   collateralIsNft: 'getLoanDetails',
+  collateralIsBasket: 'getLoanCollateral',
   defaultable: 'isLoanDefaultable',
   sequencerHealthy: 'sequencerHealthy',
   paused: 'paused',

@@ -54,8 +54,8 @@ function HandedSliceLine({ slice }: { slice: HandedSlice }) {
       {copy.basketSlices.arrivedShort(
         show(slice.arrived),
         show(slice.amount),
-        show(slice.amount - slice.arrived),
         meta.data.symbol,
+        show(slice.amount - slice.arrived),
       )}
     </li>
   );

@@ -85,7 +85,7 @@ describe('what a collection did', () => {
         outcome={{ handedOver: [{ asset: TOKEN, amount: 10n, arrived: 9n }], kept: [{ asset: TOKEN, amount: 3n }] }}
       />,
     );
-    expect(el.textContent).toContain(copy.basketSlices.arrivedShort('9', '10', '1', SYMBOL));
+    expect(el.textContent).toContain(`9 of 10 ${SYMBOL} arrived. The token kept back 1 ${SYMBOL} on the move`);
     expect(el.textContent).toContain(copy.basketSlices.keptIntro);
     expect(el.textContent).not.toContain(copy.basketSlices.allCollected);
   });
