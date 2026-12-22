@@ -14435,11 +14435,12 @@ library LibVaipakam {
         uint256 cap = SCREEN_READ_GAS;
         // Memory-safe: the 36-byte input and the one-word answer use only the
         // scratch space (0x00-0x3f), and no returned data is copied past it.
+        // `who` is masked to its 160 bits, so the word sent is always an address.
         // The call is bound first: Yul evaluates arguments right to left, so a
         // `returndatasize()` beside it would read the size before the call.
         assembly ("memory-safe") {
             mstore(0x00, question)
-            mstore(0x04, who)
+            mstore(0x04, and(who, 0xffffffffffffffffffffffffffffffffffffffff))
             let ok := staticcall(cap, oracle, 0x00, 0x24, 0x00, 0x20)
             if and(ok, eq(returndatasize(), 0x20)) { answer := mload(0x00) }
         }

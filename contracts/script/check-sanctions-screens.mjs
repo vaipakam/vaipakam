@@ -183,11 +183,6 @@ export const REGISTRY_SITES = [
 /** Every closing-rule or raw screen read, with why it may pass on an outage. */
 export const LENIENT_SITES = [
   {
-    site: "src/AggregatorAdapterImplementation.sol:AggregatorAdapterImplementation._openingBlocked",
-    uses: 1,
-    reason: "The adapter's strict opening read: Unavailable refuses (raw status read by design).",
-  },
-  {
     site: "src/AggregatorAdapterImplementation.sol:AggregatorAdapterImplementation._screenPrincipalForExit",
     uses: 1,
     reason: "The principal's own withdrawal from the adapter: a withdrawal stays open on an outage.",
@@ -201,16 +196,6 @@ export const LENIENT_SITES = [
     site: "src/facets/AddCollateralFacet.sol:AddCollateralFacet._addCollateral",
     uses: 1,
     reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
-  },
-  {
-    site: "src/facets/BasketMatchFacet.sol:BasketMatchFacet.previewBasketMatch",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
-    site: "src/facets/BasketSlotMatchFacet.sol:BasketSlotMatchFacet.previewBasketSlot",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
@@ -263,16 +248,6 @@ export const LENIENT_SITES = [
     reason: "The instruction only sells to close or reduce a loan; its runs are close-outs.",
   },
   {
-    site: "src/facets/FlashLoanFacet.sol:FlashLoanFacet._screenBlocked",
-    uses: 1,
-    reason: "Strict per-source read: a source lender is drawn only on a clean read; flagged or unavailable is skipped.",
-  },
-  {
-    site: "src/facets/IntentPreviewFacet.sol:IntentPreviewFacet.previewIntent",
-    uses: 2,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
     site: "src/facets/LenderIntentFacet.sol:LenderIntentFacet.setLenderIntentPriority",
     uses: 1,
     reason: "Ordering only, no new commitment.",
@@ -323,11 +298,6 @@ export const LENIENT_SITES = [
     reason: "Routing of a cancelled offer's refund, not a refusal.",
   },
   {
-    site: "src/facets/MatchPreviewFacet.sol:MatchPreviewFacet.previewMatch",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
     site: "src/facets/OfferParallelSaleFacet.sol:OfferParallelSaleFacet._syncRecipientFlag",
     uses: 1,
     reason: "Records the recipient's screen state for routing, raw by design.",
@@ -336,21 +306,6 @@ export const LENIENT_SITES = [
     site: "src/facets/OfferParallelSaleFacet.sol:OfferParallelSaleFacet.postParallelSaleListing",
     uses: 1,
     reason: "A lender's exit listing; the buyer is screened strictly at the fill.",
-  },
-  {
-    site: "src/facets/OfferPreviewFacet.sol:OfferPreviewFacet._previewAcceptCore",
-    uses: 3,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
-    site: "src/facets/OfferPreviewFacet.sol:OfferPreviewFacet._signedBlock",
-    uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
-  },
-  {
-    site: "src/facets/OfferPriceGuardFacet.sol:OfferPriceGuardFacet._holderRefusal",
-    uses: 1,
-    reason: "Preview refusal list: reports a flag only; the entry refuses an outage itself.",
   },
   {
     site: "src/facets/PartialWithdrawalFacet.sol:PartialWithdrawalFacet.partialWithdrawCollateral",
@@ -373,14 +328,9 @@ export const LENIENT_SITES = [
     reason: "Screens the EXITING side of a handover (a close-out); the incoming borrower asks the strict screen.",
   },
   {
-    site: "src/facets/PrepayListingFacet.sol:PrepayListingFacet.assertOfferFillNotSanctioned",
-    uses: 1,
-    reason: "The fill of a borrower's repayment listing: a close-out.",
-  },
-  {
     site: "src/facets/ProfileFacet.sol:ProfileFacet.isSanctionedAddress",
     uses: 1,
-    reason: "The public fail-open read for outside readers; stated as such in its NatSpec.",
+    reason: "The public yes-or-no read for outside readers, by the remembering rule; its NatSpec says so.",
   },
   {
     site: "src/facets/ProfileFacet.sol:ProfileFacet.refreshSanctionsFlag",
@@ -405,7 +355,7 @@ export const LENIENT_SITES = [
   {
     site: "src/facets/SaleExitVerdictFacet.sol:SaleExitVerdictFacet._classify",
     uses: 2,
-    reason: "Mirrors the lender-exit entries, which screen fail-open (an exit is a close-out for the seller).",
+    reason: "Mirrors the lender-exit entries, which ask the remembering rule (an exit is a close-out for the seller).",
   },
   {
     site: "src/facets/SellerClaimFacet.sol:SellerClaimFacet.claimAsSeller",
@@ -433,6 +383,11 @@ export const LENIENT_SITES = [
     reason: "Plan of a top-up that cures an open loan.",
   },
   {
+    site: "src/facets/VaultDepositoryFacet.sol:VaultDepositoryFacet.adoptUntracked",
+    uses: 1,
+    reason: "The declared source on the own list: only that list registers a source; the whole screen is asked after it.",
+  },
+  {
     site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.getOrCreateUserVault",
     uses: 2,
     reason: "A vault holds what a wallet is owed; every opening step that uses it asks the strict screen.",
@@ -456,11 +411,6 @@ export const LENIENT_SITES = [
     site: "src/libraries/LibNotificationFee.sol:LibNotificationFee._requireClearedPayer",
     uses: 1,
     reason: "A paid notice for an open position; raw status read by design.",
-  },
-  {
-    site: "src/libraries/LibOfferMatch.sol:LibOfferMatch.previewIntent",
-    uses: 2,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/libraries/LibPrepayListingWiring.sol:LibPrepayListingWiring.assertListingAuthorized",
@@ -515,32 +465,22 @@ export const LENIENT_SITES = [
   {
     site: "src/libraries/LibVaipakam.sol:LibVaipakam._assertNotSanctioned",
     uses: 1,
-    reason: "The fail-open gate itself.",
+    reason: "The closing rule's own gate.",
   },
   {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertMayOpenScreen",
+    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertNotSanctionedFailClosed",
     uses: 1,
-    reason: "The strict gate itself.",
+    reason: "The release of a frozen claim: refuses on an unreadable or unset list, so nothing passes on an outage.",
+  },
+  {
+    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertOwnerOwnListingClear",
+    uses: 1,
+    reason: "The owner wallet's own listing, for the steps that pay an account's recovery address (#4379); refuses an outage where the step needs a clear read.",
   },
   {
     site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertSettingScreen",
     uses: 1,
-    reason: "The setting gate: its narrowing branch is fail-open by rule.",
-  },
-  {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.openingScreenBlocks",
-    uses: 1,
-    reason: "The strict gate's bool twin.",
-  },
-  {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.openingScreenRefusal",
-    uses: 1,
-    reason: "The strict gate's refusal-data twin.",
-  },
-  {
-    site: "src/libraries/LibVaipakam.sol:LibVaipakam.positionMovePartyBlocked",
-    uses: 1,
-    reason: "The fail-closed position-move gate's own read.",
+    reason: "The setting gate: a narrowing setting asks the closing rule.",
   },
   {
     site: "src/libraries/LibVaipakam.sol:LibVaipakam.recipientBarredRead",
