@@ -271,6 +271,19 @@ describe('a nonce after a switch', () => {
     expect(await keeperTxPending(client, account.address, CHAIN)).toMatch(/keeper-tx-pending \(1/);
   });
 
+  it('defers a waiting send after a late handover before any read of its own can fail', async () => {
+    const s = providers();
+    const wallet = walletOver(s);
+    await queued(wallet, 1n);
+    clock += FLOOR_TTL_MS;
+    s.down.add('A');
+    await expect(queued(wallet, 2n)).rejects.toThrow();
+    // The first of the two hands nonce 0 over; every pending count after that faults.
+    s.say = (_at, method, params) => (method === 'eth_getTransactionCount' && params[1] === 'pending' && s.pool.B.has(0) ? { status: 503 } : null);
+    const [one, two] = await Promise.allSettled([queued(wallet, 2n), queued(wallet, 3n)]);
+    for (const r of [one, two]) expect(r).toMatchObject({ status: 'rejected', reason: expect.any(EarlierSendHandedOver) });
+  });
+
   it('defers when a later earlier send faults after a late handover', async () => {
     const s = providers();
     const wallet = walletOver(s);

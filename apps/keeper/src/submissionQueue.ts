@@ -246,6 +246,7 @@ export async function withSubmissionSlot<T>(
   assertFiniteDeadline(notAfterMs, 'withSubmissionSlot');
   const key = keyOf(chainId, address);
   const lateWhenAsked = lateHandovers(chainId, address);
+  const handedLate = () => lateHandovers(chainId, address) !== lateWhenAsked;
   const previous = tails.get(key) ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((resolve) => {
@@ -262,6 +263,9 @@ export async function withSubmissionSlot<T>(
     if (now() >= notAfterMs) {
       throw new SendPastDeadline(`send refused at its turn: the run's deadline passed while it waited — next run`);
     }
+    // Before anything that can fail: a read's fault would let the caller try
+    // its next route in this run, whose slot starts counting from now.
+    if (handedLate()) throw handedOver();
     // #3240 — the chain's route, before anything is read or signed: settings
     // that cannot be read send nothing.
     const route = armedSubmissionRoute(chainId);
@@ -296,17 +300,13 @@ export async function withSubmissionSlot<T>(
     // A provider this process did not hand an earlier public send to says
     // nothing about it, so it is given the same bytes before its count is
     // believed (#4921), and the send's window starts then.
-    const handedLate = () => lateHandovers(chainId, address) !== lateWhenAsked;
     try {
       await reofferPublic({ client: wallet, chainId, address, pending, now, guard: () => mayBroadcast(chainId, notAfterMs, now) });
     } catch (err) {
-      // A late handover outranks a fault after it: the fault would let the
-      // caller try its next route in this run.
+      // A late handover outranks a fault after it, for the same reason.
       if (!handedLate()) throw err;
     }
-    if (handedLate()) {
-      throw new EarlierSendHandedOver('send refused at its turn: an earlier send was handed to a provider after its window had ended — next run');
-    }
+    if (handedLate()) throw handedOver();
     // The send record's own window counts beside the floor's, so a send handed
     // over is held whatever its floor says.
     const recent = new Set(recentPublicNonces(chainId, address, pending, now));
@@ -354,6 +354,11 @@ export async function withSubmissionSlot<T>(
     release();
     if (tails.get(key) === tail) tails.delete(key);
   }
+}
+
+/** A send put off because an earlier one was handed over late. */
+function handedOver(): EarlierSendHandedOver {
+  return new EarlierSendHandedOver('send refused at its turn: an earlier send was handed to a provider after its window had ended — next run');
 }
 
 /** The last checks before one more broadcast of bytes signed earlier: the
