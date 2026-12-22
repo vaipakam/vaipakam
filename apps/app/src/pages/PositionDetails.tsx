@@ -3656,7 +3656,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   youReceive:
                     row.status === 'fallback_pending'
                       ? copy.positions.details.addCollateral.receiveFallbackCure
-                      : copy.positions.details.addCollateral.receiveSafer,
+                      : risk.data?.priced && !risk.isError
+                        ? copy.positions.details.addCollateral.receiveSafer
+                        : copy.positions.details.addCollateral.receiveMoreCollateral,
                   youLock: copy.positions.details.addCollateralReceipt(collateralInput, collateral.symbol),
                   youMayOwe: copy.positions.details.addCollateral.oweNothingMore,
                   youCanLose:

@@ -81,13 +81,13 @@ describe('the bar, live', () => {
 
 describe('openingNotice', () => {
   it('says why an opening waits, and nothing while the first check runs', () => {
-    expect(openingNotice({ opening: 'unread', ready: false })).toBeNull();
-    expect(openingNotice({ opening: 'clean', ready: true })).toBeNull();
-    expect(openingNotice({ opening: 'flagged', ready: true })).toBe(copy.sanctions.line2);
-    expect(openingNotice({ opening: 'unavailable', ready: true })).toBe(
+    expect(openingNotice({ opening: 'unread', openingReady: false })).toBeNull();
+    expect(openingNotice({ opening: 'clean', openingReady: true })).toBeNull();
+    expect(openingNotice({ opening: 'flagged', openingReady: true })).toBe(copy.sanctions.line2);
+    expect(openingNotice({ opening: 'unavailable', openingReady: true })).toBe(
       copy.errors.openingScreenUnavailable,
     );
-    expect(openingNotice({ opening: 'unread', ready: true })).toBe(copy.checks.sanctionsUnread);
+    expect(openingNotice({ opening: 'unread', openingReady: true })).toBe(copy.checks.sanctionsUnread);
   });
 });
 
