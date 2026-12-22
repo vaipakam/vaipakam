@@ -14,10 +14,20 @@ export type { OfferTermView };
 export function useOfferTermView(
   offer: TermFields | null | undefined,
 ): OfferTermView | null {
-  const [now, setNow] = useState(() => nowSeconds());
   // stored-term: handed straight to offerTermView below with its date.
   const durationDays = offer?.durationDays;
   const dueBy = offer?.dueBy ?? null;
+  // The clock is kept with the offer it was read for. An offer whose term or
+  // date changed is resolved at a fresh clock in the same render (React's
+  // "adjust state when a prop changes" pattern), so a switched offer never
+  // shows a term read at an older time, and no effect has to set state.
+  const termKey = `${String(durationDays)}|${String(dueBy)}`;
+  const [clock, setClock] = useState(() => ({ termKey, now: nowSeconds() }));
+  let now = clock.now;
+  if (clock.termKey !== termKey) {
+    now = nowSeconds();
+    setClock({ termKey, now });
+  }
   const view = useMemo(
     () => (durationDays === undefined ? null : offerTermView({ durationDays, dueBy }, now)),
     [durationDays, dueBy, now],
@@ -27,12 +37,11 @@ export function useOfferTermView(
     if (changesAt === null) return;
     const waitMs = Math.max(0, Number(changesAt - nowSeconds()) * 1000);
     // A timer longer than the platform's limit fires at once; re-arm then.
-    const id = setTimeout(() => setNow(nowSeconds()), Math.min(waitMs, 2 ** 31 - 1));
+    const id = setTimeout(
+      () => setClock((c) => ({ termKey: c.termKey, now: nowSeconds() })),
+      Math.min(waitMs, 2 ** 31 - 1),
+    );
     return () => clearTimeout(id);
   }, [changesAt, now]);
-  // An offer switched in the same render resolves at the current clock.
-  useEffect(() => {
-    setNow(nowSeconds());
-  }, [durationDays, dueBy]);
   return view;
 }
