@@ -53,3 +53,15 @@ test('receipt loan terms match both exported opening events',()=>{
     assert.deepEqual(e.inputs.map(i=>!!i.indexed), ref.inputs.map((i:{indexed:boolean})=>!!i.indexed))
   }
 })
+
+import { related, results, sections, terms } from '../src/help/navigation.ts'
+test('guide sections cover all links and search includes glossary aliases', () => {
+  for (const id of topicIds) {
+    assert.ok(sections[id.split('/')[0]])
+    assert.ok(!related(id).includes(id))
+    for (const key of related(id)) assert.ok(topics[key])
+  }
+  assert.ok(results('pay back').includes('borrowing/repayment'))
+  assert.deepEqual(terms('missing-abc'), [])
+  assert.equal(results('').length, topicIds.length)
+})

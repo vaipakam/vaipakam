@@ -567,7 +567,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             </div>
           </>
         ) : page === 'guide' ? (
-          <Guide key={id} path={[id,payload].filter(Boolean).join('/')} />
+          <Guide path={[id,payload].filter(Boolean).join('/')} />
         ) : page === 'insights' ? (
           <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}<Help topic="markets/insights"/></h1>
           <Overview books={networks.all} title={t('Protocol overview')} /></>

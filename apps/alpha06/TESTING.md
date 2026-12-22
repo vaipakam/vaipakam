@@ -332,6 +332,9 @@ In Market activity check descending opening times and network-specific links. In
 
 ### Vault activity and contextual help
 
+From the guide, search for pay back, open a glossary definition and its matching article, follow a related link and return to results. Check an unknown search and direct links.
+
+
 For each test network, check Portfolio → Vault and My activity at 375 and 1280 pixels. A confirmed addition updates the available balance and shows one “Vault funded” receipt in this tab. Filter out the network and restore it. Once indexed, the same hash must appear once, including after reload. Only Base Sepolia accepts an explicit index refresh hint. Record the receipt and index timestamps separately. Use the local fork for repeat runs.
 
 In Settings check all three appearance choices and change language in both directions. Open the Explore markets info icon. The brief keeps the page readable, “How it works” opens the matching guide article, and Escape returns focus.
