@@ -5697,7 +5697,6 @@
     "NotDailyYet": "Daily deduction अभी due नहीं है — 24 घंटे बीतने तक प्रतीक्षा करें।",
     "NotNFTRental": "यह कार्रवाई केवल NFT rental loans पर लागू होती है।",
     "BasketSlicesNone": "इस लोन में इसके ऋणदाता के लिए रखा गया संपार्श्विक का कोई हिस्सा नहीं है, इसलिए यहाँ दावा करने को कुछ नहीं है।",
-    "PartialRepayWorsensHealthFactor": "यह partial repayment loan health factor को सुधारने के बजाय घटा देगा। Partial repay HF खराब नहीं कर सकता — amount adjust करें और retry करें।",
     "PartialSwapWorsensHealthFactor": "यह collateral swap-to-repay loan health factor को सुधारने के बजाय घटा देगा। Swap को ऐसा adjust करें कि HF खराब न हो।",
     "BasketNotSupported": "यह ऋण, ऑफ़र या Auto-lend स्लॉट कई संपार्श्विक परिसंपत्तियों की एक बास्केट रखता है, और यह चरण केवल एक ही संपार्श्विक परिसंपत्ति पर काम करता है।",
     "NotDefaultedYet": "Loan अभी defaulted नहीं है — grace period expire नहीं हुआ है।",

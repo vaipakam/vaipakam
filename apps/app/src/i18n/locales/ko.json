@@ -5697,7 +5697,6 @@
     "NotDailyYet": "daily deduction이 아직 due가 아닙니다. 24시간이 지날 때까지 기다리세요.",
     "NotNFTRental": "이 작업은 NFT rental loans에만 적용됩니다.",
     "BasketSlicesNone": "이 대출에는 대출자를 위해 보관된 담보 몫이 없으므로 여기서 청구할 것이 없습니다.",
-    "PartialRepayWorsensHealthFactor": "이 partial repayment는 loan health factor를 개선하지 않고 낮춥니다. partial repay는 HF를 악화시키면 안 됩니다. amount를 조정하고 다시 시도하세요.",
     "PartialSwapWorsensHealthFactor": "이 collateral swap-to-repay는 loan health factor를 개선하지 않고 낮춥니다. HF가 악화되지 않도록 swap을 조정하세요.",
     "BasketNotSupported": "이 대출, 오퍼 또는 Auto-lend 슬롯은 여러 담보 자산으로 된 바스켓을 보유하고 있으며, 이 단계는 단일 담보 자산에서만 작동합니다.",
     "NotDefaultedYet": "loan이 아직 defaulted되지 않았습니다. grace period가 끝나지 않았습니다.",
