@@ -12,7 +12,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHAINS } from '../../../contracts/script/deploy-plan.mjs';
+import { CHAINS, launchAssetProblems } from '../../../contracts/script/deploy-plan.mjs';
 import { isEntryPoint } from './entry-point.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -26,15 +26,16 @@ export const desiredFiles = (dir = DESIRED_DIR) =>
     .sort()
     .map((f) => ({ file: f, d: JSON.parse(readFileSync(join(dir, f), 'utf8')) }));
 
-/** The JSON text for these files. A chain is named by one file only. */
+/** The JSON text for these files, each held to the deploy plan's own rule for
+ *  the list. A chain is named by one file only. */
 export function render(files) {
   const chains = {};
   for (const { file, d } of files) {
+    const problems = launchAssetProblems(d);
+    if (problems.length) throw new Error(`${file}: ${problems.join('; ')}`);
     for (const [slug, assets] of Object.entries(d.keeper?.launchAssets ?? {})) {
-      const id = CHAINS[slug]?.chainId;
-      if (!id) throw new Error(`${file}: keeper.launchAssets names ${slug}, a chain the deploy scripts do not know`);
+      const id = CHAINS[slug].chainId;
       if (Object.hasOwn(chains, id)) throw new Error(`${file}: another desired-state file already names the launch assets of ${slug}`);
-      if (!Array.isArray(assets) || !assets.length || assets.some((a) => !/^0x[0-9a-fA-F]{40}$/.test(a))) throw new Error(`${file}: keeper.launchAssets.${slug} must be a list of asset addresses`);
       chains[id] = assets;
     }
   }

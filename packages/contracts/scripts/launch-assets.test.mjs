@@ -4,11 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { launchAssetProblems } from '../../../contracts/script/deploy-plan.mjs';
 import { OUT, desiredFiles, render } from './build-launch-assets.mjs';
 
 const A = `0x${'a1'.repeat(20)}`;
 const B = `0x${'B2'.repeat(20)}`;
-const file = (launchAssets, name = 'x.desired.json') => ({ file: name, d: { keeper: { launchAssets } } });
+const file = (launchAssets, name = 'x.desired.json') => ({
+  file: name,
+  d: { network: 'testnet', chains: { 'base-sepolia': {}, 'arb-sepolia': {} }, keeper: { launchAssets } },
+});
 
 test('launchAssets.json is what the desired-state files name', () => {
   assert.ok(desiredFiles().length > 0);
@@ -20,8 +24,22 @@ test('each chain keeps its own list, keyed by chain id', () => {
   assert.deepEqual(chains, { 84532: [A, B], 421614: [B] });
 });
 
-test('a list that cannot be placed is refused', () => {
-  assert.throws(() => render([file({ mars: [A] })]), /mars, a chain the deploy scripts do not know/);
+test('a list the deploy plan refuses is never published, and a chain is named once', () => {
+  const bad = [
+    { mars: [A] },
+    { 'op-sepolia': [A] }, // a known chain, but not one of this file's
+    { 'base-sepolia': [] },
+    { 'base-sepolia': ['0x12'] },
+    { 'base-sepolia': [`0x${'0'.repeat(40)}`] },
+    { 'base-sepolia': [A, A.toUpperCase().replace('0X', '0x')] },
+  ].map((l) => file(l));
+  const unnamed = file({});
+  unnamed.d.network = 'mainnet';
+  unnamed.d.keeper.armed = { 'base-sepolia': ['CONFIDENCE_READING_ENABLED'] };
+  for (const f of [...bad, unnamed]) {
+    const [problem] = launchAssetProblems(f.d);
+    assert.ok(problem);
+    assert.throws(() => render([f]), (e) => e.message.includes(problem));
+  }
   assert.throws(() => render([file({ 'base-sepolia': [A] }), file({ 'base-sepolia': [A] })]), /already names/);
-  for (const bad of [[], ['0x12'], 'x']) assert.throws(() => render([file({ 'base-sepolia': bad })]), /must be a list/);
 });
