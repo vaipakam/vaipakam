@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
+import {LibAssetKind} from "../src/libraries/LibAssetKind.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
 import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
@@ -394,6 +396,96 @@ contract RateAuctionTest is SetupTest {
         vm.prank(taker);
         vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.RateAuctionEnded.selector, id, endAt));
         RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+    }
+
+    /// AUC-013, PLT-065: adding collateral is screened as an opening whatever
+    /// pays for it. Here the vault already holds the whole amount.
+    function test_addCollateral_fromTheVault_isScreened() public {
+        uint256 freed = _open(_req());
+        vm.prank(taker);
+        RateAuctionFacet(address(diamond)).cancelRateAuction(freed);
+        uint256 id = _open(_req());
+        uint256 posted = _view(id).auction.collateralPosted;
+        ERC20Mock(mockCollateralERC20).mint(taker, 1 ether);
+        vm.prank(taker);
+        VaultDepositoryFacet(address(diamond)).depositToVault(0, mockCollateralERC20, 0, 1 ether);
+
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(taker, true);
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSignature("SanctionedAddress(address)", taker));
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+
+        m.setFlagged(taker, false);
+        m.setRevertOnRead(true);
+        vm.prank(taker);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+
+        m.setRevertOnRead(false);
+        vm.prank(taker);
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+        assertEq(_view(id).auction.collateralPosted, posted + 1 ether);
+    }
+
+    /// PLT-065: every step that sets money aside (open, add, bid, improve) is
+    /// refused to a flagged wallet and while the list cannot be read.
+    function test_everyFundingStep_isScreened() public {
+        uint256 id = _open(_req());
+        uint256 bidId = _bid(bidderA, id, SMALL, 1_000);
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(taker, true);
+        m.setFlagged(bidderA, true);
+        _expectFundingRefused(id, bidId, true);
+        m.setFlagged(taker, false);
+        m.setFlagged(bidderA, false);
+        m.setRevertOnRead(true);
+        _expectFundingRefused(id, bidId, false);
+    }
+
+    function _expectFundingRefused(uint256 id, uint256 bidId, bool flagged) internal {
+        bytes memory unread = abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        bytes memory byTaker = flagged ? abi.encodeWithSignature("SanctionedAddress(address)", taker) : unread;
+        bytes memory byBidder = flagged ? abi.encodeWithSignature("SanctionedAddress(address)", bidderA) : unread;
+        RateAuctionFacet a = RateAuctionFacet(address(diamond));
+        uint256 until = vm.getBlockTimestamp() + 1;
+        RateAuctionFacet.OpenRequest memory r = _req();
+        vm.prank(taker);
+        vm.expectRevert(byTaker);
+        a.openRateAuction(r);
+        vm.prank(taker);
+        vm.expectRevert(byTaker);
+        a.addRateAuctionCollateral(id, 1 ether, until);
+        vm.prank(bidderA);
+        vm.expectRevert(byBidder);
+        a.bidRateAuction(id, SMALL, 900, until, true, true);
+        vm.prank(bidderA);
+        vm.expectRevert(byBidder);
+        a.improveRateAuctionBid(bidId, 900, 1 ether, until, true);
+    }
+
+    /// PLT-110: an asset that answers as an NFT is on neither side of an
+    /// auction, asked when it opens and at every bid.
+    function test_refusal_anNftOnEitherSide() public {
+        uint256 id = _open(_req());
+        address[2] memory sides = [mockERC20, mockCollateralERC20];
+        for (uint256 i; i < 2; ++i) {
+            vm.mockCall(sides[i], abi.encodeWithSignature("supportsInterface(bytes4)", bytes4(0x80ac58cd)), abi.encode(true));
+            bytes memory err = abi.encodeWithSelector(LibAssetKind.AssetNotOfStatedKind.selector, sides[i], uint8(0));
+            RateAuctionFacet.OpenRequest memory r = _req();
+            vm.prank(taker);
+            vm.expectRevert(err);
+            RateAuctionFacet(address(diamond)).openRateAuction(r);
+            uint256 until = vm.getBlockTimestamp() + 1;
+            vm.prank(bidderA);
+            vm.expectRevert(err);
+            RateAuctionFacet(address(diamond)).bidRateAuction(id, SMALL, 1_000, until, true, true);
+            vm.mockCall(sides[i], abi.encodeWithSignature("supportsInterface(bytes4)", bytes4(0x80ac58cd)), abi.encode(false));
+        }
     }
 
     // ─── Bidding (AUC-030 to AUC-040) ─────────────────────────────────────

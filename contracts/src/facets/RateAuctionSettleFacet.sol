@@ -15,7 +15,13 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
+import {OracleFacet} from "./OracleFacet.sol";
+import {RateAuctionFacet} from "./RateAuctionFacet.sol";
+import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
@@ -658,5 +664,56 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     {
         a = s.rateAuctions[auctionId];
         if (a.status == 0) revert RateAuctionNotFound(auctionId);
+    }
+
+    // ─── Admission ────────────────────────────────────────────────────────
+
+    /// @notice The refusals every party committing to an auction shares
+    ///         (AUC-016, AUC-035): the pair (two different ERC-20s, neither
+    ///         answering as an NFT, both liquid and priced, the asset lent not
+    ///         priced by an exchange rate), a flagged or locked account, a
+    ///         wallet not current on the Terms or on a closing network, a
+    ///         paused asset, and a pair the party's risk-access standing does
+    ///         not admit. Returns when `party` may commit; reverts with the
+    ///         first refusal otherwise.
+    /// @dev    The one host of the rule: `RateAuctionFacet`'s open, bid and
+    ///         improve and their previews self-call it, so refresh the two
+    ///         facets together. A view: it reads and holds nothing.
+    /// @param party           The borrower opening or the lender bidding.
+    /// @param lendingAsset    The auction's lending asset.
+    /// @param collateralAsset The auction's collateral asset.
+    function requireAuctionParty(address party, address lendingAsset, address collateralAsset) external view {
+        if (
+            lendingAsset == collateralAsset || lendingAsset == address(0) || collateralAsset == address(0)
+                || OracleFacet(address(this)).checkLiquidity(lendingAsset) != LibVaipakam.LiquidityStatus.Liquid
+                || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+        ) revert RateAuctionFacet.RateAuctionPairNotEligible(lendingAsset, collateralAsset);
+        LibAssetKind.requireFungible(lendingAsset);
+        LibAssetKind.requireFungible(collateralAsset);
+        // A token priced by an exchange rate may be collateral but never the
+        // asset lent (#3683): every loan the auction would open is refused
+        // at settle, so the open and each bid refuse it now.
+        LibPriceGuard.requireNotRatePricedLending(lendingAsset);
+        // An opening step: the strict screen, refused while it cannot be
+        // read (PLT-065).
+        LibVaipakam.assertMayOpenScreen(party);
+        LibProtectedAccount.requireCanOpen(party);
+        LibTerms.requireMayOpen(party);
+        LibFacet.requireAssetNotPaused(lendingAsset);
+        LibFacet.requireAssetNotPaused(collateralAsset);
+        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+            RiskAccessFacet(address(this)).requireActorMayTransact(
+                party,
+                LibRiskAccess.PairId({
+                    lendAsset: lendingAsset,
+                    lendType: LibVaipakam.AssetType.ERC20,
+                    lendTokenId: 0,
+                    collAsset: collateralAsset,
+                    collType: LibVaipakam.AssetType.ERC20,
+                    collTokenId: 0,
+                    prepayAsset: address(0)
+                })
+            );
+        }
     }
 }
