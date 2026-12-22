@@ -8,7 +8,7 @@ import { type Address, type Hex } from 'viem'
 import { type Network, chains, network, networkId, tokens } from './chains.ts'
 import { Badge, marketLink, type Books } from './Networks.tsx'
 import { exact, parse, pct, fees, type AssetOrder } from './model.ts'
-import { validNumber, checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
+import { cancelItem, validNumber, checkItem, collections, collectible, submitItem, type ItemReview } from './collectibles.ts'
 import { diamond, explorer } from './protocol.ts'
 import { useAccess, PairAccess } from './PairAccess.tsx'
 import { useWalletProvider } from './walletContext.ts'
@@ -435,123 +435,7 @@ function ItemGate({
   return <PairAccess state={state} account={account} connect={connect} />
 }
 
-import { settle, settlement } from './collectibles.ts'
-export function ManageItem({ account, id, borrower }: { account: Address; id: number; borrower: boolean }) {
-  const provider = useWalletProvider()
-  const [data, set] = useState<Awaited<ReturnType<typeof settlement>>>()
-  const [busy, wait] = useState(false)
-  const [message, say] = useState('')
-  const [hash, track] = useState<Hex>()
-  const [done, finish] = useState(false)
-  async function act() {
-    if (busy || !provider || done) return
-    wait(true)
-    say('Checking…')
-    track(undefined)
-    try {
-      if (!data) {
-        set(await settlement(account, provider, BigInt(id), borrower))
-        say('')
-        return
-      }
-      if (
-        data.provider !== provider ||
-        data.account !== account ||
-        data.borrower !== borrower ||
-        data.id !== BigInt(id)
-      )
-        throw Error()
-      await settle(data, (text, h) => {
-        say(text)
-        if (h) track(h)
-      })
-      say(
-        data.approved
-          ? 'Confirmed. Refresh Portfolio for the updated position.'
-          : 'Approved. Review the payment again.',
-      )
-      finish(data.approved)
-    } catch {
-      say('Could not verify this position or action. Check your wallet, balance and any receipt before retrying.')
-    } finally {
-      if (data) set(undefined)
-      wait(false)
-    }
-  }
-  return (
-    <div>
-      {data && (
-        <>
-          <p>
-            {network.name} · Loan #{id} · {String(data.quantity)} × {data.contract} #{String(data.token)}
-          </p>
-          {data.status !== 0 &&
-            (data.claim ? (
-              <p>
-                Recorded payout · {exact(data.claim.amount)} mUSDC · held payments {exact(data.claim.held)} mUSDC ·
-                surplus {exact(data.claim.surplus)} mUSDC. {data.claim.nft}{' '}
-                {!data.claim.available && 'Held payments cannot be released yet.'}
-              </p>
-            ) : (
-              <p role="alert">Claim details unavailable. Go back and recheck before claiming.</p>
-            ))}
-          <p>
-            {data.status
-              ? 'Claim the remaining proceeds to your vault and retire the position NFT. '
-              : data.rent
-                ? data.rental
-                  ? 'End usage now. Rent still due from prepayment ≈ ' +
-                    exact(data.rental.rent) +
-                    ' mUSDC. Expected refund to claim ≈ ' +
-                    exact(data.rental.refund) +
-                    ' mUSDC including unused buffer. Whole days apply, minimum one. Charges may change before confirmation. Late charge ≈ ' +
-                    exact(data.due) +
-                    ' mUSDC.'
-                  : 'Rent and refund unavailable. Go back and recheck.'
-                : 'Repay ≈ ' +
-                  exact(data.due) +
-                  ' mUSDC from wallet. Approval budget ' +
-                  exact(data.cap) +
-                  ' mUSDC includes interest headroom. A small allowance may remain.'}{' '}
-            Gas is extra.
-          </p>
-          <button disabled={busy} onClick={() => set(undefined)}>
-            Back
-          </button>
-        </>
-      )}
-      {!done && (
-        <button
-          disabled={
-            !provider ||
-            busy ||
-            (!!data?.status && !data.claim?.available) ||
-            (!!data?.rent && !data.status && !data.rental)
-          }
-          onClick={act}
-        >
-          {!data
-            ? 'Review #' + id
-            : data.status
-              ? 'Claim to vault'
-              : data.rent
-                ? 'Return NFT'
-                : !data.approved
-                  ? 'Approve payment'
-                  : 'Repay in full'}
-        </button>
-      )}
-      <span role="status">{message}</span>
-      {hash && (
-        <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
-          View receipt
-        </a>
-      )}
-    </div>
-  )
-}
-
-import { cancelItem } from './collectibles.ts'
+export {ManageItem} from './ItemPosition.tsx'
 export function CancelItem({ account, id }: { account: Address; id: number }) {
   const provider = useWalletProvider()
   const [state, set] = useState('idle')

@@ -81,7 +81,7 @@ try {
       '--fork-block-number',
       String(Number(cache.block.number)),
       '--accounts',
-      '3',
+      '4',
       '--mnemonic-random',
       '12',
       '--silent',

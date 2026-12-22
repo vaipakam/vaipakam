@@ -52,7 +52,7 @@ export async function run(url: string, browser?: Visit) {
   const pair = pairs.find((p) => p.id === 'mUSDC-WETH')!
   const t = { pair, amount: parseEther('100'), collateral: parseEther('0.08'), days: 3, apr: 600 }
   const accounts = (await call('eth_accounts')) as Address[]
-  assert.equal(accounts.length, 3)
+  assert.equal(accounts.length, 4)
   async function connect(account: Address) {
     if (!accounts.includes(account)) await call('anvil_impersonateAccount', [account])
     const provider = {

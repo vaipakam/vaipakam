@@ -1,3 +1,6 @@
+import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
+import { phase } from './positionRules.ts'
+import type { Abi } from 'viem'
 import { requireTokens, legs } from './tokenChecks.ts'
 import { returnQuote, type Rental } from './rental.ts'
 import { erc721Abi, erc1155Abi, erc20Abi, zeroAddress, type Address, type EIP1193Provider } from 'viem'
@@ -269,7 +272,7 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     !collections.some((c) => c.toLowerCase() === contract.toLowerCase()) ||
     !(rent || loan.collateralAssetType) ||
     ![0, 1, 2].includes(loan.status) ||
-    (!borrower && loan.status === 0) ||
+    (rent && !!loan.collateralAssetType) ||
     (rent ? loan.prepayAsset : loan.principalAsset).toLowerCase() !== assets.mUSDC.toLowerCase()
   )
     throw Error('Unsupported position')
@@ -306,9 +309,41 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     }
   }
   const claim = loan.status ? await claimPreview().catch(() => undefined) : undefined
-  const due = loan.status ? 0n : await read<bigint>('calculateRepaymentAmount')
+  const deadlines = loan.status === 0 ? await read<bigint[]>('getLoanDeadlines') : undefined
+  const stage = deadlines
+    ? phase(block.timestamp, deadlines[2], deadlines[3])
+    : loan.status === 1
+      ? 'Repaid'
+      : 'Defaulted'
+  const overdue = stage === 'Grace ended'
+  const due = loan.status || overdue ? 0n : await read<bigint>('calculateRepaymentAmount')
+  const daily = !!(
+    rent &&
+    deadlines &&
+    !overdue &&
+    loan.lastDeductTime >= loan.startTime &&
+    loan.lastDeductTime < loan.startTime + loan.durationDays * 86400n &&
+    block.timestamp >= loan.lastDeductTime + 86400n &&
+    loan.prepayAmount >= loan.principal
+  )
+  const canDefault =
+    overdue &&
+    (await client
+      .simulateContract({
+        account,
+        address: diamond,
+        abi: defaults as Abi,
+        functionName: 'triggerDefault',
+        args: [id, 0n, []],
+        blockNumber: block.number,
+      })
+      .then(
+        () => true,
+        () => false,
+      ))
   const cap = rent || !due ? 0n : due + (loan.principal * loan.interestRateBps * 600n) / 315360000000n + 1n
   const approved =
+    !borrower ||
     !cap ||
     (await client.readContract({
       address: assets.mUSDC,
@@ -324,6 +359,18 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     provider,
     id,
     borrower,
+    stage,
+    deadlines,
+    daily,
+    canDefault,
+    overdue,
+    principal: loan.principal,
+    rate: loan.interestRateBps,
+    prepay: loan.prepayAmount,
+    buffer: loan.bufferAmount,
+    last: loan.lastDeductTime,
+    block: block.number,
+    position: borrower ? loan.borrowerTokenId : loan.lenderTokenId,
     rent,
     contract,
     token: rent ? loan.tokenId : loan.collateralTokenId,
@@ -337,9 +384,38 @@ export async function settlement(account: Address, provider: EIP1193Provider, id
     time: block.timestamp,
   }
 }
-export async function settle(s: Awaited<ReturnType<typeof settlement>>, progress: Progress) {
+export async function settle(
+  s: Awaited<ReturnType<typeof settlement>>,
+  progress: Progress,
+  action: 'settle' | 'day' | 'default' = 'settle',
+) {
   const { account, provider, id, borrower } = s
   const now = await settlement(account, provider, id, borrower)
+  if (
+    s.status !== now.status ||
+    s.stage !== now.stage ||
+    now.time > s.time + 300n ||
+    s.contract !== now.contract ||
+    s.position !== now.position ||
+    s.token !== now.token ||
+    s.quantity !== now.quantity ||
+    s.principal !== now.principal ||
+    s.prepay !== now.prepay ||
+    s.buffer !== now.buffer ||
+    s.last !== now.last ||
+    s.deadlines?.[2] !== now.deadlines?.[2] ||
+    s.deadlines?.[3] !== now.deadlines?.[3]
+  )
+    throw Error('Review again')
+  if (action === 'day') {
+    if (!s.daily || !now.daily) throw Error('Daily charge unavailable.')
+    return sender(account, provider, progress)('autoDeductDaily', [id])
+  }
+  if (action === 'default') {
+    if (!s.canDefault || !now.canDefault) throw Error('Default unavailable.')
+    return sender(account, provider, progress, false, undefined, defaults as Abi)('triggerDefault', [id, 0n, []])
+  }
+  if (!s.status && (!borrower || s.overdue || (!s.rent && !s.due))) throw Error('Repayment unavailable.')
   if (
     (s.status &&
       (!s.claim?.available ||

@@ -1,3 +1,5 @@
+import { SalePermission } from './SalePermission.tsx'
+import { BuyerSearch } from './BuyerSearch.tsx'
 import { useState } from 'react'
 import { toFunctionSelector, zeroAddress } from 'viem'
 import { exact, pct } from './model.ts'
@@ -79,7 +81,10 @@ function Exit({ s, review }: Props) {
           <small>
             {exact(debt[0].principalOwed)} {coin} principal + {exact(debt[1])} interest · {pct(debt[0].rateBps)} APR
           </small>
-          <small>Interest can accrue before confirmation. The maximum can exceed the current debt. Only the amount owed is taken if lower.</small>
+          <small>
+            Interest can accrue before confirmation. The maximum can exceed the current debt. Only the amount owed is
+            taken if lower.
+          </small>
           {field('Maximum from vault · ' + coin, amount, setAmount)}
           <button onClick={() => review({ kind: 'repayAdvance', amount })}>Review advance repayment</button>
         </section>
@@ -116,6 +121,7 @@ function Exit({ s, review }: Props) {
                   <section>
                     {i === 0 ? (
                       <>
+                        <BuyerSearch s={s} review={review} />
                         <label>
                           Buyer source
                           <select
@@ -132,7 +138,7 @@ function Exit({ s, review }: Props) {
                           </select>
                         </label>
                         {kind === 1 ? field('Buy offer number', ref, setRef) : address}
-                        <button onClick={() => review({ kind: 'sell', source: { kind, ref, slot } })}>
+                        <button onClick={() => review({ kind: 'sell', sources: [{ kind, ref, slot }] })}>
                           Review sale
                         </button>
                       </>
@@ -233,7 +239,12 @@ export function Management({ s, review }: Props) {
               )}
             </>
           )}
-          {!p.borrower && <Exit s={s} review={review} />}
+          {!p.borrower && (
+            <>
+              <Exit s={s} review={review} />
+              <SalePermission s={s} review={review} />
+            </>
+          )}
         </>
       )}
       {loan.status === 4 && (

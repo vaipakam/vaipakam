@@ -379,8 +379,7 @@ export function NetworkPositions({
                     {l.deadlines?.pauseInForce ? ' · Paused · deadline may move' : ''}
                   </p>
                   {verified && n.id === networkId &&
-                    !!(l.assetType || l.collateralAssetType) &&
-                    (borrower || l.status !== 'active') && (
+                    !!(l.assetType || l.collateralAssetType) && (
                       <ManageItem
                         key={l.status + ':' + borrower}
                         account={owner as Address}

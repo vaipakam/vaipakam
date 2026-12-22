@@ -9,8 +9,8 @@ type Receipt = Pick<TransactionReceipt, 'transactionHash' | 'blockNumber' | 'fro
 }
 type Confirmation = { submission: string; opened: ReturnType<typeof openingTerms>; hash: string; block: bigint; title: string; at: number; change?: Change; changes?: Change[] }
 const names: Record<string, string> = {
-  createLoanSaleOffer: 'Position listed', sellNow:'Position sold', takeAdvance:'Advance taken', repayAdvance:'Advance repayment',
-  extendLoanInPlace:'Loan extended', triggerDefault:'Default check confirmed', finishFallbackInKind:'Fallback completed', claimAsLenderWithRetry:'Lender claim confirmed',
+  setSaleInstruction:'Sale instruction set', clearSaleInstruction:'Sale instruction cleared', createLoanSaleOffer: 'Position listed', sellNow:'Position sold', takeAdvance:'Advance taken', repayAdvance:'Advance repayment',
+  autoDeductDaily:'Prepaid rent charged', extendLoanInPlace:'Loan extended', triggerDefault:'Default check confirmed', finishFallbackInKind:'Fallback completed', claimAsLenderWithRetry:'Lender claim confirmed',
   acceptSignedOffer: 'Private offer accepted',
   cancelSignedOffer: 'Private offer cancelled',
   depositToVault: 'Vault funded',

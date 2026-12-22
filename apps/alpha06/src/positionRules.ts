@@ -35,3 +35,28 @@ export function settlementAmount(sell: bigint, maxSell: bigint, reviewed?: bigin
     throw Error('Sale quote changed. Review settlement again.')
   return amount
 }
+
+export type BuyerSource = { kind: number; ref: string; slot: string }
+export function orderedSources(sources: BuyerSource[]) {
+  if (!sources.length || sources.length > 8) throw Error('Select one to eight alternatives.')
+  const parsed = sources.map((s) => buyer(s.kind, s.ref, s.slot))
+  if (
+    new Set(parsed.map((s) => [s.kind, s.slotOwner.toLowerCase(), s.slot, s.offerId].join('/'))).size !== parsed.length
+  )
+    throw Error('Duplicate buyer source.')
+  return parsed
+}
+export function buyerLabel(s: BuyerSource) {
+  return s.kind === 1
+    ? 'Buy offer #' + s.ref
+    : (s.kind === 2 ? 'Buying' : 'Takeover') + ' slot ' + s.slot + ' · ' + s.ref
+}
+
+export function instructionTimes(start: string, hours: string, at: bigint, maturity: bigint) {
+  if (!/^\d{1,4}$/.test(start) || !/^\d{1,4}$/.test(hours) || !Number(hours))
+    throw Error('Enter whole hours and a positive duration.')
+  const earliest = at + BigInt(start) * 3600n
+  const end = earliest + BigInt(hours) * 3600n
+  if (end > at + 90n * 86400n || end > maturity) throw Error('End within 90 days and no later than maturity.')
+  return { earliest: start.match(/^0+$/) ? 0n : earliest, end }
+}
