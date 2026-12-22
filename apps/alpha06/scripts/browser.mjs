@@ -370,6 +370,7 @@ export async function visit(
         await click('Release collateral',dialog)
         await dialog.getByText(/Confirmed. Close to refresh the position/).waitFor()
         assert.equal(tx.length,1)
+        await onPosted()
       },
       freshAfterGrace:()=>scenarios.freshDeadlines(true),
       async freshDeadlines(after=false){
