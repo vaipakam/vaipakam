@@ -46,6 +46,7 @@ import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
@@ -300,7 +301,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // reads to prove a torn-down vehicle drops out of the open-position view.
         MetricsFacet metricsFacet = MetricsFacet(ArtifactDeploy.deploy(type(MetricsFacet).name));
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](45);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](46);
         cuts[25] = IDiamondCut.FacetCut({
             facetAddress: address(metricsFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -333,6 +334,12 @@ contract EarlyWithdrawalFacetTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(OfferPriceGuardFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getOfferPriceGuardFacetSelectors()
+        });
+        // #4734 — `previewMatch` is on MatchPreviewFacet.
+        cuts[45] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getMatchPreviewFacetSelectors()
         });
         // #980 — OfferPreviewFacet (previewAccept split out of OfferAcceptFacet).
         cuts[23] = IDiamondCut.FacetCut({
@@ -585,7 +592,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -628,7 +636,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -888,7 +897,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1287,7 +1297,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -2075,7 +2086,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3204,7 +3216,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
         uint256 saleOfferId = _listSaleOffer();
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(buyOfferId, saleOfferId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(buyOfferId, saleOfferId, address(this), address(this));
         assertEq(
             uint8(r.errorCode),
             uint8(LibOfferMatch.MatchError.SaleVehicleTagged),
@@ -3592,7 +3604,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3909,7 +3922,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -3989,7 +4003,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4052,7 +4067,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4111,7 +4127,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4181,7 +4198,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4233,7 +4251,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4286,7 +4305,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4352,7 +4372,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4400,7 +4421,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4466,7 +4488,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4529,7 +4552,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4720,7 +4744,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4798,7 +4823,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4854,7 +4880,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4930,7 +4957,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -4988,7 +5016,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -5041,7 +5070,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -5930,7 +5960,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -5996,7 +6027,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -6460,7 +6492,8 @@ contract EarlyWithdrawalFacetTest is Test {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

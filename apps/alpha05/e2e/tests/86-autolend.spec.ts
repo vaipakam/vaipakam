@@ -120,7 +120,7 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   await expect(receipt).toContainText('Lending pauses while the collateral price is moving fast');
   await expect(receipt).toContainText('fills start after two hourly price checks');
   // The renewal terms signed with the money added.
-  await expect(receipt).toContainText('None signed (0)');
+  await expect(receipt).toContainText('0: signs that no repaid money may be put back');
   await expect(receipt).toContainText('does not apply them yet');
   // The approval, the commitment's signature, the setup.
   await expect(receipt).toContainText('Wallet prompts: 3');
@@ -268,7 +268,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await expect(add.locator('.receipt')).toContainText('Add money to Auto-lend', { timeout: 60_000 });
   await expect(add.locator('.receipt')).toContainText('Your Auto-lend balance after this');
   await expect(add.locator('.receipt')).toContainText('does not promise a fill');
-  await expect(add.locator('.receipt')).toContainText('None signed (0)');
+  await expect(add.locator('.receipt')).toContainText('0: signs that no repaid money may be put back');
   await fitsWidth(page);
   let sent = flags.sentTransactions;
   await add.getByRole('button', { name: 'Confirm in wallet' }).click();
@@ -324,6 +324,47 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await expect(card).toContainText('leaves this list once you close this');
   await stop.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByTestId('autolend-card')).toHaveCount(0, { timeout: 60_000 });
+});
+
+test('shared funding stays selected when editing an Auto-lend review and needs only one wallet prompt', async ({ launchWallet }) => {
+  const sc = scenario();
+  const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
+  const lender = accountFor('lender').address;
+  const setAside = parseEther('0.5');
+  await sc.diamondWrite('admin', 'setPartialFillEnabled', [true]);
+  await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true]);
+  await sc.write('lender', WETH, WETH_ABI, 'deposit', [], parseEther('1'));
+  await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, setAside]);
+  await addLendingBalanceSigned(sc, 'lender', WETH, setAside);
+  await sc.write('lender', WETH, erc20Abi, 'approve', [sc.diamond, 0n]);
+
+  const { page, flags } = await launchWallet('lender');
+  await openPair(page, tliq);
+  await expect(page.getByTestId('lend-choice')).toHaveAttribute('data-autolend', 'open', { timeout: 60_000 });
+  await page.getByTestId('lend-offer-open').click();
+  await page.getByTestId('autolend-amount').fill('0.2');
+  await page.getByTestId('autolend-rate').fill('5');
+  await page.getByTestId('autolend-ltv').fill('50');
+  await page.getByTestId('autolend-days').fill('30');
+  const shared = page.getByRole('checkbox', { name: 'Use my existing lending balance' });
+  await shared.check();
+  await page.getByTestId('autolend-review').click();
+
+  const setup = page.getByTestId('autolend-setup');
+  await expect(setup.locator('.receipt')).toContainText('Wallet prompts: 1', { timeout: 60_000 });
+  await setup.getByRole('button', { name: 'Change the figures' }).click();
+  await expect(shared).toBeChecked();
+  await expect(page.getByTestId('autolend-amount')).toHaveCount(0);
+  await page.getByTestId('autolend-rate').fill('6');
+  await page.getByTestId('autolend-review').click();
+  await expect(setup.locator('.receipt')).toContainText('This pair uses your shared lending balance.', { timeout: 60_000 });
+  await expect(setup.locator('.receipt')).toContainText('Wallet prompts: 1');
+  await setup.getByTestId('autolend-consent').check();
+  const sent = flags.sentTransactions;
+  await setup.getByRole('button', { name: 'Confirm in wallet' }).click();
+  await expect(setup.locator('[data-phase="measured"]')).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
+  expect(flags.sentTransactions).toBe(sent + 1);
+  expect(await sc.read<bigint>('getLendingBalance', [lender, WETH])).toBe(setAside);
 });
 
 test('on Positions a lender changes the limits, stops keeping money set aside, and takes it back from its own card', async ({ launchWallet }) => {

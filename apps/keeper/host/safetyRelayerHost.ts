@@ -128,7 +128,7 @@ export function createRelayerTick(deps: {
     // settled on the Diamond this run was started for (epochFence.ts).
     armEpochFence(db, configs);
     const chains = configs.map((c) =>
-      safetyRelayerChain({ chainId: c.id, rpc: c.rpc, diamond: c.diamond as Address, privateKey: key }),
+      safetyRelayerChain({ chainId: c.id, providers: c.providers, diamond: c.diamond as Address, privateKey: key }),
     );
     await runSafetyRelayer({
       db,

@@ -64,8 +64,8 @@ test('each side collects its payout of a repaid loan: the lender from the loan p
     // Principal and interest, less the treasury's cut of the interest.
     await expect(receipt).toContainText(/0\.05\d* WETH/);
     await expect(receipt).toContainText('Your vault, as your own funds, free to withdraw');
-    await expect(receipt).toContainText('Withdraw it to your wallet from your vault page whenever you choose.');
-    await expect(receipt).toContainText('Collecting closes your side of the loan: the protocol burns your position token.');
+    await expect(receipt).toContainText('You can withdraw them from Vault.');
+    await expect(receipt).toContainText('Claiming closes your side and burns your position token.');
     await expect(receipt).toContainText('If the protocol pauses before this confirms, it is refused and nothing moves.');
     await expect(receipt).toContainText('Wallet prompts: 1');
     // "Claim and withdraw": the review states the two steps.
@@ -186,7 +186,7 @@ test('a running loan offers no payout, on its page or on Claims', async ({ launc
   await page.goto(`/positions/${loanId}`);
   await connectWallet(page);
   await expect(page.getByTestId('position-status')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('region', { name: 'Actions' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('get-cash-open')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Your payout' })).toHaveCount(0);
 
   await page.goto('/claims');

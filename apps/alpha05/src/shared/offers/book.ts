@@ -12,6 +12,7 @@
  * never an empty book.
  */
 import { getAddress } from 'viem';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import type { OfferLineFields } from './offerLine';
@@ -28,6 +29,17 @@ export const BOOK_PAGE = 50;
 export type BookKind = 'plain' | 'refinance' | 'refinance-unknown' | 'loan-sale' | 'offset';
 
 export interface BookRow extends OfferLineFields {
+  fillMode?: number;
+  useFullTermInterest?: boolean;
+  /** #4734 (Codex #4884 r3) — the term a fill at the row's read time would
+   *  bind, read through the one rule (`@vaipakam/lib/dueBy`): on a request
+   *  due by a date, the whole days left to it, never the stored figure. A
+   *  market check reads the term at its own clock from `dueBy`.
+   *  term-at-fill: resolved when the row is read. */
+  durationDays: bigint;
+  /** #4734 — the date a request must be repaid by (unix seconds); 0 when it
+   *  names a term instead, or when the index does not send it. */
+  dueBy: bigint;
   creator: Hex;
   collateralAssetType: number;
   collateralAsset: Hex;
@@ -113,10 +125,17 @@ function movedOf(o: Json): boolean | null {
 }
 
 /** One indexer row as a book row; throws on any field it cannot read. */
+/** #4734 — the row's due-by date; 0 when the index sends none. */
+function dueByOf(o: Json): bigint {
+  return o.dueBy === null || o.dueBy === undefined ? 0n : big(o.dueBy);
+}
+
 export function bookRowFrom(o: Json): BookRow {
   const offerType = Number(big(o.offerType));
   return {
     id: big(o.offerId),
+    fillMode: typeof o.fillMode === 'number' ? o.fillMode : undefined,
+    useFullTermInterest: typeof o.useFullTermInterest === 'boolean' ? o.useFullTermInterest : undefined,
     creator: addr(o.creator),
     offerType,
     assetType: Number(big(o.assetType)),
@@ -131,7 +150,8 @@ export function bookRowFrom(o: Json): BookRow {
     collateralAmount: big(o.collateralAmount),
     collateralAmountMax:
       offerType === OFFER_TYPE_LENDER ? big(o.collateralAmount) : o.collateralAmountMax === null || o.collateralAmountMax === undefined ? null : big(o.collateralAmountMax),
-    durationDays: big(o.durationDays),
+    durationDays: BigInt(offerTermNow({ durationDays: big(o.durationDays), dueBy: dueByOf(o) })),
+    dueBy: dueByOf(o),
     tokenId: big(o.tokenId),
     quantity: big(o.quantity),
     collateralTokenId: big(o.collateralTokenId),
@@ -146,10 +166,14 @@ export function bookRowFrom(o: Json): BookRow {
 
 /** One page of the book, newest first, older than `before` when given.
  *  Throws (the indexer's own failure) when the index does not answer. */
-export async function readBookPage(indexer: IndexerClient, chainId: number, before: string | null, limit = BOOK_PAGE): Promise<BookPage> {
+export async function readBookPage(indexer: IndexerClient, chainId: number, before: string | null, limit = BOOK_PAGE, pair?: { lending: Hex; collateral: Hex }): Promise<BookPage> {
   // A takeover request (#3844) is never takeable from a book; the chain's
   // record is read again where the book renders (`useBookLinks`).
   const q = new URLSearchParams({ chainId: String(chainId), limit: String(limit), excludeTakeoverOffers: '1' });
+  if (pair) {
+    q.set('lendingAsset', pair.lending.toLowerCase());
+    q.set('collateralAsset', pair.collateral.toLowerCase());
+  }
   if (before !== null) q.set('before', before);
   const res = await indexer.getJson<{ offers?: unknown; nextBefore?: unknown }>(`/offers/active?${q.toString()}`);
   if (!Array.isArray(res.offers)) throw new Error('The index answered without an offer list.');

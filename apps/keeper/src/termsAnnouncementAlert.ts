@@ -42,8 +42,9 @@
 //      runs to its agreed end; a standing instruction keeps running as set,
 //      setting or changing one waits for acceptance, and switching one off
 //      is always open). One delivered
-//      alert per wallet per announcement (version and date); a delivery that may succeed later is
-//      left unrecorded and tried again.
+//      alert per wallet per announcement (version and date); one that did
+//      not arrive is tried again: at the next look when it may arrive then,
+//      later when no channel can reach the wallet.
 //
 // One daily budget per network (TERMS_ALERT_DAILY_BUDGET, default 500
 // delivered alerts a UTC day) bounds the whole pass. A run that meets it says
@@ -53,10 +54,9 @@
 // wallet's own transaction makes it current. Read-only. Gated by
 // KEEPER_ENABLED + TERMS_ALERT_ENABLED. Ships disarmed.
 
-import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
+import { type Abi, type Address, type PublicClient } from 'viem';
 import { LegalFacetABI } from '@vaipakam/contracts/abis';
 import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
-import { formatTermsAnnounced } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env, KeeperD1 } from './env';
 import { getChainConfigs } from './env';
 import { passIsArmed } from './keeper';
@@ -68,11 +68,16 @@ import { batchedRead, deadlineClient } from './batchRead';
 import { rotate } from './rotate';
 import { runIndex } from './runWindow';
 import { shortErr } from './callErrors';
+import { readClient } from './providers';
 
 /** Wallets looked at per chain per run. Each costs one batch for its
  *  acceptances and, when it is not current, the full read of its commitments
  *  (`readWalletCommitments`). */
 export const WALLETS_PER_RUN = 60;
+/** How long a wallet no channel could reach is passed over before it is tried
+ *  again. An announcement gives at least 7 days of notice, so one who links a
+ *  chat or subscribes meanwhile still hears of it in good time. */
+export const UNREACHABLE_RETRY_SEC = 6 * 3600;
 /** Delivered alerts per network per UTC day by default. */
 export const DEFAULT_DAILY_BUDGET = 500;
 const DAY_SEC = 86_400;
@@ -94,8 +99,10 @@ export type { Commitments };
  *  announcement is keyed by its version AND its date, so a withdrawn version
  *  announced again with a new date is a new notice. */
 export interface TermsAlertStore {
-  /** Wallets (lowercase) already alerted for announcement `a` on this Diamond. */
-  alerted(chainId: number, diamond: string, a: Announcement): Promise<Set<string>>;
+  /** Wallets (lowercase) to pass over for announcement `a` on this Diamond at
+   *  `nowSec`: those already alerted, and those no channel could reach within
+   *  {@link UNREACHABLE_RETRY_SEC}. */
+  settled(chainId: number, diamond: string, a: Announcement, nowSec: number): Promise<Set<string>>;
   /** Delivered alerts on this chain and Diamond since `since` (unix s). */
   deliveredSince(chainId: number, diamond: string, since: number): Promise<number>;
   record(chainId: number, diamond: string, a: Announcement, wallet: string, at: number, wasDelivered: boolean): Promise<void>;
@@ -112,7 +119,6 @@ export interface ChainDeps {
   nowSec: number;
   run: number;
   budget: number;
-  appOrigin: string;
 }
 
 export interface ChainReport {
@@ -127,7 +133,8 @@ export interface ChainReport {
   sent: number;
   /** Alerts not delivered and left for another try. */
   retry: number;
-  /** Alerts no channel could take (no linked chat, no Push subscription). */
+  /** Alerts no channel could take (no linked chat, no Push subscription);
+   *  tried again after {@link UNREACHABLE_RETRY_SEC}. */
   unreachable: number;
   /** Candidates left for a later run by the per-run cap or the budget. */
   waiting: number;
@@ -172,18 +179,18 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
 
   const dayStart = deps.nowSec - (deps.nowSec % DAY_SEC);
   let budgetLeft: number;
-  let alerted: Set<string>;
+  let settled: Set<string>;
   let subs: UserThresholds[];
   try {
     budgetLeft = deps.budget - (await deps.store.deliveredSince(chain.id, diamond, dayStart));
-    alerted = await deps.store.alerted(chain.id, diamond, a);
+    settled = await deps.store.settled(chain.id, diamond, a, deps.nowSec);
     subs = await deps.subscribers();
   } catch (err) {
     rep.idle = `the alert record or the subscriptions could not be read (${shortErr(err)})`;
     return rep;
   }
   const pending = rotate(
-    subs.filter((s) => !alerted.has(s.wallet.toLowerCase())),
+    subs.filter((s) => !settled.has(s.wallet.toLowerCase())),
     deps.run,
   );
   if (pending.length === 0) {
@@ -257,11 +264,9 @@ export async function alertChain(chain: ChainConfig, deps: ChainDeps): Promise<C
     };
     // eslint-disable-next-line no-await-in-loop
     const outcome = await deps.deliver({
-      telegram: { diamond, message },
-      pushSubscriber: sub.push_channel ? sub.wallet : null,
-      text: formatTermsAnnounced(chain.name, { version: a.version, effectiveAt: a.effectiveAt, ...c }, deps.appOrigin),
-      pushTitle: 'New Terms of use announced',
-      deepLinkUrl: deps.appOrigin,
+      diamond,
+      message,
+      push: sub.push_channel ? { subscriber: sub.wallet, locale: sub.locale ?? null, chainName: chain.name } : null,
     });
     if (worthRetrying(outcome)) {
       rep.retry += 1;
@@ -308,10 +313,10 @@ export function dailyBudget(raw: string | undefined): { value: number; malformed
 /** The keeper-private store over `terms_alert_sent`. */
 export function d1TermsAlertStore(db: KeeperD1): TermsAlertStore {
   return {
-    async alerted(chainId, diamond, a) {
+    async settled(chainId, diamond, a, nowSec) {
       const r = await db
-        .prepare(`SELECT wallet FROM terms_alert_sent WHERE chain_id = ?1 AND diamond = ?2 AND version = ?3 AND effective_at = ?4`)
-        .bind(chainId, diamond.toLowerCase(), a.version, a.effectiveAt)
+        .prepare(`SELECT wallet FROM terms_alert_sent WHERE chain_id = ?1 AND diamond = ?2 AND version = ?3 AND effective_at = ?4 AND (delivered = 1 OR sent_at > ?5)`)
+        .bind(chainId, diamond.toLowerCase(), a.version, a.effectiveAt, nowSec - UNREACHABLE_RETRY_SEC)
         .all<{ wallet: string }>();
       return new Set((r.results ?? []).map((x) => x.wallet));
     },
@@ -327,7 +332,8 @@ export function d1TermsAlertStore(db: KeeperD1): TermsAlertStore {
         .prepare(
           `INSERT INTO terms_alert_sent (chain_id, diamond, version, effective_at, wallet, sent_at, delivered)
            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-           ON CONFLICT(chain_id, diamond, version, effective_at, wallet) DO NOTHING`,
+           ON CONFLICT(chain_id, diamond, version, effective_at, wallet) DO UPDATE SET sent_at = excluded.sent_at, delivered = excluded.delivered
+             WHERE terms_alert_sent.delivered = 0`,
         )
         .bind(chainId, diamond.toLowerCase(), a.version, a.effectiveAt, wallet.toLowerCase(), at, wasDelivered ? 1 : 0)
         .run();
@@ -435,7 +441,7 @@ export async function runTermsAnnouncementAlert(env: Env, tick: PassTick): Promi
     now: Date.now,
     look: async (chain, sliceEndMs) => {
       try {
-        const client = deadlineClient(createPublicClient({ transport: http(chain.rpc) }) as PublicClient, sliceEndMs);
+        const client = deadlineClient(readClient(chain.providers), sliceEndMs);
         const rep = await alertChain(chain, {
           client,
           signedOffers: (wallets) => d1SignedOfferSigners(db, chain.id, wallets, nowSec),
@@ -445,7 +451,6 @@ export async function runTermsAnnouncementAlert(env: Env, tick: PassTick): Promi
           nowSec,
           run,
           budget: budget.value,
-          appOrigin: env.FRONTEND_ORIGIN ?? '',
         });
         console.log(describeReport(rep));
         return rep;

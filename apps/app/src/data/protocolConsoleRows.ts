@@ -320,6 +320,10 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
       },
       // #4736
       { key: 'claimRunEnabled', label: 'claimRun', hint: 'claimRunHint', format: 'flag' },
+      // #4537 — the basket-collateral switch.
+      { key: 'basketsEnabled', label: 'baskets', hint: 'basketsHint', format: 'flag' },
+      // #4829 — the lowest liquidity tier a basket asset may have, 1-3.
+      { key: 'basketLowestTier', label: 'basketLowestTier', hint: 'basketLowestTierHint', format: 'count' },
     ],
   },
   {

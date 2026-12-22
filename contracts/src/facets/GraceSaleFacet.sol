@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -207,7 +208,8 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
         }
         uint256 graceEnd = LibLoanClock.graceEnd(loan);
         if (p.deadline <= block.timestamp || p.deadline >= graceEnd) revert GraceSaleWindow(p.deadline, graceEnd);
-        if (p.lot == 0 || p.lot > loan.collateralAmount) revert GraceSaleLot(p.lot, loan.collateralAmount);
+        uint256 pledged = LibLoanCollateral.amount(loan);
+        if (p.lot == 0 || p.lot > pledged) revert GraceSaleLot(p.lot, pledged);
         if (p.startPrice == 0 || p.startPrice < p.minPrice) revert GraceSalePrices(p.startPrice, p.minPrice);
         bytes32 extensionHash = LibIntentCommit.requireOrderShape(
             p.makerTraits, p.deadline, p.salt, p.extension, LibIntentCommit.graceSaleExtension()
@@ -449,7 +451,7 @@ contract GraceSaleFacet is DiamondReentrancyGuard, DiamondPausable {
         if (loan.status != LibVaipakam.LoanStatus.Active) revert IVaipakamErrors.InvalidLoanStatus();
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20
-                || loan.collateralAssetType != LibVaipakam.AssetType.ERC20
+                || LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
         ) revert GraceSaleUnsupportedLoan(loanId);
         if (!loan.allowsPrepayListing) revert GraceSaleNotAllowed(loanId);
     }

@@ -62,6 +62,45 @@
       "flag": "PLEDGE_COUNT_ENABLED",
       "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
     },
+    "BasketLiquidationFacet.triggerBasketDefault(uint256,uint256[],struct:LibSwap.AdapterCall[][])": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the basket default after grace; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketLiquidationFacet.triggerBasketLiquidation(uint256,struct:BasketSaleFacet.LegQuotes,struct:BasketSaleFacet.LegQuotes)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketOpenStepFacet.settleBasketPeriodicInterest(uint256,struct:BasketSaleFacet.LegQuotes)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the periodic interest sale on a basket loan; the keeper's basket pass is part D of the basket work and ships disarmed"
+    },
+    "BasketExitFacet.runBasketExit(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the exit instruction's close on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+    },
+    "BasketExitFacet.runBasketReduce(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
+      "class": "gap",
+      "issue": "#4537",
+      "why": "the exit instruction's reduce on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed"
+    },
+    "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
+      "class": "keeper",
+      "pass": "matcher",
+      "flag": "BASKET_MATCH_ENABLED",
+      "evidence": "apps/keeper/src/basketMatch.ts",
+      "note": "#4537 part D: the matcher's basket step reads each offer's kind (getOfferCollateral), keeps basket offers out of the single walk, previews with previewBasketMatch and simulates the send before it, because the preview does not run loan creation's own checks; ships disarmed"
+    },
+    "BasketSlotMatchFacet.matchBasketSlot(address,address,uint8,uint256)": {
+      "class": "keeper",
+      "pass": "matcher",
+      "flag": "BASKET_SLOT_FILL_ENABLED",
+      "evidence": "apps/keeper/src/basketSlotFill.ts",
+      "note": "#4537 A3d-2: the matcher's Auto-lend fill pass reads each basket slot's assets (getBasketSlot), fills a borrower basket offer whole from a slot naming every pledged asset, previews with previewBasketSlot and simulates the send before it, because the preview does not run the slot's admission, keeper consent, the per-asset calm check or loan creation's own checks; ships disarmed"
+    },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
       "why": "the lender posts its own collection offer, funded from its own wallet"
@@ -70,7 +109,7 @@
       "class": "user",
       "why": "the borrower opens its own loan against its own token, under its own signed acceptance"
     },
-    "CollectionOfferFacet.fillSignedCollectionOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,struct:CollectionOfferFacet.SignedTake,struct:LibAcceptTerms.AcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
+    "SignedCollectionOfferFacet.fillSignedCollectionOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,struct:SignedCollectionOfferFacet.SignedTake,struct:LibAcceptTerms.AcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
       "class": "user",
       "why": "the borrower opens its own loan against its own token, from a lender's signed collection offer, under its own signed acceptance"
     },
@@ -1083,18 +1122,6 @@
       "class": "gated",
       "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
     },
-    "VaultCommitments.onERC721Received(address,address,uint256,bytes)": {
-      "class": "user",
-      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
-    },
-    "VaultCommitments.onERC1155Received(address,address,uint256,uint256,bytes)": {
-      "class": "user",
-      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
-    },
-    "VaultCommitments.onERC1155BatchReceived(address,address,uint256[],uint256[],bytes)": {
-      "class": "user",
-      "why": "a token contract's own delivery hook (#3379 B3 part 2): it books only the CALLING contract's own token, and only as the owner's free balance or as the owner's send naming a commitment when the caller reports the vault owner as both operator and sender; every other sender passes the vault's unchanged acceptance rule (`acceptsNftFrom`) or is refused, so a direct caller can affect nothing but a record of its own contract's token"
-    },
     "VaultBeacon.cancelPin(address,uint64,bytes)": {
       "class": "gated",
       "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
@@ -1363,6 +1390,26 @@
       "pass": "crossCheckReading",
       "flag": "CROSS_CHECK_READING_ENABLED",
       "evidence": "apps/keeper/src/crossCheckReading.ts"
+    },
+    "BasketOfferFacet.createBasketOffer(struct:LibVaipakam.CreateOfferParams,struct:LibVaipakam.BasketLeg[],uint64)": {
+      "class": "user",
+      "why": "the offer creator's own basket offer"
+    },
+    "BasketAcceptFacet.acceptBasketOffer(uint256,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes)": {
+      "class": "user",
+      "why": "the acceptor's own signed acceptance of a basket offer"
+    },
+    "BasketSignedOfferFacet.acceptSignedBasketOffer(struct:LibSignedOffer.SignedOffer,struct:LibBasketAcceptTerms.CollateralLeg[],bytes,struct:LibBasketAcceptTerms.BasketAcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
+      "class": "user",
+      "why": "the acceptor takes a signed basket offer for itself"
+    },
+    "BasketSlotFacet.setBasketSlot(address,uint8,struct:BasketSlotFacet.BasketSlotTerms,struct:LibVaipakam.BasketLeg[],bool,struct:LibVaipakam.IntentRateTerms,uint64)": {
+      "class": "user",
+      "why": "the lender's own basket Auto-lend slot"
+    },
+    "BasketSlotFacet.cancelBasketSlot(address,uint8)": {
+      "class": "user",
+      "why": "the lender's own basket Auto-lend slot"
     }
   }
 }

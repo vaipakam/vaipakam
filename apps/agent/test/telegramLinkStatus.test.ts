@@ -94,7 +94,7 @@ describe('POST /telegram/status (#3573)', () => {
     const { env } = setup();
     expect(await ask(env, await signedBody())).toEqual({
       status: 200,
-      data: { ok: true, chain_id: CHAIN, linked: false, linked_at: null, pending: null },
+      data: { ok: true, chain_id: CHAIN, linked: false, linked_at: null, pending: null, chat: null },
     });
   });
 
@@ -106,6 +106,25 @@ describe('POST /telegram/status (#3573)', () => {
     expect(data).toMatchObject({ linked: true, pending: null });
     expect(typeof data.linked_at).toBe('number');
     expect(JSON.stringify(data)).not.toContain('777');
+    // A chat linked before its handshake's type and label were kept.
+    expect(data.chat).toEqual({ kind: 'unknown', label: null });
+  });
+
+  it('names the linked account by its handshake label, never by chat id', async () => {
+    const { env, store } = setup();
+    store.recordChatType('777', true, 1_700_000_000, '@owner_account');
+    store.commit(OWNER.address, CHAIN, [], [{ op: 'link', chainId: CHAIN, chatId: '777' }], 1_700_000_000);
+    const { data } = await ask(env, await signedBody());
+    expect(data.chat).toEqual({ kind: 'private', label: '@owner_account' });
+    expect(JSON.stringify(data)).not.toContain('777');
+  });
+
+  it('reports a linked group as a group, with its title', async () => {
+    const { env, store } = setup();
+    store.recordChatType('-100555', false, 1_700_000_000, 'Family');
+    store.commit(OWNER.address, CHAIN, [], [{ op: 'link', chainId: CHAIN, chatId: '-100555' }], 1_700_000_000);
+    const { data } = await ask(env, await signedBody());
+    expect(data.chat).toEqual({ kind: 'group', label: 'Family' });
   });
 
   it('reports a removal waiting under protected mode: untold, then with its end time', async () => {

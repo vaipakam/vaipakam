@@ -19,7 +19,7 @@
  */
 import { signatureProofTypedData } from '@vaipakam/lib/offerPostCommitment';
 import { lendingBalanceCommitment, type LendingBalanceAdd } from '@vaipakam/lib/vaultFundingCommitment';
-import { freshNonce, signedProof, type Proved } from '../post/vaultCommit';
+import { proveCommitment, type CommitIo, type Proved } from '../post/vaultCommit';
 
 type Hex = `0x${string}`;
 
@@ -28,34 +28,11 @@ export function lendingBalanceTypedData(chainId: number, vault: Hex, add: Lendin
   return signatureProofTypedData(lendingBalanceCommitment(add, { nonce, deadline }), chainId, vault);
 }
 
-/** How a send step proves the commitment: it reads the vault, names the
- *  prompt, then asks the wallet to sign. */
-export interface BalanceProveIo {
-  chainId: number;
-  readVault: () => Promise<Hex>;
-  say: () => void;
-  sign: (typed: ReturnType<typeof lendingBalanceTypedData>) => Promise<Hex>;
-}
+/** How a send step proves the commitment. */
+export type BalanceProveIo = CommitIo<ReturnType<typeof lendingBalanceTypedData>>;
 
-/**
- * The send step's proof for `add`, good until `deadline` (the transaction's
- * own, so the commitment lapses with it). The vault is read before any
- * prompt, so an unread vault stops with nothing signed; a fresh nonce makes
- * the commitment this addition's alone.
- */
-export async function proveLendingBalance(io: BalanceProveIo, add: LendingBalanceAdd, deadline: bigint): Promise<Proved> {
-  let vault: Hex;
-  try {
-    vault = await io.readVault();
-  } catch (error) {
-    return { kind: 'no-vault', error };
-  }
-  const nonce = freshNonce();
-  io.say();
-  try {
-    const sig = await io.sign(lendingBalanceTypedData(io.chainId, vault, add, nonce, deadline));
-    return { kind: 'proved', proof: signedProof(nonce, deadline, sig) };
-  } catch (error) {
-    return { kind: 'not-signed', error };
-  }
+/** The send step's proof for `add`, good until `deadline` (the transaction's
+ *  own, so the commitment lapses with it). */
+export function proveLendingBalance(io: BalanceProveIo, add: LendingBalanceAdd, deadline: bigint): Promise<Proved> {
+  return proveCommitment(io, (vault, nonce, until) => lendingBalanceTypedData(io.chainId, vault, add, nonce, until), deadline);
 }

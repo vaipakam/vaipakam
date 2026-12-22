@@ -51,7 +51,7 @@ pnpm --filter @vaipakam/indexer check-event-coverage
 
 The read API stays open (T-041). What a caller can make this Worker DO is bounded, under the same shared rules the agent uses:
 
-- **Bodies are read capped** through `@vaipakam/lib/requestBody`: 16 KiB for `POST /signed-offers`, the webhook's existing cap for `/hooks/chain-event`, 4 KiB for the internal trigger the ingest DO reads. Over the cap is 413 `body-too-large` (400 for the internal trigger), malformed JSON is 400 `invalid-json`.
+- **Bodies are read capped** through `@vaipakam/lib/requestBody`: 24 KiB for `POST /signed-offers` (the order, its signature and, for an order held for a wallet or a list, the maker's publication consent), 12 KiB for `POST /signed-offers/withdrawal`, the webhook's existing cap for `/hooks/chain-event`, 4 KiB for the internal trigger the ingest DO reads. Over the cap is 413 `body-too-large` (400 for the internal trigger), malformed JSON is 400 `invalid-json`.
 - **`SIGNED_OFFERS_RATELIMIT` fails closed** under `@vaipakam/lib/rateLimit`: a missing or failing binding refuses 503 (`rate-limit-binding-missing` / `rate-limit-unavailable`) instead of letting the post through, and a spent budget is 429.
 - **`GET /ws/chain/:chainId`** admits only an `Origin` listed in `FRONTEND_ORIGIN` (403 otherwise; a WebSocket upgrade is not subject to CORS, so this is the only thing stopping another site's page from holding sockets through its visitors), then takes a per-IP slot from `WS_SUBSCRIBE_RATELIMIT` (30 a minute). The chain's ingest DO then holds at most `MAX_SUBSCRIBERS_PER_CHAIN` (1,000) sockets, and `MAX_SUBSCRIBERS_PER_IP` (8) per client IP, counted from hibernation tags so hibernated sockets count too. A refused subscribe is an ordinary HTTP answer and the app keeps polling. A script can forge `Origin`; the per-IP budget and the DO caps are what bound it.
 - `FRONTEND_ORIGIN` must list the same hosts as the agent's; `test/wsSubscribe.test.ts` fails if the two `wrangler.jsonc` values differ. A local `wrangler dev` session needs its own origin in `.dev.vars` to subscribe.
@@ -146,3 +146,9 @@ Any schema change — even for a table only keeper or agent writes — lands as 
 - `apps/agent` — proactive-notifications Worker; reads from this indexer for stats.
 - `apps/keeper` — signing Worker; doesn't read from this surface (uses RPC direct).
 - `packages/contracts` — ABI / deployment source.
+
+### Testnet indexing latency
+
+The existing one-minute Cloudflare trigger scans Base Sepolia, Arbitrum Sepolia and BNB Chain testnet through their serialized ingest Durable Objects (`MINUTE_SCAN_CHAINS` in `src/cronRouting.ts`). Every fifth minute the same tick also runs any other configured chain and maintenance. That is up to 1,152 extra scheduled scans per chain per day. Monitor Durable Object requests, D1 writes and RPC usage. To move a chain back to the five-minute backstop, remove it from `MINUTE_SCAN_CHAINS`. No extra cron slot or second cursor writer is needed. Mainnets stay on five minutes until their cadence is decided.
+
+Compare each chain's cursor at `/health/ingest` with the RPC safe block. Scan age measures cursor updates, not the delay from transaction inclusion. Safe blocks can lag the tip even with healthy scans. Webhooks and catch-up alarms can trigger additional scans.

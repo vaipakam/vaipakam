@@ -62,9 +62,7 @@
  */
 
 import {
-  createPublicClient,
   encodeFunctionData,
-  http,
   type Abi,
   type Address,
   type PublicClient,
@@ -99,6 +97,7 @@ import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from
 import { hfStanding, LEFT_TO_LIQUIDATOR, readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { pickBatch } from './rotate';
+import { readClient } from './providers';
 
 const PERIODIC_ABI: Abi = RepayPeriodicFacetABI as Abi;
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
@@ -180,9 +179,7 @@ export async function runPeriodicSettle(env: Env, tick: PassTick): Promise<void>
 
 async function processChain(env: Env, chain: ChainConfig, visit: number, deadlineMs: number): Promise<void> {
   const budget = createSubrequestBudget(SUBREQUEST_BUDGET);
-  const client = createPublicClient({
-    transport: http(chain.rpc, { fetchFn: budget.fetch }),
-  }) as PublicClient;
+  const client = readClient(chain.providers, { fetchFn: budget.fetch });
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs, fetchFn: budget.fetch });
   if (!ctx) return;
   const keeper = ctx.wallet.account?.address;

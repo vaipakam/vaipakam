@@ -35,6 +35,13 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
     { label: text('repay.rowNow'), value: { kind: 'amount', asset, amount: r.payoff.now }, binding: true, movesOut: true },
     { label: format('repay.rowBy', { time: by }), value: { kind: 'amount', asset, amount: r.payoff.atBy }, binding: true, movesOut: true },
     { label: text('repay.rowPrincipal'), value: { kind: 'amount', asset, amount: loan.principal }, binding: false },
+    // A difference from the protocol payoff, which may include a late fee.
+    // Never label the entire difference as interest or add it to the total.
+    ...(r.payoff.now > loan.principal ? [{
+      label: text('repay.abovePrincipal'),
+      value: { kind: 'amount' as const, asset, amount: r.payoff.now - loan.principal },
+      binding: false,
+    }] : []),
     {
       label: text('repay.rowInterest'),
       value: { kind: 'text', text: text(loan.useFullTermInterest ? 'repay.interestFull' : 'repay.interestProRata') },

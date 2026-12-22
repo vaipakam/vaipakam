@@ -9,6 +9,7 @@
  * stay reachable by URL in both modes (they are deeper tools, not
  * disabled features).
  */
+import { SkipLink } from './SkipLink';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
@@ -47,6 +48,8 @@ import { LegalGate } from './LegalGate';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
 import { getNetworkFeeConfirm, subscribeNetworkFeeConfirm } from '../data/networkFeeConfirm';
 import { NetworkBanner } from './NetworkBanner';
+import { ChainOnlyBanner } from './ChainOnlyBanner';
+import { ReadSourceRemount } from '../chainOnly/ReadSourceRemount';
 import { DelegationBanner } from './DelegationBanner';
 import { SeoMeta } from './SeoMeta';
 // UX2-008 — SanctionsBanner is the shell's ONLY eager Diamond-ABI
@@ -243,12 +246,9 @@ export function AppShell() {
       {/* Head-tag maintenance: per-route title / description /
           canonical / robots policy. Renders nothing. */}
       <SeoMeta />
-      {/* UX-031 — first focusable element: a keyboard user can jump the
-          nav and land on the page content. Visually hidden until
-          focused (see `.skip-link`). */}
-      <a className="skip-link" href="#main-content">
-        {copy.chrome.skipToContent}
-      </a>
+      {/* UX-031 — first focusable element; moves focus to the page content
+          without touching the URL (see SkipLink). */}
+      <SkipLink target={mainRef} label={copy.chrome.skipToContent} />
       {/* Block-driven live refresh of transaction caches (WS push when
           configured, HTTP block-poll otherwise). Renders nothing. */}
       <LiveChainSync />
@@ -338,6 +338,7 @@ export function AppShell() {
         </nav>
 
         <main className="shell-main" id="main-content" tabIndex={-1} ref={mainRef}>
+          <ChainOnlyBanner />
           <NetworkBanner />
           {/* #4339 — a wallet delegated (EIP-7702) to another contract's code
               is named before anything is signed, on every page. It reads only
@@ -400,11 +401,15 @@ export function AppShell() {
               were not there. */}
           <div data-route-outlet="" style={{ display: 'contents' }}>
             <ErrorBoundary resetKey={pathname + search}>
-              <LegalGate>
-                <Suspense fallback={<EmptyState icon={LoaderCircle} title={copy.chrome.loading} />}>
-                  <Outlet />
-                </Suspense>
-              </LegalGate>
+              {/* #4431 — in the chain-only copy, a change of read source
+                  remounts the routed screens; the hosted app is unchanged. */}
+              <ReadSourceRemount>
+                <LegalGate>
+                  <Suspense fallback={<EmptyState icon={LoaderCircle} title={copy.chrome.loading} />}>
+                    <Outlet />
+                  </Suspense>
+                </LegalGate>
+              </ReadSourceRemount>
             </ErrorBoundary>
           </div>
         </main>

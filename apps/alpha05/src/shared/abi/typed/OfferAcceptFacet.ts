@@ -205,6 +205,11 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -471,6 +476,11 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -774,6 +784,11 @@ export default [
             "name": "maxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "dueBy",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       },
@@ -936,29 +951,5 @@ export default [
       }
     ],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "calculateTransactionValueNumeraire",
-    "inputs": [
-      {
-        "name": "offerId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "lendingAmount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "valueNumeraire",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
   }
 ] as const;

@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {BasketLoanFacet} from "./BasketLoanFacet.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
+import {LibTransactionValue} from "../libraries/LibTransactionValue.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibAcceptContext} from "../libraries/LibAcceptContext.sol";
@@ -293,7 +297,7 @@ contract OfferAcceptFacet is
         // #3987 — one price per asset for the whole accept.
         LibPriceCache.warmPair(
             LibVaipakam.storageSlot().offers[offerId].lendingAsset,
-            LibVaipakam.storageSlot().offers[offerId].collateralAsset
+            LibLoanCollateral.asset(LibVaipakam.storageSlot().offers[offerId])
         );
         return
             _acceptOffer(
@@ -442,7 +446,7 @@ contract OfferAcceptFacet is
             revert InvalidAssetType();
         }
         if (offer.assetType == LibVaipakam.AssetType.ERC20) {
-            if (offer.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+            if (LibLoanCollateral.assetType(offer) != LibVaipakam.AssetType.ERC20) {
                 revert InvalidAssetType();
             }
         }
@@ -536,13 +540,13 @@ contract OfferAcceptFacet is
         // lending offers where the create-time collateral deposit
         // path actually fires.
         if (offer.assetType != LibVaipakam.AssetType.ERC20) return;
-        if (offer.collateralAssetType != LibVaipakam.AssetType.ERC20) return;
-        if (offer.collateralAmountMax <= offer.collateralAmount) return;
-        uint256 collRefund = offer.collateralAmountMax - offer.collateralAmount;
+        if (LibLoanCollateral.assetTypeMem(offer) != LibVaipakam.AssetType.ERC20) return;
+        if (offer.collateralAmountMax <= LibLoanCollateral.amountMem(offer)) return;
+        uint256 collRefund = offer.collateralAmountMax - LibLoanCollateral.amountMem(offer);
         // #3744 — to the vault of the holder of the offer's position token,
         // as free balance; the acceptor triggered it, so a holder who cannot
         // be paid never blocks the accept (held for the token instead).
-        LibOfferRefund.refund(offer.id, LibVaultOutflow.ERC20, offer.collateralAsset, 0, collRefund, false);
+        LibOfferRefund.refund(offer.id, LibVaultOutflow.ERC20, LibLoanCollateral.assetMem(offer), 0, collRefund, false);
     }
 
     /// @dev #573 — release the borrower offer-collateral lock on a DIRECT
@@ -564,7 +568,7 @@ contract OfferAcceptFacet is
             isMatch ||
             offer.offerType != LibVaipakam.OfferType.Borrower ||
             offer.assetType != LibVaipakam.AssetType.ERC20 ||
-            offer.collateralAssetType != LibVaipakam.AssetType.ERC20
+            LibLoanCollateral.assetTypeMem(offer) != LibVaipakam.AssetType.ERC20
         ) return;
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
@@ -713,6 +717,11 @@ contract OfferAcceptFacet is
             offer.prepayAsset,
             fill.isMatch
         );
+        // #4734 — a due-by request's term is the whole days left to its date,
+        // taken now ({LibDueBy}); from here the value carries that term to the
+        // fee, the cadence admission and the loan. Idempotent on a match's
+        // value, which the match core has already set.
+        LibDueBy.resolve(offer);
 
         // T-086 Round-8 (#358) §19.7b Scenario B — Codex round-3
         // user-directed redesign: KEEP THE PARALLEL-SALE LISTING LIVE
@@ -804,9 +813,9 @@ contract OfferAcceptFacet is
                 maxRateEffective,
                 offer.durationDays,
                 offer.lendingAsset,
-                offer.collateralAsset,
+                LibLoanCollateral.assetMem(offer),
                 offer.assetType,
-                offer.collateralAssetType,
+                LibLoanCollateral.assetTypeMem(offer),
                 offer.prepayAsset,
                 offer.amount,
                 maxAmountEffective
@@ -817,7 +826,9 @@ contract OfferAcceptFacet is
         // since the offer was created. The offer creator can still cancel
         // and reclaim vaulted assets — cancelOffer is an exit path.
         LibFacet.requireAssetNotPaused(offer.lendingAsset);
-        LibFacet.requireAssetNotPaused(offer.collateralAsset);
+        // A basket's legs are each checked for pause where the loan opens
+        // them (BasketFacet.requireBasketLegsAdmitted, #4537).
+        if (!LibLoanCollateral.isBasketMem(offer)) LibFacet.requireAssetNotPaused(LibLoanCollateral.assetMem(offer));
 
         // Check countries compatible
         string memory creatorCountry = ProfileFacet(address(this))
@@ -886,7 +897,7 @@ contract OfferAcceptFacet is
                     : offer.amount));
 
         // Tiered KYC check based on transaction value (per README Section 16)
-        uint256 valueNumeraire = _calculateTransactionValueNumeraire(offer, effectivePrincipal);
+        uint256 valueNumeraire = LibTransactionValue.ofOffer(offer, effectivePrincipal);
         if (
             // #3744 — the one origination rule (creator, the offer token's
             // holder, the acceptor), plus in a match the holder of the lender
@@ -1215,38 +1226,49 @@ contract OfferAcceptFacet is
             // here.
         }
 
-        // Lock collateral from borrower (already in vault for Borrower offers)
-        if (offer.offerType == LibVaipakam.OfferType.Lender) {
-            if (offer.assetType == LibVaipakam.AssetType.ERC20) {
-                // ERC-20 lending: lock collateral based on collateral asset type
-                if (offer.collateralAssetType == LibVaipakam.AssetType.ERC20) {
-                    _pullFromBorrower(
-                        borrower, borrowerVault, offer.collateralAsset, offer.collateralAmount,
-                        usePermit, permit, signature
-                    );
-                } else {
-                    LibFacet.depositNftToVault(
-                        offer.collateralAssetType,
-                        offer.collateralAsset,
-                        borrower,
-                        offer.collateralTokenId,
-                        offer.collateralQuantity
-                    );
+        if (LibLoanCollateral.isBasketMem(offer)) {
+            // #4537 — a basket's legs: the borrower's signed legs into its
+            // vault (a lender's offer), or the borrower offer's lien on its
+            // legs released for the loan's lien (a borrower's offer), by the
+            // basket host, which reads the legs the basket entry staged.
+            LibFacet.crossFacetCall(
+                abi.encodeCall(BasketLoanFacet.takeBasketCollateralIn, (offer.id, borrower)),
+                BasketOpenFailed.selector
+            );
+        } else {
+            // Lock collateral from borrower (already in vault for Borrower offers)
+            if (offer.offerType == LibVaipakam.OfferType.Lender) {
+                if (offer.assetType == LibVaipakam.AssetType.ERC20) {
+                    // ERC-20 lending: lock collateral based on collateral asset type
+                    if (LibLoanCollateral.assetTypeMem(offer) == LibVaipakam.AssetType.ERC20) {
+                        _pullFromBorrower(
+                            borrower, borrowerVault, LibLoanCollateral.assetMem(offer), LibLoanCollateral.amountMem(offer),
+                            usePermit, permit, signature
+                        );
+                    } else {
+                        LibFacet.depositNftToVault(
+                            LibLoanCollateral.assetTypeMem(offer),
+                            LibLoanCollateral.assetMem(offer),
+                            borrower,
+                            LibLoanCollateral.tokenIdMem(offer),
+                            LibLoanCollateral.quantityMem(offer)
+                        );
+                    }
                 }
+                // ERC721/ERC1155 lender offers: borrower prepay already transferred above
             }
-            // ERC721/ERC1155 lender offers: borrower prepay already transferred above
-        }
 
-        // #573 — borrower offer-collateral hand-off (extracted to a helper
-        // to keep this function's local count under viaIR's stack-too-deep
-        // budget, same as `_refundBorrowerCollateralResidualIfNeeded`).
-        // On a DIRECT accept it releases the offer-collateral lock in full
-        // BEFORE `initiateLoan` creates the loan-collateral lien on the
-        // SAME (borrower, collateralAsset, 0) key — otherwise the two
-        // double-count the aggregate and the residual-collateral refund
-        // below is blocked. The loan lien re-encumbers the backing
-        // portion; the unused tail is refunded.
-        _releaseBorrowerOfferCollateralLockOnDirectAccept(offer.id, offer, fill.isMatch);
+            // #573 — borrower offer-collateral hand-off (extracted to a helper
+            // to keep this function's local count under viaIR's stack-too-deep
+            // budget, same as `_refundBorrowerCollateralResidualIfNeeded`).
+            // On a DIRECT accept it releases the offer-collateral lock in full
+            // BEFORE `initiateLoan` creates the loan-collateral lien on the
+            // SAME (borrower, collateralAsset, 0) key — otherwise the two
+            // double-count the aggregate and the residual-collateral refund
+            // below is blocked. The loan lien re-encumbers the backing
+            // portion; the unused tail is refunded.
+            _releaseBorrowerOfferCollateralLockOnDirectAccept(offer.id, offer, fill.isMatch);
+        }
 
         // Initiate loan with the carried fill. Pass the resolved `acceptor` (resolved
         // at the top of this function) — under matchOffers msg.sender
@@ -1602,65 +1624,9 @@ contract OfferAcceptFacet is
         });
     }
 
-    /// @dev The KYC transaction value of a loan opening from `offer`: the one
-    ///      rule {LibCompliance.offerValueNumeraire} (#3044). For an ERC-20
-    ///      loan, the liquid principal; for an NFT rental, the whole term's
-    ///      rent (`lendingAmount`, the daily rate, times the duration) in the
-    ///      prepay asset; plus the liquid collateral in both cases. 1e18-scaled
-    ///      through `NumeraireValueFacet` (#2419), an illiquid leg worth 0.
-    ///
-    /// @dev #183 (Canonical Limit-Order Phase 2) — `lendingAmount` is
-    ///      the actual loan principal (role-aware for direct-accept,
-    ///      matcher-midpoint under matchOffers), NOT the raw
-    ///      `offer.amount` (which under Phase 2 is the lender's
-    ///      `minPartialFillAmount` for lender offers, NOT the lent
-    ///      amount). KYC must gate on real value at risk. For a lender-sale
-    ///      vehicle offer (collateralAmount == 0) the live loan's actual
-    ///      collateral is used, so KYC is not undercounted.
-    function _calculateTransactionValueNumeraire(
-        LibVaipakam.Offer memory offer,
-        uint256 lendingAmount
-    ) internal view returns (uint256) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 effectiveCollateral = offer.collateralAmount;
-        uint256 linkedLoanId = offer.id == 0 ? 0 : s.saleOfferToLoanId[offer.id];
-        if (linkedLoanId != 0 && effectiveCollateral == 0) {
-            effectiveCollateral = s.loans[linkedLoanId].collateralAmount;
-        }
-        return LibCompliance.offerValueNumeraire(
-            address(this),
-            offer.assetType,
-            offer.lendingAsset,
-            offer.prepayAsset,
-            lendingAmount,
-            offer.durationDays,
-            offer.collateralAsset,
-            effectiveCollateral
-        );
-    }
-
-    /// @notice #627 — public view exposing the canonical KYC transaction value
-    ///         (`_calculateTransactionValueNumeraire`) so an off-loan caller can
-    ///         apply the SAME numeraire valuation the accept path uses.
-    /// @dev    Lets the ERC-4626 aggregator adapter screen its real principal's
-    ///         KYC at the EXACT value the Diamond would otherwise apply to the
-    ///         adapter (the resolved acceptor) — closing the clean-adapter KYC
-    ///         bypass without re-deriving (and risking drift from) the oracle
-    ///         valuation. Pure read; no state change.
-    /// @param  offerId The counterparty (borrower) offer being filled.
-    /// @param  lendingAmount The loan principal for this fill (numeraire value
-    ///         folds in the offer's liquid collateral, mirroring the accept path).
-    /// @return valueNumeraire The transaction value, scaled to 1e18.
-    function calculateTransactionValueNumeraire(
-        uint256 offerId,
-        uint256 lendingAmount
-    ) external view returns (uint256 valueNumeraire) {
-        return
-            _calculateTransactionValueNumeraire(
-                LibVaipakam.storageSlot().offers[offerId],
-                lendingAmount
-            );
-    }
+    // #4734 — the KYC transaction value rule is {LibTransactionValue.ofOffer};
+    // its public view `calculateTransactionValueNumeraire` moved to
+    // `OfferAcceptTermsFacet` (selector unchanged) for EIP-170 room.
 
     // ═════════════════════════════════════════════════════════════════
     // previewAccept — direct-accept dry-run for the frontend (#196)
@@ -1903,7 +1869,21 @@ contract OfferAcceptFacet is
         // #4475 — the collateral's opening stamp is outside the bound the
         // borrower offer carries; loan creation reverts
         // `OpeningStampBelowBound`. Appended.
-        OpeningStampOutsideBound
+        OpeningStampOutsideBound,
+        // #4810 — the signed offer names a list of wallets and the acceptor
+        // showed no valid proof it is on it; the fill reverts
+        // `SignedOfferTakerNotListed`. Appended.
+        SignedOfferTakerNotListed,
+        // #4810 — each malformed taker form and the list stage not yet open,
+        // one code per named revert of the fill (`SignedOfferTakerListAndTaker`,
+        // `SignedOfferOpenTimeWithoutTaker`, `SignedOfferListTimeWithoutBoth`,
+        // `SignedOfferOpenTimeNotAfterListTime`, `SignedOfferListNotYetOpen`).
+        // Appended.
+        SignedOfferTakerListAndTaker,
+        SignedOfferOpenTimeWithoutTaker,
+        SignedOfferListTimeWithoutBoth,
+        SignedOfferOpenTimeNotAfterListTime,
+        SignedOfferListNotYetOpen
     }
 
     /// @notice Projection of the loan that would land if the supplied

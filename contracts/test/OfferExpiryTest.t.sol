@@ -10,6 +10,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -90,7 +91,8 @@ contract OfferExpiryTest is SetupTest {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
@@ -135,7 +137,8 @@ contract OfferExpiryTest is SetupTest {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
@@ -335,7 +338,7 @@ contract OfferExpiryTest is SetupTest {
         vm.warp(uint256(deadline) + 1);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
         assertEq(
             uint256(r.errorCode),
             uint256(LibOfferMatch.MatchError.OfferExpired),
@@ -354,7 +357,7 @@ contract OfferExpiryTest is SetupTest {
         vm.warp(uint256(deadline) + 1);
 
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(lenderId, borrowerId, address(this), address(this));
         assertEq(
             uint256(r.errorCode),
             uint256(LibOfferMatch.MatchError.OfferExpired),

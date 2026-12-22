@@ -8,7 +8,6 @@ import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
-import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -141,7 +140,7 @@ contract SameCallFillTest is InstantMarketBase {
         vm.expectRevert(abi.encodeWithSelector(OfferMatchFacet.MatchCoreOnlyDiamondInternal.selector, address(this)));
         OfferMatchFacet(address(diamond)).matchCoreValues(o, o, 0, address(0), LibVaipakam.LoanSource.Slot, 0);
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        OfferBookFacet(address(diamond)).buildOfferValue(taker, p);
+        OfferCreateFacet(address(diamond)).buildOfferValue(taker, p);
     }
 
     /// @dev A standing ERC-20 lender offer on the pair (as `InstantMarketTest`).
@@ -181,7 +180,8 @@ contract SameCallFillTest is InstantMarketBase {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

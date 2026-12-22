@@ -48,7 +48,7 @@
 //
 // Gated by KEEPER_ENABLED + REWARD_SANCTIONS_KEEPER_ENABLED.
 
-import { BaseError, ContractFunctionRevertedError, createPublicClient, formatUnits, http, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { BaseError, ContractFunctionRevertedError, formatUnits, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { ownReceipt } from './ownReceipt';
 import {
   DIAMOND_ABI_VIEM,
@@ -83,6 +83,7 @@ import {
 import { OPS_POST_TIMEOUT_MS, resolveOpsAlerts, sendOpsAlertDigest, sendOpsNoticeDigest, type OpsAlertEntry } from './opsAlert';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { shortErr } from './callErrors';
+import { readClient } from './providers';
 
 const ABI = [
   ...(InteractionRewardsLensFacetABI as Abi),
@@ -569,12 +570,12 @@ async function observeChain(env: Env, chain: ChainConfig, deadline: number = Dat
   // Every single read and simulation is refused past the run's deadline
   // (`deadlineClient`); the batched status reads carry it themselves. The
   // alert-phase re-read uses the plain client, bounded by the alert window.
-  const readClient = createPublicClient({ transport: http(chain.rpc) });
-  const client = deadlineClient(readClient, deadline);
+  const plain = readClient(chain.providers);
+  const client = deadlineClient(plain, deadline);
   // The run's deadline is honoured at each send's turn in the queue too
   // (`SendPastDeadline`), not only before the send joins it.
   await sanctionsHoldOnce(env, chain, deadline, {
-    readClient: readClient as never,
+    readClient: plain as never,
     client: client as never,
     context: () => buildKeeperContext(env, chain, client as never, { notAfterMs: deadline }),
   });

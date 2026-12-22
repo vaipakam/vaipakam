@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -65,7 +66,7 @@ contract MatchOffersScaffoldTest is SetupTest {
         // on the borrower offer too — either way, NOT a `selector not
         // found` revert). The point is reachability, not semantics.
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(0, 0, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(0, 0, address(this), address(this));
         // Any structured `MatchError` is fine — we're proving the
         // selector resolves, not asserting the exact code.
         assertTrue(
@@ -150,7 +151,7 @@ contract MatchOffersScaffoldTest is SetupTest {
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(false);
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(0, 0, address(this), address(this));
+            MatchPreviewFacet(address(diamond)).previewMatch(0, 0, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.MatcherDisabled), "switch off previews MatcherDisabled");
     }
 
@@ -164,7 +165,7 @@ contract MatchOffersScaffoldTest is SetupTest {
         ConfigFacet(address(diamond)).setPartialFillEnabled(false);
         vm.stopPrank();
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(0, 0, sanctionedMatcher, sanctionedMatcher);
+            MatchPreviewFacet(address(diamond)).previewMatch(0, 0, sanctionedMatcher, sanctionedMatcher);
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Sanctioned), "sanctioned matcher previews Sanctioned");
     }
 
@@ -178,7 +179,7 @@ contract MatchOffersScaffoldTest is SetupTest {
         AdminFacet(address(diamond)).pause();
         vm.stopPrank();
         LibOfferMatch.MatchResult memory r =
-            OfferMatchFacet(address(diamond)).previewMatch(0, 0, sanctionedMatcher, sanctionedMatcher);
+            MatchPreviewFacet(address(diamond)).previewMatch(0, 0, sanctionedMatcher, sanctionedMatcher);
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Paused), "pause is the first guard");
     }
 }

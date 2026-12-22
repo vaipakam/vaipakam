@@ -73,6 +73,12 @@ const SIGNED_ONLY: ReadonlySet<AcceptErrorName> = new Set<AcceptErrorName>([
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** Codes this build reads with `previewAccept` and that call never reports:
@@ -93,6 +99,12 @@ const NOT_FROM_PREVIEW_ACCEPT: ReadonlySet<AcceptErrorName> = new Set<AcceptErro
   'SignedOfferFeeAboveCap',
   'SignedOfferTakerNotAllowed',
   'SignedOfferCoSignatureInvalid',
+  'SignedOfferTakerNotListed',
+  'SignedOfferTakerListAndTaker',
+  'SignedOfferOpenTimeWithoutTaker',
+  'SignedOfferListTimeWithoutBoth',
+  'SignedOfferOpenTimeNotAfterListTime',
+  'SignedOfferListNotYetOpen',
 ]);
 
 /** The refusal as the page states it: a code the preview that was read
@@ -139,6 +151,7 @@ export function storedOfferFrom(raw: Raw): StoredOffer {
     collateralAmountMax: (raw.collateralAmountMax as bigint) === 0n ? (raw.collateralAmount as bigint) : (raw.collateralAmountMax as bigint),
     collateralAmountFilled: raw.collateralAmountFilled as bigint,
     durationDays: raw.durationDays as bigint,
+    dueBy: BigInt((raw.dueBy as bigint | number | undefined) ?? 0n),
     tokenId: raw.tokenId as bigint,
     collateralTokenId: raw.collateralTokenId as bigint,
     quantity: raw.quantity as bigint,
@@ -183,6 +196,30 @@ export async function readOffer(client: PublicClient, diamond: Hex, offerId: big
   })) as Raw;
   return storedOfferFrom(raw);
 }
+
+/** #4734 — the due date of each listed offer, for the lists built on the
+ *  dashboard view, which does not carry it. Only a borrower's ERC-20 request
+ *  can be dated, so every other offer is 0 without a read. A request's date
+ *  is read from its stored record; a failed read is `null` (unknown), never
+ *  0, so a caller never shows the stored term of a dated request as its term. */
+export async function readOfferDueBys(
+  client: PublicClient,
+  diamond: Hex,
+  offers: readonly { id: bigint; offerType: number; assetType: number }[],
+): Promise<(bigint | null)[]> {
+  return Promise.all(
+    offers.map((o) =>
+      o.offerType === OFFER_BORROWER && o.assetType === ASSET_ERC20 && o.id !== 0n
+        ? readOffer(client, diamond, o.id).then(
+            (s) => s.dueBy,
+            () => null,
+          )
+        : Promise.resolve(0n),
+    ),
+  );
+}
+const OFFER_BORROWER = 1;
+const ASSET_ERC20 = 0;
 
 export async function readOfferState(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<OfferState> {
   const s = Number(
@@ -393,13 +430,29 @@ export async function readWalletFunds(client: PublicClient, token: Hex, owner: H
 /** One page of the protocol's pair index: the open offer ids for
  *  (lendingAsset, collateralAsset), with how many the index holds. */
 export async function readPairOfferIds(client: PublicClient, diamond: Hex, lendingAsset: Hex, collateralAsset: Hex, limit: number): Promise<{ ids: bigint[]; total: bigint }> {
+  const { rankings, total } = await readPairRankings(client, diamond, lendingAsset, collateralAsset, limit);
+  return { ids: rankings.map((r) => r.id), total };
+}
+
+// stored-term: the protocol's ranking carries no date. Its readers keep only
+// lender offers, which are never dated, before they read the term.
+export interface PairRanking {
+  id: bigint;
+  offerType: number;
+  amount: bigint;
+  amountMax: bigint;
+  interestRateBps: bigint;
+  durationDays: bigint;
+}
+
+export async function readPairRankings(client: PublicClient, diamond: Hex, lendingAsset: Hex, collateralAsset: Hex, limit: number) {
   const [rankings, total] = (await client.readContract({
     address: diamond,
     abi: METRICS,
     functionName: 'getActiveOffersByAssetPairRanked',
     args: [lendingAsset, collateralAsset, 0n, BigInt(limit)],
-  })) as readonly [readonly Raw[], bigint];
-  return { ids: rankings.map((r) => r.id as bigint), total };
+  })) as readonly [readonly PairRanking[], bigint];
+  return { rankings, total };
 }
 
 /**

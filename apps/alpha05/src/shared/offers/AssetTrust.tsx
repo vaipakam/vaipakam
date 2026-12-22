@@ -3,11 +3,12 @@
  * that lists ranked tokens by name or symbol with their full address
  * (RB-ASSET-TRUST). The rule is `trust.ts`; this file only reads and says.
  */
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { erc20Abi } from 'viem';
+import { erc20Abi, isAddress } from 'viem';
 import { cleanTokenLabel } from '@vaipakam/lib/tokenLabel';
 import type { SupportedChain } from '../../chain/chains';
+import { AddressActions } from '../address/AddressActions';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { useAssetStandard } from '../nft/useStandard';
@@ -67,7 +68,7 @@ const TIER_KEY: Record<RankTier, CopyKey> = {
 /** The trust line for a chosen ERC-20 (an NFT collection has none yet). */
 export function AssetTrustLine({ asset, chain, meta, testToken }: { asset: Hex; chain: SupportedChain; meta: TokenMetaMap | null; testToken: boolean }) {
   const std = useAssetStandard(asset);
-  if (std.data === undefined) return null;
+  if (std.data === null) return null;
   return (
     <>
       {std.data === 'erc20' && <TrustFor asset={asset} chain={chain} meta={meta} testToken={testToken} />}
@@ -102,6 +103,7 @@ const TIER_NONE_LINE = { liquid: 'trust.tierNoneLiquidLine', illiquid: 'trust.ti
 /** #4077: the badge, from the protocol's own liquidity and confidence tiers. */
 function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; name: string }) {
   const { text, format } = useCopy();
+  const tierId = useId();
   const diamond = chain.diamondAddress;
   const read = useChainRead(['liquidityTrust', diamond, asset.toLowerCase()], (c) => readLiquidityTrust(c, diamond, asset));
   const unit = useChainRead(['numeraireSymbol', diamond], (c) => readNumeraireSymbol(c, diamond));
@@ -148,14 +150,13 @@ function TierBadge({ asset, chain, name }: { asset: Hex; chain: SupportedChain; 
   return (
     <div data-testid="trust-tier" data-tier={t.tier} data-effective={t.effective} data-tiers-enabled={t.tiersEnabled}>
       <p>
-        <span className="badge trust-badge" data-tier={`liquidity${t.tier}`}>
+        <span id={tierId} className="badge trust-badge" data-tier={`liquidity${t.tier}`}>
           {format('trust.tierBadge', vars)}
-        </span>
+        </span>{' '}
+        <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.tierDetails" vars={vars} contextId={tierId} />
       </p>
-      <p className="tier-b">{format('trust.tierLine', vars)}</p>
-      <p className="tier-b">{format(t.effective < t.tier ? 'trust.confidenceLower' : 'trust.confidenceSame', vars)}</p>
+      {t.tiersEnabled && t.effective < t.tier && <p className="tier-b">{format('trust.loanTier', vars)}</p>}
       {tiersOffNotice}
-      <WhyLink summaryKey="trust.tierWhySummary" detailKey="trust.why" />
     </div>
   );
 }
@@ -246,8 +247,8 @@ export function TokenSearch({
       {hits.length + local.length > 0 && (
         <ul className="token-hits">
           {hits.map((h) => (
-            <li key={h.address}>
-              <button type="button" className="token-hit" data-testid="token-hit" onClick={() => onPick(h.address)}>
+            <li key={h.address} className="token-hit" data-testid="token-hit">
+              <button type="button" className="token-hit-select" onClick={() => onPick(h.address)}>
                 <span className="token-hit-name">
                   {h.best.symbol} · {h.best.name}{' '}
                   {h.other ? (
@@ -258,18 +259,18 @@ export function TokenSearch({
                     <span className="badge">{format('trust.hitTier', { tier: text(TIER_KEY[rankTier(h.best.rank, null)]), rank: String(h.best.rank) })}</span>
                   )}
                 </span>
-                <span className="token-hit-address">{h.address}</span>
               </button>
+              {isAddress(h.address) ? <AddressActions address={h.address} explorer={chain.blockExplorer} token full /> : <code>{h.address}</code>}
             </li>
           ))}
           {local.map((s) => (
-            <li key={s.address}>
-              <button type="button" className="token-hit" data-testid="token-hit" onClick={() => onPick(s.address)}>
+            <li key={s.address} className="token-hit" data-testid="token-hit">
+              <button type="button" className="token-hit-select" onClick={() => onPick(s.address)}>
                 <span className="token-hit-name">
                   {assetName(s.address, meta)} <span className="badge">{text(s.test ? 'borrow.testBadge' : 'trust.hitUnranked')}</span>
                 </span>
-                <span className="token-hit-address">{s.address}</span>
               </button>
+              <AddressActions address={s.address} explorer={chain.blockExplorer} token full />
             </li>
           ))}
         </ul>

@@ -76,6 +76,7 @@ import { ConsentWithdrawnNote } from './ConsentWithdrawnNote';
 import { SimulationPreview } from './SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
 import type { TokenMeta } from '../contracts/erc20';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function LoanSaleFlow({
   row,
@@ -244,6 +245,7 @@ export function LoanSaleFlow({
   }
 
   async function submit() {
+    const flow = beginFlow();
     // #1028 — a sale listing creates and locks a NEW offer: it rides
     // the same kill switch as the other offer-creating paths.
     // (Optional acceleration — blocking it traps nothing; the lender
@@ -293,7 +295,7 @@ export function LoanSaleFlow({
       // The transaction deadline (#3412), read from chain time at the send.
       const validUntil = await readTxValidUntil(publicClient);
       const { receipt } = await write(
-        'createLoanSaleOffer',
+        flow, 'createLoanSaleOffer',
         boundListingArgs(row.loanId, { rateBps, listingSeconds }, reviewed, validUntil),
       );
       const linked = parseEventLogs({

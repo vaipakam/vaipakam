@@ -1,29 +1,29 @@
 {
   "_readme": "Binds storage-layout.json beside it to the chain it describes (#2092). Written with the record; an in-place change is refused unless the Diamond, the fingerprint of every code location the record governs (the Diamond and its diamondCut facet, facets, vault and adapter templates, every UUPS proxy the chain reaches, and the runtime code at each) and the record hash still match. The parts beside codeFingerprint are there to say which code moved. Do not edit by hand.",
-  "adapterTemplate": "0x0000000000000000000000000000000000000000",
-  "codeFingerprint": "0x21d2a26ae84b21e52fc7d58289790832cb68fddb5edf6c83fdb2a460f41538cb",
-  "codeHashes": "0x9257c2627bce359e66c0ebb3d74b000c46d10f39425d236a3ce0b2946e02b500",
-  "cutFacet": "0x2F44950e8bbD2314568b423EF50F790EDf330263",
-  "diamond": "0x0EBd0536a698707958e1c327Ba1EB2b4f329A119",
-  "facetsFingerprint": "0x997878bed67a685b7efee55277a37eb79b72c62736d40380fea93f7c0ac5fe02",
+  "adapterTemplate": "0xec3c563e66c17Eb5A32412174DF27E628FE38451",
+  "codeFingerprint": "0xe4c78f1a2c080bedccbac789a33ab3537e6d03969c844d8ca3c8016660048025",
+  "codeHashes": "0xd3e6a6908297c31841e6099fef2ed3e0c74489658202f0e80df49311b223cbe3",
+  "cutFacet": "0xd750c840fAd3B40bD25b2FEf612b5eFdF9210887",
+  "diamond": "0x8dfc4E2cb6e68A7427a165E16496cd9e7E4cD66B",
+  "facetsFingerprint": "0x4e7bd104db2674036a32125a5bf84113ef13a05959e8db4ef3c6f57fb8d5691d",
   "implementations": [
-    "0x185028FDE2e88b1C09a6612153B5Ad6ad921505d",
-    "0xEC2a1a1762bE587661C8471b2e4A8139De2266fE",
-    "0xbFf5f9c892b1c9A9321c0069A2858064A9704549",
-    "0x0eA0672617981945e7faaB966586Cd5332974f8C",
-    "0x81fa9003B8bed797c5628F818E15d4cF19F27a44",
-    "0x6C03ddAC0250990ba325bE5dC0501D330aE0CE4B",
-    "0xab5dce4Bb26DDabFD101aF78f5e61f00AD753A12"
+    "0xeBc9f5f00922d94B11BE3a4AC621C0c1F99b1131",
+    "0x0D018D7b555D9aC33eB1d303F1A98929c153A266",
+    "0x36C6965Ce3e91528b2b39C46f6251B3d2cCa9B2a",
+    "0x68328c5A49f0422a2c9437c8fECDf810675a56Dc",
+    "0x02825490E1278a58387d19017fC53787A572453d",
+    "0x3C22d1aA0665F48E00ea22E24D66877fB5C334B0",
+    "0x73A07e0B057Dcea1965C41BC682CD894F0f5B86C"
   ],
   "proxies": [
-    "0x066dB5eaE86052fB68A1eD59B8CE7f0f4B3e4AD1",
-    "0x63F2104Bb406a03d0Cb4bF66422da8a4e98a3A0d",
-    "0x83C9fE3b48CeE6763adbC4398A685ED82f78e5E7",
-    "0x98e20063fe799450cf7E4495aDc18585322C1E98",
-    "0x994A293cA09DBe1751A56Fb1F786E596FAE43c87",
-    "0xee96a89eA09c8f0b8d8e3305C65Dbe6dbDe852eF",
-    "0xF6429e6Bd1DC13E2268f8BfF9F3cb2d2d0C4Cdb4"
+    "0x01C2F5b76C50b5f6Ad28B3FbC1dbEb3BcBa4103f",
+    "0x0896682a609a19f48E688F8451D87Ba575B4e8FA",
+    "0x3D8D09cFe2De118007c3F3cA00491FAf24b425bC",
+    "0x4433FDd648D55b60C30afF956f582D24E2522f08",
+    "0x6046185654aAA17F0C0c3D978b2D97E812B6D6CE",
+    "0xAbA2bB98521933DcD3FE30D41BFB682F173f0637",
+    "0xef665C75A4f9769e52869258dF6Dd8dbD90Ba15c"
   ],
-  "recordHash": "0xd60fdd6ceda402293acdea6f3440d6982c6574538dd25d343e3ee5adc261d7e4",
-  "vaultTemplate": "0xB4740e57a664D007Fd9A4ab183160e7b9d18ece6"
+  "recordHash": "0x3333db5620657a78317aa926f44e4c7ffc72faaf69c3230549a97b49f5c09f51",
+  "vaultTemplate": "0xB2591381f87Cba772862FFE3C41b1b6C7b089CE0"
 }

@@ -149,6 +149,15 @@ export const PROTOCOL_KNOB_GETTERS = [
   // #4736 — whether a side's holder may allow anyone to run that side's
   // collection into the holder's own vault after repayment (VLT-036).
   { key: 'claimRunEnabled', getter: 'claimRunEnabled', setterEvents: ['ClaimRunEnabledSet'] },
+  // #4537 — the basket-collateral switch (loans with 2-3 collateral
+  // legs). Ships off; turned on by the admin through the timelock, off at
+  // once by the pauser. Published so a reader can say whether a basket
+  // offer may be posted now.
+  { key: 'basketsEnabled', getter: 'basketsEnabled', setterEvents: ['BasketsEnabledSet'] },
+  // #4829 (PRM-133) — the lowest liquidity tier an asset may have to be
+  // named in a basket, 1 (thinnest) to 3 (deepest). Unset reads 3; the admin
+  // widens it through the timelock, the admin or pauser narrows it at once.
+  { key: 'basketLowestTier', getter: 'getBasketLowestTier', setterEvents: ['BasketLowestTierSet'] },
   // #3606 — rewards and recycling. `getRecycleConfig` answers the margin
   // alone (#1956 removed the older ETH-day schedule).
   { key: 'recycleMarginBps', getter: 'getRecycleConfig', setterEvents: ['RecycleMarginBpsSet'] },

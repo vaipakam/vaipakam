@@ -66,6 +66,7 @@
 # ---------------------------------------------------------------------------
 /packages/contracts/                               @Raja4Shekar
 /packages/lib/                                     @Raja4Shekar
+/packages/wallet-lists/                            @Raja4Shekar
 
 # ---------------------------------------------------------------------------
 # Governance / agent / convention files — high-trust, low-volume

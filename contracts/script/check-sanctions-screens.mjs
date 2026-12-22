@@ -3,16 +3,20 @@
  * check-sanctions-screens.mjs — every sanctions screen in src/ states which
  * rule it asks (PLT-065, VLT-173).
  *
- * Two rules read the sanctions screen. The OPENING rule (`assertMayOpenScreen`,
+ * Three rules read the sanctions screen. The OPENING rule (`assertMayOpenScreen`,
  * `assertSettingScreen` when a setting widens, and the bool forms
  * `openingScreenBlocks` / `openingScreenRefusal` / the adapter's
  * `_openingBlocked`) refuses a new position, commitment, inflow or purchase
  * while the screen is set and cannot be read. The CLOSING rule
  * (`_assertNotSanctioned`, `isSanctionedAddress`) lets a step through on an
  * outage, so a wallet can always withdraw, collect and close out; the raw
- * `sanctionsStatus` read is the tri-state both are built on.
+ * `sanctionsStatus` read is the tri-state both are built on. The REMEMBERING
+ * rule (`assertRecipientNotBarred`, `isRecipientBarred`) lets a step through on
+ * an outage too, except for a wallet confirmed flagged while the screen
+ * answered: that wallet stays flagged (PLT-065). It is the rule for whoever
+ * sends a step anyone may send, and for whoever is paid a reward for it.
  *
- * A call to an opening-rule name needs no listing. Every call to a
+ * A call to an opening-rule or a remembering-rule name needs no listing. Every call to a
  * closing-rule or raw name must be listed below by site (file, contract,
  * function) with its count and the reason that step may pass on an outage, so
  * a new opening step cannot ship on the lenient screen, a strict site turned
@@ -23,6 +27,16 @@
  * REGISTRY_SITES: every reader goes through `LibVaipakam.confirmedFlagged`, so
  * a vault whose recovery source is confirmed flagged is treated as flagged too
  * (VLT-173).
+ *
+ * And a step anyone may send refuses a flagged SENDER wherever the sender
+ * picks the sale route (PLT-066): every row of permissionless-steps.json that
+ * is not the holder's own step (class "user") and whose signature takes swap
+ * routes must screen `msg.sender` in its own body. A step whose sender picks
+ * nothing and is paid nothing stays open (PLT-063) and is not asked. Whichever
+ * of those rows screens its sender asks the remembering or the opening rule;
+ * one that asks the closing rule is listed in LENIENT_SENDERS or refused. And
+ * a reward read (of a name in REWARDED) outside a preview never asks the
+ * closing rule.
  *
  * CLI: node contracts/script/check-sanctions-screens.mjs [--out <dir>] [--draft]
  *      --draft prints the found lenient sites as ledger rows, to fill reasons.
@@ -51,6 +65,37 @@ export const LENIENT = new Set(['_assertNotSanctioned', 'isSanctionedAddress', '
 
 /** The registry the outage backstop reads. */
 export const REGISTRY = 'sanctionsConfirmedFlagged';
+
+/**
+ * Names that refuse a flagged sender when given `msg.sender`, and still refuse
+ * one confirmed flagged earlier while the screen cannot be read.
+ */
+export const SENDER_SCREENS = new Set(['assertRecipientNotBarred', 'assertMayOpenScreen']);
+
+/**
+ * What the code calls whoever is paid a share of somebody else's step: who ran
+ * it, the integrator and its payout account, and the wallet that invited.
+ */
+export const REWARDED = new Set(['keeper', 'matcher', 'integrator', 'payout', 'inviter', 'activeInviter']);
+
+/** Steps anyone may send whose sender screen is still the closing rule. */
+export const LENIENT_SENDERS = [
+  {
+    step: 'ClaimFacet.runClaim',
+    reason: "Pays the holder's own vault, never the sender, and the sender picks nothing. #4980 gives it the one sender check.",
+  },
+  {
+    step: 'ProtocolBroadcastFacet.deliverTierPush',
+    reason: 'Sends a committed tier record at the cost of its sender; no value leaves a vault. #4980 gives it the one sender check.',
+  },
+  {
+    step: 'StandingInstructionFacet.withdrawBorrowingReserve',
+    reason: "A wallet's own withdrawal. #4980 gives it the one sender check.",
+  },
+];
+
+/** Parameter types that carry a caller's choice of sale route. */
+const ROUTE_TYPE = /\b(LibSwap\.(AdapterCall|SplitCall)|BasketSaleFacet\.LegQuotes)\b/;
 
 /** Sites that may touch the registry directly, with their counts. */
 export const REGISTRY_SITES = [
@@ -160,6 +205,16 @@ export const LENIENT_SITES = [
     reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
   },
   {
+    site: "src/facets/BasketMatchFacet.sol:BasketMatchFacet.previewBasketMatch",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
+  },
+  {
+    site: "src/facets/BasketSlotMatchFacet.sol:BasketSlotMatchFacet.previewBasketSlot",
+    uses: 1,
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
+  },
+  {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
     uses: 1,
     reason: "Groups an existing loan under standing instructions; every run that opens (extension, refinance) asks the strict screen itself.",
@@ -195,6 +250,11 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
+    site: "src/facets/BasketInKindFacet.sol:BasketInKindFacet.claimBasketSlices",
+    uses: 1,
+    reason: "A collection of what a loan owes (a basket's lender slices kept for a later claim).",
+  },
+  {
     site: "src/facets/ClaimViewFacet.sol:ClaimViewFacet.getHeldForLender",
     uses: 1,
     reason: "A view that reports the screen's state, raw by design.",
@@ -210,11 +270,6 @@ export const LENIENT_SITES = [
     reason: "Strict per-source read: a source lender is drawn only on a clean read; flagged or unavailable is skipped.",
   },
   {
-    site: "src/facets/ForcedSaleFacet.sol:ForcedSaleFacet._split",
-    uses: 1,
-    reason: "Routing of a forced sale's proceeds (held for a flagged party), not a refusal.",
-  },
-  {
     site: "src/facets/IntentPreviewFacet.sol:IntentPreviewFacet.previewIntent",
     uses: 2,
     reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
@@ -225,14 +280,9 @@ export const LENIENT_SITES = [
     reason: "Ordering only, no new commitment.",
   },
   {
-    site: "src/facets/LendingBalanceFacet.sol:LendingBalanceFacet.withdrawLendingBalance",
-    uses: 1,
-    reason: "A wallet's own withdrawal.",
-  },
-  {
     site: "src/facets/NFTPrepayAutoListFacet.sol:NFTPrepayAutoListFacet.autoListAtFloorOnGrace",
-    uses: 2,
-    reason: "Lists collateral to repay a loan in grace: a close-out.",
+    uses: 1,
+    reason: "The position holder, not the sender: whether to list for it. The fill asks the remembering rule again before anything is paid.",
   },
   {
     site: "src/facets/NFTPrepayDutchListingFacet.sol:NFTPrepayDutchListingFacet.postPrepayDutchListing",
@@ -275,7 +325,7 @@ export const LENIENT_SITES = [
     reason: "Routing of a cancelled offer's refund, not a refusal.",
   },
   {
-    site: "src/facets/OfferMatchFacet.sol:OfferMatchFacet.previewMatch",
+    site: "src/facets/MatchPreviewFacet.sol:MatchPreviewFacet.previewMatch",
     uses: 1,
     reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
@@ -355,46 +405,6 @@ export const LENIENT_SITES = [
     reason: "Records an inviter; no funds or position. Its payouts are routed by their own read.",
   },
   {
-    site: "src/facets/ReferralFacet.sol:ReferralFacet.payReferralShare",
-    uses: 1,
-    reason: "Routing of a fee share, not a refusal of a new position.",
-  },
-  {
-    site: "src/facets/RepayPeriodicFacet.sol:RepayPeriodicFacet.settlePeriodicInterest",
-    uses: 1,
-    reason: "A settlement of an open loan.",
-  },
-  {
-    site: "src/facets/RiskDiscountedLiquidationFacet.sol:RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted",
-    uses: 1,
-    reason: "A liquidation: a close-out.",
-  },
-  {
-    site: "src/facets/RiskFacet.sol:RiskFacet.triggerLiquidation",
-    uses: 1,
-    reason: "A liquidation: a close-out.",
-  },
-  {
-    site: "src/facets/RiskFacet.sol:RiskFacet.triggerPartialLiquidation",
-    uses: 1,
-    reason: "A liquidation: a close-out.",
-  },
-  {
-    site: "src/facets/RiskMatchLiquidationFacet.sol:RiskMatchLiquidationFacet._planMatch",
-    uses: 1,
-    reason: "Routing inside a liquidation plan: a close-out.",
-  },
-  {
-    site: "src/facets/RiskMatchLiquidationFacet.sol:RiskMatchLiquidationFacet.triggerInternalMatchLiquidation",
-    uses: 1,
-    reason: "A liquidation: a close-out.",
-  },
-  {
-    site: "src/facets/RiskSplitLiquidationFacet.sol:RiskSplitLiquidationFacet.triggerLiquidationSplit",
-    uses: 1,
-    reason: "A liquidation: a close-out.",
-  },
-  {
     site: "src/facets/SaleExitVerdictFacet.sol:SaleExitVerdictFacet._classify",
     uses: 2,
     reason: "Mirrors the lender-exit entries, which screen fail-open (an exit is a close-out for the seller).",
@@ -443,11 +453,6 @@ export const LENIENT_SITES = [
     site: "src/libraries/LibConsolidation.sol:LibConsolidation.consolidateToHolder",
     uses: 2,
     reason: "Moves an open loan's holdings to its holder's vault: a close-out path.",
-  },
-  {
-    site: "src/libraries/LibIntegrator.sol:LibIntegrator.rateFor",
-    uses: 2,
-    reason: "Routing of a fee share, not a refusal of a new position.",
   },
   {
     site: "src/libraries/LibNotificationFee.sol:LibNotificationFee._requireClearedPayer",
@@ -549,11 +554,6 @@ export const LENIENT_SITES = [
     uses: 1,
     reason: "The buyer marker refresh's own read.",
   },
-  {
-    site: "src/libraries/LibVaultWithdraw.sol:LibVaultWithdraw.withdraw",
-    uses: 1,
-    reason: "A wallet's own withdrawal.",
-  },
 ];
 // LEDGER-END
 
@@ -617,7 +617,7 @@ export function verdict(found, lenientSites = LENIENT_SITES, registrySites = REG
       found.lenient,
       lenientSites,
       'lenient screen read(s)',
-      'an opening step asks assertMayOpenScreen (a setting: assertSettingScreen); a step that may pass on an outage is listed with its reason',
+      'an opening step asks assertMayOpenScreen (a setting: assertSettingScreen); the sender of a step anyone may send, and a reward, ask assertRecipientNotBarred / isRecipientBarred; a step that may pass on an outage is listed with its reason',
     ),
     ...ledgerProblems(
       found.registry,
@@ -626,6 +626,79 @@ export function verdict(found, lenientSites = LENIENT_SITES, registrySites = REG
       'read it through LibVaipakam.confirmedFlagged, so a banned vault source counts',
     ),
   ];
+}
+
+const isMsgSender = (e) =>
+  e?.nodeType === 'MemberAccess' &&
+  e.memberName === 'sender' &&
+  e.expression?.nodeType === 'Identifier' &&
+  e.expression.name === 'msg';
+
+/**
+ * Steps anyone may send, with a sale route of the sender's choice, that do not
+ * screen the sender in their own body. Pure.
+ * @param steps the rows of permissionless-steps.json, by `Contract.fn(types)`
+ */
+export function unscreenedRouteSenders(units, steps) {
+  const asked = Object.entries(steps)
+    .filter(([sig, row]) => row.class !== 'user' && ROUTE_TYPE.test(sig))
+    .map(([sig]) => sig.slice(0, sig.indexOf('(')));
+  const screened = new Set();
+  for (const unit of units) {
+    walk(unit, (node, ancestors) => {
+      if (
+        node.nodeType === 'FunctionCall' &&
+        SENDER_SCREENS.has(calleeName(node.expression)) &&
+        isMsgSender(node.arguments?.[0])
+      ) {
+        screened.add(enclosingName(ancestors));
+      }
+    });
+  }
+  const problems = asked
+    .filter((fn) => !screened.has(fn))
+    .map((fn) => `${fn}: anyone may send it and the sender picks the sale route, but it does not refuse a flagged msg.sender by a rule that remembers a confirmed flag (PLT-065, PLT-066)`);
+  if (!asked.length) problems.push('no step anyone may send takes a sale route — the sender rule would check nothing');
+  return { problems, count: asked.length };
+}
+
+/**
+ * Closing-rule reads where the remembering rule belongs: the sender of a step
+ * anyone may send, and whoever is paid a reward for it. Pure.
+ * @param steps the rows of permissionless-steps.json, by `Contract.fn(types)`
+ */
+export function forgetfulReads(units, steps, listed = LENIENT_SENDERS) {
+  const open = new Set(
+    Object.entries(steps)
+      .filter(([, row]) => row.class !== 'user')
+      .map(([sig]) => sig.slice(0, sig.indexOf('('))),
+  );
+  const allowed = new Set(listed.map((e) => e.step));
+  const used = new Set();
+  const problems = [];
+  for (const unit of units) {
+    if (typeof unit.absolutePath !== 'string' || !unit.absolutePath.startsWith('src/')) continue;
+    walk(unit, (node, ancestors) => {
+      if (node.nodeType !== 'FunctionCall') return;
+      const name = calleeName(node.expression);
+      if (name !== '_assertNotSanctioned' && name !== 'isSanctionedAddress') return;
+      const fn = enclosingName(ancestors);
+      const who = node.arguments?.[0];
+      const paid = calleeName(who?.nodeType === 'FunctionCall' ? who.expression : who);
+      if (isMsgSender(who)) {
+        if (!open.has(fn)) return;
+        if (allowed.has(fn)) used.add(fn);
+        else problems.push(`${fn}: anyone may send it, but ${name}(msg.sender) forgets a confirmed flag while the screen cannot be read — ask assertRecipientNotBarred (PLT-065)`);
+      } else if (REWARDED.has(paid) && !/\.preview/.test(fn)) {
+        problems.push(`${fn}: ${name}(${paid}) decides a reward and forgets a confirmed flag while the screen cannot be read — ask isRecipientBarred (PLT-063, PLT-065)`);
+      }
+    });
+  }
+  for (const e of listed) {
+    if (!used.has(e.step)) problems.push(`${e.step}: listed in LENIENT_SENDERS, but asks no closing rule of its sender any more — remove the entry`);
+    if (!e.reason || !e.reason.trim()) problems.push(`${e.step}: listed in LENIENT_SENDERS without a reason`);
+  }
+  return problems;
 }
 
 export function main(argv = process.argv.slice(2)) {
@@ -673,14 +746,16 @@ export function main(argv = process.argv.slice(2)) {
     }
     return 0;
   }
-  const problems = verdict(found);
+  const { steps } = JSON.parse(readFileSync(join(CONTRACTS_DIR, 'permissionless-steps.json'), 'utf8'));
+  const senders = unscreenedRouteSenders(units, steps);
+  const problems = [...verdict(found), ...senders.problems, ...forgetfulReads(units, steps)];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
   }
   const strictTotal = [...found.strict.values()].reduce((n, s) => n + s.count, 0);
   console.log(
-    `  ✓ every sanctions screen states its rule (${strictTotal} opening-rule reads; ${found.lenient.size} listed lenient sites; registry read through confirmedFlagged)`,
+    `  ✓ every sanctions screen states its rule (${strictTotal} opening-rule reads; ${found.lenient.size} listed lenient sites; registry read through confirmedFlagged; ${senders.count} route-picking steps refuse a flagged sender)`,
   );
   return 0;
 }

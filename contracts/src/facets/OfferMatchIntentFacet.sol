@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibDueBy} from "../libraries/LibDueBy.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -84,6 +86,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 counterpartyOfferId,
         uint256 fillAmount
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.assertMayOpenScreen(msg.sender); // solver = LIF recipient
         LibVaipakam.assertMayOpenScreen(lender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -125,10 +128,14 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         // id zero names none (it is the in-call value marker), so it is
         // refused before its empty row is read.
         LibCarried.requireStored(counterpartyOfferId);
+        // #4734 — a due-by request's term is the whole days left to its date,
+        // taken now ({LibDueBy.term}); the slot's checks, its lender side and
+        // the match core (which resolves the request value the same way) read
+        // the same figure.
         LibVaipakam.Offer storage cp = s.offers[counterpartyOfferId];
         uint256 reqColl = LibIntentFill.admitFill(
             s, intent, lender, lendingAsset, collateralAsset, slot,
-            cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay, fillAmount
+            LibDueBy.term(cp.durationDays, cp.dueBy), cp.useFullTermInterest, cp.allowsPartialRepay, fillAmount
         );
 
         // #3851 — the slot's lender side is built as a value at the slot's
@@ -137,7 +144,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         // until the match core draws it, in the step that delivers it.
         LibVaipakam.Offer memory lenderSide = LibIntentFill.slotLenderValue(
             lender, lendingAsset, collateralAsset, slot, fillAmount, reqColl,
-            intent.minRateBps, cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay
+            intent.minRateBps, LibDueBy.term(cp.durationDays, cp.dueBy), cp.useFullTermInterest, cp.allowsPartialRepay
         );
         // Shared core (lender direction; borrower is the stored counterparty,
         // loaded by the core), hosted once on OfferMatchFacet; the solver is

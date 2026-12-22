@@ -33,6 +33,7 @@ import { settleFailedSend } from '../contracts/ownReceipt';
 import { captureTxError } from '../lib/errors';
 import { exactAmountString } from '../lib/format';
 import type { AssetKind } from '../data/protectedAccount';
+import { beginFlow } from '../chainOnly/walletReads';
 
 interface Props {
   kind: AssetKind;
@@ -74,12 +75,13 @@ export function DisownUntracked({ kind, asset, tokenId, label, decimals }: Props
   const [state, setState] = useState<DisownState>({ kind: 'idle' });
 
   async function disown() {
+    const flow = beginFlow();
     setState({ kind: 'busy' });
     // An object, not a `let`: a value assigned only inside a callback
     // reads as never-reassigned to TypeScript's narrowing below.
     const sent: { hash: `0x${string}` | null } = { hash: null };
     try {
-      const { receipt } = await write('disownUntracked', [kind, asset, tokenId], {
+      const { receipt } = await write(flow, 'disownUntracked', [kind, asset, tokenId], {
         onSubmitted: (hash) => {
           sent.hash = hash;
         },

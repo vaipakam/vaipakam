@@ -17,6 +17,7 @@
  * The struct's field list below is the call's argument, field for field; the
  * unit test reads the compiled `acceptOffer` ABI and refuses any drift.
  */
+import { termAtFill as libTermAtFill } from '@vaipakam/lib/dueBy';
 import type { AcceptTerms } from '../abi/contractStructs';
 import { encodeAbiParameters, keccak256, type TypedDataDefinition } from 'viem';
 import { ACCEPT_COMMITMENT_TYPES, acceptTypedData, type AcceptTermsLike } from '@vaipakam/lib/acceptCommitment';
@@ -76,6 +77,8 @@ export const ACCEPT_TERMS_TYPES = {
     // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
     { name: 'minLiquidationLtvBps', type: 'uint16' },
     { name: 'maxLiqDiscountBps', type: 'uint16' },
+    // #4734 — the offer's due-by date (unix seconds, 0 = none), last in the typehash.
+    { name: 'dueBy', type: 'uint64' },
   ],
 } as const;
 
@@ -106,7 +109,13 @@ export interface StoredOffer {
   collateralAmountMax: bigint;
   /** Collateral of a ranged request already committed to loans. */
   collateralAmountFilled: bigint;
+  /** The term in days. On a due-by request (#4734) the protocol keeps here
+   *  the term as of creation or the latest fill; the term a fill binds is
+   *  the whole days left to {@link StoredOffer.dueBy} at that fill. */
   durationDays: bigint;
+  /** #4734 — a borrower request's due date (unix seconds), or 0 for an
+   *  offer that names a term. */
+  dueBy: bigint;
   tokenId: bigint;
   collateralTokenId: bigint;
   quantity: bigint;
@@ -136,7 +145,11 @@ export interface StoredOffer {
 
 /** `LibAcceptTerms.AcceptTerms`, typed from the compiled ABI (#4096): the
  *  message the acceptor signs and `acceptOffer` takes. */
-export type AcceptTermsMessage = AcceptTerms;
+export type AcceptTermsMessage = Omit<AcceptTerms, 'durationDays'> & {
+  /** term-at-fill: the term the acceptance binds, the offer's term at the
+   *  fill (`LibDueBy.term`), never a dated request's stored figure. */
+  durationDays: bigint;
+};
 
 /** A direct offer's key: the offer id, ABI-encoded and hashed. */
 export function directOfferKey(offerId: bigint): Hex {
@@ -186,6 +199,45 @@ export interface AcceptContext {
    *  as a floor the loan must still hold. Each comes from the loan as the
    *  review read it. Absent for every other accept. */
   sale?: { principal: bigint; collateralAmount: bigint; durationDays: bigint };
+  /** #4734 — the time (unix seconds) the term of a due-by request is read
+   *  at. Absent reads the clock now. The protocol binds the term to the
+   *  whole days left at the fill, so a fill landing after the next whole
+   *  day passes refuses (`OfferTermsMismatch(9)`) and the reader signs
+   *  again. */
+  now?: bigint;
+}
+
+/** #4734 — whole days from `now` to `dueBy`, rounded down, as
+ *  `LibDueBy.daysLeft` counts them; 0 once the date has passed. The one
+ *  rule lives in `@vaipakam/lib/dueBy`. */
+export { dueByDaysLeft } from '@vaipakam/lib/dueBy';
+
+/** The term a fill binds: the stored term, or on a due-by request the whole
+ *  days left to the due date at `now` (`LibDueBy.term`). */
+export function termAtFill(o: Pick<StoredOffer, 'durationDays' | 'dueBy'>, now: bigint): bigint {
+  // stored-term: this is the rule's entry, handed the stored figure with its date.
+  return libTermAtFill(o.durationDays, o.dueBy, now);
+}
+
+/** #4734 (Codex #4884 r5) — an offer whose term a review has resolved at
+ *  the fill's clock: the same fields as {@link StoredOffer}, with
+ *  `durationDays` holding the term the fill binds. A review that shows a
+ *  term and signs it carries THIS type, so what was shown is what is
+ *  signed. */
+export type TermResolvedOffer = Omit<StoredOffer, 'durationDays'> & {
+  /** term-at-fill: the whole days a fill at the review's clock binds
+   *  (`termAtFill`); on an undated offer its stored term. */
+  durationDays: bigint;
+};
+
+/** #4734 — the offer with its term as a fill at `now` binds it: a due-by
+ *  request's whole days left to its date (`LibDueBy.term`); any other offer
+ *  unchanged. Every review that shows or signs a term resolves it here, at
+ *  its own read's chain clock (the latest block's time), so two reviews of
+ *  one offer compare the terms each stated, never a term read again at
+ *  the device's clock (Codex #4884 r6). */
+export function resolveTermAt(o: StoredOffer, now: bigint): TermResolvedOffer {
+  return { ...o, durationDays: termAtFill(o, now) };
 }
 
 /** The message, from the offer as stored and the review's context. The Full
@@ -202,7 +254,7 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     amount: ctx.sale?.principal ?? amount,
     collateralAmount: ctx.sale?.collateralAmount ?? o.collateralAmount,
     interestRateBps: rateBps,
-    durationDays: ctx.sale?.durationDays ?? o.durationDays,
+    durationDays: ctx.sale?.durationDays ?? termAtFill(o, ctx.now ?? BigInt(Math.floor(Date.now() / 1000))),
     tokenId: o.tokenId,
     collateralTokenId: o.collateralTokenId,
     quantity: o.quantity,
@@ -231,6 +283,8 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     rateFarFromAverageAcknowledged: false,
     minLiquidationLtvBps: (ctx.stampBound ?? NO_STAMP_BOUND).minLiquidationLtvBps,
     maxLiqDiscountBps: (ctx.stampBound ?? NO_STAMP_BOUND).maxLiqDiscountBps,
+    // #4734 — bound by equality against the offer (`OfferTermsMismatch(25)`).
+    dueBy: o.dueBy,
   };
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -119,7 +120,8 @@ contract ReferralShareTest is SetupTest {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -810,5 +812,35 @@ contract ReferralShareTest is SetupTest {
         assertEq(IERC20(mockERC20).balanceOf(incomingInviter), SHARE);
         assertEq(_inviterBal(), SHARE, "the first wallet's inviter got only its own loan's share");
         incomingPk;
+    }
+
+    // ─── A confirmed flag is remembered ───────────────────────────────────
+
+    /// @notice The loan opens whoever invited; an inviter confirmed listed is
+    ///         paid nothing while the list cannot be read and the event names
+    ///         it, any other is paid.
+    /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-065 functional
+    function test_inviterShare_confirmedFlagRemembered() public {
+        _bind();
+        uint256 offerId = _lenderOffer(30);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), inviter, LibTestListCase.Case(c));
+            vm.expectEmit(true, true, true, true, address(diamond));
+            emit ReferralShareSettled(
+                _nextLoanId(),
+                borrower,
+                inviter,
+                mockERC20,
+                offerId,
+                CUT,
+                SHARE,
+                barred ? LibReferral.Outcome.InviterFlagged : LibReferral.Outcome.Paid
+            );
+            assertGt(_accept(offerId), 0, "the loan opens");
+            assertEq(_inviterBal(), barred ? 0 : SHARE, "the share");
+            vm.revertToState(snap);
+        }
     }
 }

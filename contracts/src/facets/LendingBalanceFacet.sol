@@ -7,7 +7,9 @@ import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -111,7 +113,8 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
     ///         keeper renewals of what those loans return (0 = none; the owner
     ///         types it, the app never fills it in); `renewInterest`, whether
     ///         returned interest may be renewed too; `renewUntil`, when
-    ///         renewals end. No slot has to
+    ///         renewals end. The terms are recorded with the balance; no
+    ///         renewal is checked against them yet (#4900). No slot has to
     ///         exist first: the money is set aside to lend, and a slot lends
     ///         it.
     /// @dev    Tier-1: the caller is unflagged, may open new commitments and
@@ -130,6 +133,9 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
         LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
         if (amount == 0 || lendingAsset == address(0)) revert LendingBalanceInvalidAmount();
         LibFacet.requireAssetNotPaused(lendingAsset);
+        // Asked here as well as on the deposit: free vault balance is drawn
+        // first, and token #0 of a held collection shares an ERC-20's key.
+        LibAssetKind.requireFungible(lendingAsset);
         uint256 fromWallet = proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT
             ? amount
             : _fund(msg.sender, lendingAsset, amount);
@@ -182,14 +188,18 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
         nonReentrant
     {
         bool escaping = LibProtectedAccount.requireLiveOrEscape();
+        address recovery;
+        if (escaping) (recovery,) = LibProtectedAccount.recoveryOf(account);
         if (!LibProtectedAccount.isRecovered(account)) {
             LibProtectedAccount.requireManager(account);
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            // The manager is the wallet paid, screened as every other
+            // withdrawal screens it (VaultPayoutFacet.escapeWithdraw): on its
+            // own listing where a recovery address is paid instead.
+            if (recovery != address(0)) LibVaipakam.assertOwnerOwnListingClear(msg.sender, false);
+            else LibVaipakam.assertRecipientNotBarred(msg.sender);
         }
         if (amount == 0) revert LendingBalanceInvalidAmount();
         LibEncumbrance.unlienLendingBalance(account, lendingAsset, amount);
-        address recovery;
-        if (escaping) (recovery,) = LibProtectedAccount.recoveryOf(account);
         if (recovery != address(0)) {
             // VLT-091 — the escape pays a recovery address in force, as the
             // ordinary Withdraw does.
@@ -219,6 +229,7 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
         nonReentrant
         whenNotPaused
     {
+        LibBasketSlot.requirePairKey(collateralAsset);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentFacet.LenderIntentNotActive();
         // PLT-065 — turning it on lets anyone lend again what comes back, a

@@ -58,6 +58,7 @@ describe('SignedOfferCancelFloorRaised (#3327)', () => {
       [floorLog(SIGNER, 100n), floorLog(SIGNER, 1n << 200n)],
       env,
       84532,
+      new Map([[10n, 1_000]]),
       {} as PublicClient,
       '0x0000000000000000000000000000000000000001',
     );
@@ -105,11 +106,31 @@ describe('a signed offer names the event that last changed it (#3921 B2)', () =>
       ],
       env,
       84532,
+      new Map([[20n, 2_000], [21n, 2_100], [22n, 2_200]]),
       client,
       DIAMOND,
     );
     expect(at(db, '0xc1')).toEqual([20, 3, 8]);
     expect(at(db, '0xf1')).toEqual([21, 0, 1]);
     expect(at(db, '0xm1')).toEqual([22, null, null]);
+    // When it ended is the block's time, whatever the clock here says; an
+    // order with something left has not ended (#4944 r7).
+    const ended = (h: string) =>
+      (db.prepare('SELECT ended_at FROM signed_offers WHERE order_hash = ?').get(h) as { ended_at: number | null }).ended_at;
+    expect([ended('0xc1'), ended('0xf1'), ended('0xm1')]).toEqual([2_000, 2_100, null]);
+    const log = (eventName: string, args: Record<string, unknown>) =>
+      processSignedOfferLogs(
+        [{ eventName, args, blockNumber: 23n, transactionHash: '0xt', transactionIndex: 0, logIndex: 0 }],
+        env, 84532, new Map([[23n, 2_300]]),
+        { readContract: async () => 10n } as unknown as PublicClient, DIAMOND,
+      );
+    insert(db, '0xn1', OTHER, '9');
+    insert(db, '0xo1', OTHER, '10');
+    insert(db, '0xs1', OTHER, '11');
+    await log('SignedOfferNonceBurned', { signer: OTHER, nonce: 9n });
+    await log('SignedOfferFilled', { orderHash: '0xo1' });
+    await log('SignedCollectionOfferFilled', { orderHash: '0xs1', loansLeft: 0n });
+    await log('SignedOfferMatched', { orderHash: '0xm1', fillAmount: 6n });
+    expect(['0xn1', '0xo1', '0xs1', '0xm1'].map(ended)).toEqual([2_300, 2_300, 2_300, 2_300]);
   });
 });

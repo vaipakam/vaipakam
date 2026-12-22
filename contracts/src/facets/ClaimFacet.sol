@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
@@ -31,6 +32,7 @@ import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
 import {SellerClaimFacet} from "./SellerClaimFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
 
 /**
  * @title ClaimFacet
@@ -477,9 +479,9 @@ contract ClaimFacet is
                 uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
                 if (
                     owedCollateral > 0 &&
-                    (bClaim.amount == 0 || bClaim.asset == loan.collateralAsset)
+                    (bClaim.amount == 0 || bClaim.asset == LibLoanCollateral.asset(loan))
                 ) {
-                    bClaim.asset = loan.collateralAsset;
+                    bClaim.asset = LibLoanCollateral.asset(loan);
                     bClaim.amount = owedCollateral;
                     bClaim.assetType = LibVaipakam.AssetType.ERC20;
                     bClaim.tokenId = 0;
@@ -518,6 +520,21 @@ contract ClaimFacet is
             abi.encodeWithSelector(SettlementLegFacet.releaseParkedLeg.selector, loanId),
             InvalidLoanStatus.selector
         );
+
+        // #4537 C4 - a basket closed in kind keeps the lender's slice of each
+        // leg under the lien as the claim's in-kind part. The same claim moves
+        // every slice to the lender side's vault; a leg whose token refuses
+        // stays recorded (BasketSliceKept) and the lender token is kept for a
+        // later {BasketInKindFacet.claimBasketSlices}.
+        bool slicesLeft;
+        if (s.loanBasketLien[loanId].split && !s.loanBasketLien[loanId].released) {
+            bytes memory ret = LibFacet.crossFacetCallReturn(
+                abi.encodeCall(IBasketInKindHost.handOverLenderSlices, (loanId)),
+                InvalidLoanStatus.selector
+            );
+            (, uint256 left) = abi.decode(ret, (uint256, uint256));
+            slicesLeft = left != 0;
+        }
 
         // Claimable if a close-out recorded a claim, or heldForLender funds, or an NFT rental to
         // return, or an NFT collateral claim (for ERC-20 loans defaulting into NFT collateral).
@@ -647,11 +664,14 @@ contract ClaimFacet is
             NFTStatusUpdateFailed.selector
         );
 
-        // Burn the lender's NFT
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.lenderTokenId),
-            NFTBurnFailed.selector
-        );
+        // Burn the lender's NFT, unless a basket slice is still recorded for
+        // it (#4537 C4): the token is what a later slice claim is asked by.
+        if (!slicesLeft) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.lenderTokenId),
+                NFTBurnFailed.selector
+            );
+        }
 
         // If borrower already claimed or has nothing to claim, settle the loan.
         LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loanId];
@@ -667,7 +687,11 @@ contract ClaimFacet is
         // a collateral row a terminal wrote claimed (nothing left of the
         // collateral) no longer settles the loan over a surplus row held
         // earlier in the loan (a periodic forced sale's extra).
-        bool willSettle = !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
+        // #4537 C4 (Codex #4861 r1) - a basket slice the token refused stays
+        // recorded for the lender (`BasketInKindFacet.claimBasketSlices`), so
+        // the lender side is not done and the loan does not settle over it;
+        // the last slice's move settles it.
+        bool willSettle = !slicesLeft && !LibCloseoutFreeze.borrowerSideOpen(s, loanId);
         // The borrower never ran a claim and never will: no collateral row
         // with an amount or an NFT, and no surplus row paid out by a claim.
         // (A claim that paid only a surplus lane leaves `amount == 0` but
@@ -925,6 +949,14 @@ contract ClaimFacet is
 
         LibSanctionedLock.endMoveOut(s);
 
+        // #4537 C4 (Codex #4824 r3) - a basket's borrower rest held at an
+        // in-kind close-out goes with this claim, before the token retires.
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibFacet.crossFacetCall(
+                abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId)), InvalidLoanStatus.selector
+            );
+        }
+
         // Update borrower's NFT to "Loan Closed" before burning (per README)
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
@@ -947,7 +979,10 @@ contract ClaimFacet is
         // #2440 — "has nothing" is {LibCloseoutFreeze.lenderSideOpen}'s rule, the one the
         // lender's own claim reads: a written claim of zero (a forced close-out
         // that received nothing) still has to run, so it keeps the loan open.
-        bool willSettle = s.lenderClaims[loanId].claimed || !LibCloseoutFreeze.lenderSideOpen(s, loanId, loan);
+        // #4537 C4 (Codex #4861 r1) - nor while a basket lender slice is still
+        // recorded: the last slice's move settles the loan.
+        bool willSettle = (s.lenderClaims[loanId].claimed || !LibCloseoutFreeze.lenderSideOpen(s, loanId, loan))
+            && !LibCloseoutFreeze.basketSlicesOpen(s, loanId);
         // #585 — for an InternalMatched loan the lender side is now closed
         // through the standard lender claim path: the match records the
         // matched proceeds as a `lenderClaims` row owed to the current

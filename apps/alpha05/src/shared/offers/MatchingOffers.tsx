@@ -11,6 +11,7 @@ import { needFromAcceptCode } from '../risk/riskAccess';
 import { acceptErrorText, cadenceText, gateBlockText, stateText } from '../accept/acceptReview';
 import { MATCH_PAGE, type Matches, type MatchRow } from './matches';
 import { applyLimits, parseLimit, rateLadder } from './ladder';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 
 type Hex = `0x${string}`;
 
@@ -113,11 +114,11 @@ export function OfferRow({
   else if (blocked?.kind === 'gate') blockedText = gateBlockText(blocked.block, copy, role);
   else if (blocked?.kind === 'moved') blockedText = text('accept.blockPositionMoved');
   else if (blocked?.kind === 'unread') blockedText = blocked.reason;
-  const f = row.preview ? acceptFigures(row.preview, o.durationDays) : null;
+  const f = row.preview ? acceptFigures(row.preview, BigInt(offerTermNow(o))) : null;
   // A lender's line needs no protocol share: it states what leaves the
   // wallet and the borrower's fee taken from it, both from the preview.
   const payoff = role === 'lender' ? refinancePayoff(o) : null;
-  const lf = role === 'lender' && row.preview ? lenderFigures(row.preview, o.durationDays, 0n) : null;
+  const lf = role === 'lender' && row.preview ? lenderFigures(row.preview, BigInt(offerTermNow(o)), 0n) : null;
 
   return (
     <li className="card offer-row" data-offer-id={o.id.toString()} data-takeable={blocked ? 'false' : 'true'} data-risk-step={ownStep ? 'true' : undefined}>
@@ -126,7 +127,7 @@ export function OfferRow({
           id: o.id.toString(),
           amount: amt(o.lendingAsset, terms.amount),
           rate: formatBps(terms.rateBps),
-          days: o.durationDays.toString(),
+          days: BigInt(offerTermNow(o)).toString(),
         })}
       </h3>
       <p className="tier-b">
@@ -277,7 +278,7 @@ export function MatchingOffers({
 
   return (
     <section className="borrow-section matches" aria-labelledby="borrow-matches">
-      <h2 id="borrow-matches">{text(k.matchesTitle)}</h2>
+      <h2 id="borrow-matches" tabIndex={-1}>{text(k.matchesTitle)}</h2>
       <WhyLink summaryKey={k.offersSummary} detailKey={k.offersWhy} />
       {view.state === 'reading' && <p className="tier-b">{text(k.matchesReading)}</p>}
       {view.state === 'failed' && (

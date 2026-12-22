@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
@@ -9,6 +10,7 @@ import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 
 /**
@@ -75,6 +77,7 @@ contract IntentPreviewFacet {
         uint256 counterpartyOfferId,
         uint256 fillAmount
     ) external view returns (LibOfferMatch.IntentPreviewResult memory res) {
+        LibBasketSlot.requirePairKey(collateralAsset);
         res = LibOfferMatch.previewIntent(
             solver,
             lender,
@@ -193,7 +196,7 @@ contract IntentPreviewFacet {
         address boHolder = LibOfferRefund.holder(s.offers[counterpartyOfferId]);
         bool kycBlocked;
         if (s.kycEnforcementEnabled) {
-            uint256 valueNumeraire = OfferAcceptFacet(address(this))
+            uint256 valueNumeraire = OfferAcceptTermsFacet(address(this))
                 .calculateTransactionValueNumeraire(
                     counterpartyOfferId, res.matchAmount
                 );

@@ -146,14 +146,17 @@ function signedTerms(over = {}) {
 }
 
 describe('refinanceExpected — complete payloads, closed in both directions', () => {
-  it('reads the AcceptTerms field list from the ABI, Full-tariff trio, integrator, then the band acknowledgement and the stamp bound last', () => {
+  it('reads the AcceptTerms field list from the ABI, Full-tariff trio, integrator, the band acknowledgement, the stamp bound, then the due-by date last', () => {
     const types = acceptTermsTypes(ABI);
-    expect(types).toHaveLength(38);
+    expect(types).toHaveLength(39);
     const names = types.map((t) => t.name);
     // The Full-tariff trio, the integrator the acceptor names (#3682), then
     // the acceptor's far-from-average acknowledgement (#3713), then the
-    // borrower acceptor's bound on the opening stamp (#4475).
-    expect([names.at(-7), names.at(-6), names.at(-5), names.at(-4), names.at(-3), names.at(-2), names.at(-1)]).toEqual([
+    // borrower acceptor's bound on the opening stamp (#4475), then the
+    // offer's due-by date (#4734).
+    // not-a-source-region: the last eight field names of the signed struct.
+    const lastNames = names.slice(-8);
+    expect(lastNames).toEqual([
       'acceptorFull',
       'acceptorMaxCStar',
       'acceptorAllowFullDowngrade',
@@ -161,6 +164,7 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
       'rateFarFromAverageAcknowledged',
       'minLiquidationLtvBps',
       'maxLiqDiscountBps',
+      'dueBy',
     ]);
     // Every expected-terms field is a typed field and vice versa.
     expect(Object.keys(expectedAcceptTerms(TERMS_ARGS)).sort()).toEqual(types.map((t) => t.name).sort());
@@ -320,6 +324,7 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
       rateFarFromAverageAcknowledged: false, // #3713
       minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
       maxLiqDiscountBps: 10_000,
+      dueBy: 0n, // #4734
     };
     // #3379 B3 part 2c — the holder signs the commitment, then posts with it.
     const SIG_POST = `0x${'ab'.repeat(65)}`;
@@ -604,6 +609,7 @@ describe('refinanceExpected — the payoff-permit route (#3295)', () => {
         rateFarFromAverageAcknowledged: false, // #3713
         minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
         maxLiqDiscountBps: 10_000,
+        dueBy: 0n, // #4734
   };
   // The app's chain read at the send, 2 s after the anchor (#3412).
   const TX_DEADLINE = ANCHOR + 2n + TX_DEADLINE_SEC;

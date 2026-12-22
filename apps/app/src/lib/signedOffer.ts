@@ -29,10 +29,14 @@ import {
   SIGNED_OFFER_FIELD_NAMES as SIGNED_OFFER_WIRE_FIELD_NAMES,
   NO_COLLECTION,
   NO_RATE_LINK,
+  NO_TAKER_LIST,
   placementProblem,
+  signedTakerStage,
   type SignedOfferPlacement,
   type SignedOrderWire,
 } from '@vaipakam/lib/signedOfferWire';
+import { nowSeconds, offerTermNow, termAtFill } from '@vaipakam/lib/dueBy';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import { signedOfferMessage, type SignedOfferMessage } from '@vaipakam/lib/signedOfferSet';
 
 /** The 46-field SignedOffer typed-data description — struct order EXACTLY
@@ -180,8 +184,9 @@ export interface MakerFeeCaps {
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 /** #3327 — the fill authorisation for an order with no co-signer: the
- *  `FillAuth` argument every fill entry takes, empty. */
-export const NO_FILL_AUTH = { validUntil: 0n, coSignature: '0x' as Hex } as const;
+ *  `FillAuth` argument every fill entry takes, empty. #4810: no taker proof
+ *  either; this app fills only orders that name no list. */
+export const NO_FILL_AUTH = { validUntil: 0n, coSignature: '0x' as Hex, takerProof: [] as readonly Hex[] } as const;
 
 /** #3327 part 2 — the `OfferSet` argument every fill entry takes: where the
  *  order sits in the set its maker signed with one signature (the other
@@ -252,6 +257,10 @@ export function wireFromCreatePayload(
     // opening stamp, "no bound" (0 / 10000) for a lender order.
     minLiquidationLtvBps: String(payload.minLiquidationLtvBps),
     maxLiqDiscountBps: String(payload.maxLiqDiscountBps),
+    // #4734 — the payload's due date (0: the order names a term).
+    dueBy: payload.dueBy.toString(),
+    // #4810 — this app signs no list of takers and no staged opening.
+    ...NO_TAKER_LIST,
   };
 }
 
@@ -304,40 +313,64 @@ export function collapseForSignedPost(
   return { ...payload, amount: payload.amountMax, fillMode };
 }
 
-/** #3327 — why a taker cannot fill a signed order, or `null` when nothing
- *  the order itself says stands in the way. Mirrors the refusals
+/** #3327, #4810 — why a taker cannot fill a signed order, or `null` when
+ *  nothing the order itself says stands in the way. Mirrors the refusals
  *  `LibSignedOffer.fillFailure` adds:
- *   - `taker`: the order names another wallet as its only taker;
+ *   - the taker rule, read through the one off-chain copy of the contract's
+ *     stages (`signedTakerStage` in `@vaipakam/lib/signedOfferWire`) at
+ *     `now` (the device clock unless given; chain time in the signing
+ *     preflight). This app sends no list proof, so a listed wallet that is
+ *     not also the named one is refused until the order opens to everyone:
+ *       - `takerRule`: the rule's fields form no rule the contract accepts;
+ *       - `notYetOpen`: reserved for chosen wallets until `openToAllAt`;
+ *       - `listOnly`: open only to listed wallets, with no open time;
+ *       - `taker`: the order names another wallet as its only taker;
  *   - `coSigner`: the order needs a fresh co-signature per fill, which this
  *     app cannot request yet (the fill would be refused without it);
  *   - `feeAboveCap`: a live protocol fee is above the maker's cap (only
  *     judged when `fees` is given). The initiation fee is term-scaled
  *     (#3649): its cap is compared, as the contract does, with the rate at
- *     the order's term rounded up;
+ *     the term a fill at `now` binds (#4734: on an order due by a date, the
+ *     whole days left to it), rounded up;
  *   - `cancelled`: the nonce is below the signer's cancel floor (only
  *     judged when `cancelFloor` is given). */
-export type SignedTakerRefusal = 'taker' | 'coSigner' | 'feeAboveCap' | 'cancelled';
+export type SignedTakerRefusal =
+  | 'takerRule'
+  | 'notYetOpen'
+  | 'listOnly'
+  | 'taker'
+  | 'coSigner'
+  | 'feeAboveCap'
+  | 'cancelled';
 
 export function signedOrderTakerRefusal(
   order: SignedOrderWire,
   taker: string | undefined,
   live?: {
+    now?: bigint;
     fees?: { treasuryFeeBps: number; lifTerms: LifTerms };
     cancelFloor?: bigint;
   },
 ): SignedTakerRefusal | null {
-  if (order.allowedTaker !== ZERO_ADDRESS && order.allowedTaker !== taker?.toLowerCase()) {
-    return 'taker';
+  const now = live?.now ?? nowSeconds();
+  const stage = signedTakerStage(order, taker, now);
+  if (stage !== null) {
+    if (stage !== 'TakerNotAllowed' && stage !== 'TakerNotListed' && stage !== 'ListNotYetOpen') {
+      return 'takerRule';
+    }
+    if (order.openToAllAt !== '0') return 'notYetOpen';
+    return order.takerRoot !== NO_TAKER_LIST.takerRoot ? 'listOnly' : 'taker';
   }
   if (order.coSigner !== ZERO_ADDRESS) return 'coSigner';
   if (live?.cancelFloor !== undefined && BigInt(order.nonce) < live.cancelFloor) return 'cancelled';
-  if (
-    live?.fees !== undefined &&
-    (live.fees.treasuryFeeBps > Number(order.maxTreasuryFeeBps) ||
-      lifRateBpsUp(live.fees.lifTerms, Number(order.durationDays)) >
-        Number(order.maxLoanInitiationFeeBps))
-  ) {
-    return 'feeAboveCap';
+  if (live?.fees !== undefined) {
+    const term = termAtFill(BigInt(order.durationDays), BigInt(order.dueBy ?? '0'), now);
+    if (
+      live.fees.treasuryFeeBps > Number(order.maxTreasuryFeeBps) ||
+      lifRateBpsUp(live.fees.lifTerms, Number(term)) > Number(order.maxLoanInitiationFeeBps)
+    ) {
+      return 'feeAboveCap';
+    }
   }
   return null;
 }
@@ -412,10 +445,9 @@ export function signedRowToDeskRow(
 ): DeskBookRow | null {
   if (row.status !== 'active') return null;
   // A lapsed signature deadline makes the order unfillable even though
-  // the (≤15 s stale) server copy still lists it; `deadline = 0` is the
-  // contract's no-deadline sentinel. GTT expiry (`expiresAt`) is left to
-  // `isLiveMarketRow`, same as on-chain rows.
-  if (row.deadline !== 0 && row.deadline <= nowSec) return null;
+  // the (≤15 s stale) server copy still lists it. GTT expiry (`expiresAt`)
+  // is left to `isLiveMarketRow`, same as on-chain rows.
+  if (!signedOfferUnexpired(0, row.deadline, nowSec)) return null;
   // #3327 part 2 — a set order's fill needs its placement to check the
   // signature, so a row naming a malformed one cannot be filled.
   const set = row.set ?? null;
@@ -454,7 +486,12 @@ export function signedRowToDeskRow(
     interestRateBps: Number(o.interestRateBps),
     interestRateBpsMax: Number(o.interestRateBpsMax),
     collateralAmount: o.collateralAmount,
-    durationDays: Number(o.durationDays),
+    // #4734 (Codex #4884 r3) — the term a fill now would bind, read through
+    // the one rule: a signed order due by a date signs `durationDays` 0, so
+    // the stored figure is never its tenor. The date travels with the row,
+    // so every market check reads the term the same way (`isLiveMarketRow`).
+    durationDays: offerTermNow({ durationDays: Number(o.durationDays), dueBy: Number(o.dueBy) }, nowSec),
+    dueBy: Number(o.dueBy),
     positionTokenId: '0',
     prepayAsset: o.prepayAsset,
     useFullTermInterest: o.useFullTermInterest,

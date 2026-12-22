@@ -100,9 +100,10 @@ library LibVaultLienTypes {
     /// @notice What a balance the owner keeps stands under, apart from its
     ///         row (which is deleted when drawn to zero while its loans are
     ///         out): the latest owner commitment that widened it and, for a
-    ///         lending balance, the renewal terms that commitment signed. A
-    ///         renewal (a keeper re-setting-aside what a loan this balance
-    ///         funded returned) is bounded by them: `renewCeiling` caps the
+    ///         lending balance, the renewal terms that commitment signed. The
+    ///         terms are recorded here; no renewal (a keeper re-setting-aside
+    ///         what a loan this balance funded returned) is checked against
+    ///         them yet (#4900). What they state: `renewCeiling` caps the
     ///         set-aside amount plus what its loans still owe (0 = no
     ///         renewal), `renewInterest` lets returned interest be renewed as
     ///         well as principal, and none runs after `renewUntil`.
@@ -124,6 +125,26 @@ library LibVaultLienTypes {
         uint32 termSecs;
         bool fullTermMin;
     }
+
+    /// @notice #4537 part B — one asset of a basket's lien: a lien that
+    ///         names two or three ERC-20 assets, each with its own amount and
+    ///         its own loan-to-value limit (0 on an offer's lien, which no
+    ///         loan backs yet). The row of such a lien records no asset of its
+    ///         own (`Lien.asset` zero, `Lien.amount` zero; a borrower offer's under
+    ///         `OFFER_PRINCIPAL`, a loan's under `COLLATERAL`): its legs carry the
+    ///         amounts, each in that asset's `liened` figure. The assets are
+    ///         fixed when the lien opens; an amount may rise or fall, and a
+    ///         leg at zero stays named until every leg is zero, when the lien
+    ///         ends.
+    struct Leg {
+        address asset;
+        uint256 amount;
+        uint16 ltvBps;
+    }
+
+    /// @notice The fewest and the most assets a basket's lien names.
+    uint256 internal constant BASKET_MIN_LEGS = 2;
+    uint256 internal constant BASKET_MAX_LEGS = 3;
 
     /// @notice The key of the lien of `class_` for `ref`.
     function key(uint8 class_, uint256 ref) internal pure returns (bytes32) {

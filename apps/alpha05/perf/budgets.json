@@ -5,7 +5,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "Scripts and stylesheets index.html loads for the first screen, summed after gzip at level 9. Measured from the built app by scripts/measure-first-load.mjs.",
-      "budget": 725140,
+      "budget": 749511,
       "tolerance": 0.01,
       "toleranceReason": "Ordinary copy and layout changes move the first screen by a few kB. One percent is about 14 kB gzip; a regression such as an ABI chunk back on the first screen is tens of kB or more.",
       "before": 2000896,
@@ -21,6 +21,18 @@
         {
           "budget": 725140,
           "reason": "Raised to the figure CI measured on the wave 9 batch branch (076e14ab480, run 49712647475). Wave 9's features since part 3 added about 15 kB gzip to the first screen, spread over many changes rather than one: the English copy catalog grew about 7 kB gzip (it loads whole on the first screen, about 193 kB gzip of the 709 kB), the shared contract errors and events about 1.4 kB, and the rest is new code on the shell's paths. No single piece could be moved off the first screen without splitting the copy catalog by section, which is a design change of its own (follow-up issue #4625)."
+        },
+        {
+          "budget": 717401,
+          "reason": "Raised in #4583 (#4582): ordinary copy changes since part 3 moved the first screen up about 7 kB, because every page's copy ships on the first screen; the runner and reserve wording crossed the tolerance by 117 bytes. #4587 loads each page's copy with its page and lowers this again."
+        },
+        {
+          "budget": 726024,
+          "reason": "Raised in #4816 (#4811 shared lists): the contact and shared-list wording (#4813, #4811) joins every page's copy on the first screen (the list page and its code load when visited); the change crossed the tolerance by 1,449 bytes. #4587 loads each page's copy with its page and lowers this again."
+        },
+        {
+          "budget": 749511,
+          "reason": "Raised for wave 9 meeting main: main's own first screen measures 709.1 KiB at f4831ee55, and wave 9 adds about 23 KiB gzip to it, measured on the merged build. About 11 kB is the plain-words reasons for the wave's new contract errors (the refusal chunk), about 5 kB the wave's copy, about 3 kB the shared errors and events every facet carries; the rest is new code on the shell's paths. The first screen loads no page it did not load before. #4587 loads each page's copy with its page and lowers this again."
         }
       ]
     },
@@ -28,7 +40,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "The same files as firstLoad.gzip, summed after brotli at quality 11.",
-      "budget": 606321,
+      "budget": 624396,
       "tolerance": 0.01,
       "toleranceReason": "As firstLoad.gzip.",
       "before": 1160192,
@@ -44,6 +56,18 @@
         {
           "budget": 606321,
           "reason": "Raised with firstLoad.gzip, the same changes (076e14ab480)."
+        },
+        {
+          "budget": 600636,
+          "reason": "Raised in #4583 with firstLoad.gzip, the same cause; #4587 lowers it again."
+        },
+        {
+          "budget": 606307,
+          "reason": "Raised in #4816 with firstLoad.gzip, the same cause; #4587 lowers it again."
+        },
+        {
+          "budget": 624396,
+          "reason": "Raised with firstLoad.gzip, the same cause; #4587 lowers it again."
         }
       ]
     },
@@ -51,7 +75,7 @@
       "source": "build",
       "unit": "bytes",
       "what": "The contract ABIs the first screen loads, summed after gzip: the named ABI chunks among the first-screen files, plus the ABI literals inside the other first-screen files (each facet’s own ABI travels with the code that reads it).",
-      "budget": 67573,
+      "budget": 68825,
       "tolerance": 0.005,
       "toleranceReason": "The ABIs change only when the contracts do, and such a change should state its cost here. Half a percent (about 1 kB) covers compression differences between Node versions.",
       "before": 378880,
@@ -79,6 +103,14 @@
         {
           "budget": 67573,
           "reason": "Wave 9's later contract changes (the grace sale #3334, the confidence reads #4510, B3 part 2c) added errors and events to the shared list every facet carries, 25 bytes gzip over the last budget's tolerance at 076e14ab480; the first screen loads no more facets."
+        },
+        {
+          "budget": 64493,
+          "reason": "Lowered with #4595: the measure took any file with the letters \"abi\" in its name as an ABI chunk, so it counted the whole capability service (CapabilityContext) as ABI bytes. It now takes only files named with \"abi\" as a word (abi-shared, abi-diamond); the figure is the build's ABIs alone."
+        },
+        {
+          "budget": 68825,
+          "reason": "Raised for wave 9 meeting main: wave 9's contracts add errors and events to the shared list every facet carries (about 3.4 kB gzip of the 4.3 kB), and a few functions to the facets already on the first screen."
         }
       ]
     },
@@ -188,13 +220,17 @@
       "source": "tasks",
       "unit": "count",
       "what": "Post a lender offer: wallet signature requests.",
-      "budget": 0,
+      "budget": 1,
       "tolerance": 0,
       "toleranceReason": "A count: one more signature is a change the user feels, so it must be stated here.",
       "history": [
         {
           "budget": 0,
           "reason": "Set from the larger of Two passing runs of the CI speed tier on the local chain (#4487), on commits 5d3db6e and 3a61c06."
+        },
+        {
+          "budget": 1,
+          "reason": "Adding to a lending balance now carries the owner's signed vault commitment (#3379), which the vault checks before the money is set aside. First counted on 09fec3aac."
         }
       ]
     },

@@ -20,6 +20,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   TelegramStateStore,
+  type AlertMark,
   type ChainDeployment,
   type ChannelOp,
   type CommitResult,
@@ -82,13 +83,13 @@ export class TelegramState extends DurableObject {
   }
 
   // ─── Alert phrase (#3346) ─────────────────────────────────────────────
-  recordChatType(chatId: string, isPrivate: boolean, now: number): void {
-    this.store.recordChatType(chatId, isPrivate, now);
+  recordChatType(chatId: string, isPrivate: boolean, now: number, label: string | null = null): void {
+    this.store.recordChatType(chatId, isPrivate, now, label);
   }
-  phraseMarksOf(items: { wallet: string; chatId: string; chainId: number }[]): (string | null)[] {
+  phraseMarksOf(items: { wallet: string; chatId: string; chainId: number }[]): (AlertMark | null)[] {
     return this.store.phraseMarksOf(items);
   }
-  chatMarksOf(pairs: { wallet: string; chainId: number }[]): { chatId: string | null; mark: string | null }[] {
+  chatMarksOf(pairs: { wallet: string; chainId: number }[]): { chatId: string | null; mark: AlertMark | null }[] {
     return this.store.chatMarksOf(pairs);
   }
   phraseStatus(wallet: string, chainId: number): ReturnType<TelegramStateStore['phraseStatus']> {
@@ -97,11 +98,11 @@ export class TelegramState extends DurableObject {
   setPhrase(
     wallet: string,
     chainId: number | null,
-    phrase: string | null,
+    mark: AlertMark | null,
     issuedAt: number,
     now: number,
   ): ReturnType<TelegramStateStore['setPhrase']> {
-    return this.store.setPhrase(wallet, chainId, phrase, issuedAt, now);
+    return this.store.setPhrase(wallet, chainId, mark, issuedAt, now);
   }
   duePhraseNotices(retryBefore: number, limit: number): ReturnType<TelegramStateStore['duePhraseNotices']> {
     return this.store.duePhraseNotices(retryBefore, limit);

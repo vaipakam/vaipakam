@@ -13,6 +13,11 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/opt/vaipakam-keeper/update.sh
+# #4795 — the run's own record, for the machine status: when it finished,
+# systemd's result word and the exit status, world readable beside the
+# releases. Written after every run, success or not; the keeper and the
+# readiness check read it (src/machineStatus.ts). Replaced atomically.
+ExecStopPost=/bin/sh -c 'umask 022; printf "%%s %%s %%s\n" "$(date +%%s)" "$$SERVICE_RESULT" "$$EXIT_STATUS" > /opt/vaipakam-keeper/update-status.new && mv -f /opt/vaipakam-keeper/update-status.new /opt/vaipakam-keeper/update-status'
 # A download, a verification and a load check, at the lowest priority on a
 # small machine.
 TimeoutStartSec=900

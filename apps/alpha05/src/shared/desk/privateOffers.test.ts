@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { canonicalOrderJson } from '@vaipakam/lib/signedOfferWire';
 import { isAppKey } from '../dataRights/dataRights';
-import { forgetPrivateOffer, keepPrivateOffer, keptFrom, readPrivateOffers, resetPrivateOffersCache, subscribePrivateOffers } from './privateOffers';
+import { earlierFormatCount, forgetPrivateOffer, keepPrivateOffer, keptFrom, readPrivateOffers, resetPrivateOffersCache, subscribePrivateOffers } from './privateOffers';
 import { signDraftFrom } from './signNew';
 import { checkTicket, DEFAULT_TICKET, ticketDraft } from './ticket';
 
@@ -73,7 +73,9 @@ describe('private orders kept on this device (#4204)', () => {
     expect(back).toHaveLength(n);
     expect(back[0]!.madeAt).toBe(n - 1);
     expect(back[n - 1]!.madeAt).toBe(0);
-  });
+    // Each save reads the whole list back and hashes every order in it, so 120
+    // saves take about as long as the default five-second limit.
+  }, 60_000);
 
   it('says when the browser would not store it', () => {
     Object.defineProperty(globalThis, 'window', {
@@ -133,12 +135,12 @@ describe('private orders kept on this device (#4204)', () => {
     const b = offer(2n);
     const c = offer(3n);
     // Stored earlier, by this or another tab.
-    store.set('alpha05.privateOffers.v1:84532:' + ME.toLowerCase(), JSON.stringify([{ chainId: 84532, order: canonicalOrderJson(a.order), signature: SIG, madeAt: 1 }, { chainId: 84532, order: canonicalOrderJson(b.order), signature: SIG, madeAt: 2 }]));
+    store.set('alpha05.privateOffers.v2:84532:' + ME.toLowerCase(), JSON.stringify([{ chainId: 84532, order: canonicalOrderJson(a.order), signature: SIG, madeAt: 1 }, { chainId: 84532, order: canonicalOrderJson(b.order), signature: SIG, madeAt: 2 }]));
     // The store is full: c is kept for this visit only.
     expect(keepPrivateOffer(c, 3)).toBe(false);
     // Another tab forgets a and its write lands.
-    store.set('alpha05.privateOffers.v1:84532:' + ME.toLowerCase(), JSON.stringify([{ chainId: 84532, order: canonicalOrderJson(b.order), signature: SIG, madeAt: 2 }]));
-    onStorage!({ key: 'alpha05.privateOffers.v1:84532:' + ME.toLowerCase() });
+    store.set('alpha05.privateOffers.v2:84532:' + ME.toLowerCase(), JSON.stringify([{ chainId: 84532, order: canonicalOrderJson(b.order), signature: SIG, madeAt: 2 }]));
+    onStorage!({ key: 'alpha05.privateOffers.v2:84532:' + ME.toLowerCase() });
     expect(readPrivateOffers(84532, ME).map((o) => o.orderHash)).toEqual([c.orderHash, b.orderHash]);
     // Room returns: the next change stores c with the rest.
     full = false;
@@ -159,5 +161,13 @@ describe('private orders kept on this device (#4204)', () => {
     expect(keepPrivateOffer(b, 2)).toBe(false);
     forgetPrivateOffer(84532, ME, a.orderHash);
     expect(readPrivateOffers(84532, ME).map((o) => o.orderHash)).toEqual([b.orderHash]);
+  });
+
+  it('counts earlier-format rows for one network without reading them as orders (#4810)', () => {
+    const rows = JSON.stringify([{ chainId: 84532, order: '{}', signature: '0x12', madeAt: 1 }, { chainId: 84532 }, { chainId: 1 }, null]);
+    expect(earlierFormatCount(rows, 84532)).toBe(2);
+    expect(earlierFormatCount(rows, 1)).toBe(1);
+    expect(earlierFormatCount('not json', 84532)).toBe(0);
+    expect(earlierFormatCount(null, 84532)).toBe(0);
   });
 });

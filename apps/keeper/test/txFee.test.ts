@@ -10,36 +10,93 @@ import {
   estimateNonGasFeeWei,
   feeNumeraireValue,
   receiptNonGasFeeWei,
+  gasPricingReadiness,
+  txFeeConfigRefusal,
   txFeeModel,
   txFeeUnpricedReason,
   wrappedNativeToken,
 } from '../src/txFee';
+import { getDeployment } from '@vaipakam/contracts/deployments';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const DIAMOND = '0x0000000000000000000000000000000000000001' as Address;
 const WETH_BASE_SEPOLIA = '0x4200000000000000000000000000000000000006';
 
-describe('wrappedNativeToken', () => {
+const UNLISTED = 999_999;
+const WBNB_TESTNET = '0xae13d989dac2f0debff460ac112a837c89baa7cd';
+
+describe('wrappedNativeToken (#4855: from the deployment record)', () => {
   it('values ETH-gas chains through their WETH', () => {
     expect(wrappedNativeToken(84532)?.toLowerCase()).toBe(WETH_BASE_SEPOLIA);
   });
-  it('knows Polygon gas is POL, and has no figure for BNB Testnet', () => {
-    expect(wrappedNativeToken(137)).toBe('0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270');
-    // BNB Testnet's `weth` is a mock WETH, not wrapped BNB.
-    expect(wrappedNativeToken(97)).toBeNull();
-    expect(wrappedNativeToken(999_999)).toBeNull();
+  it("values BNB Testnet gas through canonical WBNB, never the deployment's mock weth", () => {
+    expect(wrappedNativeToken(97)?.toLowerCase()).toBe(WBNB_TESTNET);
+    expect(wrappedNativeToken(97)?.toLowerCase()).not.toBe(getDeployment(97)?.weth?.toLowerCase());
+  });
+  it('has no figure for a chain with no record', () => {
+    expect(wrappedNativeToken(UNLISTED)).toBeNull();
   });
 });
 
 describe('txFeeModel', () => {
-  it('charges OP-stack chains their L1 data fee, and knows no model for an unlisted chain', () => {
-    for (const id of [8453, 84532, 10, 11155420]) expect(txFeeModel(id)).toBe('opStack');
-    for (const id of [1, 11155111, 137, 42161, 421614]) expect(txFeeModel(id)).toBe('gasOnly');
-    expect(txFeeModel(97)).toBeNull();
-    expect(txFeeModel(999_999)).toBeNull();
+  it('reads the fee model from the record, and knows none for an unlisted chain', () => {
+    expect(txFeeModel(84532)).toBe('opStack');
+    for (const id of [421614, 97]) expect(txFeeModel(id)).toBe('gasOnly');
+    expect(txFeeModel(UNLISTED)).toBeNull();
   });
-  it('names why a chain cannot be valued', () => {
+  it('names why a chain cannot be valued, by its public code', () => {
     expect(txFeeUnpricedReason(84532)).toBeNull();
-    expect(txFeeUnpricedReason(97)).toMatch(/wrapped native token/);
+    expect(txFeeUnpricedReason(97)).toBeNull();
+    expect(txFeeConfigRefusal(UNLISTED)?.code).toBe('GAS_TOKEN_UNCONFIGURED');
+    expect(txFeeUnpricedReason(UNLISTED)).toMatch(/^GAS_TOKEN_UNCONFIGURED: /);
+  });
+});
+
+describe('the deployment record matches network-gas.json (#4855)', () => {
+  it('carries every active network its entry, exactly', () => {
+    const file = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../../../contracts/deployments/network-gas.json', import.meta.url)), 'utf8'),
+    ) as { networks: Record<string, { wrappedNativeToken: string; feeModel: string }> };
+    const bundle = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../../../packages/contracts/src/deployments.json', import.meta.url)), 'utf8'),
+    ) as Record<string, { gas?: { wrappedNativeToken: string; feeModel: string } }>;
+    for (const [id, dep] of Object.entries(bundle)) {
+      const row = file.networks[id];
+      expect(row, `network-gas.json has no entry for active chain ${id}`).toBeDefined();
+      expect(dep.gas).toEqual({ wrappedNativeToken: row!.wrappedNativeToken, feeModel: row!.feeModel });
+    }
+  });
+});
+
+describe('gasPricingReadiness (#4855)', () => {
+  const client = (opts: { price?: bigint | 'throw'; value?: bigint | 'throw' | 'hang' }) => ({
+    getGasPrice: async () => {
+      if (opts.price === 'throw') throw new Error('rpc down');
+      return opts.price ?? 1n;
+    },
+    readContract: async () => {
+      if (opts.value === 'throw') throw new Error('PriceStale');
+      if (opts.value === 'hang') return new Promise<bigint>(() => {});
+      return opts.value ?? 600n;
+    },
+  });
+  it('is ready when the record is complete, the gas price reads and the Diamond prices the token', async () => {
+    expect(await gasPricingReadiness(client({}) as never, DIAMOND, 97)).toBeNull();
+  });
+  it('names a missing record before reading anything', async () => {
+    const c = { getGasPrice: async () => { throw new Error('must not read'); }, readContract: async () => { throw new Error('must not read'); } };
+    expect((await gasPricingReadiness(c as never, DIAMOND, UNLISTED))?.code).toBe('GAS_TOKEN_UNCONFIGURED');
+  });
+  it('refuses with GAS_PRICE_UNAVAILABLE when the gas price or the value cannot be read, or reads as zero', async () => {
+    for (const opts of [{ price: 'throw' as const }, { price: 0n }, { value: 'throw' as const }, { value: 0n }]) {
+      expect((await gasPricingReadiness(client(opts) as never, DIAMOND, 97))?.code).toBe('GAS_PRICE_UNAVAILABLE');
+    }
+  });
+  it('gives up within its bound when a read never answers', async () => {
+    const r = await gasPricingReadiness(client({ value: 'hang' }) as never, DIAMOND, 97, 20);
+    expect(r?.code).toBe('GAS_PRICE_UNAVAILABLE');
+    expect(r?.detail).toMatch(/did not answer/);
   });
 });
 
@@ -59,7 +116,7 @@ describe('estimateTxFeeWei', () => {
   });
   it('refuses a chain whose fee model is unknown instead of returning the gas alone', async () => {
     const c = { estimateContractGas: async () => 50_000n, getGasPrice: async () => 3n };
-    await expect(estimateTxFeeWei(c as never, 97, request)).rejects.toThrow(/fee model/);
+    await expect(estimateTxFeeWei(c as never, UNLISTED, request)).rejects.toThrow(/fee model/);
   });
   /** A Base Sepolia client over a fake RPC: execution gas 50_000 at 3 wei, an
    *  L1 data fee of 7_000 wei, operator scalar 2_000_000 (2x) and constant 11. */
@@ -102,7 +159,7 @@ describe('estimateTxFeeWei', () => {
       },
       getGasPrice: async () => 1n,
     };
-    await expect(estimateTxFeeWei(c as never, 1, request)).rejects.toThrow(/KeeperAccessRequired/);
+    await expect(estimateTxFeeWei(c as never, 421614, request)).rejects.toThrow(/KeeperAccessRequired/);
   });
 });
 
@@ -125,7 +182,7 @@ describe('feeNumeraireValue', () => {
     expect((c.calls[0] as [string, bigint, boolean])[2]).toBe(true);
   });
   it('has no value on a chain with no known wrapped native token, or when the price is unreadable', async () => {
-    expect((await feeNumeraireValue(reader(1n) as never, DIAMOND, 97, 1n)).kind).toBe('unpriced');
+    expect((await feeNumeraireValue(reader(1n) as never, DIAMOND, UNLISTED, 1n)).kind).toBe('unpriced');
     expect((await feeNumeraireValue(reader('throw') as never, DIAMOND, 84532, 1n)).kind).toBe('unpriced');
   });
 });
@@ -134,9 +191,9 @@ describe('the fee parts outside gas x price (#4201, Codex #4260 r2)', () => {
   const tx = { account: DIAMOND, to: DIAMOND, data: '0x' as const, gas: 50_000n };
   it('is nothing on a gas-only chain and refuses an unknown fee model', async () => {
     expect(await estimateNonGasFeeWei({} as never, 421614, tx)).toBe(0n);
-    await expect(estimateNonGasFeeWei({} as never, 97, tx)).rejects.toThrow(/fee model/);
-    expect(await receiptNonGasFeeWei({} as never, 1, { gasUsed: 1n, blockNumber: 1n })).toBe(0n);
-    await expect(receiptNonGasFeeWei({} as never, 97, { gasUsed: 1n, blockNumber: 1n })).rejects.toThrow(/fee model/);
+    await expect(estimateNonGasFeeWei({} as never, UNLISTED, tx)).rejects.toThrow(/fee model/);
+    expect(await receiptNonGasFeeWei({} as never, 97, { gasUsed: 1n, blockNumber: 1n })).toBe(0n);
+    await expect(receiptNonGasFeeWei({} as never, UNLISTED, { gasUsed: 1n, blockNumber: 1n })).rejects.toThrow(/fee model/);
   });
 
   it("settles an OP-stack receipt with its L1 data fee and the operator fee from the receipt's own fields", async () => {

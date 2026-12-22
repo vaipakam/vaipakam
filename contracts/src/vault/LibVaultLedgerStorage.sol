@@ -44,6 +44,10 @@ library LibVaultLedgerStorage {
         ///         keeps, the commitment it stands under and its renewal
         ///         ceiling (`LibVaultLienTypes.Standing`).
         mapping(bytes32 key => LibVaultLienTypes.Standing) standing;
+        /// @notice #4537 part B — per row key of a basket's lien, the assets it
+        ///         names with their amounts and limits (`LibVaultLienTypes.Leg`);
+        ///         empty for every other lien.
+        mapping(bytes32 key => LibVaultLienTypes.Leg[]) legs;
     }
 
     function layout() internal pure returns (Layout storage l) {

@@ -49,6 +49,7 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(page.getByTestId('pick-lending')).toContainText('priced and liquid');
 
   const requests = page.getByRole('region', { name: 'Requests you can fund' });
+  await expect(requests.locator('xpath=following-sibling::section[@aria-labelledby="lend-offer-open"]')).toHaveCount(1);
   const row = requests.locator(`[data-offer-id="${offerId}"]`);
   await expect(row).toHaveAttribute('data-takeable', 'true', { timeout: 60_000 });
   await expect(row).toContainText(`Request #${offerId}: lend 0.3`);
@@ -90,7 +91,7 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(confirm).toBeEnabled();
 
   const sent = flags.sentTransactions;
-  const signed = flags.typedDataRequests.AcceptTerms ?? 0;
+  const signed = flags.typedDataRequests.Accept ?? 0;
   const before = await wethOf(sc, lender);
   await confirm.click();
   const finish = review.locator('[data-phase="measured"]');
@@ -98,7 +99,7 @@ test('a lender funds a borrow request whole: signed terms, an exact approval, an
   await expect(finish).toContainText('with you as the lender');
   await expect(finish).toContainText('left your wallet for the loan');
   await expect(finish).not.toContainText("of the borrower's fee arrived in your wallet");
-  expect(flags.typedDataRequests.AcceptTerms ?? 0).toBe(signed + 1);
+  expect(flags.typedDataRequests.Accept ?? 0).toBe(signed + 1);
   expect(flags.sentTransactions).toBe(sent + 2);
 
   // The chain agrees: the request is taken, the wallet paid the whole
@@ -151,9 +152,8 @@ test('without a wallet no request is read and Lend asks for one; once it connect
   const offerId = await postBorrowRequest(sc, { borrower: 'borrower', principalWeth: '0.04', collateralTliq: '200', rateBps: 610, days: 10 });
   const { page } = await launchWallet('visitor', { preAuthorized: false });
   await page.goto('/lend');
-  await expect(page.getByText('Connect a wallet to see the requests open for a pair and to fund one.')).toBeVisible();
-  // Nothing about the book is read or offered before a wallet connects,
-  // and posting an offer needs a wallet too.
+  await expect(page.getByText('Connect your wallet to set lending limits or fund a request.')).toBeVisible();
+  await expect(page.getByTestId('pair-browser')).toBeVisible();
   await expect(page.getByTestId('pick-lending')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Requests you can fund' })).toHaveCount(0);
   await expect(page.getByTestId('lend-offer-open')).toHaveCount(0);

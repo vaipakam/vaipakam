@@ -15,6 +15,8 @@ import {
   addsAlertOptIn,
   fetchTelegramLinkStatus,
   parseTelegramLinkStatus,
+  telegramBotName,
+  telegramStartMessage,
   saveAlertPrefs,
   unlinkTelegram,
   type AlertPrefs,
@@ -398,6 +400,7 @@ describe('the Telegram link status read (#3573)', () => {
       kind: 'linked',
       linkedAt: 1_700_000_000,
       pending: { kind: 'unlink', effectiveAt: null, delaySeconds: 3600 },
+      chat: null,
     });
     stub({ ok: true, chain_id: CHAIN, linked: true, linked_at: 1_700_000_000, pending: { kind: 'replace', delay_seconds: 60, requested_at: 1, effective_at: 1_800_000_000 } });
     expect(await fetchTelegramLinkStatus(WALLET, CHAIN, recordingSigner().signMessage)).toMatchObject({
@@ -423,11 +426,40 @@ describe('the Telegram link status read (#3573)', () => {
 
   it('parses strictly: another network, a bad pending entry or a pending change with no link is no answer', () => {
     const base = { ok: true, chain_id: CHAIN, linked: true, linked_at: 5, pending: null };
-    expect(parseTelegramLinkStatus(base, CHAIN)).toEqual({ kind: 'linked', linkedAt: 5, pending: null });
+    expect(parseTelegramLinkStatus(base, CHAIN)).toEqual({ kind: 'linked', linkedAt: 5, pending: null, chat: null });
     expect(parseTelegramLinkStatus(base, 1)).toBeNull();
     expect(parseTelegramLinkStatus({ ...base, pending: { kind: 'move', effective_at: null } }, CHAIN)).toBeNull();
     expect(parseTelegramLinkStatus({ ...base, pending: { kind: 'unlink', effective_at: 'soon' } }, CHAIN)).toBeNull();
     expect(parseTelegramLinkStatus({ ...base, linked: false, pending: { kind: 'unlink', effective_at: null } }, CHAIN)).toBeNull();
     expect(parseTelegramLinkStatus(null, CHAIN)).toBeNull();
+  });
+
+  it('reads which account or group is linked, strictly', () => {
+    const base = { ok: true, chain_id: CHAIN, linked: true, linked_at: 5, pending: null };
+    expect(parseTelegramLinkStatus({ ...base, chat: { kind: 'private', label: '@owner' } }, CHAIN)).toMatchObject({
+      chat: { kind: 'private', label: '@owner' },
+    });
+    expect(parseTelegramLinkStatus({ ...base, chat: { kind: 'unknown', label: null } }, CHAIN)).toMatchObject({
+      chat: { kind: 'unknown', label: null },
+    });
+    expect(parseTelegramLinkStatus({ ...base, chat: { kind: 'group', label: '  ' } }, CHAIN)).toMatchObject({
+      chat: { kind: 'group', label: null },
+    });
+    expect(parseTelegramLinkStatus({ ...base, chat: { kind: 'channel', label: null } }, CHAIN)).toBeNull();
+    expect(parseTelegramLinkStatus({ ...base, chat: { kind: 'private', label: 7 } }, CHAIN)).toBeNull();
+  });
+});
+
+describe('telegram link helpers', () => {
+  it('reads the bot handle from a t.me deep link only', () => {
+    expect(telegramBotName('https://t.me/VaipakamBot?start=ABC')).toBe('@VaipakamBot');
+    expect(telegramBotName('https://evil.example/VaipakamBot')).toBeNull();
+    expect(telegramBotName('http://t.me/VaipakamBot')).toBeNull();
+    expect(telegramBotName('https://t.me/a/b')).toBeNull();
+    expect(telegramBotName(null)).toBeNull();
+  });
+
+  it('builds the /start message the deep link sends', () => {
+    expect(telegramStartMessage('ABC')).toBe('/start ABC');
   });
 });

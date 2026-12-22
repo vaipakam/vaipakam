@@ -31,9 +31,13 @@
  * gracefully handle the case where rows are inserted between requests.
  */
 
+import { storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
+import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
+import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
 import { chainNotServed, requestedChainId } from './servedChain';
-import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
+import { scanCadenceSec } from './cronRouting';
+import { offerTermNow } from '@vaipakam/lib/dueBy';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { offerPositionFlows, type PositionFlowJson } from './positionFlowMoves';
 import { nearestOpposite } from './nearestOpposite';
@@ -71,6 +75,9 @@ export function jsonResponse(body: unknown, status = 200): Response {
  * frontend's offer-card rendering.
  */
 export interface OfferRow {
+  /** #3921 B2 — the block of the event that last changed the row (#4537
+   *  reads it to tell a current legs read from an older one). */
+  last_event_block?: number | null;
   chain_id: number;
   offer_id: number;
   status: string;
@@ -129,6 +136,10 @@ export interface OfferRow {
   // backfill could not reach); `undefined` = this build reading a database
   // before 0068 (`SELECT *` keeps that working). Both serve as null: unknown.
   refinance_target_loan_id?: number | null;
+  // 0163 (#4734) — a borrower request's due date (unix seconds); 0 = the
+  // offer names a term. NULL = not read yet; `undefined` = a database before
+  // 0163. Both serve as null: unknown.
+  due_by?: number | null;
   // 0085 (#3205) — the loan a sale or offset vehicle is bound to, and the log
   // index of the offer's OfferCreated (its block is `first_seen_block`).
   // NULL = not known; `undefined` = a database before 0085.
@@ -185,17 +196,32 @@ async function toJsonRows(
   chainId: number,
   rows: readonly OfferRow[],
 ): Promise<Record<string, unknown>[]> {
-  const [flows, terms] = await Promise.all([
+  const [flows, terms, legs] = await Promise.all([
     offerPositionFlows(env, chainId, rows),
     offerMakerTerms(env, chainId, rows),
+    collateralLegsJson(
+      env.DB,
+      chainId,
+      'offer',
+      rows.map((r) => ({
+        id: r.offer_id,
+        collateralAsset: r.collateral_asset,
+        assetType: r.asset_type,
+        collateralAssetType: r.collateral_asset_type,
+        lastEventBlock: r.last_event_block ?? null,
+      })),
+    ),
   ]);
-  return rows.map((r) => toJson(r, flows.get(r.offer_id) ?? null, terms.get(r.offer_id) ?? null));
+  return rows.map((r) =>
+    toJson(r, flows.get(r.offer_id) ?? null, terms.get(r.offer_id) ?? null, legs.get(r.offer_id) ?? null),
+  );
 }
 
 function toJson(
   row: OfferRow,
   positionFlow: PositionFlowJson | null,
   makerTerms: MakerTermsJson | null,
+  collateralLegs: CollateralLegsJson,
 ): Record<string, unknown> {
   return {
     chainId: row.chain_id,
@@ -219,6 +245,12 @@ function toJson(
     interestRateBps: row.interest_rate_bps,
     interestRateBpsMax: row.interest_rate_bps_max,
     collateralAmount: row.collateral_amount,
+    // #4537 — a basket offer's collateral legs (2-3 ERC-20s). `null` = single
+    // collateral, stated by the columns above. For a basket those columns are
+    // empty (zero address, zero amount) and this is the whole collateral:
+    // `state: 'not-read'` = the legs are UNKNOWN until the indexer reads them,
+    // never "no collateral". See collateralLegs.ts.
+    collateralLegs,
     // #2382 — null means UNKNOWN (not read yet), never "same as the floor".
     collateralAmountMax: row.collateral_amount_max ?? null,
     collateralAmountFilled: row.collateral_amount_filled ?? null,
@@ -235,6 +267,11 @@ function toJson(
     isOffsetVehicle: row.is_offset_vehicle === 1,
     // #2528 — null means UNKNOWN (not read yet), never "not a refinance".
     refinanceTargetLoanId: row.refinance_target_loan_id ?? null,
+    // #4734 — the date a borrower request must be repaid by, or 0 when it
+    // names a term (`durationDays`). null = UNKNOWN (not read yet). On a
+    // dated request `durationDays` is the term as of creation or the latest
+    // fill; a fill binds the whole days left to `dueBy` at that fill.
+    dueBy: row.due_by ?? null,
     // #3845 — the loan this offer was posted to take over, or null for an
     // ordinary offer. Only that loan's obligation handover can consume it.
     takeoverLoanId: row.takeover_loan_id ? row.takeover_loan_id : null,
@@ -439,7 +476,7 @@ export async function handleOffersStats(req: Request, env: Env): Promise<Respons
             // staleness window (design §4.1.1) instead of hard-coding one.
             // null = legacy inline scan / unknown → clients keep the polling
             // posture (fail-safe).
-            scanCadenceSec: env.doIngestEnabled ? EXPECTED_SCAN_CADENCE_SEC : null,
+            scanCadenceSec: env.doIngestEnabled ? scanCadenceSec(chainId) : null,
           }
         : null,
     });
@@ -570,7 +607,9 @@ export async function handleOffersMarkets(req: Request, env: Env): Promise<Respo
  * offers are older than the first page would render as missing liquidity.
  *
  * `excludeExpired=1` drops lazily-expired GTT rows (expiry is enforced
- * lazily on-chain, so a lapsed offer's row can still read status='active');
+ * lazily on-chain, so a lapsed offer's row can still read status='active'),
+ * and a request due by a date that is now too close for its interest
+ * schedule;
  * `excludeSaleVehicles=1` drops lender-sale bookkeeping offers;
  * `excludeOffsetVehicles=1` drops Preclose Option-3 offset bookkeeping
  * offers (Codex #1134 round-5 P2); `excludeTakeoverOffers=1` drops offers
@@ -619,12 +658,18 @@ export async function handleOffersActive(req: Request, env: Env): Promise<Respon
       binds.push(market.collateralAsset);
     }
     if (market.durationDays !== null) {
-      conds.push('duration_days = ?');
-      binds.push(market.durationDays);
+      // #4734 — an offer is in the tenor of its term now: a due-by request
+      // the indexer has read the date of, the whole days left to it.
+      conds.push(`${storedTermAtSql('', '?')} = ?`);
+      binds.push(Math.floor(Date.now() / 1000), market.durationDays);
     }
     if (excludeExpired) {
       // Same predicate /offers/markets applies: 0 = GTC (never expires).
       conds.push('(expires_at = 0 OR expires_at > ?)');
+      binds.push(Math.floor(Date.now() / 1000));
+      // A dated request whose term no longer admits its interest schedule is
+      // past taking in the same way: time alone ended it.
+      conds.push(storedTakeableSql('', '?'));
       binds.push(Math.floor(Date.now() / 1000));
     }
     if (excludeSaleVehicles) {
@@ -704,6 +749,8 @@ const NEAREST_MAX = 10;
  * to a loan (a sale or offset vehicle) is served; any other offer answers
  * `eligible: false` with the reason, never an empty list that would read as
  * "nothing on the other side".
+ * A basket offer (#4537, collateral legs in place of one collateral asset)
+ * has no pair, so it answers `reason: 'basket'`.
  *
  * Candidates are the open, unexpired, token-for-token offers of the other
  * side on the same two assets, not bound to a loan and not from the same
@@ -740,6 +787,8 @@ export async function handleOfferNearest(req: Request, env: Env, offerIdRaw: str
           ? 'expired'
           : me.asset_type !== 0 || me.collateral_asset_type !== 0
             ? 'not-erc20'
+            : me.collateral_asset === '0x0000000000000000000000000000000000000000'
+              ? 'basket'
             : me.is_sale_vehicle === 1 || me.is_offset_vehicle === 1
               ? 'loan-bound'
               : null;
@@ -754,7 +803,8 @@ export async function handleOfferNearest(req: Request, env: Env, offerIdRaw: str
       exclude: me.creator,
       rateMin: me.interest_rate_bps,
       rateMax: Math.max(me.interest_rate_bps, me.interest_rate_bps_max),
-      durationDays: me.duration_days,
+      // #4734 — a dated request is placed by its term now.
+      durationDays: offerTermNow({ durationDays: me.duration_days, dueBy: me.due_by }, now),
       term: 'distance',
       now,
       limit,
@@ -1011,12 +1061,12 @@ function parseMarketFilter(url: URL): MarketFilter | 'bad' {
   if (rawDays !== null) {
     const n = Number(rawDays);
     // Upper bound is the contracts' hard governance ceiling:
-    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL = 4385` (LibVaipakam.sol:417)
+    // `LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL` (contractBounds)
     // — `ConfigFacet.setMaxOfferDurationDays` range-bounds every value to it,
     // so no offer/loan can ever carry a longer tenor. Anything above is
     // clearly malformed input, never a tenor the contracts could allow
     // (Codex #1134 round-5 P2 — the earlier 3650 under-shot the ceiling).
-    if (!Number.isInteger(n) || n < 1 || n > 4385) return 'bad';
+    if (!Number.isInteger(n) || n < 1 || n > MAX_OFFER_DURATION_DAYS_CEIL) return 'bad';
     out.durationDays = n;
   }
   return out;

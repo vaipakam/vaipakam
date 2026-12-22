@@ -1450,21 +1450,29 @@ reached through the vault's fallback.
     witness string.
   - A commitment is used once, by its hash. The nonce is therefore a free salt
     with no order. The owner may revoke an unused commitment by its own call.
-  - The four proofs are the owner's `authorize` call (transient, this
-    transaction only), the owner's signature (ERC-1271 by static call), an NFT
-    send naming the hash, and a Permit2 witness pull. In the pull, the vault is
-    the spender and the hash is the witness, and the vault books its own pull.
-  - An NFT-send proof needs the sent token, id and amount to cover what the
-    commitment sets aside. It also needs the token still free in the record,
-    so taking it back ends the authorization.
+  - The three proofs are the owner's `authorize` call (transient, this
+    transaction only), the owner's signature (ERC-1271 by static call) and a
+    Permit2 witness pull. In the pull, the vault is the spender and the hash is
+    the witness, and the vault books its own pull.
+  - The owner's own NFT send (§3.7.1) is not a proof yet. It belongs to part 3,
+    with the one arrival step it needs. Proof value 2 and the `nftSend` storage
+    slot stay reserved for it, and the vault refuses proof 2 as unknown.
 - **The receive hooks moved into `VaultCommitments`**, because the vault code
   had 233 bytes left. The vault keeps `acceptsNftFrom` as a view, and the hooks
-  ask it for every sender other than the owner's own send. That acceptance rule
-  is unchanged.
-- **Owner NFT sends.** The owner's own send raises the record's tracked figure
-  through `LibVaultLedgerStorage.raiseTracked`. It is the one write to that
-  record made outside `VaultLedger`. Until part 3, the Diamond's depository
-  holding does not see such a send.
+  ask it for every sender. That acceptance rule is unchanged.
+- **Owner NFT sends are refused until part 3**, with or without a commitment
+  named, single or in a batch. An NFT enters by a deposit or a post, through the
+  Diamond's own pull. Part 3 brings the send back as one arrival step that runs
+  the deposit's checks (the screen, the pause and who may manage the account),
+  credits both the vault's record and the Diamond's depository holding, and
+  asks that the token is still free when a post uses it.
+- **The kind of an asset** (PLT-110, `LibAssetKind`). A token counted in amounts
+  is refused if it answers as an ERC-721 or an ERC-1155, and an NFT is refused
+  unless it answers as the stated standard. The rule is asked where an asset is
+  admitted: a wallet's deposit, the vault's own Permit2 pull, an adoption, a
+  lending balance, an offer and a raise of one, a basket's legs, and both sides
+  of every new loan, a refinance's included. It is never asked on an open loan
+  or on a payment out of a vault.
 - **Sizes:** the vault code is 24,070 bytes and `VaultCommitments` 6,340.
 
 **Part 2b (lien rows, 2026-11-29).** `VaultLedger` now keeps one row per lien

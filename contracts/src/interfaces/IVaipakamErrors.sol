@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.29;
 
 /**
@@ -39,6 +39,14 @@ interface IVaipakamErrors {
     ///         events (`LoanOpenRecordFacet.recordLoanOpened`, #3851) failed
     ///         without a reason.
     error OpenedLoanRecordFailed();
+    /// @notice #4537 — the self-call that opens a basket loan's collateral
+    ///         (`BasketLoanFacet.openBasketCollateral`) failed without a reason.
+    error BasketOpenFailed();
+    /// @notice #4537 — offer `offerId` holds a basket of collateral legs, and
+    ///         this route opens a loan from a single collateral only. A
+    ///         basket offer is accepted through `BasketAcceptFacet`, with the
+    ///         acceptor's signed legs.
+    error BasketOfferNeedsBasketAccept(uint256 offerId);
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();
@@ -1992,7 +2000,7 @@ interface IVaipakamErrors {
     ///         17 useFullTermInterest · 18 allowsPartialRepay ·
     ///         19 allowsPrepayListing · 20 allowsParallelSale ·
     ///         21 refinanceTargetLoanId · 22 parallelSaleOrderHash ·
-    ///         23 periodicInterestCadence · 24 linkedLoanId.
+    ///         23 periodicInterestCadence · 24 linkedLoanId · 25 dueBy.
     error OfferTermsMismatch(uint8 field);
     /// @notice `terms.acceptor` was not the account whose funds move on this
     ///         accept (the direct caller, or the resolved signed-offer

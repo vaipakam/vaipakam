@@ -19,6 +19,7 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
@@ -537,7 +538,8 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -585,7 +587,8 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -1210,7 +1213,8 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1599,7 +1603,8 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 linkMarginBps: 0,
                 rateFarFromAverageAcknowledged: false,
                 minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );
@@ -1627,7 +1632,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId); // #3443
 
         // §3.1-3.3 — previewMatch admits with the forced/pinned values.
-        LibOfferMatch.MatchResult memory mr = OfferMatchFacet(address(diamond))
+        LibOfferMatch.MatchResult memory mr = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderOfferId, taggedOfferId, address(this), address(this));
         assertEq(uint8(mr.errorCode), uint8(LibOfferMatch.MatchError.Ok), "admitted");
         assertEq(mr.matchAmount, LOAN_PRINCIPAL, "matchAmount = borrower full amount");
@@ -1656,7 +1661,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 lenderOfferId =
             _refiLenderOfferId(400, LOAN_COLLATERAL + 100 ether);
 
-        LibOfferMatch.MatchResult memory mr = OfferMatchFacet(address(diamond))
+        LibOfferMatch.MatchResult memory mr = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderOfferId, taggedOfferId, address(this), address(this));
         assertEq(
             uint8(mr.errorCode),
@@ -1711,7 +1716,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         // Disable the auto-refinance kill-switch ⇒ admission fails.
         _admin().setAutoRefinanceEnabled(false);
 
-        LibOfferMatch.MatchResult memory mr = OfferMatchFacet(address(diamond))
+        LibOfferMatch.MatchResult memory mr = MatchPreviewFacet(address(diamond))
             .previewMatch(lenderOfferId, taggedOfferId, address(this), address(this));
         assertEq(
             uint8(mr.errorCode),

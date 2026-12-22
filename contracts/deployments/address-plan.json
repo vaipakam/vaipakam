@@ -9,12 +9,12 @@
     "testnet": { "caller": "" }
   },
   "contracts": [
-    { "label": "VaipakamDiamond", "artifact": "VaipakamDiamond", "key": "diamond", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
-    { "label": "PositionNFT", "artifact": "PositionNFT", "key": "positionNFT", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
-    { "label": "VaultBeacon", "artifact": "VaultBeacon", "key": "vaultBeacon", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
-    { "label": "VPFIToken", "artifact": "ERC1967Proxy", "key": "vpfiMirror", "canonicalKey": "vpfiToken", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
-    { "label": "CcipMessenger", "artifact": "ERC1967Proxy", "key": "ccipMessenger", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
-    { "label": "VaipakamTimelock", "artifact": "VaipakamTimelock", "key": "timelock", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } }
+    { "label": "VaipakamDiamond", "artifact": "VaipakamDiamond", "key": "diamond", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 2 } },
+    { "label": "PositionNFT", "artifact": "PositionNFT", "key": "positionNFT", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 2 } },
+    { "label": "VaultBeacon", "artifact": "VaultBeacon", "key": "vaultBeacon", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 2 } },
+    { "label": "VPFIToken", "artifact": "ERC1967Proxy", "key": "vpfiMirror", "canonicalKey": "vpfiToken", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 2 } },
+    { "label": "CcipMessenger", "artifact": "ERC1967Proxy", "key": "ccipMessenger", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 2 } },
+    { "label": "VaipakamTimelock", "artifact": "VaipakamTimelock", "key": "timelock", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 2 } }
   ],
   "ownerMade": [
     { "label": "GovernanceSafe", "handoverKey": "EMERGENCY_REVOKER_ADDRESS", "address": "" }

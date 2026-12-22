@@ -180,7 +180,11 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
     event LiquidationFallbackSplit(uint256 indexed loanId);
 
     /**
-     * @notice Triggers default for a loan past grace period (permissionless).
+     * @notice Triggers default for a loan past grace period. Anyone may send
+     *         it except a wallet on the sanctions list, a party to the loan or
+     *         not (PLT-066): that call is refused whole, and the loan stays
+     *         open for anyone else to close. A flagged party never holds back
+     *         another caller's default.
      * @dev If liquid collateral: sells only the collateral the debt needs
      *      through the shared forced-sale rule ({ForcedSaleFacet.sellToNeed},
      *      #2796); the unsold collateral and the extra proceeds wait for the
@@ -203,6 +207,7 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
         uint256 sellAmount,
         LibSwap.AdapterCall[] calldata adapterCalls
     ) external whenNotPaused nonReentrant {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         // T-090 v1.1 (#389) §5.8 — if a v1.1 intent commit is live
         // AND the loan is past `endTime + gracePeriod`, force-cancel
         // it (return collateral + clear state + emit
@@ -326,8 +331,8 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 LibLoanCollateral.set(loan, LibSanctionedLock.pullToDiamond(
                     s,
                     loan.borrower,
-                    loan.collateralAsset,
-                    loan.collateralAmount,
+                    LibLoanCollateral.asset(loan),
+                    LibLoanCollateral.amount(loan),
                     loanId,
                     OutflowReason.LIQUIDATION
                 ));
@@ -355,12 +360,10 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 // to the lender, and the rest held for the borrower beside
                 // the collateral the sale did not take.
                 //
-                // Sanctions posture — this is a Tier-2 close-out: the TRIGGER
-                // stays permissionless and never reverts on a sanctioned
-                // caller (README sanctions policy), but the host withholds
-                // the bonus from one (it stays in the waterfall). The bonus
-                // is intentionally NOT KYC-gated: KYC is off on retail and
-                // this Tier-2 path must not add a gating revert.
+                // Sanctions posture: a caller on the list was refused at the
+                // top (PLT-066); a flagged PARTY never blocks the default. The
+                // bonus is intentionally NOT KYC-gated: KYC is off on retail
+                // and a close-out must not add that revert.
                 //
                 // #1005 (S9) — an empty or all-disabled try-list reverts
                 // `NoEnabledSwapRoute` inside the host, so a permissionless
@@ -411,18 +414,18 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                         ),
                         (bool, uint256)
                     );
-                    if (loan.collateralAssetType == LibVaipakam.AssetType.ERC20) {
+                    if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20) {
                         LibLoanCollateral.set(loan, arrived);
                     }
                 }
 
                 // Record collateral claim for the lender
                 uint256 lenderKept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
-                    asset: loan.collateralAsset,
-                    amount: loan.collateralAmount,
-                    assetType: loan.collateralAssetType,
-                    tokenId: loan.collateralTokenId,
-                    quantity: loan.collateralQuantity,
+                    asset: LibLoanCollateral.asset(loan),
+                    amount: LibLoanCollateral.amount(loan),
+                    assetType: LibLoanCollateral.assetType(loan),
+                    tokenId: LibLoanCollateral.tokenId(loan),
+                    quantity: LibLoanCollateral.quantity(loan),
                     claimed: false
                 }));
                 // #592 (ReservationV2 §4.1) — in-kind/illiquid default: the
@@ -434,11 +437,11 @@ contract DefaultedFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErr
                 // collateral can't be VPFI and has no fungible unstake door.
                 if (
                     !parked &&
-                    loan.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
-                    loan.collateralAsset == s.vpfiToken
+                    LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC20 &&
+                    LibLoanCollateral.asset(loan) == s.vpfiToken
                 ) {
                     LibEncumbrance.encumberLenderProceeds(
-                        loanId, loan.lender, loan.collateralAsset, lenderKept
+                        loanId, loan.lender, LibLoanCollateral.asset(loan), lenderKept
                     );
                 }
 

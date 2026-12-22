@@ -21,7 +21,7 @@ import { creditedPlan, loanClaimKnown, type ClaimMode, type ClaimWithdrawPlan } 
 import { measureLoanClaim, readClaimantVault, type OutcomeText } from './claimOutcome';
 import type { ClaimSide } from './loanClaim';
 import { loanClaimReceipt } from './loanClaimReceipt';
-import { CLAIM, claimFunction, loanClaimBlockers, loanClaimChanged, readLoanClaimReview, readPaidIncentives, type LoanClaimReview } from './loanClaimReview';
+import { claimAbi, loanClaimBlockers, loanClaimChanged, readLoanClaimReview, readPaidIncentives, type LoanClaimReview } from './loanClaimReview';
 
 type Hex = `0x${string}`;
 
@@ -120,12 +120,15 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
       };
       // The dry run again, at send: the protocol's own verdict on this claim
       // now, which also screens the wallet.
-      const functionName = claimFunction(side);
-      const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: CLAIM, functionName, args: [loanId], account }));
+      // The call the review chose: the side's claim, or the lender's retry of
+      // basket shares a token refused (#4537 C4).
+      const functionName = review.call;
+      const abi = claimAbi(functionName);
+      const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi, functionName, args: [loanId], account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
       setStep(format('accept.stepOf', { n: '1', total: mode === 'withdraw' ? '2' : '1', what: text('loanClaim.stepSend') }));
-      return sendWrite(config, { address: diamond, abi: CLAIM, functionName, args: [loanId], chainId: chain.chainId, account });
+      return sendWrite(config, { address: diamond, abi, functionName, args: [loanId], chainId: chain.chainId, account });
     },
     measure: async (receipt, at) => {
       if (!review) return [];
@@ -264,6 +267,7 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
         </Notice>
       )}
       <ActionFlow
+        finishOptions={{ collapseReceipt: true }}
         tx={tx}
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}

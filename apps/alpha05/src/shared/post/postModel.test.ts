@@ -20,6 +20,8 @@ import {
   postFigures,
   lenderPostFigures,
   stakeOf,
+  shorterTermApplies,
+  LIFECYCLE_FLEX_SHORTER_TERM,
 } from './postModel';
 
 type Hex = `0x${string}`;
@@ -92,6 +94,7 @@ describe('createParams', () => {
         durationDays: 30,
         expiry: '7d',
         fullTerm: DEFAULT_INPUT.fullTerm,
+        shorterTerm: false,
         allowsPartialRepay: false,
         tariff: null,
         guardBps: null,
@@ -128,6 +131,7 @@ describe('createParams for a lending offer', () => {
       durationDays: 30,
       expiry: '7d' as const,
       fullTerm: true,
+      shorterTerm: false,
       allowsPartialRepay: true,
       tariff: null,
       guardBps: null,
@@ -151,6 +155,19 @@ describe('createParams for a lending offer', () => {
     expect(p.allowsPartialRepay).toBe(true);
     expect(stakeOf('lender', parsed, { lending, collateral })).toEqual({ asset: lending, amount: 10n });
     expect(stakeOf('borrower', parsed, { lending, collateral })).toEqual({ asset: collateral, amount: 20n });
+
+    // #4733 — "this term or shorter" is sent only on a lender's full-term offer.
+    const pair = { lending, collateral, leg: { kind: 'erc20' as const } };
+    expect(createParams(parsed, pair, 99n, 'lender').lifecycleFlex).toBe(0);
+    const marked = { ...parsed, shorterTerm: true };
+    expect(createParams(marked, pair, 99n, 'lender').lifecycleFlex).toBe(LIFECYCLE_FLEX_SHORTER_TERM);
+    // A pro-rata offer already takes a shorter term; a stale mark is never sent.
+    expect(createParams({ ...marked, fullTerm: false }, pair, 99n, 'lender').lifecycleFlex).toBe(0);
+    // A borrower's request carries no lender mark.
+    expect(createParams(marked, pair, 99n, 'borrower').lifecycleFlex).toBe(0);
+    expect(shorterTermApplies('lender', true)).toBe(true);
+    expect(shorterTermApplies('lender', false)).toBe(false);
+    expect(shorterTermApplies('borrower', true)).toBe(false);
   });
 });
 
@@ -183,6 +200,7 @@ describe('createParams for an NFT', () => {
         durationDays: 30,
         expiry: '7d',
         fullTerm: true,
+        shorterTerm: false,
         allowsPartialRepay: false,
         tariff: null,
         guardBps: null,
@@ -219,6 +237,7 @@ describe('a range and a fill mode (OFF-10 / OFF-11)', () => {
     durationDays: 30,
     expiry: '7d' as const,
     fullTerm: true,
+    shorterTerm: false,
     allowsPartialRepay: false,
     tariff: null,
     guardBps: null,
@@ -301,6 +320,7 @@ describe("a lending offer's parts (OFF-10 / OFF-11)", () => {
     durationDays: 30,
     expiry: '7d' as const,
     fullTerm: true,
+    shorterTerm: false,
     allowsPartialRepay: false,
     tariff: null,
     guardBps: null,

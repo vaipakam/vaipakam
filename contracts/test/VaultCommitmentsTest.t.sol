@@ -16,7 +16,6 @@ import {MockPermit2} from "./mocks/MockPermit2.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {ERC1155} from "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
-import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
 import {MockApprovingWallet} from "./mocks/MockApprovingWallet.sol";
 
@@ -33,14 +32,6 @@ contract CommitNft1155 is ERC1155 {
 
     function mint(address to, uint256 id, uint256 amount) external {
         _mint(to, id, amount, "");
-    }
-}
-
-/// @dev A contract that calls a vault's receive hook directly, reporting the
-///      owner as both the operator and the sender.
-contract LyingNft {
-    function lie(address vault, address owner, uint256 id, bytes32 commitment) external {
-        IERC721Receiver(vault).onERC721Received(owner, owner, id, abi.encode(commitment));
     }
 }
 
@@ -113,9 +104,8 @@ contract OneTxDriver is Test {
 
 /**
  * @title  VaultCommitmentsTest
- * @notice #3379 Stage B3 part 2a — the four proofs of a commitment, the
- *         once-only use, the NFT hooks moved into `VaultCommitments`, and the
- *         rule that a token contract can commit only its own token.
+ * @notice #3379 Stage B3 part 2a — the three proofs of a commitment, the
+ *         once-only use, and the NFT hooks moved into `VaultCommitments`.
  */
 contract VaultCommitmentsTest is SetupTest {
     uint256 internal constant OWNER_KEY = 0xC0FFEE;
@@ -347,124 +337,6 @@ contract VaultCommitmentsTest is SetupTest {
         return keccak256(abi.encodePacked("\x19\x01", domain, h));
     }
 
-    // ─── proof 2: the owner's own NFT send ──────────────────────────────
-
-    function test_ownerSend721_namingCommitment_authorizesOnce() public {
-        nft.mint(acct, 42);
-        bytes memory terms = _terms(13, address(nft), 42, 1);
-        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
-        vm.prank(acct);
-        nft.safeTransferFrom(acct, address(vault), 42, abi.encode(h));
-        (address a, uint256 id, uint256 amt) = vc.nftSendOf(h, address(nft));
-        assertEq(a, address(nft));
-        assertEq(id, 42);
-        assertEq(amt, 1);
-        (uint256 tracked,,) = _figures(address(nft), 42);
-        assertEq(tracked, 1, "the owner's send is in the record");
-        _spend(terms, 2, "");
-        assertTrue(vc.isUsed(h));
-        (a,,) = vc.nftSendOf(h, address(nft));
-        assertEq(a, address(0), "the send is consumed");
-    }
-
-    function test_ownerSend721_noData_isFreeBalanceOnly() public {
-        nft.mint(acct, 43);
-        vm.prank(acct);
-        nft.safeTransferFrom(acct, address(vault), 43);
-        (uint256 tracked,,) = _figures(address(nft), 43);
-        assertEq(tracked, 1);
-        bytes memory terms = _terms(14, address(nft), 43, 1);
-        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
-        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotProven.selector, h, uint8(2)));
-        _spend(terms, 2, "");
-    }
-
-    function test_ownerSend1155_coversOnlyWhatArrived() public {
-        multi.mint(acct, 7, 10);
-        bytes memory terms = _terms(15, address(multi), 7, 11);
-        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
-        vm.prank(acct);
-        multi.safeTransferFrom(acct, address(vault), 7, 10, abi.encode(h));
-        vm.expectRevert(
-            abi.encodeWithSelector(VaultCommitments.CommitmentNftMismatch.selector, h, address(multi), 7, 10)
-        );
-        _spend(terms, 2, "");
-    }
-
-    function test_thirdPartySend_refused() public {
-        address stranger = makeAddr("stranger");
-        nft.mint(stranger, 44);
-        vm.prank(stranger);
-        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
-        nft.safeTransferFrom(stranger, address(vault), 44, abi.encode(bytes32(uint256(1))));
-    }
-
-    function test_operatorSendForOwner_refused() public {
-        // The owner made someone an operator; that operator's transfer of the
-        // owner's token is not the owner's own send.
-        address op = makeAddr("operator");
-        nft.mint(acct, 45);
-        vm.prank(acct);
-        nft.setApprovalForAll(op, true);
-        vm.prank(op);
-        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
-        nft.safeTransferFrom(acct, address(vault), 45, abi.encode(bytes32(uint256(2))));
-    }
-
-    /// @dev Design ask 1: a contract that calls the hook itself and reports
-    ///      the owner as sender and operator, with a real commitment hash,
-    ///      commits only its own "token": a spend of a commitment that draws a
-    ///      real NFT the vault holds is refused.
-    function test_lyingTokenContract_commitsOnlyItsOwnToken() public {
-        // The vault really holds the owner's NFT 46, as free balance.
-        nft.mint(acct, 46);
-        vm.prank(acct);
-        nft.safeTransferFrom(acct, address(vault), 46);
-        bytes memory terms = _terms(16, address(nft), 46, 1);
-        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
-        LyingNft liar = new LyingNft();
-        liar.lie(address(vault), acct, 46, h);
-        (address a,,) = vc.nftSendOf(h, address(liar));
-        assertEq(a, address(liar), "the send is kept under the caller's own contract");
-        (a,,) = vc.nftSendOf(h, address(nft));
-        assertEq(a, address(0), "nothing is recorded for the real collection");
-        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotProven.selector, h, uint8(2)));
-        _spend(terms, 2, "");
-    }
-
-    /// @dev A contract that calls the hook itself after the owner's genuine
-    ///      send, naming the same commitment, cannot replace that send's
-    ///      record: records are kept per reporting contract.
-    function test_lyingTokenContract_cannotOverwriteAGenuineSend() public {
-        nft.mint(acct, 48);
-        bytes memory terms = _terms(18, address(nft), 48, 1);
-        bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
-        vm.prank(acct);
-        nft.safeTransferFrom(acct, address(vault), 48, abi.encode(h));
-        LyingNft liar = new LyingNft();
-        liar.lie(address(vault), acct, 48, h);
-        (address a, uint256 id,) = vc.nftSendOf(h, address(nft));
-        assertEq(a, address(nft), "the genuine send stands");
-        assertEq(id, 48);
-        _spend(terms, 2, "");
-        assertTrue(vc.isUsed(h));
-    }
-
-    function test_ownerTookTokenBack_refused() public {
-        nft.mint(acct, 47);
-        LibVaipakam.CreateOfferParams memory p;
-        bytes memory terms = abi.encode(uint256(17), block.timestamp + 1 days, address(nft), uint256(47), uint256(1), p);
-        bytes32 h = T.structHash(T.KIND_OFFER_POST, terms);
-        vm.prank(acct);
-        nft.safeTransferFrom(acct, address(vault), 47, abi.encode(h));
-        // The token leaves the record (a withdrawal books the figure down).
-        vm.prank(address(diamond));
-        vault.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(nft), 47, 1, false)));
-        vm.prank(address(diamond));
-        vm.expectRevert(abi.encodeWithSelector(VaultCommitments.CommitmentNotFree.selector, h, uint256(0), uint256(1)));
-        vc.openCommitted(T.KIND_OFFER_POST, terms, LT.OFFER_PRINCIPAL, 5, T.PROOF_NFT, "");
-    }
-
     // ─── 2c: the lien opens from the commitment's own terms ─────────────
 
     function _offerTerms(uint256 nonce, uint256 amount) internal view returns (bytes memory) {
@@ -561,21 +433,6 @@ contract VaultCommitmentsTest is SetupTest {
         assertEq(T.OFFER_POST_TYPEHASH, keccak256(bytes(T.OFFER_POST_TYPE)));
     }
 
-    function test_owner1155Batch_namingCommitment_refused() public {
-        multi.mint(acct, 8, 2);
-        multi.mint(acct, 9, 1);
-        // Two ids: a batch of one is delivered through the single hook.
-        uint256[] memory ids = new uint256[](2);
-        uint256[] memory vals = new uint256[](2);
-        ids[0] = 8;
-        vals[0] = 2;
-        ids[1] = 9;
-        vals[1] = 1;
-        vm.prank(acct);
-        vm.expectRevert(VaultCommitments.CommitmentBatchSend.selector);
-        multi.safeBatchTransferFrom(acct, address(vault), ids, vals, abi.encode(bytes32(uint256(3))));
-    }
-
     function test_diamondDelivery_stillAccepted() public {
         nft.mint(address(diamond), 48);
         vm.prank(address(diamond));
@@ -583,7 +440,7 @@ contract VaultCommitmentsTest is SetupTest {
         assertEq(nft.ownerOf(48), address(vault));
     }
 
-    // ─── proof 3: the vault's own Permit2 witness pull ──────────────────
+    // ─── proof 3 (2 is reserved): the vault's own Permit2 witness pull ──────────────────
 
     function test_pullCommitted_vaultIsSpender_witnessIsCommitment() public {
         if (LibPermit2.PERMIT2.code.length == 0) vm.etch(LibPermit2.PERMIT2, address(new MockPermit2()).code);
@@ -635,15 +492,6 @@ contract VaultCommitmentsTest is SetupTest {
         _spend(terms, T.PROOF_SIG, sig);
     }
 
-    function test_ownerNftSend_namesTheCommitmentItCarries() public {
-        nft.mint(acct, 44);
-        bytes32 h = T.structHash(T.KIND_SET_ASIDE, _terms(32, address(nft), 44, 1));
-        vm.expectEmit(true, true, false, true, address(vault));
-        emit VaultCommitments.OwnerNftSent(address(nft), 44, 1, h);
-        vm.prank(acct);
-        nft.safeTransferFrom(acct, address(vault), 44, abi.encode(h));
-    }
-
     function test_permitPull_refusesAShortArrival() public {
         if (LibPermit2.PERMIT2.code.length == 0) vm.etch(LibPermit2.PERMIT2, address(new MockPermit2()).code);
         FeeOnTransferERC20Mock fot = new FeeOnTransferERC20Mock("F", "F", 18);
@@ -663,6 +511,6 @@ contract VaultCommitmentsTest is SetupTest {
         assertTrue(vault.acceptsNftFrom(address(diamond)), "the Diamond delivers");
         assertTrue(vault.acceptsNftFrom(address(vault)), "the vault itself delivers");
         assertFalse(vault.acceptsNftFrom(makeAddr("stranger")), "a stranger does not");
-        assertFalse(vault.acceptsNftFrom(acct), "the owner's own send is checked by the commitment hook, not here");
+        assertFalse(vault.acceptsNftFrom(acct), "nor the owner's own wallet");
     }
 }

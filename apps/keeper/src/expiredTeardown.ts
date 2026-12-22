@@ -97,7 +97,7 @@
 //
 // Gated by KEEPER_ENABLED + EXPIRED_TEARDOWN_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import {
   IntentConfigFacetABI,
   LoanClockFacetABI,
@@ -119,6 +119,7 @@ import { readActiveWindow, type ScanWindow } from './activeLoanWindow';
 import { pagedWalk, pickBatch } from './rotate';
 import { priorStageCutoffMs, readCutoffMs, runIndex } from './runWindow';
 import { StepSender } from './stepSender';
+import { readClient } from './providers';
 
 export const ABI = [
   ...(SwapToRepayIntentFacetABI as Abi),
@@ -253,7 +254,7 @@ export async function runExpiredTeardown(env: Env, tick: PassTick): Promise<void
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await teardownOnce(chain.id, chain.diamond as Address, {
           client,

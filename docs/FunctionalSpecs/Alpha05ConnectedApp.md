@@ -214,17 +214,13 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   with one link to a one-time offer instead; a deployment may instead ask
   the lender to choose between "Lend continuously (recommended)" and "Lend
   once" with neither selected. The device remembers the last choice per
-  wallet and network. The form pre-selects, each as its own switch:
-  re-lending repayments through the platform's keeper (the roll action only,
-  added to what that keeper already holds), interest by time, and the
-  instant market's fills, renewal and takeover consents. A switch the
-  contracts would refuse is off and greyed with its reason: the instant
-  consents need interest by time, the market on for the network and an
-  eligible pair (an unreadable answer is "not known", never a guess);
-  re-lending is never offered for the platform token, is stated as given
-  where it already is, and is not pre-selected where keeper access is off
-  with other keepers approved, where switching it on lists every keeper and
-  the actions it would regain and needs that list confirmed. Rate auction
+  wallet and network. Re-lending follows the slot choice and reports its
+  default and whether the owner set it. This setting allows anyone to
+  re-lend eligible returns without a keeper grant. Interest by time and
+  instant-market fills, renewal and takeover consents keep their independent
+  switches. Instant-market consents need interest by time, an enabled market
+  and an eligible pair. An unreadable answer is unknown. VPFI returns stay
+  on their own claim route. Rate auction
   bids, advances and buying existing loans stay visible and off. The slot's
   terms, funding and every chosen consent go in one transaction with every
   step required, and the review states each choice as sent, what a slot
@@ -388,7 +384,7 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
 - Edit review states old and new figures, checks live shape and filled amount,
   pulls only extra required capital with exact approval, and returns a decrease
   through the payout rules. Rate-only changes move nothing. Terms seasoning
-  restarts and backstop opt-in ends. Pre-send simulation runs after approval
+  restarts. Pre-send simulation runs after approval
   where needed, unused approval is restored, and receipt evidence verifies
   both the new figures and actual funds movement.
 - New signed orders cap both protocol fees at the rates reviewed. Changed
@@ -1060,8 +1056,8 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   app never asks to authorize delegation. New passkey-account creation has
   a separate operator switch, absent meaning on, unread or invalid off;
   existing accounts, recovery and signing remain available under their own rules.
-- Keeper settings offer only the four live permissions. Old retired grants are
-  shown as doing nothing and cleared when saving. Cash-out concepts follow
+- Keeper settings identify stopped or retired grants and allow their removal.
+  Extension and re-lending follow the loan and slot choices without a grant. Cash-out concepts follow
   [Lender cash access](ProjectDetailsREADME.md#lender-cash-access-and-current-position-worth);
   availability of a read does not establish every action is wired in this app.
   Re-commit of held payments from an open Auto-lend loan moves all held
@@ -1119,3 +1115,71 @@ price-move pause, remains in force.
 The [November 22–December 3 source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
 adds these decisions while retaining the earlier corpus. Current network
 configuration and app coverage remain separate from the intended rule.
+
+## Current offer, loan and balance journeys
+
+- The request and one-time offer use five decisions: amount, collateral,
+  term, rate and other choices. Each step validates before advancing,
+  preserves entries when going back and takes an incomplete review to the
+  first error. A wallet or network change clears the flow with notice.
+  Term starts empty. Review precedes signature. Advanced can remember a
+  one-page view on the device. Other multi-decision flows are separate.
+- Home prioritizes actions and the five most urgent loans. At a common
+  block and time it shows free vault money, outstanding lent principal,
+  current borrowing payoff and ready-to-claim value. The four totals link
+  to their action pages. Debt rounds up and assets down. Unpriced assets
+  are listed as omitted with no zero substitution. All unpriced reads
+  show “No price” and a failed required read shows “Not read”. Advanced
+  shows the per-asset amounts. Loan and claim records follow the current
+  position holder and omit claimed receipt tokens from active totals.
+- A listed running loan can be bought on its offer page. The review binds
+  outstanding principal, term, collateral and the listing terms. It states
+  debt, risk, grace, held funds moving with the position, earlier seller
+  priority, the seller's accrued interest and advance obligations. It
+  shows principal paid, no opening fee, any seller top-up bound, remaining
+  interest and its fee share. Recheck the sale before signing. The measured
+  receipt names the new position and payment. Sell now compares willing
+  standing buyers, par takeovers and buying slots against a common minimum
+  vault arrival. It tries at most eight in reviewed order and stops at the
+  first meeting that minimum. Show refusal reasons and any discovery limit.
+- Lend now lists waiting borrow requests for one asset oldest first among
+  those found. It discloses limited index history or chain fallback, shows
+  terms, risk and read block, and filters each wallet or slot funding choice
+  by its actual fill. The owner selects each source and reviews wallet and
+  shared-balance totals, risk acknowledgements, current fee, net proceeds
+  and collateral locked. Each choice is sent separately. Refusal does not
+  cancel the remaining picks, and an unknown receipt remains possibly
+  running until resolved. The sender can stop between picks.
+- “Start again” opens a stopped slot's pair or asks for collateral if the
+  pair is unknown. It restores readable saved limits and restrictions,
+  uses waiting money and leaves new funding empty. Expired terms must be
+  reviewed again. It waits for pending wallet or chain actions before
+  replacing an unsent form.
+- The opening cost review shows “All in, a year” as simple interest at
+  agreed term plus opening charge divided by net proceeds, annualized on
+  365 days and rounded up to one decimal place. It discloses an assumed
+  on-time repayment, all inputs, timing effects, and exclusions for late
+  fees, paid notifications, gas and collateral price movements. Use the
+  actual fee preview when available and label list-fee figures where used.
+  Unknown fee means unknown cost. No figure for refinance, lender views
+  or the signed desk review at this cutoff.
+- Loan pages show due manual actions when the protocol plan and dry run
+  permit them. Default, overdue interest, dated fallback finish, reserve
+  payments and rental deductions are offered to the parties after the
+  runner interval plus 15 minutes on the chain's clock. The borrowing
+  owner can send a ready top-up or exit immediately. The review identifies
+  every affected loan, amount sourced from reserves or collateral, measured
+  proceeds or shortfall, network fee and the risk that another send lands
+  first. Recheck the plan before sending. A changed sale plan requires
+  renewed review. A default preview that would enter fallback, an unread
+  ending and an NFT rental default do not send from this card.
+- Standing and exit runner lines show on, off or unknown with report time.
+  They describe automation posture, with no execution promise. Manual
+  actions retain their own permissions. The reserves panel gives the
+  protocol's current plan and reasons a step remains owed, with actual
+  shortfall when supplied. Empty reserves and unsized future steps carry
+  no invented amount. Partial interest from a short reserve leaves the
+  remainder owed. Keeper settings mark stopped addresses, let the user
+  remove them and count unread stops conservatively as live. Five live
+  grants and ten total entries bound replacement. A vault code choice
+  stays available in a pause under lock, delay and preview rules.

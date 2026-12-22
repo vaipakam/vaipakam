@@ -37,7 +37,7 @@
     "terms": "Términos",
     "privacy": "Privacidad",
     "cookieSettings": "Configuración de cookies",
-    "license": "Licencia BUSL 1.1",
+    "license": "Licencias",
     "tagline": "Préstamos vault-to-vault sin custodia y alquiler de NFT, a una tasa y un plazo fijos que acuerdan ambas partes. Transparentes y on-chain.",
     "comingSoon": "Próximamente",
     "supportedNetworks": "Redes compatibles",
@@ -51,7 +51,9 @@
     "discord": "Discord",
     "disclaimer": "Vaipakam es un protocolo descentralizado y sin custodia. Los usuarios son responsables de su propio cumplimiento normativo.",
     "protocolConsole": "Consola del Protocolo",
-    "forProjects": "Para proyectos"
+    "forProjects": "Para proyectos",
+    "support": "Soporte",
+    "incidents": "Incidentes"
   },
   "languagePicker": {
     "ariaLabel": "Idioma de la interfaz"
@@ -77,7 +79,8 @@
     "toggleMenu": "Alternar menú",
     "switchNetwork": "Cambiar de red",
     "switchNetworkAria": "Cambiar de red",
-    "wrongNetwork": "Red incorrecta"
+    "wrongNetwork": "Red incorrecta",
+    "vpfiBuy": "VPFI"
   },
   "settings": {
     "title": "Configuración",
@@ -99,7 +102,8 @@
     "keepers": "Keepers",
     "governanceGroupLabel": "Gobernanza",
     "protocolConsole": "Consola del Protocolo",
-    "vault": "Tu Vaipakam Vault"
+    "vault": "Tu Vaipakam Vault",
+    "buyVpfi": "VPFI"
   },
   "dataRights": {
     "title": "Tus derechos sobre datos (GDPR / UK GDPR / CCPA)",
@@ -135,8 +139,16 @@
       "discountBullet2": "Prestatarios: un descuento sobre la comisión de inicio del préstamo — aplicado directamente a la comisión que pagas al aceptarse el préstamo, no devuelto después.",
       "howTitle": "Cómo funciona",
       "analyticsHint": "¿Buscas estadísticas de todo el protocolo y suministro circulante? Consulta la",
-      "analyticsLink": "página de Analíticas"
-    }
+      "analyticsLink": "página de Analíticas",
+      "tagline": "Añade VPFI a tu vault para pagar comisiones más bajas en cada préstamo.",
+      "whatBody1": "VPFI es el token del protocolo de Vaipakam: consíguelo en el mercado abierto o tráelo mediante un puente, guárdalo en tu Vault de Vaipakam y úsalo en toda la plataforma. Sin período de bloqueo y con libre transferencia.",
+      "whatBody2": "Tener VPFI en tu vault reduce las comisiones que te cobra Vaipakam (así conservas más de lo que prestas y pagas menos cuando pides prestado, según las condiciones indicadas en la tarjeta de descuento de abajo). Además, cada préstamo en el que participas genera recompensas de interacción en VPFI, calculadas según los intereses de tus propios préstamos.",
+      "whatBody3": "Las dos tarjetas de beneficios de abajo muestran exactamente lo que obtienes al tener VPFI.",
+      "howBody": "Consigue VPFI en el mercado abierto o tráelo mediante un puente, y luego añádelo a tu vault para empezar a obtener el descuento en comisiones. El enrutamiento entre cadenas se hace por ti: el VPFI llega a la cadena a la que lo hayas enviado. El nivel se lee desde tu vault en la cadena canónica, así que añádelo allí si quieres que cuente.",
+      "launchAppCta": "Abrir Vaipakam para añadir / retirar",
+      "launchAppHint": "Abre la app en una pestaña nueva. Los controles para añadir y retirar están allí una vez que conectas tu billetera."
+    },
+    "title": "VPFI"
   },
   "hero": {
     "brand": "Vaipakam",
@@ -160,7 +172,8 @@
     "demoRentStatus": "Emparejado",
     "demoRepayTitle": "Préstamo reembolsado",
     "demoRepayMeta": "1,004.11 USDC liquidados · Garantía liberada",
-    "demoRepayStatus": "Cerrado"
+    "demoRepayStatus": "Cerrado",
+    "buyVpfi": "Beneficios de VPFI"
   },
   "features": {
     "sectionLabel": "Funciones",
@@ -293,11 +306,12 @@
       "basics-custody": {
         "q": "¿Quién tiene realmente mi dinero mientras un préstamo está activo?",
         "a1": "Nadie más que tú. Tus activos esperan en tu propio vault, un contrato inteligente que pertenece a tu billetera, y nunca se mezclan con los fondos de otros usuarios. Solo tú puedes retirar de él. La plataforma mueve lo que contiene solo según los préstamos y ofertas que aceptas, y cualquier cambio en el código del vault se anuncia al menos 7 días antes de aplicarse.",
-        "a2": "Los contratos son de código abierto, y se requieren auditorías de terceros antes del despliegue en mainnet. En una emergencia, el equipo puede pausar los puntos de entrada del protocolo para impedir nuevos cambios de estado hasta que se restablezca la operación normal. Una pausa, la protección de la cuenta o el límite de retiro pueden retrasar un retiro."
+        "a2": "El código fuente de los contratos es público, y se requieren auditorías de terceros antes del despliegue en mainnet. En una emergencia, el equipo puede pausar los puntos de entrada del protocolo para impedir nuevos cambios de estado hasta que se restablezca la operación normal. Una pausa, la protección de la cuenta o el límite de retiro pueden retrasar un retiro."
       },
       "basics-vpfi-intro": {
         "q": "¿Qué es VPFI y necesito tenerlo para usar la app?",
-        "a1": "VPFI es el token nativo de la plataforma Vaipakam. <s>No</s> hace falta tener VPFI para prestar o pedir prestado — la app funciona perfectamente sin él, y todas las funciones principales están abiertas a cualquiera."
+        "a1": "VPFI es el token nativo de la plataforma Vaipakam. <s>No</s> hace falta tener VPFI para prestar o pedir prestado — la app funciona perfectamente sin él, y todas las funciones principales están abiertas a cualquiera.",
+        "a2": "Donde VPFI resulta útil es para los usuarios habituales. Tenerlo en tu vault reduce las comisiones de la plataforma, sujeto a las condiciones de la entrada sobre el descuento de VPFI más abajo. Además, los participantes activos obtienen recompensas de interacción en VPFI según su propia actividad de préstamos. Piénsalo como una capa opcional de fidelidad, no como una barrera."
       },
       "assets": {
         "q": "¿Qué activos puedo prestar o pedir prestado?",
@@ -330,7 +344,7 @@
         "tableLoanTerm": "Plazo del préstamo",
         "tableGracePeriod": "Periodo de gracia",
         "row1Term": "Menos de 1 semana",
-        "row1Grace": "1 hora",
+        "row1Grace": "6 horas",
         "row2Term": "1 semana – 1 mes",
         "row2Grace": "1 día",
         "row3Term": "1 – 3 meses",
@@ -342,7 +356,8 @@
       },
       "chains": {
         "q": "¿Qué blockchains se admiten?",
-        "a2": "El despliegue en vivo hoy es <s>Sepolia</s>, mientras se incorporan más cadenas. Todas las fases de un mismo préstamo deben transcurrir en la misma red."
+        "a2": "El despliegue en vivo hoy es <s>Sepolia</s>, mientras se incorporan más cadenas. Todas las fases de un mismo préstamo deben transcurrir en la misma red.",
+        "a1": "La Fase 1 apunta a <s>Base</s>, <s>Polygon</s>, <s>Arbitrum</s>, <s>Optimism</s> y <s>Ethereum mainnet</s>. Base es la cadena canónica de VPFI (donde se acuña el token), y VPFI se mueve a todas las cadenas compatibles mediante el puente oficial de Chainlink CCIP, de modo que el usuario nunca tiene que cambiar de red solo para tener VPFI en la cadena que prefiera."
       },
       "sequencer": {
         "q": "¿Qué pasa si el sequencer de la L2 cae?",
@@ -389,7 +404,8 @@
       },
       "vpfi-rewards": {
         "q": "¿Cómo puedo ganar recompensas VPFI?",
-        "li2": "<s>Recompensas por interacción</s> pagan VPFI sobre los intereses de préstamo pagados o recibidos, con un tope de <s2>0,5 VPFI por cada 0,001 ETH de interés</s2> por usuario, financiadas con la asignación del 30% para recompensas por interacción (69 M VPFI). El tope evita el farming con préstamos lavados."
+        "li2": "<s>Recompensas por interacción</s> pagan VPFI sobre los intereses de préstamo pagados o recibidos, con un tope de <s2>0,5 VPFI por cada 0,001 ETH de interés</s2> por usuario, financiadas con la asignación del 30% para recompensas por interacción (69 M VPFI). El tope evita el farming con préstamos lavados.",
+        "a1": "Las recompensas provienen de una única superficie basada en el uso, vinculada a tu participación:"
       },
       "tokenomics": {
         "q": "¿Cuál es la tokenómica de VPFI?",
@@ -402,7 +418,10 @@
         "row6Bucket": "Contribuidores tempranos",
         "row7Bucket": "Administradores de la plataforma",
         "row8Bucket": "Auditores de seguridad",
-        "row9Bucket": "Bug bounty"
+        "row9Bucket": "Bug bounty",
+        "a1": "Límite máximo de <s>230M VPFI</s>. La acuñación inicial es de <s2>23M (10%)</s2> en Base; el resto del suministro se desbloquea según el uso y la reducción de las asignaciones.",
+        "a2": "Asignaciones:",
+        "row10Bucket": "Reserva (pendiente de reasignación)"
       },
       "nft-positions": {
         "q": "¿Qué son los NFT de posición de Vaipakam?",
@@ -421,6 +440,15 @@
         "li3": "<c>LoanRepaid</c> — préstamo reembolsado por completo (un reembolso parcial emite <c>PartialRepaid</c>)",
         "li4": "<c>LoanDefaulted</c> — el préstamo terminó en impago",
         "li5": "<c>LiquidationFallback</c> — ninguna ruta de swap funcionó; la garantía permanece en la bóveda del prestatario, bloqueada para la reclamación del prestamista, y el prestatario aún puede subsanar el préstamo"
+      },
+      "fallback-mechanics": {
+        "q": "Cuando la liquidación pasa a ser en especie, ¿cómo decide el protocolo quién recibe qué?",
+        "a1": "El contrato evalúa cuatro casos en orden; el primero que coincide decide el reparto:",
+        "li1": "<s>Oráculo disponible, colateral ≥ importe adeudado:</s> el prestamista recibe colateral por un valor de (principal + intereses acumulados + 3% de bonificación de respaldo) al precio del oráculo, la tesorería recibe el 2% del principal en colateral y el prestatario recibe el resto como un reembolso real.",
+        "li2": "<s>Oráculo disponible, colateral &lt; importe adeudado:</s> el prestamista recibe TODO el colateral incautado; la tesorería y el prestatario no reciben nada. El prestamista asume el déficit.",
+        "li3": "<s>Quórum del oráculo NO DISPONIBLE:</s> el prestamista recibe TODO el colateral sin importar el valor calculado (porque ningún valor es fiable). El pago es el mismo que en el caso de colateral insuficiente, pero se emite un evento distinto para que el análisis posterior pueda distinguir ambas vías.",
+        "li4": "<s>Activo ilíquido en cualquiera de los lados:</s> todo el colateral se transfiere al prestamista en especie, sin importar el valor de mercado. Ambas partes aceptaron esto al crear la oferta mediante las Divulgaciones de Riesgo.",
+        "a2": "Antes de cualquier intercambio externo, el protocolo comprueba primero si hay un préstamo en dirección opuesta que pueda saldar este sin ningún DEX: una coincidencia interna, valorada al precio del oráculo, sin deslizamiento. Esto se ejecuta automáticamente en la liquidación por HF, en el incumplimiento por plazo y al momento de reclamar. Un préstamo atascado en FallbackPending por un fallo transitorio del intercambio es un candidato ideal para el rescate, y el conjunto de préstamos que pueden emparejarse crece de forma continua, así que una contraparte que no existía cuando la liquidación falló por primera vez puede existir cuando reclamas. Si no existe un préstamo opuesto, el protocolo pasa al reintento de segunda oportunidad con la conmutación entre 4 DEX (0x → 1inch → Uniswap V3 → Balancer V2). La sección \"How Liquidation Actually Works\" de la Guía Avanzada para Usuarios incluye ejemplos prácticos de cada caso."
       }
     }
   },
@@ -539,6 +567,14 @@
     "notFound": {
       "title": "Página no encontrada — Vaipakam",
       "description": "Esta dirección no es una página de vaipakam.com."
+    },
+    "support": {
+      "title": "Soporte y contactos oficiales — Vaipakam",
+      "description": "Cómo obtener ayuda de Vaipakam, qué puede y qué no puede hacer el soporte, dónde informar de un problema de seguridad y los únicos contactos oficiales de Vaipakam."
+    },
+    "incidents": {
+      "title": "Incidentes — Vaipakam",
+      "description": "Qué ocurre en Vaipakam durante un incidente: dónde aparecen las actualizaciones, qué detiene una pausa y qué sigue abierto, cómo termina una pausa y cómo comprobar que un mensaje es oficial."
     }
   },
   "notFound": {

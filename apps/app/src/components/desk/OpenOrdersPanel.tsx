@@ -79,6 +79,8 @@ import {
 import { AmountPrecisionHint } from '../AmountPrecisionHint';
 import type { IndexedOffer } from '../../data/indexer';
 import { useMayCancelOffer, useMayChangeOffer } from '../../data/offerHolder';
+import { offerTermNow } from '../../lib/dueBy';
+import { beginFlow } from '../../chainOnly/walletReads';
 
 const text = copy.desk.orders;
 
@@ -404,6 +406,7 @@ function AmendForm({
   }
 
   async function approve() {
+    const flow = beginFlow();
     // Same validity gates as Save (Codex #1134 round-7 P2): a grow
     // with an otherwise-invalid shape (lender raising `amountMax`
     // while setting `amount > amountMax`, or zeroing a required
@@ -421,7 +424,7 @@ function AmendForm({
       // Preflights BEFORE the allowance transaction — approval gas
       // must never be spent on an amend modifyOffer will reject.
       await runAmendPreflights();
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         publicClient,
         walletClient,
         token: growInfo.token,
@@ -438,6 +441,7 @@ function AmendForm({
   }
 
   async function save() {
+    const flow = beginFlow();
     if (!parsed || !changed || invalid || nonPositive) return;
     setBusy('save');
     setError(null);
@@ -484,7 +488,7 @@ function AmendForm({
           args: [BigInt(offer.offerId), parsed, validUntil],
         });
       }
-      await write('modifyOffer', [BigInt(offer.offerId), parsed, validUntil]);
+      await write(flow, 'modifyOffer', [BigInt(offer.offerId), parsed, validUntil]);
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
       void queryClient.invalidateQueries({ queryKey: ['deskBook'] });
@@ -725,7 +729,8 @@ function FullTariffArmForm({
   const quote = useCStarQuote({
     lendingAsset: offer.lendingAsset as `0x${string}`,
     principal: live.data?.principalCeiling,
-    durationDays: offer.durationDays,
+    // #4734 — a request due by a date quotes the term a fill now binds.
+    durationDays: offerTermNow(offer),
   });
   // Codex #1412 r3 — an ILLIQUID principal fails a Full opt-in on
   // chain even when priceable; arming gates on the live verdict, and
@@ -828,6 +833,7 @@ function FullTariffArmForm({
   }
 
   async function save() {
+    const flow = beginFlow();
     if (!fields) return;
     setError(null);
     setSaved(null);
@@ -885,7 +891,7 @@ function FullTariffArmForm({
           args: [BigInt(offer.offerId), fields.full, ceiling, fields.allowDowngrade],
         });
       }
-      await write('setOfferCreatorFullTariff', [
+      await write(flow, 'setOfferCreatorFullTariff', [
         BigInt(offer.offerId),
         fields.full,
         ceiling,
@@ -1226,6 +1232,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
   });
 
   async function cancel() {
+    const flow = beginFlow();
     setCancelling(true);
     setError(null);
     try {
@@ -1242,7 +1249,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
           args: [BigInt(offer.offerId)],
         });
       }
-      await write('cancelOffer', [BigInt(offer.offerId)]);
+      await write(flow, 'cancelOffer', [BigInt(offer.offerId)]);
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
       void queryClient.invalidateQueries({ queryKey: ['deskBook'] });
@@ -1266,7 +1273,7 @@ function OrderRow({ offer }: { offer: IndexedOffer }) {
           </span>
           <br />
           <span className="row-sub">
-            #{offer.offerId} · {formatDurationDays(offer.durationDays)} ·{' '}
+            #{offer.offerId} · {formatDurationDays(offerTermNow(offer))} ·{' '}
             {offer.expiresAt
               ? copy.offers.expiresLabel(formatDate(offer.expiresAt))
               : copy.offers.advancedNoExpiry}
@@ -1414,10 +1421,11 @@ function SignedOrdersBlock({
   if (own.length === 0) return null;
 
   async function cancel(row: IndexedSignedOffer) {
+    const flow = beginFlow();
     setBusyHash(row.orderHash);
     setError(null);
     try {
-      await write('cancelSignedOffer', [signedOfferTypedMessage(row.order)]);
+      await write(flow, 'cancelSignedOffer', [signedOfferTypedMessage(row.order)]);
       setCancelledHashes((prev) => new Set(prev).add(row.orderHash));
       void queryClient.invalidateQueries({ queryKey: ['deskSignedBook'] });
       // Cancelling the market's last/best signed row changes
@@ -1485,7 +1493,13 @@ function SignedOrdersBlock({
                 <br />
                 <span className="row-sub">
                   {shortAddress(row.orderHash)} ·{' '}
-                  {formatDurationDays(Number(row.order.durationDays))} ·{' '}
+                  {formatDurationDays(
+                    offerTermNow({
+                      durationDays: Number(row.order.durationDays),
+                      dueBy: Number(row.order.dueBy),
+                    }),
+                  )}{' '}
+                  ·{' '}
                   {row.expiresAt
                     ? copy.offers.expiresLabel(formatDate(row.expiresAt))
                     : copy.offers.advancedNoExpiry}

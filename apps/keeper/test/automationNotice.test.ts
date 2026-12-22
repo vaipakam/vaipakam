@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeErrorResult, type Abi, type Address } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
   automationNoticesOnce,
   MAX_NOTICES_PER_RUN,
@@ -113,7 +114,9 @@ describe('reasons', () => {
 // ---------------------------------------------------------------------------
 // One chain's run against a fake chain.
 
-const DIAMOND = '0x2c300b26bc15359E7948dA61a1960303772b0335' as Address; // Base Sepolia
+// Base Sepolia's recorded Diamond: the pass finds its PositionNFT in the
+// deployment record, so a fixed address goes stale at the next fresh deploy.
+const DIAMOND = getDeployment(84532)!.diamond as Address;
 const KEEPER = '0x00000000000000000000000000000000000000Ce' as Address;
 
 interface FakeLoan {
@@ -325,6 +328,25 @@ describe('automationNoticesOnce', () => {
     expect(store.keys).toHaveLength(0);
     const second = await run(loans, { store });
     expect(second.sent).toHaveLength(1);
+  });
+
+  it.each([
+    ['both channels are off', { telegram: 'off', push: 'off' }],
+    ['the chat refuses it', { telegram: 'refused', push: 'off' }],
+    ['the Push rail cannot send', { telegram: 'off', push: 'refused' }],
+  ] as const)('does not record a notice as sent when %s, and sends it once a channel is back', async (_label, outcome) => {
+    const store = memStore();
+    const loans = new Map([[1n, due(NOW + HOUR, { extend: true })]]);
+    const first = await run(loans, { store, outcome });
+    expect([first.report.sent, first.report.retry, first.report.unreachable]).toEqual([0, 0, 1]);
+    expect(store.keys).toHaveLength(0);
+    const back = await run(loans, { store, outcome: { telegram: 'sent', push: 'retry' } });
+    expect(back.report.sent).toBe(1);
+    expect(store.keys).toHaveLength(1);
+    // One channel took it: the other failing sends no second copy.
+    const again = await run(loans, { store });
+    expect(again.sent).toHaveLength(0);
+    expect(again.report.already).toBe(1);
   });
 
   it('tells nothing and stamps nothing for a loan part of whose plan went unread, then tells it whole', async () => {

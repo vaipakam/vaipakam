@@ -69,7 +69,7 @@
 // and PLEDGE_COUNT_ENABLED, step 9 by CLAIM_RUN_ENABLED). No sub-step has a cadence of its
 // own, and every one shares the pass's sends. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, encodeFunctionData, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, encodeFunctionData, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { AdminFacetABI, OracleFacetABI, TreasuryFacetABI, VaipakamDiamondABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
@@ -92,6 +92,7 @@ import { CLAIM_RUN_ABI, CLAIM_RUN_RACES, describeClaimRun, emptyClaimRunReport, 
 import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
 import { listLoanPartiesAfter } from './db';
 import { runIndex } from './runWindow';
+import { readClient } from './providers';
 
 export const ABI = [
   ...(AdminFacetABI as Abi),
@@ -245,7 +246,7 @@ export async function runProtocolUpkeep(env: Env, tick: PassTick): Promise<void>
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await upkeepOnce(chain.id, chain.diamond as Address, {
           client,

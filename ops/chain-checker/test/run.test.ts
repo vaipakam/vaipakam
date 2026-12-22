@@ -2,30 +2,51 @@ import { describe, expect, it } from 'vitest';
 import { choosePin, STALE_INDEX_SECONDS } from '../src/pin';
 import { confirmed, track } from '../src/debounce';
 import { NO_DEPLOYMENT, problems } from '../src/report';
-import { RpcFailure } from '../src/rpc';
-import { checkChain, type ChainStatus } from '../src/run';
-import { agreeingModel, chainLoan, DIAMOND, POSITION_NFT, fakeChain, fakeIndex, indexLoan, USDC, WETH, type Model } from './model';
+import { RpcFailure } from '@vaipakam/lib/nodeRpc';
+import { checkChain, notChecked, type ChainStatus } from '../src/run';
+import { agreeingModel, chainLoan, DIAMOND, POSITION_NFT, fakeChain, fakeIndex, indexLoan, LENDER, positionTransferLog, USDC, WETH, type Model } from './model';
 
 const C = 84532;
 const run = (m: Model, previous: ChainStatus | null = null, armed: string[] = [], now = '2026-12-13T06:00:00Z') =>
   checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain: fakeChain(m), index: fakeIndex(m), health: m.index.health[0], armed: new Set(armed), previous, now, random: () => 0 });
 
 describe('the pinned block', () => {
-  it("pins to the index's last block while the index is fresh", () => {
-    expect(choosePin(C, { chainId: C, lastBlock: 100, ageSeconds: 60 }, 120n)).toEqual({ block: 100n, source: 'index', finding: null });
+  const latest = { number: 120n, timestamp: 10_000n };
+  const pinned = (h: { lastBlock: number; ageSeconds: number | null } | undefined, blockTime = 9_900n) =>
+    choosePin(C, h && { chainId: C, ...h }, latest, async () => blockTime);
+
+  it("pins to the index's last block while the index is fresh", async () => {
+    expect(await pinned({ lastBlock: 100, ageSeconds: 60 })).toEqual({ block: 100n, timestamp: 9_900n, source: 'index', finding: null });
   });
 
-  it('reports a stale index and checks at the latest block', () => {
-    const p = choosePin(C, { chainId: C, lastBlock: 100, ageSeconds: STALE_INDEX_SECONDS + 1 }, 120n);
-    expect(p).toMatchObject({ block: 120n, source: 'latest', finding: { key: `index:${C}:stale`, kind: 'index-stale' } });
+  it('reports an index not written for a while, or at an unknown time, and checks at the latest block', async () => {
+    for (const ageSeconds of [STALE_INDEX_SECONDS + 1, null]) {
+      expect(await pinned({ lastBlock: 100, ageSeconds })).toMatchObject({ block: 120n, timestamp: 10_000n, source: 'latest', finding: { key: `index:${C}:stale`, kind: 'index-stale' } });
+    }
   });
 
-  it('reports an index with no cursor', () => {
-    expect(choosePin(C, undefined, 120n)).toMatchObject({ block: 120n, source: 'latest', finding: { key: `index:${C}:no-cursor` } });
+  it("reports an index that writes every minute but is hours behind the chain, by the chain's own times", async () => {
+    expect(await pinned({ lastBlock: 100, ageSeconds: 5 }, 10_000n - 7_200n)).toMatchObject({
+      block: 120n,
+      finding: { key: `index:${C}:stale`, text: "the index's last block 100 is 120 minutes behind the chain (over 30 minutes); checked at the latest block" },
+    });
   });
 
-  it('leaves the chain unchecked when the node is behind the index', () => {
-    expect(choosePin(C, { chainId: C, lastBlock: 130, ageSeconds: 10 }, 120n)).toEqual({ unchecked: "the checker's node is at block 120, behind the index's 130" });
+  it('counts overdue steps at the latest block when the index is behind', async () => {
+    const m = agreeingModel();
+    m.blockSeconds = 360n;
+    m.graceEnd = new Map([[1, m.timestamp - 3_601n]]);
+    const s = await run(m, null, ['GRACE_DEFAULT_ENABLED']);
+    expect(s.block).toMatchObject({ number: '120', source: 'latest' });
+    expect(s.overdue?.grace).toBe(1);
+  });
+
+  it('reports an index with no cursor', async () => {
+    expect(await pinned(undefined)).toMatchObject({ block: 120n, source: 'latest', finding: { key: `index:${C}:no-cursor` } });
+  });
+
+  it('leaves the chain unchecked when the node is behind the index', async () => {
+    expect(await pinned({ lastBlock: 130, ageSeconds: 10 })).toEqual({ unchecked: "the checker's node is at block 120, behind the index's 130" });
   });
 
   it('leaves the chain unchecked when the node does not serve the pinned block', async () => {
@@ -102,6 +123,50 @@ describe('a whole chain', () => {
     expect(removed.findings).toEqual([]);
   });
 
+  it('keeps a confirmed activity difference while the index is back before its block, and reads it again after', async () => {
+    const m = agreeingModel();
+    const honest = m.index.activity[0]!;
+    m.index.activity = [{ ...honest, args: { ...honest.args, version: 9 } }];
+    const second = await run(m, await run(m));
+    expect(second.confirmed).toEqual([`activity:${C}:0xaa:3`]);
+    m.index.health = [{ chainId: C, lastBlock: 80, ageSeconds: 5 }];
+    const back = await run(m, second);
+    expect(back.confirmed).toEqual([`activity:${C}:0xaa:3`]);
+    expect(back.findings[0]).toMatchObject({ runs: 2, carried: true });
+    expect(back.activityRecheck).toEqual(second.activityRecheck);
+    // Caught up, with the row outside the latest window: read again by position.
+    m.index.health = [{ chainId: C, lastBlock: 100, ageSeconds: 5 }];
+    m.index.olderActivity = [honest];
+    m.index.activity = [];
+    const after = await run(m, back);
+    expect(after.findings).toEqual([]);
+    expect(after.activityRecheck).toEqual([]);
+  });
+
+  it('keeps a confirmed difference open while no node is configured for its chain', async () => {
+    const m = agreeingModel();
+    m.index.offers = [];
+    const second = await run(m, await run(m));
+    const blind = notChecked({ chainId: C, name: 'base-sepolia', checkedAt: 'n' }, second, 'no checker node is configured');
+    expect(blind.confirmed).toEqual([`offer:${C}:7:missing`]);
+    expect(problems([blind], new Map([[C, second]])).map((p) => p.key)).toEqual([`offer:${C}:7:missing`]);
+    expect((await run(m, blind)).findings[0]).toMatchObject({ runs: 3 });
+  });
+
+  it('compares a position token transfer, and counts only the rows it could compare', async () => {
+    const m = agreeingModel();
+    const { log, row } = positionTransferLog(91, 1, '0xcc');
+    m.receipts.set('0xcc', [log]);
+    m.index.activity = [row];
+    const good = await run(m);
+    expect([good.findings, good.unchecked.filter((u) => /activity/.test(u)), good.checked?.activityRows]).toEqual([[], [], 1]);
+    m.index.activity = [{ ...row, args: { ...row.args, to: LENDER } }];
+    expect((await run(m)).findings.map((f) => f.text)).toEqual(["activity row Transfer at 0xcc#1: to differ from the chain's log"]);
+    m.index.activity = [row];
+    m.receipts.set('0xcc', [{ ...log, topics: [`0x${'01'.repeat(32)}`] }]);
+    expect((await run(m)).checked?.activityRows).toBe(0);
+  });
+
   it('carries findings unchanged through a run that could not check', async () => {
     const m = agreeingModel();
     m.index.offers = [];
@@ -132,7 +197,7 @@ describe('a whole chain', () => {
     const second = await run(m, await run(m));
     const failing = fakeChain(m);
     failing.activeOfferIds = async () => {
-      throw new RpcFailure('refused', null, 'getActiveOffersPaginated: execution reverted');
+      throw new RpcFailure('getActiveOffersPaginated', 'reverted');
     };
     const blind = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain: failing, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: second, now: 'n', random: () => 0 });
     const offer = blind.findings.find((f) => f.key === `offer:${C}:7:missing`);
@@ -166,13 +231,50 @@ describe('a whole chain', () => {
   });
 });
 
+describe("the index's active list", () => {
+  it('reports an Active loan the list leaves out although its own record is right', async () => {
+    const m = agreeingModel();
+    m.index.byId.set(1, m.index.active[0]!);
+    m.index.active = [];
+    const second = await run(m, await run(m));
+    expect(second.confirmed).toEqual([`loan:${C}:1:not-in-list`]);
+  });
+
+  it('does not expect an open loan of another status there', async () => {
+    const m = agreeingModel();
+    const l = chainLoan(1, { status: 4 });
+    m.loans.set(1, l);
+    m.index.byId.set(1, indexLoan(l, { status: 'fallback_pending' }));
+    m.index.active = [];
+    expect((await run(m)).findings).toEqual([]);
+  });
+});
+
+describe('a loan the chain does not hold', () => {
+  it("reports an index loan a reorg removed as not on the chain", async () => {
+    const m = agreeingModel();
+    m.index.active.push(indexLoan(chainLoan(42)));
+    const s = await run(m);
+    expect(s.findings.map((f) => [f.key, f.text])).toEqual([[`loan:${C}:42:not-on-chain`, 'loan 42 is active in the index but the chain has no such loan']]);
+  });
+
+  it("reports an id on the chain's active list with no loan behind it, and still compares the others", async () => {
+    const m = agreeingModel();
+    m.activeLoanIds.push(42);
+    m.index.active[0]!.principal = '999';
+    const s = await run(m);
+    expect(s.findings.map((f) => f.key)).toEqual([`loan:${C}:1:principal`, `loan:${C}:42:no-record`]);
+    expect(s.line).not.toMatch(/matches/);
+  });
+});
+
 describe('a part the chain cannot answer', () => {
   it('records that part as not checked and still compares the others', async () => {
     const m = agreeingModel();
     m.index.offers = [];
     const chain = fakeChain(m);
     chain.loan = async () => {
-      throw new RpcFailure('refused', null, "getLoanDetails: the answer does not decode with this build's ABI (the contract runs other code)");
+      throw new RpcFailure('getLoanDetails', 'bad-answer', { detail: "the answer does not decode with this build's ABI (the contract runs other code)" });
     };
     const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
     expect(s.findings.map((f) => f.key)).toEqual([`unchecked:${C}:loans`, `offer:${C}:7:missing`]);
@@ -184,7 +286,7 @@ describe('a part the chain cannot answer', () => {
     m.index.offers = [];
     const chain = fakeChain(m);
     chain.activeLoanIds = async () => {
-      throw new RpcFailure('refused', null, 'getActiveLoansPaginated: execution reverted');
+      throw new RpcFailure('getActiveLoansPaginated', 'reverted');
     };
     const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
     expect(s.checked).not.toBeNull();
@@ -195,11 +297,11 @@ describe('a part the chain cannot answer', () => {
     const m = agreeingModel();
     const chain = fakeChain(m);
     chain.loan = async () => {
-      throw new RpcFailure('refused', null, 'getLoanDetails: execution reverted');
+      throw new RpcFailure('getLoanDetails', 'reverted');
     };
     const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
     expect(s.line).not.toMatch(/matches/);
-    expect(s.line).toMatch(/no difference at block \d+ in what was compared; not compared: loans not checked: getLoanDetails: execution reverted/);
+    expect(s.line).toMatch(/no difference at block \d+ in what was compared; not compared: loans not checked: getLoanDetails: the call reverted/);
     const whole = await run(agreeingModel());
     expect(whole.line).toMatch(/the index matches the chain at block \d+$/);
   });
@@ -218,7 +320,7 @@ describe('overdue steps', () => {
     const m = overdueModel();
     const chain = fakeChain(m);
     chain.periodicDue = async () => {
-      throw new RpcFailure('refused', null, 'previewPeriodicSettle: execution reverted');
+      throw new RpcFailure('previewPeriodicSettle', 'reverted');
     };
     const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(['PERIODIC_SETTLE_ENABLED']), previous: null, now: '2026-12-13T06:00:00Z', random: () => 0 });
     expect(s.overdue?.periodic).toBeNull();

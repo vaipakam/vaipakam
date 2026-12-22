@@ -64,6 +64,55 @@ export interface TicketInput {
   /** #4204 — the one wallet a private order names as its taker, as typed;
    *  read only in private mode. */
   taker?: string;
+  /** #4810 — when a private order opens to any wallet, counted from the
+   *  chain's clock when the review opens; absent or 'off' keeps it for the
+   *  named wallet until it lapses. Read only in private mode. */
+  openToAll?: OpenToAllChoice;
+  /** #4810 — whether the offer book may keep the order and list it from its
+   *  open time (the maker signs a consent for that). Absent reads as on
+   *  once an open time is set, the recommended default; read only then. */
+  publish?: boolean;
+}
+
+/** #4810 — how long after signing a private order opens to any wallet. */
+export const OPEN_TO_ALL_CHOICES = ['off', '1h', '1d', '3d', '7d'] as const;
+export type OpenToAllChoice = (typeof OPEN_TO_ALL_CHOICES)[number];
+const OPEN_TO_ALL_SECONDS: Readonly<Record<Exclude<OpenToAllChoice, 'off'>, bigint>> = {
+  '1h': 3_600n,
+  '1d': 86_400n,
+  '3d': 3n * 86_400n,
+  '7d': 7n * 86_400n,
+};
+const TICKET_EXPIRY_SECONDS: Readonly<Record<Exclude<TicketExpiry, 'never'>, bigint>> = {
+  '1d': 86_400n,
+  '7d': 7n * 86_400n,
+  '30d': 30n * 86_400n,
+};
+
+/** The open-to-all choice a ticket sends: only a private order has one. */
+export function sentOpenToAll(input: Pick<TicketInput, 'mode' | 'openToAll'>): OpenToAllChoice {
+  return ticketMode(input) === 'private' ? (input.openToAll ?? 'off') : 'off';
+}
+
+/** #4810 — the time a private order opens to any wallet, from the chain's
+ *  clock when the review opens; 0 when it never does. */
+export function openToAllAt(input: Pick<TicketInput, 'mode' | 'openToAll'>, chainNow: bigint): bigint {
+  const choice = sentOpenToAll(input);
+  return choice === 'off' ? 0n : chainNow + OPEN_TO_ALL_SECONDS[choice];
+}
+
+/** #4810 — the open time for a draft whose expiry was fixed from the same
+ *  clock (expiry = clock + the ticket's lapse), so a review opened later,
+ *  after a Terms step, keeps the gap the ticket chose. */
+export function openToAllAtForExpiry(input: Pick<TicketInput, 'mode' | 'openToAll' | 'expiry'>, expiresAt: bigint): bigint {
+  if (input.expiry === 'never' || expiresAt === 0n) return 0n;
+  return openToAllAt(input, expiresAt - TICKET_EXPIRY_SECONDS[input.expiry]);
+}
+
+/** #4810 — whether the maker lets the offer book keep the order and list it
+ *  from its open time: only for an order that opens, on unless turned off. */
+export function sentPublish(input: Pick<TicketInput, 'mode' | 'openToAll' | 'publish'>): boolean {
+  return sentOpenToAll(input) !== 'off' && input.publish !== false;
 }
 
 /** Posted on the chain, signed without gas and listed on the offer book, or
@@ -110,7 +159,15 @@ export interface TicketContext {
   /** The connected wallet, which a private order may not name as its
    *  taker. */
   viewer?: Hex | null;
+  /** #4810 — which signed-order format this network's protocol takes, from
+   *  whether it routes the current fill (`signedFormatOf`). Absent reads as
+   *  current. */
+  signedFormat?: SignedFormat;
 }
+
+/** The signed-order format the protocol here takes: the current one, an
+ *  earlier one (no order this app signs could fill), or not yet read. */
+export type SignedFormat = 'current' | 'earlier' | { unread: string } | 'reading';
 
 /** Why a typed taker cannot be named: nothing typed, not an address, the
  *  zero address, or the signer's own wallet. */
@@ -134,6 +191,10 @@ export type TicketBlocker =
   | { code: 'sign-never' }
   /** #4204 — a private order names one other wallet. */
   | { code: 'taker'; error: TakerError }
+  /** #4810 — an open time at or after the lapse would never open. */
+  | { code: 'open-after-lapse' }
+  /** #4810 — this network's protocol still signs the earlier order format. */
+  | { code: 'sign-format' }
   | { code: 'terms-unread'; reason: string };
 
 /** `amount` is the whole amount; `minFill` the smallest single fill, equal
@@ -187,9 +248,19 @@ export function checkTicket(input: TicketInput, ctx: TicketContext): TicketCheck
     taker = named.taker;
   }
   if (signsOrder(mode) && input.expiry === 'never') return stop({ code: 'sign-never' });
+  const opens = sentOpenToAll(input);
+  if (opens !== 'off' && input.expiry !== 'never' && OPEN_TO_ALL_SECONDS[opens] >= TICKET_EXPIRY_SECONDS[input.expiry]) {
+    return stop({ code: 'open-after-lapse' });
+  }
   const fill = fillModeBlock(fillMode, minFill !== amount.value, input.expiry);
   if (fill !== null) return stop({ code: 'fill', block: fill });
   if (ctx.terms !== 'ready') return stop({ code: 'terms-unread', reason: ctx.terms.failed });
+  if (signsOrder(mode)) {
+    const format = ctx.signedFormat ?? 'current';
+    if (format === 'reading') return stop({ code: 'loading' });
+    if (format === 'earlier') return stop({ code: 'sign-format' });
+    if (format !== 'current') return stop({ code: 'unread', reason: format.unread });
+  }
   return { ok: true, amount: amount.value, minFill, collateral: collateral.value, rateBps: rate.value, taker };
 }
 
@@ -209,7 +280,7 @@ export function balanceText(balance: bigint, decimals: number): string {
  *  fill to the whole (one amount for all or none), one collateral (no
  *  collateral range), the market's term, the guided flows' lifecycle
  *  defaults, and an expiry fixed from the chain's own clock now. */
-export function ticketDraft(input: TicketInput, checked: Extract<TicketCheck, { ok: true }>, market: TicketMarket, chainNow: bigint): PostDraft {
+export function ticketDraft(input: TicketInput, checked: Extract<TicketCheck, { ok: true }>, market: TicketMarket, chainNow: bigint, flexible = false): PostDraft {
   return {
     side: input.side,
     parsed: {
@@ -224,8 +295,9 @@ export function ticketDraft(input: TicketInput, checked: Extract<TicketCheck, { 
       rateBps: checked.rateBps,
       durationDays: market.durationDays,
       expiry: input.expiry,
-      fullTerm: DEFAULT_INPUT.fullTerm,
-      allowsPartialRepay: DEFAULT_INPUT.allowsPartialRepay,
+      fullTerm: flexible ? false : DEFAULT_INPUT.fullTerm,
+      shorterTerm: false,
+      allowsPartialRepay: flexible || DEFAULT_INPUT.allowsPartialRepay,
     },
     pair: { lending: market.lending, collateral: market.collateral, leg: { kind: 'erc20' } },
     expiresAt: expiresAt(input.expiry, chainNow),

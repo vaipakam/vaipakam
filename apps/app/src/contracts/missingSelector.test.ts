@@ -12,7 +12,7 @@
  * these tests drive `readContract` against a transport that reverts.
  */
 import { describe, expect, it } from 'vitest';
-import { createPublicClient, custom, type Abi } from 'viem';
+import { BaseError, createPublicClient, custom, type Abi } from 'viem';
 import { baseSepolia } from 'viem/chains';
 import { DIAMOND_ABI_VIEM, OfferPreviewFacetABI } from '@vaipakam/contracts/abis';
 import { isFunctionDoesNotExistRevert, isMissingSelectorError } from './preflights';
@@ -72,5 +72,51 @@ describe('recognising an unrouted selector', () => {
     const err = await revertFrom(DIAMOND_ABI_VIEM, '0xdeadbeef');
     expect(isFunctionDoesNotExistRevert(err)).toBe(false);
     expect(isMissingSelectorError(err)).toBe(false);
+  });
+});
+
+describe('the text fallback is for errors viem did not produce (#4645)', () => {
+  /** A viem read error whose node message quotes the phrase but whose revert is something else. */
+  async function viemErrorQuoting(phrase: string): Promise<unknown> {
+    const client = createPublicClient({
+      chain: baseSepolia,
+      transport: custom({
+        async request() {
+          throw Object.assign(new Error(`upstream said: ${phrase}`), { code: -32000 });
+        },
+      }),
+    });
+    try {
+      await client.readContract({
+        address: DIAMOND,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'previewAccept',
+        args: [1n, ACCEPTOR],
+      });
+    } catch (err) {
+      return err;
+    }
+    throw new Error('the read did not fail');
+  }
+
+  it('does not count a viem error whose message merely contains the phrase', async () => {
+    for (const phrase of ['function does not exist', 'FunctionDoesNotExist', FN_MISSING]) {
+      const err = await viemErrorQuoting(phrase);
+      expect(err).toBeInstanceOf(BaseError);
+      expect(String((err as Error).message)).toContain(phrase);
+      expect(isMissingSelectorError(err)).toBe(false);
+    }
+  });
+
+  it('still counts a non-viem error carrying the phrase or the selector', () => {
+    expect(isMissingSelectorError(new Error('function does not exist'))).toBe(true);
+    expect(isMissingSelectorError({ data: FN_MISSING })).toBe(true);
+    expect(isMissingSelectorError(new Error('execution reverted'))).toBe(false);
+  });
+
+  it('counts the real structural revert', async () => {
+    const err = await revertFrom(DIAMOND_ABI_VIEM, FN_MISSING);
+    expect(err).toBeInstanceOf(BaseError);
+    expect(isMissingSelectorError(err)).toBe(true);
   });
 });

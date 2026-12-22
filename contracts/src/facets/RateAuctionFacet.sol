@@ -24,6 +24,7 @@ import {RiskPreviewFacet} from "./RiskPreviewFacet.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IntegratorFacet} from "./IntegratorFacet.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
@@ -79,6 +80,13 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     ///                       loan the auction opens (design 13, settled item 1).
     /// @param rateFarFromAverageAcknowledged Needed only where the highest rate
     ///                       is outside the warning band (AUC-018).
+    /// @param minLiquidationLtvBps The lowest liquidation line the borrower
+    ///                       accepts on a loan of this auction (#4475; 0 = any).
+    /// @param maxLiqDiscountBps The largest liquidation discount the borrower
+    ///                       accepts (#4475; 10000 = any). Zero accepts NO
+    ///                       discount, so it refuses collateral that has one.
+    ///                       `CollateralConcentrationFacet.getOpeningStamp`
+    ///                       reads both figures as they stand now.
     struct OpenRequest {
         address lendingAsset;
         address collateralAsset;
@@ -94,6 +102,8 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         bool riskAndTermsConsent;
         address integrator;
         bool rateFarFromAverageAcknowledged;
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @notice One bid as a lean row (AUC-040).
@@ -158,8 +168,18 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     ///         borrowing's cap on open loans in force at the open, which sets
     ///         the least smallest bid (AUC-056), and the smallest loan the
     ///         platform opens, in the lending asset, below which a share on
-    ///         the clearing step is not filled (AUC-054).
-    event RateAuctionLoanLimits(uint256 indexed auctionId, uint8 loanCap, uint256 smallestLoan);
+    ///         the clearing step is not filled (AUC-054). With them the
+    ///         borrower's bound on each loan's opening stamp (#4475): a loan
+    ///         that would record a liquidation line below
+    ///         `minLiquidationLtvBps`, or a liquidation discount above
+    ///         `maxLiqDiscountBps`, does not open.
+    event RateAuctionLoanLimits(
+        uint256 indexed auctionId,
+        uint8 loanCap,
+        uint256 smallestLoan,
+        uint16 minLiquidationLtvBps,
+        uint16 maxLiqDiscountBps
+    );
 
     /// @notice The borrower cancelled before any bid; the collateral was
     ///         released in the same step ({AuctionFundsReleased}).
@@ -362,6 +382,8 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         a.collateralPosted = r.collateralPosted;
         a.loanCap = uint8(LibBorrowing.cap(s));
         a.minLoanAmount = _smallestLoan(r.lendingAsset);
+        a.minLiquidationLtvBps = r.minLiquidationLtvBps;
+        a.maxLiqDiscountBps = r.maxLiqDiscountBps;
         ++s.openRateAuctionsOf[msg.sender];
 
         emit RateAuctionOpened(
@@ -385,7 +407,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
             LibRateAuction.latestEndAt(a),
             r.integrator
         );
-        emit RateAuctionLoanLimits(auctionId, a.loanCap, a.minLoanAmount);
+        emit RateAuctionLoanLimits(auctionId, a.loanCap, a.minLoanAmount, r.minLiquidationLtvBps, r.maxLiqDiscountBps);
         (uint256 fromVault, uint256 fromWallet) = _draw(msg.sender, r.collateralAsset, r.collateralPosted);
         LibEncumbrance.lienAuctionCollateral(auctionId, r.collateralPosted);
         emit AuctionFundsHeld(auctionId, 0, msg.sender, r.collateralAsset, fromVault, fromWallet);
@@ -536,6 +558,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
         _requireTakingBids(s, a, auctionId);
         _requireParty(msg.sender, a.lendingAsset, a.collateralAsset);
+        _requireStampInside(a.collateralAsset, a.minLiquidationLtvBps, a.maxLiqDiscountBps);
         (bool onLadder, uint16 step) = LibRateAuction.stepOf(a, rateBps);
         if (!onLadder) revert AuctionRateNotOnLadder(rateBps, a.maxRateBps, a.stepBps);
         uint16 oldStep = b.step;
@@ -700,6 +723,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         if (!c.enabled) revert RateAuctionDisabled();
         if (!r.riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
         _requireParty(borrower, r.lendingAsset, r.collateralAsset);
+        _requireStampInside(r.collateralAsset, r.minLiquidationLtvBps, r.maxLiqDiscountBps);
         uint256 open = s.openRateAuctionsOf[borrower];
         if (open >= c.maxOpenPerWallet) revert RateAuctionTooManyOpen(borrower, open, c.maxOpenPerWallet);
         if (r.termDays == 0 || r.termDays > LibVaipakam.cfgMaxOfferDurationDays()) {
@@ -830,6 +854,16 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         }
     }
 
+    /// @dev #4475 — the borrower's bound against what a loan on the
+    ///      collateral would stamp now, refused by the stamp rule's one host.
+    ///      Outside it every loan of the auction would be refused at the
+    ///      settle, so the open, each bid and each improvement refuse it now,
+    ///      before anything is held. The settle asks again, on the stamp each
+    ///      loan records.
+    function _requireStampInside(address collateralAsset, uint16 minLine, uint16 maxDiscount) private view {
+        CollateralConcentrationFacet(address(this)).requireOpeningStampInside(collateralAsset, minLine, maxDiscount);
+    }
+
     /// @dev Every refusal of a bid but the deadline, the pause, the rate band
     ///      and the funding; returns the step.
     function _checkBid(
@@ -845,6 +879,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         if (!consent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
         if (bidder == a.borrower) revert AuctionSelfBid(auctionId);
         _requireParty(bidder, a.lendingAsset, a.collateralAsset);
+        _requireStampInside(a.collateralAsset, a.minLiquidationLtvBps, a.maxLiqDiscountBps);
         bool onLadder;
         (onLadder, step) = LibRateAuction.stepOf(a, rateBps);
         if (!onLadder) revert AuctionRateNotOnLadder(rateBps, a.maxRateBps, a.stepBps);

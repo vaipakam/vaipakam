@@ -5,6 +5,7 @@ import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibGraceSale} from "./LibGraceSale.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
@@ -184,7 +185,7 @@ library LibSwapToRepayIntentSettlement {
         if (makingAmount != lot) revert IntentFillAmountMismatch(makingAmount, lot);
 
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address collateral = loan.collateralAsset;
+        address collateral = LibLoanCollateral.asset(loan);
         address vault = s.userVaipakamVaults[loan.borrower];
         // #3334 — re-checked at EVERY fill, whatever the commit recorded: the
         // price is paid to the Diamond and the lot comes from the loan's vault.
@@ -290,7 +291,7 @@ library LibSwapToRepayIntentSettlement {
                 vaultBefore := tload(vaultKey)
                 tstore(vaultKey, 0)
             }
-            uint256 vaultNow = IERC20(loan.collateralAsset).balanceOf(s.userVaipakamVaults[loan.borrower]);
+            uint256 vaultNow = IERC20(LibLoanCollateral.asset(loan)).balanceOf(s.userVaipakamVaults[loan.borrower]);
             uint256 dropped = vaultBefore > vaultNow ? vaultBefore - vaultNow : 0;
             if (dropped != commit.makerAmount) {
                 revert IntentCollateralFeeOnTransferUnsupported(dropped, commit.makerAmount);
@@ -466,8 +467,8 @@ library LibSwapToRepayIntentSettlement {
         );
 
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: loan.collateralAsset,
-            amount: loan.collateralAmount - consumed,
+            asset: LibLoanCollateral.asset(loan),
+            amount: LibLoanCollateral.amount(loan) - consumed,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
             quantity: 0,
@@ -536,7 +537,7 @@ library LibSwapToRepayIntentSettlement {
         // result equals the claim exactly; a lien that was already larger is
         // left as it was (the claim releases the whole row either way). A
         // zero claim — the whole collateral consumed — tombstones the row.
-        uint256 claimedCollateral = loan.collateralAmount - consumed;
+        uint256 claimedCollateral = LibLoanCollateral.amount(loan) - consumed;
         if (claimedCollateral > 0) {
             uint256 stillLiened = s.loanCollateralLien[loanId].released
                 ? 0

@@ -9,6 +9,10 @@ import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibOfferCommitment} from "../libraries/LibOfferCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -365,17 +369,15 @@ contract OfferCreateFacet is
      *        is how long the posted OFFER lives.
      * @param proof The creator's proof of its `OfferPost` commitment to these
      *        exact arguments (#3379 B3 part 2c, `LibOfferCommitment`): its own
-     *        `authorize` call on its vault earlier in this transaction, its
-     *        EIP-712 signature in the vault's domain, or its own NFT send
-     *        naming the commitment. The creator's vault checks it and opens
+     *        `authorize` call on its vault earlier in this transaction, or
+     *        its EIP-712 signature in the vault's domain. The creator's vault checks it and opens
      *        the offer's lien from the commitment; a post whose arguments
      *        differ from the commitment by one field is refused. A Permit2
      *        proof also moves the stake: the creator's vault pulls it from
      *        the wallet with itself as the spender and the commitment as the
      *        witness (an ERC-20 stake only: the lending asset of a lender
      *        offer, the collateral of a borrower offer, or a rental's prepay).
-     *        An NFT-send proof brought the NFT stake with it, so nothing
-     *        more is taken. Any other proof takes the stake through the
+     *        Any other proof takes the stake through the
      *        vault deposit.
      * @return offerId The ID of the created offer.
      */
@@ -496,6 +498,51 @@ contract OfferCreateFacet is
         LibOfferCreate.finish(creator, offerId, params, LibOfferAdmission.Route.OnBehalf);
     }
 
+    /**
+     * @notice Check and build an offer that will never rest on the book
+     *         (#3851): the side a same-call fill builds for an Auto-lend slot
+     *         or for the instant borrower's own request. Runs, on the value
+     *         and in creation's order, every check an offer creation runs
+     *         ({LibOfferCreate.build}), then the checks of the book's entry
+     *         that apply to an offer filled the moment it exists: the
+     *         protected-account screen, the opening rule (network open,
+     *         Terms current), the rate-priced principal refusal, the value
+     *         floor and the rate terms (the link, and the warning band with
+     *         the step's acknowledgement). The open-offer cap does not apply:
+     *         it counts only offers a wallet posts to the book.
+     * @dev Moved here from `OfferBookFacet` (#4537) for that facet's EIP-170
+     *      room: it is creation's own build, which this facet already
+     *      carries. Diamond-internal and writes nothing: the value's id is zero, it
+     *      carries no position token, no lien, no book entry and no terms
+     *      age (its source's own age is checked by its builder). A value
+     *      never carries a lender's "either" marks, a refinance target or a
+     *      sale link, which only a posted offer may carry.
+     * @param creator The side's party: the slot's owner, or the borrower.
+     * @param params  The side's terms, from storage or the caller's own
+     *                request, as its builder checked them.
+     * @return offer  The value, with id zero.
+     */
+    function buildOfferValue(address creator, LibVaipakam.CreateOfferParams calldata params)
+        external
+        returns (LibVaipakam.Offer memory offer)
+    {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (params.refinanceTargetLoanId != 0 || params.lifecycleFlex != 0) revert InvalidOfferType();
+        offer = LibOfferCreate.build(creator, params);
+        LibProtectedAccount.requireCanOpen(creator);
+        LibTerms.requireMayOpen(creator);
+        if (offer.assetType != LibVaipakam.AssetType.ERC20) revert InvalidOfferType();
+        LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
+        LibOfferAdmission.enforceValue(offer.lendingAsset, offer.assetType, offer.amount);
+        RateLinkFacet(address(this)).requireLinkAdmissible(offer.lendingAsset, offer.linkKind, offer.linkMarginBps);
+        uint256 checkedRate = offer.offerType == LibVaipakam.OfferType.Lender || offer.interestRateBpsMax == 0
+            ? offer.interestRateBps
+            : offer.interestRateBpsMax;
+        RateLinkFacet(address(this)).checkRateWrite(
+            offer.lendingAsset, offer.durationDays, checkedRate, params.rateFarFromAverageAcknowledged
+        );
+    }
+
     /// @notice #3328 — Diamond-only entry `CollectionOfferFacet` uses to post
     ///         a collection offer's parent: the creator's own posting (book
     ///         bounds and the open-offer cap apply, counted once), with the
@@ -519,16 +566,14 @@ contract OfferCreateFacet is
 
     /// @dev Whether the Diamond moves the creator's stake into its vault
     ///      (the vault deposit), or the stake arrived with the proof itself:
-    ///      a Permit2 proof, where the vault pulls it, or the owner's own NFT
-    ///      send naming the commitment, which the vault booked on arrival
-    ///      (#3379 B3 part 2). Pulling again on those would take the stake
-    ///      twice, or fail on an ERC-721 the vault already holds.
+    ///      a Permit2 proof, where the vault pulls it (#3379 B3 part 2).
+    ///      Pulling again on that would take the stake twice.
     function _diamondTakesStake(uint8 proof) private pure returns (bool) {
-        return proof != LibVaultCommitmentTypes.PROOF_PERMIT && proof != LibVaultCommitmentTypes.PROOF_NFT;
+        return proof != LibVaultCommitmentTypes.PROOF_PERMIT;
     }
 
-    /// @dev A Permit2 post moves only an ERC-20 stake; NFTs are sent by their
-    ///      owner (#3379 B3 part 2).
+    /// @dev A Permit2 post moves only an ERC-20 stake; an NFT goes through
+    ///      the vault deposit (#3379 B3 part 2).
     function _requireErc20Stake(LibVaipakam.CreateOfferParams calldata params) private pure {
         bool erc20Loan = params.assetType == LibVaipakam.AssetType.ERC20;
         if (params.offerType == LibVaipakam.OfferType.Lender) {

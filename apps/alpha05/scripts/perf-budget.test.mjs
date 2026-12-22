@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { BUDGETS_PATH, checkFigures, checkRaises, figuresFromBuild, limitOf } from './perf-budget.mjs';
-import { inlineAbiText } from './measure-first-load.mjs';
+import { inlineAbiText, isAbiChunk } from './measure-first-load.mjs';
 
 const committed = JSON.parse(fs.readFileSync(BUDGETS_PATH, 'utf8'));
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -47,6 +47,13 @@ describe('speed budget check', () => {
       'c=JSON.parse(`[{"type":"error","name":"E","inputs":[]}]`);';
     expect(inlineAbiText(code)).toBe('[{"type":"function","name":"f","inputs":[]}][{"type":"error","name":"E","inputs":[]}]');
     expect(inlineAbiText('var x=JSON.parse(`[1,2]`);')).toBeNull();
+  });
+
+  it('names an ABI chunk by the word "abi", never by letters inside another word', () => {
+    expect(isAbiChunk('abi-shared-DumPiX2J.js')).toBe(true);
+    expect(isAbiChunk('assets/abi-diamond-ClqFXIui.js')).toBe(true);
+    expect(isAbiChunk('assets/CapabilityContext-D_o0YLgF.js')).toBe(false);
+    expect(isAbiChunk('assets/Stability-x1.js')).toBe(false);
   });
 
   it('passes a run at its budgets', () => {

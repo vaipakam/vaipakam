@@ -53,6 +53,7 @@ import { OpeningStampList } from '../OpeningStampList';
 import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
 import { acceptorBindsStamp } from '../../contracts/openingStamp';
 import { reviewedTermsFromOrder } from '../../contracts/acceptReview';
+import { useOfferTermView } from '../../lib/useOfferTermView';
 import { screenTargets, useTokenScreen } from '../../contracts/acceptTokenScreen';
 import { TokenScreenBanner } from '../TokenScreenBanner';
 import {
@@ -76,6 +77,7 @@ import {
   formatTokenAmountExact,
   shortAddress,
 } from '../../lib/format';
+import { beginFlow } from '../../chainOnly/walletReads';
 
 const text = copy.desk.signed;
 
@@ -113,9 +115,15 @@ export function SignedFillConfirm({
     false,
   );
   const reviewedStamp = openingStamp.stamp ?? null;
+  // #4734 (Codex #4884 r3) — the term this card shows, resolved once from
+  // the one rule and again when the clock crosses a day of an order due by
+  // a date. The terms below, the ceiling checks and the tariff quote all
+  // read this one value, and the signer compares it with the chain's term.
+  const termView = useOfferTermView(o);
+  const termAsOf = termView?.asOf;
   const reviewed = useMemo(
-    () => reviewedTermsFromOrder(o, reviewedStamp),
-    [o, reviewedStamp],
+    () => reviewedTermsFromOrder(o, reviewedStamp, termAsOf),
+    [o, reviewedStamp, termAsOf],
   );
   const isLenderOrder = Number(o.offerType) === 0;
   // The taker's escrowed leg (see the header note). Role amount for a
@@ -187,6 +195,7 @@ export function SignedFillConfirm({
     Boolean(address) && signed.signer.toLowerCase() === address!.toLowerCase();
 
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -308,7 +317,7 @@ export function SignedFillConfirm({
       // Sign the AcceptTerms — the hook re-vets the order live (fill
       // ledger, burned nonce, both time windows on chain time, illiquid
       // legs, risk-terms hash) BEFORE the wallet is asked to sign.
-      const { payload, orderHash } = await signTerms.sign({
+      const { payload, orderHash } = await signTerms.sign(flow, {
         order: o,
         reviewed,
         // #2726 — the token-security verdicts this card showed.
@@ -332,7 +341,7 @@ export function SignedFillConfirm({
             : copy.errors.termsNotAccepted,
         );
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         // The signed-fill path had NO ceiling check before its approval at
         // all (Codex #1703 r3) — only before the final write — so a quote
         // crossing while the taker handled the AcceptTerms prompt could
@@ -341,7 +350,7 @@ export function SignedFillConfirm({
           recheckCeiling({
             lendingAsset: o.lendingAsset as `0x${string}`,
             amount: signedOfferCeiling(o),
-            durationDays: BigInt(o.durationDays),
+            durationDays: reviewed.durationDays,
             fullTariff,
           }),
         publicClient,
@@ -403,10 +412,10 @@ export function SignedFillConfirm({
       await recheckCeiling({
         lendingAsset: o.lendingAsset as `0x${string}`,
         amount: signedOfferCeiling(o),
-        durationDays: BigInt(o.durationDays),
+        durationDays: reviewed.durationDays,
         fullTariff,
       });
-      const { hash } = await write('acceptSignedOffer', [
+      const { hash } = await write(flow, 'acceptSignedOffer', [
         signedOfferTypedMessage(o),
         signed.signature,
         // #3327 part 2 — the order's place in the set its maker signed.
@@ -455,7 +464,7 @@ export function SignedFillConfirm({
         <span title={`${rateBps} bps`}>
           {text.rateLine(
             formatBpsAsPercent(rateBps),
-            formatDurationDays(Number(o.durationDays)),
+            formatDurationDays(Number(reviewed.durationDays)),
           )}
         </span>{' '}
         ·{' '}
@@ -485,7 +494,7 @@ export function SignedFillConfirm({
           // lender order's `amountMax == 0` sentinel would otherwise
           // zero the quote and dead-end the card.
           principal={signedOfferCeiling(o)}
-          durationDays={Number(o.durationDays)}
+          durationDays={Number(reviewed.durationDays)}
           value={fullTariff}
           onChange={(v) => {
             setFullTariff(v);

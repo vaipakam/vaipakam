@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
@@ -120,7 +121,7 @@ contract RiskSplitLiquidationFacet is
         }
         // Sanctions / sequencer / HF / liquidity gates — identical to
         // {RiskFacet.triggerLiquidation}.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoan();
         // T-086 step 10 — clear any active prepay listing before liquidation.

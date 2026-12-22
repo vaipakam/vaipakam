@@ -19,8 +19,6 @@
 import { queuedWallet, reportSendError } from './submissionQueue';
 import { ownReceipt } from './ownReceipt';
 import {
-  http,
-  createPublicClient,
   createWalletClient,
   isAddress,
   zeroAddress,
@@ -33,6 +31,7 @@ import { getChainConfigs } from './env';
 import { resolveKeeperAccount } from './keeper';
 import { assertGuardedWriteLanded, epochWriteGuard } from './epochFence';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { readClient, sendTransport } from './providers';
 
 const CAPTURE_ABI = [
   {
@@ -177,11 +176,11 @@ async function captureForChain(env: Env, chain: ChainConfig): Promise<void> {
   const { account } = resolved;
   // Queued with the other passes' sends (#2486): same key, same chain.
   const wallet = queuedWallet(
-    createWalletClient({ account, transport: http(chain.rpc) }),
+    createWalletClient({ account, transport: sendTransport(chain.providers) }),
     chain.id,
     captureDeadlineMs(todayIndex),
   );
-  const publicClient = createPublicClient({ transport: http(chain.rpc) });
+  const publicClient = readClient(chain.providers);
 
   try {
     const hash = await wallet.writeContract({

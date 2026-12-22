@@ -6,6 +6,7 @@ import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
 import {LibDueWindow} from "../libraries/LibDueWindow.sol";
@@ -219,8 +220,8 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         (uint256 o, uint256 c) = _extendWindow(loan);
         if (LibFacet.isAssetPaused(loan.principalAsset)) {
             pausedAsset = loan.principalAsset;
-        } else if (LibFacet.isAssetPaused(loan.collateralAsset)) {
-            pausedAsset = loan.collateralAsset;
+        } else if (LibFacet.isAssetPaused(LibLoanCollateral.asset(loan))) {
+            pausedAsset = LibLoanCollateral.asset(loan);
         }
         return (uint64(o), uint64(c), pausedAsset);
     }

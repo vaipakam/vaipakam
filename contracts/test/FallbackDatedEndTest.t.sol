@@ -552,12 +552,12 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
     }
 
-    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 720
+    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 717
     ///      of the Vaipakam namespace (storage-layout golden file).
     function _parkedLegSlot(uint256 loanId) internal pure returns (bytes32) {
         uint256 base = uint256(keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1)))
             & ~uint256(0xff);
-        return keccak256(abi.encode(loanId, base + 720));
+        return keccak256(abi.encode(loanId, base + 717));
     }
 
     // =====================================================================
@@ -612,7 +612,8 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
             linkMarginBps: 0,
             rateFarFromAverageAcknowledged: false,
             minLiquidationLtvBps: 0,
-            maxLiqDiscountBps: 10_000
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
         vm.prank(lender_);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);

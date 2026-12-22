@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibFallback} from "./LibFallback.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {RiskFacet} from "../facets/RiskFacet.sol";
@@ -52,7 +53,7 @@ library LibDefaultRoute {
             loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid;
         if (liquidLoan) {
             (bool pairPriced, ) = LibFallback.tryOracleRate(
-                address(this), loan.collateralAsset, loan.principalAsset
+                address(this), LibLoanCollateral.asset(loan), loan.principalAsset
             );
             if (!pairPriced) return Route.UnpricedFallback;
             // #4474: no live depth read here. Depth moves between the opening
@@ -80,7 +81,7 @@ library LibDefaultRoute {
             loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) return false;
-        OracleFacet(address(this)).getAssetPrice(loan.collateralAsset);
+        OracleFacet(address(this)).getAssetPrice(LibLoanCollateral.asset(loan));
         return true;
     }
 }

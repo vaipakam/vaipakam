@@ -2,18 +2,25 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { getSupportedChain } from '../../chain/chains';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../../shared/copy/useCopy';
+import { ContactPicker } from '../../shared/contacts/ContactPicker';
 import { marketKey } from '../../shared/desk/markets';
 import {
   balanceText,
   checkTicket,
   DEFAULT_TICKET,
+  OPEN_TO_ALL_CHOICES,
+  openToAllAt,
+  openToAllAtForExpiry,
   parseTaker,
+  sentOpenToAll,
+  sentPublish,
   sentFillMode,
   signsOrder,
   stakeField,
   TICKET_EXPIRIES,
   ticketDraft,
   ticketMode,
+  type OpenToAllChoice,
   type TakerError,
   type TicketBlocker,
   type TicketExpiry,
@@ -21,10 +28,12 @@ import {
   type TicketMarket,
   type TicketMode,
 } from '../../shared/desk/ticket';
-import { readSignTerms, signDraftFrom, type SignDraft } from '../../shared/desk/signNew';
+import { readSignTerms, signDraftFrom, signedFormatOf, type SignDraft } from '../../shared/desk/signNew';
+import { useCapabilities } from '../../shared/capability/CapabilityContext';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { readTreasuryFeeBps } from '../../shared/offers/reads';
 import { lifRateText } from '../../shared/offers/initiationFee';
+import { PairReadinessHint } from '../../shared/risk/PairReadinessHint';
 import { PostOffer } from '../../shared/post/PostOffer';
 import { FILL_MODES, lenderPostFigures, postFigures, type FillMode, type ParseError, type PostSide } from '../../shared/post/postModel';
 import { readPostFormInputs, type PostDraft } from '../../shared/post/postReview';
@@ -52,6 +61,13 @@ const MODE_LABEL: Readonly<Record<TicketMode, Record<PostSide, CopyKey>>> = {
   post: { lender: 'ticket.modePostLend', borrower: 'ticket.modePostBorrow' },
   sign: { lender: 'ticket.modeSignLend', borrower: 'ticket.modeSignBorrow' },
   private: { lender: 'ticket.modePrivate', borrower: 'ticket.modePrivate' },
+};
+const OPEN_TO_ALL_LABEL: Readonly<Record<OpenToAllChoice, CopyKey>> = {
+  off: 'ticket.openToAllOff',
+  '1h': 'ticket.openToAll1h',
+  '1d': 'ticket.openToAll1d',
+  '3d': 'ticket.openToAll3d',
+  '7d': 'ticket.openToAll7d',
 };
 const TAKER_TEXT: Readonly<Record<TakerError, CopyKey>> = {
   empty: 'ticket.takerEmpty',
@@ -87,25 +103,30 @@ export function ticketKey(m: TicketMarket): string {
 export function OrderTicket({
   market,
   marketLabel,
+  inline,
   own,
   worldChainId,
   copy,
 }: {
   market: TicketMarket;
   marketLabel: string;
+  inline?: { side: PostSide; flowKey: string };
   own: OwnStateClient | null;
   /** The network the desk shows; the ticket posts only on that one. */
   worldChainId: number;
   copy: CopyAccess;
 }) {
   const { text, format } = copy;
-  const key = ticketKey(market);
+  const marketSide = inline?.side;
+  const key = inline?.flowKey ?? ticketKey(market);
   const [stored, setStored] = useStoredValue<TicketInput>(`${key}:input`);
   const [draft, setDraft] = useStoredValue<PostDraft>(`${key}:draft`);
   const [pendingDraft, setPendingDraft] = useStoredValue<PostDraft>(`${key}:pending`);
   const [signDraft, setSignDraft] = useStoredValue<SignDraft>(`${key}:sign`);
   const [opening, setOpening] = useState<string | null>(null);
-  const input = stored ?? DEFAULT_TICKET;
+  const input: TicketInput = stored ?? (marketSide
+    ? { ...DEFAULT_TICKET, side: marketSide, expiry: '1d', fillMode: 'partial' }
+    : DEFAULT_TICKET);
   const set = (patch: Partial<TicketInput>) => setStored({ ...input, ...patch });
   const mode = ticketMode(input);
   const signing = signsOrder(mode);
@@ -125,6 +146,11 @@ export function OrderTicket({
   const meta: TokenMetaMap | null = metaRead.data;
   const terms = useTerms();
   const termsGate = useTermsGate(`${key}.terms`, walletChain, own);
+  // #4810 — which signed-order format this network's protocol takes, from
+  // its own loupe (the snapshot is the wallet's network, the one a signed
+  // ticket needs).
+  const capabilities = useCapabilities();
+  const signedFormat = capabilities.chainId === worldChainId ? signedFormatOf(capabilities.caps?.routedSelectors, capabilities.error) : 'reading';
 
   const lendingDecimals = meta?.[market.lending.toLowerCase()]?.decimals ?? null;
   const collateralDecimals = meta?.[market.collateral.toLowerCase()]?.decimals ?? null;
@@ -145,6 +171,7 @@ export function OrderTicket({
     decimals,
     terms: terms.state === 'failed' ? { failed: terms.error ?? 'no answer' } : terms.state === 'ready' ? 'ready' : 'loading',
     viewer: own?.account ?? null,
+    signedFormat,
   });
 
   const lendingSymbol = assetName(market.lending, meta);
@@ -174,14 +201,21 @@ export function OrderTicket({
       // the review never moves the deadline under a consent.
       const block = await own.read((c) => c.getBlock({ blockTag: 'latest' }));
       if (!current()) return;
-      const next = ticketDraft(input, check, market, block.value.timestamp);
+      const next = ticketDraft(input, check, market, block.value.timestamp, !!marketSide);
       // The order a signed review shows is built now, so what is reviewed
       // is what the wallet signs.
       // #3327: the fee caps and the cancel floor are read now, so the order
       // signs the fees the review shows and a nonce the floor has not burned.
       const signTerms = signing ? await own.read((c) => readSignTerms(c, diamond, own.account, next.side === 'borrower' ? { lending: next.pair.lending, collateral: next.pair.collateral } : null)) : null;
       if (!current()) return;
-      const signed = signTerms !== null ? signDraftFrom(next, own.chainId, own.account, signTerms.value, { taker: check.taker }) : null;
+      const signed =
+        signTerms !== null
+          ? signDraftFrom(next, own.chainId, own.account, signTerms.value, {
+              taker: check.taker,
+              openToAllAt: openToAllAt(input, block.value.timestamp),
+              publish: sentPublish(input),
+            })
+          : null;
       // OFF-35: an offer is new exposure, so Terms not yet accepted are
       // accepted before its review opens.
       if (terms.data?.kind === 'needed') {
@@ -214,9 +248,12 @@ export function OrderTicket({
       : null;
 
   return (
-    <section className="home-section" aria-labelledby="desk-ticket-title" data-testid="desk-ticket" data-market={marketKey(market)}>
-      <h2 id="desk-ticket-title">{text('ticket.title')}</h2>
-      <p className="tier-b">{format('ticket.lead', { market: marketLabel })}</p>
+    <section className="home-section" aria-labelledby="desk-ticket-title" data-testid="desk-ticket" data-market={marketKey(market)} data-reviewing={draft !== null || termsOpen}>
+      <h2 id="desk-ticket-title">{text(marketSide ? (lender ? 'markets.newOffer' : 'markets.newRequest') : 'ticket.title')}</h2>
+      {!marketSide && <p className="tier-b">{format('ticket.lead', { market: marketLabel })}</p>}
+      {marketSide && sameNetwork && walletChain && own && draft === null && !termsOpen && (
+        <PairReadinessHint chain={walletChain} own={own} lending={market.lending} collateral={market.collateral} meta={meta} />
+      )}
       {termsOpen && termsGate.session && walletChain && own && (
         <TermsPrompt
           asker={text('ticket.asker')}
@@ -242,7 +279,16 @@ export function OrderTicket({
                 // is not shown while the Terms are asked.
                 const named = privately ? parseTaker(input.taker, own.account) : null;
                 if (named !== null && !named.ok) return;
-                if (mounted.current) setSignDraft(signDraftFrom(waiting, own.chainId, own.account, t.value, { taker: named?.taker ?? null }));
+                if (mounted.current) {
+                  setSignDraft(
+                    signDraftFrom(waiting, own.chainId, own.account, t.value, {
+                      taker: named?.taker ?? null,
+                      // #4810 — counted from the clock the draft's expiry was.
+                      openToAllAt: openToAllAtForExpiry(input, waiting.expiresAt),
+                      publish: sentPublish(input),
+                    }),
+                  );
+                }
               })
               .catch((err) => {
                 if (mounted.current) setOpening(refusalFromError(err).reason);
@@ -287,7 +333,7 @@ export function OrderTicket({
       )}
       {draft === null && signDraft === null && !termsOpen && (
         <form className="request-form" onSubmit={review} noValidate data-testid="desk-ticket-form">
-          <fieldset className="choice-group" data-testid="desk-ticket-side">
+          {!marketSide && <fieldset className="choice-group" data-testid="desk-ticket-side">
             <legend>{text('ticket.sideLabel')}</legend>
             {(['lender', 'borrower'] as const satisfies readonly PostSide[]).map((s) => (
               <label key={s} className="choice">
@@ -295,7 +341,7 @@ export function OrderTicket({
                 <span>{text(s === 'lender' ? 'ticket.sideLend' : 'ticket.sideBorrow')}</span>
               </label>
             ))}
-          </fieldset>
+          </fieldset>}
           <div className="request-grid">
             <FormField label={format(lender ? 'ticket.amountLend' : 'ticket.amountBorrow', { symbol: lendingSymbol })} error={null}>
               {({ id, describedBy }) => (
@@ -339,7 +385,7 @@ export function OrderTicket({
                 </div>
               )}
             </FormField>
-            <FormField label={text(lender ? 'ticket.rateLend' : 'ticket.rateBorrow')} hint={text('ticket.rateHint')} error={null}>
+            <FormField label={text(marketSide ? 'markets.rate' : lender ? 'ticket.rateLend' : 'ticket.rateBorrow')} hint={marketSide ? undefined : text('ticket.rateHint')} error={null}>
               {({ id, describedBy }) => (
                 <input
                   id={id}
@@ -364,30 +410,43 @@ export function OrderTicket({
               {format(lender ? 'ticket.balanceLend' : 'ticket.balanceBorrow', { have: amountOf(balance, stakeAsset) })}
             </p>
           )}
-          <fieldset className="choice-group" data-testid="desk-ticket-expiry">
-            <legend>{text(lender ? 'ticket.expiryLend' : 'ticket.expiryBorrow')}</legend>
-            {TICKET_EXPIRIES.map((x) => (
-              <label key={x} className="choice">
-                <input type="radio" name="desk-ticket-expiry" value={x} checked={input.expiry === x} onChange={() => set({ expiry: x })} />
-                <span>{text(EXPIRY_LABEL[x])}</span>
-              </label>
-            ))}
-          </fieldset>
-          {signing ? (
-            <p className="tier-b" data-testid="desk-ticket-sign-shape">
-              {text('ticket.signShape')}
-            </p>
-          ) : (
-            <fieldset className="choice-group" data-testid="desk-ticket-fill">
-              <legend>{text('request.fillLabel')}</legend>
-              {FILL_MODES.map((m) => (
-                <label key={m} className="choice">
-                  <input type="radio" name="desk-ticket-fill" value={m} checked={input.fillMode === m} onChange={() => set({ fillMode: m })} />
-                  <span>{text(FILL_LABEL[m])}</span>
+          {marketSide ? <>
+            <label className="market-expiry">
+              {text(lender ? 'ticket.expiryLend' : 'ticket.expiryBorrow')}
+              <select value={input.expiry} onChange={e => set({ expiry: e.target.value as TicketExpiry })}>
+                {TICKET_EXPIRIES.map(x => <option key={x} value={x}>{text(EXPIRY_LABEL[x])}</option>)}
+              </select>
+            </label>
+            <label className="choice">
+              <input type="checkbox" checked={parted} onChange={e => set({ fillMode: e.target.checked ? 'partial' : 'aon' })} />
+              {text('markets.allowPartial')}
+            </label>
+          </> : <>
+            <fieldset className="choice-group" data-testid="desk-ticket-expiry">
+              <legend>{text(lender ? 'ticket.expiryLend' : 'ticket.expiryBorrow')}</legend>
+              {TICKET_EXPIRIES.map((x) => (
+                <label key={x} className="choice">
+                  <input type="radio" name="desk-ticket-expiry" value={x} checked={input.expiry === x} onChange={() => set({ expiry: x })} />
+                  <span>{text(EXPIRY_LABEL[x])}</span>
                 </label>
               ))}
             </fieldset>
-          )}
+            {signing ? (
+              <p className="tier-b" data-testid="desk-ticket-sign-shape">
+                {text('ticket.signShape')}
+              </p>
+            ) : (
+              <fieldset className="choice-group" data-testid="desk-ticket-fill">
+                <legend>{text('request.fillLabel')}</legend>
+                {FILL_MODES.map((m) => (
+                  <label key={m} className="choice">
+                    <input type="radio" name="desk-ticket-fill" value={m} checked={input.fillMode === m} onChange={() => set({ fillMode: m })} />
+                    <span>{text(FILL_LABEL[m])}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>}
           {parted && (
             <FormField
               label={format('ticket.minFillLabel', { symbol: lendingSymbol })}
@@ -408,7 +467,7 @@ export function OrderTicket({
               )}
             </FormField>
           )}
-          <fieldset className="choice-group" data-testid="desk-ticket-mode">
+          {!marketSide && <fieldset className="choice-group" data-testid="desk-ticket-mode">
             <legend>{text('ticket.modeLabel')}</legend>
             {(['post', 'sign', 'private'] as const satisfies readonly TicketMode[]).map((m) => (
               <label key={m} className="choice">
@@ -416,7 +475,7 @@ export function OrderTicket({
                 <span>{text(MODE_LABEL[m][lender ? 'lender' : 'borrower'])}</span>
               </label>
             ))}
-          </fieldset>
+          </fieldset>}
           {privately && (
             <FormField label={text(lender ? 'ticket.takerLend' : 'ticket.takerBorrow')} hint={text('ticket.takerHint')} error={null}>
               {({ id, describedBy }) => (
@@ -433,8 +492,28 @@ export function OrderTicket({
               )}
             </FormField>
           )}
+          {privately && <ContactPicker value={input.taker ?? ''} onPick={(taker) => set({ taker })} copy={copy} />}
+          {privately && (
+            <fieldset className="choice-group" data-testid="desk-ticket-open-to-all">
+              <legend>{text('ticket.openToAllLabel')}</legend>
+              {OPEN_TO_ALL_CHOICES.map((x) => (
+                <label key={x} className="choice">
+                  <input type="radio" name="desk-ticket-open-to-all" value={x} checked={sentOpenToAll(input) === x} onChange={() => set({ openToAll: x })} />
+                  <span>{text(OPEN_TO_ALL_LABEL[x])}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {privately && sentOpenToAll(input) !== 'off' && (
+            <p className="consent tier-b">
+              <label>
+                <input type="checkbox" checked={sentPublish(input)} onChange={(e) => set({ publish: e.target.checked })} data-testid="desk-ticket-publish" />
+                <span>{text('ticket.publishLabel')}</span>
+              </label>
+            </p>
+          )}
           <p className="tier-b" data-testid="desk-ticket-fixed">
-            {format('ticket.fixed', { days: String(market.durationDays) })}
+            {marketSide ? text('markets.flexible') : format('ticket.fixed', { days: String(market.durationDays) })}
           </p>
           {figures !== null && (
             <p className="tier-b" data-testid="desk-ticket-fees" aria-live="polite">
@@ -546,6 +625,10 @@ function blockerSentence(
       return text('ticket.signNever');
     case 'taker':
       return text(TAKER_TEXT[b.error]);
+    case 'open-after-lapse':
+      return text('ticket.openAfterLapse');
+    case 'sign-format':
+      return text('ticket.signFormat');
     case 'terms-unread':
       return format('ticket.blockTerms', { reason: b.reason });
   }

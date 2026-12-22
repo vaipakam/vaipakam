@@ -12,16 +12,19 @@ book itself is defined by.
 ## What one run compares
 
 All chain reads are made at **one pinned block** per chain: the block the
-indexer reports as its last (`/health/ingest`). When the index is older than
-30 minutes, or reports no cursor, that is itself a finding and the run uses
-the latest block instead. When the checker's node is behind the index's
+indexer reports as its last (`/health/ingest`). When that block is
+more than 30 minutes behind the chain's latest one (by the blocks' own
+times), was written more than 30 minutes ago, or is not reported at all, that
+is itself a finding and the run uses the latest block instead. When the checker's node is behind the index's
 block, or no longer serves the pinned block's state, the chain is not
 checked this run (and that is said, never read as agreement).
 
 - **Open loans**: the ids `getActiveLoansPaginated` returns against
   `/loans/active`, and for each open loan its status, principal and the two
   position-token holders (`ownerOf` on the position NFT). A loan the index
-  lists as open that the chain does not is checked by its own record.
+  lists as open that the chain does not is checked by its own record. An
+  Active loan must be in the index's active list, whatever its own record
+  says.
 - **Open offers**: `getActiveOffersPaginated` against `/offers/active`.
 - **Auto-lend capital**: the funded balances and slots on chain, put through
   the lend book's own range rule, against `/market/lend-book`, every range
@@ -49,7 +52,12 @@ reported as "not checked" for that part; the other parts still run, and the
 status line names every part not compared rather than claiming agreement.
 A difference the last run found in a part this run could not compare is
 carried as it stood: not counted as a new sighting and not cleared, so an
-unreadable part never closes an open alert.
+unreadable part never closes an open alert. The same holds for a chain with no
+node configured, and for an activity row past the block a run reads at.
+
+What a failure says is always this repository's own words: the read, a
+category and a numeric code (`@vaipakam/lib/nodeRpc`). A node's own error text
+is read only to choose the category, and is never written anywhere.
 
 ## When it alerts
 
@@ -66,7 +74,12 @@ and closes itself on recovery.
 Each run writes `<chainId>.json` per chain and `summary.json` (one line per
 chain) to the branch `chain-checker-status`. The next run reads them for the
 twice-running rule; the branch is also the public status line, since the
-repository is public.
+repository is public. `host/status-branch.sh` is the only thing that reads or
+writes it. A branch that does not exist is the first run. A branch that
+cannot be read, or that holds part of a status, fails the run, and so does a
+status that could not be published: the run then raises the "not running"
+alert, closes nothing, and leaves the branch as it was. To start the history
+again on purpose, delete the branch.
 
 ## Configuration
 

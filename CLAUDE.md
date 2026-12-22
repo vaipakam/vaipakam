@@ -50,6 +50,17 @@ cleaner one both satisfy the request, the cleaner one is the requirement.
 The same principle is recorded for all agents in
 [`AGENTS.md`](AGENTS.md) under "Standing principle".
 
+### Root fix first (user directive 2026-12-21)
+
+Before designing or fixing anything, look for the root fix: the one rule,
+seam or host every affected path passes through. Check that fixing it there
+is right for every downstream path, found from the code. Fix path by path only
+when the root cannot take the fix, and say why. Every design card, design doc
+and fix carries a "Root check" with those answers. The rule, the four
+questions and what a review checks are in [`AGENTS.md`](AGENTS.md) under
+"Root fix first". The round-15 root scout in the Codex policy below stays as
+the backstop.
+
 ## Build & Test Commands
 
 All commands must be run from the `contracts/` directory:
@@ -103,6 +114,13 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **OfferAcceptTermsFacet** | The accept-terms check (#662): `verifyAndBindAccept`, the `address(this)`-gated self-call that verifies the acceptor's EIP-712 `AcceptTerms` signature, consumes its nonce, binds every loan-affecting field against the stored offer and injects the acknowledgements the accept reads. Split off `OfferAcceptFacet` in #3851 as a pure move, to make room for the offer travelling as a value. The direct accepts (`acceptOffer`, `acceptOfferWithPermit`), `SignedOfferFacet` and `CollectionOfferFacet` all self-call it. Its four errors (`OfferTermsMismatch`, `AcceptSignatureInvalid`, `AcceptorMismatch`, `AcceptNonceUsed`) are declared in `IVaipakamErrors`, selectors unchanged. **`verifyAndBindAccept` is NOT on OfferAcceptFacet any more.** **Refreshed together with OfferAcceptFacet, SignedOfferFacet and CollectionOfferFacet**: an accept refreshed without the host reverts `FunctionDoesNotExist` before any value moves. `RefreshAllFacetsInPlace` and `ReplaceStaleFacets` carry it; hand-built test Diamonds add it with `LibTestAcceptTermsCut.withAcceptTermsHost` |
 | **LoanFacet**          | Initiate loans, enforce HF >= 1.5 and LTV constraints                       |
 | **LoanOpenRecordFacet** | The loan's opening record (#3851): `recordLoanOpened`, the `address(this)`-gated self-call `LoanFacet.initiateLoan` makes for every loan it announces (never for a lender-sale vehicle). It emits `LoanInitiated` and `LoanInitiatedDetails` (still declared on `LoanFacet` and emitted by name, so `LoanFacetABI` keeps them), records the rate warnings and the integrator's loan, and states the health factor the opening gate computed (handed over in `LibCarried.OpenRecord`, never priced again). It records and emits only: no guard of its own, no value moves, no loan term written. Split off `LoanFacet` when same-call loan creation left it 17 bytes of EIP-170 room. **The two events are NOT emitted from LoanFacet's code any more.** **Refreshed together with LoanFacet**: a LoanFacet refreshed without the host reverts `FunctionDoesNotExist` on every loan it opens (a hard revert, never an unannounced loan). `RefreshAllFacetsInPlace` and `RedeployFacets` carry it; hand-built test Diamonds add it with `LibTestLoanOpenRecordCut.withLoanOpenRecordHost` |
+| **BasketLoanFacet** / **BasketAcceptFacet** | Basket loans (#4537 A3b). `BasketAcceptFacet.acceptBasketOffer` verifies the acceptor's EIP-712 `BasketAcceptTerms` (the single `AcceptTerms` plus a typed `CollateralLeg[]`, same domain and nonce space, through `OfferAcceptTermsFacet.verifyAndBindBasketAccept`), stages exactly the signed legs (`LibBasketStage`, transient) and runs the ordinary accept (`OfferAcceptFacet.acceptStoredInternal`). `OfferAcceptTermsFacet.requireOfferAcceptable` (asked by every accept) refuses a basket offer by name unless legs are staged (`BasketOfferNeedsBasketAccept`), so every other accept route refuses it. Three Diamond-only steps on `BasketLoanFacet`: `basketTransactionValue` (the accept's identity-check value: principal plus every staged leg), `takeBasketCollateralIn` (the accept's pull or release in place of a single collateral's) and `openBasketCollateral` (`LoanFacet.initiateLoan`'s basket branch, keyed on the stored offer's leg record: the legs, each admitted again, the opening caps, the leg record's one writer, exposure room and cadence per leg, the one lien, the basket's opening verdict). `BasketLegsOpened` (declared on `BasketLoanFacet`, emitted by `LoanOpenRecordFacet`) is the basket loan's collateral statement; `LoanInitiated` names collateral 0 for a basket. **Refreshed together with OfferAcceptFacet, OfferAcceptTermsFacet, LoanFacet and LoanOpenRecordFacet** |
+| **BasketSignedOfferFacet** | A lender's signed basket offer (#4537 A3c). Its own EIP-712 type, `SignedBasketOffer(SignedOffer offer,CollateralLeg[] legs)` (`LibBasketSignedOffer`, the signed-offer domain), so a single signed offer never fills as a basket nor the reverse. `acceptSignedBasketOffer` runs the signed offer's fill checks (`LibSignedOffer.vetFailure`) keyed by the basket order hash, verifies the lender's signature, marks the order filled, materializes it from the lender's vault through the Diamond-only `BasketOfferFacet.createSignedBasketOfferVault` and fills it through `LibBasketFill` (the one basket fill, shared with `BasketAcceptFacet`) with the acceptance keyed by the order hash. Lender, vault-backed, alone and without the Full tariff only. `cancelSignedBasketOffer` is the signer's on-chain cancel. **Refreshed together with BasketOfferFacet, BasketAcceptFacet, OfferAcceptFacet, OfferAcceptTermsFacet, BasketLoanFacet, LoanFacet and LoanOpenRecordFacet** |
+| **BasketSlotFacet** | A lender's basket Auto-lend slot (#4537 A3d): `setBasketSlot` / `cancelBasketSlot` / `getBasketSlot`. Two or three accepted assets, each with the lender's own cap (1 to 10,000 bps, `BasketFacet.requireBasketLegsAdmitted`), in place of one collateral asset and `maxInitLtvBps` (always zero). Keyed (owner, lendingAsset, `address(0)`, slot) in the shared slot lists, so it shares the lending balance, slot and closing-day limits, floor, keeper feed and ledger (`MarketLedgerFacet.syncSlot`; the (lendingAsset, 0) row is the owner's BASKET slots, never a pair). Terms in `Storage.basketIntent`, assets in `basketIntentLegs`. **Every walk reads a slot's terms through `LibVaipakam.intentAt`**, and every entry taking a slot's collateral from its caller refuses the basket key by name first (`LibBasketSlot.requirePairKey`, `BasketNotSupported(route)`); `check-intent-reads.mjs` (predeploy 1d2c) holds both. No fill yet (A3d-2). **Refreshed together with LenderIntentFacet, LenderIntentViewFacet, MarketLedgerFacet, BasketFacet and every facet carrying the refusal** |
+| **BasketOpenStepFacet** / **BasketOpenSaleFacet** | The sale steps that leave a basket loan open (#4537 C3). `BasketOpenStepFacet.settleBasketPeriodicInterest(loanId, LegQuotes)` is the basket twin of `RepayPeriodicFacet.settlePeriodicInterest`: the same preconditions (`LibPeriodicInterest.requireSettleDue`), a covered period only closes, a short one sells the legs to the shortfall through the Diamond-only `BasketOpenSaleFacet.sellBasketPeriodic`, which sells each leg in the chain's order through `LibBasketLegSale` (the one leg sale, shared with `BasketSaleFacet`), refuses the whole step by name when a leg sale would lower the basket's health (`BasketLegLowersHealth`) and books the proceeds through the single-asset periodic booking (`LibForcedSaleBook.bookPeriodic`). `previewBasketPeriodic` gives the keeper the plan and names that refusal. Every basket sale reads its floor from `SaleFloorFacet.basketLegFloorBps` (each leg's own pair and calm test, the stricter of its recorded and live tier, the 110% cushion on the whole basket through A2's valuation). **Refreshed together with BasketSaleFacet, SaleFloorFacet, BasketFacet, ForcedSaleFacet and RepayPeriodicFacet** |
+| **BasketHolderStepFacet** | The steps a basket loan's holder chooses (#4537 C3b): `swapToRepayBasketFull(loanId, LegQuotes, validUntil)` and `swapToRepayBasketPartial(loanId, repayAmount, LegQuotes, validUntil)`, the basket twins of `SwapToRepayFacet.swapToRepayFull` and `SwapToRepayPartialFacet.swapToRepayPartial` (the same gates), and `previewSwapToRepayBasket`. Each sells the legs through the Diamond-only `BasketOpenSaleFacet.sellBasketForHolder` (chain's leg order, the swap-to-repay cap per leg, `HOLDER_SALE`, the per-leg health check when the loan stays open, unsold legs in kind through `LibBasketLegSale.returnInKind` when it closes) and settles through the ONE swap-to-repay settlement on `SwapToRepaySettleFacet`: `settleFullSwapProceeds` (the full route's whole waterfall and close, **moved there off `SwapToRepayFacet`, which now self-calls it**) and `settleBasketPartialProceeds` (the partial booking shared with `settlePartialSwapProceeds`, then the basket health check). One `BasketRepaySettled` states the division. **Refreshed together with BasketOpenSaleFacet, SwapToRepaySettleFacet and SwapToRepayFacet** (a SwapToRepayFacet without the settle host reverts `FunctionDoesNotExist` on every full swap-to-repay) |
+| **BasketExitFacet** / **BasketExitPlanFacet** | The exit instruction on a basket loan (#4537 C3c). `BasketExitFacet.runBasketExit(loanId, LegQuotes, validUntil)` and `runBasketReduce(...)` are the basket twins of `ExitInstructionFacet.runExit` / `runReduce` (which refuse a basket by name): anyone may run them once the basket's health factor is under the instruction's level. The plan is ONE read, `BasketExitPlanFacet.planBasketExit` (skips with the shared reasons, the worst calm reading over the legs, the need), which the runs self-call and `previewBasketExit` reports. The close sells to need through `BasketOpenSaleFacet.sellBasketForHolder` (unsold legs in kind) and settles through `SwapToRepaySettleFacet.settleFullSwapProceeds`; the reduce sells to the instruction's target, never escalates, and refuses by name (`BasketExitTargetUnreachable`, `BasketLegLowersHealth`) when the target cannot be reached. Shared sell/settle steps live in `LibBasketHolderStep` (also used by BasketHolderStepFacet). Split in two for EIP-170 along the decide / act seam. A basket loan's borrowing is keyed on (lending asset, zero address) (`LibLoanCollateral.pairKeyAsset`). **Refreshed together with ExitInstructionFacet, BasketOpenSaleFacet, SwapToRepaySettleFacet and BasketHolderStepFacet** |
+| **BasketInKindFacet** | A basket close-out with a leg no route would buy (#4537 C4). When a liquidation or default leg sale fails, `LibBasketLegSale` puts the pulled tokens back under the leg's lien through the Diamond-only `returnUnsoldLeg` (part B's `incrementBasketLegLien`), nothing more is sold, and `BasketSaleFacet` books what the earlier legs raised as usual. The rest of every closing sale goes through ONE Diamond-only host, `settleBasketRest`: every leg's rest returned in kind when the debt was covered, otherwise the in-kind split of the rest of the debt (`LibFallback.fallbackDues` less what was paid) leg by leg (`LibBasketInKind`, each leg priced once by the #666 rule: unpriced to the borrower, distrusted refuses by name `BasketLegPriceDistrusted`). Each leg's treasury share leaves through `TreasuryParkFacet` (parked if refused), the borrower's rest is released to the borrower position holder, and only the lender's slices stay in the leg record under the lien (`Storage.basketSplitInKind`); the loan ends Defaulted. `ClaimFacet`'s lender claim self-calls `handOverLenderSlices`; a slice whose token refuses stays recorded and the lender token is kept for `claimBasketSlices`. `previewBasketInKind` and `basketSlicesRecorded` are the reads. **Refreshed together with BasketSaleFacet, BasketLiquidationFacet, ClaimFacet and TreasuryParkFacet** |
 | **RepayFacet**         | Full/partial repayment, NFT daily deductions, late fees                     |
 | **DefaultedFacet**     | Time-based defaults (grace period expired)                                  |
 | **RiskFacet**          | LTV/Health Factor calculation, HF-based liquidation via 0x swap             |
@@ -866,6 +884,12 @@ here: an un-chunked pass trips the ceiling as a COMPILE failure, which this
 gate reports with the same "regression failed" wording as a red test — a
 green-looking suite that never ran is the failure mode this delegation
 exists to prevent.
+
+**In CI this check is split across jobs** (`ci.yml`): `contracts-build` saves
+the forge cache, then `contracts-checks` (every step but 2, via
+`--without-deploy-suites`, plus the scenarios and the deploy smoke) and one
+`contracts-deploy-suite` job per chunk of `--list-deploy-chunks` run from it.
+The required `contracts-fast` passes only when all of them passed.
 
 **When you add a facet**, it must be registered in several places. This note
 listed two until #1793; the omissions are where #1780's new facet actually went
@@ -1636,7 +1660,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `AUTO_EXTEND_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `BASKET_MATCH_ENABLED`, `BASKET_SLOT_FILL_ENABLED`, `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`, `SENDER_POOL_ENABLED` with `KEEPER_SENDER_KEYS` (the #4783 sender pool: HF liquidations sent from extra wallets funded with gas, one per loan, each receiving the incentive for the loans it sends; machine env file only), `OPS_STATUS_ENABLED` (#4795, read-only: each machine's private status row and the lease holder's ops alerts on a standby or updater) and `STANDBY_READINESS_ENABLED` (#4795, the standby's own readiness check, `--readiness` on its own timer; never claims the lease or signs), `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1721,7 +1745,11 @@ artifacts and stay in their respective env / config:
   `graceDefault` (#2483) on
   `GRACE_DEFAULT_ENABLED`, `periodicSettle` on
   `PERIODIC_SETTLE_ENABLED` and the matcher's held-payment re-commit step
-  (#3629, `recommitHeldToIntent`) on `HELD_RECOMMIT_ENABLED`, and
+  (#3629, `recommitHeldToIntent`) on `HELD_RECOMMIT_ENABLED`, its basket
+  match step (#4537 part D, `matchBasketOffers`) on `BASKET_MATCH_ENABLED`, its
+  basket slot fill step (#4537 A3d-2, `matchBasketSlot`) on
+  `BASKET_SLOT_FILL_ENABLED`, its
+  bundled send (#4540, several matches to one `multicall`) on `MATCH_BUNDLE_ENABLED`, and
   `autoLifecycle`, the open loan extension (#3934 K3), on
   `AUTO_EXTEND_ENABLED`, all added after it. `rewardDayClose` makes the
   daily `closeDay` / `finalizeDay` / `broadcastGlobal` calls and pays their
@@ -2195,11 +2223,22 @@ window). Once set, the Tier-1 entry points
 deposit/buy/withdraw, `triggerLiquidation`, EarlyWithdrawal,
 PrecloseFacet, RefinanceFacet, ClaimFacet) revert
 `SanctionedAddress(who)` for flagged callers, while Tier-2 close-out
-paths (`repayLoan`, `markDefaulted`, time-based liquidation) stay open
-so the unflagged counterparty can be made whole. The `_assertNotSanctioned`
-helper in `LibVaipakam` is the canonical gate — when adding a new
-state-creating or fund-receiving facet method, decide Tier-1 or Tier-2
-and gate accordingly.
+paths (`repayLoan`, and a default someone unflagged sends) stay open
+so the unflagged counterparty can be made whole. A step anyone may send
+refuses a flagged SENDER, a party to the loan or not, wherever the sender
+picks the sale route (PLT-066): the liquidations, the periodic settlements,
+both defaults and the four exit runs. A step whose sender picks nothing and
+is paid nothing stays open (PLT-063: `runPayments`,
+`finishFallbackInKind`). Never screen the holder there: a flagged party must
+not hold back someone else's call. Every such sender,
+and everyone paid a share of somebody else's step (the keeper or matcher, the
+integrator and its payout account, the inviter), is read by the rule that
+REMEMBERS a confirmed flag while the list cannot be read:
+`assertRecipientNotBarred` to refuse, `isRecipientBarred` to pay nothing.
+`_assertNotSanctioned` and `isSanctionedAddress` forget it, so they are only
+for a party closing its own position; `check-sanctions-screens.mjs` refuses
+them in either role. When adding a new state-creating or fund-receiving facet
+method, decide Tier-1 or Tier-2 and gate accordingly.
 
 **Two runtime knobs that must never be flipped on the retail deploy:**
 
@@ -3020,9 +3059,10 @@ remedy when one does not start. Apply this loop on every PR:
   counts as clean — fix or defer P3s at the agent's judgment without
   restarting the loop.
 - **Triage gate — every finding gets exactly one of** (2026-07-05b):
-  1. *Accept + fix* in the PR (mechanical, minimal — no opportunistic
-     refactors mid-loop; a real refactor legitimately resets the
-     surface-change window).
+  1. *Accept + fix* in the PR (minimal, at the root where one exists —
+     see the next bullet; no opportunistic refactors mid-loop; a root
+     fix is not opportunistic, and a real refactor legitimately resets
+     the surface-change window).
   2. *Refute with evidence* in the thread (quote the code/behaviour
      that disproves it), then resolve.
   3. *Defer to a follow-up issue* — reply "Deferred to #NNN", open the
@@ -3030,6 +3070,29 @@ remedy when one does not start. Apply this loop on every PR:
      workflow), resolve the thread. Only accepted fixes may grow the
      PR diff; deferral exists precisely so the diff stops feeding the
      next round.
+- **Root fix first, for every finding, from round 1** (user directive
+  2026-12-21, verbatim: "all builder threads while fixing on any codex
+  review findings from github, ask them to first check for root fix (if
+  available), rather than looking to patch at every path. also see fixing
+  the root, would be fine or not with respect to its all downstream paths.
+  if such root fix solution is not available or not possible, then you may
+  look for fixes in the paths."). Before accepting a finding as a fix:
+  1. Ask whether it is one instance of a class: search the diff and the
+     code it reaches for the same helper, seam or shape of input.
+  2. Fix the class at its shared rule, with one test at the root that
+     covers the class.
+  3. Before pushing, check every caller and consumer of that rule. A path
+     the root fix would change wrongly keeps its own handling, and the
+     reply says so.
+  4. Patch the path alone only when there is no root, or the root is out
+     of the PR's reach, and say why.
+  5. Every reply on a finding names which it was: "Root fix: <rule>,
+     covers <paths>" or "Path fix: <reason>".
+  6. A root fix larger than the PR goes into this PR when the class
+     touches funds or security. Otherwise fix this instance, open an issue
+     for the root (the triage gate's deferral), and say so in the reply.
+  The round-15 scout above stays as the backstop. The rule for designs and
+  reviews is in [`AGENTS.md`](AGENTS.md) under "Root fix first".
 - **High-risk PRs** (contracts, fund-moving paths): run an
   independent adversarial self-review BEFORE Codex round 1 so the
   loop starts from a cleaner base. Not required for app/test-infra

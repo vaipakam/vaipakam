@@ -8,7 +8,9 @@
 #   workspaces             (required, ~2-3 min) ┬─ cheap fail-fast
 #   analyze-jstypescript   (informational, ~2 min) ┘  gates
 #     ↓
-#   contracts-fast (required, ~65 min cold) ← runs FOUNDRY_PROFILE=cifast:
+#   contracts-build → contracts-checks + one contracts-deploy-suite per chunk
+#     ↓                 (the work of contracts-fast, split; all cifast)
+#   contracts-fast (required; the verdict)  ← FOUNDRY_PROFILE=cifast covers:
 #       ↓                                     src + script + test/deploy/**
 #       │                                     + test/scenarios/** + setup +
 #       │                                     mocks. Compile-only sample of
@@ -51,12 +53,14 @@
 #
 # Jobs:
 #
-#   contracts-fast    `bash contracts/script/predeploy-check.sh` (no
+#   contracts-fast    the verdict over contracts-build, contracts-checks and
+#                     every contracts-deploy-suite, which between them run
+#                     `bash contracts/script/predeploy-check.sh` (no
 #                     `--full`) + `forge test --match-path "test/scenarios/*.t.sol"`
 #                     — forge build under FOUNDRY_PROFILE=cifast + deploy-
 #                     sanity suite (`test/deploy/*`) + positive-flow
 #                     scenarios + ABI-in-sync check + shell-script lint.
-#                     ~65 min cold, solc peak under 10 GB (#2712). Catches deploy-
+#                     Solc peak under 10 GB (#2712). Catches deploy-
 #                     blocker regression classes (#66 size, #71 selector
 #                     coverage, #72 ownership, #75 ABI, #69 facet-count)
 #                     plus the positive-flow happy paths.
@@ -163,6 +167,17 @@ on:
     # end-of-step per CLAUDE.md policy.
     - cron: '17 6 * * 1'   # Mondays 06:17 UTC (inherited slot)
   workflow_dispatch:
+    inputs:
+      diff_against_main:
+        # The bot pull requests (translations, release notes) are opened
+        # with the workflow token, which starts no pull_request run, so
+        # their workflows dispatch this one on the bot branch. With this
+        # set, the run judges the branch's changes against its merge base
+        # with main, as a pull request's run would, instead of running the
+        # whole graph. Ignored on main.
+        description: 'Judge the branch against its merge base with main (as a PR run would)'
+        type: boolean
+        default: false
 
 concurrency:
   # Per-ref serialisation — a new push to the same branch cancels the previous
@@ -260,6 +275,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          DISPATCH_DIFF_AGAINST_MAIN: ${{ inputs.diff_against_main }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
@@ -299,8 +315,16 @@ jobs:
           # safety-net behaviour (catches submodule drift, dep-bump-
           # triggered failures, new CodeQL-pack rules); manual dispatch
           # is the operator saying "run the full thing now anyway".
+          # A dispatch asked to diff against main on a branch other than
+          # main falls through to the branch comparison below instead.
+          DISPATCH_DIFF=false
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] \
+              && [ "${DISPATCH_DIFF_AGAINST_MAIN:-false}" = "true" ] \
+              && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            DISPATCH_DIFF=true
+          fi
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ] \
-              || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              || { [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "$DISPATCH_DIFF" = "false" ]; }; then
             echo "Schedule/manual trigger — treating everything as changed"
             # Every output the jobs below gate on must be set here, or the
             # weekly safety net silently skips that job while reporting
@@ -436,7 +460,7 @@ jobs:
           # already matched), the error-raisers derivation (#3916), and for the
           # restore converter, which the indexer's table-classification guard
           # imports (#1481).
-          WORKSPACES_RE='^(apps/|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-vault-arrival\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
+          WORKSPACES_RE='^(apps/|packages/|ops/chain-checker/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-collateral-reads\.mjs$|contracts/script/check-intent-reads\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-vault-arrival\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$WORKSPACES_RE"; then
             echo "workspaces=true" >> "$GITHUB_OUTPUT"
           else
@@ -465,9 +489,10 @@ jobs:
           # whole value is that its hostile-input rejections actually
           # fire — so the suite runs in CI, not only on the operator's
           # machine.
-          # The converter reads the stored signed-offer rule from packages/lib
-          # (#1481), so a change to that module re-runs its suite too.
-          OFFCHAIN_ARCHIVE_RE='^(ops/offchain-data-warm/|packages/lib/src/signedOfferWire\.(mjs|d\.mts)$|\.github/workflows/ci\.yml$)'
+          # The converter reads its stored-row rules from plain modules in
+          # packages/lib (#1481, #4944 r4), and its suite builds its schemas
+          # from the indexer's migrations, so a change to either re-runs it.
+          OFFCHAIN_ARCHIVE_RE='^(ops/offchain-data-warm/|packages/lib/src/(signedOfferWire|accountSignatureShape|cadenceTerm|clock|loanOrphanRelated)\.(mjs|d\.mts)$|apps/indexer/migrations/|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$OFFCHAIN_ARCHIVE_RE"; then
             echo "offchain_archive=true" >> "$GITHUB_OUTPUT"
           else
@@ -539,10 +564,11 @@ jobs:
         with:
           category: '/language:javascript-typescript'
 
-  # contracts-fast is the only forge job in this workflow (post-#296;
+  # contracts-fast is the only forge gate in this workflow (post-#296;
   # contracts-full + gas-snapshot were removed when CI's policy locked
   # to "no full regression on GitHub — runs locally at end-of-step").
-  # Under FOUNDRY_PROFILE=cifast the job compiles src + script +
+  # It is one gate in four parts (split 2026-12-22; see "Why it is split"
+  # below). Under FOUNDRY_PROFILE=cifast they compile src + script +
   # test/deploy/** + test/scenarios/** + setup + mocks, then runs the
   # deploy-sanity suite + the positive-flow scenarios at runtime. The
   # build's just-saved cache is restored by slither; build-docs is
@@ -550,9 +576,14 @@ jobs:
   #
   #   detect-changes
   #     ↓
-  #   contracts-fast (FOUNDRY_PROFILE=cifast, ~65 min cold, solc peak
-  #                    under 10 GB, required gate; #2712)
-  #     ↓ (cache saved at job end → slither restores; the needs: edge
+  #   contracts-build (forge build --skip test; saves the forge cache)
+  #     ↓ restore that cache:
+  #   ├── contracts-checks        (every predeploy step but 2, the
+  #   │                            scenarios, the deploy smoke)
+  #   └── contracts-deploy-suite  (step 2, one job per chunk)
+  #     ↓
+  #   contracts-fast (required gate: passes only when all of them passed)
+  #     ↓ (slither restores contracts-build's cache; the needs: edge
   #     ↓  to build-docs is ordering-only)
   #   ├── build-docs (informational; self-contained under quick — #1493)
   #   └── slither    (informational; cifast, warm via the shared cache)
@@ -572,14 +603,15 @@ jobs:
   #                    before cutover.
   #
   # Cache-save / restore mechanics: `actions/cache` saves at job END
-  # (post-action hook fires when the job finishes). slither restores
-  # that just-saved cache by key — both jobs share the identical
+  # (post-action hook fires when the job finishes). Only contracts-build
+  # saves; contracts-checks, contracts-deploy-suite and slither restore
+  # that just-saved cache by key — all of them share the identical
   # content-based cache key + the `cifast` foundry profile (so what
-  # contracts-fast saved is exactly what slither reads). build-docs
+  # contracts-build saved is exactly what they read). build-docs
   # does NOT restore it (#1493): `forge doc` runs its own solc pass
   # under `quick` and never read the shared artifacts.
-  contracts-fast:
-    name: contracts-fast (forge + predeploy-check)
+  contracts-build:
+    name: contracts build (cifast)
     # Fail-fast ordering: gate the expensive forge build on the cheap
     # workspaces typecheck. If workspaces FAILS, there's no point
     # burning the cold forge build's ~10 min just to surface a second
@@ -616,6 +648,9 @@ jobs:
       && needs.detect-changes.outputs.contracts == 'true'
       && needs.workspaces.result != 'failure'
     runs-on: ubuntu-latest
+    # The timeouts below are per part. What follows is the history of the
+    # single job this was.
+    #
     # Timeout reduced 45 → 15 min after #290 narrowed `contracts-fast`'s
     # scope. Under the `cifast` foundry profile this job now compiles
     # src/ + script/ + test/deploy/** + test/scenarios/** + test/mocks/**
@@ -668,7 +703,17 @@ jobs:
     # step 1 (456 files) and 66 min for step 2's four chunks (20, 27, 17
     # and 0 min). Every test passed; it was cancelled at 120 min inside
     # step 4's ABI parity, the same way, twice.
-    timeout-minutes: 180
+    #
+    # Why it is split (2026-12-22): a cold run of wave 9 was still inside
+    # predeploy-check.sh after 130 of those 180 minutes. Each raise bought a
+    # month, and a job that hits its limit saves no cache, so the rerun is as
+    # cold as the first. Now this job does the build alone and saves the
+    # cache as soon as it ends; what follows starts from it in parallel, and
+    # the deploy-sanity suite gains a job, not minutes, when it gains a chunk.
+    # Nothing is dropped: contracts-fast below passes only when every part did.
+    timeout-minutes: 90
+    outputs:
+      deploy-chunks: ${{ steps.chunks.outputs.globs }}
     # #290 — every forge invocation in this job runs under the
     # narrow-scope `cifast` profile defined in `contracts/foundry.toml`.
     # It cut peak RSS from ~17.7 GB to ~3.2 GB when it was written. Growth
@@ -690,8 +735,9 @@ jobs:
       - name: Install Foundry
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
         with:
-          # PINNED, not `stable` (#2603), and in lockstep with the other job
-          # that shares this forge cache (contracts-fast and slither). Foundry
+          # PINNED, not `stable` (#2603), and in lockstep with the other jobs
+          # that share this forge cache (contracts-checks,
+          # contracts-deploy-suite and slither). Foundry
           # v1.8.4 stopped reusing the `forge build --skip test` artifacts in a
           # later `forge test`: after a cold step-1 build, the deploy-sanity
           # compile takes 469 files on v1.8.4-v1.8.6 against 33 on v1.8.3 and
@@ -756,18 +802,67 @@ jobs:
           restore-keys: |
             forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-
 
-      # `predeploy-check.sh` without `--full` runs:
-      #   - forge build
-      #   - the deploy-sanity suite (`test/deploy/*`), in chunks of 16
-      #     suites so its compile fits this runner (#2712)
-      #   - shell-script lint on deploy-*.sh
-      #   - per-facet ABI-in-sync check
-      # The deploy-sanity suite covers exactly the regression classes that
-      # would block a deploy at `--broadcast` time (EIP-170 size, selector
-      # coverage + ownership, deploy integration, ABI freshness). The full
-      # 2,012-test regression is operator-local at end-of-step (no longer
-      # in CI post-#296; see CLAUDE.md "Executing forge" + memory
-      # `feedback_no_local_forge_builds.md`).
+      # The deploy-sanity suite's chunks, from the script that runs them on a
+      # deploy machine, so CI's list and that one cannot differ. It fails on
+      # an empty list or on a suite no chunk would reach.
+      - name: List the deploy-sanity chunks
+        id: chunks
+        run: |
+          set -euo pipefail
+          list="$(bash script/predeploy-check.sh --list-deploy-chunks)"
+          printf '%s\n' "$list"
+          echo "globs=$(printf '%s\n' "$list" | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+      # predeploy-check.sh step 1, exactly: see its comment for `--skip test`.
+      - name: Build
+        run: forge build --skip test
+
+  # Every step of predeploy-check.sh except the deploy-sanity suites, then the
+  # positive-flow scenarios and the deploy smoke.
+  contracts-checks:
+    name: contracts checks (predeploy steps + scenarios + smoke)
+    needs: [detect-changes, contracts-build]
+    if: |
+      !cancelled()
+      && needs.contracts-build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      FOUNDRY_PROFILE: cifast
+    defaults:
+      run:
+        working-directory: contracts
+
+    steps:
+      - name: Checkout (with submodules — chainlink-evm, OZ, diamond-3, etc.)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
+        with:
+          version: v1.8.3  # in lockstep with contracts-build, which says why
+
+      - name: Snapshot submodule SHAs (for content-based cache key)
+        working-directory: contracts
+        run: git submodule status --recursive > .submodule-state
+
+      - name: Restore the build contracts-build saved
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
+
+      # `predeploy-check.sh` without `--full` runs the build, the source and
+      # storage guards, the shell-script lint and the per-facet ABI check.
+      # `--without-deploy-suites` leaves out the deploy-sanity suite
+      # (`test/deploy/*`: EIP-170 size, selector coverage + ownership, deploy
+      # integration), which contracts-deploy-suite runs in full.
+      #
       # #1274 / #2092 — the storage-layout guard (predeploy-check step 1b)
       # compares this tree's layout against the BASE's committed golden file,
       # so an in-place-upgrade-breaking change fails here instead of
@@ -803,8 +898,8 @@ jobs:
           echo "STORAGE_LAYOUT_HONOUR_ACKS=1" >> "$GITHUB_ENV"
           echo "Comparing against the layout committed at $BASE_SHA."
 
-      - name: Pre-deploy check (deploy-sanity suite)
-        run: bash script/predeploy-check.sh
+      - name: Pre-deploy check (all but the deploy-sanity suites)
+        run: bash script/predeploy-check.sh --without-deploy-suites
 
       # #290 — also run the positive-flow scenarios at runtime. The
       # `cifast` profile already COMPILES them, but predeploy-check.sh
@@ -856,13 +951,91 @@ jobs:
               --rpc-url http://127.0.0.1:8545 --broadcast --slow
           test "$(cast call "$DIAMOND" 'paused()(bool)' --rpc-url http://127.0.0.1:8545)" = "false"
 
-      # The #1221 `forge-out-<sha>` workflow-artifact upload that sat
-      # here was REMOVED in #1493: its only download-artifact consumer
-      # was build-docs' warm step (gone — `forge doc` never read the
-      # artifacts), and slither warms itself from the `actions/cache`
-      # entry this job's cache post-action saves at job end — it never
-      # downloaded the artifact. Uploading out/+cache for nobody cost
-      # transfer time on every contracts-touching run.
+  # predeploy-check.sh step 2, one job per chunk. The build comes first: on
+  # v1.8.3 a chunk then compiles about 33 files instead of the whole tree
+  # (#2603), and with the cache restored it is a no-op.
+  contracts-deploy-suite:
+    name: contracts deploy suite ${{ strategy.job-index }}
+    needs: [contracts-build]
+    if: |
+      !cancelled()
+      && needs.contracts-build.result == 'success'
+    runs-on: ubuntu-latest
+    # The longest chunk measured is 28 min; the rest is room for a missing
+    # cache, when this job pays the build again.
+    timeout-minutes: 120
+    strategy:
+      # Every chunk runs even when one fails, so one red run names them all.
+      fail-fast: false
+      matrix:
+        glob: ${{ fromJSON(needs.contracts-build.outputs.deploy-chunks) }}
+    env:
+      FOUNDRY_PROFILE: cifast
+    defaults:
+      run:
+        working-directory: contracts
+
+    steps:
+      - name: Checkout (with submodules — chainlink-evm, OZ, diamond-3, etc.)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
+        with:
+          version: v1.8.3  # in lockstep with contracts-build, which says why
+
+      - name: Snapshot submodule SHAs (for content-based cache key)
+        working-directory: contracts
+        run: git submodule status --recursive > .submodule-state
+
+      - name: Restore the build contracts-build saved
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: forge-${{ runner.os }}-${{ hashFiles('contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
+
+      - name: Build
+        run: forge build --skip test
+
+      # `-vv` prints FacetSizeLimitTest's headroom report, which always passes.
+      - name: Run this chunk
+        env:
+          GLOB: ${{ matrix.glob }}
+        run: |
+          echo "chunk: $GLOB"
+          forge test --match-path "$GLOB" -vv
+
+  # The required check, under the name the `Protect main` ruleset lists.
+  # `always()`: a skipped required check counts as PASSED, so this job must
+  # run and fail when a part failed, timed out or was cancelled. It skips only
+  # where the single job used to: no contracts change, or workspaces failed
+  # (itself required, so that red blocks the merge).
+  contracts-fast:
+    name: contracts-fast (forge + predeploy-check)
+    needs: [detect-changes, workspaces, contracts-build, contracts-checks, contracts-deploy-suite]
+    if: |
+      always()
+      && needs.detect-changes.outputs.contracts == 'true'
+      && needs.workspaces.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A matrix's result is `success` only when every one of its jobs passed.
+      - name: Every part passed
+        env:
+          BUILD: ${{ needs.contracts-build.result }}
+          CHECKS: ${{ needs.contracts-checks.result }}
+          SUITES: ${{ needs.contracts-deploy-suite.result }}
+        run: |
+          echo "contracts-build: $BUILD"
+          echo "contracts-checks: $CHECKS"
+          echo "contracts-deploy-suite: $SUITES"
+          [ "$BUILD" = success ] && [ "$CHECKS" = success ] && [ "$SUITES" = success ]
 
   # ── slither ────────────────────────────────────────────────────────────
   # Folded into ci.yml so it shares the SAME foundry build that
@@ -925,7 +1098,7 @@ jobs:
         uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
         with:
           # PINNED, not `stable` (#2603), and in lockstep with the other job
-          # that shares this forge cache (contracts-fast and slither). Foundry
+          # that shares this forge cache (the contracts-* jobs and slither). Foundry
           # v1.8.4 stopped reusing the `forge build --skip test` artifacts in a
           # later `forge test`: after a cold step-1 build, the deploy-sanity
           # compile takes 469 files on v1.8.4-v1.8.6 against 33 on v1.8.3 and
@@ -954,9 +1127,9 @@ jobs:
       # Same cache key shape as contracts-fast — post-#1493 the shared
       # cache's sole downstream consumer IN THIS WORKFLOW
       # (mainnet-gate.yml also restores the same key on release runs).
-      # contracts-fast saved this at its job end; this job restores
+      # contracts-build saved this at its job end; this job restores
       # it, so slither's forge build hits warm artifacts.
-      - name: Restore forge artifacts (warm from contracts-fast)
+      - name: Restore forge artifacts (warm from contracts-build)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -1330,6 +1503,17 @@ jobs:
             echo "docs/CanonicalSpec is not in the tree yet; nothing to check."
           fi
 
+      # The spend-capped Claude API jobs (translations, release-note intros)
+      # and the translation scripts' pure parts. No network, no key.
+      - name: Typecheck — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs typecheck
+
+      - name: Unit tests — packages/claude-jobs
+        run: pnpm --filter @vaipakam/claude-jobs test
+
+      - name: Unit tests — packages/i18n (translation scripts)
+        run: pnpm --filter @vaipakam/i18n test
+
       - name: Typecheck — packages/push
         run: pnpm --filter @vaipakam/push typecheck
 
@@ -1347,6 +1531,19 @@ jobs:
 
       - name: Typecheck — apps/app (tsc -b --noEmit + lint + i18n guards)
         run: pnpm --filter @vaipakam/app typecheck
+
+      - name: Alpha06 regression tests and production build
+        run: |
+          pnpm --filter @vaipakam/alpha06 test
+          pnpm --filter @vaipakam/alpha06 build
+
+      # The shared wallet-list format both alpha05 and alpha06 import (#4811,
+      # #4834): its own typecheck and tests, so a change to it is checked
+      # where it is made, whichever app consumes it.
+      - name: Typecheck and tests — packages/wallet-lists
+        run: |
+          pnpm --filter @vaipakam/wallet-lists typecheck
+          pnpm --filter @vaipakam/wallet-lists test
 
       - name: Typecheck — apps/alpha05 (tsc -b --noEmit + lint + word-budget guard)
         run: pnpm --filter @vaipakam/alpha05 typecheck
@@ -1663,6 +1860,42 @@ jobs:
         run: node packages/lib/scripts/check-public-docs-wording.mjs
 
   # -------------------------------------------------------------------
+  # licenses — every file and package against the one license map,
+  # licensing.json (#4447). Un-path-gated and fast: a header can change in any
+  # file, and the grants list may only widen against the base branch.
+  licenses:
+    name: licenses (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 # zizmor: ignore[cache-poisoning]
+        with:
+          node-version: '22'
+
+      # The grants list is compared with the base branch (the pull request's
+      # base, else main). The checker refuses a base it cannot read, so a
+      # failed fetch is a red check, never a skipped comparison.
+      - name: Fetch the base branch
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+        run: git fetch --no-tags --depth=1 origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
+
+      - name: Licenses match licensing.json
+        env:
+          LICENSE_BASE_REF: origin/${{ github.base_ref || 'main' }}
+        run: |
+          node --test licensing/check-licenses.test.mjs
+          node licensing/check-licenses.mjs
+
+  # -------------------------------------------------------------------
   # workflow-lint — the workflows themselves (#3548). Un-path-gated: a
   # workflow change is exactly what it checks, and it is fast.
   #
@@ -1864,6 +2097,25 @@ jobs:
 
       - name: Certificate watch tests
         run: node --test ops/cert-watch/test/*.test.mjs
+
+  # The machine cross-watch (#4429, ops/cross-watch): the silence and
+  # recovery rule, the SSH greeting probe against local servers, and that no
+  # host or token reaches a log. No dependencies and seconds to run, so not
+  # path-gated.
+  cross-watch:
+    name: machine cross-watch (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Cross-watch tests
+        run: node --test ops/cross-watch/test/*.test.mjs
 
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract

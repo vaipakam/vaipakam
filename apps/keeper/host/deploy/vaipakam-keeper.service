@@ -22,6 +22,12 @@ After=network-online.target
 Type=simple
 DynamicUser=yes
 LoadCredential=keeper.env:/etc/vaipakam/keeper.env
+# Chain-only mode (#4850) keeps its record, stay, spend and journal here
+# (/var/lib/vaipakam-keeper), owned by the unit's dynamic user and readable by
+# nobody else. It survives restarts and updates; `env -i` below drops the
+# STATE_DIRECTORY variable, so the keeper names the same path itself.
+StateDirectory=vaipakam-keeper
+StateDirectoryMode=0700
 # Starts only when the units loaded are those of the release it would run:
 # update.sh writes kit-commit once a deploy's units and `current` agree, and
 # removes it while they may not (docs/ops/KeeperMachine.md §1). A refused

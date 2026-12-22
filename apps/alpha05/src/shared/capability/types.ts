@@ -12,7 +12,8 @@ export interface KeeperPassPosture {
   /** The pass's name in the permissionless-steps ledger. */
   pass: string;
   armed: Posture;
-  /** When the keeper health endpoint last reported, or null if never. */
+  /** When the keeper health endpoint last reported (unix seconds), or null
+   *  if never. */
   reportedAt: number | null;
 }
 

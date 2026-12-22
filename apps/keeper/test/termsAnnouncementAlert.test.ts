@@ -5,9 +5,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Alert, DeliveryOutcome } from '../src/alertDelivery';
+import { renderPushAlert } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig } from '../src/env';
 import type { UserThresholds } from '../src/db';
 import {
+  UNREACHABLE_RETRY_SEC,
   WALLETS_PER_RUN,
   alertChain,
   d1TermsAlertStore,
@@ -25,8 +27,9 @@ import {
 import type { KeeperD1 } from '../src/env';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { addr, borrowing, fakeClient, NOW, type WalletState } from './helpers/fakeCommitmentChain';
+import { parseProviderList } from '../src/providers';
 
-const CHAIN = { id: 84532, name: 'Base Sepolia', rpc: 'http://x', diamond: '0x00000000000000000000000000000000000000d1' } as unknown as ChainConfig;
+const CHAIN = { id: 84532, name: 'Base Sepolia', providers: parseProviderList(84532, 'http://x')!, diamond: '0x00000000000000000000000000000000000000d1' } as unknown as ChainConfig;
 
 describe('pendingAnnouncement', () => {
   it('is null when nothing is announced or its date has come', () => {
@@ -58,13 +61,13 @@ describe('dailyBudget', () => {
 });
 
 /** An in-memory store keyed like the D1 one: per announcement (version and
- *  date). `seed.alerted` are wallets seen for the default announcement. */
-function memStore(seed: { alerted?: string[]; deliveredToday?: number } = {}) {
+ *  date). `seed.settled` are wallets seen for the default announcement. */
+function memStore(seed: { settled?: string[]; deliveredToday?: number } = {}) {
   const records: { wallet: string; delivered: boolean }[] = [];
-  const seen = new Map<string, Set<string>>([[`5:${NOW + 86_400}`, new Set(seed.alerted ?? [])]]);
+  const seen = new Map<string, Set<string>>([[`5:${NOW + 86_400}`, new Set(seed.settled ?? [])]]);
   const key = (a: { version: number; effectiveAt: number }) => `${a.version}:${a.effectiveAt}`;
   const store: TermsAlertStore = {
-    alerted: async (_c, _d, a) => new Set(seen.get(key(a)) ?? []),
+    settled: async (_c, _d, a) => new Set(seen.get(key(a)) ?? []),
     deliveredSince: async () => seed.deliveredToday ?? 0,
     record: async (_c, _d, a, wallet, _at, wasDelivered) => {
       records.push({ wallet, delivered: wasDelivered });
@@ -89,7 +92,6 @@ function deps(over: Partial<ChainDeps> & { client: ChainDeps['client'] }, sent: 
     nowSec: NOW,
     run: 0,
     budget: 500,
-    appOrigin: 'https://app.example',
     ...over,
   };
 }
@@ -120,9 +122,9 @@ describe('alertChain', () => {
     expect(r).toMatchObject({ version: 5, looked: 4, sent: 2, current: 1, noCommitments: 1 });
     expect(records).toEqual([{ wallet: A, delivered: true }, { wallet: D, delivered: true }]);
     const toA = sent[0];
-    expect(toA.pushSubscriber).toBe(A);
-    expect(toA.telegram?.message.alert).toEqual({ kind: 'termsAnnounced', version: 5, effectiveAt: NOW + 86_400, offers: true, autoLend: false, instructions: false, plans: false });
-    expect(sent[1].pushSubscriber).toBeNull();
+    expect((toA.push?.subscriber ?? null)).toBe(A);
+    expect(toA.message.alert).toEqual({ kind: 'termsAnnounced', version: 5, effectiveAt: NOW + 86_400, offers: true, autoLend: false, instructions: false, plans: false });
+    expect((sent[1].push?.subscriber ?? null)).toBeNull();
     expect(describeReport(r)).toContain('sent=2');
   });
 
@@ -135,7 +137,7 @@ describe('alertChain', () => {
   });
 
   it('passes over wallets already alerted for this version', async () => {
-    const { store } = memStore({ alerted: [A] });
+    const { store } = memStore({ settled: [A] });
     const client = fakeClient({ wallets: { [A]: { accepted: [], offers: 1 } } });
     const r = await alertChain(CHAIN, deps({ client: client as never, store, subscribers: async () => [sub(A)] }));
     expect(r.idle).toContain('every subscribed wallet has been seen');
@@ -154,7 +156,7 @@ describe('alertChain', () => {
     const sent: Alert[] = [];
     const r2 = await alertChain(CHAIN, deps({ client: later as never, store, subscribers: async () => [sub(A)] }, sent));
     expect(r2.sent).toBe(1);
-    expect((sent[0].telegram?.message.alert as { effectiveAt: number }).effectiveAt).toBe(NOW + 10 * 86_400);
+    expect((sent[0].message.alert as { effectiveAt: number }).effectiveAt).toBe(NOW + 10 * 86_400);
     expect(records).toHaveLength(2);
   });
 
@@ -206,7 +208,7 @@ describe('alertChain', () => {
     });
     const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A)] }, sent));
     expect(r.sent).toBe(1);
-    expect((sent[0].telegram?.message.alert as { instructions: boolean }).instructions).toBe(true);
+    expect((sent[0].message.alert as { instructions: boolean }).instructions).toBe(true);
   });
 
   it('tells a wallet whose only commitment is a signed offer off the book, asking the book once for the batch', async () => {
@@ -219,7 +221,7 @@ describe('alertChain', () => {
     );
     expect(asked).toHaveLength(1);
     expect(r).toMatchObject({ sent: 1, noCommitments: 1 });
-    expect((sent[0].telegram?.message.alert as { offers: boolean }).offers).toBe(true);
+    expect((sent[0].message.alert as { offers: boolean }).offers).toBe(true);
   });
 
   it('tells a wallet whose only commitment is a due-date plan on its own side of a loan', async () => {
@@ -240,8 +242,8 @@ describe('alertChain', () => {
     const r = await alertChain(CHAIN, deps({ client: client as never, subscribers: async () => [sub(A), sub(B), sub(C)] }, sent));
     expect(r.sent).toBe(2);
     expect(r.noCommitments).toBe(1);
-    expect(sent.map((s) => (s.telegram?.message.alert as { plans: boolean }).plans)).toEqual([true, true]);
-    expect(sent[0].text).toContain('runs to its agreed end');
+    expect(sent.map((s) => (s.message.alert as { plans: boolean }).plans)).toEqual([true, true]);
+    expect(renderPushAlert(sent[0].message, { locale: 'en', chainName: 'Base Sepolia', appOrigin: 'https://app.example' }).body).toContain('runs to its agreed end');
   });
 
   it('alerts nothing on a wallet read in part, names what it could not read, and tells the rest', async () => {
@@ -292,12 +294,28 @@ describe('the alert record on its migration DDL', () => {
     await store.record(CHAIN.id, D.toUpperCase(), a, addr(1).toUpperCase(), NOW, true);
     await store.record(CHAIN.id, D, a, addr(1), NOW + 1, false); // the same notice: kept as first written
     await store.record(CHAIN.id, D, a, addr(2), NOW, false);
-    expect([...(await store.alerted(CHAIN.id, D, a))].sort()).toEqual([addr(1), addr(2)]);
+    expect([...(await store.settled(CHAIN.id, D, a, NOW))].sort()).toEqual([addr(1), addr(2)]);
     // The same version announced again with a new date: nobody has heard it.
-    expect([...(await store.alerted(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }))]).toEqual([]);
+    expect([...(await store.settled(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }, NOW))]).toEqual([]);
     expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(1);
     await store.record(CHAIN.id, D, { ...a, effectiveAt: a.effectiveAt + 86_400 }, addr(1), NOW + 2, true);
     expect(await store.deliveredSince(CHAIN.id, D, NOW)).toBe(2);
+  });
+
+  it('tries a wallet no channel reached again later, and one delivered to never', async () => {
+    const { d1 } = createSqliteD1([DDL]);
+    const store = d1TermsAlertStore(d1 as unknown as KeeperD1);
+    const D = CHAIN.diamond as string;
+    await store.record(CHAIN.id, D, a, addr(1), NOW, true);
+    await store.record(CHAIN.id, D, a, addr(2), NOW, false);
+    const later = NOW + UNREACHABLE_RETRY_SEC;
+    expect([...(await store.settled(CHAIN.id, D, a, later))]).toEqual([addr(1)]);
+    // Still unreachable: passed over again from this try. Then reached: for good.
+    await store.record(CHAIN.id, D, a, addr(2), later, false);
+    expect((await store.settled(CHAIN.id, D, a, later + 1)).has(addr(2))).toBe(true);
+    await store.record(CHAIN.id, D, a, addr(2), later + 10, true);
+    expect([...(await store.settled(CHAIN.id, D, a, later + 10 * UNREACHABLE_RETRY_SEC))].sort()).toEqual([addr(1), addr(2)]);
+    expect(await store.deliveredSince(CHAIN.id, D, later)).toBe(1);
   });
 });
 

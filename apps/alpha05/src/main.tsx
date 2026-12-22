@@ -19,6 +19,7 @@ import { FramedRefusal } from './app/FramedRefusal';
 // detection chain has resolved and <html lang>/dir are right by first paint.
 import './i18n';
 import './styles/global.css';
+import './styles/workspace.css';
 
 // A user who keeps the app open across a deploy holds a stale entry that
 // references replaced chunk names; the SPA fallback answers index.html for

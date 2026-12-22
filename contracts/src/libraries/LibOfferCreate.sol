@@ -6,6 +6,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionTokenId} from "./LibPositionTokenId.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibAssetKind} from "./LibAssetKind.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
@@ -18,6 +19,7 @@ import {LibUserVault} from "./LibUserVault.sol";
 import {LibAutoRefinanceCheck} from "./LibAutoRefinanceCheck.sol";
 import {LibRiskAccess} from "./LibRiskAccess.sol";
 import {LibRefinanceRequest} from "./LibRefinanceRequest.sol";
+import {LibDueBy} from "./LibDueBy.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferBookFacet} from "../facets/OfferBookFacet.sol";
 import {CadenceAdmissionFacet} from "../facets/CadenceAdmissionFacet.sol";
@@ -84,7 +86,13 @@ library LibOfferCreate {
         address creator,
         LibVaipakam.CreateOfferParams calldata params
     ) internal returns (LibVaipakam.Offer memory offer) {
-        if (params.durationDays == 0) revert OfferCreateFacet.InvalidOfferType();
+        // #4734 — a borrower request may name a due-by date in place of a
+        // term; it is created with the whole days left to the date
+        // ({LibDueBy.createTerm}) and held to the same longest term as any
+        // other offer. The rest of its rule, including the shortest term, is
+        // applied as it enters the book ({LibDueBy.admitOnBook}).
+        uint256 termDays = LibDueBy.createTerm(params.durationDays, params.dueBy);
+        if (termDays == 0 && params.dueBy == 0) revert OfferCreateFacet.InvalidOfferType();
         // Findings 00025 — ProjectDetailsREADME §2 mandates
         // 1 ≤ durationDays ≤ 365 with on-chain enforcement so external
         // callers can't bypass the frontend validation and create a
@@ -95,8 +103,8 @@ library LibOfferCreate {
         // `ConfigFacet.setMaxOfferDurationDays` within bounded floor
         // / ceiling — defaults to 365 on a fresh deploy.
         uint256 maxDuration = LibVaipakam.cfgMaxOfferDurationDays();
-        if (params.durationDays > maxDuration) {
-            revert OfferCreateFacet.OfferDurationExceedsCap(params.durationDays, maxDuration);
+        if (termDays > maxDuration) {
+            revert OfferCreateFacet.OfferDurationExceedsCap(termDays, maxDuration);
         }
         if (params.amount <= 0) revert IVaipakamErrors.InvalidAmount();
 
@@ -122,6 +130,20 @@ library LibOfferCreate {
         // decision, so the safe state is a refusal.
         LibPositionNFT.requireNotPositionToken(params.collateralAsset);
         LibPositionNFT.requireNotPositionToken(params.lendingAsset);
+
+        // Every asset the offer names must be the kind it is stated to be
+        // (PLT-110), asked here as well as on the deposit: the creator pays in
+        // only one side, and a stake may already be in the vault. A lender-sale vehicle names an open loan's
+        // assets and takes none in, so a lender's exit is never refused here.
+        if (!LibVaipakam.storageSlot().saleVehicleCreate) {
+            LibAssetKind.requireSides(
+                params.assetType,
+                params.lendingAsset,
+                params.collateralAssetType,
+                params.collateralAsset,
+                params.prepayAsset
+            );
+        }
 
         // Per-asset pause (governance-controlled reserve pause).
         LibFacet.requireAssetNotPaused(params.lendingAsset);
@@ -156,6 +178,7 @@ library LibOfferCreate {
         }
 
         _writeOfferFields(offer, creator, params);
+        offer.durationDays = termDays; // #4734 — the term {LibDueBy.createTerm} gave
 
         // T-092 Phase 2b (#506) — refinance-tagged offer must be a
         // Borrower offer + creator must be the current borrower-NFT
@@ -390,7 +413,9 @@ library LibOfferCreate {
             LibCadenceAdmission.Terms({
                 lendingAsset: params.lendingAsset,
                 amount: params.amount,
-                durationDays: params.durationDays,
+                // #4734 — the offer's term (a due-by request's term at
+                // creation); the fill reads the term at fill again.
+                durationDays: offer.durationDays,
                 cadence: cadence,
                 assetType: params.assetType,
                 collateralAssetType: params.collateralAssetType,
@@ -460,6 +485,33 @@ library LibOfferCreate {
         LibVaipakam.CreateOfferParams calldata params,
         LibOfferAdmission.Route route
     ) internal {
+        mintOfferToken(creator, offerId, params.offerType, route);
+
+        // #3242 — the offer enters the book through one host,
+        // {OfferBookFacet.openOfferOnBook}: it applies the two book bounds
+        // (the value floor and the per-wallet open-offer cap, both read from
+        // the row just written), records the offer in the active index and
+        // announces it ({OfferCreated} then {OfferCreatedDetails}, unchanged).
+        // It also admits the rate terms (#3635 A, #3713): the link, and the
+        // warning band on the checked rate with the creator's acknowledgement.
+        // A refusal reverts this whole create.
+        OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);
+    }
+
+
+    /// @notice The opening of {finish} every offer shares, basket offers
+    ///         included (#4537): the protected-account check, the terms' age
+    ///         stamp and the offer's position token.
+    /// @param creator   The offer's creator.
+    /// @param offerId   The recorded offer.
+    /// @param offerType The offer's side.
+    /// @param route     How the offer was posted.
+    function mintOfferToken(
+        address creator,
+        uint256 offerId,
+        LibVaipakam.OfferType offerType,
+        LibOfferAdmission.Route route
+    ) internal {
         // Protected account mode — a locked or retired account posts no offer.
         LibProtectedAccount.requireCanOpen(creator);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -492,21 +544,11 @@ library LibOfferCreate {
                 offer.positionTokenId,
                 offerId,
                 0,
-                params.offerType == LibVaipakam.OfferType.Lender,
+                offerType == LibVaipakam.OfferType.Lender,
                 LibVaipakam.LoanPositionStatus.OfferCreated
             )
         );
         if (!success) revert IVaipakamErrors.NFTMintFailed();
-
-        // #3242 — the offer enters the book through one host,
-        // {OfferBookFacet.openOfferOnBook}: it applies the two book bounds
-        // (the value floor and the per-wallet open-offer cap, both read from
-        // the row just written), records the offer in the active index and
-        // announces it ({OfferCreated} then {OfferCreatedDetails}, unchanged).
-        // It also admits the rate terms (#3635 A, #3713): the link, and the
-        // warning band on the checked rate with the creator's acknowledgement.
-        // A refusal reverts this whole create.
-        OfferBookFacet(address(this)).openOfferOnBook(offerId, route, params.rateFarFromAverageAcknowledged);
     }
 
     /**
@@ -607,7 +649,12 @@ library LibOfferCreate {
         offer.lendingAsset = params.lendingAsset;
         offer.amount = params.amount;
         offer.interestRateBps = params.interestRateBps;
+        // #4734 — a due-by request's term as of creation (what the book
+        // shows) is written over this by its creator ({build} and the basket
+        // creation write the term {LibDueBy.createTerm} gave); every fill
+        // takes its own from {LibDueBy.term}.
         offer.durationDays = params.durationDays;
+        offer.dueBy = params.dueBy;
         offer.assetType = params.assetType;
         offer.tokenId = params.tokenId;
         offer.quantity = params.quantity;
@@ -773,10 +820,10 @@ library LibOfferCreate {
             if (offer.offerType != LibVaipakam.OfferType.Borrower) {
                 revert OfferCreateFacet.ParallelSaleRequiresBorrowerOffer();
             }
-            if (
-                offer.collateralAssetType != LibVaipakam.AssetType.ERC721 &&
-                offer.collateralAssetType != LibVaipakam.AssetType.ERC1155
-            ) {
+            // The creator's own params, which this step has just written
+            // into the value (#4537: the value is not stored yet).
+            LibVaipakam.AssetType cType = params.collateralAssetType;
+            if (cType != LibVaipakam.AssetType.ERC721 && cType != LibVaipakam.AssetType.ERC1155) {
                 revert OfferCreateFacet.ParallelSaleRequiresNFTCollateral();
             }
             // Codex round-8 P2 #4 — mirror the post-time

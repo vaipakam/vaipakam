@@ -87,7 +87,17 @@ test('a stray token is listed apart, closed, as plain text with its address, and
   const list = page.getByTestId('recover-unrecognised');
   await expect(list).toHaveAttribute('data-count', '1', { timeout: 90_000 });
   await expect(list.getByTestId('recover-unrecognised-details')).toHaveAttribute('open', '');
-  await expect(list.getByTestId(`recover-pick-erc20:${tliq.toLowerCase()}:`)).toBeVisible();
+  const heading = page.getByRole('heading', { name: 'Recover an asset' });
+  const why = page.locator('.recover-title-line').getByRole('button', { name: 'Why?' });
+  await expect(heading).toBeVisible();
+  await why.click();
+  await expect(page.getByRole('dialog')).toContainText('Checking your vault does not ask you to sign.');
+  await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', /#recover-adopt$/);
+  await page.keyboard.press('Escape');
+  await expect(why).toBeFocused();
+
+  await list.getByTestId(`recover-pick-erc20:${tliq.toLowerCase()}:`).click();
+  await expect(page.locator('#recover-subject')).toBeFocused();
   await expect(page.getByTestId('recover-subject').getByTestId('recover-figure')).toHaveAttribute('data-state', 'untracked', { timeout: 60_000 });
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(0);

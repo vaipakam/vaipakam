@@ -35,9 +35,9 @@ import { encodePos, type EventLedger, type LedgerPos, type LedgerRow } from '../
 import { SEND_RESERVE_MS } from '../src/runWindow';
 import { memoryScanCursors } from '../src/scanCursors';
 import type { KeeperContext } from '../src/keeper';
-import type { Alert, ChannelResult, DeliveryOutcome } from '../src/alertDelivery';
+import { pushOf, type Alert, type ChannelResult, type DeliveryOutcome } from '../src/alertDelivery';
 import { AgentDiamondMismatch } from '../src/agentClient';
-import { ALERT_NEXT_ITEM, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
+import { ALERT_NEXT_ITEM, ALERT_PAGE, shortDigits, type LockOutcome, type LockRequest, type ProtectedStore, type Subscriber } from '../src/protectedTelegram';
 import { renderTelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
 
 const CHAIN = 84532;
@@ -95,6 +95,9 @@ interface Payout {
   releaseAt: bigint;
   recipient: Address;
   amount: bigint;
+  /** The asset kind and token id the record keeps (ERC-20 and 0 unless set). */
+  kind?: number;
+  tokenId?: bigint;
 }
 
 /** #3379 B2 — each account's vault, where its protected record lives. */
@@ -135,6 +138,16 @@ class FakeDiamond {
   /** Each borrowing's owner; a borrowing in `borrowingUnreadable` fails to read. */
   borrowings = new Map<bigint, Address>();
   borrowingUnreadable = new Set<bigint>();
+  // A vault's signers and its recovery address record (VLT-602 copies).
+  signers = new Map<Address, Address[]>();
+  /** A vault's signers as a read at a past block sees them (the head's
+   *  unless set), and owners whose past state the node no longer keeps. */
+  signersBefore = new Map<Address, Address[]>();
+  pastUnreadable = new Set<Address>();
+  recovery = new Map<Address, { inForce: Address; recovered: boolean }>();
+  recoveryUnreadable = new Set<Address>();
+  /** Payout records whose read fails. */
+  payoutUnreadable = new Set<bigint>();
   codeFails = false;
   /** The co-sign switch-off call lands but applies nothing (a cancel between
    *  the read and the send). */
@@ -162,8 +175,16 @@ class FakeDiamond {
       const owner = this.ownerOfVault(address);
       const r = this.acct(owner);
       switch (functionName) {
-        case 'protectionState':
-          return [r.enabled, r.locked, r.delaySeconds, r.cooldownUntil, r.lockedBy, [], [...(this.allowlist.get(owner) ?? [])]];
+        case 'protectionState': {
+          if (blockNumber !== undefined && this.pastUnreadable.has(owner)) throw new Error('missing trie node');
+          const signers = (blockNumber !== undefined ? this.signersBefore.get(owner) : undefined) ?? this.signers.get(owner) ?? [];
+          return [r.enabled, r.locked, r.delaySeconds, r.cooldownUntil, r.lockedBy, [...signers], [...(this.allowlist.get(owner) ?? [])]];
+        }
+        case 'protectionRecovery': {
+          if (this.recoveryUnreadable.has(owner)) throw new Error('rpc down');
+          const rec = this.recovery.get(owner);
+          return [rec?.inForce ?? ZERO, ZERO, 0n, rec?.recovered ?? false, 0n];
+        }
         case 'vaultOwner':
           return r.retired ? r.controller : owner;
         case 'allowEntry':
@@ -193,8 +214,9 @@ class FakeDiamond {
     }
     switch (functionName) {
       case 'getPendingPayout': {
+        if (this.payoutUnreadable.has(a[0] as bigint)) throw new Error('rpc down');
         const p = ((blockNumber !== undefined ? this.finalPayouts : null) ?? this.payouts).get(a[0]);
-        return { user: p?.user ?? ZERO, kind: 0, state: p?.state ?? 0, cosigned: p?.cosigned ?? false, releaseAt: p?.releaseAt ?? 0n, asset: ASSET, recipient: p?.recipient ?? ZERO, tokenId: 0n, amount: p?.amount ?? 0n, delivered: 0n };
+        return { user: p?.user ?? ZERO, kind: p?.kind ?? 0, state: p?.state ?? 0, cosigned: p?.cosigned ?? false, releaseAt: p?.releaseAt ?? 0n, asset: ASSET, recipient: p?.recipient ?? ZERO, tokenId: p?.tokenId ?? 0n, amount: p?.amount ?? 0n, delivered: 0n };
       }
       case 'payoutNeedsCosign': {
         const p = this.payouts.get(a[0]);
@@ -870,15 +892,20 @@ describe('the Telegram steps', () => {
   let outcomes: DeliveryOutcome[];
   const SENT: DeliveryOutcome = { telegram: 'sent', push: 'off' };
   /** The wallet whose chat a Telegram alert goes to. */
-  const tgTo = (a: Alert) => (a.telegram ? (a.telegram.message.to ?? a.telegram.message.wallet) : null);
+  const tgTo = (a: Alert) => a.message.to ?? a.message.wallet;
   /** The Telegram text the agent renders from the alert's data. */
-  const tgText = (a: Alert) => renderTelegramAlert(a.telegram!.message, { locale: 'en', chainName: String(CHAIN), appOrigin: 'https://app.test' }).text;
+  const tgText = (a: Alert) => renderTelegramAlert(a.message, { locale: 'en', chainName: String(CHAIN), appOrigin: 'https://app.test' }).text;
+  // The Push body the alert seam renders (#4889), whether or not this owner
+  // subscribed: the same renderer the agent writes the chat message with.
+  const pushText = (a: Alert) =>
+    pushOf({ ...a, push: { subscriber: a.push?.subscriber ?? tgTo(a), locale: 'en', chainName: String(CHAIN), ...(a.push?.message ? { message: a.push.message } : {}) } }, 'https://app.test')!.body;
+  const pushTo = (a: Alert) => a.push?.subscriber ?? null;
   const notify = async (a: Alert): Promise<DeliveryOutcome> => {
     sent.push(a);
     trace.push('alert');
-    expect(a.telegram?.diamond, 'every request to the agent names the Diamond').toBe(DIAMOND);
+    expect(a.diamond, 'every request to the agent names the Diamond').toBe(DIAMOND);
     const to = tgTo(a);
-    return outcomes.shift() ?? { telegram: to !== null && store.chats.has(to as Address) ? 'sent' : 'off', push: a.pushSubscriber ? 'sent' : 'off' };
+    return outcomes.shift() ?? { telegram: to !== null && store.chats.has(to as Address) ? 'sent' : 'off', push: a.push ? 'sent' : 'off' };
   };
   // The agent's clock and the chain's agree, as they do to within seconds.
   const NOW_SEC = Number(NOW);
@@ -898,7 +925,7 @@ describe('the Telegram steps', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const run = (lock = true, alerts = true) =>
+  const run = (lock = true, alerts = true, onAlertScan?: () => void) =>
     protectedOnce(CHAIN, DIAMOND, {
       client: d.client(),
       readClient: d.client(),
@@ -906,8 +933,15 @@ describe('the Telegram steps', () => {
       sendDeadline: Number.POSITIVE_INFINITY,
       cursors,
       ledger,
-      telegram: { lock, alerts, store, notify, appOrigin: 'https://app.test', nowSec: () => NOW_SEC },
+      telegram: { lock, alerts, onAlertScan, store, notify, nowSec: () => NOW_SEC },
     });
+  it('reports an empty owner alert scan only when the step reads the ledger', async () => {
+    const scanned = vi.fn();
+    await run(false, false, scanned);
+    expect(scanned).not.toHaveBeenCalled();
+    await run(false, true, scanned);
+    expect(scanned).toHaveBeenCalledOnce();
+  });
   /** A LOCK request from a wallet linked to a chat. */
   const request = (id: number, wallet: Address, ageSec = 10): LockRequest => {
     store.chats.set(wallet, `chat-${wallet}`);
@@ -1008,7 +1042,7 @@ describe('the Telegram steps', () => {
       sendDeadline: deadline,
       cursors,
       ledger,
-      telegram: { lock: true, alerts: false, store, notify, appOrigin: '', nowSec: () => NOW_SEC },
+      telegram: { lock: true, alerts: false, store, notify, nowSec: () => NOW_SEC },
     });
     expect(r.locks!.map((l) => [l.wallet, l.outcome])).toEqual([[ALICE, 'locked']]);
     expect(store.handled.get(1)).toBe('locked');
@@ -1025,7 +1059,7 @@ describe('the Telegram steps', () => {
       sendDeadline: Number.POSITIVE_INFINITY,
       cursors,
       ledger,
-      telegram: { lock: true, alerts: false, store, notify, appOrigin: '', nowSec: () => NOW_SEC },
+      telegram: { lock: true, alerts: false, store, notify, nowSec: () => NOW_SEC },
     });
     expect(r.locks).toEqual([]);
     expect(store.answered).toEqual([]);
@@ -1042,12 +1076,12 @@ describe('the Telegram steps', () => {
     ledger.rows.push({ kind: 'VaultLocked', args: { account: BOB, by: BOB }, blockAt: at, block: 4, log: 0, tx: '0x' }); // no chat, no Push
     ledger.rows.push({ kind: 'VaultLocked', args: { account: ALICE, by: ALICE }, blockAt: NOW_SEC - 7200, block: 5, log: 0, tx: '0x' }); // stale
     const r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 3, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 1 });
+    expect(r.alerts).toEqual({ sent: 3, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 1, copies: 0, copiesMissed: 0 });
     // Telegram is always asked (only the agent knows who linked a chat);
     // Push only for a subscriber.
-    expect(sent.map((a) => [tgTo(a), a.pushSubscriber])).toEqual([[ALICE, ALICE], [ALICE, ALICE], [ALICE, ALICE], [BOB, null]]);
-    expect(sent[0].telegram!.message.alert).toEqual({ kind: 'locked', by: SIGNER });
-    expect(sent[1].telegram!.message.alert).toEqual({
+    expect(sent.map((a) => [tgTo(a), pushTo(a)])).toEqual([[ALICE, ALICE], [ALICE, ALICE], [ALICE, ALICE], [BOB, null]]);
+    expect(sent[0].message.alert).toEqual({ kind: 'locked', by: SIGNER });
+    expect(sent[1].message.alert).toEqual({
       kind: 'payout',
       what: `2.5 USDC (${ASSET.slice(0, 8)}…${ASSET.slice(-6)})`,
       recipient: DEST,
@@ -1057,7 +1091,7 @@ describe('the Telegram steps', () => {
       // LOCK is off in this run, so the payout alert does not suggest it (Codex #3092 r11).
       lockHint: false,
     });
-    for (const a of sent.slice(0, 3)) expect(a.text, 'the Push text is the wording the agent renders').toBe(tgText(a));
+    for (const a of sent.slice(0, 3)) expect(pushText(a), 'the Push text is the wording the agent renders').toBe(tgText(a));
     expect(tgText(sent[0])).toContain(`locked by ${SIGNER}, a wallet allowed to lock it`);
     // The lock settles the borrowings' waiting changes too, and says so.
     expect(tgText(sent[0])).toContain('Every loan waiting to join one of the account\'s borrowings was cancelled too');
@@ -1087,16 +1121,16 @@ describe('the Telegram steps', () => {
     ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '4', loanId: '11', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: at, block: 1, log: 0, tx: '0x' });
     ledger.rows.push({ kind: 'BorrowingGatherQueued', args: { borrowingId: '5', loanId: '12', setBy: SIGNER, effectiveAt: String(effectiveAt) }, blockAt: NOW_SEC - 7200, block: 2, log: 0, tx: '0x' }); // stale: no read
     let r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0 });
+    expect(r.alerts).toEqual({ sent: 0, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
     expect(sent).toEqual([]);
     expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBeUndefined();
     d.borrowingUnreadable.clear();
     r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0 });
-    expect(sent.map((a) => [tgTo(a), a.pushSubscriber])).toEqual([[ALICE, ALICE]]);
-    expect(sent[0].telegram!.message.wallet).toBe(ALICE);
-    expect(sent[0].telegram!.message.alert).toEqual({ kind: 'gather', loanId: 11, borrowingId: 4, by: SIGNER, effectiveAt });
-    expect(sent[0].text).toBe(tgText(sent[0]));
+    expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 1, unsubscribed: 0, copies: 0, copiesMissed: 0 });
+    expect(sent.map((a) => [tgTo(a), pushTo(a)])).toEqual([[ALICE, ALICE]]);
+    expect(sent[0].message.wallet).toBe(ALICE);
+    expect(sent[0].message.alert).toEqual({ kind: 'gather', loanId: 11, borrowingId: 4, by: SIGNER, effectiveAt });
+    expect(pushText(sent[0])).toBe(tgText(sent[0]));
     expect(tgText(sent[0])).toContain('Locking the vault also cancels it');
     expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[1]));
   });
@@ -1116,30 +1150,205 @@ describe('the Telegram steps', () => {
     row('RecoveryClaimRequested', { account: ALICE, recovery: DEST, requestedAt: String(at), runnableAt: String(due), lapsesAt: String(due + 86_400) });
     row('ReadyTopUpRequested', { account: ALICE, asset: ASSET, amount: '2500000', liveAt: String(due) });
     row('ExitInstructionChangeQueued', { borrowingId: '4', owner: ALICE, setBy: SIGNER, settings: {}, effectiveAt: String(due), settingsVersion: '2' });
-    row('RecoveryClaimSettingRequested', { account: ALICE, wait: '0', at: String(due), by: ALICE }); // a zero wait is not a request the vault makes
+    row('RecoveryClaimSettingRequested', { account: ALICE, wait: '0', at: String(due), by: ALICE }); // the classifier states the wait as asked
     const r = await run(false, true);
-    expect(r.alerts).toEqual({ sent: 7, undelivered: 2, retrying: 0, stale: 0, unsubscribed: 0 });
-    const alerts = sent.map((a) => a.telegram!.message.alert);
-    const base = { subject: null, value: null, what: null, effectiveAt: due, lockHint: false };
+    // The switch-on is no step: it alerts nobody and is not counted.
+    expect(r.alerts).toEqual({ sent: 8, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
+    const alerts = sent.map((a) => a.message.alert);
+    const base = {
+      kind: 'protectionStep',
+      phase: 'requested',
+      subject: null,
+      other: null,
+      ref: null,
+      value: null,
+      amount: null,
+      payout: null,
+      exit: null,
+      until: null,
+      effectiveAt: due,
+      lockHint: false,
+    };
     expect(alerts).toEqual([
-      { ...base, kind: 'change', change: 'signerAdd', subject: BOB, by: ALICE },
-      { ...base, kind: 'change', change: 'unlock', by: SIGNER },
-      { ...base, kind: 'change', change: 'delayLower', value: 3 * 86_400, by: ALICE },
-      { ...base, kind: 'change', change: 'cosignOff', by: null },
-      { ...base, kind: 'change', change: 'recoveryClaim', subject: DEST, by: DEST },
-      { ...base, kind: 'change', change: 'readyTopUp', what: `2.5 USDC (${ASSET.slice(0, 8)}…${ASSET.slice(-6)})`, by: ALICE },
-      { ...base, kind: 'change', change: 'exitLoosen', value: 4, by: SIGNER },
+      { ...base, step: 'signerAdd', subject: BOB, by: ALICE },
+      { ...base, step: 'unlock', by: SIGNER },
+      { ...base, step: 'delayLower', value: String(3 * 86_400), by: ALICE },
+      { ...base, step: 'cosignOff', by: null },
+      { ...base, step: 'recoveryClaim', subject: DEST, by: DEST, until: { label: 'claimLapses', at: due + 86_400 } },
+      { ...base, step: 'readyTopUp', subject: ASSET, value: '2500000', amount: `2.5 USDC (${ASSET.slice(0, 8)}…${ASSET.slice(-6)})`, by: ALICE },
+      {
+        ...base,
+        step: 'exitLoosen',
+        value: '4',
+        by: SIGNER,
+        exit: { form: null, levelHf: null, targetHf: null, toleranceBps: null, actInFastMarket: null },
+      },
+      { ...base, step: 'claimSetting', value: '0', by: ALICE },
     ]);
     // Every one goes to the account's manager, on both channels.
-    expect(sent.map((a) => [tgTo(a), a.pushSubscriber])).toEqual(Array(7).fill([ALICE, ALICE]));
-    for (const a of sent) {
-      expect(a.text).toBe(tgText(a));
-      expect(tgText(a)).toContain('a lock ends it');
-    }
-    expect(tgText(sent[0])).toContain(`adding ${BOB} as a signer`);
-    expect(tgText(sent[2])).toContain('lowering the protection delay to 3 days');
-    expect(tgText(sent[6])).toContain('loosening the exit instruction of borrowing #4');
+    expect(sent.map((a) => [tgTo(a), pushTo(a)])).toEqual(Array(8).fill([ALICE, ALICE]));
+    for (const a of sent) expect(pushText(a)).toBe(tgText(a));
     expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[8]));
+  });
+
+  describe('every protection step, as the one classifier reads it (#4890)', () => {
+    const at = NOW_SEC - 30;
+    const soon = NOW_SEC + 86_400;
+    const tx = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+    // A transaction's rows share its block and take the next log indexes, as
+    // the chain writes them; a new transaction starts the next block.
+    const row = (kind: string, args: Record<string, unknown>, txn: number) => {
+      const last = ledger.rows[ledger.rows.length - 1];
+      const same = last !== undefined && last.tx === tx(txn);
+      ledger.rows.push({ kind, args, blockAt: at, block: same ? last.block : (last?.block ?? 0) + 1, log: same ? last.log + 1 : 0, tx: tx(txn) });
+    };
+
+    it('alerts a cancel, a clear, a completed recovery, an owner replacement, a tier raise and a pair consent', async () => {
+      store.chats.set(ALICE, '42');
+      row('SignerChangeCancelled', { account: ALICE, signer: BOB, by: SIGNER }, 1);
+      row('RecoveryAddressCleared', { account: ALICE, recovery: DEST, by: ALICE }, 2);
+      row('AccountRecovered', { account: ALICE, recovery: DEST, by: DEST, role: '3' }, 3);
+      row('PrimaryReplaced', { account: ALICE, newOwner: CAROL, cooldownUntil: String(soon) }, 4);
+      row('VaultRiskTierSet', { vault: ALICE, level: '2', previousLevel: '1', usableFrom: String(soon) }, 5);
+      row('VaultRiskTierSet', { vault: ALICE, level: '1', previousLevel: '2', usableFrom: String(at) }, 6); // a lowering tightens: no step
+      row('IlliquidPairConsentSet', { vault: ALICE, lendAsset: ASSET, collAsset: DEST, consent: true, usableFrom: String(soon) }, 7);
+      row('IlliquidPairConsentSet', { vault: ALICE, lendAsset: ASSET, collAsset: DEST, consent: false, usableFrom: '0' }, 8);
+      const r = await run(false, true);
+      expect(r.alerts).toEqual({ sent: 7, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 0 });
+      const steps = sent.map((a) => {
+        const x = a.message.alert as { step: string; phase: string; subject: string | null; other: string | null; effectiveAt: number | null };
+        return [x.step, x.phase, x.subject, x.other, x.effectiveAt];
+      });
+      expect(steps).toEqual([
+        ['signerChange', 'cancelled', BOB, null, null],
+        ['recoveryClear', 'completed', DEST, null, null],
+        ['recoveryClaim', 'completed', DEST, null, null],
+        ['replacement', 'completed', CAROL, null, null],
+        ['riskTier', 'requested', null, null, soon],
+        ['pairConsent', 'requested', ASSET, DEST, soon],
+        ['pairConsentOff', 'completed', ASSET, DEST, null],
+      ]);
+      expect(sent.every((a) => tgTo(a) === ALICE)).toBe(true);
+      // Only a step that still waits can be ended by a lock.
+      expect(sent.map((a) => (a.message.alert as { lockHint: boolean }).lockHint)).toEqual(Array(7).fill(false));
+      for (const a of sent) expect(tgText(a).length).toBeGreaterThan(0);
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[7]));
+    });
+
+    it('tells a recovery step to the signers and to a recovered account\'s recovery address in force, never offering them LOCK (VLT-602)', async () => {
+      store.chats.set(ALICE, '42');
+      store.chats.set(SIGNER, '43');
+      store.subs.set(`${CHAIN}:${CAROL}`, { push: true, locale: 'en' });
+      d.signers.set(ALICE, [SIGNER, ALICE]); // the manager is not copied
+      d.recovery.set(ALICE, { inForce: CAROL, recovered: true });
+      row('RecoveryAddressRequested', { account: ALICE, recovery: DEST, at: String(soon), by: ALICE }, 1);
+      row('SignerAdded', { account: ALICE, signer: BOB }, 2); // not a recovery step: no copies
+      const r = await run(false, true);
+      expect(r.alerts).toEqual({ sent: 2, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 2, copiesMissed: 0 });
+      expect(sent.map((a) => [tgTo(a), pushTo(a)])).toEqual([
+        [ALICE, null],
+        [SIGNER, null],
+        [CAROL, CAROL],
+        [ALICE, null],
+      ]);
+      // Each copy names the vault it is about.
+      expect(sent.slice(1, 3).every((a) => a.message.wallet === ALICE)).toBe(true);
+      expect(sent.slice(1, 3).every((a) => (a.message.alert as { lockHint: boolean }).lockHint === false)).toBe(true);
+    });
+
+    it('reads a retried replacement whole on the next run, from the cursor\'s own transaction (Codex #4916 r1)', async () => {
+      store.chats.set(ALICE, '42');
+      // One transaction moves the waiting nominee and proposes it again.
+      row('ProtectionRoleChanged', { account: ALICE, role: '2', oldAddr: BOB, newAddr: DEST }, 1);
+      row('ReplacementProposed', { account: ALICE, nominee: DEST, by: SIGNER, round: '2' }, 1);
+      outcomes = [{ telegram: 'retry', push: 'off' }];
+      const first = await run(false, true);
+      expect(first.alerts).toMatchObject({ sent: 0, retrying: 1 });
+      // The role change was passed over as part of the step: the cursor is on it.
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[0]));
+      sent = [];
+      await run(false, true);
+      expect(sent.map((a) => [a.message.alert.kind, (a.message.alert as { phase?: string }).phase])).toEqual([['protectionStep', 'replaced']]);
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[1]));
+    });
+
+    it('states a released NFT payout by the kind and token id its record keeps (Codex #4916 r1)', async () => {
+      store.chats.set(ALICE, '42');
+      d.payouts.set(9n, { user: ALICE, state: 2, cosigned: false, releaseAt: NOW - 1n, recipient: DEST, amount: 1n, kind: 1, tokenId: 77n });
+      row('PayoutReleased', { account: ALICE, id: '9', asset: ASSET, amount: '1', delivered: '1', recipient: DEST }, 1);
+      await run(false, true);
+      expect(sent).toHaveLength(1);
+      const payout = (sent[0].message.alert as { payout: { amount: string; received: string } }).payout;
+      expect(payout.amount).toMatch(/^NFT .* #77$/);
+      expect(payout.received).toMatch(/^NFT .* #77$/);
+    });
+
+    it('keeps a release in its place while its payout record cannot be read', async () => {
+      store.chats.set(ALICE, '42');
+      d.payoutUnreadable.add(9n);
+      row('PayoutReleased', { account: ALICE, id: '9', asset: ASSET, amount: '5', delivered: '5', recipient: DEST }, 1);
+      const r = await run(false, true);
+      expect(sent).toEqual([]);
+      expect(r.unread.get('alert:9')).toMatch(/the asset of payout 9/);
+      expect(cursors.rows.has(ALERT_NEXT_ITEM)).toBe(false);
+    });
+
+    it('tells the signers who stood before the step, when the step itself cleared them (Codex #4916 r2)', async () => {
+      store.chats.set(ALICE, '42');
+      store.chats.set(SIGNER, '43');
+      // A switch-off empties the signer list, then drops the pending recovery address.
+      d.signers.set(ALICE, []);
+      d.signersBefore.set(ALICE, [SIGNER]);
+      row('RecoveryAddressDropped', { account: ALICE, recovery: DEST }, 1);
+      const r = await run(false, true);
+      expect(r.alerts).toMatchObject({ sent: 1, copies: 1, copiesMissed: 0 });
+      expect(sent.map((a) => tgTo(a))).toEqual([ALICE, SIGNER]);
+    });
+
+    it('tells the signers at the head and counts the rest missed when the state before the step is gone', async () => {
+      store.chats.set(ALICE, '42');
+      store.chats.set(SIGNER, '43');
+      d.signers.set(ALICE, [SIGNER]);
+      d.pastUnreadable.add(ALICE);
+      row('RecoveryAddressCleared', { account: ALICE, recovery: DEST, by: ALICE }, 1);
+      const r = await run(false, true);
+      expect(r.alerts).toMatchObject({ sent: 1, copies: 1, copiesMissed: 1 });
+      expect(r.unread.get('alert')).toMatch(/signers before block/);
+    });
+
+    it('sends the owner its alert and counts the copies missed when the signers cannot be read', async () => {
+      store.chats.set(ALICE, '42');
+      d.recoveryUnreadable.add(ALICE);
+      row('RecoveryAddressCleared', { account: ALICE, recovery: DEST, by: ALICE }, 1);
+      const r = await run(false, true);
+      expect(r.alerts).toEqual({ sent: 1, undelivered: 0, retrying: 0, stale: 0, unsubscribed: 0, copies: 0, copiesMissed: 1 });
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[0]));
+    });
+
+    it('drops a role change that restates a step of the same transaction, and alerts one that stands alone', async () => {
+      store.chats.set(ALICE, '42');
+      row('PrimaryReplaced', { account: ALICE, newOwner: CAROL, cooldownUntil: String(soon) }, 1);
+      row('ProtectionRoleChanged', { account: ALICE, role: '0', oldAddr: ALICE, newAddr: CAROL }, 1);
+      row('ProtectionRoleChanged', { account: ALICE, role: '1', oldAddr: BOB, newAddr: SIGNER }, 2);
+      const r = await run(false, true);
+      expect(r.alerts.sent).toBe(2);
+      expect(sent.map((a) => (a.message.alert as { step: string }).step)).toEqual(['replacement', 'role']);
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[2]));
+    });
+
+    it('holds back a transaction the page cuts in two, and reads it whole on the next run', async () => {
+      store.chats.set(ALICE, '42');
+      for (let i = 0; i < ALERT_PAGE - 1; i += 1) row('SignerAdded', { account: ALICE, signer: BOB }, 100 + i);
+      row('PrimaryReplaced', { account: ALICE, newOwner: CAROL, cooldownUntil: String(soon) }, 1); // the page's last row
+      row('ProtectionRoleChanged', { account: ALICE, role: '0', oldAddr: ALICE, newAddr: CAROL }, 1); // past the page
+      await run(false, true);
+      expect(sent).toHaveLength(ALERT_PAGE - 1);
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[ALERT_PAGE - 2]));
+      sent = [];
+      await run(false, true);
+      expect(sent.map((a) => (a.message.alert as { step: string }).step)).toEqual(['replacement']);
+      expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[ALERT_PAGE]));
+    });
   });
 
   describe('the LOCK advice in a payout alert', () => {
@@ -1163,9 +1372,9 @@ describe('the Telegram steps', () => {
       queue();
       await run(true, true);
       expect(sent).toHaveLength(1);
-      expect(sent[0].pushSubscriber).toBe(ALICE);
-      expect(sent[0].text).not.toContain('send LOCK');
-      expect(sent[0].text).toContain('lock the vault in the app');
+      expect(pushTo(sent[0])).toBe(ALICE);
+      expect(pushText(sent[0])).not.toContain('send LOCK');
+      expect(pushText(sent[0])).toContain('lock the vault in the app');
     });
 
     it('gives the app-only advice when the owner has not granted the keeper the lock', async () => {
@@ -1190,7 +1399,7 @@ describe('the Telegram steps', () => {
     ledger.rows.push({ kind: 'PayoutQueued', args: { account: ALICE, id: '9', asset: ASSET, kind: '0', tokenId: '0', amount: '2500000', recipient: DEST, releaseAt: String(NOW_SEC + 3600) }, blockAt: at, block: 3, log: 0, tx: '0x' });
     const r = await run(true, true); // LOCK on: only the retirement withholds the advice
     expect(r.alerts!.sent).toBe(3);
-    expect(sent.map((a) => [tgTo(a), a.telegram!.message.wallet, a.pushSubscriber])).toEqual([[BOB, ALICE, BOB], [BOB, ALICE, BOB], [BOB, ALICE, BOB]]);
+    expect(sent.map((a) => [tgTo(a), a.message.wallet, pushTo(a)])).toEqual([[BOB, ALICE, BOB], [BOB, ALICE, BOB], [BOB, ALICE, BOB]]);
     // The text still names the vault, and a lock by its controller is the owner's own.
     expect(tgText(sent[0])).toContain(ALICE.slice(0, 6));
     expect(tgText(sent[0])).not.toContain('a wallet allowed to lock it');
@@ -1205,9 +1414,9 @@ describe('the Telegram steps', () => {
     const max = (2n ** 256n - 1n).toString();
     ledger.rows.push({ kind: 'PayoutQueued', args: { account: ALICE, id: '9', asset: ASSET, kind: '2', tokenId: max, amount: '1', recipient: DEST, releaseAt: String(NOW_SEC + 3600) }, blockAt: NOW_SEC - 30, block: 1, log: 0, tx: '0x' });
     await run(false, true);
-    const alert = sent[0].telegram!.message.alert as { what: string };
+    const alert = sent[0].message.alert as { what: string };
     expect(alert.what).toBe(`1 × ${ASSET.slice(0, 8)}…${ASSET.slice(-6)} #1157920892…3129639935`);
-    expect(sent[0].text).toContain('#1157920892…3129639935');
+    expect(pushText(sent[0])).toContain('#1157920892…3129639935');
   });
 
   it('shortens only a number too long to show whole', () => {
@@ -1237,7 +1446,7 @@ describe('the Telegram steps', () => {
       sendDeadline: Number.POSITIVE_INFINITY,
       cursors,
       ledger,
-      telegram: { lock: true, alerts: false, store, notify, appOrigin: '', nowSec: () => NOW_SEC },
+      telegram: { lock: true, alerts: false, store, notify, nowSec: () => NOW_SEC },
     });
     expect(store.polls, 'no key, no poll: the agent stops taking LOCK').toBe(0);
     expect(r.unread.get('lock')).toMatch(/a signing key for this chain/);
@@ -1358,7 +1567,7 @@ describe('the Telegram steps', () => {
       sendDeadline: Date.now() + SEND_RESERVE_MS + 3000,
       cursors,
       ledger,
-      telegram: { lock: true, alerts: true, store, notify: slow, appOrigin: '', nowSec: () => NOW_SEC },
+      telegram: { lock: true, alerts: true, store, notify: slow, nowSec: () => NOW_SEC },
     });
     const r = await protectedOnce(CHAIN, DIAMOND, opts());
     expect(r.alerts!.sent).toBe(2);
@@ -1390,7 +1599,7 @@ describe('the Telegram steps', () => {
       sendDeadline: Date.now() + SEND_RESERVE_MS + 2000,
       cursors,
       ledger,
-      telegram: { lock: true, alerts: false, store, notify, appOrigin: '', nowSec: () => NOW_SEC },
+      telegram: { lock: true, alerts: false, store, notify, nowSec: () => NOW_SEC },
     });
     expect(d.sent.map((x) => [x.fn, x.args[0]])).toEqual([['lockVaultFor', ALICE], ['releasePayout', 1n]]);
     expect(r.locks!.map((l) => l.wallet)).toEqual([ALICE]);

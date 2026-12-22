@@ -22,7 +22,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  */
 library LibTestCollateralCut {
     function concentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](20);
+        s = new bytes4[](21);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -43,10 +43,11 @@ library LibTestCollateralCut {
         s[17] = CollateralConcentrationFacet.openingStampOutsideBound.selector; // #4475
         s[18] = CollateralConcentrationFacet.openingStampOutsideBoundOf.selector; // #4475
         s[19] = CollateralConcentrationFacet.requireHandoverAdmitted.selector; // #4164 / #4475
+        s[20] = CollateralConcentrationFacet.requireOpeningStampInside.selector; // #4132 / #4475
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](12);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -55,6 +56,10 @@ library LibTestCollateralCut {
         s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
         s[6] = CollateralLienFacet.pledgeRecordStep.selector;
         s[7] = CollateralLienFacet.stateCollateralTerms.selector; // #3379 B3 2c-3c
+        s[8] = CollateralLienFacet.decrementBasketLegLien.selector; // #4537 part B
+        s[9] = CollateralLienFacet.consolidateBasketLegs.selector; // #4537 part B
+        s[10] = CollateralLienFacet.incrementBasketLegLien.selector; // #4537 part B
+        s[11] = CollateralLienFacet.getBasketLien.selector; // #4537 part B
     }
 
     /// @notice `cuts` with both collateral hosts appended.
