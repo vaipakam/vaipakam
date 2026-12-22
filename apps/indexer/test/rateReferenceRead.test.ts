@@ -4,7 +4,7 @@
  * rows of the REAL migrated schema, served through the shared reader.
  */
 import { readFileSync, readdirSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractFunctionRevertedError, type PublicClient } from 'viem';
 import { parseRateCurveAnswer, parseRateCurveHistoryAnswer } from '@vaipakam/lib/rateCurveAnswer';
 import {
@@ -316,6 +316,20 @@ function readingAt(now: number): Extract<ReferenceReading, { kind: 'read' }> {
 }
 
 describe('reference reading: stored on the day', () => {
+  // These tests read the day row for `floor(now / DAY)` after recording
+  // readings an hour or a day either side of `now`. Pin the clock to midday
+  // UTC of the current day so those offsets stay on the day each test means,
+  // whatever hour the suite runs (#4742: it failed every day from 00:00 to
+  // 01:00 UTC). Only Date is faked; timers and fetch run as before.
+  beforeEach(() => {
+    const day = Math.floor(Date.now() / 1000 / DAY);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime((day * DAY + DAY / 2) * 1000);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function seeded() {
     const h = createSqliteD1(migrations());
     return h;

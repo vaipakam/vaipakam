@@ -172,7 +172,7 @@ test('a signed order is filled whole from the desk: the protocol’s preview, te
   await expect(confirm).toBeEnabled();
 
   const sent = flags.sentTransactions;
-  const signed = flags.typedDataRequests.AcceptTerms ?? 0;
+  const signed = flags.typedDataRequests.Accept ?? 0;
   const balance = (token: Hex, who: Hex) => sc.pub.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [who] });
   const makerBefore = await balance(WETH, makerVault);
   await confirm.click();
@@ -182,7 +182,7 @@ test('a signed order is filled whole from the desk: the protocol’s preview, te
   await expect(finish).toContainText('credited to your vault, free to withdraw');
   await expect(finish).toContainText('locked in your vault');
   await expect(finish.locator('a[href^="/positions/"]')).toContainText(/Open loan #\d+/);
-  expect(flags.typedDataRequests.AcceptTerms ?? 0).toBe(signed + 1);
+  expect(flags.typedDataRequests.Accept ?? 0).toBe(signed + 1);
   expect(flags.sentTransactions).toBe(sent + 2);
 
   // The chain agrees: the order is used whole, the maker's vault gave the

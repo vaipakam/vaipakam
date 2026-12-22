@@ -6,6 +6,7 @@
  */
 import { copy } from '../content/copy';
 import type { TokenScreen } from '../contracts/acceptTokenScreen';
+import { gateUnknownText, tokenCheckRunsHere } from '../data/tokenSecurity';
 
 export function TokenScreenBanner({
   screen,
@@ -23,7 +24,7 @@ export function TokenScreenBanner({
               // An errored leg may still carry a STALE prior verdict in
               // `verdict`: report "couldn't check", never the stale text.
               l.errored || l.verdict === undefined
-                ? copy.tokenSecurity.gateUnknown(l.leg)
+                ? gateUnknownText(l.leg)
                 : copy.tokenSecurity.gateBlock(
                     l.leg,
                     (l.verdict.kind === 'block' ? l.verdict.reasons : []).join('; '),
@@ -31,7 +32,8 @@ export function TokenScreenBanner({
             )
             .join(' ')}
         </span>
-        {screen.blocked.some((l) => l.errored) ? (
+        {/* The copy never runs the check, so it offers no retry (#4431). */}
+        {screen.blocked.some((l) => l.errored) && tokenCheckRunsHere() ? (
           <button
             type="button"
             className="btn btn-secondary"

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeErrorResult, type Abi, type Address } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { getDeployment } from '@vaipakam/contracts/deployments';
 import {
   automationNoticesOnce,
   MAX_NOTICES_PER_RUN,
@@ -113,7 +114,9 @@ describe('reasons', () => {
 // ---------------------------------------------------------------------------
 // One chain's run against a fake chain.
 
-const DIAMOND = '0x2c300b26bc15359E7948dA61a1960303772b0335' as Address; // Base Sepolia
+// Base Sepolia's recorded Diamond: the pass finds its PositionNFT in the
+// deployment record, so a fixed address goes stale at the next fresh deploy.
+const DIAMOND = getDeployment(84532)!.diamond as Address;
 const KEEPER = '0x00000000000000000000000000000000000000Ce' as Address;
 
 interface FakeLoan {

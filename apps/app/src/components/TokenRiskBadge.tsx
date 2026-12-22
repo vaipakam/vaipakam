@@ -17,6 +17,7 @@ import { AssetType } from '../lib/types';
 import {
   legVerdictKey,
   needsSecurityCheck,
+  tokenCheckRunsHere,
   type ScreenableLeg,
   type TokenSecurityVerdict,
 } from '../data/tokenSecurity';
@@ -108,7 +109,10 @@ export function OfferRiskBadge({ level }: { level: OfferRiskLevel | null }) {
         ? 'badge-warn'
         : 'badge-neutral';
   return (
-    <span className={`badge ${cls}`} title={text.title}>
+    <span
+      className={`badge ${cls}`}
+      title={level === 'unchecked' && !tokenCheckRunsHere() ? copy.tokenSecurity.copyNotRun : text.title}
+    >
       {text.label}
     </span>
   );

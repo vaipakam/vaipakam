@@ -25,6 +25,7 @@ import { decodeEventLog, type Hex } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
+import { beginFlow } from '../chainOnly/walletReads';
 import { useDiamondWrite } from '../contracts/diamond';
 import { captureTxError } from '../lib/errors';
 import { formatDateTime, formatExactSpan } from '../lib/format';
@@ -98,6 +99,7 @@ export function SharedTopUpCard({
 
   async function send(functionName: 'setSharedTopUp' | 'clearSharedTopUp', args: readonly bigint[]) {
     if (!publicClient || !address || !walletChain) return;
+    const flow = beginFlow();
     setBusy(true);
     setError(null);
     setDone(null);
@@ -109,7 +111,7 @@ export function SharedTopUpCard({
         args: args as unknown as never,
         account: address,
       });
-      const { receipt } = await write(functionName, args);
+      const { receipt } = await write(flow, functionName, args);
       if (functionName === 'clearSharedTopUp') setDone(c.doneOff);
       else setDone(eventIn(receipt.logs, walletChain.diamondAddress, 'SharedTopUpChangeQueued') ? c.doneQueued : c.doneOn);
       setKeepInput(null);

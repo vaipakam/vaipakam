@@ -379,3 +379,42 @@ Additional sources: [November 23](../ReleaseNotes/ReleaseNotes-2026-11-23.md),
   must pass launch checks. Unknown cannot satisfy a gate. Feature activation
   beside flash lending requires a recorded review. Governance launch has no
   urgent approval on production; only restart retains its separate short wait.
+
+## Index disagreement, continuity and loan-clock evidence
+
+- Select the furthest proven index for each network and deployment, using
+  configured order for a tie. Disclose source and reason for selection.
+  Unproven identity cannot establish a current read. With none proven,
+  the primary remains the configured origin with unknown or unavailable
+  freshness. Switching cancels stale reads and refreshes the page. Writes
+  and signed-order books remain at the primary. Secondary market totals
+  can omit signed orders and markets that have only those orders.
+- The book compares indexed offers with chain state and terms including
+  rental payment asset. Disagreement shows the chain value and identifies
+  the changed fields without dropping the row. Pending and failed chain
+  checks label indexed facts as unchecked. When the index and cached book
+  are unavailable, the chain supplies the newest 60 open offers at one
+  block. Show omitted, unread and older rows as limits and exclude
+  loan-bound and takeover requests. Maker Terms and moved-route status
+  remain unknown in that fallback list.
+- Claims fallback uses held and retired position tokens, remembered local
+  records and explicit lookup. State what it can miss. Activity fallback
+  searches the protocol's history backwards in resumable bounded ranges
+  and reports blocks covered and unread events. Wallet-named events and
+  incoming positions can be found. This scan cannot reconstruct amounts
+  or every event linked only by loan. A found seller claim can be checked
+  directly. Signed orders set aside no funds and can be stopped on chain
+  during an index outage or platform pause. Bulk cancellation states its
+  nonce floor and scope, including that other tools can sign above it.
+- Index and reminder passes read the published outage window per network.
+  A grace-end reminder is held if default eligibility cannot be verified.
+  The periodic payment date retains its own clock. A default-rate count
+  includes actual time defaults, liquidations and match liquidations
+  once at the bad end. Waiting fallback, clean repayment and subsequent
+  collection add nothing.
+- Address-plan readiness checks both expected common production addresses
+  and the deployed code. An incomplete plan is unknown. Position metadata
+  names its genuine contract on the network and points only to an approved
+  HTTPS app origin where configured. The token number allocation is
+  network-prefixed on supported fresh deployments, with legacy numbering
+  on unsupported test networks. A familiar picture does not verify a token.

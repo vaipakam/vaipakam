@@ -343,6 +343,29 @@ contract SetupTest is Test {
             InteractionRewardsFacet(address(diamond)).setInteractionLaunchTimestamp(block.timestamp);
         }
     }
+    /// @dev #4829 — answer every asset's effective liquidity tier with
+    ///      `tier` (a selector-wide mock; a per-asset mock of the same read
+    ///      still wins). Test tokens have no pools or confidence readings and
+    ///      read tier 0, which the lowest tier allowed in a basket refuses
+    ///      under every setting (VLT-179).
+    function mockBasketTiers(uint8 tier) internal {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector),
+            abi.encode(tier)
+        );
+    }
+
+    /// @dev #4829 — the basket suites' tier setup: every asset reads tier 1,
+    ///      which keeps tier 0's liquidation line, so the basket figures the
+    ///      suites assert do not move, and the lowest tier allowed in a
+    ///      basket is set to 1, the value the deploy writes on a test network.
+    function admitBasketTiers() internal {
+        mockBasketTiers(1);
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketLowestTier(1);
+    }
+
     function mockOracleLiquidity(
         address asset,
         LibVaipakam.LiquidityStatus status

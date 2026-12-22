@@ -371,6 +371,35 @@
   },
   {
     "type": "function",
+    "name": "topUpLiftsTo",
+    "inputs": [
+      {
+        "name": "borrowingId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "levelHf",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "topUpNowFor",
     "inputs": [
       {

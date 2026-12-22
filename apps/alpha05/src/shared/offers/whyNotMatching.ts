@@ -30,6 +30,8 @@ const MATCH = MatchPreviewFacetABI as Abi;
 /** #3621 — `Offer.lifecycleFlex` bits, as `LibVaipakam` defines them. */
 const LIFECYCLE_FLEX_PARTIAL_REPAY = 1;
 const LIFECYCLE_FLEX_PREPAY_LISTING = 2;
+/** #4733 — a lender's full-term offer that also matches shorter full-term requests. */
+const LIFECYCLE_FLEX_SHORTER_TERM = 4;
 
 /** How many of the closest counterparties are asked for and read. */
 export const NEAREST_ASKED = 5;
@@ -198,15 +200,20 @@ export function gapOf(mine: StoredOffer, theirs: StoredOffer, code: number): Gap
     return { kind: 'code', code };
   }
   if (code === MATCH_CODE.duration) {
-    // The protocol admits a shorter request only when BOTH offers are
-    // pro-rata (#3615): then the lender's term is the longest it lends for.
+    // The protocol admits a shorter request when both offers use the same
+    // interest mode and either both are pro-rata (#3615) or the full-term
+    // lender marked "this term or shorter" (#4733): then the lender's term
+    // is the longest it lends for.
     const [lender, borrower] = lend ? [mine, theirs] : [theirs, mine];
     const bothProRata = !lender.useFullTermInterest && !borrower.useFullTermInterest;
-    if (!bothProRata && !lender.useFullTermInterest && BigInt(offerTermNow(borrower)) < BigInt(offerTermNow(lender))) {
+    const shorterFlex = lender.useFullTermInterest && ((lender.lifecycleFlex ?? 0) & LIFECYCLE_FLEX_SHORTER_TERM) !== 0;
+    const bothFullShorter = shorterFlex && borrower.useFullTermInterest;
+    const upTo = bothProRata || bothFullShorter;
+    if (!upTo && (!lender.useFullTermInterest || shorterFlex) && offerTermNow(borrower) < offerTermNow(lender)) {
       // A shorter term would do but for the interest modes: name that.
       return { kind: 'option', which: 'interest-mode' };
     }
-    return { kind: 'term', theirs: BigInt(offerTermNow(theirs)), mine: BigInt(offerTermNow(mine)), upTo: bothProRata };
+    return { kind: 'term', theirs: BigInt(offerTermNow(theirs)), mine: BigInt(offerTermNow(mine)), upTo };
   }
   if (code === MATCH_CODE.terms) {
     const which = optionGap(mine, theirs);

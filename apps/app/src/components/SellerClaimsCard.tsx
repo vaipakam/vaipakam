@@ -24,6 +24,7 @@ import {
   useSellerWithdrawOutcomes,
   type SellerClaimRow,
 } from '../data/sellerClaims';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** An amount of `asset` as text, or a stated stand-in while its details
  *  load or when they cannot be read. */
@@ -67,6 +68,7 @@ function SellerClaimItem({ row }: { row: SellerClaimRow }) {
   const staleAfterWithdraw = withdrewFrom !== null && withdrewFrom === heldNow;
 
   async function withdraw() {
+    const flow = beginFlow();
     if (!address || !walletChain || !client) return;
     setBusy(true);
     setError(null);
@@ -79,7 +81,7 @@ function SellerClaimItem({ row }: { row: SellerClaimRow }) {
       if (live.kind === 'nothing-yet') throw new Error(copy.sellerClaims.nothingYet);
       if (live.kind === 'refused') throw new Error(live.reason);
       if (live.kind === 'unknown') throw new Error(copy.sellerClaims.checkFailed);
-      await write('claimAsSeller', [BigInt(row.loanId)]);
+      await write(flow, 'claimAsSeller', [BigInt(row.loanId)]);
       setWithdrewFrom(heldNow);
       // Stated by the card, not the row: the row goes once nothing is owed.
       recordWithdrawn(row.loanId);

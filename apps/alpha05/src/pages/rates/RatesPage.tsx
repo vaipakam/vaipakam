@@ -30,6 +30,7 @@ import { assetName, readTokenMeta, type TokenMetaMap } from '../../shared/reads/
 import { IndexerUnavailable } from '../../shared/reads/world/indexerClient';
 import { useWorldRail } from '../../shared/reads/world/WorldRailContext';
 import { FormField } from '../../shared/ui/FormField';
+import { Icon } from '../../shared/ui/Icon';
 import { formatAge, formatUtc, formatUtcDate } from '../../shared/ui/format';
 import { Notice } from '../../shared/ui/Notice';
 import { useNow } from '../../shared/ui/useNow';
@@ -231,7 +232,7 @@ export function RatesView({
           <div className="rates-half">{own}</div>
         </div>
         <details className="rates-how" data-testid="rates-how">
-          <summary>{text('rates.howTitle')}</summary>
+          <summary><Icon meaning="why" size={18} /> {text('rates.howTitle')}</summary>
           <h3>{text('rates.referenceTitle')}</h3>
           <p className="tier-b">{text('rates.howReference')}</p>
           {ready !== null && (
@@ -255,7 +256,6 @@ export function RatesView({
   return (
     <main className="page rates" aria-labelledby="rates-title">
       <h1 id="rates-title">{text('rates.title')}</h1>
-      <p className="tier-a">{text('rates.intro')}</p>
       <div className="rates-pickers">
         <FormField label={text('rates.network')}>
           {({ id }) => (

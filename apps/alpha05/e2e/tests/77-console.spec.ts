@@ -60,7 +60,19 @@ test('with no snapshot the Console reads the chain, names every switch and state
     await expect(switches.locator(`[data-switch="${dark}"]`)).toHaveAttribute('data-state', 'notRead');
   }
   await expect(page.getByTestId('console-pause')).toHaveAttribute('data-pause', 'none');
-  await expect(page.getByTestId('console-subset')).toContainText('Not shown yet');
+  const jumps = page.getByRole('navigation', { name: 'Console sections' });
+  await jumps.getByRole('link', { name: 'Global pause' }).click();
+  await expect(page.getByRole('heading', { name: 'Global pause' })).toBeFocused();
+  await jumps.locator('a[href="#console-settings-title"]').click();
+  await expect(settings.locator('h2')).toBeFocused();
+
+  const limitations = page.getByTestId('console-subset');
+  await expect(limitations).toContainText('Some settings are not shown.');
+  await limitations.getByRole('button', { name: 'Why?' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Not shown yet');
+  await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', /#console-source$/);
+  await page.keyboard.press('Escape');
+  await expect(limitations.getByRole('button', { name: 'Why?' })).toBeFocused();
 
   // Nothing runs off the side of the page, on a phone or a desktop.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

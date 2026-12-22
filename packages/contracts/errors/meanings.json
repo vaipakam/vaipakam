@@ -2214,6 +2214,14 @@
       "actor": "user",
       "message": "One asset in the basket cannot be sold readily enough to back a loan. Remove it from the basket."
     },
+    "BasketLegTierBelowLowest": {
+      "actor": "user",
+      "message": "One asset's liquidity tier is below the lowest tier baskets take now. Remove it from the basket or choose a deeper asset."
+    },
+    "BasketLowestTierOutOfRange": {
+      "actor": "operator",
+      "message": "The lowest tier allowed in a basket must be 1 (thinnest), 2 or 3 (deepest)."
+    },
     "BasketLegTermsInvalid": {
       "actor": "user",
       "message": "A basket asset's terms do not fit the offer: a lender names each asset with a limit above zero and at most 100% and no amount, a borrower names each asset with an amount and no limit."
@@ -2320,6 +2328,22 @@
     "BasketExitTargetUnreachable": {
       "actor": "user",
       "message": "Selling the basket's collateral cannot bring this loan's health up to the instruction's target, so the reduce did not run and nothing was sold. Lower the target, choose the close form, or add collateral."
+    },
+    "BasketBorrowingOneLoan": {
+      "actor": "user",
+      "message": "A basket borrowing with the collateral top-up holds one loan only: this loan would sit beside another, or the borrowing holds no loan to name a leg of."
+    },
+    "ReserveLegInvalid": {
+      "actor": "user",
+      "message": "That asset is not one of the collateral assets of this basket borrowing's loan, or the borrowing is not a basket borrowing."
+    },
+    "ReserveLegInUse": {
+      "actor": "user",
+      "message": "The collateral reserve still holds funds. Withdraw them before naming a different collateral asset for it."
+    },
+    "ReserveLegNotSet": {
+      "actor": "user",
+      "message": "Name which collateral asset this basket borrowing's reserve holds before setting the collateral top-up."
     },
     "BasketLegPriceDistrusted": {
       "actor": "nobody",

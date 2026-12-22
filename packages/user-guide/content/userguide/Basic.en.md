@@ -1025,8 +1025,9 @@ every amount before you collect.
 
 ### Home: Your Loans
 
-Each live loan shows your side, its terms, its collateral and its
-next deadline, the most urgent first. A loan is due on its due
+Home lists your five most urgent live loans, with a link to see the
+rest on Positions. Each shows your side, its terms, its collateral and
+its next deadline. A loan is due on its due
 date. After that a grace period runs, in which the borrower can
 still repay with a late fee. Once the grace period ends, anyone can
 start the default, which settles the loan from the collateral. The
@@ -1045,6 +1046,15 @@ When you both lend and borrow, Home compares the two sides by
 today's value. Loans that cannot be valued, such as NFTs or assets
 with no price, are counted and left out, and Home names the larger
 side only when they could not change the answer.
+
+Above your loans, "Your money at a glance" gives four totals in the
+protocol's unit of account, as of a stated time: free in your vault
+(what you may withdraw now), lent out (principal still owed to you),
+borrowed (what you owe now, interest to date included) and ready to
+claim. Each links to the page where you act on it. An asset with no
+price is never counted as zero: the total says how many assets it left
+out, and a total that could not be read says so instead of showing a
+figure.
 
 <a id="home-faucet"></a>
 

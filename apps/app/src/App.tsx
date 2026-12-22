@@ -122,6 +122,8 @@ const Recover = lazy(() =>
   import('./pages/Recover').then((m) => ({ default: m.Recover })),
 );
 const Help = lazy(() => import('./pages/Help').then((m) => ({ default: m.Help })));
+// #4431 — only the chain-only copy routes here; the hosted app links the marketing site.
+const Terms = lazy(() => import('./pages/Terms').then((m) => ({ default: m.Terms })));
 const LegacyNftPathRedirect = lazy(() =>
   import('./pages/PositionLookup').then((m) => ({ default: m.LegacyNftPathRedirect })),
 );
@@ -277,6 +279,10 @@ export function App() {
         <Route path="/recover" element={<Recover />} />
         <Route path="/faucet" element={<Faucet />} />
         <Route path="/help" element={<Help />} />
+        {/* #4431 ruling C — the copy's own Terms page, with the text it
+            carries and the fingerprint the chain records. */}
+        {__CHAIN_ONLY__ ? <Route path="/terms" element={<Terms />} /> : null}
+        {__CHAIN_ONLY__ ? <Route path="/terms/:version" element={<Terms />} /> : null}
         {/* #1960 — the connected app's own data-rights controls. The
             marketing site's page cannot reach this origin's storage,
             so this is a separate page, not a link to that one. */}

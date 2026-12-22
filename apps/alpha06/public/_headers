@@ -1,0 +1,11 @@
+/*
+  Content-Security-Policy: frame-ancestors https://app.safe.global
+
+/manifest.json
+  Access-Control-Allow-Origin: https://app.safe.global
+  Vary: Origin
+  Cache-Control: public, max-age=0, must-revalidate
+
+/mark.svg
+  Access-Control-Allow-Origin: https://app.safe.global
+  Vary: Origin

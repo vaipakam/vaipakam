@@ -278,7 +278,7 @@ export function MatchingOffers({
 
   return (
     <section className="borrow-section matches" aria-labelledby="borrow-matches">
-      <h2 id="borrow-matches">{text(k.matchesTitle)}</h2>
+      <h2 id="borrow-matches" tabIndex={-1}>{text(k.matchesTitle)}</h2>
       <WhyLink summaryKey={k.offersSummary} detailKey={k.offersWhy} />
       {view.state === 'reading' && <p className="tier-b">{text(k.matchesReading)}</p>}
       {view.state === 'failed' && (

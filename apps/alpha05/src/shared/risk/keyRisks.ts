@@ -14,7 +14,7 @@ import type { AssetClass } from '../offers/assets';
 export const RISKS_PATH = '/risks';
 
 /** The short list, in the order the Terms prompt and the page show it. */
-export const KEY_RISKS: readonly CopyKey[] = ['keyRisks.lose', 'keyRisks.lend', 'keyRisks.borrow', 'keyRisks.software', 'keyRisks.wallet', 'keyRisks.advice'];
+export const KEY_RISKS: readonly CopyKey[] = ['keyRisks.lend', 'keyRisks.borrow', 'keyRisks.software', 'keyRisks.lose', 'keyRisks.wallet', 'keyRisks.advice'];
 
 /** What the risk page adds below the short list. */
 export const MORE_RISKS: readonly CopyKey[] = ['keyRisks.peg', 'keyRisks.feed', 'keyRisks.lentFunds', 'keyRisks.tax', 'keyRisks.thirdParty'];

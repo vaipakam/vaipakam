@@ -2,8 +2,9 @@
   "name": "@vaipakam/app",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
-  "description": "The Vaipakam connected app — app.vaipakam.com. Naive-user-first: intent-first guided flows, Basic/Advanced mode, light/dark theme, mobile-first. Replaced the retired apps/defi surface.",
+  "description": "The Vaipakam connected app \u2014 app.vaipakam.com. Naive-user-first: intent-first guided flows, Basic/Advanced mode, light/dark theme, mobile-first. Replaced the retired apps/defi surface.",
   "engines": {
     "node": ">=22.0.0"
   },
@@ -13,6 +14,8 @@
     "i18n:check": "node scripts/check-hardcoded-strings.mjs",
     "prebuild": "node scripts/generate-seo.mjs",
     "build": "tsc -b tsconfig.build.json && vite build",
+    "build:copy": "VITE_BUILD_MODE=chain-only vite build --outDir dist-copy && node scripts/check-chain-only-copy.mjs dist-copy",
+    "check:copy": "node scripts/check-chain-only-copy.mjs",
     "preview": "vite preview",
     "deploy": "REQUIRE_INDEXER_ORIGIN=1 pnpm run build && node ../../packages/lib/bin/wrangler-deploy.mjs",
     "e2e": "playwright test",

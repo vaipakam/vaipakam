@@ -77,6 +77,7 @@ import {
   formatTokenAmountExact,
   shortAddress,
 } from '../../lib/format';
+import { beginFlow } from '../../chainOnly/walletReads';
 
 const text = copy.desk.signed;
 
@@ -194,6 +195,7 @@ export function SignedFillConfirm({
     Boolean(address) && signed.signer.toLowerCase() === address!.toLowerCase();
 
   async function submit() {
+    const flow = beginFlow();
     if (killed) {
       setError(copy.killSwitch.disabled);
       return;
@@ -315,7 +317,7 @@ export function SignedFillConfirm({
       // Sign the AcceptTerms — the hook re-vets the order live (fill
       // ledger, burned nonce, both time windows on chain time, illiquid
       // legs, risk-terms hash) BEFORE the wallet is asked to sign.
-      const { payload, orderHash } = await signTerms.sign({
+      const { payload, orderHash } = await signTerms.sign(flow, {
         order: o,
         reviewed,
         // #2726 — the token-security verdicts this card showed.
@@ -339,7 +341,7 @@ export function SignedFillConfirm({
             : copy.errors.termsNotAccepted,
         );
       }
-      await ensureAllowance({
+      await ensureAllowance({ flow,
         // The signed-fill path had NO ceiling check before its approval at
         // all (Codex #1703 r3) — only before the final write — so a quote
         // crossing while the taker handled the AcceptTerms prompt could
@@ -413,7 +415,7 @@ export function SignedFillConfirm({
         durationDays: reviewed.durationDays,
         fullTariff,
       });
-      const { hash } = await write('acceptSignedOffer', [
+      const { hash } = await write(flow, 'acceptSignedOffer', [
         signedOfferTypedMessage(o),
         signed.signature,
         // #3327 part 2 — the order's place in the set its maker signed.

@@ -93,6 +93,12 @@ const API_INDEX = {
     },
     {
       method: 'GET',
+      path: '/health/keeper',
+      description:
+        "Whether each automatic keeper pass is on for one network (?chainId= REQUIRED), as the keeper last reported it. `rows` lists one entry per reported pass: `pass` (its name in the permissionless-steps ledger), `armed` (`present` = on, `absent` = the keeper reported it off, `unknown`), `reportedAt` (unix seconds) and `build` (the keeper build, or null). A row not refreshed within max(15 minutes, 3 x the pass's own interval) reads `unknown`, never `present`. A pass with no row is not listed and is unknown, not off. `reportedAt` at the top is the newest row's, or null. Posture only: no keys, addresses or figures. Cached one minute; a 503 means the posture cannot be read.",
+    },
+    {
+      method: 'GET',
       path: '/health/ingest',
       description:
         "Whether scheduled ingest is advancing: per chain, the last block the indexer reached (`lastBlock`), when (`scannedAt`, unix seconds) and `ageSeconds` (negative if the cursor's time is ahead of the indexer's clock — its freshness is then unknown), plus the deployment the chain's rows were indexed from (`deployment`: the Diamond, its `deployBlock`, `adoptedAt`, `resetPending` while a reset is claimed but not landed, with `resetKind` naming it: `diamond-change`, or `rebuild` when the reorg guard found a replaced block and the chain's chain-derived rows are being rebuilt, and `adoptedBlind` when a first pass recorded the Diamond with nothing reset) — null before the indexer has recorded one. A chain is listed from its cursor OR its deployment record: right after a Diamond-change reset it may have a deployment and no cursor yet, and is then stated with `lastBlock`, `scannedAt` and `ageSeconds` null rather than omitted. Plus the schema gate's state for this build (`current`, `pending` naming the unapplied migrations, or `unknown`), and `configured.chains`: the chains this deployment is configured to scan (a deployment and an RPC binding present; secret values are not resolved by this route, so a configured chain whose secret fails stays listed). Facts only — what counts as stale is the caller's to judge. Never cached; a 503 means the state could not be read.",

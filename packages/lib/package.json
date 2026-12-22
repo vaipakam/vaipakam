@@ -2,6 +2,7 @@
   "name": "@vaipakam/lib",
   "private": true,
   "version": "0.0.1",
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "Framework-agnostic shared utilities consumed by every app in the monorepo (apps/app, apps/www, apps/agent, apps/indexer, apps/keeper). Stage 2a scope: multicall (viem helpers), decodeContractError (error normaliser), chainPlatforms (chainId → CoinGecko platform slug), canonicalAssets (per-chain ERC-20 lists), crossDomainPref (parent-domain cookie helper for preference sync across the two surfaces; LANGUAGE-only in practice today — the connected app does not read the theme cookie, see the note in packages/lib/README.md). format + journeyLog are deferred until their Vite-coupled deps (i18n, contracts/config) are extracted.",
   "exports": {
@@ -22,9 +23,21 @@
       "types": "./src/address.ts",
       "default": "./src/address.ts"
     },
+    "./copyright": {
+      "types": "./src/copyright.ts",
+      "default": "./src/copyright.ts"
+    },
     "./basketValue": {
       "types": "./src/basketValue.ts",
       "default": "./src/basketValue.ts"
+    },
+    "./basketTopUp": {
+      "types": "./src/basketTopUp.ts",
+      "default": "./src/basketTopUp.ts"
+    },
+    "./basketTopUpRead": {
+      "types": "./src/basketTopUpRead.ts",
+      "default": "./src/basketTopUpRead.ts"
     },
     "./contacts": {
       "types": "./src/contacts.d.mts",
@@ -49,6 +62,10 @@
     "./gasLimit": {
       "types": "./src/gasLimit.ts",
       "default": "./src/gasLimit.ts"
+    },
+    "./bestEffortGas": {
+      "types": "./src/bestEffortGas.ts",
+      "default": "./src/bestEffortGas.ts"
     },
     "./flashFeesAnswer": {
       "types": "./src/flashFeesAnswer.ts",
@@ -185,6 +202,10 @@
     "./rewardOwnerNotifications": {
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"
+    },
+    "./protectionSteps": {
+      "types": "./src/protectionSteps.d.mts",
+      "default": "./src/protectionSteps.mjs"
     },
     "./termsAlertNotifications": {
       "types": "./src/termsAlertNotifications.d.mts",
@@ -357,6 +378,10 @@
     "./requestCode": {
       "types": "./src/requestCode.ts",
       "default": "./src/requestCode.ts"
+    },
+    "./telegramAlerts/contentRules": {
+      "types": "./src/telegramAlerts/contentRules.ts",
+      "default": "./src/telegramAlerts/contentRules.ts"
     },
     "./telegramAlerts/hfCopy": {
       "types": "./src/telegramAlerts/hfCopy.ts",

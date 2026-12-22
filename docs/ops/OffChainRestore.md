@@ -1575,6 +1575,7 @@ DELETE FROM safety_relayer_send; \
 DELETE FROM keeper_fallback_alert; \
 DELETE FROM terms_alert_sent; \
 DELETE FROM keeper_pass_run; \
+DELETE FROM keeper_machine; \
 DELETE FROM match_availability_episode; \
 DELETE FROM match_availability_report; \
 DELETE FROM match_availability_look_week; \
@@ -1587,6 +1588,7 @@ DELETE FROM keeper_tier_evidence; \
 DELETE FROM keeper_tier_alert; \
 DELETE FROM keeper_market_source_answer; \
 DELETE FROM keeper_nonce_takeover; \
+DELETE FROM keeper_chain_only_journal; \
 DELETE FROM keeper_sanctions_freshness; \
 DELETE FROM keeper_runner_lease; \
 DELETE FROM keeper_deployment" )
@@ -1649,10 +1651,12 @@ DELETE FROM market_summary; \
 DELETE FROM protocol_config; \
 DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
+DELETE FROM keeper_step_status; \
 DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
 DELETE FROM safety_step_queue; \
 DELETE FROM safety_relayer_status; \
+DELETE FROM keeper_pass_posture; \
 DELETE FROM view_links; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
@@ -1711,6 +1715,11 @@ is always expired, and the relayer rewrites its display copy on every run.
 Clearing them has one stated cost: a message queued in the hour before the
 clear and not yet sent is dropped, and the app reads it back as not queued.
 The holder can sign it again or send the step directly.
+
+`keeper_pass_posture` (#4584) holds whether each keeper pass judged its
+switch on, rewritten by the keeper on every run of the pass. Clearing it has
+one stated cost: the app reads each runner as unknown until that pass next
+runs.
 
 `safety_relayer_send`, the relayer's spend ledger in the keeper's private
 database, is cleared with the queue it settles, so no send is left without its

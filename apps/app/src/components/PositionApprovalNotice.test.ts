@@ -73,6 +73,7 @@ describe('PositionApprovalNotice', () => {
     const button = [...document.querySelectorAll('button')].find((b) => b.textContent === a.remove)!;
     await act(async () => button.click());
     expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({ generation: expect.any(Number) }),
       'approve',
       ['0x0000000000000000000000000000000000000000', 42n],
       expect.objectContaining({ target: expect.objectContaining({ address: NFT }) }),

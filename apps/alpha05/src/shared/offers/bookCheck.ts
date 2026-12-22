@@ -76,6 +76,7 @@ const FIELD_OF: Record<Exclude<keyof BookRow, 'id' | 'kind' | 'moved' | 'makerTe
   quantity: 'amount',
   amount: 'amount',
   amountMax: 'amount',
+  fillMode: 'amount',
   prepayAsset: 'amount',
   amountFilled: 'filled',
   interestRateBps: 'rate',
@@ -89,6 +90,7 @@ const FIELD_OF: Record<Exclude<keyof BookRow, 'id' | 'kind' | 'moved' | 'makerTe
   durationDays: 'term',
   // #4734 — a dated request's date is part of its term.
   dueBy: 'term',
+  useFullTermInterest: 'term',
   expiresAt: 'expiry',
 };
 const COMPARED = Object.keys(FIELD_OF) as (keyof typeof FIELD_OF)[];
@@ -107,6 +109,8 @@ export function indexDisagreement(row: BookRow, chain: ChainOffer): BookField[] 
     // A borrower request's collateral ceiling the index has not read is not
     // a claim either way (#2382).
     if (key === 'collateralAmountMax' && row.collateralAmountMax === null) continue;
+    if (key === 'useFullTermInterest' && row.useFullTermInterest === undefined) continue;
+    if (key === 'fillMode' && row.fillMode === undefined) continue;
     if (norm(c[key]) !== norm(row[key])) found.add(FIELD_OF[key]);
   }
   return BOOK_FIELDS.filter((f) => found.has(f));

@@ -30,6 +30,18 @@ The motivation. What problem does this solve? Why now? If this is
 a follow-up to a prior PR / issue / Codex finding, link it.
 -->
 
+## Root check
+
+<!--
+For a fix or a behaviour change (AGENTS.md, "Root fix first"):
+1. The root: the one rule, seam or host every affected path passes through.
+2. Whether this change fixes it there, or why the root cannot take it.
+3. Every downstream path that reaches the root, found from the code, each
+   marked works unchanged / needs a change / breaks.
+4. Any path fixes, each named with the reason.
+For a docs-only or mechanical change, write "n/a: <reason>".
+-->
+
 ## Statements
 
 <!--

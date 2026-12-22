@@ -77,8 +77,9 @@ export async function listResetOnDiamondChange(db: Env['KEEPER_DB']): Promise<st
  *  recorded NONE or its reset is still pending (`indexer-adoption.mjs`). A
  *  failed read THROWS (#2497 r11): an unread record is not an absent one, and
  *  adopting the configured Diamond on a read error could accept another
- *  Diamond's rows for good. */
-async function indexerAdoptedFor(env: Env, chainId: number): Promise<string | null> {
+ *  Diamond's rows for good. Also read by the standby readiness check, which
+ *  must find the same answer the tick's gate will. */
+export async function indexerAdoptedFor(env: Pick<Env, 'DB'>, chainId: number): Promise<string | null> {
   const row = await env.DB.prepare(INDEXER_DEPLOYMENT_SQL).bind(chainId).first<{ diamond: string; reset_pending: number }>();
   return indexerAdopted(row);
 }

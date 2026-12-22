@@ -4,6 +4,9 @@
  *   GET /market/lend-book?chainId=&lendingAsset=0x..&collateralAsset=0x..
  *     → `LendBookAnswer` (`@vaipakam/lib/lendBookAnswer`)
  *
+ * With termDays=1..365, return only the Auto-lend allocation for that exact
+ * duration, using the same caps, freshness checks and privacy boundaries.
+ *
  * One pair's lending sources as the index last recorded them, each turned
  * into ladder levels per term range by the rules in the shared answer
  * module, and each stated on its own:
@@ -37,6 +40,7 @@ import {
   AUTO_LEND_BOOK_NOTICE,
   LEND_BOOK_SOURCE,
   autoLendRanges,
+  slotLongestAt,
   offerRanges,
   type BookSlot,
   type LendBookAnswer,
@@ -175,6 +179,9 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
   const refusal = slotRefusalStatus(await takeCallerSlot(req, env.LENDER_WAIT_RATELIMIT));
   if (refusal) return json({ error: refusal.error }, refusal.status, 'no-store');
   const url = new URL(req.url);
+  const days = url.searchParams.get('termDays');
+  if (days !== null && (!/^[1-9]\d{0,2}$/.test(days) || Number(days) > 365 || url.searchParams.getAll('termDays').length !== 1))
+    return json({ error: 'bad-term-days' }, 400);
   const lending = url.searchParams.get('lendingAsset');
   const collateral = url.searchParams.get('collateralAsset');
   if (!lending || !ASSET_RE.test(lending)) return json({ error: 'bad-lending-asset' }, 400);
@@ -319,6 +326,21 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
     const signedRows = (signedRes.results ?? []) as SignedOfferDbRow[];
     const balances = new Map<string, bigint>();
     for (const b of (balanceRes.results ?? []) as { owner: string; balance: string }[]) balances.set(b.owner, BigInt(b.balance));
+    // Optional exact-term view. Filter BEFORE allocating each shared balance.
+    // Filtering a precomputed range would strand money on shorter slots.
+    if (days !== null) {
+      if (slots.length > BOOK_READ_CAP) return json({ error: 'too-many' }, 503, 'no-store');
+      const termDays = Number(days);
+      const serving = slots.map(bookSlotOf).filter((s) => slotLongestAt(s, judgedAt) >= termDays);
+      // Every eligible slot serves the first range. Use its allocation once.
+      const { levels, total, lenders } = autoLendRanges(serving, balances, judgedAt)[0]!;
+      return json({
+        chainId, lendingAsset, collateralAsset, termDays, judgedAt,
+        asOf: { block: state.last_block, chainTime: state.chain_time },
+        indexBehind: state.ingested_before === null || now - state.ingested_before > INDEX_STALE_AFTER_SEC,
+        allocation: AUTO_LEND_BOOK_ALLOCATION, levels, total, lenders,
+      });
+    }
     const answer: LendBookAnswer = {
       chainId,
       lendingAsset,

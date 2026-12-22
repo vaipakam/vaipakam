@@ -59,6 +59,13 @@ test('without a wallet neither the book nor an offer is read; once one connects 
   await expect(row).toContainText('Asks for 350');
   await expect(row).toContainText(`Posted by ${lender.slice(0, 6)}`);
   await expect(page.getByTestId('offer-book-count')).toContainText('open offers');
+  const mineLink = page.getByRole('link', { name: 'My offers', exact: true });
+  await mineLink.click();
+  await expect(page).toHaveURL(/#offers-mine$/);
+  await expect(page.getByRole('heading', { name: 'My offers' })).toBeFocused();
+  const mine = page.getByTestId('offers-mine');
+  await expect(mine.getByRole('link', { name: 'Post a lending offer' })).toHaveAttribute('href', '/lend');
+  await expect(mine.getByRole('link', { name: 'Post a borrowing request' })).toHaveAttribute('href', '/borrow');
   await fitsWidth(page);
 
   // A lender's offer is not a borrower's request, nor a rental.
@@ -100,6 +107,7 @@ test('a borrower takes an offer whole from its page, and the page reads it back 
   await connectWallet(page);
   await expect(page.getByTestId('offer-state')).toHaveText('Open', { timeout: 60_000 });
   await page.getByTestId('offer-page-take').click();
+  await expect(page.getByRole('group', { name: 'Review offer' })).toBeFocused();
 
   const review = page.locator(`.accept-offer[data-offer-id="${id}"]`);
   const receipt = review.locator('.receipt');
@@ -113,6 +121,9 @@ test('a borrower takes an offer whole from its page, and the page reads it back 
   const finish = review.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText('with you as the borrower');
+  await expect(finish.locator('.finish-receipt')).not.toHaveAttribute('open', '');
+  await finish.getByText('View receipt', { exact: true }).click();
+  await expect(finish.locator('.receipt')).toBeVisible();
   expect(flags.sentTransactions).toBeGreaterThan(sent);
   expect((await sc.read<{ accepted: boolean }>('getOffer', [offerId])).accepted).toBe(true);
   expect(await sc.pub.readContract({ address: tliq, abi: erc20Abi, functionName: 'allowance', args: [borrower, sc.diamond] })).toBe(0n);

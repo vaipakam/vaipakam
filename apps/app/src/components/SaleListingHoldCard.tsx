@@ -34,6 +34,7 @@ import { captureTxError } from '../lib/errors';
 import { useDiamondWrite } from '../contracts/diamond';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import type { SaleListingHoldState } from '../data/saleListingHold';
+import { beginFlow } from '../chainOnly/walletReads';
 
 export function SaleListingHoldCard({
   loanId,
@@ -79,10 +80,11 @@ export function SaleListingHoldCard({
   }
 
   async function freeOptions() {
+    const flow = beginFlow();
     setError(null);
     setBusy(true);
     try {
-      await write('teardownStaleSaleListing', [BigInt(loanId)]);
+      await write(flow, 'teardownStaleSaleListing', [BigInt(loanId)]);
       onCleared();
       onCloseConfirm();
       void queryClient.invalidateQueries({

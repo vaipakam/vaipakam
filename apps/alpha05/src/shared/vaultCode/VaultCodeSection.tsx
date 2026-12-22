@@ -103,7 +103,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
 
   if (f === null || f === undefined) {
     return (
-      <section className="home-section" aria-labelledby="vault-code-title" id="vault-code" data-testid="vault-code" data-state={facts.state}>
+      <section className="home-section portfolio-panel" aria-labelledby="vault-code-title" id="vault-code" data-testid="vault-code" data-state={facts.state}>
         <h2 id="vault-code-title">{text('vaultCode.title')}</h2>
         <p className="tier-b">{facts.state === 'failed' ? format('vaultCode.failed', { reason: facts.error ?? '' }) : text('vaultCode.reading')}</p>
         {flow}
@@ -164,7 +164,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
   };
 
   return (
-    <section className="home-section" aria-labelledby="vault-code-title" id="vault-code" data-testid="vault-code" data-state="ready">
+    <section className="home-section portfolio-panel" aria-labelledby="vault-code-title" id="vault-code" data-testid="vault-code" data-state="ready">
       <h2 id="vault-code-title">{text('vaultCode.title')}</h2>
       {lines.map((l) =>
         l.tone === 'warn' ? (
@@ -243,7 +243,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
       )}
       {f.beacon !== null && <p className="tier-a" data-testid="vault-code-guardian">{text('vaultCode.fixNote')}</p>}
       {f.beacon !== null && (
-        <p className="tier-b" data-testid="vault-code-guardian-who">
+        <p className="tier-b vault-guardian-address" data-testid="vault-code-guardian-who">
           {f.guardian === undefined ? text('vaultCode.guardianUnread') : f.guardian === null ? text('vaultCode.guardianNone') : format('vaultCode.guardianIs', { address: f.guardian })}
         </p>
       )}

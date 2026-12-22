@@ -31,6 +31,20 @@ body:
       required: true
 
   - type: textarea
+    id: root_check
+    attributes:
+      label: Root check
+      description: "See AGENTS.md, Root fix first. (1) The root: the one rule, seam or host every affected path passes through. (2) Can the root take the change, or why not. (3) Every downstream path, found from the code, each marked works unchanged / needs a change / breaks. (4) Path fixes only where the root cannot take it, with the reason."
+      placeholder: |
+        Root:
+        Root fix possible:
+        Downstream paths (from the code):
+        - <path>: works unchanged / needs a change / breaks
+        Path fixes and why:
+    validations:
+      required: true
+
+  - type: textarea
     id: alternatives
     attributes:
       label: Alternatives considered

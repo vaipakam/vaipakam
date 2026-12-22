@@ -23,11 +23,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  ContractFunctionZeroDataError,
-} from 'viem';
+import { isMissingSelectorError } from '../contracts/preflights';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
@@ -174,12 +170,9 @@ export function useRewardExpiryCountdown() {
   });
 }
 
-/** A revert or zero data from a view: the selector is not routed on this
- *  Diamond (or the view reverted), as opposed to a transport failure. */
+/** The view is not routed on this Diamond: it answered that it has no
+ *  such function. Any other failure, a revert included, is not knowledge
+ *  of absence (#4641). */
 export function isAbsentViewError(err: unknown): boolean {
-  return (
-    err instanceof BaseError &&
-    (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-      err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null)
-  );
+  return isMissingSelectorError(err);
 }

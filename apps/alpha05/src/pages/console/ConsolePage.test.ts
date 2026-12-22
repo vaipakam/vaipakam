@@ -107,12 +107,13 @@ describe('ConsoleView', () => {
       expect(out).toContain(`data-switch="${dark}" data-state="notRead"`);
     }
     expect(out).toContain('Class 1a: new positions');
-    expect(out).toContain('This page shows a subset');
+    expect(out).toContain('Some settings are not shown.');
     expect(out).toContain('never reprices an open loan');
   });
   it('states the global pause from the live read, and its next window', () => {
     const s: ConsoleSettings = { source: 'snapshot', values, unreported: [], block: 1, asOf: NOW - 1 };
     expect(html(ready(s))).toContain('data-pause="none"');
+    expect(html(ready(s))).not.toContain('liquidations and defaults pause');
     expect(html(ready(s))).toContain('none has frozen the protocol yet');
     expect(html(ready(s))).toContain('An automatic pause lasts 30 min');
     const auto = html(
@@ -126,6 +127,8 @@ describe('ConsoleView', () => {
       ready<PauseRead>({ block: 9n, timestamp: NOW, paused: true, manual: true, pausedUntil: 0n, escapeOpensAt: BigInt(NOW + 7_200) }),
     );
     expect(manual).toContain('Paused by governance at block 9, with no set end');
+    expect(manual).toContain('claims, regular withdrawals, liquidations and defaults pause');
+    expect(manual).toContain('due dates and grace periods');
     // Withdrawals are not closed for good: the escape route's time is stated.
     expect(manual).toContain('its escape route opens and withdrawals of what is free reopen');
     expect(

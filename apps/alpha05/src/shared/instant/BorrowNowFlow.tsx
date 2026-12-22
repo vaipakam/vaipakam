@@ -399,7 +399,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
                 {cover === 'all'
                   ? text('borrowNow.coverAll')
                   : format('borrowNow.coverPart', { part: tokenAmount(plan.total, terms.lending, meta, format), amount: tokenAmount(terms.amount, terms.lending, meta, format) })}
-                {cover === 'part' && ` ${text('borrowNow.restLater')}`}
+                {cover === 'part' && !terms.fullOnly && terms.dueBy === undefined && ` ${text('borrowNow.restLater')}`}
               </p>
             )}
             {review.risk !== null && (
@@ -426,7 +426,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
             {blocker === null && !consented && <p className="tier-b">{text('accept.consentNeeded')}</p>}
             {onReviewPhase && (
               <p className="actions">
-                {(cover !== 'all' || review.state.kind === 'market-off' || review.state.kind === 'no-source' || review.state.kind === 'none-found') && review.state.kind !== 'needs-approval' && (
+                {terms.dueBy === undefined && !terms.fullOnly && (cover !== 'all' || review.state.kind === 'market-off' || review.state.kind === 'no-source' || review.state.kind === 'none-found') && review.state.kind !== 'needs-approval' && (
                   <button type="button" className="btn" onClick={requestAll} data-testid="borrownow-request-all">
                     {text(plan === null ? 'borrowNow.chooseRequest' : 'borrowNow.chooseAll')}
                   </button>
@@ -471,6 +471,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           identity={identity}
           reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
@@ -490,7 +491,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
           onClose={close}
         />
       )}
-      {rest !== null && rest.amount > 0n && tx.phase.kind === 'measured' && (
+      {rest !== null && rest.terms.dueBy === undefined && !rest.terms.fullOnly && rest.amount > 0n && tx.phase.kind === 'measured' && (
         <section className="borrownow-rest" aria-labelledby="borrownow-rest-title" data-testid="borrownow-rest">
           <h3 id="borrownow-rest-title">{text('borrowNow.restTitle')}</h3>
           <p className="tier-a">{format('borrowNow.restLead', { amount: exactTokenAmount(rest.amount, rest.terms.lending, meta, format) })}</p>

@@ -55,6 +55,7 @@ import {
   type OfferGroup,
 } from '../data/batchCloseOut';
 import { chunkForMulticall, encodeBestEffort } from '../data/multicall';
+import { beginFlow } from '../chainOnly/walletReads';
 
 type Stage =
   | { kind: 'idle' }
@@ -118,6 +119,7 @@ export function BatchCloseOutCard({
   }
 
   async function confirm(action: CloseOutAction, plans: CloseOutPlan[]) {
+    const flow = beginFlow();
     if (!ctx || !walletClient || !walletChain || !address) return;
     setError(null);
     const leftOut: BatchOutcome[] = plans
@@ -133,7 +135,7 @@ export function BatchCloseOutCard({
       spender: walletChain.diamondAddress,
     };
     const unwindAll = async (): Promise<boolean> =>
-      (await Promise.all(approvals.map((a) => a.tracker.unwind(unwindClients)))).every(Boolean);
+      (await Promise.all(approvals.map((a) => a.tracker.unwind({ ...unwindClients, flow })))).every(Boolean);
     try {
       // The wallet must hold every loan's padded figure at once, and one
       // approval covers them all.
@@ -146,7 +148,7 @@ export function BatchCloseOutCard({
           amount: t.approve,
           symbol: meta.data?.symbol,
         });
-        await ensureAllowance({
+        await ensureAllowance({ flow,
           publicClient: ctx.publicClient,
           walletClient,
           token: t.token,
@@ -195,7 +197,7 @@ export function BatchCloseOutCard({
         let mined: Mined;
         try {
           const { receipt } = await write(
-            'multicall',
+            flow, 'multicall',
             [encodeBestEffort(ids.map((id) => ({ functionName, args: [BigInt(id)] })))],
             {
               onSubmitted: (hash) => (submitted = hash),

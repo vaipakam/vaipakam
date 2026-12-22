@@ -208,6 +208,14 @@ test('the request is a step wizard: one decision per step, nothing chosen for th
 
   const title = page.getByTestId('wizard-step-title');
   await expect(title).toContainText('Step 1 of 5: Amount');
+  const amountHelp = title.getByRole('button', { name: 'Why?' });
+  await expect(amountHelp).toHaveAccessibleDescription('Step 1 of 5: Amount');
+  await amountHelp.click();
+  const help = page.getByRole('dialog', { name: 'The exact amount you ask to borrow, in the token itself.' });
+  await expect(help.locator('p')).toHaveCount(2);
+  await expect(help).toContainText('Enter the number of tokens you want to borrow.');
+  await page.keyboard.press('Escape');
+  await expect(amountHelp).toBeFocused();
   // A step chosen from the list before anything is typed stays chosen.
   await page.getByTestId('wizard-goto-term').click();
   await expect(title).toContainText('Step 3 of 5: Term');

@@ -38,6 +38,8 @@ import {LibVaultCommitment} from "../libraries/LibVaultCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
 import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
+import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title StandingInstructionFacet — standing instructions on a borrowing (#3681, Borrowing A).
@@ -196,6 +198,35 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         address caller
     );
 
+    /// @notice #4537 A4 — instruction 1 ran on a basket loan: `amount` of
+    ///         `asset` moved from the borrowing's collateral reserve into the
+    ///         basket's leg `legIndex`, in the same vault. Emitted in place of
+    ///         {CollateralTopUpRun}, which names no leg.
+    /// @param newLegAmount The leg's amount after the top-up.
+    /// @param hfBefore     The basket health factor before (1e18).
+    /// @param hfAfter      The basket health factor after (1e18; 0 if unreadable).
+    /// @param reserveLeft  What is left in the collateral reserve.
+    /// @custom:event-category state-change/loan-mutation
+    event BasketLegTopUpRun(
+        uint256 indexed loanId,
+        uint256 indexed borrowingId,
+        address holder,
+        address asset,
+        uint256 legIndex,
+        uint256 amount,
+        uint256 newLegAmount,
+        uint256 hfBefore,
+        uint256 hfAfter,
+        uint256 reserveLeft,
+        address caller
+    );
+
+    /// @notice #4537 A4 — the owner named `asset`, one of the basket loan's
+    ///         legs, as what basket borrowing `borrowingId`'s collateral
+    ///         reserve holds and its top-up adds to.
+    /// @custom:event-category state-change/loan-mutation
+    event ReserveLegSet(uint256 indexed borrowingId, address indexed owner, address by, address asset, uint64 settingsVersion);
+
     /// @notice Instruction 2 ran on one loan: `amount` of the period's
     ///         `shortfall` was paid from the borrowing's payment reserve. The
     ///         lender, seller and treasury split is in
@@ -316,6 +347,19 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///         reverts so no loan is skipped for want of gas.
     error StepOutOfGas();
     error StandingInstructionConfigInvalid();
+    /// @notice #4537 A4 — a basket borrowing holds one loan for its top-up:
+    ///         `loanId` would be beside another loan, or the borrowing holds
+    ///         none to name a leg of.
+    error BasketBorrowingOneLoan(uint256 borrowingId, uint256 loanId);
+    /// @notice #4537 A4 — `asset` is no leg of the basket borrowing's loan,
+    ///         or the borrowing is not a basket borrowing.
+    error ReserveLegInvalid(uint256 borrowingId, address asset);
+    /// @notice #4537 A4 — the reserve leg changes only while the owner's
+    ///         collateral reserve for the borrowing is empty.
+    error ReserveLegInUse(uint256 borrowingId, uint256 reserved);
+    /// @notice #4537 A4 — a basket borrowing's top-up needs the reserve leg
+    ///         named first ({setReserveLeg}).
+    error ReserveLegNotSet(uint256 borrowingId);
 
     // ─── The borrowing reserve ───────────────────────────────────────
 
@@ -406,7 +450,11 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         LibVaipakam.Borrowing storage br = s.borrowings[b];
         if (br.owner != msg.sender) revert LibBorrowing.BorrowingNotOwner(b, msg.sender);
         asset = _reserveAsset(br, kind);
-        if (kind == RESERVE_COLLATERAL && !_collateralPriced(asset)) revert LoanReserveNotOffered(b, kind);
+        // A basket borrowing's collateral reserve holds the leg its owner
+        // named ({setReserveLeg}); until then it is not offered.
+        if (asset == address(0) || (kind == RESERVE_COLLATERAL && !_collateralPriced(asset))) {
+            revert LoanReserveNotOffered(b, kind);
+        }
         // #3887 — not refused under the per-asset pause: posting to a
         // reserve only adds what pays the loans down or backs them.
         if (fromVault) {
@@ -487,6 +535,38 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
 
     // ─── Settings ────────────────────────────────────────────────────
 
+    /// @notice #4537 A4 — name the leg asset a basket borrowing's collateral
+    ///         reserve holds and its top-up adds to: one of the legs of the
+    ///         borrowing's one basket loan. Name the borrowing, or the loan
+    ///         (its borrowing; for a loan in none, one opened for it in the
+    ///         same call), as {fundBorrowingReserve} and
+    ///         {setStandingInstructions} do, so the owner names the leg in one
+    ///         step. The caller manages the borrowing's owner. Refused while
+    ///         the owner's collateral reserve for the borrowing holds
+    ///         anything, so a reserve never holds two assets. Raises the
+    ///         settings version.
+    /// @return b The borrowing set.
+    function setReserveLeg(uint256 borrowingId, uint256 loanId, address asset)
+        external
+        nonReentrant
+        returns (uint256 b)
+    {
+        LibPausable.requireNotPaused();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        b = LibBorrowing.resolveOrOpen(s, borrowingId, loanId);
+        borrowingId = b;
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, borrowingId);
+        if (br.collateralAsset != address(0)) revert ReserveLegInvalid(borrowingId, asset);
+        uint256 reserved = s.borrowingCollateralReserve[borrowingId][br.owner];
+        if (reserved != 0) revert ReserveLegInUse(borrowingId, reserved);
+        uint256[] memory loans = LibBorrowing.countedLoans(s, borrowingId);
+        if (loans.length != 1) revert BasketBorrowingOneLoan(borrowingId, 0);
+        (bool found,) = LibLoanCollateral.legIndexOf(s.loans[loans[0]], asset);
+        if (!found) revert ReserveLegInvalid(borrowingId, asset);
+        br.reserveLegAsset = asset;
+        emit ReserveLegSet(borrowingId, br.owner, msg.sender, asset, LibBorrowing.bumpVersion(br));
+    }
+
     /// @notice Set a borrowing's standing instructions. Name the borrowing,
     ///         or a loan (its borrowing; for a loan in none, one opened for it
     ///         in the same call). The
@@ -546,7 +626,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         );
         uint256[] memory loans = LibBorrowing.countedLoans(s, b);
         for (uint256 i; i < loans.length; ++i) {
-            _requireCarriable(s, loans[i], next);
+            _requireCarriable(s, b, loans[i], next);
         }
         br.instructions = next;
         uint64 v = LibBorrowing.bumpVersion(br);
@@ -578,7 +658,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///         a gather (`BorrowingFacet`) both apply.
     function requireInstructionsCarriable(uint256 borrowingId, uint256 loanId) external view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        _requireCarriable(s, loanId, s.borrowings[borrowingId].instructions);
+        _requireCarriable(s, borrowingId, loanId, s.borrowings[borrowingId].instructions);
     }
 
     // ─── Executors (permissionless) ──────────────────────────────────
@@ -657,6 +737,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             if (loan.borrower != holder) return SKIP_NOT_CONSOLIDATED;
         }
         s.loanRunState[loanId].lastTopUpAt = uint64(block.timestamp);
+        if (LibLoanCollateral.isBasket(loan)) return _topUpBasketLeg(borrowingId, loanId, holder, amount, hfBefore);
         // The reserve leaves the encumbrance and joins the loan's collateral
         // lien, in the same vault: no tokens move.
         uint256 left = LibEncumbrance.unlienBorrowingReserve(
@@ -671,6 +752,42 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         return 0;
     }
 
+
+    /// @dev #4537 A4 — one basket loan's top-up: the named leg's asset leaves
+    ///      the borrowing's collateral reserve and joins that leg's record and
+    ///      its lien (part B's `incrementBasketLegLien`), in the same vault: no
+    ///      tokens move. Until part B routes the lien entry the self-call
+    ///      reverts and the whole attempt unwinds (fail-closed).
+    function _topUpBasketLeg(uint256 borrowingId, uint256 loanId, address holder, uint256 amount, uint256 hfBefore)
+        private
+        returns (uint8)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address asset = s.borrowings[borrowingId].reserveLegAsset;
+        (bool found, uint256 idx) = LibLoanCollateral.legIndexOf(loan, asset);
+        if (!found) revert ReserveLegInvalid(borrowingId, asset);
+        uint256 left = LibEncumbrance.unlienBorrowingReserve(borrowingId, holder, RESERVE_COLLATERAL, asset, amount);
+        LibLoanCollateral.addToLeg(loan, idx, amount);
+        LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.incrementBasketLegLien, (loanId, idx, amount)), bytes4(0));
+        (bool ok, bytes memory ret) =
+            LibPriceRead.trySelfRead(abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId)));
+        uint256 hfAfter = ok && ret.length >= 32 ? abi.decode(ret, (uint256)) : 0;
+        emit BasketLegTopUpRun(
+            loanId,
+            borrowingId,
+            holder,
+            asset,
+            idx,
+            amount,
+            LibLoanCollateral.legs(loan)[idx].amount,
+            hfBefore,
+            hfAfter,
+            left,
+            msg.sender
+        );
+        return 0;
+    }
 
     /// @notice Instructions 2 and 3 over a borrowing, as ONE walk (the design's
     ///         one payment step): every payment that can run now, in the order
@@ -913,16 +1030,19 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///      payment a periodic cadence, and the due-date repayment no
     ///      automatic refinance limits on the loan (one plan for the due
     ///      date).
-    function _requireCarriable(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.BorrowerInstructions memory ins)
-        private
-        view
-    {
+    function _requireCarriable(
+        LibVaipakam.Storage storage s,
+        uint256 b,
+        uint256 loanId,
+        LibVaipakam.BorrowerInstructions memory ins
+    ) private view {
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        // #4537 C3c — a basket loan carries the exit instruction only
-        // (`BasketExitFacet`); the top-up, the interest payment and the
-        // due-date repayment have no basket run yet, so none is set on it.
-        if (LibLoanCollateral.isBasket(loan) && (ins.topUpTriggerHf != 0 || ins.payInterest || ins.repayAtDue)) {
-            revert LibLoanCollateral.BasketNotSupported(msg.sig);
+        if (LibLoanCollateral.isBasket(loan)) {
+            // #4537 C3c — the interest payment and the due-date repayment
+            // have no basket run, so neither is set on a basket loan.
+            if (ins.payInterest || ins.repayAtDue) revert LibLoanCollateral.BasketNotSupported(msg.sig);
+            if (ins.topUpTriggerHf != 0) _requireBasketTopUpCarriable(s, b, loanId, loan);
+            return;
         }
         if (
             ins.topUpTriggerHf != 0 &&
@@ -937,9 +1057,38 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     }
 
 
+    /// @dev #4537 A4 (design ruling 2026-12-20, point 2) — the top-up on a
+    ///      basket loan: the borrowing holds this loan alone (no other loan
+    ///      joins it, and the shared draw and refill stay refused), its lent
+    ///      asset is liquid for a health factor, and the reserve leg is named
+    ///      and is one of this loan's legs.
+    function _requireBasketTopUpCarriable(
+        LibVaipakam.Storage storage s,
+        uint256 b,
+        uint256 loanId,
+        LibVaipakam.Loan storage loan
+    ) private view {
+        uint256[] memory loans = LibBorrowing.countedLoans(s, b);
+        for (uint256 i; i < loans.length; ++i) {
+            if (loans[i] != loanId) revert BasketBorrowingOneLoan(b, loanId);
+        }
+        if (loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid) {
+            revert StandingInstructionNotOffered(loanId, INSTRUCTION_TOP_UP);
+        }
+        address leg = s.borrowings[b].reserveLegAsset;
+        if (leg == address(0)) revert ReserveLegNotSet(b);
+        (bool found,) = LibLoanCollateral.legIndexOf(loan, leg);
+        if (!found) revert ReserveLegInvalid(b, leg);
+    }
+
+    /// @dev What a reserve of `kind` holds: the lending asset (payment), the
+    ///      pair's collateral asset (collateral), or on a basket borrowing the
+    ///      leg its owner named (zero until named).
     function _reserveAsset(LibVaipakam.Borrowing storage br, uint8 kind) private view returns (address) {
         if (kind == RESERVE_PAYMENT) return br.lendingAsset;
-        if (kind == RESERVE_COLLATERAL) return br.collateralAsset;
+        if (kind == RESERVE_COLLATERAL) {
+            return br.collateralAsset != address(0) ? br.collateralAsset : br.reserveLegAsset;
+        }
         revert LibEncumbrance.LoanReserveKindUnknown(kind);
     }
 

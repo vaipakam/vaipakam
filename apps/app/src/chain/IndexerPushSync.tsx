@@ -40,6 +40,7 @@ import {
   scopeInvalidationRoots,
   type FrameHints,
 } from './pushHintScope';
+import { offChainSocket } from '../lib/offChainNetwork';
 
 /** Server→client frames (mirror of apps/indexer chainIngestDO PushFrame).
  *  The `cursor` heartbeat + the hello `cursor`/`scanCadenceSec` fields land
@@ -476,7 +477,7 @@ export function IndexerPushSync() {
       attempt += 1;
       let socket: WebSocket;
       try {
-        socket = new WebSocket(`${wsOrigin}/ws/chain/${chainId}`);
+        socket = offChainSocket(`${wsOrigin}/ws/chain/${chainId}`);
       } catch {
         scheduleReconnect();
         return;

@@ -521,6 +521,19 @@ library LibLoanCollateral {
         LibPositionNFT.refreshLoan(loan.id);
     }
 
+    /// @notice #4537 A4 — the index of `asset` among `loan`'s basket legs;
+    ///         `found` false when no leg holds it (and on a single-asset loan).
+    function legIndexOf(LibVaipakam.Loan storage loan, address asset_)
+        internal
+        view
+        returns (bool found, uint256 index)
+    {
+        LibVaipakam.BasketLeg[] storage rec = LibVaipakam.storageSlot().loanBasketLegs[loan.id];
+        for (uint256 i; i < rec.length; ++i) {
+            if (rec[i].asset == asset_) return (true, i);
+        }
+    }
+
     /// @notice #4537 — the structural rule for a basket's legs: two or three,
     ///         each a non-zero asset, no asset twice, none the lending asset.
     ///         Pricing, tier and asset-pause checks are the opening's.

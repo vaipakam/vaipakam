@@ -3261,20 +3261,21 @@ No hour counts toward a step up or the proving time (PRC-542) while the step bel
 **Who:** the keeper, and governance.
 **When:** the keeper's pass for readings runs.
 
-The pass records readings for every asset that a live record names and every asset that anyone
-has asked it to cover, by one published rule, at least twice in each hour, at times nobody can
-foretell. On a network whose pending transactions are public it sends every reading by a private
-route, never by a public one. Its readings alone give an hour its verdict (PRC-545) and keep a
-tier from lapsing (PRC-527). Anyone may record a reading as well (PRC-544); it is published beside
-the keeper's and changes nothing. The keeper has no other power that a stranger lacks. It
-publishes each asset it did not read, with the reason (PLT-123). Governance may change the keeper
-(KOP owed: the keeper pass that records readings).
+The pass records readings for every asset that a live record names and every asset that anyone has
+asked it to cover, by one published rule, at least twice in each hour, at times nobody can foretell.
+On a network whose pending transactions are public it sends every reading by a private route, never
+by a public one, except on a test network with no private route, where it says so. Its readings
+alone give an hour its verdict (PRC-545) and keep a tier from lapsing (PRC-527). Anyone may record a
+reading as well (PRC-544); it is published beside the keeper's and changes nothing. The keeper has
+no other power that a stranger lacks. It publishes each asset it did not read, with the reason
+(PLT-123). Governance may change the keeper (KOP owed: the keeper pass that records readings).
 
 - **Against:** PRC-T48.
 - **Tests owed:** the defaults for a rule, with an asset no record names that is asked for, two
   assets of the same depth compared, a reading by a stranger beside the keeper's in one hour,
-  failing and clearing, a stranger's readings alone across the confidence age, and a reading on a
-  network with public pending transactions while the private route is down.
+  failing and clearing, a stranger's readings alone across the confidence age, a reading on a
+  network with public pending transactions while the private route is down, a reading on a test
+  network with no private route, and an open send refused on every main network.
 
 ### PRC-529 · rule
 

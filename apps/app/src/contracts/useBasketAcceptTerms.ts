@@ -68,6 +68,7 @@ import {
   type SignedBasketLeg,
 } from './basketAccept';
 import { creatorVaultAddress } from './offerPostProof';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 const ASSET_TYPE_ERC20 = 0;
@@ -311,7 +312,7 @@ export function useBasketAcceptSigning() {
   const queryClient = useQueryClient();
 
   const sign = useCallback(
-    async (input: {
+    async (flow: ReadGeneration, input: {
       offerId: bigint;
       /** The single mandatory risk-and-terms consent checkbox. */
       consent: boolean;
@@ -580,6 +581,7 @@ export function useBasketAcceptSigning() {
       // accept does. The vault may not exist yet: the accept creates it at
       // the predicted address before the vault checks the signature.
       const vault = await creatorVaultAddress(publicClient, diamond, address);
+      assertFiguresReadThroughWallet(walletClient, flow);
       const signature = (await walletClient.signTypedData({
         account: address,
         ...basketAcceptTypedData(basket as unknown as BasketAcceptLike, walletChain.chainId, vault),

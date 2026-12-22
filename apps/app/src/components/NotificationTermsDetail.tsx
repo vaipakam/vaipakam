@@ -11,7 +11,7 @@
  */
 import { copy } from '../content/copy';
 import { useTokenMeta } from '../contracts/erc20';
-import { formatDate, formatDateTime, formatTokenAmountExact } from '../lib/format';
+import { formatDate, formatDateTime, formatExactSpan, formatTokenAmountExact } from '../lib/format';
 import {
   ASSET_ERC20,
   collateralLegOf,
@@ -29,6 +29,12 @@ import {
   type TermsBag,
 } from '../lib/termsNotification';
 import type { IndexedNotification } from '../data/indexer';
+import {
+  protectionStepOf,
+  stepAddressesOf,
+  stepValueOf,
+  type ProtectionStepRow,
+} from '../lib/protectionStepNotification';
 
 /** An asset's display name: the token symbol, an NFT label, or its short address. */
 function useAssetName(asset: string | undefined, assetType: number | undefined): string | null {
@@ -160,7 +166,137 @@ function roleLine(bag: TermsBag): string {
   return p.unknown;
 }
 
+/** The headline line of a protection step: what changes, and where it is. */
+function stepLine(s: ProtectionStepRow): string {
+  const p = copy.notifications.protectionStep;
+  const what = p.what[s.step] ?? p.what.unknown;
+  switch (s.phase) {
+    case 'requested':
+      return s.effectiveAt !== undefined ? p.requested(what, formatDateTime(s.effectiveAt)) : p.requestedWaiting(what);
+    case 'replaced':
+      return p.replaced(what);
+    case 'cancelled':
+      return p.cancelled(what);
+    case 'removed':
+      return p.removed(what);
+    default:
+      return p.completed(what);
+  }
+}
+
+/** The settings an exit instruction loosening sets (#4890): the form, the
+ *  level it runs below, the tolerance and the fast-market switch. A queued or
+ *  applied loosening whose record carries none says so; a cancel names none. */
+/** A later time the step names, by what it is (#4890). */
+function untilLine(u: NonNullable<ProtectionStepRow['until']>): string {
+  const p = copy.notifications.protectionStep;
+  const when = formatDateTime(u.at);
+  return u.label === 'claimLapses'
+    ? p.untilClaimLapses(when)
+    : u.label === 'newClaimFrom'
+      ? p.untilNewClaimFrom(when)
+      : p.untilCooldownEnds(when);
+}
+
+function exitLines(step: ProtectionStepRow): string[] {
+  const p = copy.notifications.protectionStep;
+  if (step.step !== 'exitLoosen' || step.phase === 'cancelled') return [];
+  const e = step.exit;
+  if (e === undefined) return [p.exitNotStated];
+  const out: string[] = [];
+  if (e.form === 'close') out.push(p.exitClose);
+  else if (e.form === 'reduce') out.push(e.targetHf === null ? p.exitReduceNoTarget : p.exitReduce(e.targetHf));
+  else if (e.formCode !== null) out.push(p.exitFormUnknown(String(e.formCode)));
+  if (e.levelHf !== null) out.push(p.exitLevel(e.levelHf));
+  if (e.tolerancePercent !== null) out.push(p.exitTolerance(e.tolerancePercent));
+  if (e.fastMarket !== null) out.push(e.fastMarket ? p.exitFastOn : p.exitFastOff);
+  return out.length > 0 ? out : [p.exitNotStated];
+}
+
+/** An ERC-20 payout figure as a line, or none when the event lacks it. */
+function payoutFigure(line: (value: string) => string, text: AmountText): string | null {
+  const p = copy.notifications.protectionStep;
+  if (text === null) return null;
+  return line(text.kind === 'shown' ? text.text : p.payoutUnread(text.asset));
+}
+
+/**
+ * #4890 — what a payout moves, as its event states it. A queued payout names
+ * its asset kind; a release names the asset and the figures but not the
+ * kind, so an asset of unknown kind is read as a token, and an asset that is
+ * not one stays "not shown" rather than read in base units.
+ */
+function usePayoutLines(step: ProtectionStepRow): string[] {
+  const p = copy.notifications.protectionStep;
+  const pay = step.payout;
+  const nft = pay?.assetKind === 1 || pay?.assetKind === 2;
+  const token = nft ? undefined : pay?.asset;
+  const recorded = useTokenAmountText(pay?.amount, token);
+  const received = useTokenAmountText(pay?.delivered, token);
+  const remaining = useTokenAmountText(pay?.remaining, token);
+  if (step.step !== 'payout' && step.step !== 'payoutPart') return [];
+  if (pay === undefined) return [step.phase === 'cancelled' ? p.payoutCancelled : p.payoutNotStated];
+  const lines: string[] = [];
+  if (nft) {
+    if (pay.asset !== undefined && pay.tokenId !== undefined) lines.push(p.payoutNft(shortAddr(pay.asset), pay.tokenId));
+    if (pay.assetKind === 2 && pay.amount !== undefined) lines.push(p.payoutQuantity(pay.amount));
+    return lines;
+  }
+  const out = [
+    payoutFigure(p.payoutRecorded, recorded),
+    payoutFigure(p.payoutReceived, received),
+    payoutFigure(p.payoutRemaining, remaining),
+  ].filter((l): l is string => l !== null);
+  return out.length > 0 ? out : [p.payoutNotStated];
+}
+
+/** #4890 — one step of a change on a protected account. */
+function ProtectionStepDetail({ step }: { step: ProtectionStepRow }) {
+  const p = copy.notifications.protectionStep;
+  const value = stepValueOf(step);
+  const amount = useTokenAmountText(value?.kind === 'amount' ? value.raw : undefined, value?.kind === 'amount' ? value.asset : undefined);
+  const payoutLines = usePayoutLines(step);
+  const lines = [stepLine(step)];
+  for (const { role, address } of stepAddressesOf(step)) lines.push(p[role](shortAddr(address)));
+  if (value?.kind === 'span') {
+    const span = formatExactSpan(value.seconds);
+    lines.push(value.label === 'idle' ? p.idlePeriod(span) : value.label === 'claimWait' ? p.claimWait(span) : p.delay(span));
+  } else if (value?.kind === 'noExpiry') lines.push(p.idleNoExpiry);
+  else if (value?.kind === 'payoutDelayApplies') lines.push(p.payoutDelayApplies);
+  else if (value?.kind === 'borrowing') lines.push(p.borrowing(value.id));
+  else if (value?.kind === 'payout') lines.push(p.payoutRef(value.id));
+  else if (value?.kind === 'gather') {
+    lines.push(p.borrowing(value.borrowing));
+    if (value.loan !== null) lines.push(p.loan(value.loan));
+  } else if (value?.kind === 'riskLevel') lines.push(p.riskLevel(String(value.level)));
+  else if (value?.kind === 'role') lines.push(value.role === null ? p.roleUnknown(String(value.code)) : p.roleName[value.role]);
+  else if (value?.kind === 'amount') {
+    if (amount?.kind === 'shown') lines.push(p.amount(amount.text));
+    else if (amount?.kind === 'unread') lines.push(p.amountUnread(amount.asset));
+  }
+  lines.push(...exitLines(step));
+  if (step.until !== undefined) lines.push(untilLine(step.until));
+  lines.push(...payoutLines);
+  if (step.by !== undefined) lines.push(p.by(shortAddr(step.by)));
+  lines.push(copy.notifications.terms.notYou);
+  return (
+    <ul className="notif-row-terms" data-testid="notif-terms">
+      {lines.map((l, i) => (
+        <li key={i} className="notif-row-sub">
+          {l}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function NotificationTermsDetail({ row }: { row: IndexedNotification }) {
+  const step = protectionStepOf(row);
+  if (step !== null) return <ProtectionStepDetail step={step} />;
+  return <TermsDetail row={row} />;
+}
+
+function TermsDetail({ row }: { row: IndexedNotification }) {
   const bag = termsBagOf(row);
   const t = copy.notifications.terms;
   const lendAsset = bag?.principalAsset ?? bag?.lendingAsset;

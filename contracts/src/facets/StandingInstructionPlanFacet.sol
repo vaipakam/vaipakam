@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibDueWindow} from "../libraries/LibDueWindow.sol";
@@ -14,6 +16,8 @@ import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {SharedTopUpFacet} from "./SharedTopUpFacet.sol";
+import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title StandingInstructionPlanFacet — the sizing of a borrowing's walks (Borrowing A).
@@ -117,22 +121,30 @@ contract StandingInstructionPlanFacet {
     ///         this to let a top-up act before a sale (§4.1 of
     ///         ExitBeforeLiquidationDesign).
     function topUpNowFor(uint256 borrowingId, uint256 loanId) external view returns (uint256 amount) {
+        (amount,) = _topUpNow(borrowingId, loanId);
+    }
+
+    /// @dev The one sizing of what the whole walk adds to `loanId` now, the
+    ///      reserve's step and the shared draw after it, with the loan's
+    ///      health factor before any add (0 when nothing is added). The need
+    ///      is the loan's own rule, one asset or a basket's named leg.
+    function _topUpNow(uint256 borrowingId, uint256 loanId) private view returns (uint256 amount, uint256 hf) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Borrowing storage br = s.borrowings[borrowingId];
-        if (br.instructions.topUpTriggerHf == 0) return 0;
+        if (br.instructions.topUpTriggerHf == 0) return (0, 0);
         (TopUpItem[] memory items,) = _topUpPlan(s, borrowingId);
         SharedTopUpFacet.Leg[] memory adds = new SharedTopUpFacet.Leg[](items.length);
         for (uint256 i; i < items.length; ++i) {
             adds[i] = SharedTopUpFacet.Leg({loanId: items[i].loanId, hf: 0, amount: items[i].amount});
-            if (items[i].loanId == loanId) amount = items[i].amount;
+            if (items[i].loanId == loanId) (amount, hf) = (items[i].amount, items[i].healthFactor);
         }
         uint256 shared = _sharedInto(borrowingId, loanId, adds);
-        if (shared == 0) return amount;
-        (bool ok, uint256 hf) = _healthFactor(loanId);
-        if (!ok) return amount;
-        uint256 need = _topUpAmount(s.loans[loanId], hf, br.instructions.topUpTargetHf);
+        if (shared == 0) return (amount, hf);
+        (bool ok, TopUpItem memory it) = _topUpNeed(br, loanId, s.loans[loanId]);
+        if (!ok) return (amount, hf);
+        hf = it.healthFactor;
         amount += shared;
-        if (amount > need) amount = need;
+        if (amount > it.amount) amount = it.amount;
     }
 
     /// @dev What the shared draw moves into `loanId` once the reserve step
@@ -151,6 +163,63 @@ contract StandingInstructionPlanFacet {
         for (uint256 i; i < moves.length; ++i) {
             if (moves[i].toLoanId == loanId) total += moves[i].amount;
         }
+    }
+
+    /// @notice Whether the borrowing's top-up walk, run now, would lift
+    ///         `loanId` to `levelHf` or above: the one rule both exit planners
+    ///         (single-asset and basket) ask before they sell, so a loan the
+    ///         walk would mend is never sold first (SKIP_TOP_UP_FIRST).
+    /// @dev    The figure after the add is the loan's own health rule run on
+    ///         the collateral it would hold, never an interpolation toward the
+    ///         target: the walk's need is rounded up, so interpolating over it
+    ///         understates a part add and would sell a loan the walk mends.
+    ///         {_topUpNow}, the sizing of the whole walk (reserve step and
+    ///         shared draw), gives the add and the health now;
+    ///         {_healthAfterAdd} gives the health after it.
+    ///         False when the walk adds nothing or the figure cannot be read.
+    function topUpLiftsTo(uint256 borrowingId, uint256 loanId, uint256 levelHf) external view returns (bool) {
+        (uint256 amount, uint256 hf) = _topUpNow(borrowingId, loanId);
+        if (amount == 0) return false;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        (bool ok, uint256 after_) =
+            _healthAfterAdd(s.borrowings[borrowingId], loanId, s.loans[loanId], hf, amount);
+        return ok && after_ >= levelHf;
+    }
+
+    /// @dev `loanId`'s health factor if `add` of the top-up asset joined its
+    ///      collateral now, by the health rule of its own kind. One asset: the
+    ///      health factor is proportional to the collateral amount (one asset,
+    ///      one price), so it is `hf * (collateral + add) / collateral`,
+    ///      floored. A basket: part A2's what-if read
+    ///      (`IBasketHealth.basketHealthFactorOf`) on the stored legs with
+    ///      `add` on the named leg and the debt now, the same valuation the
+    ///      basket health factor uses. `ok` false when it cannot be read.
+    function _healthAfterAdd(
+        LibVaipakam.Borrowing storage br,
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        uint256 hf,
+        uint256 add
+    ) private view returns (bool ok, uint256 after_) {
+        if (!LibLoanCollateral.isBasket(loan)) {
+            uint256 collateral = LibLoanCollateral.amount(loan);
+            if (collateral == 0) return (false, 0);
+            return (true, Math.mulDiv(hf, collateral + add, collateral));
+        }
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        (bool found, uint256 idx) = LibLoanCollateral.legIndexOf(loan, br.reserveLegAsset);
+        if (!found) return (false, 0);
+        uint256[] memory amounts = new uint256[](legs.length);
+        for (uint256 j; j < legs.length; ++j) amounts[j] = legs[j].amount;
+        amounts[idx] += add;
+        bytes memory ret;
+        (ok, ret) = LibPriceRead.trySelfRead(
+            abi.encodeCall(
+                IBasketHealth.basketHealthFactorOf, (loanId, amounts, LibEntitlement.currentBorrowBalanceOf(loan))
+            )
+        );
+        if (!ok || ret.length < 96) return (false, 0);
+        (after_,,) = abi.decode(ret, (uint256, uint256, uint256));
     }
 
     /// @notice What `StandingInstructionFacet.runPayments` would pay now, payment by payment, and the
@@ -200,7 +269,8 @@ contract StandingInstructionPlanFacet {
         v.owner = br.owner;
         v.paymentAsset = br.lendingAsset;
         v.paymentReserve = s.borrowingPaymentReserve[borrowingId][holder];
-        v.collateralAsset = br.collateralAsset;
+        // #4537 A4 — a basket borrowing's reserve holds the leg its owner named.
+        v.collateralAsset = br.collateralAsset != address(0) ? br.collateralAsset : br.reserveLegAsset;
         v.collateralReserve = s.borrowingCollateralReserve[borrowingId][holder];
         v.settingsVersion = br.settingsVersion;
         v.instructions = br.instructions;
@@ -237,23 +307,19 @@ contract StandingInstructionPlanFacet {
             if (loan.status != LibVaipakam.LoanStatus.Active) continue;
             uint64 last = s.loanRunState[loanId].lastTopUpAt;
             if (last != 0 && block.timestamp < uint256(last) + interval) continue;
-            (bool ok, uint256 hf) = _healthFactor(loanId);
+            (bool ok, TopUpItem memory it) = _topUpNeed(br, loanId, loan);
             uint8 why = accountSkip;
             if (why == 0) why = LibStandingInstructions.commonSkip(s, loanId, loan, holder);
             if (why == 0 && !ok) why = SKIP_PRICE_UNAVAILABLE;
-            if (why == 0 && hf >= br.instructions.topUpTriggerHf) continue;
+            if (why == 0 && it.healthFactor >= br.instructions.topUpTriggerHf) continue;
             if (why != 0) {
                 // A loan above its trigger is not due, whatever else holds:
                 // report a skip only for a loan the walk would otherwise run.
-                if (ok && hf >= br.instructions.topUpTriggerHf) continue;
+                if (ok && it.healthFactor >= br.instructions.topUpTriggerHf) continue;
                 skips[nSkips++] = WalkSkip({loanId: loanId, reason: why, missing: 0, instruction: INSTRUCTION_TOP_UP});
                 continue;
             }
-            items[nItems++] = TopUpItem({
-                loanId: loanId,
-                healthFactor: hf,
-                amount: _topUpAmount(loan, hf, br.instructions.topUpTargetHf)
-            });
+            items[nItems++] = it;
         }
         _sortTopUps(items, nItems);
         uint256 left = s.borrowingCollateralReserve[b][holder];
@@ -411,6 +477,59 @@ contract StandingInstructionPlanFacet {
         (ok, ret) = LibPriceRead.trySelfRead(abi.encodeCall(RiskFacet.calculateHealthFactor, (loanId)));
         if (ok && ret.length >= 32) hf = abi.decode(ret, (uint256));
         else ok = false;
+    }
+
+    /// @dev A loan's health factor now and the least top-up that restores the
+    ///      borrowing's target (0 at or above the trigger). `ok` false when
+    ///      the health factor, or a basket's named leg, cannot be priced: the
+    ///      walk skips the loan with its reason.
+    function _topUpNeed(LibVaipakam.Borrowing storage br, uint256 loanId, LibVaipakam.Loan storage loan)
+        private
+        view
+        returns (bool ok, TopUpItem memory it)
+    {
+        uint256 target = br.instructions.topUpTargetHf;
+        it.loanId = loanId;
+        if (!LibLoanCollateral.isBasket(loan)) {
+            (ok, it.healthFactor) = _healthFactor(loanId);
+            if (ok) it.amount = _topUpAmount(loan, it.healthFactor, target);
+            return (ok, it);
+        }
+        (ok, it.healthFactor, it.amount) = _basketTopUpNeed(br, loanId, loan, target);
+    }
+
+    /// @dev #4537 A4 (design ruling 2026-12-20, point 2) — a basket loan's
+    ///      health is its basket health factor (part A2's view). The counted
+    ///      value is each leg's value times its stamped line, summed, so it
+    ///      rises linearly with the named leg: the add is the deficit to the
+    ///      target's counted value, over that leg's line, turned into the
+    ///      leg's units at its guarded price, rounded up. A leg the price
+    ///      reader cannot value (no price, or one the guard does not vouch
+    ///      for) gives `ok` false, and the walk skips the loan by its reason.
+    function _basketTopUpNeed(
+        LibVaipakam.Borrowing storage br,
+        uint256 loanId,
+        LibVaipakam.Loan storage loan,
+        uint256 target
+    ) private view returns (bool ok, uint256 hf, uint256 want) {
+        bytes memory ret;
+        (ok, ret) = LibPriceRead.trySelfRead(abi.encodeCall(IBasketHealth.basketHealthFactor, (loanId)));
+        if (!ok || ret.length < 96) return (false, 0, 0);
+        (uint256 h, uint256 counted, uint256 debtValue) = abi.decode(ret, (uint256, uint256, uint256));
+        hf = h;
+        if (hf >= br.instructions.topUpTriggerHf || hf >= target) return (true, hf, 0);
+        (bool found, uint256 idx) = LibLoanCollateral.legIndexOf(loan, br.reserveLegAsset);
+        if (!found) return (false, hf, 0);
+        uint256 line = LibVaipakam.storageSlot().loanBasketLegStamps[loanId][idx].liquidationLineBps;
+        if (line == 0) return (false, hf, 0);
+        uint256 cover = (target * debtValue + 1e18 - 1) / 1e18;
+        if (cover <= counted) return (true, hf, 0);
+        uint256 value = ((cover - counted) * 10_000 + line - 1) / line;
+        (ok, ret) = LibPriceRead.trySelfRead(
+            abi.encodeCall(NumeraireValueFacet.getAmountForNumeraireValue, (br.reserveLegAsset, value, true))
+        );
+        if (!ok || ret.length < 32) return (false, hf, 0);
+        want = abi.decode(ret, (uint256));
     }
 
     /// @dev The health factor is proportional to the collateral amount (one

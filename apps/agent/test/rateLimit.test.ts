@@ -330,6 +330,7 @@ describe('the diagnostics record names which limiter failure it was', () => {
           body: '{}',
         }),
         { FRONTEND_ORIGIN: ORIGIN, DIAG_RECORD_RATELIMIT: binding } as unknown as Env,
+        ORIGIN,
       );
     const cases: [RateLimitBinding | undefined, number, string][] = [
       [refuse(), 429, 'rate-limited'],

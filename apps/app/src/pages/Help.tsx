@@ -5,7 +5,7 @@
  * docs stay on the marketing site; this page is deliberately small.
  */
 import { lazy, Suspense, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { copy } from '../content/copy';
 import { supportMailto } from '../data/support';
 import { ADVANCED_USER_GUIDE_STUCK_TOKENS_URL } from '../lib/externalLinks';
@@ -13,6 +13,7 @@ import { formatDate } from '../lib/format';
 import { useActiveChain } from '../chain/useActiveChain';
 import { SUPPORTED_CHAINS } from '../chain/chains';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { copyrightLine, LICENSING_URL } from '@vaipakam/lib/copyright';
 
 // UX2-008 — the live fee read (`useProtocolFees` → the Diamond ABI) is
 // Help's only ABI dependency; isolating it in a lazy chunk keeps a
@@ -22,6 +23,10 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 const FeeFaqCard = lazy(() => import('./help/FeeFaqCard'));
 
 export function Help() {
+  // The section fragment from the router's location: in the chain-only
+  // copy the browser's hash is the route itself (#/help#risks), so
+  // window.location.hash would name the route, not the section (#4431).
+  const { hash: routeHash } = useLocation();
   const { isConnected } = useActiveChain();
   // FAQ content lives in the copy catalog (help.faq.*). Read in render
   // scope — a module-level read would bake in English and miss locale
@@ -57,7 +62,7 @@ export function Help() {
   // querySelector: the fragment is user-controlled and an invalid
   // selector (/help#1, encoded chars) would throw during mount.
   useEffect(() => {
-    const hash = window.location.hash;
+    const hash = routeHash;
     if (!hash) return;
     let id = hash.slice(1);
     try {
@@ -66,7 +71,7 @@ export function Help() {
       /* malformed escape — use the raw fragment */
     }
     document.getElementById(id)?.scrollIntoView();
-  }, []);
+  }, [routeHash]);
 
   // The disconnected / loading fee card. The exact loan-initiation and
   // yield percentages are live governance-tunable config, and reading
@@ -208,6 +213,8 @@ export function Help() {
       <p className="muted" style={{ marginTop: 24 }}>
         {copy.help.buildLabel} {buildHash ?? copy.help.buildDevFallback}
         {buildDateText ? ` · ${buildDateText}` : ''}
+        {' · '}
+        <a href={LICENSING_URL} target="_blank" rel="noreferrer">{copyrightLine()}</a>
       </p>
     </div>
   );

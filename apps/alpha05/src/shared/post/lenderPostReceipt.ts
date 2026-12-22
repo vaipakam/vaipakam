@@ -105,6 +105,7 @@ export function lenderPostReceipt(r: PostReview, meta: TokenMetaMap | null, copy
         ),
     ...(shareBps === null ? [] : [{ label: text(ranged ? 'lendOffer.rowBackWhole' : 'lendAccept.rowBack'), value: amount(pair.lending, f.backAtDue), binding: false }]),
     textRow('accept.rowInterest', text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'lendAccept.fullTermPartial' : 'lendAccept.fullTerm') : 'lendAccept.proRata'), true),
+    ...(parsed.shorterTerm ? [textRow('lendOffer.rowShorterTerm', text('lendOffer.shorterTermYes'), true)] : []),
     ...scheduleRows(r, meta, copy, advanced, keeper),
     ...tariffRows(r.tariff, parsed, copy, 'lender'),
     ...guardRows(parsed, copy),
@@ -184,7 +185,9 @@ export function matchConsequences(r: PostReview, meta: TokenMetaMap | null, copy
   const { parsed, pair } = r.draft;
   const sw = r.risk.partialFill;
   // #3615: a pro-rata match may run for a borrower's shorter term.
-  const term = parsed.fullTerm ? [] : [format('lendOffer.loseProRataTerm', { days: String(parsed.durationDays) })];
+  // #4733: a full-term offer marked "this term or shorter" may too.
+  const days = { days: String(parsed.durationDays) };
+  const term = !parsed.fullTerm ? [format('lendOffer.loseProRataTerm', days)] : parsed.shorterTerm ? [format('lendOffer.loseShorterTerm', days)] : [];
   if (!isRanged(parsed)) {
     return [
       text(sw === null ? 'lendOffer.loseMatchUnread' : sw ? 'lendOffer.loseMatch' : 'lendOffer.loseMatchOff'),

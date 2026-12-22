@@ -3,6 +3,8 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence, targetKey, type CancelTarget } from '../../shared/desk/cancelSigned';
 import { fillable, readSignedStandings, type SignedStanding } from '../../shared/desk/mySignedOrders';
+import { useContacts } from '../../shared/contacts/contacts';
+import { withNickname } from '../../shared/contacts/contactText';
 import { forgetPrivateOffer, useEarlierFormatCount, usePrivateOffers, type KeptPrivateOffer } from '../../shared/desk/privateOffers';
 import { PrivateLinkShare } from '../../shared/desk/PrivateLinkShare';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
@@ -39,6 +41,7 @@ export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; o
   const { text, format } = copy;
   const kept = usePrivateOffers(own.chainId, own.account);
   const earlier = useEarlierFormatCount(own.chainId, own.account);
+  const contacts = useContacts();
   const assets = kept.flatMap((k) => [k.order.lendingAsset as Hex, k.order.collateralAsset as Hex]);
   const meta = useTokenMeta(assets).data;
   const amount = (asset: Hex, v: bigint, exact = false) => tokenAmount(v, asset, meta, format, exact);
@@ -59,7 +62,7 @@ export function MyPrivateOrders({ chain, own, copy }: { chain: SupportedChain; o
     return (
       <li key={k.orderHash} data-testid="desk-private-order" data-order-hash={k.orderHash} data-standing={s}>
         <p>{orderSentence(k.order, amount, copy)}</p>
-        <p className="tier-b">{format('privateLink.yoursFor', { taker: k.order.allowedTaker })}</p>
+        <p className="tier-b">{format('privateLink.yoursFor', { taker: withNickname(k.order.allowedTaker, contacts, copy) })}</p>
         <p className="tier-b">
           {lapseText(k.order, copy)} {text(STANDING_TEXT[s])}
         </p>

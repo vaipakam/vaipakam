@@ -43,6 +43,17 @@ export function readCutoffMs(deadlineMs: number): number {
   return deadlineMs - SEND_RESERVE_MS;
 }
 
+/**
+ * When the reads that feed a walk must stop: `walkReserveMs` is the time the
+ * walk itself keeps in hand before `walkEndMs` (a bundled send needs its send
+ * and receipt wait), so the walk stops starting work that much earlier, and
+ * the reads must stop earlier still to leave it {@link SEND_RESERVE_MS} of
+ * work. Pure.
+ */
+export function walkReadCutoffMs(walkEndMs: number, walkReserveMs: number): number {
+  return readCutoffMs(walkEndMs - walkReserveMs);
+}
+
 /** How much time a read stage leaves for the read stage it feeds. */
 export const STAGE_RESERVE_MS = 5_000;
 
