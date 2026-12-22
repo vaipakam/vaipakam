@@ -126,6 +126,13 @@ contract VaultReserveRefillTest is SetupTest {
         ).amount;
     }
 
+    function _rowAmount(uint256 b) internal returns (uint256) {
+        return abi.decode(
+            _vault().ledger(abi.encodeCall(VaultLedger.lienOf, (LT.RESERVE, LT.reserveRef(b, LT.REFILL_RESERVE_KIND)))),
+            (LT.Lien)
+        ).amount;
+    }
+
     function _ready(uint256 b) internal {
         _reserve(b);
         _rule(b);
@@ -262,9 +269,46 @@ contract VaultReserveRefillTest is SetupTest {
         _refill(B, 20 ether);
     }
 
-    function test_refill_refusedWithoutAReserveRow() public {
-        // The rule stands, but no reserve row stands under it.
+    /// @dev A rule with no reserve row under it refills into a new row.
+    function test_refill_opensTheRowWhenNoneStands() public {
         _rule(B);
+        _refill(B, 1 ether);
+        assertEq(_rowAmount(B), 1 ether, "the refill opened the reserve row");
+    }
+
+    /// @dev A reserve drawn to nothing (its row deleted at zero) is still
+    ///      refilled under the rule.
+    function test_refill_reserveDrawnToNothingRefillsAgain() public {
+        _ready(B);
+        VaipakamVaultImplementation v = _vault();
+        vm.prank(address(diamond));
+        v.ledger(
+            abi.encodeCall(
+                VaultLedger.lienAdjust,
+                (LT.RESERVE, LT.reserveRef(B, LT.REFILL_RESERVE_KIND), mockERC20, 0, RESERVE, false)
+            )
+        );
+        assertEq(_rowAmount(B), 0, "the reserve is drawn to nothing");
+        _refill(B, 1 ether);
+        assertEq(_rowAmount(B), 1 ether, "and refilled");
+    }
+
+    /// @dev A reserve row standing in another asset than the rule's refuses.
+    function test_refill_refusedForARowInAnotherAsset() public {
+        _rule(B);
+        ERC20Mock(mockCollateralERC20).mint(lender, 1 ether);
+        vm.prank(lender);
+        ERC20(mockCollateralERC20).approve(address(diamond), 1 ether);
+        vm.prank(lender);
+        VaultDepositoryFacet(address(diamond)).depositToVault(0, mockCollateralERC20, 0, 1 ether);
+        VaipakamVaultImplementation v = _vault();
+        vm.prank(address(diamond));
+        v.ledger(
+            abi.encodeCall(
+                VaultLedger.lienAdjust,
+                (LT.RESERVE, LT.reserveRef(B, LT.REFILL_RESERVE_KIND), mockCollateralERC20, 0, 1 ether, true)
+            )
+        );
         _expectRefused(B, 1 ether, 11);
     }
 

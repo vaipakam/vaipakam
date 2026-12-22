@@ -474,7 +474,9 @@ library LibVaultLienRows {
     ///         8 nothing, or more than the rule's most per refill, 9 past what
     ///         is left of the window most for the asset, 10 the owner's free
     ///         balance would fall below the rule's floor, 11 the reserve row
-    ///         does not stand.
+    ///         stands in another holding than the rule's asset. A reserve
+    ///         with no row (never funded, or drawn to nothing) is refilled
+    ///         into a new row.
     error RefillRefused(bytes32 key, uint8 reason);
 
     /// @notice Record the owner's refill rule on the reserve row `key` under
@@ -529,7 +531,11 @@ library LibVaultLienRows {
         if (last != 0 && block.timestamp < uint256(last) + LT.REFILL_SPACING) {
             return (7, uint256(last) + LT.REFILL_SPACING);
         }
-        if (l.liens[key].class_ != LT.RESERVE || l.liens[key].asset != r.asset) return (11, 0);
+        // A reserve drawn to nothing has no row (a row at zero is deleted);
+        // the refill opens it again in the rule's asset. Only a standing row
+        // in another holding refuses.
+        LT.Lien storage row = l.liens[key];
+        if (row.class_ != LT.NONE && (row.asset != r.asset || row.tokenId != 0)) return (11, 0);
     }
 
     /// @notice What the asset's window has counted over the last
