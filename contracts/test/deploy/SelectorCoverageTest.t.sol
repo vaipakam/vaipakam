@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[188] memory facets = cutFacetNames();
+        string[189] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[188] memory facets = cutFacetNames();
+        string[189] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -390,6 +390,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getGraceSaleSelectors());
         _addAll(_getGraceSaleQuoteSelectors());
         _addAll(_getSharedTopUpSelectors());
+        _addAll(_getStandingInstructionStepSelectors());
         _addAll(_getSwapToRepaySettleSelectors());
         _addAll(_getCollateralSwapSelectors());
         _addAll(_getCollateralSwapCheckSelectors());

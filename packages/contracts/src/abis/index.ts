@@ -48,6 +48,7 @@ import RateAuctionSettleFacetABI from './facet/RateAuctionSettleFacet';
 import GraceSaleFacetABI from './facet/GraceSaleFacet';
 import GraceSaleQuoteFacetABI from './facet/GraceSaleQuoteFacet';
 import SharedTopUpFacetABI from './facet/SharedTopUpFacet';
+import StandingInstructionStepFacetABI from './facet/StandingInstructionStepFacet';
 import EncumbranceMutateFacetABI from './facet/EncumbranceMutateFacet';
 import IntentConfigFacetABI from './facet/IntentConfigFacet';
 import DefaultedFacetABI from './facet/DefaultedFacet';
@@ -345,6 +346,7 @@ export {
   GraceSaleFacetABI,
   GraceSaleQuoteFacetABI,
   SharedTopUpFacetABI,
+  StandingInstructionStepFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,

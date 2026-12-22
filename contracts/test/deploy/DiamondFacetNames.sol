@@ -236,7 +236,7 @@ abstract contract DiamondFacetNames {
     ///      split off CollectionOfferFacet, #4734). 186 → 187 with
     ///      `MatchPreviewFacet` (the offer-to-offer match preview, split off
     ///      OfferMatchFacet, #4734).
-    function cutFacetNames() internal pure returns (string[188] memory) {
+    function cutFacetNames() internal pure returns (string[189] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -620,7 +620,10 @@ abstract contract DiamondFacetNames {
             "GraceSaleFacet",
             "GraceSaleQuoteFacet",
             // #4534 — the shared top-up.
-            "SharedTopUpFacet"
+            "SharedTopUpFacet",
+            // The standing instructions' per-loan steps, split off
+            // StandingInstructionFacet (EIP-170).
+            "StandingInstructionStepFacet"
         ];
     }
 }

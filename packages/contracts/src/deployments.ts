@@ -220,6 +220,7 @@ export interface DeploymentFacets {
   graceSaleQuoteFacet?: HexAddress;
   /** #4534 — the shared top-up (VLT-159). */
   sharedTopUpFacet?: HexAddress;
+  standingInstructionStepFacet?: HexAddress;
   /** Retired (#4137): present only in records from before its removal. */
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;

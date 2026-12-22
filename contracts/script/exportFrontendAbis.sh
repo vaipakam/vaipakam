@@ -390,6 +390,7 @@ FACETS=(
   "GraceSaleFacet"
   "GraceSaleQuoteFacet"
   "SharedTopUpFacet"
+  "StandingInstructionStepFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"

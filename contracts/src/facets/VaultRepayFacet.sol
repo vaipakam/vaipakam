@@ -117,7 +117,7 @@ contract VaultRepayFacet is IVaipakamErrors {
     ///         completes.
     /// @dev    Self-only: `RepayFacet.repayLoan` sizes the legs and books the
     ///         repayment. The same two moves as the reserve-paid repayment
-    ///         (`StandingInstructionFacet.payRepaymentFromReserve`); only the
+    ///         (`StandingInstructionStepFacet.payRepaymentFromReserve`); only the
     ///         source differs.
     /// @param  t The lender's due as a leg (#3268): the loan, its lender
     ///         token, the asset, the amount and the principal it repays.

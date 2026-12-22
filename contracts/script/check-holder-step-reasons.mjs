@@ -112,7 +112,7 @@ export const DEFINERS = new Set(['VaultOutflowTypes.sol', 'LibHolderStepGuard.so
 export const HELPERS = { toConsolidatedHolder: 'CONSOLIDATION', toSellerClaim: 'SELLER_CLAIM' };
 
 /** Who may write a lien-release credit (a reserve or parked leg released, or a rental's return, #4211). */
-export const CREDITORS = ['StandingInstructionFacet.sol', 'AutoExtendChargeFacet.sol', 'SettlementLegFacet.sol'];
+export const CREDITORS = ['StandingInstructionFacet.sol', 'StandingInstructionStepFacet.sol', 'AutoExtendChargeFacet.sol', 'SettlementLegFacet.sol'];
 
 /** The Diamond-bound helpers and the grant, and where their `ref` argument sits. */
 export const REF_ARG = { toDiamond: 5, toDiamondERC20: 3, toDiamondExact: 3, tryToDiamond: 3, grant: 7 };

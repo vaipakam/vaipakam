@@ -37,7 +37,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
-import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
+import {StandingInstructionStepFacet} from "./StandingInstructionStepFacet.sol";
 import {VaultRepayFacet} from "./VaultRepayFacet.sol";
 import {VaultAssetRepayFacet} from "./VaultAssetRepayFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
@@ -415,7 +415,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 LibFacet.crossFacetCallReturn(
                     source == LibRepaymentPayer.FROM_RESERVE
                         ? abi.encodeCall(
-                            StandingInstructionFacet.payRepaymentFromReserve, (leg, payer, plan.treasuryShare, basis)
+                            StandingInstructionStepFacet.payRepaymentFromReserve, (leg, payer, plan.treasuryShare, basis)
                         )
                         : source == LibRepaymentPayer.FROM_VAULT
                             ? abi.encodeCall(VaultRepayFacet.payRepaymentFromVault, (leg, payer, plan.treasuryShare, basis))
