@@ -44,7 +44,7 @@ interface LoanActionsProps {
  * full repayment's (a reason both share, such as the grace period having
  * ended, is said once). Adding collateral (LN-31) is likewise the borrower
  * position holder's alone; its closed reason is stated only where it is its
- * own (the loan is backed by an NFT). Taking back collateral
+ * own (the loan is backed by an NFT or a basket). Taking back collateral
  * (LN-32) is the borrower position holder's alone too; its closed reason is
  * stated only where no action above already said it (the protocol pause,
  * nothing above the loan's limits, an unpriced token, or a refinance request
@@ -60,10 +60,10 @@ interface LoanActionsProps {
  *  the page states for it, since every other is already said above. */
 const PARTIAL_ONLY = new Set(['PartialRepayNotAllowed', 'RefinanceRequestLive', 'OffsetLive']);
 /** Refusals of a top-up the page states: those no repayment shares. */
-const ADD_ONLY = new Set(['IlliquidAsset']);
+const ADD_ONLY = new Set(['IlliquidAsset', 'BasketNotSupported']);
 /** Refusals of a withdrawal the page states, unless an action above already
  *  named the same hold. */
-const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'IlliquidAsset']);
+const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'IlliquidAsset', 'BasketNotSupported']);
 export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanActionsProps) {
   const copy = useCopy();
   const { text } = copy;
@@ -155,6 +155,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       borrowerLock: v.borrowerLock,
       orderByAnyone: v.orderByAnyone,
       collateralAssetType: l.collateralAssetType,
+      collateralAsset: l.collateralAsset,
     },
     own.account,
     copy,
@@ -168,6 +169,7 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
       refinanceLive: v.refinanceLive,
+      collateralAsset: l.collateralAsset,
       collateralLiquid: v.collateralLiquidNow,
       maxWithdrawable: v.maxWithdrawable,
     },

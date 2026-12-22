@@ -5,7 +5,7 @@ const copy = { text: (k: string) => k } as never;
 const ME = '0x00000000000000000000000000000000000000aa' as const;
 const OTHER = '0x00000000000000000000000000000000000000bb' as const;
 
-const base: AddCollateralInputs = { status: 0, assetType: 0, borrowerHolder: ME, borrowerLock: 0, collateralAssetType: 0 };
+const base: AddCollateralInputs = { status: 0, assetType: 0, borrowerHolder: ME, borrowerLock: 0, collateralAssetType: 0, collateralAsset: '0x00000000000000000000000000000000000000c0' };
 const verdict = (over: Partial<AddCollateralInputs>) => addCollateralVerdict({ ...base, ...over }, ME, copy, 1);
 const code = (over: Partial<AddCollateralInputs>) => verdict(over).refusals[0]?.code;
 
@@ -24,6 +24,10 @@ describe('addCollateralVerdict', () => {
     expect(code({ status: 1 })).toBe('LoanNotActive');
     expect(code({ assetType: 1 })).toBe('RentalCollateralNotAllowed');
     expect(code({ collateralAssetType: 1 })).toBe('IlliquidAsset');
+  });
+  it('refuses a basket loan, whose one collateral token is zero', () => {
+    expect(code({ collateralAsset: '0x0000000000000000000000000000000000000000' })).toBe('BasketNotSupported');
+    expect(verdict({ collateralAsset: '0x0000000000000000000000000000000000000000' }).refusals[0]?.reason).toBe('addColl.basket');
   });
   it('is unknown when an input is unread, never open', () => {
     expect(verdict({ borrowerHolder: null }).state).toBe('unknown');
