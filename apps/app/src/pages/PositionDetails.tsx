@@ -4980,6 +4980,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           to any viewer of an active ERC-20 loan; holder actions need a fresh
           ownership read. */}
       <GraceSaleCard
+        // What was typed is in one token's units: another collateral token
+        // starts the form again.
+        key={typedFor ?? 'unread'}
         loanId={row.loanId}
         active={row.status === 'active' && !closedThisSession}
         erc20Pair={!isRental && !collateralIsNft}
@@ -4988,6 +4991,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         collateralAmount={BigInt(row.collateralAmount ?? '0')}
         principalMeta={principalMeta.data}
         collateralMeta={collateralMeta.data}
+        assertCollateralToken={() =>
+          assertCollateralTokenLive({
+            client: readClient!,
+            diamond: readChain.diamondAddress,
+            loanId: Number(row.loanId),
+            expected: row,
+            onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
+          })
+        }
         busy={busy}
         setBusy={setBusy}
       />

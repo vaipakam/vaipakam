@@ -195,6 +195,7 @@ export function GraceSaleCard({
   collateralAmount,
   principalMeta,
   collateralMeta,
+  assertCollateralToken,
   busy,
   setBusy,
 }: {
@@ -208,6 +209,8 @@ export function GraceSaleCard({
   collateralAmount: bigint;
   principalMeta: Meta;
   collateralMeta: Meta;
+  /** Refuses when the loan no longer holds the token the lot was typed for. */
+  assertCollateralToken: () => Promise<void>;
   busy: boolean;
   setBusy: (b: boolean) => void;
 }) {
@@ -302,6 +305,7 @@ export function GraceSaleCard({
       if (!typed || typed.lot === null || typed.start === null || typed.min === null || typed.end === null || typed.buyer === 'invalid') {
         throw new Error(copy.graceSale.formChanged);
       }
+      await assertCollateralToken();
       const ext = await extension();
       const namedTaker = typed.buyer;
       const f = freshGraceOrderFields({ deadline: BigInt(typed.end), namedTaker, extension: ext });

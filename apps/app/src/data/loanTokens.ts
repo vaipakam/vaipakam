@@ -10,8 +10,10 @@
  * A loan's collateral can be exchanged for another token while it is open
  * (`swapCollateral`, an obligation handover), so the read is kept live: it is
  * filed under the loan's own query, and every signal that refreshes the loan
- * refreshes it. A step that moves the typed collateral also reads it again
- * just before it asks for a signature (`assertCollateralTokenLive`).
+ * refreshes it. When its latest refresh failed the tokens are unread, never the
+ * last ones heard (`freshData`). A step that sends a typed collateral amount
+ * also reads them again just before it asks for a signature
+ * (`assertCollateralTokenLive`).
  */
 import { useQuery } from '@tanstack/react-query';
 import { tipAware } from '../chain/railHealth';
@@ -20,6 +22,7 @@ import { usePublicClient } from 'wagmi';
 import type { Address, PublicClient } from 'viem';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
+import { freshData } from '../lib/freshData';
 import type { IndexedLoan } from './indexer';
 
 const REFRESH_MS = 30_000;
@@ -54,13 +57,14 @@ export async function readLoanTokens(client: PublicClient, diamond: Address, loa
 export function useLoanTokens(loanId: number | undefined) {
   const { readChain } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
-  return useQuery({
+  const q = useQuery({
     // Under the loan's own key, so what refreshes the loan refreshes this.
     queryKey: ['loan', readChain.chainId, loanId, 'tokens'],
     enabled: loanId !== undefined && Boolean(client),
     refetchInterval: tipAware('loan', REFRESH_MS, Boolean(readChain.wsUrl)),
     queryFn: () => readLoanTokens(client as PublicClient, readChain.diamondAddress as Address, loanId!),
   });
+  return { ...q, data: freshData(q) };
 }
 
 /**
