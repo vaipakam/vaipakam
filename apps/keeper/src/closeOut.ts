@@ -89,6 +89,8 @@ import { keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { PastRunDeadline, readPhaseClient } from './batchRead';
 import { boundedCall } from './passReader';
 import { positionNftForDiamond } from './positionNft';
+import { gateOf, withAttempt } from './attempt';
+import type { KeeperContext } from './keeper';
 
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
 const LOUPE_ABI: Abi = DiamondLoupeFacetABI as Abi;
@@ -171,11 +173,13 @@ export interface GraceDefaultDeps {
   /** When the attempt's reads stop (`runWindow.ts` rule 3): the run deadline
    *  less the send reserve (`readCutoffMs`). */
   readCutoff: number;
+  /** The client and wallet over an attempt's client (`attempt.ts`). */
+  over?: KeeperContext['over'];
   /** Builds the try-list for a sale of `sellAmount` of the loan's
-   *  collateral, making no request (RPC or quote) at or after `cutoff`, the
-   *  attempt's read cutoff. The `in-kind` role never calls it: it sends an
+   *  collateral, reading through `reads` (the attempt's client) and making no
+   *  request (RPC or quote) at or after `cutoff`, its read cutoff. The `in-kind` role never calls it: it sends an
    *  empty list by definition. */
-  buildRoute: (loan: GraceLoan, sellAmount: bigint, cutoff: number) => Promise<ServerOrchestrationResult>;
+  buildRoute: (loan: GraceLoan, sellAmount: bigint, cutoff: number, reads: PublicClient) => Promise<ServerOrchestrationResult>;
 }
 
 /** The grace-default pass's attempt: {@link attemptCloseOut} as `grace`. */
@@ -189,11 +193,15 @@ export function attemptGraceDefault(
 /** One loan: interlock, route, preview, final gate, submit. Never sends
  *  when any step cannot establish its answer, and reads nothing past the
  *  run's read cutoff. */
-export async function attemptCloseOut(
+export function attemptCloseOut(
   deps: GraceDefaultDeps,
   loanId: bigint,
   role: CloseOutRole,
 ): Promise<GraceDefaultOutcome> {
+  return withAttempt(deps, { cutoffMs: deps.readCutoff, gated: true }, (on) => closeOutOn(on, loanId, role));
+}
+
+async function closeOutOn(deps: GraceDefaultDeps, loanId: bigint, role: CloseOutRole): Promise<GraceDefaultOutcome> {
   const judged = await readsBy(deps.readCutoff, deps.client, (reads) => judgeCloseOut(deps, reads, loanId, role));
   if (judged.kind === 'skipped') return judged;
   const { data, preview, calls, sellAmount } = judged;
@@ -270,7 +278,7 @@ async function judgeCloseOut(
     if (quoted !== null) {
       planSells = true;
       sellAmount = quoted;
-      const route = await deps.buildRoute(loan, sellAmount, deps.readCutoff);
+      const route = await deps.buildRoute(loan, sellAmount, deps.readCutoff, client);
       calls = route.calls;
       if (route.failed.length > 0) routeNote = ` (failed: ${route.failed.join(',')})`;
     }
@@ -289,14 +297,15 @@ async function judgeCloseOut(
   //
   // An empty list still previews: a liquid loan reverts, an illiquid or
   // collapsed one takes the in-kind branch, and only the chain knows which.
-  const gateBlock = await client.getBlockNumber({ cacheTime: 0 });
+  const gate = gateOf(client);
+  const gateBlock = await gate.getBlockNumber({ cacheTime: 0 });
   const [lateHf, lateSale, live, detail, latePlan] = await Promise.all([
-    hfStanding(client, diamond, loanId, gateBlock),
-    saleVerdict(client, diamond, loanId, loan.lenderTokenId, keeper, gateBlock),
-    readLoan(client, diamond, loanId, gateBlock),
-    previewCloseOutDetail({ client, diamond, account: keeper, loanId, sellAmount, calls, blockNumber: gateBlock }),
+    hfStanding(gate, diamond, loanId, gateBlock),
+    saleVerdict(gate, diamond, loanId, loan.lenderTokenId, keeper, gateBlock),
+    readLoan(gate, diamond, loanId, gateBlock),
+    previewCloseOutDetail({ client: gate, diamond, account: keeper, loanId, sellAmount, calls, blockNumber: gateBlock }),
     readsPlan
-      ? readForcedSalePlan({ client, diamond, loanId, kind: FORCED_SALE_KIND.TimeBasedDefault, blockNumber: gateBlock })
+      ? readForcedSalePlan({ client: gate, diamond, loanId, kind: FORCED_SALE_KIND.TimeBasedDefault, blockNumber: gateBlock })
       : Promise.resolve(null),
   ]);
   if (typeof lateHf === 'object') return { kind: 'skipped', reason: `gate:hf-unread:${lateHf.unread}` };

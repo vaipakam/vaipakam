@@ -85,7 +85,7 @@ import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { assertEpochsHold } from './epochFence';
 import { requireLeaseForBroadcast, signGuarded } from './signingGuard';
 import { noteSend } from './decisionRecord';
-import { broadcastPublic, chooseNonce, FLOOR_TTL_MS, forgetPublicSend, lateHandovers, recentPublicNonces, reofferPublic, resetPublicSends } from './publicSends';
+import { broadcastPublic, chooseNonce, FLOOR_TTL_MS, forgetPublicSend, lateBaseline, lateHandovers, recentPublicNonces, reofferPublic, resetPublicSends } from './publicSends';
 import { sendSessionOf } from './providers';
 import { EarlierSendHandedOver, isDefinitiveRejection, SendDeferred, SendPastDeadline, SubmissionRouteUnread } from './sendErrors';
 import {
@@ -228,9 +228,10 @@ function assertFiniteDeadline(notAfterMs: unknown, where: string): asserts notAf
  *    leaves the process. Refused there, the signed bytes are discarded unsent
  *    and the nonce is released.
  *
- * Either refusal is a {@link SendPastDeadline}. A send whose slot, or whose
- * wait for it, saw an earlier send handed over after its window is refused
- * with {@link EarlierSendHandedOver}: its pass decided without seeing that one.
+ * Either refusal is a {@link SendPastDeadline}. A send is refused with
+ * {@link EarlierSendHandedOver} when an earlier one was handed over after its
+ * window since the attempt began (since the slot was asked for, outside an
+ * attempt): its pass decided without seeing that one.
  *
  * The nonce is read through `wallet`'s own transport, so a pass that caps
  * its requests counts the read.
@@ -245,8 +246,8 @@ export async function withSubmissionSlot<T>(
 ): Promise<T> {
   assertFiniteDeadline(notAfterMs, 'withSubmissionSlot');
   const key = keyOf(chainId, address);
-  const lateWhenAsked = lateHandovers(chainId, address);
-  const handedLate = () => lateHandovers(chainId, address) !== lateWhenAsked;
+  const lateBefore = lateBaseline(wallet, chainId, address);
+  const handedLate = () => lateHandovers(chainId, address) !== lateBefore;
   const previous = tails.get(key) ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((resolve) => {
@@ -293,7 +294,7 @@ export async function withSubmissionSlot<T>(
       }
       for (const r of rows) if (now() - r.atMs < PRIVATE_ROUTE_FLOOR_TTL_MS) held.add(r.nonce);
     }
-    onProvider = sendSessionOf(wallet).hold();
+    onProvider = sendSessionOf(wallet).prepare();
     const pending = await getTransactionCount(wallet, { address, blockTag: 'pending' });
     let mine = floors.get(key);
     if (!mine) floors.set(key, (mine = new Map()));
@@ -338,6 +339,7 @@ export async function withSubmissionSlot<T>(
         }
         wasSigned = true;
         onProvider?.release();
+        sendSessionOf(wallet).signed();
       });
     } catch (err) {
       // Possibly relayed: the nonce is spoken for. A node that ANSWERED

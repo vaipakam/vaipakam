@@ -73,6 +73,30 @@ function keyOf(chainId: number, address: Address): string {
   return `${chainId}:${address.toLowerCase()}`;
 }
 
+/** Per attempt, then per `chain:account`: the late count it decided from. */
+const baselines = new WeakMap<object, Map<string, number>>();
+
+/**
+ * Remember, for the attempt `client` is part of, the {@link lateHandovers}
+ * count its decision starts from: now, or `count` when the check it relies on
+ * was made earlier. The first one noted stands. Without an attempt there is
+ * nothing to note, and a sender compares from when it asked for its slot.
+ */
+export function noteLateBaseline(client: { transport?: unknown }, chainId: number, address: Address, count = lateHandovers(chainId, address)): void {
+  const { attempt } = sendSessionOf(client);
+  if (!attempt) return;
+  let mine = baselines.get(attempt);
+  if (!mine) baselines.set(attempt, (mine = new Map()));
+  const key = keyOf(chainId, address);
+  if (!mine.has(key)) mine.set(key, count);
+}
+
+/** The count a send of `address` through `client` compares with. */
+export function lateBaseline(client: { transport?: unknown }, chainId: number, address: Address): number {
+  const { attempt } = sendSessionOf(client);
+  return (attempt && baselines.get(attempt)?.get(keyOf(chainId, address))) ?? lateHandovers(chainId, address);
+}
+
 /** Test seam: forget every send. */
 export function resetPublicSends(): void {
   sends.clear();
@@ -87,8 +111,9 @@ export function forgetPublicSend(chainId: number, address: Address, nonce: numbe
 /**
  * How many sends of `address` were handed over after their window had ended.
  * Until such a send is handed over it counts as held by nobody, so whoever
- * decided before then may be about to repeat it: a sender compares this count
- * from when it asked with the count when it is about to sign.
+ * decided before then may be about to repeat it: a sender compares the count
+ * its decision started from ({@link lateBaseline}) with the count when it is
+ * about to sign.
  */
 export function lateHandovers(chainId: number, address: Address): number {
   return late.get(keyOf(chainId, address)) ?? 0;

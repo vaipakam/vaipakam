@@ -80,7 +80,9 @@ import {
   sellAmountForFractionBps,
   normalizeCloseFactorCapBps,
 } from './partialResize';
-import { sendTransport } from './providers';
+import { sendSessionOf, sendTransport } from './providers';
+import { withAttempt } from './attempt';
+import { noteLateBaseline } from './publicSends';
 
 function parsePosIntEnv(v: string | undefined, dflt: number): number {
   if (!v) return dflt;
@@ -330,6 +332,9 @@ export interface KeeperContext {
   /** The run deadline the wallet's queue enforces (#2572), restated here so a
    *  pass's own loops can stop asking for work its sends would be refused. */
   notAfterMs: number;
+  /** This context over another client of the chain: an attempt's, so its
+   *  reads and its wallet are on one provider (`attempt.ts`, #4921). */
+  over?(client: PublicClient): KeeperContext;
 }
 
 const ATTEMPTED: Set<string> = new Set();
@@ -445,6 +450,26 @@ export async function maybeAutonomousLiquidate(
     sender: liquidationSender(env, chain.id, loanIdBig),
   });
   if (!ctx) return false;
+  // One provider from the loan read to the signature (#4921, `attempt.ts`).
+  // No gate at the end: each send's gas estimate runs the call on the latest
+  // block, and the contract re-checks the health factor, the sizes and the
+  // floor there and reverts, so an estimate that passes is the last check.
+  return withAttempt(ctx, { cutoffMs: readCutoffMs(notAfterMs), gated: false }, (on) => liquidateOn(env, chain, loanIdBig, hfRaw, on));
+}
+
+/** Whether `err`, from one route's send, ends the attempt instead of leaving
+ *  the next route to be tried: the slot put the send off, the attempt's
+ *  provider faulted (which says nothing about the route), or the send was
+ *  signed and may have been relayed. */
+function endsAttempt(ctx: KeeperContext, err: unknown): boolean {
+  return isSendDeferred(err) || sendSessionOf(ctx.wallet).over();
+}
+
+/** One attempt at a loan's liquidation, reading and sending through `ctx`
+ *  alone. {@link maybeAutonomousLiquidate}'s rules on errors apply. */
+async function liquidateOn(env: Env, chain: ChainConfig, loanIdBig: bigint, hfRaw: bigint, ctx: KeeperContext): Promise<boolean> {
+  const loanId = Number(loanIdBig);
+  const publicClient = ctx.client;
   // #4783 — which wallet sends for this loan, by address (never a key).
   console.log(`[keeper] loan=${loanId} chain=${chain.name} sender=${ctx.wallet.account?.address ?? 'unknown'}`);
 
@@ -777,7 +802,7 @@ export async function maybeAutonomousLiquidate(
         // #2572 — a deferral ends the attempt: no later send of it may go out
         // this run. Rethrown to the outer catch, which logs it
         // as a deferral rather than as this route's failure.
-        isFatal: isSendDeferred,
+        isFatal: (err) => endsAttempt(ctx, err),
         log: (line) => console.log(`[keeper] loan=${loanId} chain=${chain.name} ${line}`),
       });
       if (outcome.kind === 'submitted') {
@@ -835,7 +860,7 @@ export async function maybeAutonomousLiquidate(
         // #2572 — a deferral ends the attempt: no later send of it may go out this
         // run. Rethrown to the outer catch, which logs it
         // as a deferral rather than as this route's failure.
-        if (isSendDeferred(splitErr)) throw splitErr;
+        if (endsAttempt(ctx, splitErr)) throw splitErr;
         console.log(
           `[keeper] loan=${loanId} chain=${chain.name} split-reverted (${redactedError(splitErr, { stack: false }).slice(0, 140)}) — falling back to full liquidation`,
         );
@@ -1230,22 +1255,21 @@ export function buildKeeperContext(
   const account = sender ?? resolved.account;
   // Queued (#2486): each signing account's sends on this chain are admitted
   // one at a time with a fresh nonce each, on its own queue.
-  const wallet = queuedWallet(
-    createWalletClient({
-      account,
-      transport: sendTransport(chain.providers, fetchFn ? { fetchFn } : undefined),
-    }),
-    chain.id,
-    notAfterMs,
-    fetchFn,
-  );
-  return {
-    wallet,
-    client: publicClient,
-    diamond: chain.diamond as Address,
-    chainId: chain.id,
-    notAfterMs,
+  const over = (client: PublicClient): KeeperContext => {
+    const wallet = queuedWallet(
+      createWalletClient({
+        account,
+        // In an attempt (#4921) the wallet is on the attempt's provider.
+        transport: sendTransport(chain.providers, fetchFn ? { fetchFn } : undefined, client),
+      }),
+      chain.id,
+      notAfterMs,
+      fetchFn,
+    );
+    noteLateBaseline(client, chain.id, account.address);
+    return { wallet, client, diamond: chain.diamond as Address, chainId: chain.id, notAfterMs, over };
   };
+  return over(publicClient);
 }
 
 // ─── Flash-loan / discount-path branch (Phase 3) ────────────────────
@@ -1375,7 +1399,7 @@ async function tryFlashLoanDiscountedPath(
     // #2572 — put off by the slot: rethrown so the caller's outer catch logs one
     // deferral instead of falling through to legacy branches, whose sends must
     // not go out this run either.
-    if (isSendDeferred(err)) throw err;
+    if (endsAttempt(ctx, err)) throw err;
     console.error(
       `[keeper] loan=${loanId} chain=${chain.name} flash-loan-submit-failed ` +
         `err=${redactedError(err, { stack: false }).slice(0, 250)}`,

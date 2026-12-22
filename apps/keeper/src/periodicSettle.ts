@@ -86,7 +86,7 @@ import { describeFailure } from '@vaipakam/lib/errorDescription';
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
-import { buildKeeperContext, passIsArmed } from './keeper';
+import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
 import { deadlineFetch, PastRunDeadline, readPhaseClient, settledChunkedRead } from './batchRead';
 import { boundedCall } from './passReader';
 import { readCutoffMs } from './runWindow';
@@ -98,6 +98,7 @@ import { hfStanding, LEFT_TO_LIQUIDATOR, readLoan, readsBy, type GraceLoan, type
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { pickBatch } from './rotate';
 import { readClient } from './providers';
+import { gateOf, withAttempt } from './attempt';
 
 const PERIODIC_ABI: Abi = RepayPeriodicFacetABI as Abi;
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
@@ -154,9 +155,12 @@ export interface PeriodicSettleDeps {
   /** When the attempt's reads stop (`runWindow.ts` rule 3): the run deadline
    *  less the send reserve (`readCutoffMs`). */
   readCutoff: number;
-  /** Builds the try-list for a sale of `sell` of the collateral, making no
-   *  request (RPC or quote) at or after `cutoff`, the attempt's read cutoff. */
-  buildRoute: (loan: GraceLoan, sell: bigint, cutoff: number) => Promise<ServerOrchestrationResult>;
+  /** The client and wallet over an attempt's client (`attempt.ts`). */
+  over?: KeeperContext['over'];
+  /** Builds the try-list for a sale of `sell` of the collateral, reading
+   *  through `reads` (the attempt's client) and making no request (RPC or
+   *  quote) at or after `cutoff`, its read cutoff. */
+  buildRoute: (loan: GraceLoan, sell: bigint, cutoff: number, reads: PublicClient) => Promise<ServerOrchestrationResult>;
 }
 
 export async function runPeriodicSettle(env: Env, tick: PassTick): Promise<void> {
@@ -223,9 +227,10 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     chainId: chain.id,
     notAfterMs: ctx.notAfterMs,
     readCutoff,
+    over: ctx.over,
     // The route's reads and quotes are the attempt's: none starts past its cutoff.
-    buildRoute: (loan, sell, cutoff) =>
-      orchestrateServerQuotes(env, readPhaseClient(client, cutoff), {
+    buildRoute: (loan, sell, cutoff, reads) =>
+      orchestrateServerQuotes(env, readPhaseClient(reads, cutoff), {
         chainId: chain.id,
         diamond: ctx.diamond,
         sellToken: loan.collateralAsset,
@@ -340,10 +345,11 @@ export async function findSettleable(
 /** One loan: owner rule, plan, route, final gate (owner rule, plan,
  *  simulation), submit. Never sends when a step cannot establish its answer,
  *  and reads nothing past the run's read cutoff. */
-export async function attemptPeriodicSettle(
-  deps: PeriodicSettleDeps,
-  loanId: bigint,
-): Promise<PeriodicSettleOutcome> {
+export function attemptPeriodicSettle(deps: PeriodicSettleDeps, loanId: bigint): Promise<PeriodicSettleOutcome> {
+  return withAttempt(deps, { cutoffMs: deps.readCutoff, gated: true }, (on) => settleOn(on, loanId));
+}
+
+async function settleOn(deps: PeriodicSettleDeps, loanId: bigint): Promise<PeriodicSettleOutcome> {
   const judged = await readsBy(deps.readCutoff, deps.client, (reads) => judgePeriodicSettle(deps, reads, loanId));
   if (judged.kind === 'skipped') return judged;
   const { path, sell, calls } = judged;
@@ -402,7 +408,7 @@ async function judgePeriodicSettle(
       // exists only between two ERC-20s.
       return { kind: 'skipped', reason: 'not-swappable (shortfall needs an ERC-20 to ERC-20 sale)' };
     }
-    const route = await deps.buildRoute(loan, sell, deps.readCutoff);
+    const route = await deps.buildRoute(loan, sell, deps.readCutoff, client);
     calls = route.calls;
     if (route.failed.length > 0) routeNote = ` (failed: ${route.failed.join(',')})`;
     if (calls.length === 0) {
@@ -412,10 +418,11 @@ async function judgePeriodicSettle(
   const path: 'stamp' | 'sale' = plan.debt > 0n ? 'sale' : 'stamp';
 
   // THE FINAL GATE, pinned to one fresh block.
-  const gateBlock = await client.getBlockNumber({ cacheTime: 0 });
+  const gate = gateOf(client);
+  const gateBlock = await gate.getBlockNumber({ cacheTime: 0 });
   const [lateOwner, latePlan] = await Promise.all([
-    ownerVerdict(client, diamond, loanId, gateBlock),
-    readPlan(client, diamond, loanId, gateBlock),
+    ownerVerdict(gate, diamond, loanId, gateBlock),
+    readPlan(gate, diamond, loanId, gateBlock),
   ]);
   if (lateOwner !== null) return { kind: 'skipped', reason: `gate:${lateOwner}` };
   if ((latePlan.debt > 0n) !== (path === 'sale')) {
@@ -431,7 +438,7 @@ async function judgePeriodicSettle(
     };
   }
   try {
-    await client.simulateContract({
+    await gate.simulateContract({
       address: diamond,
       abi: DIAMOND_ABI_VIEM,
       functionName: 'settlePeriodicInterest',
