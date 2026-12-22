@@ -38,6 +38,7 @@ import {
   type ExtendLimits,
   type GatherCompare,
 } from '../data/refinanceCarry';
+import { beginFlow } from '../chainOnly/walletReads';
 
 /** A 1e18-scaled health factor as two decimals. */
 export function hfText(hf: bigint): string {
@@ -151,6 +152,7 @@ export function RefinanceCarryCard({
   }
 
   async function send(functionName: 'gather' | 'completeGather' | 'cancelGather', args: readonly bigint[]) {
+    const flow = beginFlow();
     if (!publicClient || !address || !walletChain) return;
     setBusy(true);
     setError(null);
@@ -164,7 +166,7 @@ export function RefinanceCarryCard({
         args: args as unknown as never,
         account: address,
       });
-      const { receipt } = await write(functionName, args);
+      const { receipt } = await write(flow, functionName, args);
       if (functionName === 'cancelGather') setDone(c.cancelledNow);
       else setDone(queuedIn(receipt.logs, walletChain.diamondAddress) ? null : c.joinedNow);
     } catch (err) {

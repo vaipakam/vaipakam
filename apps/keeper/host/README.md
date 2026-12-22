@@ -101,6 +101,18 @@ nothing unless `AUTO_PAUSE_ENABLED=true`. `--check` works as for the keeper.
 The runbook section is
 [`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4c.
 
+## The readiness and status modes (#4795)
+
+`keeper-host.mjs --readiness` runs the standby readiness check once and exits
+(`readinessHost.ts`), with the keeper's own env file, from
+`deploy/vaipakam-keeper-readiness.timer`. It reads the lease but never claims
+it and signs nothing; it records ready or not ready in the keeper's private
+`keeper_machine` table and alerts when no machine holds the lease. It does
+nothing unless `STANDBY_READINESS_ENABLED=true`. `--status` prints every
+machine's row and each network's last scan, last accepted send and last skip.
+The runbook section is
+[`docs/ops/KeeperMachine.md`](../../../docs/ops/KeeperMachine.md) §4d.
+
 ## Installing it on a machine
 
 [`deploy/`](deploy/) is the install kit for an Ubuntu machine: an
@@ -150,3 +162,36 @@ the place of `wrangler tail`.
   binding was an internal call. That costs latency, not correctness. A
   request whose answer is lost is reported as having no answer and is not
   retried, because only the pass knows whether repeating a write is safe.
+
+## Check Base Sepolia loan automation
+
+The existing minute timer runs all three actions in one process. Keep the
+systemd credential file at /etc/vaipakam/keeper.env. The global keeper
+switch and signer must be available. Each action accepts true or 1.
+
+| Flag | Pass | Step |
+| --- | --- | --- |
+| STANDING_TOPUP_ENABLED | standingInstructions | topUp |
+| STANDING_PAYMENTS_ENABLED | standingInstructions | payments |
+| AUTO_EXTEND_ENABLED | autoLifecycle | extend |
+
+The updater checks main every five minutes. To request an update and
+check status without displaying environment variables, run
+
+```sh
+sudo systemctl start vaipakam-keeper-update.service
+systemctl is-active vaipakam-keeper.service vaipakam-keeper-update.timer
+sudo cat /opt/vaipakam-keeper/current/SOURCE_COMMIT
+curl -fsS 'https://indexer.vaipakam.com/keeper/steps?chainId=84532'
+```
+
+Allow two minute ticks after installation. A running row means the keeper
+recently scanned that step on the current deployment. Empty scans count.
+Rows age out after 15 minutes. A missing row means coverage is unconfirmed.
+A false row can indicate a disabled step, a pause or failed reads. Check
+the local journal for the pass name. Keep raw logs private.
+
+A scan does not guarantee execution. Top-ups need eligible collateral,
+a breached health trigger and reserve funds. Full payment requires the
+whole amount and the repayment window. Extension requires both consents,
+the protocol switch, the renewal window and sufficient funding.

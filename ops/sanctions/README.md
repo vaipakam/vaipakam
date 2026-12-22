@@ -309,7 +309,12 @@ not do its work, even when systemd reports it finished successfully: stop
 there, and don't enable that timer.
 
 Each key is typed once, on the machine that uses it, and never copied between
-machines. Adding a chain later is one RPC line (and its contracts recorded in
+machines.
+
+A host that added a systemd drop-in raising Node's connection attempt time
+(`--network-family-autoselection-attempt-timeout`) for the OFAC download can
+remove it once it runs a release carrying #4877: the download step now sets
+at least two seconds itself. Adding a chain later is one RPC line (and its contracts recorded in
 the installed release).
 
 ## 5. Operating them

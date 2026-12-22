@@ -1,5 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useAccount } from 'wagmi';
+import { developerVisible } from './developer';
 import { useMode } from './ModeContext';
 import { useTheme } from './ThemeContext';
 import { IdentityLine, WalletControl } from './WalletControl';
@@ -52,7 +54,16 @@ export function Shell() {
   const { mode, setMode, isAdvanced } = useMode();
   const { preference, resolved, setPreference } = useTheme();
   const { caps, stale, chainId, error } = useCapabilities();
+  const { address, status } = useAccount();
+  const developer = developerVisible(address, status, typeof __DEVELOPER_DIGESTS__ === 'undefined' ? [] : __DEVELOPER_DIGESTS__);
   const world = useWorldRail();
+  const { freshness } = world;
+  const indexWarning = freshness.kind !== 'fresh' || freshness.refreshError !== null || freshness.halted !== null;
+  const marketStatus = (
+    <div className="stamp-row">
+      <FreshnessStamp freshness={freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
+    </div>
+  );
   // #3734: the page body waits until the connected wallet's Terms are settled.
   const holdPage = useTermsHoldsPage();
   const { text, format } = useCopy();
@@ -72,8 +83,9 @@ export function Shell() {
   const basicNav = nav.filter((e) => e.tier === 'basic');
   const advancedNav = nav.filter((e) => e.tier !== 'basic');
   const advancedLabel = useId();
+  const statusLabel = useId();
   const navLink = (e: (typeof nav)[number]) => (
-    <NavLink key={e.path} to={e.path} end={e.path === '/'} onClick={closeMenu}>
+    <NavLink key={e.path} to={e.path} end={e.path === '/'} onClick={selectMenuLink}>
       <PlaceIcon place={e.path} />
       <span>{e.name}</span>
     </NavLink>
@@ -82,6 +94,7 @@ export function Shell() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
+  const [walletNoticeHost, setWalletNoticeHost] = useState<HTMLDivElement | null>(null);
   const navToggle = useRef<HTMLButtonElement>(null);
   // From 1024px the panel can be collapsed to its icons (the main-menu
   // button at the left of the header; the choice remembered). While collapsed, resting a mouse on it, or
@@ -90,15 +103,20 @@ export function Shell() {
   // again. Touch has no hover: the menu button is the way there.
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [peek, setPeek] = useState(false);
+  const pointerSelected = useRef(false);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const focusInside = () => !!sheet.current?.contains(document.activeElement);
   const schedulePeek = (open: boolean) => {
     clearTimeout(peekTimer.current);
-    // The pointer leaving never folds a panel that holds keyboard focus
-    // (folding would hide the focused control); checked again when the
-    // timer fires, since focus may have moved in meanwhile.
-    if (!open && focusInside()) return;
-    peekTimer.current = setTimeout(() => setPeek(open || focusInside()), open ? PEEK_OPEN_MS : PEEK_CLOSE_MS);
+    peekTimer.current = setTimeout(() => {
+      if (!open && focusInside()) {
+        // Keyboard focus keeps the panel open. A clicked link can release
+        // focus to the persistent menu button when the pointer leaves.
+        if (!pointerSelected.current) return;
+        navToggle.current?.focus({ preventScroll: true });
+      }
+      setPeek(open);
+    }, open ? PEEK_OPEN_MS : PEEK_CLOSE_MS);
   };
   useEffect(() => () => clearTimeout(peekTimer.current), []);
   const toggleCollapsed = () => {
@@ -168,6 +186,10 @@ export function Shell() {
     };
   }, []);
   const closeMenu = () => setMenuOpen(false);
+  const selectMenuLink = (event: MouseEvent<HTMLAnchorElement>) => {
+    pointerSelected.current = event.detail > 0;
+    closeMenu();
+  };
   // Opening the sheet moves focus into it: the sheet sits earlier in the
   // document than More, so without this a keyboard user's Tab would leave
   // the page instead of reaching the destinations just revealed.
@@ -230,10 +252,12 @@ export function Shell() {
           onPointerEnter={(e) => collapsed && e.pointerType === 'mouse' && schedulePeek(true)}
           onPointerLeave={(e) => collapsed && e.pointerType === 'mouse' && schedulePeek(false)}
           onFocus={() => {
+            pointerSelected.current = false;
             if (!collapsed) return;
             clearTimeout(peekTimer.current);
             setPeek(true);
           }}
+          onKeyDown={() => { pointerSelected.current = false; }}
           onBlur={(e) => {
             if (collapsed && !e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(false);
           }}
@@ -251,7 +275,7 @@ export function Shell() {
             {/* Settings is reached from the panel's foot on every width, as
                 apps put their settings: it holds no Basic money action, so
                 it is not a primary destination (rulebook §4). */}
-            <NavLink to="/settings" onClick={closeMenu} data-testid="nav-settings">
+            <NavLink to="/settings" onClick={selectMenuLink} data-testid="nav-settings">
               <PlaceIcon place="/settings" />
               <span>{text('settings.title')}</span>
             </NavLink>
@@ -277,31 +301,20 @@ export function Shell() {
         </div>
         <InboxBell />
         <div className="wallet-slot">
-          <WalletControl />
+          <WalletControl noticeHost={walletNoticeHost} />
         </div>
       </header>
-      <div className="notice tier-a" role="status">
-        {text('shell.underConstruction')}
+      <div className="wallet-notice-slot" ref={setWalletNoticeHost} />
+      <div className="notice tier-a with-icon">
+        <span id="shell-preview-notice" role="status">{text('shell.underConstruction')}</span>
+        <WhyLink summaryKey="shell.underConstruction" detailKey="shell.underConstructionWhy" contextId="shell-preview-notice" />
       </div>
-      <div className="posture">
-        <IdentityLine />
-        {error ? (
-          <p className="tier-a">{text('capability.unreadable')}</p>
-        ) : caps === null ? (
-          <p className="tier-b">{text('capability.reading')}</p>
-        ) : (
-          <WhyLink
-            summaryKey="capability.routed"
-            detailKey="capability.why"
-            vars={{ chain: String(chainId), count: String(caps.routedSelectors?.size ?? 0) }}
-            extra={stale ? text('capability.rereading') : undefined}
-          />
-        )}
-        <div className="stamp-row">
-          <FreshnessStamp freshness={world.freshness} push={world.push.state} onRefresh={world.refresh} sources={world.sources} />
-          <WhyLink summaryKey="rail.source" detailKey="rail.why" />
+      {(error || indexWarning) && (
+        <div className="network-alerts" id="network-alerts" tabIndex={-1}>
+          {error && <p className="tier-a">{text('capability.unreadable')}</p>}
+          {indexWarning && marketStatus}
         </div>
-      </div>
+      )}
       <div id="main">
         <TermsAtConnect />
         <PasskeyConfirm />
@@ -311,6 +324,35 @@ export function Shell() {
         {holdPage ? <TermsHold /> : <Outlet />}
       </div>
       <footer className="foot">
+        <section className="posture" aria-labelledby={statusLabel}>
+          <h2 id={statusLabel}>{text('shell.networkStatus')}</h2>
+          <IdentityLine />
+          {!error && caps === null && <p className="tier-b">{text('capability.reading')}</p>}
+          {!error && caps !== null && stale && <p className="tier-b">{text('capability.rereading')}</p>}
+          {(indexWarning || error) && <a href="#network-alerts">{text('shell.networkWarning')}</a>}
+          {!indexWarning && marketStatus}
+          {isAdvanced && (
+            <details className="network-details">
+              <summary>{text('shell.networkDetails')}</summary>
+              <WhyLink summaryKey="rail.source" detailKey="rail.why" />
+            </details>
+          )}
+          <p className="diagnostics-policy">{text('shell.diagnosticsPolicy')}</p>
+          {developer && (
+            <details key={address} className="network-details developer-panel">
+              <summary className="btn">{text('shell.developer')}</summary>
+              <p>{format('shell.build', { hash: import.meta.env.VITE_BUILD_HASH ?? 'unknown', time: import.meta.env.VITE_BUILD_TIME ?? 'unknown' })}</p>
+              {!error && caps !== null && (
+                <WhyLink
+                  summaryKey="capability.routed"
+                  detailKey="capability.why"
+                  vars={{ chain: String(chainId), count: String(caps.routedSelectors?.size ?? 0) }}
+                />
+              )}
+              <Link to="/console">{text('shell.protocol')}</Link>
+            </details>
+          )}
+        </section>
         <WhyLink summaryKey="shell.mode" detailKey="shell.modeWhy" vars={{ mode }} />
         <p className="tier-b">
           <Link to="/governance">{text('governance.footerLink')}</Link>
@@ -324,7 +366,6 @@ export function Shell() {
         <p className="tier-b">
           <a href={LICENSING_URL} target="_blank" rel="noreferrer">{copyrightLine()}</a>
         </p>
-        <p className="tier-b">{format('shell.build', { hash: import.meta.env.VITE_BUILD_HASH ?? 'unknown', time: import.meta.env.VITE_BUILD_TIME ?? 'unknown' })}</p>
       </footer>
       <nav className="bottom-bar" aria-label="Quick access">
         {quick.map((e) => (

@@ -1,6 +1,11 @@
 /** Types for `termsAlertNotifications.mjs`, imported by the indexer and the app. */
 
-export type TermsAlertKind = 'offer_terms' | 'slot_terms' | 'protection_lowered' | 'protection_changed';
+export type TermsAlertKind =
+  | 'offer_terms'
+  | 'slot_terms'
+  | 'protection_lowered'
+  | 'protection_changed'
+  | 'protection_step';
 
 /** The small value for the link-a-channel ask, 1e18-scaled numeraire units.
  *  An owner-changeable Default (owner settings list, entry 59). */
@@ -8,6 +13,8 @@ export declare const SMALL_VALUE_NUMERAIRE: bigint;
 
 export declare const TERMS_ALERT_KINDS: readonly TermsAlertKind[];
 export declare const TERMS_ALERT_EVENTS: readonly string[];
+/** The protection events written as `protection_step` rows (#4890). */
+export declare const PROTECTION_STEP_ROW_EVENTS: readonly string[];
 
 /** The minimal source-log shape the planner reads. */
 export interface TermsAlertSourceLog {
@@ -15,6 +22,9 @@ export interface TermsAlertSourceLog {
   args: Record<string, unknown>;
   blockNumber: bigint;
   logIndex: number;
+  /** The transaction, where the reader has it: a role change is dropped when
+   *  a specific step of its account is in the same transaction (#4890). */
+  transactionHash?: string | null;
 }
 
 export interface TermsAlertContext {

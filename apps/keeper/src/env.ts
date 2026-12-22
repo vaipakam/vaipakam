@@ -306,6 +306,26 @@ interface BaseEnv {
    *  balance would not pay for the reserve of liquidations below, and a
    *  recovery message once it does again. Read-only; sends no transaction. */
   KEEPER_FEE_BALANCE_ALERT_ENABLED?: string;
+  /** #4795 — 'true' arms the private per-machine operator status (in
+   *  addition to KEEPER_ENABLED): each tick records this machine's row in
+   *  `keeper_machine` (lease holder or declined, build, signing address,
+   *  updater's last run), and the lease holder raises an ops alert for a
+   *  standby that is not ready or silent, or an updater that failed or
+   *  stopped. Read-only on chain; sends no transaction. */
+  OPS_STATUS_ENABLED?: string;
+  /** #4795 — 'true' lets the standby readiness check (`--readiness`, its
+   *  own timer) run: it reads the lease, each network's RPC and this
+   *  machine's key and updater record, records ready or not ready, and never
+   *  claims the lease or signs anything. */
+  STANDBY_READINESS_ENABLED?: string;
+  /** #4783 — 'true' arms the sender pool: the HF liquidation of loan L is
+   *  sent from `KEEPER_SENDER_KEYS` entry L mod N, every other pass stays on
+   *  the primary key. Without `KEEPER_SENDER_KEYS` it is a problem the
+   *  signing-key alert names, and everything sends from the primary key. */
+  SENDER_POOL_ENABLED?: string;
+  /** #4783 — HF liquidations sent per chain per tick (positive whole number,
+   *  default 12). Raise it only with the sender pool armed. */
+  LIQ_MAX_SUBMITS_PER_TICK?: string;
   /** 'true' arms the sanctions freshness alert (#4319, in addition to
    *  KEEPER_ENABLED): an ops alert when a chain's own sanctions list was last
    *  built from an OFAC publication more than 9 days old, or has had one part
@@ -330,8 +350,8 @@ interface BaseEnv {
   // Price checkpoint pass (#3384). `secret_text` like the flags above.
   /** 'true' arms the price checkpoint pass (in addition to KEEPER_ENABLED):
    *  twice an hour, per chain, `checkpointHourlyPrices` for the assets of
-   *  active ERC-20 loans not yet checkpointed this UTC hour, which the #3359
-   *  forced-sale floor's calm test reads. Permissionless; stores only the
+   *  active ERC-20 loans, guarded offers and funded guarded Auto-lend rules
+   *  not yet checkpointed this UTC hour. Permissionless; stores only the
    *  oracle's own reading, moves no value and pays only gas. */
   PRICE_CHECKPOINT_ENABLED?: string;
   /** #3337 — arms the rate reference update pass (with KEEPER_ENABLED): every
@@ -582,6 +602,23 @@ interface BaseEnv {
    *  nothing, like every unreadable route setting. */
   PRIVATE_TX_PUBLIC_AFTER_SECONDS?: string;
 
+  /** #4850 — chain-only mode on the machine (`host/chainOnlyHost.ts`): while
+   *  a database is unreachable, keep sending the chain-only passes under the
+   *  local record and the caps below. Exactly `true` arms it; ships unset. */
+  CHAIN_ONLY_MODE_ENABLED?: string;
+  /** #4850 — the longest stay in chain-only mode, in whole hours, 1 to 72,
+   *  default 24. A malformed value sends nothing in the mode. */
+  CHAIN_ONLY_MAX_HOURS?: string;
+  /** #4850 — the per-network hourly spend cap in chain-only mode, counted in
+   *  that network's `GAS_MAX_TX_FEE_WEI`: 1 to 10000 sends, default 20. */
+  CHAIN_ONLY_SENDS_PER_HOUR?: string;
+  /** #4850 — the per-network spend cap for one stay in chain-only mode, in
+   *  the same unit: 1 to 10000 sends, default 200. */
+  CHAIN_ONLY_SENDS_PER_MODE?: string;
+  /** #4850 — where the machine keeps the mode's record, stay, spend and
+   *  journal. Unset: `/var/lib/vaipakam-keeper`, the unit's state directory. */
+  CHAIN_ONLY_STATE_DIR?: string;
+
   /** #3622 B2 — the share of each matcher pass the fresh lane may spend on
    *  new and re-priced offers (`freshLane.ts`): previews, submissions and
    *  wall time alike. A decimal from 0 (lane off) to 0.5; unset or
@@ -663,6 +700,10 @@ export interface WorkerEnv extends BaseEnv {
   // from before its first send (`nonceTakeover.ts`), `<chainId>=<https URL>`
   // entries. A secret for the same reason. The machine sets it.
   NONCE_CHECK_RPCS?: SecretBinding;
+  // #4783 — the sender pool's signing keys (wallets funded with gas only), comma-separated
+  // (`senderPool.ts`). Read only when SENDER_POOL_ENABLED is armed; never
+  // logged, only the addresses they control are. The machine sets it.
+  KEEPER_SENDER_KEYS?: SecretBinding;
 }
 
 /**
@@ -697,6 +738,7 @@ export const SECRET_BINDING_KEYS = [
   'KEEPER_PRIVATE_KEY',
   'PRIVATE_TX_RPCS',
   'NONCE_CHECK_RPCS',
+  'KEEPER_SENDER_KEYS',
 ] as const satisfies readonly (keyof WorkerEnv)[];
 
 /**
@@ -757,6 +799,10 @@ export const PLAIN_VAR_KEYS = [
   'EXPIRED_TEARDOWN_ENABLED',
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
+  'SENDER_POOL_ENABLED',
+  'OPS_STATUS_ENABLED',
+  'STANDBY_READINESS_ENABLED',
+  'LIQ_MAX_SUBMITS_PER_TICK',
   'SANCTIONS_FRESHNESS_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
@@ -792,6 +838,11 @@ export const PLAIN_VAR_KEYS = [
   'REWARD_RETURN_MIN_PART',
   'GAS_MAX_FEE_PER_GAS_WEI',
   'GAS_MAX_PRIORITY_FEE_PER_GAS_WEI',
+  'CHAIN_ONLY_MODE_ENABLED',
+  'CHAIN_ONLY_MAX_HOURS',
+  'CHAIN_ONLY_SENDS_PER_HOUR',
+  'CHAIN_ONLY_SENDS_PER_MODE',
+  'CHAIN_ONLY_STATE_DIR',
   'GAS_MAX_TX_FEE_WEI',
   'LIQ_CONFIDENCE_JITTER_SECONDS',
   'LIQ_TIER3_MIN_TVL_USD',
@@ -873,6 +924,9 @@ export interface Env extends BaseEnv {
   /** #4320 — extra nonce-count RPCs for a lease takeover. Unset or unread
    *  leaves only the network's own RPC, and a takeover refuses on one. */
   NONCE_CHECK_RPCS?: string;
+  /** #4783 — the sender pool's keys. Unset or unread leaves the pool off
+   *  (or, when armed, a problem the signing-key alert names). */
+  KEEPER_SENDER_KEYS?: string;
 }
 
 /** A Secrets Store binding that is present but whose read failed. */
@@ -936,6 +990,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
       DEFILLAMA_API_KEY: raw.DEFILLAMA_API_KEY,
       KEEPER_PRIVATE_KEY: raw.KEEPER_PRIVATE_KEY,
       NONCE_CHECK_RPCS: raw.NONCE_CHECK_RPCS,
+      KEEPER_SENDER_KEYS: raw.KEEPER_SENDER_KEYS,
     }),
     readSecretOrFailure('PRIVATE_TX_RPCS', raw.PRIVATE_TX_RPCS),
   ]);
@@ -999,6 +1054,10 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     EXPIRED_TEARDOWN_ENABLED: raw.EXPIRED_TEARDOWN_ENABLED,
     VAULT_BEACON_UPKEEP_ENABLED: raw.VAULT_BEACON_UPKEEP_ENABLED,
     KEEPER_FEE_BALANCE_ALERT_ENABLED: raw.KEEPER_FEE_BALANCE_ALERT_ENABLED,
+    SENDER_POOL_ENABLED: raw.SENDER_POOL_ENABLED,
+    OPS_STATUS_ENABLED: raw.OPS_STATUS_ENABLED,
+    STANDBY_READINESS_ENABLED: raw.STANDBY_READINESS_ENABLED,
+    LIQ_MAX_SUBMITS_PER_TICK: raw.LIQ_MAX_SUBMITS_PER_TICK,
     SANCTIONS_FRESHNESS_ALERT_ENABLED: raw.SANCTIONS_FRESHNESS_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
@@ -1045,6 +1104,11 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRIVATE_TX_FALLBACK_CHAIN_IDS: raw.PRIVATE_TX_FALLBACK_CHAIN_IDS,
     PRIVATE_TX_PUBLIC_AFTER_SECONDS: raw.PRIVATE_TX_PUBLIC_AFTER_SECONDS,
     MATCHER_FRESH_LANE_SHARE: raw.MATCHER_FRESH_LANE_SHARE,
+    CHAIN_ONLY_MODE_ENABLED: raw.CHAIN_ONLY_MODE_ENABLED,
+    CHAIN_ONLY_MAX_HOURS: raw.CHAIN_ONLY_MAX_HOURS,
+    CHAIN_ONLY_SENDS_PER_HOUR: raw.CHAIN_ONLY_SENDS_PER_HOUR,
+    CHAIN_ONLY_SENDS_PER_MODE: raw.CHAIN_ONLY_SENDS_PER_MODE,
+    CHAIN_ONLY_STATE_DIR: raw.CHAIN_ONLY_STATE_DIR,
     // Resolved secrets.
     RPC_BASE: secrets.RPC_BASE,
     RPC_ETH: secrets.RPC_ETH,
@@ -1066,6 +1130,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     KEEPER_PRIVATE_KEY: secrets.KEEPER_PRIVATE_KEY,
     PRIVATE_TX_RPCS: privateTxRpcs,
     NONCE_CHECK_RPCS: secrets.NONCE_CHECK_RPCS,
+    KEEPER_SENDER_KEYS: secrets.KEEPER_SENDER_KEYS,
     // RPC_ZKEVM intentionally unset — Polygon zkEVM is out of scope.
   };
 }

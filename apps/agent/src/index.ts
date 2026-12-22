@@ -73,16 +73,18 @@
  *                                             to the linked chat (UX-012;
  *                                             EIP-191 signature required too)
  *   POST /telegram/phrase                   — frontend → set the wallet's alert
- *                                             phrase (#3346; signed over its
- *                                             fingerprint, never the phrase;
+ *                                             phrase and its marker (#3346,
+ *                                             #4888; signed over their
+ *                                             fingerprint, never either;
  *                                             every network for a key's
  *                                             signature, the signed network
  *                                             for a contract wallet's)
  *   POST /telegram/phrase/clear             — frontend → remove it (signed,
  *                                             same scope rule)
  *   GET  /telegram/phrase?wallet=&chainId=  — whether one is set on that
- *                                             network, since when, and its
- *                                             scope (never the phrase)
+ *                                             network, since when, its scope
+ *                                             and whether a marker is set
+ *                                             (never the phrase or marker)
  *   POST /telegram/status                   — frontend → whether a chat is
  *                                             linked on the signed network,
  *                                             and any removal or chat move
@@ -103,9 +105,9 @@
  *                                             ticket into D1 + ops-Telegram
  *                                             notify (#1040 phase 1)
  *
- * The `/thresholds`, `/link/telegram`, `/diag/record`,
- * `/diag/erasure`, `/diag/erasure/status` and `/diag/legal-hold`
- * endpoints are CORS-locked to `FRONTEND_ORIGIN` — `/diag/legal-hold`
+ * Every endpoint except the Telegram webhook, the keeper's routes and the
+ * Frames is behind the one origin rule in `originGate.ts` (#4891): the
+ * preflight and the request from another origin are refused. `/diag/legal-hold`
  * is driven from the protocol console — still on the legacy
  * `apps/defi` deployment, not ported in #1854 (see #1959) — so it is a
  * browser-facing endpoint; its authorization is the signer's
@@ -142,7 +144,7 @@ import { decidePushOptIn, handlePushStatus, servicePushStatus } from './pushRail
 import { handlePasskeySignupStatus } from './passkeySignup';
 import { handle1inchQuote, handleQuoteReadiness } from './quoteProxy';
 import { slotRefusal, takeCallerSlot } from './rateLimit';
-import { parseOriginList } from '@vaipakam/lib/originAllowList';
+import { isAllowedOrigin, preflight, resolveAllowedOrigin } from './originGate';
 import { lockRequestIsStale } from '@vaipakam/lib/protectedLock';
 import { handleOpenSeaListingPost } from './openseaProxy';
 import { handleIntentFusionPost } from './intentFusionPost';
@@ -187,7 +189,8 @@ import { handleGraceRelayPosture, relayDeps, relayGraceOrder, runGraceSaleRelay 
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
-import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { linkOrigin } from '@vaipakam/lib/telegramAlerts/contentRules';
 import { createPublicClient, http as viemHttp, type Abi, type Address, type PublicClient } from 'viem';
 import { verifyRpcChainIdentity } from '@vaipakam/lib/rpcIdentity';
 import { DEPLOYMENTS, getDeployment } from '@vaipakam/contracts/deployments';
@@ -204,7 +207,8 @@ import { extractCancelCommand, extractLinkCode, extractLockCommand, isTelegramDe
 import { chatChangedPush, phraseCopy } from './i18n';
 import { sendPush } from '@vaipakam/push';
 import { pushRailConfigOf } from './pushRail';
-import { alertPhraseFingerprint, alertPhraseProblem } from '@vaipakam/lib/alertsMessage';
+import { makeOwnerAlertPush } from './ownerAlertPush';
+import { ALERT_MARKER_NONE, alertPhraseFingerprint, alertPhraseProblem, isAlertMarkerId } from '@vaipakam/lib/alertsMessage';
 import { channelCopy, handshakeExpired, handshakeLinked, lockNotLinked, lockNotRecorded, lockNotRunning, lockPrivateOnly, lockRecorded, lockStale, testAlert } from './i18n';
 import {
   authoriseAlertRequest,
@@ -540,44 +544,48 @@ const worker = {
       return handleActiveLoansFrameImage(req);
     }
 
+    // Every route below is a page-facing route, and the one origin rule in
+    // `originGate.ts` (#4891) answers for all of them: a preflight from an
+    // origin it does not allow is refused (403), and so is the request.
+    // Only the three server or embed callers above (the Telegram webhook,
+    // the keeper's routes, the Frames) are answered ahead of it, each with
+    // its own credential or none. No route below keeps a CORS rule of its
+    // own (#4891 follow-up: `/diag/record` and the three public reads used
+    // to be served ahead of this gate and answered any origin).
+    if (req.method === 'OPTIONS') {
+      return preflight(req, resolved);
+    }
+    if (!isAllowedOrigin(req, resolved)) {
+      return new Response('Forbidden', { status: 403, headers: { Vary: 'Origin' } });
+    }
+
     // #2463 round 15 — which aggregator keys this Worker holds. A read
-    // that spends no key; an origin outside the allow-list cannot read the
-    // answer (see `handleQuoteReadiness`).
+    // that spends no key.
     if (url.pathname === '/quote/readiness' && req.method === 'GET') {
       return handleQuoteReadiness(resolved, resolveAllowedOrigin(req, resolved));
     }
-    // #2251 — whether Push can be sent, read by the app before it offers the
-    // opt-in; both senders' rails when the keeper's is known (#2667). Same
-    // shape and CORS handling as the readiness probe above.
     // #3334 — whether this service sends grace-period sale orders to the
     // order relay on its own, for the app's "shown to buyers" line. Same
     // CORS handling as the reads above; spends nothing.
     if (url.pathname === '/intent/grace/relay-posture' && req.method === 'GET') {
       return handleGraceRelayPosture(resolved, resolveAllowedOrigin(req, resolved));
     }
+    // #2251 — whether Push can be sent, read by the app before it offers the
+    // opt-in; both senders' rails when the keeper's is known (#2667).
     if (url.pathname === '/push/status' && req.method === 'GET') {
       return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
     // Whether alpha05 offers NEW passkey accounts: a dashboard var the app
     // reads at run time, so a flip needs no rebuild. Existing passkey
-    // accounts never read it. Same CORS handling as the reads above.
+    // accounts never read it.
     if (url.pathname === '/passkey/signup' && req.method === 'GET') {
       return handlePasskeySignupStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
-
-    // Diagnostics record. CORS-locked + per-IP rate-limited inside
-    // `handleDiagRecord` itself, which reads `FRONTEND_ORIGIN` and
-    // the `DIAG_RECORD_RATELIMIT` binding directly.
+    // Diagnostics record. Per-IP rate-limited inside `handleDiagRecord`
+    // (the `DIAG_RECORD_RATELIMIT` binding), whose refusal keeps the
+    // record's own `{ recorded: false, reason }` shape.
     if (url.pathname === '/diag/record') {
-      return handleDiagRecord(req, resolved);
-    }
-
-    // Frontend-facing endpoints below — Origin gate.
-    if (req.method === 'OPTIONS') {
-      return preflight(req, resolved);
-    }
-    if (!isAllowedOrigin(req, resolved)) {
-      return new Response('Forbidden', { status: 403 });
+      return handleDiagRecord(req, resolved, resolveAllowedOrigin(req, resolved));
     }
 
     // One caller budget per limited route, taken here before the route
@@ -832,8 +840,9 @@ type CallerBudget =
  *     scripted caller, which can forge an Origin, these budgets and the
  *     per-key credential budgets (`rateLimit.ts`) are the bound.
  *
- * `/diag/record` meters itself, because it is served ahead of the Origin
- * gate with its own CORS handling; it uses the same `rateLimit.ts` rule.
+ * `/diag/record` meters itself inside its handler, so its refusal keeps the
+ * record's own `{ recorded: false, reason }` shape; it uses the same
+ * `rateLimit.ts` rule, behind the same Origin gate as every other route.
  */
 export function callerBudgetFor(method: string, path: string): CallerBudget | null {
   if (method === 'PUT' && path === '/thresholds') return 'ALERT_WRITE_RATELIMIT';
@@ -1173,7 +1182,7 @@ async function pushChatChanged(env: Env, wallet: string, chainId: number): Promi
     const { title, body } = chatChangedPush(row.locale, network);
     await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: env.FRONTEND_ORIGIN.split(',')[0]!.trim() },
+      { subscriber: wallet, title, body, deepLinkUrl: linkOrigin(env.FRONTEND_ORIGIN.split(',')[0]!.trim()) ?? undefined },
     );
   } catch (err) {
     console.error('[agent] chat-change Push not sent:', redactedError(err));
@@ -1342,38 +1351,20 @@ function rotated<T>(chains: readonly T[]): T[] {
   return [...chains.slice(start), ...chains.slice(0, start)];
 }
 
-/** #3434 — the Push notice for an owner alert, to a wallet that opted in to
- *  Push on that chain; undefined when this agent has no Push signer. The
- *  notice carries the alert's title, the network and one link, the app's
- *  vault page; the full detail is in the app and in Telegram. Resolves true
- *  only when a notice was sent. */
+/** #3434 — the Push notice for an owner alert; undefined when this agent has
+ *  no Push signer. The notice itself is written by the one Push renderer
+ *  (`ownerAlertPush.ts`, #4889). */
 function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
   const signer = env.PUSH_CHANNEL_PK;
   if (!signer) return undefined;
-  const origin = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
   const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
-  return async (wallet, m) => {
-    const row = await env.DB.prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
-      .bind(wallet.toLowerCase(), m.chainId)
-      .first<{ push_channel: string | null }>();
-    // Not opted in: nothing is sent, and the caller must not count it.
-    if (!row?.push_channel) return false;
-    const network = names.get(m.chainId) ?? String(m.chainId);
-    const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
-    const body =
-      m.alert.kind === 'outflow'
-        ? `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`
-        : m.alert.kind === 'vaultCode'
-          ? `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`
-          : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
-    const where = m.alert.kind === 'delegation' ? '/protection' : m.alert.kind === 'vaultCode' ? '#vault-code' : '';
+  return makeOwnerAlertPush({
+    db: env.DB,
+    appOrigin: env.FRONTEND_ORIGIN.split(',')[0]!.trim(),
+    chainName: (chainId) => names.get(chainId) ?? String(chainId),
     // Only an accepted send counts: the helper reports a failure, it does not throw.
-    const sent = await sendPush(
-      { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
-    );
-    return sent === 'accepted';
-  };
+    send: (notice) => sendPush({ ...pushRailConfigOf(env), channelPk: signer }, notice),
+  });
 }
 
 /** #1722 — what the keeper routes need: the token, the state object, the
@@ -1470,16 +1461,18 @@ async function handleUnlinkTelegram(
 }
 
 /**
- * #3346 — set the wallet's alert phrase. The body carries the phrase and the
- * request key; the signed message names neither, only the phrase's
- * fingerprint, which is recomputed here from the two. So a signature verifies
+ * #3346 — set the wallet's alert phrase, with the recognition marker picked
+ * beside it (#4888). The body carries the phrase, the marker id and the
+ * request key; the signed message names none of them, only their
+ * fingerprint, which is recomputed here from the three. So a signature verifies
  * only for the phrase it was made over, and a public approval (a contract
  * wallet's) never shows the phrase. A phrase that is not already in its one
  * accepted form is refused by name, before anything is claimed: it is never
  * cleaned into a phrase the owner did not type.
  *
- * The phrase and the request key never reach a log, a diagnostic or an
- * error text: every refusal below names the rule, never the value.
+ * The phrase, the marker and the request key never reach a log, a
+ * diagnostic or an error text: every refusal below names the rule, never
+ * the value.
  */
 async function handleSetAlertPhrase(req: Request, env: Env): Promise<Response> {
   const corsOrigin = resolveAllowedOrigin(req, env);
@@ -1492,7 +1485,12 @@ async function handleSetAlertPhrase(req: Request, env: Env): Promise<Response> {
   if (typeof phrase !== 'string') return json({ error: 'invalid-payload', reason: 'phrase must be a string' }, 400, corsOrigin);
   const problem = alertPhraseProblem(phrase);
   if (problem) return json({ error: 'phrase-refused', reason: problem }, 400, corsOrigin);
-  const fingerprint = alertPhraseFingerprint(parsed.req.requestKey, phrase);
+  // #4888 — the recognition marker picked with the phrase: an id on the
+  // fixed list, 0 (or left out) for none. The fingerprint covers it, so a
+  // marker the owner did not sign is refused with the signature.
+  const marker = body?.marker ?? ALERT_MARKER_NONE;
+  if (!isAlertMarkerId(marker)) return json({ error: 'invalid-payload', reason: 'marker must be an id on the list' }, 400, corsOrigin);
+  const fingerprint = alertPhraseFingerprint(parsed.req.requestKey, phrase, marker);
   const verified = await authoriseAlertRequest(req, env, parsed.req, { action: 'set-phrase', fingerprint });
   if (!verified.ok) return refusal(verified, corsOrigin);
   const now = Math.floor(Date.now() / 1000);
@@ -1502,7 +1500,7 @@ async function handleSetAlertPhrase(req: Request, env: Env): Promise<Response> {
   const outcome = await stateStub(env).setPhrase(
     parsed.req.wallet.toLowerCase(),
     verified.via === 'chain' ? parsed.req.chain_id : null,
-    phrase,
+    { phrase, marker },
     parsed.req.issuedAt,
     now,
   );
@@ -1550,15 +1548,16 @@ async function tellPhraseNow(env: Env): Promise<void> {
 }
 
 /** #3346 — whether `wallet` has an alert phrase on `chainId`, since when,
- *  and whether it is that network's own or the wallet's on every network.
- *  Never the phrase itself. */
+ *  whether it is that network's own or the wallet's on every network, and
+ *  whether a marker is set with it (#4888). Never the phrase itself and
+ *  never the marker's id. */
 async function handleAlertPhraseStatus(url: URL, env: Env, corsOrigin: string): Promise<Response> {
   const wallet = url.searchParams.get('wallet') ?? '';
   if (!/^0x[0-9a-fA-F]{40}$/.test(wallet)) return json({ error: 'invalid-wallet' }, 400, corsOrigin);
   const chainRaw = url.searchParams.get('chainId') ?? '';
   if (!/^[1-9][0-9]{0,15}$/.test(chainRaw)) return json({ error: 'invalid-chain' }, 400, corsOrigin);
   const status = await stateStub(env).phraseStatus(wallet.toLowerCase(), Number(chainRaw));
-  return json({ set: status.set, setAt: status.setAt, scope: status.scope }, 200, corsOrigin);
+  return json({ set: status.set, setAt: status.setAt, scope: status.scope, markerSet: status.markerSet }, 200, corsOrigin);
 }
 
 /**
@@ -1573,7 +1572,10 @@ async function handleAlertPhraseStatus(url: URL, env: Env, corsOrigin: string): 
  * Telegram alerts, and when a protected owner's chat is about to change, is
  * the owner's to know. A contract wallet's approval speaks for the signed
  * network, and this read covers only that network anyway. The answer never
- * names a chat. A state object that cannot be reached is 503
+ * gives a chat id: it names the linked chat only by the label its last
+ * handshake carried (the account's @username or name, or a group's title)
+ * and whether it is private, so the owner can see which Telegram account
+ * the alerts go to. A state object that cannot be reached is 503
  * `status-unavailable`, never an answer of "not linked".
  */
 export async function handleTelegramLinkStatus(
@@ -1610,6 +1612,10 @@ export async function handleTelegramLinkStatus(
             effective_at: status.pending.effectiveAt,
           }
         : null,
+      // Which Telegram account or group the alerts go to, as the chat's last
+      // handshake saw it: told only to the owner, on this signed read, so
+      // they can see whether the right account is linked. Never the chat id.
+      chat: status.chat ? { kind: status.chat.kind, label: status.chat.label } : null,
     },
     200,
     corsOrigin,
@@ -1799,11 +1805,12 @@ async function handleTelegramWebhook(
     // updates; replying 200 stops it from retrying the push.
     return new Response('ok', { status: 200 });
   }
-  const { chatId, code, isPrivate } = extracted;
+  const { chatId, code, isPrivate, label } = extracted;
   // #3346 — the chat's type, recorded before the code is used, so a failure
   // here leaves the code for Telegram's redelivery: only a private chat is
-  // ever shown the owner's alert phrase.
-  await stateStub(env).recordChatType(chatId, isPrivate, Math.floor(Date.now() / 1000));
+  // ever shown the owner's alert phrase. Its label goes with it, for the
+  // owner's signed status read.
+  await stateStub(env).recordChatType(chatId, isPrivate, Math.floor(Date.now() / 1000), label);
   const match = await consumeTelegramLinkCode(stateStub(env), d1LocaleReader(env.DB), code, Math.floor(Date.now() / 1000));
   if (!match) {
     // No locale to look up (the row didn't resolve); fall back to en.
@@ -1830,78 +1837,9 @@ async function handleTelegramWebhook(
 
 // ─── CORS helpers ──────────────────────────────────────────────────
 
-/**
- * The CORS policy is a function of `FRONTEND_ORIGIN` ALONE, so these helpers
- * take that field rather than the resolved `Env` (#2252 r3 P1). The
- * maintenance branch answers BEFORE `resolveEnv`, and a CORS policy that
- * demanded a resolved env would have forced either a duplicate policy there
- * or a resolve the branch exists to avoid. `FRONTEND_ORIGIN` is a plain var,
- * present identically on the raw and resolved envs.
- */
-type CorsEnv = { FRONTEND_ORIGIN?: string };
-
-function preflight(req: Request, env: CorsEnv): Response {
-  const origin = req.headers.get('Origin') ?? '';
-  if (!isOriginMatch(origin, env)) return new Response(null, { status: 403 });
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
-      // #3922 — a write carries the app's request reference.
-      'Access-Control-Allow-Headers': `Content-Type, ${REQUEST_REF_HEADER}`,
-      'Access-Control-Max-Age': '86400',
-    },
-  });
-}
-
-function isAllowedOrigin(req: Request, env: CorsEnv): boolean {
-  const origin = req.headers.get('Origin') ?? '';
-  return isOriginMatch(origin, env);
-}
-
-function isOriginMatch(origin: string, env: CorsEnv): boolean {
-  if (!origin) return false;
-  return allowList(env).includes(origin);
-}
-
-/**
- * The configured origins, tolerating an ABSENT `FRONTEND_ORIGIN`.
- *
- * The type said `string` and the runtime does not guarantee it: it is a
- * wrangler var, and a deployment can simply not carry it. Both helpers used
- * to call `.split` on it directly, which threw a `TypeError` — harmless while
- * every caller sat behind route handling that would have failed anyway, and
- * NOT harmless once the maintenance branch runs before everything else
- * (#2252 r3 P1). A throw there turns the deliberate 503 into a 500, which is
- * precisely the indistinguishable failure the maintenance answer exists to
- * replace. Caught by the entry-point tests, which pass an env with no vars at
- * all — which is also what a maintenance build can look like.
- *
- * Empty entries are dropped so a trailing comma cannot put `''` in the list
- * and make an empty `Origin` header match. The parse is the shared one
- * (`@vaipakam/lib/originAllowList`), which the indexer's push channel
- * reads too (#2756).
- */
-function allowList(env: CorsEnv): string[] {
-  return parseOriginList(env.FRONTEND_ORIGIN);
-}
-
-/**
- * Resolve the CORS origin to echo back per request. Returns the
- * requesting Origin iff it appears in the allow-list; otherwise
- * the first allow-list entry as a safe fallback for non-browser
- * callers (curl / debug). The CORS spec requires
- * `Access-Control-Allow-Origin` to EXACTLY equal the inbound Origin
- * — returning a different allow-list entry, even one that's also
- * authorized, makes the browser reject the response.
- */
-function resolveAllowedOrigin(req: Request, env: CorsEnv): string {
-  const origin = req.headers.get('Origin') ?? '';
-  const allow = allowList(env);
-  if (origin && allow.includes(origin)) return origin;
-  return allow[0] ?? '*';
-}
+// The CORS policy is the one origin rule in `originGate.ts` (#4891):
+// `preflight`, `isAllowedOrigin` and `resolveAllowedOrigin` are imported from
+// there and read one route-class table.
 
 function json(data: unknown, status: number, corsOrigin: string): Response {
   return new Response(JSON.stringify(data), {

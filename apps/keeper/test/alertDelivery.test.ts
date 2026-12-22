@@ -17,11 +17,11 @@ import { createSharedD1 } from './helpers/schemas';
 import { createSqliteD1 } from './helpers/sqliteD1';
 
 const CHAIN = { id: 84532, diamond: '0x' + 'd'.repeat(40) } as unknown as ChainConfig;
-const alert = (subscriber: string | null) => ({
-  pushSubscriber: subscriber,
-  text: 'hi',
-  pushTitle: 't',
-  deepLinkUrl: '',
+const HF_MESSAGE: AddressedAlert = { chainId: 84532, wallet: '0x' + 'a'.repeat(40), alert: { kind: 'hf', band: 'alert', loanId: 7, hf: 1.2 } };
+const alert = (subscriber: string | null): Alert => ({
+  diamond: CHAIN.diamond as string,
+  message: HF_MESSAGE,
+  push: subscriber === null ? null : { subscriber, locale: null, chainName: 'Base Sepolia' },
 });
 
 afterEach(() => {
@@ -40,7 +40,7 @@ describe('AlertDelivery — Push through the shared rail', () => {
   it('discloses an unusable rail once per pass, with its reason and a count', async () => {
     armHeldFence([CHAIN]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const alerts = new AlertDelivery({ PUSH_CHANNEL_PK: undefined } as unknown as Env);
+    const alerts = new AlertDelivery({ PUSH_CHANNEL_PK: undefined } as unknown as Env, null);
     await alerts.deliver(alert('0x' + '1'.repeat(40)));
     await alerts.deliver(alert('0x' + '2'.repeat(40)));
     await alerts.deliver(alert(null)); // no Push subscription: not counted
@@ -48,6 +48,8 @@ describe('AlertDelivery — Push through the shared rail', () => {
     alerts.disclose('watcher');
     expect(warn.mock.calls.map((c) => c[0])).toEqual([
       '[watcher] Push rail unavailable (signer-unset): 2 alert(s) not sent by Push this pass',
+      // Every alert also goes to Telegram (#4889): with no agent, that is said too.
+      '[watcher] Telegram unavailable (AGENT_ORIGIN is unset): 3 alert(s) not sent by Telegram this pass',
     ]);
   });
 
@@ -57,11 +59,12 @@ describe('AlertDelivery — Push through the shared rail', () => {
     const alerts = new AlertDelivery({
       PUSH_CHANNEL_PK: '0x' + '11'.repeat(32),
       PUSH_CHANNEL_ADDRESS: 'not-an-address',
-    } as unknown as Env);
+    } as unknown as Env, null);
     await alerts.deliver(alert('0x' + '1'.repeat(40)));
     alerts.disclose('preGraceWatcher');
     expect(warn.mock.calls.map((c) => c[0])).toEqual([
       '[preGraceWatcher] Push rail unavailable (channel-malformed): 1 alert(s) not sent by Push this pass',
+      '[preGraceWatcher] Telegram unavailable (AGENT_ORIGIN is unset): 1 alert(s) not sent by Telegram this pass',
     ]);
   });
 
@@ -75,7 +78,7 @@ describe('AlertDelivery — Push through the shared rail', () => {
 describe('AlertDelivery — Telegram through the agent (#1722)', () => {
   const WALLET = '0x' + 'a'.repeat(40);
   const message: AddressedAlert = { chainId: 84532, wallet: WALLET, alert: { kind: 'hf', band: 'alert', loanId: 7, hf: 1.2 } };
-  const tgAlert: Alert = { telegram: { diamond: CHAIN.diamond as string, message }, text: 'push body', pushTitle: 't', deepLinkUrl: '' };
+  const tgAlert: Alert = { diamond: CHAIN.diamond as string, message };
   const agentWith = (send: AgentClient['sendAlerts']): AgentClient & { sent: unknown[][] } => {
     const sent: unknown[][] = [];
     return {

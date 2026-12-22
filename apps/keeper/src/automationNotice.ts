@@ -57,13 +57,11 @@ import {
   LoanFacetABI,
   StandingInstructionPlanFacetABI,
 } from '@vaipakam/contracts/abis';
-import {
-  automationNotRunTitle,
-  formatAutomationNotRun,
-  type AutoStep,
-  type AutoStepReason,
-  type DueNoticeStage,
-  type PendingAutoStep,
+import type {
+  AutoStep,
+  AutoStepReason,
+  DueNoticeStage,
+  PendingAutoStep,
 } from '@vaipakam/lib/telegramAlerts/message';
 import { batchedRead, chunkedRead, type BatchResult, type ReadClient } from './batchRead';
 import { fundingVerdict } from './autoLifecycle';
@@ -579,7 +577,7 @@ async function readReasons(
 /** The notice through the agent (Telegram) and the Push channel, as the
  *  pre-grace warning goes. Telegram goes whether or not the holder has a
  *  subscription row: the agent answers `off` when they linked no chat. */
-export function notifyDue(alerts: AlertDelivery, chain: ChainConfig, subsByWallet: ReadonlyMap<string, UserThresholds>, origin: string): NotifyDue {
+export function notifyDue(alerts: AlertDelivery, chain: ChainConfig, subsByWallet: ReadonlyMap<string, UserThresholds>): NotifyDue {
   return (n) => {
     const sub = subsByWallet.get(n.holder.toLowerCase());
     const alert = {
@@ -591,14 +589,9 @@ export function notifyDue(alerts: AlertDelivery, chain: ChainConfig, subsByWalle
       steps: n.steps,
     };
     return alerts.deliver({
-      telegram: {
-        diamond: chain.diamond as string,
-        message: { chainId: chain.id, wallet: n.holder.toLowerCase(), alert },
-      },
-      pushSubscriber: sub?.push_channel ? sub.wallet : null,
-      text: formatAutomationNotRun(chain.name, alert, origin),
-      pushTitle: automationNotRunTitle(n.stage),
-      deepLinkUrl: `${origin}/loans/${n.loanId}`,
+      diamond: chain.diamond as string,
+      message: { chainId: chain.id, wallet: n.holder.toLowerCase(), alert },
+      push: sub?.push_channel ? { subscriber: sub.wallet, locale: sub.locale ?? null, chainName: chain.name } : null,
     });
   };
 }

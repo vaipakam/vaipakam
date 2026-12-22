@@ -43,7 +43,7 @@ test('the Terms prompt shows the key risks above the accept step', async ({ laun
   await connectWallet(page);
   // The acceptance asked as the wallet connects shows them too.
   const dialog = page.getByRole('dialog', { name: 'Terms of Service' });
-  await expect(dialog).toContainText('Using this app with your wallet needs the Terms of Service', { timeout: 30_000 });
+  await expect(dialog).toContainText('and the risks below. Confirm in your wallet', { timeout: 30_000 });
   const risks = dialog.getByTestId('terms-key-risks');
   await expect(risks.locator('li')).toHaveCount(6);
   await expect(risks).toContainText('You alone control your wallet.');

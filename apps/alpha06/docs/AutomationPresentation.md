@@ -1,0 +1,3 @@
+# Automation presentation
+
+Show configured permissions separately from current network capability, scan time and transaction evidence. A scan does not establish an individual match. Display a reason only when the source provides one. Distinguish held partial payments from final proceeds. Reinvestment returns eligible amounts to the owner's lending balance. Separate the movement from the subsequent loan. Use event amounts and loan numbers, avoid adding overlapping balances or extrapolating earnings from a partial history. Show any recorded time and the network. Collateral can still be liquidated.

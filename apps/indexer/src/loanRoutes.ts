@@ -34,7 +34,7 @@ import {
   summariseLiquidators,
   type LiquidatorRow,
 } from './liquidatorStats';
-import { EXPECTED_SCAN_CADENCE_SEC } from './chainIngestDO';
+import { scanCadenceSec } from './cronRouting';
 import {
   logPosition,
   movedSinceOpened,
@@ -1638,7 +1638,7 @@ export async function handleLoansStats(req: Request, env: Env): Promise<Response
             // RPC read-diet PR 0 — mirrors /offers/stats: the ingest mode's
             // expected per-chain scan cadence (null = legacy/unknown →
             // clients keep the polling posture).
-            scanCadenceSec: env.doIngestEnabled ? EXPECTED_SCAN_CADENCE_SEC : null,
+            scanCadenceSec: env.doIngestEnabled ? scanCadenceSec(chainId) : null,
           }
         : null,
     });

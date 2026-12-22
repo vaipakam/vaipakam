@@ -1,0 +1,725 @@
+import { ChannelSettings, RecentEvents } from './Channels.tsx'
+import { AccountNotices, useAccountNotices } from './AccountNotices.tsx'
+import { SwitchTarget } from './walletContext.ts'
+import { chains } from './chains.ts'
+import { Layers, ListOrdered, WalletCards, Repeat2, History as ClockHistory, Globe2 } from 'lucide-react'
+import { Guide, Help } from './help/Guide.tsx'
+import { CreateOrder } from './CreateOrder.tsx'
+import { recentLoans } from './discovery.ts'
+import { Badge, marketLink, useAccountNetworks, Mark, NetworkNav, NetworkPositions, useNetworks, NetworkFilters } from './Networks.tsx'
+import { networkId, destination } from './chains.ts'
+import { network } from './chains.ts'
+import { initial, remember, languages, translate, label } from './language.ts'
+import { Home, Overview } from './Home.tsx'
+import { House, Monitor, Sun, Moon, Check, Languages, ChevronDown, ShieldCheck, BookOpen, ChartNoAxesCombined, CircleHelp, ArrowUpRight, KeyRound } from 'lucide-react'
+import { listen } from './marketPush.ts'
+import { indexer, supportedNetwork } from './network.ts'
+import { pendingReview } from './walletSession.ts'
+import type { Renewal } from './planning.ts'
+import { useWallet, WalletRoot, WalletPicker } from './wallet.tsx'
+import { routeStep } from './routing.ts'
+import { useWalletMarket } from './useWalletMarket.ts'
+import { Welcome, TermsContext } from './Welcome.tsx'
+import { lazy, Suspense } from 'react'
+import { subscribe } from './confirmations.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Activity, Bell, BriefcaseBusiness, Settings, LayoutGrid, RefreshCw, Wallet, Layers3 } from 'lucide-react'
+import { load, pairs, short, type Feed } from './model.ts'
+import { Book, Market, Markets } from './Markets.tsx'
+import { Dialog, History, Identity } from './ui.tsx'
+const SettingsCenter = lazy(() => import('./Security.tsx').then((m) => ({ default: m.ProtectionCenter })))
+const ItemVault = lazy(() => import('./Items.tsx').then((m) => ({ default: m.ItemVault })))
+const Items = lazy(() => import('./Items.tsx').then((m) => ({ default: m.Items })))
+const MyActivity = lazy(() => import('./MyActivity.tsx').then((m) => ({ default: m.MyActivity })))
+const Private = lazy(() => import('./Private.tsx'))
+const Portfolio = lazy(() => import('./Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
+const AtomicDialog = lazy(() => import('./AtomicDialog.tsx').then((m) => ({ default: m.AtomicDialog })))
+const ReviewDialog = lazy(() => import('./ReviewDialog.tsx').then((m) => ({ default: m.ReviewDialog })))
+import type { Trade } from './protocol.ts'
+import './style.css'
+
+const tabs = [
+  ['home', 'Home', House],
+  ['markets', 'Markets', LayoutGrid],
+  ['orders', 'Orders', Layers3],
+  ['portfolio', 'Portfolio', BriefcaseBusiness],
+  ['activity', 'Activity', Activity],
+] as const
+const sections = [
+  ['positions', 'Positions', Layers],
+  ['orders', 'Orders', ListOrdered],
+  ['funds', 'Vault', WalletCards],
+  ['auto', 'Auto-lend', Repeat2],
+  ['history', 'History', ClockHistory],
+  ['networks', 'Networks', Globe2],
+] as const
+const route = () =>
+  location.hash.startsWith('#l=')
+    ? ['portfolio', 'private', '', location.hash.slice(1)]
+    : location.hash.slice(2).split('/', 3)
+function Root() {
+  const [appearance, theme] = useState(() =>
+    ['system', 'light'].includes(localStorage.theme) ? String(localStorage.theme) : 'dark',
+  )
+  const [system, setSystem] = useState(() => matchMedia('(prefers-color-scheme: light)').matches)
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: light)')
+    const update = () => setSystem(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  const light = appearance === 'system' ? system : appearance === 'light'
+  return (
+    <WalletPicker light={light}>
+      <App
+        light={light}
+        appearance={appearance}
+        theme={(v) => {
+          theme(v)
+          try {
+            localStorage.theme = v
+          } catch {}
+        }}
+      />
+    </WalletPicker>
+  )
+}
+function App({ light, appearance, theme }: { light: boolean; appearance: string; theme: (value: string) => void }) {
+  const {
+    account,
+    viewing,
+    chainId,
+    safe,
+    connect,
+    disconnect,
+    openError,
+    open,
+    cancelPairing,
+    status,
+    restoring,
+    isPending,
+    error: switchError,
+  } = useWallet()
+  const [lang, setLang] = useState(initial)
+  const t = (key: string) => translate(lang, key)
+  const [[path, id, payload, listLink], go] = useState(route),
+    [feed, data] = useState<Feed>(),
+    [error, fail] = useState(false)
+  const [walletMenu, showWalletMenu] = useState(false)
+  const [prefs, settings] = useState(false)
+  const [security, protect] = useState<'account' | 'access'>()
+  useEffect(() => protect(undefined), [account])
+  const [help, showHelp] = useState(false),
+    [trade, review] = useState<Trade>(),
+    [loading, spin] = useState(false)
+  const [draft, renew] = useState<Renewal>()
+  const [dock, setDock] = useState<HTMLDivElement | null>(null)
+  const [badge, slot] = useState<HTMLSpanElement | null>(null)
+  const [request, ask] = useState(0)
+  const [revision, bump] = useState(0)
+  const updated = useCallback(() => bump((x) => x + 1), [])
+  const again = useRef(false),
+    running = useRef(false)
+  const refresh = useCallback(async () => {
+    if (running.current) {
+      again.current = true
+      return
+    }
+    running.current = true
+    spin(true)
+    try {
+      data(await load())
+      fail(false)
+    } catch {
+      fail(true)
+    } finally {
+      running.current = false
+      spin(false)
+      if (again.current) {
+        again.current = false
+        void refresh()
+      }
+    }
+  }, [])
+  useEffect(() => {
+    const change = () => {
+      const next = route()
+      renew((old) => (next[0] === 'markets' && next[1] === old?.pair ? old : undefined))
+      go(next)
+      window.scrollTo(0, 0)
+    }
+    const visible = () => {
+      if (!document.hidden) refresh()
+    }
+    refresh()
+    const stop = listen(visible, indexer)
+    const unsubscribe = subscribe(visible)
+    const timer = setInterval(visible, 45000 + Math.random() * 5000)
+    window.addEventListener('hashchange', change)
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      stop()
+      unsubscribe()
+      clearInterval(timer)
+      window.removeEventListener('hashchange', change)
+      document.removeEventListener('visibilitychange', visible)
+    }
+  }, [refresh])
+  const page = path === 'insights' || path === 'guide' ? path : tabs.find((t) => t[0] === path)?.[0] ?? 'home',
+    pair = pairs.find((x) => x.id === id)
+
+  const section = sections.find(([key]) => key === id)?.[0] ?? 'positions'
+  const switching = status === 'switch'
+  useEffect(() => showWalletMenu(false), [status, viewing])
+  const privatePage = page === 'portfolio' && id === 'private'
+  const inbox = page === 'activity' && id === 'alerts',
+    personal = page === 'activity' && id === 'mine'
+  const notices = useAccountNotices(viewing, inbox)
+  const { market, note } = useWalletMarket(account, feed)
+  const orders = market?.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000) ?? []
+  const pendingOrder = useRef<{ order: Trade; path: string; until: number } | undefined>(undefined)
+  const start = (t: Trade) => {
+    if (account) return review(t)
+    if (t.take && !isPending) pendingOrder.current = { order: t, path: location.hash, until: Date.now() + 120000 }
+    connect()
+  }
+  useEffect(() => {
+    const next = pendingOrder.current
+    if (!next) return
+    const result = pendingReview(next, {
+      path: location.hash,
+      now: Date.now(),
+      open,
+      pending: isPending,
+      status,
+      terms: revision > 0,
+      account,
+    })
+    if (result !== 'wait') pendingOrder.current = undefined
+    if (result === 'review') review(next.order)
+  }, [account, open, isPending, status, path, id, revision])
+  const content = market && { ...market, orders }
+  const browse = (page === 'markets' && !pair) || page === 'orders'
+  const itemPage = page === 'markets' && (id === 'rent' || id === 'nft')
+  const scope =
+    page === 'insights'
+      ? 'home'
+      : !browse || (itemPage && payload)
+        ? 'off'
+        : itemPage || page === 'orders'
+          ? 'full'
+          : 'directory'
+  const marketLog = page === 'activity' && !personal && !inbox
+  const activityNetworks = useAccountNetworks()
+  const historyNetworks = useAccountNetworks(true)
+  const positionNetworks = useAccountNetworks()
+  const networks = useNetworks(marketLog ? 'full' : scope, content, error, marketLog ? activityNetworks : undefined)
+  useEffect(() => {
+    if (!pair && !(itemPage && payload)) return
+    try {
+      const key = 'alpha06.visits'
+      const visits = JSON.parse(localStorage.getItem(key) || '{}')
+      visits[networkId] = (visits[networkId] || 0) + 1
+      localStorage.setItem(key, JSON.stringify(visits))
+    } catch {}
+  }, [pair, itemPage, payload])
+  const books = networks.books
+  const directory = browse && !(itemPage && payload)
+  const showCurrent = (!directory && !marketLog) || networks.ids.includes(networkId)
+  const needsWallet = (page === 'portfolio' && section !== 'networks') || inbox || pair || (itemPage && payload)
+  const switchPanel = (
+    <section className="walletRoute panel">
+      <Mark id={networkId} />
+      <div>
+        <strong>Actions on {network.name}</strong>
+        <small>Wallet on {chains.find(c => c.id === chainId)?.name ?? ('chain ' + chainId)}. Browsing works across networks.</small>
+        {switchError && <small role="alert">Switch in your wallet or try again here.</small>}
+      </div>
+      <button onClick={connect} disabled={isPending}>{isPending ? 'Switching…' : 'Switch to ' + network.name}</button>
+    </section>
+  )
+  const portfolioPath = section === 'positions' ? 'portfolio' : 'portfolio/' + section
+  const layout = (
+    <div className={'app' + (light ? ' light' : '')}>
+      <header>
+        <div className="wrap between">
+          <div className="row navigation">
+            <div className="brandSlot">
+              <a className="brand" aria-label="Vaipakam markets" href="#/markets">
+                <img className="shield" src={light ? '/mark.svg' : '/icon-dark.svg'} alt="" />
+                <img className="wordmark" src={light ? '/logo-light.svg' : '/logo-dark.svg'} alt="" />
+              </a>
+            </div>
+            <nav>
+              {tabs.map(([key, title, Icon]) => (
+                <a key={key} href={'#/' + key} aria-current={page === key ? 'page' : undefined}>
+                  <Icon />
+                  {t(title)}
+                </a>
+              ))}
+            </nav>
+          </div>
+          <div className="row">
+            {((page === 'markets' && (pair || (itemPage && payload))) || privatePage) &&
+              <span className="network"><Mark id={networkId}/>{network.name}</span>}
+            <a
+              className="icon alertBell"
+              href="#/activity/alerts"
+              title="Needs attention"
+              aria-current={inbox ? 'page' : undefined}
+            >
+              <Bell aria-hidden />
+              <span className="bellLabel">Needs attention</span>
+              {notices.recent && <span className="changeDot" title="Account changes recorded in the last 24 hours">
+                <span className="bellLabel">Account changes recorded in the last 24 hours</span>
+              </span>}
+              <span ref={slot} />
+            </a>
+            <button className="icon" aria-label="Settings" aria-haspopup="dialog" onClick={() => settings(true)}>
+              <Settings />
+            </button>
+            <button
+              className="primary"
+              onClick={safe || switching ? () => showWalletMenu(true) : connect}
+              aria-label={switching ? 'Wallet network options' : undefined}
+              disabled={status === 'checking' || isPending}
+            >
+              <Wallet />
+              {account
+                ? short(account)
+                : status === 'switch'
+                  ? viewing ? short(viewing) : 'Wallet'
+                  : restoring
+                    ? 'Restoring wallet…'
+                    : status === 'checking'
+                      ? 'Checking…'
+                      : t('Connect wallet')}
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className={page === 'activity' || (page === 'portfolio' && !privatePage) ? 'wrap accountView' : 'wrap'}>
+        {prefs && (
+          <Dialog topic="settings/preferences" title="Settings" close={() => settings(false)}>
+            <div className="automation preferences">
+              <div role="group" aria-label="Appearance" className="appearance">
+                {([['system', 'System', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]] as const)
+                  .map(([mode, name, Icon]) => (
+                    <button key={mode} data-theme={mode} aria-pressed={appearance === mode} onClick={() => theme(mode)}>
+                      <Icon aria-hidden /> {name}
+                    </button>
+                  ))}
+              </div>
+              <details className="locale">
+                <summary><Languages aria-hidden />{t('Language')}<b>{label(lang)}</b><ChevronDown aria-hidden /></summary>
+                <div className="languageOptions">
+                  {languages.map(l => (
+                    <button key={l} lang={l} aria-pressed={lang === l} onClick={e => {
+                      const picker = e.currentTarget.closest('details')!
+                      picker.open = false
+                      picker.querySelector('summary')?.focus()
+                      remember(l)
+                      setLang(l)
+                    }}>
+                      {label(l)} {lang === l && <Check aria-hidden />}
+                    </button>
+                  ))}
+                </div>
+              </details>
+              {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+              {account && (
+                <>
+                  <button
+                    onClick={() => {
+                      settings(false)
+                      protect('account')
+                    }}
+                  >
+                    <ShieldCheck aria-hidden /> Account controls
+                  </button>
+                  <button
+                    onClick={() => {
+                      settings(false)
+                      protect('access')
+                    }}
+                  >
+                    <KeyRound aria-hidden /> Market access
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() => {
+                  settings(false)
+                  showHelp(true)
+                }}
+              >
+                <CircleHelp aria-hidden /> How it works
+              </button>
+              <a href="#/guide" onClick={() => settings(false)}><BookOpen aria-hidden />{t('User guide')}</a>
+              <a href="#/insights" onClick={() => settings(false)}><ChartNoAxesCombined aria-hidden />{t('Insights')}</a>
+              <details>
+                <summary>Glossary</summary>
+                <p>
+                  APR is the annual interest rate. Collateral is the asset pledged for a loan. A vault holds your
+                  available or reserved assets on one network.
+                </p>
+              </details>
+              <ChannelSettings key={account} account={account} />
+              <a href="https://vaipakam.com/terms/v1" target="_blank" rel="noreferrer">
+                <ArrowUpRight aria-hidden /> Terms and risks
+              </a>
+            </div>
+          </Dialog>
+        )}
+        {account && security && (
+          <SettingsCenter
+            key={account}
+            start={security}
+            account={account}
+            refresh={() => {
+              protect(undefined)
+              refresh()
+            }}
+          />
+        )}
+        {lang !== 'en' && <small>{t('Transaction details are in English.')}</small>}
+        {cancelPairing && (
+          <div className="between risk" role="status">
+            Wallet connection pending. Reload to stop waiting and choose a wallet again. Unsaved inputs will reset.
+            <button onClick={cancelPairing}>Cancel and reload</button>
+          </div>
+        )}
+        {openError && !account && (
+          <p role="alert">Could not connect to the host wallet. Open this app in the wallet on {network.name} and try again.</p>
+        )}
+        {switching && !walletMenu && (needsWallet || switchError) && switchPanel}
+        {status === 'failed' && (
+          <div role="alert" className="alertNote">
+            Could not verify this wallet.
+            <button onClick={connect} disabled={isPending}>Retry</button>
+            <button onClick={() => disconnect()}>Disconnect</button>
+          </div>
+        )}
+        {showCurrent && feed && !feed.preview?.complete && (page === 'markets' || page === 'orders') && (
+          <p className="muted" role="status">
+            {network.name} · {feed.preview ? 'Recent updates are incomplete.' : 'Recent updates unavailable.'} Indexed orders can lag.
+            Verify terms before signing.
+          </p>
+        )}
+        {showCurrent && feed?.preview?.items.length && (page === 'markets' || page === 'orders') ? (
+          <details className="alertNote">
+            <summary>{network.name} · Awaiting finality · {feed.preview.items.length} recent market updates</summary>
+            <p>Across all pairs. These updates may change. Affected orders are hidden until verified.</p>
+            {feed.preview.items.map((row) => (
+              <div key={row.key}>
+                <a href={network.blockExplorers.default.url + '/tx/' + row.hash} target="_blank" rel="noreferrer">
+                  {row.text}
+                </a>
+              </div>
+            ))}
+          </details>
+        ) : null}
+        {showCurrent && note && (page === 'markets' || page === 'orders') && (
+          <p role="status" className="alertNote">
+            {note}
+          </p>
+        )}
+        {account && <Welcome key={'welcome-' + account} account={account} request={request} updated={updated} />}
+        {showCurrent && error && (
+          <p role="alert">
+            {network.name} · Market data could not refresh. {feed ? 'Showing an older snapshot. Verify orders before signing.' : ''}{' '}
+            <button onClick={refresh}>Retry</button>
+          </p>
+        )}
+        {directory && (
+          <div className="directoryTools">
+            <NetworkFilters data={networks} all={t('All networks')} />
+            {!itemPage && <div className="networks">
+              <a href="#/markets/nft">{t('NFT collateral')}</a>
+              <a href="#/markets/rent">{t('Rental market')}</a>
+              <CreateOrder owner={viewing} books={networks.all} ids={networks.ids} initial={id} />
+            </div>}
+          </div>
+        )}
+            {account && notices.page && <RecentEvents key={account} wallet={account} rows={notices.page.events} visible={inbox}/>}
+        {page === 'activity' && (
+          <>
+            <h1>{t('Activity')}<Help topic="settings/activity"/></h1>
+            <div className="activityLinks">
+              <a href="#/activity" aria-current={!inbox && !personal ? 'page' : undefined}>
+                Market activity
+              </a>
+              <a href="#/activity/mine" aria-current={personal ? 'page' : undefined}>
+                My activity
+              </a>
+              <a href="#/activity/alerts" aria-current={inbox ? 'page' : undefined}>
+                Needs attention
+              </a>
+            </div>
+            {marketLog && <NetworkFilters data={networks} all={t('All networks')} hint="Filter market activity. Your wallet network stays unchanged."/>}
+            {personal && viewing && <>
+              <NetworkFilters data={historyNetworks} all={t('All networks')} hint="The indexer checks this address on each selected network."/>
+              <p>Orders, loans and payments for {short(viewing)}, including activity by other parties. Each network updates separately.</p>
+            </>}
+            {inbox && <NetworkNav path="activity/alerts"/>}
+            {inbox && viewing && <AccountNotices key={viewing} state={notices}
+              review={account ? () => protect('account') : undefined} />}
+            {inbox && account && (
+              <p>Open actions for {short(account)} on {network.name}. Each clears when the underlying condition resolves.</p>
+            )}
+          </>
+        )}
+        {page === 'portfolio' &&
+          viewing &&
+          (privatePage ? account && (
+            networkId !== 84532 ? (
+              <a
+                href={
+                  listLink
+                    ? '?network=84532#' + listLink
+                    : destination(84532, 'portfolio/private' + (payload ? '/' + payload : ''))
+                }
+              >
+                Open private offers on Base Sepolia →
+              </a>
+            ) : (
+              <Private
+                key={account + (listLink ?? payload ?? '')}
+                account={account}
+                payload={payload}
+                fragment={listLink}
+              />
+            )
+          ) : (
+            <>
+              <h1>{t('Portfolio')}<Help topic="portfolio/overview"/></h1>
+              <div role="navigation" aria-label="Portfolio sections" className="portfolioTabs">
+                {sections.map(([key, title, Icon]) => (
+                  <a key={key} href={key === 'positions' ? '#/portfolio' : '#/portfolio/' + key}
+                    aria-current={key === section ? 'page' : undefined}>
+                    <Icon aria-hidden />{title}
+                  </a>
+                ))}
+              </div>
+              {section !== 'networks' && <NetworkNav path={portfolioPath}/>}
+              {(section === 'positions' || section === 'orders') && (
+                <a className="itemPositions" href="#/portfolio/networks">NFT loans and rentals across networks →</a>
+              )}
+              {section === 'orders' && <a
+                className="privateEntry"
+                href={networkId === 84532 ? '#/portfolio/private' : destination(84532, 'portfolio/private')}
+              >
+                Private offers &amp; contacts {networkId !== 84532 && 'on Base Sepolia '}→
+              </a>}
+            </>
+          ))}
+
+        {account && (
+          <Portfolio
+            section={section}
+            renew={renew}
+            badge={badge}
+            market={page === 'markets' ? pair : undefined}
+            dock={dock}
+            key={'positions-' + account}
+            account={account}
+            feed={content}
+            view={
+              inbox ? 'alerts' : personal && historyNetworks.ids.includes(networkId) ? 'mine' : page === 'portfolio' && !privatePage ? 'portfolio' : 'background'
+            }
+          />
+        )}
+        {account && page === 'portfolio' && section === 'funds' && !privatePage && <ItemVault key={account} account={account} />}
+        {viewing && (inbox || (page === 'portfolio' && !privatePage && section === 'networks')) && (
+          <div className="networkSummary">
+            <h2>{inbox ? 'Indexed deadlines' : 'Positions and orders'}<Help topic="settings/networks"/></h2>
+            <NetworkFilters data={positionNetworks} all={t('All networks')} hint="Filter indexed positions and deadlines. Wallet actions stay on the current network."/>
+            <NetworkPositions data={networks} ids={positionNetworks.ids} owner={viewing} verified={!!account} alerts={inbox}/>
+          </div>
+        )}
+        {page === 'portfolio' && viewing ? null : inbox || personal ? (
+          viewing ? (
+            personal ? (
+              chains.filter(c => historyNetworks.ids.includes(c.id)).map(c =>
+                <MyActivity key={viewing + c.id} account={viewing} chain={c.id}/>
+              )
+            ) : null
+          ) : (
+            <section className="panel empty">
+              <Bell />
+              <h2>{personal ? 'See your activity' : 'Check your wallet'}</h2>
+              <p>
+                Connect your wallet to see{' '}
+                {personal ? 'your transaction history' : 'loan reminders, expired orders and available claims'}.
+              </p>
+              <button className="primary" onClick={connect}>
+                Connect wallet
+              </button>
+            </section>
+          )
+        ) : page === 'home' ? (
+          <>
+            <Home t={t} connected={!!account} feed={content} />
+            <div className="section guideLinks">
+              <a href="#/guide">{t('User guide')} →</a>
+              <a href="#/insights">{t('Insights')} →</a>
+            </div>
+          </>
+        ) : page === 'guide' ? (
+          <Guide key={id} path={[id,payload].filter(Boolean).join('/')} />
+        ) : page === 'insights' ? (
+          <><a href="#/home">← {t('Home')}</a><h1>{t('Insights')}<Help topic="markets/insights"/></h1>
+          <Overview books={networks.all} title={t('Protocol overview')} /></>
+        ) : itemPage ? (
+          <Items
+            ids={networks.ids}
+            t={t}
+            key={id + String(payload)}
+            books={payload ? networks.all : books}
+            rent={id === 'rent'}
+            selected={payload}
+            account={account}
+            connect={connect}
+            refresh={refresh}
+          />
+        ) : browse && page === 'markets' ? (
+          <Markets t={t} books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
+        ) : !content && !browse && !marketLog ? (
+          !error && <p className="empty">Reading {network.name} markets…</p>
+        ) : page === 'markets' && content ? (
+          pair ? (
+            <Market
+              viewer={viewing}
+              dock={setDock}
+              initialLend={payload === 'lend' || payload === 'post-lend'}
+              initialPost={payload === 'post-lend' || payload === 'post-borrow'}
+              key={draft ? id + account : id + String(payload)}
+              draft={draft?.account === account && draft?.pair === id ? draft : undefined}
+              pair={pair}
+              feed={content}
+              account={account}
+              connect={connect}
+              review={start}
+            />
+          ) : (
+            <Markets t={t} books={books} side={id === 'lend' || id === 'borrow' ? id : undefined} />
+          )
+        ) : page === 'orders' ? (
+          <>
+            <div className="headingHelp"><h1>{t('Orders')}</h1><Help topic="markets/orders"/></div>
+            <p>Compare posted offers and requests across token pairs.</p>
+            <section className="panel">
+              <Book
+                rows={books.flatMap((b) => b.feed.orders.filter((o) => !o.expiry || o.expiry > Date.now() / 1000))}
+                account={account}
+                review={start}
+              />
+            </section>
+          </>
+        ) : marketLog ? (
+          <>
+            <p>Newest first · Supported markets in the latest 200 loans per selected network.</p>
+            <section className="panel historyPanel">
+              {networks.books.length ? <History key={networks.ids.join()} loans={recentLoans(networks.books)} market={(id,pair) => (
+                <a className="loanMarket" href={marketLink(id,'markets/'+pair.id)}><Identity pair={pair}/><Badge id={id}/></a>
+              )}/> : <p className="empty">No network history loaded.</p>}
+            </section>
+          </>
+        ) : (
+          <>
+            <h1>{t('Portfolio')}<Help topic="portfolio/overview"/></h1>
+
+            <section className="panel empty">
+              <BriefcaseBusiness />
+              <h2>See your orders and loans</h2>
+              <p>Connect your {network.name} wallet to view your activity.</p>
+              <button className="primary" onClick={connect}>
+                Connect wallet
+              </button>
+            </section>
+          </>
+        )}
+        {directory ? (
+          <footer className="between">
+            <button onClick={() => {
+              if (showCurrent) void refresh()
+              networks.reload()
+            }}>
+              <RefreshCw size={16}/> Refresh selected networks
+            </button>
+            <span>{books.length} of {networks.ids.length} snapshots loaded · Indexing can lag</span>
+          </footer>
+        ) : feed && (
+          <footer className="between">
+            <button className="icon" onClick={refresh} disabled={loading}>
+              <RefreshCw className={loading ? 'spin' : ''} /> Index snapshot fetched{' '}
+              {new Date(feed.time).toLocaleTimeString()}
+            </button>
+            <span>{network.name} · Four test tokens · Indexing can lag</span>
+          </footer>
+        )}
+      </main>
+      {trade && account && trade.route?.atomic ? (
+        <AtomicDialog key={account} trade={trade} account={account} close={() => review(undefined)} refresh={refresh} />
+      ) : (
+        trade &&
+        account && (
+          <ReviewDialog
+            key={trade.take?.id}
+            next={
+              trade.route && trade.route.index + 1 < trade.route.orders.length
+                ? () => {
+                    const route = trade.route!
+                    review(routeStep(trade.pair, route.orders, route.index + 1))
+                  }
+                : undefined
+            }
+            trade={trade}
+            account={account}
+            close={() => review(undefined)}
+            refresh={refresh}
+          />
+        )
+      )}
+      {(safe || switching) && walletMenu && (
+        <Dialog topic="start/wallet" title="Connected wallet" close={() => showWalletMenu(false)}>
+          <p className="walletAddress">{viewing}</p>
+          {switching && switchPanel}
+          <button onClick={() => disconnect()}>Disconnect</button>
+        </Dialog>
+      )}
+      {help && (
+        <Dialog title="How it works" close={() => showHelp(false)}>
+          <h3>1. Choose a market<Help topic="start/overview"/></h3>
+          <p>The first token is lent. The second secures the loan. You are browsing {network.name}.</p>
+          <h3>2. Compare annual rates<Help topic="markets/interest"/></h3>
+          <p>
+            Lenders earn interest. Borrowers pay interest and an opening fee. Listed rates can differ from live terms.
+          </p>
+          <h3>3. Review before signing<Help topic="start/wallet"/></h3>
+          <p>
+            Take an existing order or post your own. Collateral may be liquidated and funds can be lost. Borrowed funds
+            arrive in your own vault.
+          </p>
+          <p>
+            Use Portfolio to repay, collect payouts or cancel an order. Claims go to your vault. Withdraw available
+            tokens from Your funds in Portfolio.
+          </p>
+        </Dialog>
+      )}
+    </div>
+  )
+  return <TermsContext.Provider value={{ open: () => ask((x) => x + 1), revision }}><SwitchTarget.Provider value={switching ? network.name : undefined}>{layout}</SwitchTarget.Provider></TermsContext.Provider>
+}
+createRoot(document.getElementById('root')!).render(
+  !supportedNetwork ? (
+    <p role="alert">Unsupported default network. Choose a supported test network.</p>
+  ) : (
+    <WalletRoot>
+      <Suspense fallback={<p style={{ color: 'white' }}>Loading wallet tools…</p>}>
+        <Root />
+      </Suspense>
+    </WalletRoot>
+  ),
+)

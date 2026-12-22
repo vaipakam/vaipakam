@@ -18,11 +18,16 @@ export const TERMS_ROW_KINDS: ReadonlySet<string> = new Set([
   'slot_terms',
   'protection_lowered',
   'protection_changed',
+  'protection_step',
 ]);
 
 /** The kinds that report a change to the account's protection: always worth
  *  a channel, whatever their value. */
-export const PROTECTION_ROW_KINDS: ReadonlySet<string> = new Set(['protection_lowered', 'protection_changed']);
+export const PROTECTION_ROW_KINDS: ReadonlySet<string> = new Set([
+  'protection_lowered',
+  'protection_changed',
+  'protection_step',
+]);
 
 /**
  * The warnings-mask bits, by the #3719 table (design ruling 2026-11-22): the

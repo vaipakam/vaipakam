@@ -201,17 +201,19 @@ describe('alerts route', () => {
     link(B, '77');
     store.recordChatType('42', true, 0);
     store.recordChatType('77', true, 0);
-    store.setPhrase(W, null, 'blue heron', 1, 1);
-    store.setPhrase(B, null, 'red kite', 1, 1);
+    store.setPhrase(W, null, { phrase: 'blue heron', marker: 0 }, 1, 1);
+    store.setPhrase(B, null, { phrase: 'red kite', marker: 1 }, 1, 1);
     for (const [wallet, chat] of [[W, '42'], [B, '77']] as const) {
       const [n] = store.duePhraseNotices(NOW, 10).filter((x) => x.chatId === chat);
       store.phraseNoticeSent(wallet, chat, n!.chainId, n!.id, true, 2);
     }
     await call('/keeper/alerts', { ...base, alerts: [alert(W), alert(W, { to: B })] });
     expect(sent[0]!.text.startsWith('Your alert phrase: «blue heron»')).toBe(true);
-    // A manager's chat shows the manager's phrase.
+    // A manager's chat shows the manager's phrase, with the marker picked
+    // beside it (#4888) from the same mark step.
     expect(sent[1]!.chat).toBe('77');
-    expect(sent[1]!.text.startsWith('Your alert phrase: «red kite»')).toBe(true);
+    expect(sent[1]!.text.startsWith('Your alert phrase: \u{1F989} «red kite»')).toBe(true);
+    expect(sent[0]!.text).not.toContain('\u{1F989}');
   });
 
   it('maps a send that was not accepted to the keeper outcome', async () => {

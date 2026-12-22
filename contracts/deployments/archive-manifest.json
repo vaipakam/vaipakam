@@ -1,6 +1,6 @@
 {
   "purpose": "Committed inventory of every ARCHIVED Diamond (a --fresh redeploy archives the off-chain artifact but cannot wipe on-chain custody). The local .archive/ directories are gitignored; this file is what a clean checkout censuses. Regenerate with --write-archive-manifest.",
-  "generatedAt": "2026-11-16T21:08:05.338Z",
+  "generatedAt": "2026-12-15T14:41:26.590Z",
   "entries": [
     {
       "slug": "arb-sepolia",
@@ -65,6 +65,14 @@
       "diamond": "0x0ae80D88a867597CfB69A158f8f5b06b090ECE14",
       "deployBlock": 325782709,
       "vpfiToken": "0x519e77E9ed87046E4870fe7e137456a15B944F61"
+    },
+    {
+      "slug": "arb-sepolia",
+      "stamp": "2026-12-15T14-26-15Z",
+      "chainId": 421614,
+      "diamond": "0x0EBd0536a698707958e1c327Ba1EB2b4f329A119",
+      "deployBlock": 329867886,
+      "vpfiToken": "0xee96a89eA09c8f0b8d8e3305C65Dbe6dbDe852eF"
     },
     {
       "slug": "base-sepolia",
@@ -163,6 +171,14 @@
       "vpfiToken": "0xc836ED21A58651f6746D4Cf6A4a1C814230402A5"
     },
     {
+      "slug": "base-sepolia",
+      "stamp": "2026-12-15T14-08-06Z",
+      "chainId": 84532,
+      "diamond": "0x2c300b26bc15359E7948dA61a1960303772b0335",
+      "deployBlock": 59661956,
+      "vpfiToken": "0x69930d788C89732444DFa98B1397A5d0fA2257F4"
+    },
+    {
       "slug": "bnb-testnet",
       "stamp": "2026-07-01T01-54-09Z",
       "chainId": 97,
@@ -211,6 +227,14 @@
       "vpfiToken": null
     },
     {
+      "slug": "bnb-testnet",
+      "stamp": "2026-12-15T14-41-26Z",
+      "chainId": 97,
+      "diamond": "0xBc839c06Ee431d50EA6B087E0f26e80fb022564E",
+      "deployBlock": 143134683,
+      "vpfiToken": "0xf8c4f92895683d770d7a5026fbE8FEc732cd29f3"
+    },
+    {
       "slug": "op-sepolia",
       "stamp": "prior-rehearsal-1778076638",
       "chainId": 11155420,
@@ -236,10 +260,10 @@
     }
   ],
   "livePublicationsInProgress": {},
-  "liveGeneration": 16,
+  "liveGeneration": 19,
   "lastLivePublished": {
     "slug": "bnb-testnet",
-    "diamond": "0xBc839c06Ee431d50EA6B087E0f26e80fb022564E",
-    "at": "2026-11-16T21:43:56.999Z"
+    "diamond": "0x8dfc4E2cb6e68A7427a165E16496cd9e7E4cD66B",
+    "at": "2026-12-15T14:53:43.012Z"
   }
 }

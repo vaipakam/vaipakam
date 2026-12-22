@@ -9,6 +9,7 @@ import { selectorOf, useCapabilities } from '../../shared/capability/CapabilityC
 import { useCopy } from '../../shared/copy/useCopy';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
+import { SettingsTopic } from './SettingsTopic';
 import { actionsLine, keeperName, keeperReceipt, retiredList } from '../../shared/keepers/keeperReceipt';
 import {
   ALL_ACTIONS,
@@ -195,8 +196,11 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
   const paused = posture.data?.paused === true;
 
   return (
-    <section className="home-section" aria-labelledby="settings-keepers" data-testid="settings-keepers">
-      <h2 id="settings-keepers">{text('keepers.title')}</h2>
+    <section className="settings-row keeper-settings" aria-labelledby="settings-keepers" data-testid="settings-keepers">
+      <header className="settings-card-heading">
+        <h3 id="settings-keepers" tabIndex={-1}><SettingsTopic icon="keepers">{text('keepers.title')}</SettingsTopic></h3>
+        <WhyLink summaryKey="keepers.whySummary" detailKey="keepers.why" contextId="settings-keepers" />
+      </header>
       {s === null && status.state === 'failed' && (
         <Notice tone="warn" tier="A">
           {format('keepers.failed', { reason: status.error ?? 'no answer' })}{' '}
@@ -211,9 +215,11 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
           <p className="tier-a">{text(s.access ? 'keepers.stateOn' : 'keepers.stateOff')}</p>
           <p className="tier-b">{s.keepers.length === 0 ? text('keepers.noneApproved') : format('keepers.countApproved', { count: String(liveKeeperCount(s)), max: String(MAX_KEEPERS) })}</p>
           {stoppedKeepers(s).length > 0 && <p className="tier-b">{format('keepers.countStopped', { count: String(stoppedKeepers(s).length) })}</p>}
-          <p className="tier-a">{text('keepers.inertAlone')}</p>
-          <p className="tier-a">{text('keepers.neverFunds')}</p>
-          <p className="tier-a">{text('keepers.followHolder')}</p>
+          <ul className="keeper-limits">
+            <li>{text('keepers.inertAlone')}</li>
+            <li>{text('keepers.neverFunds')}</li>
+            <li>{text('keepers.followHolder')}</li>
+          </ul>
           {posture.data?.keepersPaused && <p className="tier-a">{text('keepers.keepersPaused')}</p>}
           {status.error !== null && <p className="tier-b">{format('keepers.stale', { reason: status.error })}</p>}
         </div>
@@ -272,7 +278,6 @@ export function Keepers({ chain, own }: { chain: SupportedChain; own: OwnStateCl
           />
         </div>
       )}
-      <WhyLink summaryKey="keepers.whySummary" detailKey="keepers.why" />
     </section>
   );
 }

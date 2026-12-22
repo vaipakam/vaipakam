@@ -37,6 +37,7 @@
  * (bounded), and `scanRunning` is always cleared in `finally`.
  */
 
+import { scanCadenceSec } from './cronRouting';
 import { resolveEnv, getChainConfigs, WORKER_NAME, type WorkerEnv } from './env';
 import {
   hasD1Binding,
@@ -310,20 +311,6 @@ export type InvalidationKey =
   // wait out the 180 s poll. Clients map it to the notifications feed.
   | 'notification.created'
   | 'activity.appended';
-
-/** RPC read-diet PR 0 — the DO path's expected per-chain scan cadence.
- *  The cron router (cronRouting.ts) admits the DO path only on minutes
- *  divisible by DO_PATH_CADENCE_MINUTES, so every configured chain's DO
- *  is pinged every FIVE minutes, and webhook deliveries only make scans
- *  MORE frequent — so 300s is the worst-case gap between cursor advances
- *  on a healthy rail. (Was 60s; relaxed in the free-plan DO rows_written
- *  diet — webhooks carry event latency, the cron is the time-driven
- *  backstop.) Clients size their rail-health staleness window from this
- *  reported value (design §4.1.1: cadence × ~1.5) instead of hard-coding
- *  a guess — bumping it here retunes every connected client; a missing
- *  value means "unknown" and clients stay in the polling fallback
- *  posture. */
-export const EXPECTED_SCAN_CADENCE_SEC = 300;
 
 /** Push frame the DO `ws.send`s. `t` discriminates the frame kind. Clients
  *  ignore unknown `t` values, so adding a frame kind is backward-compatible. */
@@ -900,7 +887,7 @@ export class ChainIngestDO {
       chainId,
       ingestActive,
       cursor,
-      scanCadenceSec: ingestActive ? EXPECTED_SCAN_CADENCE_SEC : null,
+      scanCadenceSec: ingestActive && chainId !== null ? scanCadenceSec(chainId) : null,
     };
     try {
       server.send(JSON.stringify(hello));
@@ -980,7 +967,7 @@ export class ChainIngestDO {
             chainId,
             lastBlock: String(row.last_block),
             updatedAt: row.updated_at,
-            scanCadenceSec: EXPECTED_SCAN_CADENCE_SEC,
+            scanCadenceSec: scanCadenceSec(chainId),
           });
         }
       } catch {

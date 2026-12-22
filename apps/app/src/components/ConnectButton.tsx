@@ -6,13 +6,38 @@
  */
 import { ConnectKitButton } from 'connectkit';
 import { Wallet } from 'lucide-react';
+import { useAccount } from 'wagmi';
 import { copy } from '../content/copy';
+import { useWalletModal } from '../chain/walletModal';
 import { AddressName } from './AddressName';
 
+interface ButtonState {
+  isConnected: boolean;
+  show: () => void;
+  address?: `0x${string}`;
+}
+
+/** #4431 — the chain-only copy mounts no ConnectKit provider, so its
+ *  button reads the account from wagmi and opens the copy's own picker. */
+function ChainOnlyConnectButton({ block }: { block: boolean }) {
+  const { isConnected, address } = useAccount();
+  const { setOpen } = useWalletModal();
+  return <ConnectButtonView block={block} isConnected={isConnected} show={() => setOpen(true)} address={address} />;
+}
+
 export function ConnectButton({ block = false }: { block?: boolean }) {
+  if (__CHAIN_ONLY__) return <ChainOnlyConnectButton block={block} />;
   return (
     <ConnectKitButton.Custom>
       {({ isConnected, show, address }) => (
+        <ConnectButtonView block={block} isConnected={isConnected} show={show ?? (() => undefined)} address={address} />
+      )}
+    </ConnectKitButton.Custom>
+  );
+}
+
+function ConnectButtonView({ block, isConnected, show, address }: ButtonState & { block: boolean }) {
+  return (
         <button
           type="button"
           className={`btn ${isConnected ? 'btn-secondary' : 'btn-primary'} ${block ? 'btn-block' : ''} connect-btn`}
@@ -36,7 +61,5 @@ export function ConnectButton({ block = false }: { block?: boolean }) {
             <span className="connect-label">{copy.wallet.connect}</span>
           )}
         </button>
-      )}
-    </ConnectKitButton.Custom>
   );
 }

@@ -1,0 +1,40 @@
+.address-actions {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  max-inline-size: 100%;
+  align-items: center;
+  column-gap: 4px;
+  vertical-align: middle;
+}
+
+.address-value {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.address-value .full-address {
+  display: inline;
+}
+
+.address-copy {
+  display: inline-grid;
+  place-items: center;
+  min-block-size: var(--taptarget);
+  min-inline-size: var(--taptarget);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.address-copy:is(:hover, :focus-visible) {
+  color: var(--text-strong);
+  background: var(--surface-hover);
+}
+
+.address-status {
+  grid-column: 1 / -1;
+  font-family: var(--font-sans);
+}

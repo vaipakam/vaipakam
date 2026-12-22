@@ -39,6 +39,7 @@
 // KEEPER_FEE_BALANCE_ALERT_ENABLED (a disarmed keeper sends no liquidation, so
 // it needs no reserve). Ships disarmed.
 
+import { resolveSenderPool, signingAccounts } from './senderPool';
 import { createPublicClient, formatEther, formatGwei, http, type Address, type PublicClient } from 'viem';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
@@ -51,7 +52,7 @@ import { shortErr } from './callErrors';
 import { deadlineClient } from './batchRead';
 
 /** Liquidations the reserve covers by default: the liquidator sends at most
- *  12 a chain a tick (`MAX_LIQUIDATIONS_PER_TICK`), so 20 is a busy tick and
+ *  12 a chain a tick by default (`LIQ_MAX_SUBMITS_PER_TICK`), so 20 is a busy tick and
  *  most of the next. */
 export const DEFAULT_RESERVE_LIQUIDATIONS = 20;
 /** Gas limit assumed per liquidation by default. A deliberate overestimate: a
@@ -66,9 +67,17 @@ export const ALERT_INTERVAL_SEC = 6 * 3600;
 
 export type FeeLevel = 'ok' | 'low' | 'critical';
 
-export const lowKey = (chainId: number): string => `keeper-fee-low:${chainId}`;
-export const criticalKey = (chainId: number): string => `keeper-fee-critical:${chainId}`;
-export const recoveredKey = (chainId: number): string => `keeper-fee-recovered:${chainId}`;
+/** #4783 — a sender-pool wallet's alerts carry its address, so each wallet
+ *  has its own open alert; the primary key's keys are unchanged. */
+const scoped = (base: string, chainId: number, sender?: Address): string =>
+  sender ? `${base}:${chainId}:${sender.toLowerCase()}` : `${base}:${chainId}`;
+export const lowKey = (chainId: number, sender?: Address): string => scoped('keeper-fee-low', chainId, sender);
+export const criticalKey = (chainId: number, sender?: Address): string => scoped('keeper-fee-critical', chainId, sender);
+export const recoveredKey = (chainId: number, sender?: Address): string => scoped('keeper-fee-recovered', chainId, sender);
+
+/** Which of the keeper's wallets a reading is for (#4783). */
+export type WalletRole = 'primary' | 'sender';
+const walletLabel = (role: WalletRole): string => (role === 'sender' ? 'keeper sender wallet' : 'keeper wallet');
 
 /** A knob's value: the parsed figure, and, when it was not usable, why the
  *  default was taken instead. */
@@ -147,12 +156,19 @@ function assumptions(chainId: number, liquidations: Knob<bigint>, gas: Knob<bigi
   return lines.join('\n');
 }
 
-export function alertText(chain: Pick<ChainConfig, 'id' | 'name'>, wallet: Address, liquidations: Knob<bigint>, gas: Knob<bigint>, r: FeeReading): string {
+export function alertText(
+  chain: Pick<ChainConfig, 'id' | 'name'>,
+  wallet: Address,
+  liquidations: Knob<bigint>,
+  gas: Knob<bigint>,
+  r: FeeReading,
+  role: WalletRole = 'primary',
+): string {
   const sym = nativeSymbol(chain.id);
   const head =
     r.level === 'critical'
-      ? `CRITICAL: the keeper wallet on ${chain.name} (${chain.id}) cannot pay for even one liquidation.`
-      : `The keeper wallet on ${chain.name} (${chain.id}) is low on ${sym} for liquidation fees.`;
+      ? `CRITICAL: the ${walletLabel(role)} on ${chain.name} (${chain.id}) cannot pay for even one liquidation.`
+      : `The ${walletLabel(role)} on ${chain.name} (${chain.id}) is low on ${sym} for liquidation fees.`;
   return [
     head,
     `Wallet ${wallet} holds ${formatEther(r.balanceWei)} ${sym}, enough for ${affordable(r)} liquidation(s) at today's fee (one costs about ${formatEther(r.perLiquidationWei)} ${sym}).`,
@@ -161,10 +177,17 @@ export function alertText(chain: Pick<ChainConfig, 'id' | 'name'>, wallet: Addre
   ].join('\n');
 }
 
-export function recoveryText(chain: Pick<ChainConfig, 'id' | 'name'>, wallet: Address, liquidations: Knob<bigint>, gas: Knob<bigint>, r: FeeReading): string {
+export function recoveryText(
+  chain: Pick<ChainConfig, 'id' | 'name'>,
+  wallet: Address,
+  liquidations: Knob<bigint>,
+  gas: Knob<bigint>,
+  r: FeeReading,
+  role: WalletRole = 'primary',
+): string {
   const sym = nativeSymbol(chain.id);
   return [
-    `Recovered: the keeper wallet on ${chain.name} (${chain.id}) can pay for liquidations again.`,
+    `Recovered: the ${walletLabel(role)} on ${chain.name} (${chain.id}) can pay for liquidations again.`,
     `Wallet ${wallet} holds ${formatEther(r.balanceWei)} ${sym}, enough for ${affordable(r)} liquidation(s) at today's fee.`,
     assumptions(chain.id, liquidations, gas, r),
   ].join('\n');
@@ -199,7 +222,15 @@ export async function viemFeePerGas(client: Pick<PublicClient, 'getBlock' | 'est
   return (await client.estimateFeesPerGas({ type: 'legacy', chain: null })).gasPrice;
 }
 
-export async function checkChain(env: Env, chain: ChainConfig, wallet: Address, deps: FeeBalanceDeps): Promise<ChainOutcome> {
+export async function checkChain(
+  env: Env,
+  chain: ChainConfig,
+  wallet: Address,
+  deps: FeeBalanceDeps,
+  /** #4783 — a sender-pool wallet: its alerts are its own (keyed by address). */
+  role: WalletRole = 'primary',
+): Promise<ChainOutcome> {
+  const sender = role === 'sender' ? wallet : undefined;
   const { liquidations, gas } = reserveSettings(env);
   let reading: FeeReading;
   try {
@@ -210,32 +241,33 @@ export async function checkChain(env: Env, chain: ChainConfig, wallet: Address, 
   }
 
   if (reading.level !== 'ok') {
-    const key = reading.level === 'critical' ? criticalKey(chain.id) : lowKey(chain.id);
-    const outcome = await deps.send(env, key, alertText(chain, wallet, liquidations, gas, reading), ALERT_INTERVAL_SEC);
+    const key = reading.level === 'critical' ? criticalKey(chain.id, sender) : lowKey(chain.id, sender);
+    const outcome = await deps.send(env, key, alertText(chain, wallet, liquidations, gas, reading, role), ALERT_INTERVAL_SEC);
     // Leaving critical for low clears the critical record, so a fall back
     // below one liquidation alerts at once, but only once a low record stands
     // (just sent, or sent recently enough to be suppressed). Until then the
     // critical record is the only sign an alert is open, and the recovery
     // message depends on it.
-    if (reading.level === 'low' && (outcome === 'sent' || outcome === 'suppressed')) await deps.clear(env, criticalKey(chain.id));
+    if (reading.level === 'low' && (outcome === 'sent' || outcome === 'suppressed')) await deps.clear(env, criticalKey(chain.id, sender));
     return { kind: 'alerted', reading, outcome };
   }
 
-  const open = (await deps.prior(env, lowKey(chain.id))) !== null || (await deps.prior(env, criticalKey(chain.id))) !== null;
+  const open =
+    (await deps.prior(env, lowKey(chain.id, sender))) !== null || (await deps.prior(env, criticalKey(chain.id, sender))) !== null;
   if (!open) return { kind: 'ok', reading };
   if (!reading.recovered) return { kind: 'holding', reading };
-  const outcome = await deps.send(env, recoveredKey(chain.id), recoveryText(chain, wallet, liquidations, gas, reading), 0);
+  const outcome = await deps.send(env, recoveredKey(chain.id, sender), recoveryText(chain, wallet, liquidations, gas, reading, role), 0);
   // A recovery that did not reach Telegram (a failed post, or the epoch
   // fence) keeps the alert open and is tried again next run; an unconfigured
   // ops channel already logged the text, so retrying would only repeat it.
   if (outcome === 'sent' || outcome === 'unconfigured') {
-    for (const key of [lowKey(chain.id), criticalKey(chain.id), recoveredKey(chain.id)]) await deps.clear(env, key);
+    for (const key of [lowKey(chain.id, sender), criticalKey(chain.id, sender), recoveredKey(chain.id, sender)]) await deps.clear(env, key);
   }
   return { kind: 'recovered', reading, outcome };
 }
 
-export function describeOutcome(chain: Pick<ChainConfig, 'id'>, o: ChainOutcome): string {
-  const prefix = `[keeper] keeperFeeBalance chain=${chain.id}`;
+export function describeOutcome(chain: Pick<ChainConfig, 'id'>, o: ChainOutcome, sender?: Address): string {
+  const prefix = `[keeper] keeperFeeBalance chain=${chain.id}${sender ? ` sender=${sender}` : ''}`;
   if (o.kind === 'unread') return `${prefix}: balance or fee unread (${o.reason}); alert state unchanged`;
   const r = o.reading;
   const figures = `balance=${formatEther(r.balanceWei)} reserve=${formatEther(r.reserveWei)} perLiquidation=${formatEther(r.perLiquidationWei)} feePerGas=${formatGwei(r.feePerGasWei)}gwei level=${r.level}`;
@@ -262,7 +294,12 @@ export async function runKeeperFeeBalance(env: Env, tick: PassTick): Promise<voi
   // passIsArmed has already refused an unusable key; this only narrows it.
   const resolved = resolveKeeperAccount(env.KEEPER_PRIVATE_KEY ?? '');
   if (!('account' in resolved)) return;
-  const wallet = resolved.account.address;
+  // #4783 — the primary key's wallet, then each sender-pool wallet when the
+  // pool is on: each pays its own fees, so each is checked and alerted on.
+  const wallets = signingAccounts(resolved.account, resolveSenderPool(env)).map((a, i) => ({
+    address: a.address,
+    role: (i === 0 ? 'primary' : 'sender') as WalletRole,
+  }));
   const clients = new Map<number, PublicClient>();
   const clientFor = (chain: ChainConfig): PublicClient => {
     let c = clients.get(chain.id);
@@ -279,12 +316,15 @@ export async function runKeeperFeeBalance(env: Env, tick: PassTick): Promise<voi
   };
   const chains = getChainConfigs(env).filter((c) => c.diamond);
   await Promise.all(
-    chains.map(async (chain) => {
-      try {
-        console.log(describeOutcome(chain, await checkChain(env, chain, wallet, deps)));
-      } catch (err) {
-        console.error(`[keeper] keeperFeeBalance chain=${chain.id} failed: ${shortErr(err)}`);
-      }
-    }),
+    chains.flatMap((chain) =>
+      wallets.map(async ({ address, role }) => {
+        const sender = role === 'sender' ? address : undefined;
+        try {
+          console.log(describeOutcome(chain, await checkChain(env, chain, address, deps, role), sender));
+        } catch (err) {
+          console.error(`[keeper] keeperFeeBalance chain=${chain.id}${sender ? ` sender=${sender}` : ''} failed: ${shortErr(err)}`);
+        }
+      }),
+    ),
   );
 }

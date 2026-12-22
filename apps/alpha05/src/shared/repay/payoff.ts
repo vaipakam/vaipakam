@@ -55,11 +55,11 @@ export class FutureReadUnsupported extends Error {
 
 /** The payoff as of `at` (unix seconds), from one connection, refused when
  *  that connection ignored the moved block time. */
-export async function readPayoffAt(client: PublicClient, diamond: Hex, loanId: bigint, at: bigint): Promise<bigint> {
+export async function readPayoffAt(client: PublicClient, diamond: Hex, loanId: bigint, at: bigint, blockNumber?: bigint): Promise<bigint> {
   const blockOverrides = { time: at };
   const [probe, due] = await Promise.all([
-    client.call({ data: BLOCK_TIME_PROBE, blockOverrides }),
-    client.readContract({ address: diamond, abi: REPAY, functionName: 'calculateRepaymentAmount', args: [loanId], blockOverrides }) as Promise<bigint>,
+    client.call({ data: BLOCK_TIME_PROBE, blockOverrides, blockNumber }),
+    client.readContract({ address: diamond, abi: REPAY, functionName: 'calculateRepaymentAmount', args: [loanId], blockOverrides, blockNumber }) as Promise<bigint>,
   ]);
   if (!probe.data || hexToBigInt(probe.data) !== at) throw new FutureReadUnsupported();
   return due;
@@ -79,6 +79,7 @@ export async function readPayoff(client: PublicClient, diamond: Hex, loanId: big
   const chainNow = block.timestamp;
   const ahead = chainNow + BigInt(PAYOFF_WINDOW_SECONDS);
   const by = cap !== null && cap < ahead ? (cap > chainNow ? cap : chainNow) : ahead;
-  const atBy = by === chainNow ? now : await readPayoffAt(client, diamond, loanId, by);
+  // The later figure is read on the same block's state, only its time moved.
+  const atBy = by === chainNow ? now : await readPayoffAt(client, diamond, loanId, by, block.number);
   return { now, chainNow, chainReadAt, atBy, by };
 }

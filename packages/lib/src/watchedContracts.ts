@@ -47,6 +47,14 @@ export const PLATFORM_CONTRACT_KEYS: ReadonlySet<string> = new Set([
   'sanctionsClearanceAttestor',
   'sanctionsTestnetOverlay',
   'sanctionsOracleStandIn',
+  'collateralListingExecutor',
+  'outflowLimitConfig',
+  'rateReference',
+  'rateReferenceReads',
+  'priceGuardReader',
+  'sequencerOutageClock',
+  'serviceCapacityEscrow',
+  'vaultRecovery',
 ]);
 
 /** Address keys that are deliberately not watched, with the reason in each group. */
@@ -64,9 +72,15 @@ export const NOT_WATCHED_KEYS: ReadonlySet<string> = new Set([
   'buybackRemittanceReceiverImpl',
   'vpfiReturnReceiverImpl',
   'vpfiReturnSenderImpl',
+  // The template each aggregator adapter is cloned from: the clones act, the
+  // template itself is never called.
+  'aggregatorAdapterTemplate',
   // The network's wrapped native token: an outside contract whose logs are
   // every user of the network's, not the platform's (Codex #4016 r5).
   'weth',
+  // The same kind of outside token, as the network's gas data names it
+  // (#4855): the keeper prices its fees through it and never watches it.
+  'gas.wrappedNativeToken',
   // The Diamond's configured sanctions source as the configure step recorded
   // it: on a testnet the overlay, watched under its own key; elsewhere it
   // may be an outside oracle.

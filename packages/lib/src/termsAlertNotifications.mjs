@@ -59,7 +59,13 @@
 export const SMALL_VALUE_NUMERAIRE = 100n * 10n ** 18n;
 
 /** The kinds this module writes. */
-export const TERMS_ALERT_KINDS = Object.freeze(['offer_terms', 'slot_terms', 'protection_lowered', 'protection_changed']);
+export const TERMS_ALERT_KINDS = Object.freeze([
+  'offer_terms',
+  'slot_terms',
+  'protection_lowered',
+  'protection_changed',
+  'protection_step',
+]);
 
 /** The Diamond and position-token events this module reads. The indexer's
  *  archive replay re-derives rows for these. `ProtectionRoleChanged` is read
@@ -80,6 +86,21 @@ export const TERMS_ALERT_EVENTS = Object.freeze([
   'Approval',
   'ApprovalForAll',
 ]);
+
+import { PROTECTION_STEP_EVENTS, classifyProtectionStep, withoutDuplicateRoleChanges } from './protectionSteps.mjs';
+
+/** The protection events {@link planOne} reports under its own kind in
+ *  every case (the asset access level stays `protection_lowered`; a bare role
+ *  change stays `protection_changed`). `IlliquidPairConsentSet` is NOT here:
+ *  {@link planOne} keeps only the grant (a `protection_lowered` row) and
+ *  returns null for a withdrawal, which then reaches {@link planStep} as a
+ *  `protection_step` row (`pairConsentOff`), so a withdrawal is never silent. */
+const OWN_KIND_EVENTS = new Set(['VaultRiskTierSet', 'ProtectionRoleChanged']);
+
+/** The protection events written as `protection_step` rows (#4890). The
+ *  indexer's archive replay re-derives rows for these as well. */
+export const PROTECTION_STEP_ROW_EVENTS = Object.freeze(PROTECTION_STEP_EVENTS.filter((e) => !OWN_KIND_EVENTS.has(e)));
+const STEP_ROW_EVENTS = new Set(PROTECTION_STEP_ROW_EVENTS);
 
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -336,6 +357,41 @@ function planOne(log, ctx) {
 }
 
 /**
+ * A `protection_step` row for one of {@link PROTECTION_STEP_ROW_EVENTS}, or
+ * null. A step whose wallet the event does not name (a gather: its
+ * borrowing's owner is a lookup) writes no row here.
+ */
+function planStep(log, blockTime, replaced) {
+  if (!STEP_ROW_EVENTS.has(log.eventName)) return null;
+  const step = classifyProtectionStep(log, blockTime);
+  if (step === null || step.account === null) return null;
+  if (step.tx !== null && replaced.has(`${step.tx}:${log.logIndex}`)) step.phase = 'replaced';
+  return {
+    kind: 'protection_step',
+    recipient: step.account,
+    data: compact({
+      step: step.kind,
+      phase: step.phase,
+      subject: step.subject,
+      other: step.other,
+      value: step.value,
+      ref: step.ref,
+      effectiveAt: step.effectiveAt,
+      by: step.by,
+      tx: step.tx,
+      reason: step.reason ?? null,
+      // What a payout moves, as the event states it (#4890): the figures the
+      // event lacks stay out of the row, so the reader says they are unknown.
+      payout: step.payout === undefined ? null : compact(step.payout),
+      // The settings an exit instruction loosening sets (#4890).
+      exit: step.exit === undefined ? null : compact(step.exit),
+      // A later time the step names, with what it is (#4890).
+      until: step.until === undefined ? null : step.until,
+    }),
+  };
+}
+
+/**
  * One row per reported step, to the wallet the step belongs to. A step with
  * no usable wallet yields no row. `ctx.platform` holds the platform's own
  * contract addresses (lowercased), whose approvals are not reported.
@@ -345,8 +401,11 @@ function planOne(log, ctx) {
 export function planTermsAlertNotifications(chainId, logs, ctx, blockTimestamps, nowSec) {
   const rows = [];
   const seen = new Set();
-  for (const log of logs) {
-    const planned = planOne(log, ctx);
+  // A role change restating a specific step in the same transaction is
+  // dropped, so the inbox holds the fact once (#4890).
+  const { logs: kept, replaced } = withoutDuplicateRoleChanges(logs);
+  for (const log of kept) {
+    const planned = planOne(log, ctx) ?? planStep(log, blockTimestamps.get(log.blockNumber), replaced);
     if (!planned || !planned.recipient) continue;
     const blockNumber = Number(log.blockNumber);
     const dedupKey = `${chainId}:${planned.recipient}:${planned.kind}:${blockNumber}:${log.logIndex}`;

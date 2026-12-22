@@ -125,17 +125,17 @@ export interface MarketBook {
 }
 
 /** The market's open offers from the index, up to `LADDER_PAGES` pages. */
-export async function readMarketBook(indexer: IndexerClient, chainId: number, m: Pick<Market, 'lending' | 'collateral' | 'durationDays'>): Promise<MarketBook> {
+export async function readMarketBook(indexer: IndexerClient, chainId: number, m: Pick<Market, 'lending' | 'collateral'> & { durationDays?: number }, maxPages = LADDER_PAGES): Promise<MarketBook> {
   const rows: BookRow[] = [];
   let unread = 0;
   let before: string | null = null;
-  for (let page = 0; page < LADDER_PAGES; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const q = new URLSearchParams({
       chainId: String(chainId),
       limit: String(LADDER_PAGE),
       lendingAsset: m.lending.toLowerCase(),
       collateralAsset: m.collateral.toLowerCase(),
-      durationDays: String(m.durationDays),
+      ...(m.durationDays === undefined ? {} : { durationDays: String(m.durationDays) }),
       excludeExpired: '1',
       excludeSaleVehicles: '1',
       excludeOffsetVehicles: '1',
@@ -232,6 +232,8 @@ export function deskLadder(
   m: Pick<Market, 'lending' | 'collateral' | 'durationDays'>,
   nowSec: number,
   links: ReadonlyMap<string, BookLink> | null = null,
+  // #4734 — the term a fill at `nowSec` binds, through the one rule.
+  fitsTerm: (row: BookRow) => boolean = (row) => offerTermNow(row, nowSec) === m.durationDays,
 ): DeskLadder {
   const leftOut: LadderLeftOut = { expired: 0, notThisMarket: 0, moved: 0, vehicle: 0, takeover: 0, filled: 0 };
   const asks: BookRow[] = [];
@@ -242,8 +244,7 @@ export function deskLadder(
       r.collateralAssetType !== ASSET_ERC20 ||
       r.lendingAsset.toLowerCase() !== m.lending.toLowerCase() ||
       r.collateralAsset.toLowerCase() !== m.collateral.toLowerCase() ||
-      // #4734 — the term a fill at `nowSec` binds, through the one rule.
-      offerTermNow(r, nowSec) !== m.durationDays
+      !fitsTerm(r)
     ) {
       leftOut.notThisMarket += 1;
     } else if (r.kind === 'loan-sale' || r.kind === 'offset' || links?.get(r.id.toString()) === 'linked') leftOut.vehicle += 1;

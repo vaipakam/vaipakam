@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
@@ -44,6 +45,7 @@ export function RateCheck({
   rateBps: bigint | null;
 }) {
   const { text, format } = useCopy();
+  const explanation = useId();
   const world = useWorldRail();
   const nowSec = Math.floor(useNow() / 1000 / 3600) * 3600; // an hourly window edge keeps the query key stable
   const enabled = erc20Collateral && durationDays !== null && world.indexer.origin !== null;
@@ -66,7 +68,8 @@ export function RateCheck({
     const reason = e instanceof IndexerUnavailable ? e.message : world.indexer.origin === null ? text('rateCheck.noIndex') : ((e as Error | null)?.message ?? '');
     return (
       <p className="tier-b" data-testid="rate-check">
-        {format('rateCheck.failed', { reason })}
+        <span id={explanation}>{text('rateCheck.failed')}</span>{' '}
+        <WhyLink summaryKey="rateCheck.failed" detailKey="rateCheck.failedWhy" vars={{ reason }} contextId={explanation} />
       </p>
     );
   }
@@ -80,28 +83,30 @@ export function RateCheck({
   const capped = recent.data.capped ? ` ${format('rateCheck.capped', { count: String(recent.data.rates.length) })}` : '';
   const u = recent.data.unplaced;
   const unplaced = u.count === 0 ? '' : ` ${format(u.capped ? 'rateCheck.unplacedCapped' : 'rateCheck.unplaced', { count: String(u.count) })}`;
-  const why = <WhyLink summaryKey="rateCheck.whySummary" detailKey="rateCheck.why" />;
+  const why = <WhyLink summaryKey="rateCheck.whySummary" detailKey="rateCheck.why" contextId={explanation} />;
   const median = medianBps(recent.data.rates);
   const v = rateBps === null ? null : rateVerdict(rateBps, recent.data.rates);
   if (median === null || v === null || v.kind !== 'far') {
     return (
       <div data-testid="rate-check">
         <p className="tier-b">
-          {median === null ? format('rateCheck.none', { days }) : format('rateCheck.near', { median: formatBps(median), count: String(recent.data.rates.length), days }) + capped}
-          {unplaced}
+          <span id={explanation}>
+            {median === null ? format('rateCheck.none', { days }) : format('rateCheck.near', { median: formatBps(median), count: String(recent.data.rates.length), days }) + capped}
+            {unplaced}
+          </span>{' '}{why}
         </p>
-        {why}
       </div>
     );
   }
   return (
     <div data-testid="rate-check" data-verdict="far">
       <Notice tone="warn" tier="A">
-        {format(farKey(lender, v.above), { rate: formatBps(rateBps!), median: formatBps(v.median), count: String(v.count), days })}
-        {capped}
-        {unplaced}
+        <span id={explanation}>
+          {format(farKey(lender, v.above), { rate: formatBps(rateBps!), median: formatBps(v.median), count: String(v.count), days })}
+          {capped}
+          {unplaced}
+        </span>{' '}{why}
       </Notice>
-      {why}
     </div>
   );
 }

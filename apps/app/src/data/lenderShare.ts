@@ -18,6 +18,7 @@ import {
 } from '@vaipakam/lib/lenderOwnShareAnswer';
 import { indexerOrigin } from '../lib/endpoints';
 import { periodSeconds, type StatementPeriod } from '../lib/statement';
+import { offChainFetch } from '../lib/offChainNetwork';
 
 /** The read walks the wallet's whole lending history, so it gets the statement's longer budget. */
 const TIMEOUT_MS = 20_000;
@@ -68,7 +69,7 @@ export async function fetchLenderShare(q: LenderShareQuery): Promise<LenderShare
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(root + lenderSharePath(q), { headers: { Accept: 'application/json' }, signal: ac.signal });
+    const res = await offChainFetch(root + lenderSharePath(q), { headers: { Accept: 'application/json' }, signal: ac.signal });
     const body: unknown = await res.json().catch(() => null);
     return checkLenderShare(res.status, body, q);
   } catch {

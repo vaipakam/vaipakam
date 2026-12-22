@@ -83,6 +83,28 @@ function changeIn(p: Phrases, unit: (n: number, u: Unit) => string): Copy['chang
   };
 }
 
+/** A duration's figure and unit in words, per locale: the one wording the
+ *  change alert and the protection-step alert (#4890) both use. */
+const UNIT_WORDS: Record<Locale, (n: number, u: Unit) => string> = {
+  en: (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'day' : 'days') : u === 'h' ? (n === 1 ? 'hour' : 'hours') : u === 'm' ? (n === 1 ? 'minute' : 'minutes') : n === 1 ? 'second' : 'seconds'}`,
+  es: (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'día' : 'días') : u === 'h' ? (n === 1 ? 'hora' : 'horas') : u === 'm' ? (n === 1 ? 'minuto' : 'minutos') : n === 1 ? 'segundo' : 'segundos'}`,
+  fr: (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'jour' : 'jours') : u === 'h' ? (n === 1 ? 'heure' : 'heures') : u === 'm' ? (n === 1 ? 'minute' : 'minutes') : n === 1 ? 'seconde' : 'secondes'}`,
+  de: (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'Tag' : 'Tage') : u === 'h' ? (n === 1 ? 'Stunde' : 'Stunden') : u === 'm' ? (n === 1 ? 'Minute' : 'Minuten') : n === 1 ? 'Sekunde' : 'Sekunden'}`,
+  ja: (n, u) => `${n} ${u === 'd' ? '日' : u === 'h' ? '時間' : u === 'm' ? '分' : '秒'}`,
+  zh: (n, u) => `${n} ${u === 'd' ? '天' : u === 'h' ? '小时' : u === 'm' ? '分钟' : '秒'}`,
+  ko: (n, u) => `${n}${u === 'd' ? '일' : u === 'h' ? '시간' : u === 'm' ? '분' : '초'}`,
+  hi: (n, u) => `${n} ${u === 'd' ? 'दिन' : u === 'h' ? 'घंटे' : u === 'm' ? 'मिनट' : 'सेकंड'}`,
+  ta: (n, u) => `${n} ${u === 'd' ? 'நாள்' : u === 'h' ? 'மணி' : u === 'm' ? 'நிமிடம்' : 'விநாடி'}`,
+  ar: (n, u) => `${n} ${u === 'd' ? 'يوم' : u === 'h' ? 'ساعة' : u === 'm' ? 'دقيقة' : 'ثانية'}`,
+};
+
+/** `sec` in words, in the largest unit that divides it exactly. */
+export function durationWords(locale: string | null | undefined, sec: number): string {
+  const { n, u } = durationParts(sec);
+  const l = locale && (SUPPORTED_LOCALES as readonly string[]).includes(locale) ? (locale as Locale) : 'en';
+  return UNIT_WORDS[l](n, u);
+}
+
 const COPY: Record<Locale, Copy> = {
   en: {
     lockDone: (w, c) => `Locked: the protected vault of wallet ${w} on chain ${c} is now locked. Every queued payout and position transfer was cancelled, and nothing new can be queued. Every loan waiting to join one of the account's borrowings was cancelled too, and so was every exit-instruction change still waiting. Set any of them again after unlocking if you still want it. Unlocking takes your full delay and is requested from the app.`,
@@ -115,7 +137,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `turning off the expiry of the Ready balance` : `lengthening the Ready balance's idle period to ${d}`,
       exitLoosen: ({ s, v, what, d }) => `loosening the exit instruction of borrowing #${v}`,
       },
-      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'day' : 'days') : u === 'h' ? (n === 1 ? 'hour' : 'hours') : u === 'm' ? (n === 1 ? 'minute' : 'minutes') : n === 1 ? 'second' : 'seconds'}`,
+      UNIT_WORDS.en,
     ),
     pushTitle: 'Vaipakam protected vault',
   },
@@ -150,7 +172,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `desactivar la caducidad del saldo Ready` : `alargar el periodo de inactividad del saldo Ready a ${d}`,
       exitLoosen: ({ s, v, what, d }) => `relajar la instrucción de salida del préstamo agrupado #${v}`,
       },
-      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'día' : 'días') : u === 'h' ? (n === 1 ? 'hora' : 'horas') : u === 'm' ? (n === 1 ? 'minuto' : 'minutos') : n === 1 ? 'segundo' : 'segundos'}`,
+      UNIT_WORDS.es,
     ),
     pushTitle: 'Bóveda protegida de Vaipakam',
   },
@@ -185,7 +207,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `la suppression de l'expiration du solde Ready` : `l'allongement de la période d'inactivité du solde Ready à ${d}`,
       exitLoosen: ({ s, v, what, d }) => `l'assouplissement de l'instruction de sortie de l'emprunt groupé n°${v}`,
       },
-      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'jour' : 'jours') : u === 'h' ? (n === 1 ? 'heure' : 'heures') : u === 'm' ? (n === 1 ? 'minute' : 'minutes') : n === 1 ? 'seconde' : 'secondes'}`,
+      UNIT_WORDS.fr,
     ),
     pushTitle: 'Coffre protégé Vaipakam',
   },
@@ -220,7 +242,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `den Ablauf des Ready-Guthabens ausschalten` : `die Ruhezeit des Ready-Guthabens auf ${d} verlängern`,
       exitLoosen: ({ s, v, what, d }) => `die Ausstiegsanweisung der Kreditgruppe #${v} lockern`,
       },
-      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'Tag' : 'Tage') : u === 'h' ? (n === 1 ? 'Stunde' : 'Stunden') : u === 'm' ? (n === 1 ? 'Minute' : 'Minuten') : n === 1 ? 'Sekunde' : 'Sekunden'}`,
+      UNIT_WORDS.de,
     ),
     pushTitle: 'Geschützter Vaipakam-Tresor',
   },
@@ -255,7 +277,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready 残高の期限切れをオフにする` : `Ready 残高の待機期間を ${d} に延ばす`,
       exitLoosen: ({ s, v, what, d }) => `借入グループ #${v} の退出指示を緩める`,
       },
-      (n, u) => `${n} ${u === 'd' ? '日' : u === 'h' ? '時間' : u === 'm' ? '分' : '秒'}`,
+      UNIT_WORDS.ja,
     ),
     pushTitle: 'Vaipakam 保護ボールト',
   },
@@ -290,7 +312,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `关闭 Ready 余额的到期` : `将 Ready 余额的闲置期延长到 ${d}`,
       exitLoosen: ({ s, v, what, d }) => `放宽借款组 #${v} 的退出指令`,
       },
-      (n, u) => `${n} ${u === 'd' ? '天' : u === 'h' ? '小时' : u === 'm' ? '分钟' : '秒'}`,
+      UNIT_WORDS.zh,
     ),
     pushTitle: 'Vaipakam 受保护金库',
   },
@@ -325,7 +347,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready 잔액의 만료 끄기` : `Ready 잔액의 유휴 기간을 ${d}(으)로 연장`,
       exitLoosen: ({ s, v, what, d }) => `차입 그룹 #${v}의 종료 지시 완화`,
       },
-      (n, u) => `${n}${u === 'd' ? '일' : u === 'h' ? '시간' : u === 'm' ? '분' : '초'}`,
+      UNIT_WORDS.ko,
     ),
     pushTitle: 'Vaipakam 보호 볼트',
   },
@@ -360,7 +382,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready शेष की समाप्ति बंद करना` : `Ready शेष की निष्क्रिय अवधि बढ़ाकर ${d} करना`,
       exitLoosen: ({ s, v, what, d }) => `उधार समूह #${v} के निकास निर्देश को ढीला करना`,
       },
-      (n, u) => `${n} ${u === 'd' ? 'दिन' : u === 'h' ? 'घंटे' : u === 'm' ? 'मिनट' : 'सेकंड'}`,
+      UNIT_WORDS.hi,
     ),
     pushTitle: 'Vaipakam सुरक्षित वॉल्ट',
   },
@@ -395,7 +417,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready இருப்பின் காலாவதியை அணைத்தல்` : `Ready இருப்பின் செயலற்ற காலத்தை ${d} ஆக நீட்டித்தல்`,
       exitLoosen: ({ s, v, what, d }) => `கடன் குழு #${v} இன் வெளியேறும் அறிவுறுத்தலைத் தளர்த்துதல்`,
       },
-      (n, u) => `${n} ${u === 'd' ? 'நாள்' : u === 'h' ? 'மணி' : u === 'm' ? 'நிமிடம்' : 'விநாடி'}`,
+      UNIT_WORDS.ta,
     ),
     pushTitle: 'Vaipakam பாதுகாக்கப்பட்ட பெட்டகம்',
   },
@@ -430,7 +452,7 @@ const COPY: Record<Locale, Copy> = {
       readyIdle: ({ s, v, what, d }) => v === 0 ? `إيقاف انتهاء صلاحية رصيد Ready` : `تمديد فترة خمول رصيد Ready إلى ${d}`,
       exitLoosen: ({ s, v, what, d }) => `تخفيف تعليمات الخروج لمجموعة الاقتراض رقم ${v}`,
       },
-      (n, u) => `${n} ${u === 'd' ? 'يوم' : u === 'h' ? 'ساعة' : u === 'm' ? 'دقيقة' : 'ثانية'}`,
+      UNIT_WORDS.ar,
     ),
     pushTitle: 'خزنة Vaipakam المحمية',
   },

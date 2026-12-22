@@ -47,8 +47,10 @@ export function armPassPosture(
   armed = { db, chainIds: [...chainIds], build, nowSec };
 }
 
-/** Forget the armed target (tests). */
-export function resetPassPostureForTest(): void {
+/** Report nothing until the next tick arms it: the chain-only tick runs without
+ *  the shared database, so it never writes a posture through a target a normal
+ *  tick left behind. */
+export function disarmPassPosture(): void {
   armed = null;
 }
 

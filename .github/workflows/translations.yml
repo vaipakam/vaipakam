@@ -1,0 +1,210 @@
+name: Translations
+
+# WHY THIS EXISTS. When the English strings of the app or the site, or an
+# English user guide, change on main, the other languages fall behind until
+# someone runs the translate scripts by hand. This workflow runs them: it
+# translates only what changed since the last complete run (the record in
+# each `translation-source.json`) plus anything missing, through the Claude
+# API at the cheaper model, and opens or updates one pull request,
+# `bot/translations`, for review. Nothing merges by itself.
+#
+# Spend: every request is priced before it is sent against a cap for the
+# whole run (repository variable CLAUDE_JOBS_BUDGET_USD, default $5), and
+# every request's actual cost is logged; the log is the run summary and the
+# pull request's spend line. A run that would pass the cap sends nothing
+# more and fails, naming the cap.
+#
+# Owner steps: the API key is the secret ANTHROPIC_API_KEY in the
+# `main-only` environment (whose branch rule admits only main), and
+# "Allow GitHub Actions to create and approve pull requests" must be on for
+# the pull request to open; without it the branch is still pushed and the
+# summary says so.
+#
+# The pull request is opened with the workflow token, which starts no
+# pull_request run, so this workflow dispatches CI on the branch itself,
+# judged against main as a pull request run would be.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/app/src/i18n/locales/en.json'
+      - 'apps/www/src/i18n/locales/en.json'
+      - 'packages/user-guide/content/userguide/*.en.md'
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: 'Send through the Message Batches API (half price; minutes to an hour)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run at a time; a run never cancels another mid-batch.
+  group: translations
+  cancel-in-progress: false
+
+jobs:
+  translate:
+    if: github.ref == 'refs/heads/main'
+    environment: main-only
+    runs-on: ubuntu-latest
+    # Three batches run one after another (www, app, guides), each waiting at
+    # most 55 minutes plus up to 10 to cancel: 195 minutes, plus install,
+    # checks and the push.
+    timeout-minutes: 240
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_JOBS_BUDGET_USD: ${{ vars.CLAUDE_JOBS_BUDGET_USD || '5' }}
+      MODEL: claude-sonnet-5-5
+      BRANCH: bot/translations
+      # Everything this workflow writes.
+      TRANSLATION_PATHS: apps/www/src/i18n apps/app/src/i18n packages/user-guide/content packages/user-guide/translation-source.json
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          # No git credential is left on disk while the translation and
+          # summary scripts run; the one push below passes the token itself.
+          persist-credentials: false
+          # Full history: the record names English versions by git blob.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @vaipakam/i18n... --filter @vaipakam/claude-jobs...
+
+      - name: Check the key is present
+        run: |
+          if [ -z "${ANTHROPIC_API_KEY}" ]; then
+            echo "::error::The secret ANTHROPIC_API_KEY is not set in the main-only environment."
+            exit 1
+          fi
+
+      - name: Start from main, carrying the open pull request's translations
+        id: branch
+        run: |
+          set -eu
+          echo "CLAUDE_JOBS_SPEND_LOG=${RUNNER_TEMP}/spend.jsonl" >> "$GITHUB_ENV"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$BRANCH" origin/main
+          PR=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq '.[0].number // empty')
+          echo "pr=${PR}" >> "$GITHUB_OUTPUT"
+          if [ -n "$PR" ] && git fetch origin "$BRANCH"; then
+            # The branch is rebuilt on main every run (a merge of main would
+            # carry main's workflow changes, which the workflow token may
+            # not push). The open pull request's unreviewed translations
+            # and its record are carried over as a patch, so a translation
+            # edited on main since is never overwritten silently.
+            BASE=$(git merge-base origin/main "origin/$BRANCH")
+            # shellcheck disable=SC2086
+            if ! git diff --binary "$BASE" "origin/$BRANCH" -- $TRANSLATION_PATHS | git apply --3way --index --allow-empty; then
+              echo "::error::The open translations pull request #${PR} no longer applies on main; merge or close it, then run this again."
+              exit 1
+            fi
+          fi
+
+      - name: Translate
+        id: translate
+        env:
+          BATCH_FLAG: ${{ (github.event_name == 'push' || inputs.batch) && '--batch' || '' }}
+        run: |
+          set -u
+          status=0
+          for dir in apps/www/src/i18n/locales apps/app/src/i18n/locales; do
+            echo "::group::$dir"
+            pnpm --filter @vaipakam/i18n translate -- --locales-dir "$dir" --stale \
+              --model "$MODEL" ${BATCH_FLAG:+"$BATCH_FLAG"} || status=1
+            echo "::endgroup::"
+          done
+          echo "::group::user guides"
+          pnpm --filter @vaipakam/i18n translate-guides -- --model "$MODEL" ${BATCH_FLAG:+"$BATCH_FLAG"} || status=1
+          echo "::endgroup::"
+          # A failed language leaves its file and the record as they were;
+          # what did succeed is still committed for review.
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Check the output
+        run: |
+          set -eu
+          node packages/lib/scripts/check-wording.mjs apps/www/src/i18n/locales apps/app/src/i18n/locales packages/user-guide/content
+          node packages/user-guide/bin/check.mjs
+
+      - name: Spend summary
+        if: always()
+        run: |
+          if [ -f "$CLAUDE_JOBS_SPEND_LOG" ]; then
+            pnpm --silent --filter @vaipakam/claude-jobs spend-summary -- "$CLAUDE_JOBS_SPEND_LOG" "$CLAUDE_JOBS_BUDGET_USD" | tee "$RUNNER_TEMP/spend.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No request was sent." | tee "$RUNNER_TEMP/spend.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit, push and open the pull request
+        id: push
+        env:
+          OPEN_PR: ${{ steps.branch.outputs.pr }}
+        run: |
+          set -eu
+          # shellcheck disable=SC2086
+          git add -A $TRANSLATION_PATHS
+          PR="$OPEN_PR"
+          # Nothing new: no change on main's files, or (with a pull request
+          # open) the same translations it already carries.
+          # shellcheck disable=SC2086
+          if git diff --cached --quiet \
+              || { [ -n "$PR" ] && git diff --cached --quiet "origin/$BRANCH" -- $TRANSLATION_PATHS; }; then
+            echo "Nothing new to commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -q -m "Translations for ${GITHUB_SHA::10}" -m "Generated by the Translations workflow (model ${MODEL}). Review before merging."
+          # The branch is the bot's own and is rebuilt on main each run.
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH" push --force origin "$BRANCH"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+          BODY="$RUNNER_TEMP/body.md"
+          {
+            echo "Machine translations of the English strings and user guides that changed on main, generated by the Translations workflow with ${MODEL}. Each run translates only what changed since the last complete run, plus anything missing."
+            echo
+            echo "Review the wording before merging. A language whose reply failed a check is left as it was and is retried on the next run."
+            echo
+            echo "No behaviour change."
+            echo
+            echo "### Spend, latest run"
+            cat "$RUNNER_TEMP/spend.md"
+          } > "$BODY"
+          if [ -z "$PR" ]; then
+            if PR=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title='Translations from the English sources' \
+                -f head="$BRANCH" -f base=main -F body=@"$BODY" --jq .number); then
+              echo "Opened pull request #$PR." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::The branch is pushed, but the pull request could not be opened (is 'Allow GitHub Actions to create and approve pull requests' on?). Open it from ${BRANCH} by hand."
+            fi
+          else
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/pulls/${PR}" -F body=@"$BODY" >/dev/null
+            echo "Updated pull request #$PR." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Run CI on the branch
+        if: steps.push.outputs.pushed == 'true'
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/dispatches" -f ref="$BRANCH" -f 'inputs[diff_against_main]=true'
+
+      - name: Fail when a language failed
+        if: steps.translate.outputs.status == '1'
+        run: |
+          echo "::error::At least one language or guide section failed; see the Translate step. Its files and the record are unchanged."
+          exit 1
