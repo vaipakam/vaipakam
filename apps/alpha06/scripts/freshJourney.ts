@@ -89,6 +89,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   assert.ok(loan.borrower && loan.principal === amount)
   assert.ok((await inventory(lender, lp)).loans.some((l) => l.id === loan.id && !l.borrower))
   console.log('Post, accept and both positions verified')
+  await sender(borrower, bp, console.log)('mint', [borrower, amount], assets.mUSDC, parseAbi(['function mint(address,uint256)']))
+  await visit('freshPosition',{account:borrower,provider:bp,pair},{id:loan.id})
   const state = await snapshot(loan)
   await submit(
     state,

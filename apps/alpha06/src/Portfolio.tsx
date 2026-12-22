@@ -722,7 +722,20 @@ function Manage({
                           {source} · {exact(available)} {token}
                         </small>
                       )}
-                      {(purpose==="Add collateral" || purpose==="Partial repayment") && <PositionTarget key={purpose+state.block} adding={purpose==="Add collateral"} hf={state.hf} base={purpose==="Add collateral"?state.hf:state.principalHealth} size={purpose==="Add collateral"?state.loan.collateralAmount:state.loan.principal} available={available} busy={busy} set={input} amount={parse(part)}/>}
+                      {(purpose === 'Add collateral' || purpose === 'Partial repayment') && (
+                        <PositionTarget
+                          key={purpose + state.block}
+                          adding={purpose === 'Add collateral'}
+                          token={token}
+                          hf={state.hf}
+                          base={purpose === 'Add collateral' ? state.hf : state.principalHealth}
+                          size={purpose === 'Add collateral' ? state.loan.collateralAmount : state.loan.principal}
+                          available={available}
+                          busy={busy}
+                          set={input}
+                          amount={parse(part)}
+                        />
+                      )}
                       {purpose === 'Add collateral' && available !== undefined && (
                         <Slider label="Available collateral" value={part} set={input} max={available} disabled={busy} />
                       )}

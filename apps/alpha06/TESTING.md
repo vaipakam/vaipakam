@@ -376,3 +376,9 @@ The new chain starts without indexed records. Public market responses and wallet
 Wave 9 signs NO_RENEWAL for every addition to a lending balance. Check that no ceiling, interest or end date control appears and Reinvest remains specific to each rule. Verify omission counts per network and wallet for dated orders, unknown dates and multiple collateral assets. Expired requests can only start a replacement draft when the term is verified as fixed.
 
 Do not publish until the final event definitions, fresh addresses, token identities, indexer, alerts and keeper have been verified per testnet. Local execution cannot establish live service readiness.
+
+### Opening LTV and loan health
+
+- Run `npm run test:markets` for price scales, directional rounding, the conditional order minimum, unavailable bounds, over-cap inputs including fractions of one basis point, price scenarios and partial-payment limits.
+- Run `npm run test:fresh` with the Wave 9 contracts. Check both wallets at 1366 and 390 pixels in light and dark themes. The opening cap must appear before an amount is entered. Switch the fixed amount and edit LTV or health using the keyboard. An over-cap entry stays visible. Returning the slider to the cap must edit only the unfixed field. Check the price scenarios, per-fill health and the actual transaction confirmations. In Portfolio, set targets for extra collateral and a partial payment, review the payment and confirm it on the disposable chain.
+- For network checks, browse without a wallet and with a wallet on a different chain. Missing prices must leave manual entry available without an estimate. Compare the block and thresholds with the selected deployment. In Auto-lend only the rule limit changes. In refinancing the principal and collateral remain fixed.

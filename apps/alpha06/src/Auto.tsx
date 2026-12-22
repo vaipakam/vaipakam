@@ -401,7 +401,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
                 </span>
               </label>
               {i === 3 && line && limit ? (<>
-                <RiskRange line={line} upper={limit} value={plan.ltv || undefined} change={v=>update([cap,min,rate,(v/100).toFixed(2)])} />
+                <RiskRange line={line} upper={limit} value={Number(parse(ltv,2)) || undefined} change={v=>update([cap,min,rate,(v/100).toFixed(2)])} />
                 <small>Changes only the maximum LTV. Health uses the current liquidation threshold. Each fill can differ.</small>
               </>) : (i >= 2 || data.minimum !== undefined) && (
                 <Slider

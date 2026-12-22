@@ -1,3 +1,4 @@
+import valuation from '@vaipakam/contracts/abis/NumeraireValueFacet.json'
 import {openingHealth,healthTextAtOpen} from "./ltv.ts"
 import { requireTokens, legs } from './tokenChecks.ts'
 import {networkId} from './chains.ts'
@@ -32,6 +33,7 @@ import {
 import { snapshot } from './automationData.ts'
 import { currentRequest, permit2, permitTypes, type Payoff } from './conversion.ts'
 const abi = [
+  ...valuation,
   ...rateLink,
   ...settings,
   ...refinance,

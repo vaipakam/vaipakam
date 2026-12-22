@@ -1,77 +1,95 @@
-// Scale the contract's opening bounds, rounding debt down and collateral up.
-// Only tiered bounds use the returned opening cap as their denominator.
-export function draftAmount(lend: boolean, target: bigint, cap: bigint, floor: bigint, maximum: bigint) {
-  if (target < 1n || target > cap || cap > 10000n || floor <= 0n || maximum <= 0n || maximum === (1n << 256n) - 1n)
-    return
-  const n = lend ? (floor * cap + target - 1n) / target : (maximum * target) / cap
-  return n > 0n && n < 10n ** 54n ? n : undefined
-}
-
 // Alpha06's configured market tokens use 18 decimals. Oracle feeds have
 // independent scales. Mirror LibRiskMath's debt-up and collateral-down rounding.
 export const scale = 10n ** 18n
 export type Price = readonly [bigint, number]
 export type Prices = { debt: Price; pledge: Price }
-const ceil = (a: bigint, b: bigint) => (a+b-1n)/b
-const unit = (p:Price) => 10n**BigInt(p[1])
+const ceil = (a: bigint, b: bigint) => (a + b - 1n) / b
+const unit = (p: Price) => 10n ** BigInt(p[1])
 export function priced(p: Price) {
-  return p[0]>0n && Number.isInteger(p[1]) && p[1]>=0 && p[1]<=77
+  return p[0] > 0n && Number.isInteger(p[1]) && p[1] >= 0 && p[1] <= 77
 }
-export function openingRange(cap:bigint,line:number,tiered:boolean,minimumHealth:bigint) {
+export function openingRange(cap: bigint, line: number, tiered: boolean, minimumHealth: bigint) {
   const required = tiered ? scale : minimumHealth
-  if(required<=0n || cap<0n || cap>10000n || line<=0 || line>10000) return
-  const byHealth = BigInt(line)*scale/required
-  return { required, upper: cap<byHealth?cap:byHealth }
+  if (required <= 0n || cap < 0n || cap > 10000n || line <= 0 || line > 10000) return
+  const byHealth = (BigInt(line) * scale) / required
+  return { required, upper: cap < byHealth ? cap : byHealth }
 }
-export function draftMetrics(p:Prices,a:bigint,c:bigint,line:number) {
-  if(a<=0n || c<=0n || !priced(p.debt) || !priced(p.pledge) || line<=0 || line>10000)return
-  const debt=ceil(a*p.debt[0],unit(p.debt))
-  const value=c*p.pledge[0]/unit(p.pledge)
-  if(!value)return
-  const adjusted=value*BigInt(line)/10000n
-  return {ltv:debt*10000n/value,hf:adjusted*scale/debt,debt,value}
+export function draftMetrics(p: Prices, a: bigint, c: bigint, line: number) {
+  if (a <= 0n || c <= 0n || !priced(p.debt) || !priced(p.pledge) || line <= 0 || line > 10000) return
+  const debt = ceil(a * p.debt[0], unit(p.debt))
+  const value = (c * p.pledge[0]) / unit(p.pledge)
+  if (!value) return
+  const adjusted = (value * BigInt(line)) / 10000n
+  return {
+    ltv: (debt * 10000n) / value,
+    target: ceil(debt * 10000n, value),
+    hf: (adjusted * scale) / debt,
+    debt,
+    value,
+  }
 }
-export function healthLabel(hf:bigint) {
-  const hundredths=hf*100n/scale
-  return hundredths===0n && hf>0n ? '<0.01' : String(hundredths/100n)+'.'+String(hundredths%100n).padStart(2,'0')
-}
-
-export function targetAmount(p:Prices,fixedLoan:boolean,fixed:bigint,bps:bigint){
- if(!priced(p.debt)||!priced(p.pledge)||fixed<=0n||bps<1n||bps>10000n)return
- const n=fixedLoan?
- ceil(ceil(ceil(fixed*p.debt[0],unit(p.debt))*10000n,bps)*unit(p.pledge),p.pledge[0]):
- (fixed*p.pledge[0]/unit(p.pledge)*bps/10000n)*unit(p.debt)/p.debt[0]
- if(n>0n && n<10n**54n)return n
-}
-export function orderLower(p:Prices,minimum:bigint,c:bigint){
- const m=draftMetrics(p,minimum,c,10000)
- return m?ceil(m.debt*10000n,m.value):1n
+export function healthLabel(hf: bigint) {
+  const hundredths = (hf * 100n) / scale
+  return hundredths === 0n && hf > 0n
+    ? '<0.01'
+    : String(hundredths / 100n) + '.' + String(hundredths % 100n).padStart(2, '0')
 }
 
-export async function openingHealth(read:(name:string,...args:unknown[])=>Promise<unknown>,loan:string,a:bigint,pledge:string,c:bigint,line?:number){
- if(!line || line<0 || line>10000)return
- try{
- const [debt,value]=await Promise.all([read('getNumeraireValue',loan,a,true),read('getNumeraireValue',pledge,c,false)]) as bigint[]
- if(debt>0n&&value>0n)return value*BigInt(line)/10000n*scale/debt
- }catch{ /* The optional estimate never substitutes for opening checks. */ }
+export function targetAmount(p: Prices, fixedLoan: boolean, fixed: bigint, bps: bigint) {
+  if (!priced(p.debt) || !priced(p.pledge) || fixed <= 0n || bps < 1n || bps > 10000n) return
+  const n = fixedLoan
+    ? ceil(ceil(ceil(fixed * p.debt[0], unit(p.debt)) * 10000n, bps) * unit(p.pledge), p.pledge[0])
+    : (((((fixed * p.pledge[0]) / unit(p.pledge)) * bps) / 10000n) * unit(p.debt)) / p.debt[0]
+  if (n > 0n && n < 10n ** 54n) return n
 }
-export const healthTextAtOpen=(hf?:bigint)=>hf===undefined?'Unavailable':healthLabel(hf)
+export function orderLower(p: Prices, minimum: bigint, c: bigint) {
+  const m = draftMetrics(p, minimum, c, 10000)
+  return m ? ceil(m.debt * 10000n, m.value) : 1n
+}
 
-export function thresholdPrice(a:bigint,c:bigint,line:number){
- if(a>0n && c>0n && line>0 && line<=10000)return ceil(a*10000n*scale,c*BigInt(line))
+export async function openingHealth(
+  read: (name: string, ...args: unknown[]) => Promise<unknown>,
+  loan: string,
+  a: bigint,
+  pledge: string,
+  c: bigint,
+  line?: number,
+) {
+  if (!line || line < 0 || line > 10000) return
+  try {
+    const [debt, value] = (await Promise.all([
+      read('getNumeraireValue', loan, a, true),
+      read('getNumeraireValue', pledge, c, false),
+    ])) as bigint[]
+    if (debt > 0n && value > 0n) return (((value * BigInt(line)) / 10000n) * scale) / debt
+  } catch {
+    /* The optional estimate never substitutes for opening checks. */
+  }
 }
-export function afterFall(p:Prices,a:bigint,c:bigint,line:number,percent:number){
- if(!Number.isInteger(percent)||percent<=0||percent>=100)return
- return draftMetrics({...p,pledge:[p.pledge[0]*BigInt(100-percent)/100n,p.pledge[1]]},a,c,line)
+export const healthTextAtOpen = (hf?: bigint) => (hf === undefined ? 'Unavailable' : healthLabel(hf))
+
+export function thresholdPrice(a: bigint, c: bigint, line: number) {
+  if (a > 0n && c > 0n && line > 0 && line <= 10000) return ceil(a * 10000n * scale, c * BigInt(line))
+}
+export function afterFall(p: Prices, a: bigint, c: bigint, line: number, percent: number) {
+  if (!Number.isInteger(percent) || percent <= 0 || percent >= 100) return
+  return draftMetrics({ ...p, pledge: [(p.pledge[0] * BigInt(100 - percent)) / 100n, p.pledge[1]] }, a, c, line)
 }
 
 // Partial repayment settles accrued interest and starts a new interest period.
 // Its base is the health of the principal alone, using the loan's stored line.
-export function positionAmount(adding:boolean,base:bigint,size:bigint,target:bigint){
- if(!base||target<=base||size<=0n)return
- const n=adding?ceil(size*(target-base),base):size-size*base/target
- if(n>0n&&(adding||n<size)&&n<10n**54n)return n
+export function positionAmount(adding: boolean, base: bigint, size: bigint, target: bigint) {
+  if (!base || target <= base || size <= 0n) return
+  const n = adding ? ceil(size * (target - base), base) : size - (size * base) / target
+  if (n > 0n && (adding || n < size) && n < 10n ** 54n) return n
 }
-export function positionEstimate(adding:boolean,base:bigint,size:bigint,n:bigint){
- if(base>0n&&size>0n&&n>0n&&(adding||n<size))return adding?base*(size+n)/size:base*size/(size-n)
+export function positionEstimate(adding: boolean, base: bigint, size: bigint, n: bigint) {
+  if (base > 0n && size > 0n && n > 0n && (adding || n < size))
+    return adding ? (base * (size + n)) / size : (base * size) / (size - n)
+}
+
+export function riskBand(value: number | undefined, upper: number) {
+  if (value === undefined) return 'empty'
+  if (value > upper) return 'over'
+  return value >= upper - 1000 ? 'near' : 'below'
 }

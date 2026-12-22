@@ -844,6 +844,9 @@ export async function inspect(
     }
     if (adding) hf = await read<bigint>('calculateHealthFactor', id).catch(() => undefined)
   }
+  const afterHealth = purpose === 'Partial repayment'
+    ? await openingHealth(read, l.principalAsset, l.principal - part, l.collateralAsset, l.collateralAmount, l.liquidationLtvBpsAtInit)
+    : undefined
   await guard()
   return {
     p,
@@ -863,7 +866,7 @@ export async function inspect(
     source,
     available,
     hf,
-    afterHealth: purpose==="Partial repayment" ? await openingHealth(read,l.principalAsset,l.principal-part,l.collateralAsset,l.collateralAmount,l.liquidationLtvBpsAtInit) : undefined,
+    afterHealth,
   }
 }
 export type Payment = Awaited<ReturnType<typeof inspect>>
