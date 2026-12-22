@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useConfig } from 'wagmi';
+import { Link } from 'react-router-dom';
 import { erc20Abi } from 'viem';
 import { formatHealthFactor, parseHealthFactor, topUpSteps, type TopUpSteps } from '@vaipakam/lib/basketTopUp';
 import { readBasketTopUp, type BasketTopUpRead } from '@vaipakam/lib/basketTopUpRead';
@@ -131,6 +132,14 @@ export function BasketTopUpCard({ loanId, chain, own, borrowerHolder, active, le
       <ReadState read={read}>
         {(data) => (data === null ? null : <Facts data={data} meta={meta} />)}
       </ReadState>
+      {read.data && read.data.facts.borrowingId === 0n && (
+        // The borrowing is read through the loan, which names it only while the
+        // loan counts in it; the claims list finds the reserve whatever the
+        // loan's state (#4537 A4).
+        <p className="tier-b" data-testid="basket-topup-reserves-in-claims">
+          {text('basketTopUp.reservesInClaims')} <Link to="/claims">{text('basketTopUp.reservesInClaimsLink')}</Link>
+        </p>
+      )}
       {read.data && action === null && <Chooser steps={topUpSteps(read.data.facts, wallet)} onChoose={(a) => (a === 'clear' || a === 'withdraw' ? (setChoice({ action: a }), setAction(a)) : setAction(a))} />}
       {read.data && action !== null && choice === null && (
         <StepInput action={action} data={read.data} steps={topUpSteps(read.data.facts, wallet)} meta={meta} own={own} onChosen={setChoice} onCancel={close} />

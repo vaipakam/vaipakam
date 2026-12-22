@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { StandingInstructionFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import { OPEN } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
-import { discoverReserveBorrowings, RESERVE_KINDS, reserveDrawable, reserveLogs, reserveRowKey, reserveRowShown, reserveVerdict, type BorrowingLoan, type ReserveRow } from './reserve';
-import { measureReserve, reserveBlockers, reserveReceipt, type ReserveReview } from './reserveReview';
+import { discoverReserveBorrowings, RESERVE_COLLATERAL, RESERVE_KINDS, RESERVE_PAYMENT, reserveDrawable, reserveOfKind, reserveLogs, reserveRowKey, reserveRowShown, reserveVerdict, type BorrowingLoan, type ReserveRow } from './reserve';
+import { measureReserve, reserveBlockers, reserveCopyKey, reserveReceipt, type ReserveReview } from './reserveReview';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -19,7 +19,7 @@ function loan(over: Partial<LoanDetails> = {}, counts: boolean | null = true, lo
   return { loanId, loan: { status: 0, assetType: 0, periodicInterestCadence: 0, principalAsset: WETH, borrowerTokenId: 2n, ...over } as LoanDetails, counts };
 }
 function row(over: Partial<ReserveRow> = {}): ReserveRow {
-  return { borrowingId: 3n, reserve: { owner: ME, asset: WETH, reserved: 500n }, loans: [loan()], ...over };
+  return { borrowingId: 3n, kind: RESERVE_PAYMENT, reserve: { owner: ME, asset: WETH, reserved: 500n }, loans: [loan()], ...over };
 }
 const reserve = (reserved: bigint, owner: Hex = ME) => ({ owner, asset: WETH, reserved });
 const code = (v: ReturnType<typeof reserveVerdict>) => (v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : v.refusals[0]!.code);
@@ -64,6 +64,24 @@ describe('borrowing reserve rules', () => {
     expect(code(reserveVerdict(row({ reserve: reserve(500n, OTHER), loans: [loan({ status: 1 }, false)] }), false, copy, 1))).toBe('open');
   });
 
+  it('reads the collateral reserve from its own fields, and lets a top-up draw while a counting loan runs', () => {
+    const view = { owner: ME, paymentAsset: WETH, paymentReserve: 500n, collateralAsset: OTHER, collateralReserve: 70n };
+    expect(reserveOfKind(view as never, RESERVE_PAYMENT)).toEqual({ owner: ME, asset: WETH, reserved: 500n });
+    expect(reserveOfKind(view as never, RESERVE_COLLATERAL)).toEqual({ owner: ME, asset: OTHER, reserved: 70n });
+    const col = (over: Partial<ReserveRow> = {}) => row({ kind: RESERVE_COLLATERAL, ...over });
+    expect(reserveDrawable(col(), ME)).toBe(true);
+    // A cadence loan still takes a top-up.
+    expect(reserveDrawable(col({ loans: [loan({ periodicInterestCadence: 1 })] }), ME)).toBe(true);
+    // Every loan ended or moved: nothing can draw on it, so it is the claims list's to release.
+    expect(reserveDrawable(col({ loans: [loan({ status: 1 })] }), ME)).toBe(false);
+    expect(reserveDrawable(col({ loans: [loan({}, false)] }), ME)).toBe(false);
+    expect(reserveDrawable(col({ loans: [loan({ status: 1 }), loan({}, null, 8n)] }), ME)).toBeNull();
+    // The two kinds of one borrowing never share a review.
+    expect(reserveRowKey(col())).not.toBe(reserveRowKey(row()));
+    expect(reserveCopyKey(RESERVE_COLLATERAL, 'title')).toBe('reserve.collateralTitle');
+    expect(reserveCopyKey(RESERVE_PAYMENT, 'kind')).toBe('reserve.paymentKind');
+  });
+
   it('reopens a review when the reserve, the owner or a loan moves', () => {
     expect(reserveRowKey(row())).not.toBe(reserveRowKey(row({ reserve: reserve(400n) })));
     expect(reserveRowKey(row())).not.toBe(reserveRowKey(row({ reserve: reserve(500n, OTHER) })));
@@ -104,14 +122,15 @@ const released = (amount: bigint, class_ = 19, ref = 3n) =>
   log(VaultOutflowFacetABI as Abi, DIAMOND, 'VaultOutflow', { owner: ME, vault: VAULT, asset: WETH, tokenId: 0n, amount, delivered: amount, to: VAULT, class_, reason: 1, ref });
 
 function review(r: ReserveRow, over: Partial<ReserveReview> = {}): ReserveReview {
-  return { identity: '1:0xaa', borrowingId: 3n, row: r, paused: false, protection: null, route: 'credit', frozen: null, dryRun: null, verdict: OPEN, readAt: 1, ...over };
+  return { identity: '1:0xaa', borrowingId: 3n, kind: r.kind, row: r, paused: false, protection: null, route: 'credit', frozen: null, dryRun: null, verdict: OPEN, readAt: 1, ...over };
 }
 
 describe('reserve withdrawal record', () => {
   it('reads only this wallet’s withdrawal for this borrowing', () => {
-    expect(reserveLogs([withdrawn(500n), withdrawn(9n, 0n, 8n)], DIAMOND, 3n, ME)).toEqual([{ asset: WETH, amount: 500n, reserved: 0n }]);
-    // The collateral reserve (kind 1) is not this list's.
-    expect(reserveLogs([withdrawn(3n, 0n, 3n, 1)], DIAMOND, 3n, ME)).toEqual([]);
+    expect(reserveLogs([withdrawn(500n), withdrawn(9n, 0n, 8n)], DIAMOND, 3n, ME, RESERVE_PAYMENT)).toEqual([{ asset: WETH, amount: 500n, reserved: 0n }]);
+    // Each kind reads only its own withdrawal.
+    expect(reserveLogs([withdrawn(3n, 0n, 3n, 1)], DIAMOND, 3n, ME, RESERVE_PAYMENT)).toEqual([]);
+    expect(reserveLogs([withdrawn(500n), withdrawn(3n, 0n, 3n, 1)], DIAMOND, 3n, ME, RESERVE_COLLATERAL)).toEqual([{ asset: WETH, amount: 3n, reserved: 0n }]);
   });
 
   it('measures the release into the account’s own vault, and says what stays reserved', () => {
@@ -135,6 +154,9 @@ describe('reserve withdrawal record', () => {
     expect(receipt.rows[0]!.value).toEqual({ kind: 'amount', asset: WETH, amount: 500n });
     expect(receipt.consequences).toContain('reserve.afterDrawable');
     expect(reserveReceipt(review(row({ loans: [loan({ status: 1 })] })), ME, copy).consequences).not.toContain('reserve.afterDrawable');
+    const col = reserveReceipt(review(row({ kind: RESERVE_COLLATERAL })), ME, copy);
+    expect(col.title).toBe('reserve.collateralTitle{"id":"3"}');
+    expect(col.consequences).toContain('reserve.collateralAfterDrawable');
   });
 
   it('says a dry-run refusal for a retired account in its own words', () => {
