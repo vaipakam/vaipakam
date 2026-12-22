@@ -79,7 +79,8 @@ describe('every keeper alert keeps the content rules on Push (#4889)', () => {
       const push = pushOf({ diamond: '0x' + 'd'.repeat(40), message, push: { subscriber: WALLET, locale: 'en', chainName: 'Base Sepolia' } }, ORIGIN);
       expect(push).not.toBeNull();
       const { title, body, link } = push!;
-      expect(link, 'the Push button opens a page on the app origin').toMatch(new RegExp(`^${ORIGIN.replace(/\./g, '\\.')}(/|$)`));
+      // A plain prefix test, not a regex built from the origin.
+      expect(link === ORIGIN || link?.startsWith(`${ORIGIN}/`), 'the Push button opens a page on the app origin').toBe(true);
       expect(alertContentProblems(body, { appOrigin: ORIGIN, english: true }), 'body').toEqual([]);
       expect(alertContentProblems(title, { appOrigin: ORIGIN, english: true }), 'title').toEqual([]);
       expect(alertContentProblems(link!, { appOrigin: ORIGIN, english: true }), 'link').toEqual([]);
