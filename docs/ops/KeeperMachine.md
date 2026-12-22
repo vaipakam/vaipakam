@@ -371,6 +371,11 @@ a commit. The template documents each line. In short:
   finished; each tick logs which networks have further entries waiting. When a
   provider refuses the keeper's credentials (HTTP 401 or 403) an ops alert
   names the network and the provider's position, never its URL.
+  A signed transaction a provider does not answer goes on to the next one as
+  the same bytes, never signed again. Before the keeper picks a nonce, a
+  provider that lacks one of its earlier sends is handed that send first, so
+  its lower count is never taken as a free nonce. If a send never lands, its
+  nonce is held for a minute from the last provider given it, then reused.
 - **Owner Telegram (#1722):** `AGENT_ORIGIN` (the agent's https origin) and
   `KEEPER_AGENT_TOKEN`, the bearer of the agent's keeper routes. The keeper
   holds no user bot token and no chat id: every owner Telegram alert and
