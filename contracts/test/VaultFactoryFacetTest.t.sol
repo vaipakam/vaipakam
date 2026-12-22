@@ -1057,8 +1057,8 @@ contract VaultFactoryFacetTest is Test {
 
     /// @dev End-to-end: a third party calls `safeTransferFrom` directly on
     ///      the NFT contract, targeting the user's vault proxy. The transfer
-    ///      atomically reverts: the operator is neither the Diamond, a genuine
-    ///      vault, nor the vault's owner sending its own token.
+    ///      atomically reverts: the operator is neither the Diamond nor a
+    ///      genuine vault.
     function testDirectUserSafeTransferToVaultReverts() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         // user1 owns tokenId 1 from setUp (mint(user1, 1)); user2 holds an
@@ -1070,13 +1070,14 @@ contract VaultFactoryFacetTest is Test {
         IERC721(mockNft721).safeTransferFrom(user1, vault, 1);
     }
 
-    /// @dev #3379 B3 part 2 — the owner's own send of its own token is
-    ///      accepted (§3.7.1, "an NFT is sent, never pulled").
-    function testOwnerOwnSafeTransferToVaultAccepted() public {
+    /// @dev The owner's own send is refused like any other: the token enters
+    ///      through a deposit, which every ledger sees.
+    function testOwnerOwnSafeTransferToVaultReverts() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         vm.prank(user1);
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
         IERC721(mockNft721).safeTransferFrom(user1, vault, 1);
-        assertEq(IERC721(mockNft721).ownerOf(1), vault);
+        assertEq(IERC721(mockNft721).ownerOf(1), user1);
     }
 
     /// @dev supportsInterface returns true for IERC721Receiver and IERC1155Receiver.
