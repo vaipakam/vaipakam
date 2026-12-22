@@ -267,6 +267,9 @@ contract VaultLedger {
     ///         received by its holder as an advance (`taken`), or the holder
     ///         repaid that much of the advance from their own money.
     event LienAdvanceBooked(bytes32 indexed key, uint256 indexed loanId, uint256 amount, bool taken);
+    /// @notice The advance principal the row has out on the loan `loanId` is
+    ///         now `owed`.
+    event LienAdvanceOwed(bytes32 indexed key, uint256 indexed loanId, uint256 owed);
 
     /**
      * @notice #3379 B3 part 2c-3b — record that this vault's lending balance
@@ -397,6 +400,37 @@ contract VaultLedger {
         if (part != 0) emit LienAdvanceBooked(k, loanId, part, taken);
     }
 
+    /**
+     * @notice #3379 B3 part 2c-3b — the principal of an advance this vault's
+     *         lending balance in `asset` funded against the loan `loanId`
+     *         moved from `from` to `to`. A rise records what the row gave up
+     *         for it in THIS transaction, from the vault's own note, at most
+     *         the rise; a fall (paid, or closed short) takes it off, never
+     *         below zero. What is out counts in the row's `owedOut`, so a
+     *         renewal's ceiling covers advances as it covers loans. Never
+     *         reverts on a fall. Only the vault's Diamond.
+     */
+    function lienAdvanceOwed(address asset, uint256 loanId, uint256 from, uint256 to) external {
+        _write();
+        L.Layout storage l = L.layout();
+        bytes32 k = LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)));
+        LT.AdvanceOwed storage a = l.advanceOwed[loanId];
+        if (to > from) {
+            uint256 drew = R.takeDrawn(k, to - from);
+            if (drew == 0) return;
+            a.key = k;
+            a.owed += drew;
+            l.owedOut[k] += drew;
+        } else {
+            uint256 paid = from - to;
+            if (paid > a.owed) paid = a.owed;
+            if (paid == 0) return;
+            a.owed -= paid;
+            l.owedOut[a.key] -= paid;
+        }
+        emit LienAdvanceOwed(k, loanId, a.owed);
+    }
+
     /// @dev The principal in a return of `amount`: the part of what the row
     ///      gave up that the loan has repaid, in proportion to the principal
     ///      it repaid since the record opened (all of it on its last return),
@@ -439,8 +473,8 @@ contract VaultLedger {
         return L.layout().funded[loanId];
     }
 
-    /// @notice What the loans this vault's lending balance in `asset` funded
-    ///         still owe it, and its standing terms: the row's renewal room
+    /// @notice What the loans and advances this vault's lending balance in
+    ///         `asset` funded still owe it, and its standing terms: the row's renewal room
     ///         is `renewCeiling` less the row and this.
     function owedOutOf(address asset) external view returns (uint256) {
         return L.layout().owedOut[LT.key(LT.LENDING_MANDATE, uint256(uint160(asset)))];

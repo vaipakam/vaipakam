@@ -436,6 +436,56 @@ contract VaultRenewalTest is SetupTest {
         assertEq(_owedOut(), owedBefore, "owed to the row again");
     }
 
+    // ─── An advance the row funds ─────────────────────────────────────
+
+    /// @dev Fund an advance of `amount` on loan 888 from the row, in one call
+    ///      (the draw note is transient).
+    function giveAdvance(uint256 amount) external {
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.startPrank(address(diamond));
+        v.ledger(
+            abi.encodeCall(
+                VaultLedger.lienAdjust, (LT.LENDING_MANDATE, uint256(uint160(mockERC20)), mockERC20, 0, amount, false)
+            )
+        );
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvanceOwed, (mockERC20, 888, 0, amount)));
+        vm.stopPrank();
+    }
+
+    /// @dev The row signed for at most 2,000 in all: with 1,000 lent and
+    ///      1,000 out as an advance, a roll of 1,100 would make 2,100.
+    function test_advanceOwed_countsTowardTheCeiling() public {
+        _fund(2 * PRINCIPAL, 2 * PRINCIPAL, true, type(uint64).max);
+        (uint256 loanId,) = _fill();
+        this.giveAdvance(PRINCIPAL);
+        assertEq(_owedOut(), 2 * PRINCIPAL, "the loan and the advance are both out");
+        VaipakamVaultImplementation v = _vault(lender);
+        bytes32 k = _key();
+
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.StandingWidenRefused.selector, k, uint8(6)));
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienRenew, (mockERC20, loanId, 1100 ether, 0, true)));
+
+        // Paid in part, then more than is left: never below what loans owe.
+        vm.startPrank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvanceOwed, (mockERC20, 888, 400 ether, 0)));
+        vm.stopPrank();
+        assertEq(_owedOut(), 2 * PRINCIPAL - 400 ether);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvanceOwed, (mockERC20, 888, 5000 ether, 0)));
+        assertEq(_owedOut(), PRINCIPAL, "only the loan is out");
+    }
+
+    /// @dev An advance the row gave nothing for in this transaction records
+    ///      nothing.
+    function test_advanceOwed_recordsNothingWithoutADraw() public {
+        _fund(PRINCIPAL, type(uint256).max, true, type(uint64).max);
+        VaipakamVaultImplementation v = _vault(lender);
+        vm.prank(address(diamond));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdvanceOwed, (mockERC20, 888, 0, PRINCIPAL)));
+        assertEq(_owedOut(), 0);
+    }
+
     // ─── Only the Diamond, only a recorded loan ─────────────────────────
 
     function test_renew_refusedForALoanTheRowDidNotFund() public {

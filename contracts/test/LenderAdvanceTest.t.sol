@@ -386,6 +386,32 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(_funded().renewed, 0);
     }
 
+    /// @dev #3379 B3 part 2c-3b — the advance is owed to the slot owner's
+    ///      lending balance until it is paid, by the holder or by the loan.
+    function test_advance_isOwedToTheSlotOwnersBalance() public {
+        _open();
+        assertEq(_owedOut(lender2), 0);
+        _take(300 ether);
+        assertEq(_owedOut(lender2), 300 ether, "out with the holder");
+
+        (, uint256 interest) = _advance();
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, interest + 100 ether);
+        assertEq(_owedOut(lender2), 200 ether, "the holder paid part");
+
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(_owedOut(lender2), 0, "the loan paid the rest");
+    }
+
+    function _owedOut(address who) internal returns (uint256) {
+        address v = OfferCreateFacet(address(diamond)).getUserVault(who);
+        return abi.decode(
+            VaipakamVaultImplementation(v).ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256)
+        );
+    }
+
     function _funded() internal returns (LT.Funded memory) {
         address v = OfferCreateFacet(address(diamond)).getUserVault(lender);
         return abi.decode(

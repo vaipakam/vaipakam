@@ -31,6 +31,7 @@ interface IVaultLedgerCode {
     function lienFundingClosed(uint256 loanId) external;
     function lienReturnPaid(address asset, uint256 loanId, uint256 amount, uint256 principalLeft) external;
     function lienAdvance(address asset, uint256 loanId, uint256 principal, bool taken) external;
+    function lienAdvanceOwed(address asset, uint256 loanId, uint256 from, uint256 to) external;
 }
 
 /**
@@ -149,6 +150,17 @@ library LibVaultLedger {
         if (vault == address(0)) return;
         IVaultLedgerWrite(vault).ledger(
             abi.encodeCall(IVaultLedgerCode.lienAdvance, (asset, loanId, principal, taken))
+        );
+    }
+
+    /// @notice #3379 B3 part 2c-3b — the principal of an advance `user`'s
+    ///         lending balance funded against `loanId` moved from `from` to
+    ///         `to`: the vault counts what is out in that balance's exposure.
+    function lienAdvanceOwed(address user, address asset, uint256 loanId, uint256 from, uint256 to) internal {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[user];
+        if (vault == address(0)) return;
+        IVaultLedgerWrite(vault).ledger(
+            abi.encodeCall(IVaultLedgerCode.lienAdvanceOwed, (asset, loanId, from, to))
         );
     }
 

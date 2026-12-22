@@ -138,6 +138,14 @@ library LibVaultLienTypes {
         uint256 advanced;
     }
 
+    /// @notice #3379 B3 part 2c-3b — an advance the lending balance row `key`
+    ///         funded against another lender's position: `owed` is its
+    ///         principal still out, at most what the row gave up for it.
+    struct AdvanceOwed {
+        bytes32 key;
+        uint256 owed;
+    }
+
     /// @notice The loan terms an owner's commitment signs for the collateral
     ///         lien it backs (#3379 B3 part 2c-3c): the most principal the
     ///         loan may lend against it, the highest rate, the term and

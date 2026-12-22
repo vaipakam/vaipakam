@@ -857,7 +857,7 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibFacet.crossFacetCall(
             abi.encodeCall(
                 MarketLedgerFacet.onSlotAdvance,
-                (a.slotOwner, loan.principalAsset, a.collateralAsset, a.slot, from, to)
+                (loan.id, a.slotOwner, loan.principalAsset, a.collateralAsset, a.slot, from, to)
             ),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );

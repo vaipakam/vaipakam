@@ -670,7 +670,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
         // The advance counts toward the slot's exposure until repaid.
         LibFacet.crossFacetCall(
-            abi.encodeCall(MarketLedgerFacet.onSlotAdvance, (slotOwner, lend, coll, slot, 0, p.amount)),
+            abi.encodeCall(MarketLedgerFacet.onSlotAdvance, (loanId, slotOwner, lend, coll, slot, 0, p.amount)),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );
         emit AdvanceTaken(loanId, holder, slotOwner, slot, lend, p.amount, p.rateBps, feePaid, received);

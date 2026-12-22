@@ -188,9 +188,11 @@ contract MarketLedgerFacet {
     ///         from the position, repaid by its holder, or closed short): the
     ///         slot's live principal moves by the same amount, so an advance
     ///         counts toward the slot's exposure until it is repaid, and the
-    ///         slot's figures follow. Saturates, never reverts.
+    ///         slot's figures follow, as does the slot owner's vault, whose
+    ///         lending balance is owed it (#3379). Saturates, never reverts.
     /// @dev    Diamond-internal: `LenderSideFacet` and `LenderAdvanceFacet`.
     function onSlotAdvance(
+        uint256 loanId,
         address owner,
         address lendingAsset,
         address collateralAsset,
@@ -203,6 +205,7 @@ contract MarketLedgerFacet {
         mapping(uint8 => uint256) storage live = s.lenderIntentLivePrincipal[owner][lendingAsset][collateralAsset];
         uint256 l = live[slot];
         live[slot] = (l > from ? l - from : 0) + to;
+        LibVaultLedger.lienAdvanceOwed(owner, lendingAsset, loanId, from, to);
         _sync(s, owner, lendingAsset, collateralAsset, slot, 0);
     }
 
