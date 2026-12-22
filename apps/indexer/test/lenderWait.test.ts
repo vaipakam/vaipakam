@@ -38,6 +38,7 @@ function offer(over: Partial<WaitOffer> = {}): WaitOffer {
     expiresAt: null,
     madeAtFill: false,
     heldUntil: null,
+    usedUpHeldAt: null,
     ...over,
   };
 }
@@ -57,8 +58,8 @@ describe('lender wait: the rule', () => {
     const offers: WaitOffer[] = [
       // Opened 3 days ago, filled a day later: counted as posted at opening.
       offer({ creator: addr(1), heldUntil: opens, firstFillAt: opens + DAY, firstFillBorrower: addr(500) }),
-      // Filled by the reserved taker before opening: its own line.
-      offer({ creator: addr(2), heldUntil: opens, firstFillAt: opens - 3600, firstFillBorrower: addr(501) }),
+      // Used up by the reserved taker before opening: its own line.
+      offer({ creator: addr(2), heldUntil: opens, usedUpHeldAt: opens - 3600 }),
       // Cancelled before opening, and expired before an opening that never comes.
       offer({ creator: addr(3), heldUntil: opens, cancelledAt: opens - 60 }),
       offer({ creator: addr(4), heldUntil: Number.POSITIVE_INFINITY, expiresAt: NOW - DAY }),
@@ -364,6 +365,83 @@ describe('lender wait against the migrated schema', () => {
     const a = parseLenderWaitAnswer(await (await read(h)).json());
     // Ten book fills and the slice-free offers; the remainder is open, not filled at zero.
     expect(a.windows[0]).toMatchObject({ posted: 12, filled: 10, open: 1 });
+  });
+
+  /** A reserved signed order of the pair, and its fills. */
+  function reserved(h: ReturnType<typeof seeded>, o: { hash: string; signer: string; postedAt: number; publicFrom: number; status: string; fills: number[] }) {
+    h.db
+      .prepare(
+        `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
+           lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
+           interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
+           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days, public_from)
+         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '20', '100', '40', '200', 0, 0, 0, '0', ?, ?, ?, 1, ?)`,
+      )
+      .run(BASE, o.hash, o.signer, USDC, WETH, o.status, o.postedAt, o.postedAt, o.publicFrom);
+    o.fills.forEach((at, i) =>
+      h.db
+        .prepare(
+          `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, loan_id, actor, args_json, block_at)
+           VALUES (?, 500, ?, ?, 'SignedOfferFilled', ?, NULL, ?, ?)`,
+        )
+        .run(BASE, i, `${o.hash}-${i}`, 9000 + i, JSON.stringify({ orderHash: o.hash, loanId: String(9000 + i) }), at),
+    );
+  }
+  const wait30 = (h: ReturnType<typeof seeded>) =>
+    h.db
+      .prepare(`SELECT posted, filled, open_count AS open, ended_held AS endedHeld FROM lender_pair_wait_daily WHERE window_days = 30`)
+      .get() as Record<string, number>;
+
+  it('counts a reserved order as opened only once the indexed time reaches its opening (#4944 r6)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const opens = now - 60;
+    const at = async (indexed: number) => {
+      const h = seeded(now);
+      reserved(h, { hash: `0x${'cd'.repeat(32)}`, signer: addr(60), postedAt: now - DAY, publicFrom: opens, status: 'active', fills: [] });
+      cursor(h, indexed);
+      expect(await pass(h, now)).toHaveProperty('rows');
+      return wait30(h);
+    };
+    // The index is two minutes behind: the book still keeps the order back.
+    expect(await at(now - 120)).toMatchObject({ posted: 12, open: 0, endedHeld: 0 });
+    expect(await at(opens - 1)).toMatchObject({ posted: 12, open: 0 });
+    expect(await at(opens)).toMatchObject({ posted: 13, open: 1 });
+  });
+
+  it('counts what a reserved taker left of an order from its opening, and one used up before it on its own line (#4944 r6)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const opens = now - 2 * DAY;
+    const figure = async (status: string, fills: number[]) => {
+      const h = seeded(now);
+      reserved(h, { hash: `0x${'cd'.repeat(32)}`, signer: addr(60), postedAt: now - 3 * DAY, publicFrom: opens, status, fills });
+      cursor(h, now);
+      await pass(h, now);
+      return wait30(h);
+    };
+    // A part taken privately, the rest open: posted, still waiting.
+    expect(await figure('active', [opens - 3600])).toMatchObject({ posted: 13, filled: 11, open: 1, endedHeld: 0 });
+    // Then a public match: that one is its first fill.
+    expect(await figure('active', [opens - 3600, opens + 3600])).toMatchObject({ posted: 13, filled: 12, open: 0, endedHeld: 0 });
+    // All of it taken privately: never in the market.
+    expect(await figure('filled', [opens - 7200, opens - 3600])).toMatchObject({ posted: 12, filled: 11, endedHeld: 1 });
+  });
+
+  it('checks the history from the time the figure is stated for, not when the pass ran (#4984 r1)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded(now);
+    cursor(h, now - 120);
+    await pass(h, now);
+    const ask = async () =>
+      parseLenderWaitAnswer(await (await read(h)).json(), { chainId: BASE, lendingAsset: USDC, collateralAsset: WETH });
+    // The window starts two minutes before the history is known to be whole.
+    const first = await ask();
+    expect(first.asOf).toBe(now - 120);
+    expect(first.historyFrom).toBe(now - RETENTION * DAY);
+    expect(first.windows[0]).toMatchObject({ state: 'history-incomplete', posted: 0, medianSec: null });
+    // Once the index has passed that point the window is whole.
+    cursor(h, now);
+    await pass(h, now);
+    expect((await ask()).windows[0]).toMatchObject({ state: 'shown', posted: 12 });
   });
 
   it('writes nothing while a signed-book reorg rebuild is pending', async () => {

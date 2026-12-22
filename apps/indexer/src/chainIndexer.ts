@@ -57,7 +57,7 @@ import {
   type ReconcileOptions,
   type ReconcileReport,
 } from './loanReconcile';
-import { orphanMoveAffordable, withdrawOrphanLoan } from './loanOrphans';
+import { ORPHAN_MOVE_COST, orphanMoveAffords, withdrawOrphanLoan } from './loanOrphans';
 // #762/#766 — the terminal end-of-block states an `InternalMatchExecuted`
 // block-pinned read can land on. ONE definition, shared with the repair pass;
 // see the module for why the copy it replaced was a defect (#2190 round 3).
@@ -1894,7 +1894,7 @@ export async function _runLoanReconcilePass(input: {
         diamond,
         head,
         headAt: Number(settled.timestamp),
-        canStartOrphanMove: () => orphanMoveAffordable(tickBudget, reconcileAfterOrphanMoveReserve(budget)),
+        canAffordOrphanMove: orphanMoveAffords(tickBudget, reconcileAfterOrphanMoveReserve(budget)),
         readContract: (args) =>
           reconcileClient.readContract(args as never) as Promise<unknown>,
         metricsAbi: DIAMOND_METRICS_ABI,
@@ -5442,11 +5442,12 @@ export async function settleFromLedger(
       if (Number(detail.id ?? 0) === 0) {
         // #2636 r3 — the move's whole cost (both of its batches, every
         // statement in them) and still the rotation write after it.
-        if (!orphanMoveAffordable(budget, { external: 0, d1Queries: SETTLE_HEAL_POINTER_D1_QUERIES })) {
+        const canAfford = orphanMoveAffords(budget, { external: 0, d1Queries: SETTLE_HEAL_POINTER_D1_QUERIES });
+        if (!canAfford(ORPHAN_MOVE_COST)) {
           reached = before;
           break;
         }
-        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, row.status, atBlock, Math.floor(Date.now() / 1000))) {
+        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, row.status, atBlock, Math.floor(Date.now() / 1000), canAfford)) {
           withdrawn.push(row.loan_id);
         }
         continue;
@@ -5626,9 +5627,10 @@ export async function sweepSettledExistence(
       break;
     }
     if (Number(detail.id ?? 0) === 0) {
-      if (!orphanMoveAffordable(budget, { external: 0, d1Queries: SETTLED_EXISTENCE_POINTER_D1_QUERIES })) break;
+      const canAfford = orphanMoveAffords(budget, { external: 0, d1Queries: SETTLED_EXISTENCE_POINTER_D1_QUERIES });
+      if (!canAfford(ORPHAN_MOVE_COST)) break;
       try {
-        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, 'settled', atBlock, Math.floor(Date.now() / 1000))) {
+        if (await withdrawOrphanLoan(env.DB, chainId, diamond, row.loan_id, 'settled', atBlock, Math.floor(Date.now() / 1000), canAfford)) {
           withdrawn.push(row.loan_id);
         }
       } catch (err) {
@@ -8922,9 +8924,10 @@ export function _closedLoanSideTableStatements(
  * THE LIST of a loan's side tables — the rows that exist only while the loan
  * is running and publish an action against it (a live prepay listing, a
  * pending swap-to-repay intent). `_closedLoanSideTableStatements` adds the
- * close-out's quarantine release to it; the orphan withdrawal (#2197) takes
- * the list alone, because an orphan's marker must outlive the move. One list,
- * so the two cannot come to name different tables.
+ * close-out's quarantine release to it; the orphan withdrawal (#2197) clears
+ * these tables and every other one that names the loan, under its own move
+ * guard (`LOAN_TABLES` in `loanOrphans.ts`, which a test holds against the
+ * migrated schema).
  */
 export function _loanSideTableStatements(
   env: Env,

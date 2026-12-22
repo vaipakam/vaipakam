@@ -77,7 +77,7 @@ import { signedOfferPublicSql } from './signedOfferPublic';
 import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
 import { signedTakeableSql, signedTermAtSql, signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
 import { checkPublicationSignature } from './signedOfferConsent';
-import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
+import { needsPublicationConsent, reservedInSet } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
 import {
   DUE_BY_MIN_TERM_DAYS,
@@ -824,6 +824,15 @@ export async function handleSignedOfferPost(
     if (problem !== null) return jsonResponse({ error: problem }, 400);
     const raw = b.set as { others: string[]; index: number };
     placement = { others: raw.others as Hex[], index: raw.index };
+  }
+  if (reservedInSet(order, placement)) {
+    return jsonResponse(
+      {
+        error: 'reserved-order-in-set',
+        message: 'This order names who may take it first and was signed together with others. The book keeps it only when it is signed on its own.',
+      },
+      400,
+    );
   }
 
   // Recompute the EIP-712 struct hash (= the ledger key) and check the

@@ -352,7 +352,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => true,
+        canAffordOrphanMove: () => true,
         readContract: readTerminal as never,
         metricsAbi: [],
         loanAbi: [],
@@ -477,7 +477,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => true,
+        canAffordOrphanMove: () => true,
         readContract: (async (args: Record<string, unknown>) =>
           args.functionName === 'getActiveLoansCount'
             ? 1n
@@ -518,7 +518,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => true,
+        canAffordOrphanMove: () => true,
         // The zero struct: the chain has never heard of loan 23.
         readContract: (async (args: Record<string, unknown>) =>
           args.functionName === 'getActiveLoansCount'
@@ -561,7 +561,7 @@ describe('reconcileAfterScan against a real database', () => {
         diamond: DIAMOND,
         head: 100n,
         headAt: 1_699_999_000,
-        canStartOrphanMove: () => false,
+        canAffordOrphanMove: () => false,
         readContract: (async (args: Record<string, unknown>) =>
           args.functionName === 'getActiveLoansCount'
             ? 0n
