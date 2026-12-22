@@ -1,4 +1,4 @@
-## Thread — A bot's account is made on the machine that uses it (PR #<n>)
+## Thread — A bot's account is made on the machine that uses it
 
 The auto-pause watcher and the safety relayer each need an account of their
 own. Until now the owner made the account elsewhere, typed its key into the
