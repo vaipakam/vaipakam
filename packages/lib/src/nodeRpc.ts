@@ -109,8 +109,17 @@ export const stateGone = (e: unknown): boolean => e instanceof RpcFailure && e.c
 /** True when an `eth_call` reverted (any other failure is the node's). */
 export const reverted = (e: unknown): boolean => e instanceof RpcFailure && e.category === 'reverted';
 
-/** The category of a node's error answer. Its text is read here and goes no further. */
-function categoryOf(code: number | null, text: string): RpcFailureCategory {
+/**
+ * The category of a node's error answer. Its text is read here and goes no
+ * further.
+ *
+ * A revert is decided first. Its text holds words the called contract chose,
+ * so once an answer is a revert (code 3, revert data, or a node's own
+ * "execution reverted") none of the wordings below may be looked for in it:
+ * they are a node's words about itself.
+ */
+function categoryOf(code: number | null, text: string, data: string | undefined): RpcFailureCategory {
+  if (code === 3 || (data !== undefined && data.length > 2) || /execution reverted|vm exception/i.test(text)) return 'reverted';
   if (code === -32005 || code === 429 || /rate limit|too many requests/i.test(text)) return 'rate-limited';
   if (/temporar|try again|timeout/i.test(text)) return 'try-later';
   if (
@@ -119,7 +128,7 @@ function categoryOf(code: number | null, text: string): RpcFailureCategory {
     )
   )
     return 'state-gone';
-  if (code === 3 || /revert/i.test(text)) return 'reverted';
+  if (/revert/i.test(text)) return 'reverted';
   return 'other';
 }
 
@@ -151,8 +160,8 @@ export function jsonRpc(url: string, opts: { fetch?: typeof fetch; timeoutMs?: n
       const error = body?.error;
       if (error) {
         const code = boundedCode(error.code);
-        const category = categoryOf(code, typeof error.message === 'string' ? error.message : '');
         const data = typeof error.data === 'string' && /^0x[0-9a-f]*$/i.test(error.data) ? error.data : undefined;
+        const category = categoryOf(code, typeof error.message === 'string' ? error.message : '', data);
         throw new RpcFailure(method, category, { code, ...(data === undefined ? {} : { data }) });
       }
       if (!res.ok) throw new RpcFailure(method, 'other', { http: res.status });

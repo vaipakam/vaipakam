@@ -77,6 +77,27 @@ describe('how a node failure is told apart', () => {
     expect([stateGone(e.within('f')), e.within('f').kind]).toEqual([category === 'state-gone', kind]);
   });
 
+  it.each(['try again', 'timeout', 'temporarily closed', 'rate limit', 'too many requests', 'missing trie node', 'header not found', 'unknown block'])(
+    'a revert is a revert whatever its own words are (%s)',
+    async (words) => {
+      for (const error of [
+        { code: 3, message: `execution reverted: ${words}` },
+        { code: 3, message: words },
+        { code: -32000, message: `execution reverted: ${words}` },
+        { code: -32005, message: `Execution reverted: ${words}` },
+        { code: -32000, message: `err: execution reverted: ${words}` },
+        { code: -32603, message: `VM Exception while processing transaction: reverted with reason string '${words}'` },
+        { code: -32000, message: words, data: '0x08c379a0' },
+      ]) {
+        const e = await failure({ error });
+        expect([e.category, e.kind], JSON.stringify(error)).toEqual(['reverted', 'refused']);
+      }
+      // The same words from the node about itself keep their own category.
+      expect((await failure({ error: { code: -32000, message: words } })).category).not.toBe('reverted');
+      expect((await failure({ error: { code: -32000, message: words, data: '0x' } })).category).not.toBe('reverted');
+    },
+  );
+
   it('keeps revert data, and only as hex', async () => {
     expect((await failure({ error: { code: 3, message: 'execution reverted', data: '0xAB12' } })).data).toBe('0xAB12');
     expect((await failure({ error: { code: 3, message: 'execution reverted', data: 'no' } })).data).toBeUndefined();
