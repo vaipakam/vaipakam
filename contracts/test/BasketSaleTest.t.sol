@@ -8,6 +8,7 @@ import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibVaultOutflow} from "../src/libraries/LibVaultOutflow.sol";
+import {LibFallbackGate} from "../src/libraries/LibFallbackGate.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {LibReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {LibForcedSaleSplit} from "../src/libraries/LibForcedSaleSplit.sol";
@@ -73,6 +74,13 @@ contract BasketSaleTestHost is IBasketLienHost {
     ///      fail-closed screen elsewhere would have recorded it).
     function confirmFlag(address who) external {
         LibVaipakam.storageSlot().sanctionsConfirmedFlagged[who] = true;
+    }
+
+    /// @dev A failed sale of the loan first recorded at `firstFailAt`, so a
+    ///      suite about what follows an open fallback starts with it open.
+    function recordFailedSale(uint256 loanId, uint256 firstFailAt) external {
+        LibVaipakam.storageSlot().fallbackGate[loanId] =
+            LibVaipakam.FallbackGate(uint40(firstFailAt), uint40(firstFailAt), 1);
     }
 
     /// @dev An open borrower surplus row of `amount` of `asset` (as a periodic
@@ -193,12 +201,13 @@ contract BasketSaleTest is SetupTest {
 
     function _cutHost() internal {
         host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](6);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.sellUnderGuard.selector;
         sel[2] = BasketSaleTestHost.reduceLegAt.selector;
         sel[3] = BasketSaleTestHost.restampLegs.selector;
         sel[4] = BasketSaleTestHost.stubBasketLien.selector;
+        sel[5] = BasketSaleTestHost.recordFailedSale.selector;
         // #4537 part B — the lien host routes the two seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
@@ -460,7 +469,11 @@ contract BasketSaleTest is SetupTest {
         // The in-kind close marks part B's lien split, so this loan needs a
         // lien record (the seam itself is stubbed here).
         BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
+        // An earlier failed sale is old enough, so the fallback is open (#3538).
+        vm.warp(vm.getBlockTimestamp() + LibFallbackGate.MIN_SPAN);
+        BasketSaleTestHost(address(diamond)).recordFailedSale(LOAN, vm.getBlockTimestamp() - LibFallbackGate.MIN_SPAN);
         _price(mockCollateralERC20, 200 * 1e8);
+        _price(tokB, 1e8);
         LibBasketSale.Plan memory p = _plan();
         adapter.setShouldRevert(true);
         uint256[] memory q = _quotes(p);

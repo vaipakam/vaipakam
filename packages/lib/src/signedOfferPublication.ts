@@ -39,8 +39,6 @@ export const SIGNED_OFFER_PUBLICATION_TYPES = {
 
 export type SignedOfferPublicationKind = keyof typeof SIGNED_OFFER_PUBLICATION_TYPES;
 
-const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
-const ZERO_BYTES32 = `0x${'0'.repeat(64)}`;
 
 /** The deployment's signing domain. */
 export function signedOfferPublicationDomain(chainId: number, diamond: Hex) {
@@ -68,11 +66,5 @@ export function signedOfferPublicationDigest(kind: SignedOfferPublicationKind, c
   return hashTypedData(signedOfferPublicationTypedData(kind, chainId, diamond, orderHash) as Parameters<typeof hashTypedData>[0]);
 }
 
-/** Whether an order names who may take it first, and so needs the maker's
- *  consent before the book keeps it. `allowedTaker` and `takerRoot` are the
- *  wire's strings (any case). */
-export function needsPublicationConsent(order: { allowedTaker: string; takerRoot?: string }): boolean {
-  const named = order.allowedTaker.toLowerCase() !== ZERO_ADDRESS;
-  const listed = order.takerRoot !== undefined && order.takerRoot.toLowerCase() !== ZERO_BYTES32;
-  return named || listed;
-}
+// Stated with the stored row (#4944 r4): the restore checks the same rule.
+export { needsPublicationConsent } from './signedOfferWire.mjs';

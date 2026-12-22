@@ -176,10 +176,10 @@ async function openSupportTicketCount(env: Env): Promise<string> {
       .prepare(`SELECT COUNT(*) AS n FROM support_tickets WHERE status = 'open'`)
       .first<{ n: number }>();
     return String(row?.n ?? 0);
-  } catch {
-    // Pre-migration-0028 environments have no table yet — say so
-    // rather than reporting a misleading 0.
-    return 'n/a (table missing)';
+  } catch (err) {
+    // Pre-migration-0028 environments have no table yet — say so rather than
+    // reporting a misleading 0. Any other failure is a read that failed.
+    return /no such table/i.test((err as Error)?.message ?? '') ? 'n/a (table missing)' : 'could not be read';
   }
 }
 
@@ -207,7 +207,11 @@ async function handleNightlyBackup(env: Env, cfg: B2Config): Promise<void> {
     const notified = await tg(
       env,
       [
-        '✅ Nightly off-chain backup succeeded',
+        // An archive the restore would stop at is written, and is no success.
+        out.refusedRecord === null
+          ? '✅ Nightly off-chain backup succeeded'
+          : `🚨 Nightly backup WRITTEN BUT NOT RESTORABLE as it is: the restore would refuse ${out.refusedRecord}. ` +
+            'Correct that record in the database, then run the backup again. The restore script on a decrypted copy gives the reason.',
         // WHICH bucket, on every alert (#1537 r7): the bucket is what an
         // operator needs to know which deployment wrote the archives.
         `  bucket: ${cfg.bucket}`,
@@ -226,11 +230,16 @@ async function handleNightlyBackup(env: Env, cfg: B2Config): Promise<void> {
     );
     if (!notified) {
       console.warn(
-        `[cloud-backup] nightly SUCCEEDED but the ops notification did not send. ` +
+        `[cloud-backup] nightly written but the ops notification did not send. ` +
           out.archives.map((a) => `${a.tier} ${a.period} sha256=${a.sha256}`).join('; ') +
           ` rows=${out.rowsBackedUp} r2Objects=${out.r2ObjectsBackedUp}. ` +
           `The backup exists in B2; only the record of it is missing.`,
       );
+    }
+    if (out.refusedRecord !== null) {
+      // Told above; marked here so the invocation log does not read as a
+      // clean night either.
+      console.error(`[cloud-backup] the restore would refuse ${out.refusedRecord}`);
     }
   } catch (err) {
     const msg = (err as Error).message;

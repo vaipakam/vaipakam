@@ -87,9 +87,8 @@ contract StandingInstructionStepFacet is DiamondReentrancyGuard {
 
     /// @dev #4537 A4 — one basket loan's top-up: the named leg's asset leaves
     ///      the borrowing's collateral reserve and joins that leg's record and
-    ///      its lien (part B's `incrementBasketLegLien`), in the same vault: no
-    ///      tokens move. Until part B routes the lien entry the self-call
-    ///      reverts and the whole attempt unwinds (fail-closed).
+    ///      its lien (`CollateralLienFacet.incrementBasketLegLien`), in the same
+    ///      vault: no tokens move.
     function _topUpBasketLeg(uint256 borrowingId, uint256 loanId, address holder, uint256 amount, uint256 hfBefore)
         private
         returns (uint8)

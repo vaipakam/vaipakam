@@ -39,6 +39,7 @@ import {
   useGraceRelay,
   useGraceRelayPosture,
   useGraceSale,
+  type GraceFillBlock,
   type GraceRelayBlock,
   type GraceSaleOrder,
 } from '../data/graceSale';
@@ -415,7 +416,22 @@ export function GraceSaleCard({
   );
 }
 
-function LiveOrder({
+/** The line for each check that stops a fill: one per block, so a new block
+ *  cannot be added without its reason. */
+export function fillBlockLine(block: GraceFillBlock): string {
+  switch (block) {
+    case 'moved':
+      return copy.graceSale.movedLine;
+    case 'routeSale':
+      return copy.graceSale.pausedRouteSale;
+    case 'outage':
+      return copy.graceSale.pausedOutage;
+    case 'locked':
+      return copy.graceSale.pausedLocked;
+  }
+}
+
+export function LiveOrder({
   order,
   mine,
   poster,
@@ -487,12 +503,9 @@ function LiveOrder({
     <div data-testid="grace-sale-live" style={{ marginBottom: 12 }}>
       <h4 style={{ margin: '0 0 4px' }}>{paused ? copy.graceSale.pausedTitle : copy.graceSale.liveTitle}</h4>
       <p className="muted">{who}</p>
-      {order.fill.blocks.includes('routeSale') ? (
-        <p className="muted" data-testid="grace-sale-paused">{copy.graceSale.pausedRouteSale}</p>
-      ) : null}
-      {order.fill.blocks.includes('outage') ? (
-        <p className="muted" data-testid="grace-sale-paused">{copy.graceSale.pausedOutage}</p>
-      ) : null}
+      {order.fill.blocks.map((b) => (
+        <p key={b} className="muted" data-testid="grace-sale-paused">{fillBlockLine(b)}</p>
+      ))}
       {order.fill.unknownChecks.length > 0 ? <p className="muted">{copy.graceSale.fillUnknown}</p> : null}
       <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
       <p className="muted">
@@ -505,9 +518,11 @@ function LiveOrder({
             )}
       </p>
       <p className="muted">{copy.graceSale.endsLine(formatDateTime(order.endTime))}</p>
-      <p className="muted">
-        {order.namedTaker ? copy.graceSale.namedBuyerLine(shortAddress(order.namedTaker)) : copy.graceSale.anyBuyerLine}
-      </p>
+      {order.namedTaker ? (
+        <p className="muted">{copy.graceSale.namedBuyerLine(shortAddress(order.namedTaker))}</p>
+      ) : paused ? null : (
+        <p className="muted">{copy.graceSale.anyBuyerLine}</p>
+      )}
       {order.namedTakerRefused ? <p className="muted">{copy.graceSale.namedBuyerRefused}</p> : null}
       {!order.byAnyone && mine ? <p className="muted">{copy.graceSale.repayHeld}</p> : null}
       {order.byAnyone ? <p className="muted">{copy.graceSale.clearedByRepay}</p> : null}

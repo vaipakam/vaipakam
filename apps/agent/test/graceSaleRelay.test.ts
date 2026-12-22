@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';
 import {
+  readGraceOrderAt,
   relayGraceOrder,
   runGraceSaleRelay,
   type ChainRead,
@@ -66,18 +67,19 @@ const SUBMISSION: GraceSubmission = {
   },
 };
 
-function setup(opts: { read?: ChainRead; post?: PostOutcome; served?: boolean; key?: boolean } = {}) {
+function setup(opts: { read?: ChainRead; post?: PostOutcome; slot?: boolean; served?: boolean; key?: boolean } = {}) {
   const { d1, db } = sqliteD1();
   let now = NOW;
   const posts: GraceSubmission[] = [];
   const reads: string[] = [];
-  const state = { read: opts.read ?? ({ kind: 'live', submission: SUBMISSION } as ChainRead), post: opts.post ?? ({ kind: 'acknowledged' } as PostOutcome) };
+  const state = { read: opts.read ?? ({ kind: 'live', submission: SUBMISSION } as ChainRead), post: opts.post ?? ({ kind: 'acknowledged' } as PostOutcome), slot: opts.slot ?? true };
   const deps: RelayDeps = {
     db: d1,
     now: () => now,
     served: () => opts.served ?? true,
     keyPresent: opts.key ?? true,
     read: async (_c, _l, h) => (reads.push(h), state.read),
+    takeSlot: async () => state.slot,
     post: async (_c, s) => (posts.push(s), state.post),
   };
   const row = (h: string = HASH) =>
@@ -134,6 +136,56 @@ describe('relayGraceOrder', () => {
     expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'sent', lastError: 'relay_unreachable' });
     expect(t.row()).toMatchObject({ attempts: 2 });
   });
+
+  it('counts no attempt and sends nothing when the 1inch budget refuses the call', async () => {
+    const t = setup({ slot: false });
+    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'failed', lastError: 'relay_budget', sent: false });
+    expect(t.posts).toHaveLength(0);
+    expect(t.row()).toMatchObject({ status: 'failed', attempts: 0 });
+  });
+});
+
+describe('readGraceOrderAt', () => {
+  const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
+  const commit = {
+    maker: SUBMISSION.data.maker,
+    receiver: DIAMOND,
+    makerAsset: SUBMISSION.data.makerAsset,
+    takerAsset: SUBMISSION.data.takerAsset,
+    makerAmount: 50n,
+    takerAmount: 900n,
+    salt: 7n,
+    makerTraits: 9n,
+    extension: '0x1234',
+  };
+  const chain = (over: Record<string, unknown> = {}) => {
+    const blocks: unknown[] = [];
+    const client = {
+      getBlockNumber: async (o: { cacheTime?: number }) => {
+        expect(o).toEqual({ cacheTime: 0 });
+        return 77n;
+      },
+      readContract: async ({ functionName, blockNumber }: { functionName: string; blockNumber?: bigint }) => {
+        blocks.push([functionName, blockNumber]);
+        const a = { getGraceSale: { live: true, orderHash: HASH, endTime: 1n << 40n }, getIntentCommit: commit, ...over }[functionName];
+        if (a instanceof Error) throw a;
+        return a;
+      },
+    };
+    return { client: client as never, blocks };
+  };
+
+  it('reads the order hash and its contents at one block', async () => {
+    const t = chain();
+    expect(await readGraceOrderAt(t.client, DIAMOND, CHAIN, 3n, HASH)).toEqual({ kind: 'live', submission: SUBMISSION });
+    expect(t.blocks).toEqual([['getGraceSale', 77n], ['getIntentCommit', 77n]]);
+  });
+
+  it('hands over nothing for another order hash, or when the node lacks that block', async () => {
+    expect(await readGraceOrderAt(chain().client, DIAMOND, CHAIN, 3n, HASH2)).toEqual({ kind: 'notLive' });
+    const behind = chain({ getIntentCommit: new Error('header not found') });
+    expect(await readGraceOrderAt(behind.client, DIAMOND, CHAIN, 3n, HASH)).toEqual({ kind: 'unreadable' });
+  });
 });
 
 describe('runGraceSaleRelay', () => {
@@ -155,11 +207,36 @@ describe('runGraceSaleRelay', () => {
     await runGraceSaleRelay(t.deps);
     await runGraceSaleRelay(t.deps);
     expect(t.posts).toHaveLength(1);
-    t.advance(10 * 60);
+    t.advance(5 * 60);
     t.state.post = { kind: 'acknowledged' };
     await runGraceSaleRelay(t.deps);
     expect(t.posts).toHaveLength(2);
     expect(t.row()).toMatchObject({ status: 'acknowledged', attempts: 2 });
+  });
+
+  it('waits 5, 10, 20 and 40 minutes after each call, then an hour', async () => {
+    const t = setup({ post: { kind: 'unreachable' } });
+    t.order(HASH, 3, { endTime: NOW + 10 * 86400 });
+    await runGraceSaleRelay(t.deps);
+    for (const [i, minutes] of [5, 10, 20, 40, 60, 60, 60].entries()) {
+      t.advance(minutes * 60 - 1);
+      await runGraceSaleRelay(t.deps);
+      expect(t.posts).toHaveLength(i + 1);
+      t.advance(1);
+      await runGraceSaleRelay(t.deps);
+      expect(t.posts).toHaveLength(i + 2);
+    }
+  });
+
+  it('a budget refusal does not lengthen the wait', async () => {
+    const t = setup({ slot: false });
+    t.order(HASH, 3, { endTime: NOW + 86400 });
+    for (let i = 0; i < 4; i++) {
+      await runGraceSaleRelay(t.deps);
+      t.advance(5 * 60);
+    }
+    expect(t.reads).toHaveLength(4);
+    expect(t.row()).toMatchObject({ attempts: 0, last_error: 'relay_budget' });
   });
 
   it('marks a recorded order ended once the indexer ends it, and skips ended or expired orders', async () => {

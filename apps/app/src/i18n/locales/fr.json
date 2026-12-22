@@ -5383,6 +5383,7 @@
       "pausedTitle": "Ordre publié, non exécutable pour l’instant",
       "pausedRouteSale": "Un défaut vendrait désormais la garantie, donc cet ordre sur le lot entier ne peut pas être exécuté tant que c’est le cas.",
       "pausedOutage": "Le réseau est dans son délai de reprise après une panne du séquenceur, donc cet ordre ne peut pas être exécuté avant la fin de ce délai.",
+      "pausedLocked": "Le détenteur de la position emprunteur a activé un verrou de positions, ou son compte a été remplacé ou récupéré, donc cet ordre ne peut pas être exécuté tant que c’est le cas.",
       "fillUnknown": "Certaines vérifications qu’une exécution doit passer n’ont pas pu être lues ; on ne sait donc pas si des acheteurs peuvent exécuter cet ordre maintenant."
     },
     "basketAccept": {

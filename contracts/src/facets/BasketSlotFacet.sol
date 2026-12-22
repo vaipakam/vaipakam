@@ -38,8 +38,8 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
  *         and its assets in `Storage.basketIntentLegs`, read only through
  *         `LibVaipakam.intentAt` and this facet. Every route built for one
  *         collateral asset refuses the basket key by name
- *         (`LibBasketSlot.requirePairKey`). Nothing fills a basket slot yet:
- *         the fill (part A3d-2) arrives with the basket match.
+ *         (`LibBasketSlot.requirePairKey`). A basket slot is
+ *         filled only through `BasketSlotMatchFacet.matchBasketSlot`.
  */
 contract BasketSlotFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
     /// @notice A basket slot's terms. A pair slot's terms without the

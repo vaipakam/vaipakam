@@ -43,7 +43,9 @@ import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
  *      and leaves the loan open, or goes on to close in the same call.
  *
  *      A LEG WHOSE EVERY ROUTE FAILS: the walk never moves on to a thinner
- *      leg. #4537 C4 — the leg goes back under its lien, nothing more is
+ *      leg. Until the loan's fallback is open (`LibFallbackGate`, #3538) the
+ *      whole step is undone (`BasketLegSaleFailed`) and the entry records it.
+ *      Once it is open, #4537 C4 — the leg goes back under its lien, nothing more is
  *      sold, what the earlier legs raised is booked as usual (lender first,
  *      one capped reward), and the rest of the debt is split in kind over
  *      what is left of every leg (`BasketInKindFacet.settleBasketRest`).

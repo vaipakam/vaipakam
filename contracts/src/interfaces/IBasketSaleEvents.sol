@@ -16,7 +16,9 @@ interface IBasketSaleEvents {
     error BasketLegQuoteOutOfRange(uint256 loanId, address asset, uint256 quoted, uint256 least, uint256 most);
 
     /// @notice Every sale route for leg `asset` failed. The walk never moves
-    ///         on to another leg in its place; nothing moved.
+    ///         on to another leg in its place; nothing moved. On a liquidation
+    ///         or a default the entry records it instead of reverting
+    ///         (`ForcedSaleFacet.ForcedSaleFallbackDeferred`).
     error BasketLegSaleFailed(uint256 loanId, address asset);
 
     /// @notice The legs cannot raise `need` of the lending asset on a step

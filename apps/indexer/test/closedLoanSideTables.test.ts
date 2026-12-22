@@ -48,6 +48,7 @@ import {
   QUARANTINE_STALE_SECONDS,
 } from '../src/loanQuarantine';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
+import { restoreOf } from './helpers/restorable';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const ALL_MIGRATIONS = readdirSync(MIGRATIONS_DIR)
@@ -546,6 +547,8 @@ describe('reconcileAfterScan against a real database', () => {
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatchObject({ chain_id: CHAIN, loan_id: 23, from_status: 'active', observed_block: 100 });
     expect(JSON.parse(kept[0].row_json)).toEqual(before);
+    // The off-chain restore accepts the entry as the move wrote it (#4944 r4).
+    expect(restoreOf(h.db, 'loan_orphans').imported).toBe(1);
   });
 
   it('#2636 r4 — starts no move the invocation cannot finish: the row stays published and named', async () => {

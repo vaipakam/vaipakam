@@ -52,7 +52,7 @@
  * so a failed window is re-covered next scan.
  */
 
-import { signedTermAtSql, storedTermAtSql } from './offerTermSql';
+import { signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { signedOfferPublicSql } from './signedOfferPublic';
 
 export interface MarketPair {
@@ -62,32 +62,20 @@ export interface MarketPair {
 
 /** #1270 — the sweep watermark's `indexer_cursor.kind`. Unix seconds
  *  stored in `last_block` (the column name is block-shaped but the
- *  monotonic-watermark semantics are identical). Owned here so both
- *  the scan-tail sweep and the signed-POST seed reference one name. */
-export const MARKET_SWEEP_CURSOR_KIND = 'market_summary_sweep';
-
-/** Seed the sweep watermark at `nowSec` iff it is ABSENT (Codex #1288
- *  r5). A chain empty at migration 0037 gets no seed there; if a
- *  `POST /signed-offers` then creates the chain's first market before
- *  any ingest sweep, the absent-cursor `now - 1h` fallback could start
- *  AFTER this row (and after an already-passed expiry) if the first
- *  sweep is delayed. Seeding here persists a lower bound from the
- *  first write, so the first sweep's window reaches back to it. `OR
- *  IGNORE` keeps the EARLIEST seed — a later POST must not advance the
- *  bound forward and shrink the covering window. */
-export async function seedMarketSweepCursorIfAbsent(
-  db: D1Database,
-  chainId: number,
-  nowSec: number,
-): Promise<void> {
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO indexer_cursor (chain_id, kind, last_block, updated_at)
-       VALUES (?, ?, ?, ?)`,
-    )
-    .bind(chainId, MARKET_SWEEP_CURSOR_KIND, nowSec, nowSec)
-    .run();
-}
+ *  monotonic-watermark semantics are identical).
+ *
+ *  The suffix is the REVISION of the counting rules below (which rows are
+ *  counted, and under which term). A summary row counted under earlier rules
+ *  is stale with no write to find it by, so a change to the rules bumps the
+ *  suffix: the new release then finds no watermark, and its first sweep runs
+ *  from 0 and recomputes every pair (`chainIndexer.sweepMarketSummaries`).
+ *  A migration cannot do this, because the release being replaced keeps
+ *  counting, and advancing its own watermark, until the new one is published.
+ *  Only a finished sweep writes the watermark, so nothing can stand in for
+ *  that first one.
+ *  r2: orders in an earlier shape and orders nobody can take are not counted
+ *  (#4734). */
+export const MARKET_SWEEP_CURSOR_KIND = 'market_summary_sweep:r2';
 
 /** The quotable-shape predicates of an `offers` row (a stub or vehicle
  *  never contributed a summary row). Alias `o.`. */
@@ -115,6 +103,7 @@ const OFFER_QUOTABLE = `o.asset_type = 0 AND o.collateral_asset_type = 0
  *  the window, with no write at all, as an expiry does. */
 // signed-offer-read: which pairs to recompute, never served; the recompute
 // applies signedOfferPublicSql.
+// takeable-term: which pairs to recompute; the recompute applies the rule.
 const TOUCHED_PAIRS = `
   SELECT DISTINCT lending_asset, collateral_asset FROM (
     SELECT o.lending_asset AS lending_asset, o.collateral_asset AS collateral_asset
@@ -173,7 +162,10 @@ const ZERO_COLLATERAL = '0x0000000000000000000000000000000000000000';
  *  `(lending_asset, collateral_asset)` names (a SQL literal from this
  *  module, never caller input). Binds: ?1 chainId, ?3 nowSec. Each offer is
  *  grouped under its term NOW (#4734: a due-by request's whole days left at
- *  ?3), and one whose term has reached 0 is in no market. */
+ *  ?3). One whose term has reached 0, or no longer admits its interest
+ *  schedule (`signedTakeableSql` / `storedTakeableSql`), is in no market:
+ *  nobody can take it. That change falls on a whole-day step of the term, so
+ *  the touched-pairs legs above already recompute its pair. */
 function recomputeWhere(inScope: string): string {
   return `
   INSERT INTO market_summary (chain_id, lending_asset, collateral_asset,
@@ -194,7 +186,8 @@ function recomputeWhere(inScope: string): string {
                WHERE o.chain_id = ?1 AND o.status = 'active'
                  AND ${OFFER_QUOTABLE}
                  AND o.collateral_asset <> '${ZERO_COLLATERAL}'
-                 AND (o.expires_at = 0 OR o.expires_at > ?3))
+                 AND (o.expires_at = 0 OR o.expires_at > ?3)
+                 AND ${storedTakeableSql('o.', '?3')})
        WHERE term >= 1
          AND ${inScope}
        GROUP BY lending_asset, collateral_asset, term
@@ -212,6 +205,7 @@ function recomputeWhere(inScope: string): string {
                  AND (s.expires_at = 0 OR s.expires_at > ?3)
                  AND (s.deadline = 0 OR s.deadline > ?3)
                  AND ${signedOfferPublicSql('s')}
+                 AND ${signedTakeableSql('s.', '?3')}
                  AND s.collateral_asset <> '${ZERO_COLLATERAL}')
        WHERE term >= 1
          AND ${inScope}

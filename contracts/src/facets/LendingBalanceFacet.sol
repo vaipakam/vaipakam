@@ -112,7 +112,8 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
     ///         keeper renewals of what those loans return (0 = none; the owner
     ///         types it, the app never fills it in); `renewInterest`, whether
     ///         returned interest may be renewed too; `renewUntil`, when
-    ///         renewals end. No slot has to
+    ///         renewals end. The terms are recorded with the balance; no
+    ///         renewal is checked against them yet (#4900). No slot has to
     ///         exist first: the money is set aside to lend, and a slot lends
     ///         it.
     /// @dev    Tier-1: the caller is unflagged, may open new commitments and

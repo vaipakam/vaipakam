@@ -19,6 +19,10 @@
       "types": "./src/hashSignature.ts",
       "default": "./src/hashSignature.ts"
     },
+    "./loanOrphanRelated": {
+      "types": "./src/loanOrphanRelated.d.mts",
+      "default": "./src/loanOrphanRelated.mjs"
+    },
     "./address": {
       "types": "./src/address.ts",
       "default": "./src/address.ts"
@@ -75,9 +79,17 @@
       "types": "./src/txDeadline.ts",
       "default": "./src/txDeadline.ts"
     },
+    "./cadenceTerm": {
+      "types": "./src/cadenceTerm.d.mts",
+      "default": "./src/cadenceTerm.mjs"
+    },
     "./dueBy": {
       "types": "./src/dueBy.ts",
       "default": "./src/dueBy.ts"
+    },
+    "./offerTermSql": {
+      "types": "./src/offerTermSql.ts",
+      "default": "./src/offerTermSql.ts"
     },
     "./acceptCommitment": {
       "types": "./src/acceptCommitment.ts",

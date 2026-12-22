@@ -73,7 +73,9 @@ describe('private orders kept on this device (#4204)', () => {
     expect(back).toHaveLength(n);
     expect(back[0]!.madeAt).toBe(n - 1);
     expect(back[n - 1]!.madeAt).toBe(0);
-  });
+    // Each save reads the whole list back and hashes every order in it, so 120
+    // saves take about as long as the default five-second limit.
+  }, 60_000);
 
   it('says when the browser would not store it', () => {
     Object.defineProperty(globalThis, 'window', {

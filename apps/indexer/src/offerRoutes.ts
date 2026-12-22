@@ -31,7 +31,7 @@
  * gracefully handle the case where rows are inserted between requests.
  */
 
-import { storedTermAtSql } from './offerTermSql';
+import { storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { MAX_OFFER_DURATION_DAYS_CEIL } from './contractBounds';
 import { collateralLegsJson, type CollateralLegsJson } from './collateralLegs';
 import { type Env } from './env';
@@ -607,7 +607,9 @@ export async function handleOffersMarkets(req: Request, env: Env): Promise<Respo
  * offers are older than the first page would render as missing liquidity.
  *
  * `excludeExpired=1` drops lazily-expired GTT rows (expiry is enforced
- * lazily on-chain, so a lapsed offer's row can still read status='active');
+ * lazily on-chain, so a lapsed offer's row can still read status='active'),
+ * and a request due by a date that is now too close for its interest
+ * schedule;
  * `excludeSaleVehicles=1` drops lender-sale bookkeeping offers;
  * `excludeOffsetVehicles=1` drops Preclose Option-3 offset bookkeeping
  * offers (Codex #1134 round-5 P2); `excludeTakeoverOffers=1` drops offers
@@ -664,6 +666,10 @@ export async function handleOffersActive(req: Request, env: Env): Promise<Respon
     if (excludeExpired) {
       // Same predicate /offers/markets applies: 0 = GTC (never expires).
       conds.push('(expires_at = 0 OR expires_at > ?)');
+      binds.push(Math.floor(Date.now() / 1000));
+      // A dated request whose term no longer admits its interest schedule is
+      // past taking in the same way: time alone ended it.
+      conds.push(storedTakeableSql('', '?'));
       binds.push(Math.floor(Date.now() / 1000));
     }
     if (excludeSaleVehicles) {

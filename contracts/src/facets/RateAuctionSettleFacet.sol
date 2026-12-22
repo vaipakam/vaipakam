@@ -482,6 +482,11 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         LibVaipakam.Offer memory lenderSide = LibIntentFill.buildValue(p, b.bidder);
         p.offerType = LibVaipakam.OfferType.Borrower;
         p.integrator = a.integrator; // the borrower's, carried on every loan (AUC-062)
+        // #4475 — the bound on the opening stamp the borrower stated at the
+        // open. Loan creation reads it from the borrower's side only; left
+        // zero it would accept no liquidation discount at all.
+        p.minLiquidationLtvBps = a.minLiquidationLtvBps;
+        p.maxLiqDiscountBps = a.maxLiqDiscountBps;
         LibVaipakam.Offer memory borrowerSide = LibIntentFill.buildValue(p, a.borrower);
         loanId = OfferMatchFacet(address(this)).matchCoreValues(
             lenderSide, borrowerSide, collateral, address(0), LibVaipakam.LoanSource.RateAuction, bytes32(bidId)
@@ -515,8 +520,8 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     /// @dev The lender part of one loan, at exactly the auction's rate, term
     ///      and repayment shape, with interest by time; the borrower part is
-    ///      the same terms with its type and integrator changed. Both are
-    ///      single-fill and matched in the same call.
+    ///      the same terms with its type, integrator and stamp bound set.
+    ///      Both are single-fill and matched in the same call.
     function _part(LibVaipakam.RateAuction storage a, uint256 amount, uint256 rateBps, uint256 collateral)
         private
         view

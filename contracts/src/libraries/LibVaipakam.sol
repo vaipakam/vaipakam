@@ -10023,6 +10023,14 @@ library LibVaipakam {
         /// @dev Filled bids the settle skipped (AUC-063): each gives up the
         ///      place the borrowing kept for its loan.
         uint16 bidsSkipped;
+        /// @dev #4475 — the borrower's bound on what every loan of the
+        ///      auction stamps at its opening, stated at the open and carried
+        ///      on the borrower's side of each: the lowest liquidation line
+        ///      and the largest liquidation discount accepted
+        ///      ({LibCollateralStamp.Bound}). Fixed for the auction.
+        ///      Appended.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it

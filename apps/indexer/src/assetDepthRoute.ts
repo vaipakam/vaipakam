@@ -51,6 +51,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
     // One batch: the cursor, the latest event any offer row of the asset
     // holds, and both books, as one consistent read.
     const [stateRes, offerRes, signedRes] = await env.DB.batch([
+      // takeable-term: lender orders only (offer_type 0), which are never dated.
       env.DB.prepare(
         `SELECT c.last_block AS last_block,
                 (SELECT a.block_at FROM activity_events a
@@ -87,6 +88,7 @@ export async function handleAssetDepth(req: Request, env: Env): Promise<Response
             AND (expires_at = 0 OR expires_at > ?3)
           LIMIT ?4`,
       ).bind(chainId, lendingAsset, judgedFloor, OFFER_READ_CAP + 1),
+      // takeable-term: lender orders only (offer_type 0), which are never dated.
       env.DB.prepare(
         `SELECT amount, amount_max, filled_amount, expires_at, deadline
            FROM signed_offers

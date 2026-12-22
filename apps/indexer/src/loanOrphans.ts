@@ -68,6 +68,7 @@
 import { affords, plus, type Cost, type TickBudget } from './subrequestBudget';
 import { discloseQuarantineReleases, quarantineReleaseStatement } from './loanQuarantine';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import type { LoanOrphanRelatedTable } from '@vaipakam/lib/loanOrphanRelated';
 
 /** What one move costs the invocation: three batches (the snapshot, the
  *  move, the marker release after it), all of them D1 — no chain read — and
@@ -139,7 +140,9 @@ export async function withdrawOrphanLoan(
     loan_participants: (participantRes?.results ?? []) as Array<{ orphan_rowid: number }>,
     notifications: (notificationRes?.results ?? []) as Array<{ orphan_rowid: number }>,
     rental_rights: (rentalRes?.results ?? []) as Array<{ orphan_rowid: number; block_number: number; log_index: number }>,
-  };
+    // Exactly the shared list (a missing or extra table fails the typecheck):
+    // the restore accepts these and no others.
+  } satisfies Record<LoanOrphanRelatedTable, unknown[]>;
   const rowids = (rows: Array<{ orphan_rowid: number }>) => JSON.stringify(rows.map((r) => r.orphan_rowid));
   // The rental row is the one related row a later write can EDIT in place
   // (a later update replaces it, keeping its rowid), and only ever with a

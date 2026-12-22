@@ -32,7 +32,9 @@ automatic sending is off) or that this could not be read. An order past its
 end, or one whose borrower position moved after it was posted, reads as
 unfillable, not as live. An order by anyone that cannot fill for now (a
 default would now sell a whole lot, or the network is in its recovery time
-after a sequencer outage) reads as posted but not fillable now, and when a
+after a sequencer outage) reads as posted but not fillable now. So does the
+holder's own order while their positions are locked, which stops every sale
+of the collateral that the holder chose; it can still be cancelled. When a
 check could not be read the card says so. The
 borrower position's holder can cancel the open order, their own or one
 posted by anyone, opt the loan out of

@@ -10,6 +10,8 @@ import {
   ContractFunctionRevertedError,
   encodeAbiParameters,
   encodeEventTopics,
+  getContractError,
+  RpcRequestError,
   type Log,
 } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
@@ -28,10 +30,22 @@ const revert = () =>
     { abi: [], functionName: 'x', contractAddress: DIAMOND },
   );
 
+/** A node's passing internal error (-32603), as viem itself reports it. */
+const nodeFault = () =>
+  getContractError(
+    new RpcRequestError({ body: {}, url: 'http://rpc.test', error: { code: -32603, message: 'internal error' } }) as unknown as BaseError,
+    { abi: [], functionName: 'x', args: [], address: DIAMOND },
+  );
+
 type Reads = Record<string, unknown | (() => unknown)>;
-const client = (reads: Reads) =>
+const client = (reads: Reads, blocks: unknown[] = []) =>
   ({
-    readContract: async ({ functionName }: { functionName: string }) => {
+    getBlockNumber: async (o: { cacheTime?: number }) => {
+      expect(o).toEqual({ cacheTime: 0 });
+      return 50n;
+    },
+    readContract: async ({ functionName, blockNumber }: { functionName: string; blockNumber?: bigint }) => {
+      blocks.push(blockNumber);
       if (!(functionName in reads)) throw new Error(`unexpected read ${functionName}`);
       const r = reads[functionName];
       return typeof r === 'function' ? (r as () => unknown)() : r;
@@ -50,8 +64,9 @@ describe('slicesFromLegs', () => {
     ).toEqual([leg(WETH, 6n), leg(USDC, 7n)]);
   });
 
-  it('takes nothing off a leg whose held entry names another asset', () => {
-    expect(slicesFromLegs([leg(WETH, 10n)], [leg(WBTC, 4n)])).toEqual([leg(WETH, 10n)]);
+  it('is unknown when the two reads do not name the same legs', () => {
+    expect(slicesFromLegs([leg(WETH, 10n)], [leg(WBTC, 4n)])).toBeNull();
+    expect(slicesFromLegs([leg(WETH, 10n)], [])).toBeNull();
   });
 });
 
@@ -60,16 +75,18 @@ describe('readBasketSlices', () => {
     expect(await readBasketSlices(client({ basketSlicesRecorded: false }), DIAMOND, 7)).toEqual({ recorded: false });
   });
 
-  it('lists each recorded slice from the leg record less the held rest', async () => {
+  it('lists each recorded slice from the leg record less the held rest, all read at one block', async () => {
+    const blocks: unknown[] = [];
     const got = await readBasketSlices(
       client({
         basketSlicesRecorded: true,
         getLoanCollateral: [1, [leg(WETH, 10n), leg(WBTC, 5n)]],
         getBasketRestHeld: [[WETH, WBTC], [0n, 2n]],
-      }),
+      }, blocks),
       DIAMOND,
       7,
     );
+    expect(blocks).toEqual([50n, 50n, 50n]);
     expect(got).toEqual({ recorded: true, legs: [leg(WETH, 10n), leg(WBTC, 3n)] });
   });
 
@@ -85,6 +102,29 @@ describe('readBasketSlices', () => {
       7,
     );
     expect(got).toEqual({ recorded: true, legs: null });
+  });
+
+  it('says the amounts are unread, never overstated, when the held rest is refused', async () => {
+    for (const fail of [revert, nodeFault]) {
+      const got = await readBasketSlices(
+        client({
+          basketSlicesRecorded: true,
+          getLoanCollateral: [1, [leg(WETH, 10n)]],
+          getBasketRestHeld: () => {
+            throw fail();
+          },
+        }),
+        DIAMOND,
+        7,
+      );
+      expect(got).toEqual({ recorded: true, legs: null });
+    }
+  });
+
+  it("reads a node's passing internal error on the record as unconfirmed, never as nothing", async () => {
+    expect(
+      await readBasketSlices(client({ basketSlicesRecorded: () => { throw nodeFault(); } }), DIAMOND, 7),
+    ).toBe('unconfirmed');
   });
 
   it('reads a Diamond without the view as nothing recorded, and a transport failure as unconfirmed', async () => {

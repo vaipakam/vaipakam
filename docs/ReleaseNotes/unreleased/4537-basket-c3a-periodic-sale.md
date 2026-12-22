@@ -33,7 +33,9 @@ Before, a basket close-out read the single-asset floor per leg, which tested
 the cover on that leg alone. An unstamped basket is refused rather than read
 at no tier.
 
-The keeper's basket pass for this step ships disarmed (part D); the indexer
-and app handlers for the new and changed events follow in parts E and F.
+The keeper has no pass for this step yet, nor for a basket's liquidation or
+default; those passes come in the next wave, and baskets stay off on every
+network until they are live. The indexer and app handlers for the new and
+changed events follow in parts E and F.
 
 Advances #4537.
