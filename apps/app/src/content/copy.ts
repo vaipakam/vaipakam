@@ -5064,6 +5064,7 @@ const copySource = {
     pausedTitle: 'Order posted, not fillable now',
     pausedRouteSale: 'A default would now sell the collateral, so this whole-lot order cannot fill while that holds.',
     pausedOutage: 'The network is in its recovery time after a sequencer outage, so this order cannot fill until that time ends.',
+    pausedLocked: 'The borrower position’s holder has a position lock on, or their account was replaced or recovered, so this order cannot fill while that holds.',
     fillUnknown: 'Some of the checks a fill must pass could not be read, so whether buyers can fill this order now is unknown.',
     expiredLine: tmpl('This order ended {{end}} and can no longer be filled. It stays recorded until it is taken down: by the holder at once, or by anyone after a waiting time.', ['end']),
     cancelAction: 'Cancel this order',
