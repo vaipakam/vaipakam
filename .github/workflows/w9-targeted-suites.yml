@@ -14,18 +14,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [ForcedSaleTerminalTest, BasketExitTest, BasketLiquidationTest, ExitInstructionTest, DefaultedFacetTest]
+        suite: [VaultAssetKindTest, VaultCommitmentsTest, VaultFactoryFacetTest, OfferFacetTest]
     env:
       FOUNDRY_PROFILE: default
       SUITE: ${{ matrix.suite }}
-      TESTED: 87bd7c665831016b21190337b49f81f961c5ba38
+      TESTED: d23273040aafc47f33063524f9e3fd5aae90bc8e
     defaults:
       run:
         working-directory: contracts
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: 87bd7c665831016b21190337b49f81f961c5ba38
+          ref: d23273040aafc47f33063524f9e3fd5aae90bc8e
           persist-credentials: false
           submodules: recursive
       - uses: ./.github/actions/setup-foundry
