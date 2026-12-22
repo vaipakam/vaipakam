@@ -566,9 +566,10 @@ ON CONFLICT (chain_id, diamond) DO UPDATE SET \
 
 **Turning it on** (each step needs the owner's OK):
 
-1. Create a fresh account for the relayer and fund it only with what it may
-   spend on fees.
-2. Write `/etc/vaipakam/safety-relayer.env` from the template (root, mode
+1. Create a fresh account for the relayer on the machine that will run it,
+   with bot `safety-relayer` (§4f; it shows only the address), and fund it
+   only with what it may spend on fees.
+2. Complete `/etc/vaipakam/safety-relayer.env` from the template (root, mode
    600), with the database settings and the RPCs of the networks to serve.
 3. Set the limits row for each network.
 4. `systemctl enable --now vaipakam-safety-relayer`, and confirm in
@@ -700,10 +701,13 @@ transaction in `keeper_auto_pause_send`.
 
 **Turning it on** (each step needs the owner's OK):
 
-1. Create a fresh account for the watcher, grant it `WATCHER_ROLE` on each
+1. Create a fresh account for the watcher on the machine that will run it,
+   with bot `auto-pause` (§4f). It writes the key into the env file and shows
+   only the address.
+   Then grant that address `WATCHER_ROLE` on each
    network's Diamond (through the Timelock where it owns the roles), and fund
    it with what one pause send costs.
-2. Write `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
+2. Complete `/etc/vaipakam/auto-pause.env` from the template (root, mode 600),
    with the database settings, the RPCs and, where there is one, a second
    endpoint per network.
 3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
@@ -875,6 +879,36 @@ stop the unit on the machine instead.
 **Turn it off** by setting `CHAIN_ONLY_MODE_ENABLED=` and restarting. A stay in
 progress ends on the next tick, and the journal is still uploaded once the
 databases answer.
+
+## 4f. Making a bot's account on its machine
+
+The auto-pause watcher (§4c) and the fee relayer (§4b) each sign with an
+account of their own, made on the machine that uses it by
+[`bot-key.mjs`](../../apps/keeper/host/deploy/bot-key.mjs). The key goes into
+that bot's env file and is never shown; only the address is. The script never
+replaces a key, and starts and arms nothing.
+
+It runs as root and makes a key, so run only the reviewed copy: from a full
+commit sha, never `main`, checked against the SHA-256 the review gave. Take
+the checksum from the operators' channel, never from the place the file was
+downloaded from, and never pipe a download into `sudo`.
+
+```bash
+COMMIT=<full commit sha>
+SHA256=<checksum from the review>
+BOT=<auto-pause or safety-relayer>
+curl -fsSL -o bot-key.mjs "https://raw.githubusercontent.com/vaipakam/vaipakam/$COMMIT/apps/keeper/host/deploy/bot-key.mjs"
+sudo install -d -m 700 -o root -g root /root/bot-key
+sudo install -m 600 -o root -g root bot-key.mjs /root/bot-key/bot-key.mjs
+echo "$SHA256  /root/bot-key/bot-key.mjs" | sudo sha256sum -c - \
+  && sudo /usr/local/bin/node /root/bot-key/bot-key.mjs create "$BOT" \
+  && sudo /usr/local/bin/node /root/bot-key/bot-key.mjs address "$BOT"
+```
+
+The check reads the root-owned copy, the one that then runs. It must say
+`OK`, and the last two lines must be the same address. Pass on only that
+address, never the env file. When the check fails, nothing runs: stop and
+report it.
 
 ## 5. Start disarmed, validate, then arm
 

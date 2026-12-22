@@ -134,7 +134,6 @@ test('emits NULL, bare finite numbers; rejects the rest', () => {
   assert.throws(() => sqlLiteral(true, 't'), RestoreError);
   assert.throws(() => sqlLiteral({ a: 1 }, 't'), RestoreError);
   assert.throws(() => sqlLiteral(undefined, 't'), RestoreError);
-  assert.throws(() => sqlLiteral('nul\u0000byte', 't'), RestoreError);
 });
 
 // ── tableToSql ────────────────────────────────────────────────────────
@@ -1057,7 +1056,7 @@ test('re-derivable batches carry the skip-by-default tier, never the apply tier'
   const entries = convertD1(
     {
       version: 1,
-      d1: { archive: [...baselineArchive(), tableFixture('offers', ['id'], [{ id: 1 }])] },
+      d1: { archive: [...baselineArchive(), tableFixture('offers', ['chain_id', 'offer_id'], [{ chain_id: 1, offer_id: 1 }])] },
     },
     dir,
   );
@@ -1084,7 +1083,7 @@ test('a child row whose FK key is absent from the archived parent is fatal', () 
   const tables = baselineArchive();
   tables
     .find((t) => t.name === 'notify_state')
-    .rows.push({ wallet: '0xORPHAN', chain_id: 1 });
+    .rows.push({ wallet: '0xORPHAN', chain_id: 1, loan_id: 1 });
   tables.find((t) => t.name === 'notify_state').rowCount = 2;
   assert.throws(() => convertD1({ version: 1, d1: { archive: tables } }, dir), /inconsistent/);
 });
@@ -1162,7 +1161,7 @@ test('a parent without its archived cascade child is dependency-incomplete', () 
   // fatal stays as defense in depth should the baseline set change.
   const incomplete = {
     version: 1,
-    d1: { archive: [tableFixture('user_thresholds', ['a'], [{ a: 1 }])] },
+    d1: { archive: [tableFixture('user_thresholds', ['wallet', 'chain_id'], [{ wallet: '0xa', chain_id: 1 }])] },
   };
   assert.throws(() => convertD1(incomplete, dir), /baseline|notify_state/);
 });
@@ -1285,20 +1284,17 @@ test('content-addressed but non-PDF bytes are rejected (ingestion parity)', () =
   );
 });
 
-test('FK preflight uses collision-free tuple encoding', () => {
+test('the parent of a child row is looked up on its whole key, each part in its own type', () => {
   const dir = outDir();
-  const tables = baselineArchive();
-  // Codex #1484 r3's example: with naive concatenation these two
-  // tuples collide; the orphan must still be detected.
-  tables.find((t) => t.name === 'user_thresholds').rows = [
-    { wallet: 'a\u001f1', chain_id: 2 },
-  ];
-  tables.find((t) => t.name === 'user_thresholds').rowCount = 1;
-  tables.find((t) => t.name === 'notify_state').rows = [
-    { wallet: 'a', chain_id: '1\u001f2' },
-  ];
-  tables.find((t) => t.name === 'notify_state').rowCount = 1;
-  assert.throws(() => convertD1({ version: 1, d1: { archive: tables } }, dir), /inconsistent/);
+  const convert = (parent, child) => {
+    const tables = baselineArchive();
+    tables.find((t) => t.name === 'user_thresholds').rows = [utRow(parent)];
+    tables.find((t) => t.name === 'notify_state').rows = [{ loan_id: 1, last_band: 'healthy', last_hf_milli: 0, last_sent_ts: 0, ...child }];
+    return () => convertD1({ version: 1, d1: { archive: tables } }, dir);
+  };
+  convert({ wallet: 'a', chain_id: 12 }, { wallet: 'a', chain_id: 12 })();
+  assert.throws(convert({ wallet: 'a1', chain_id: 2 }, { wallet: 'a', chain_id: 12 }), /inconsistent/);
+  assert.throws(convert({ wallet: 'a', chain_id: 12 }, { wallet: 'a', chain_id: '12' }), /key column chain_id is not a whole number/);
 });
 
 test('a row over D1\'s statement limit is imported in pieces that each fit, and arrives whole (#3918)', async () => {
@@ -1329,6 +1325,33 @@ test('a row over D1\'s statement limit is imported in pieces that each fit, and 
     PRIMARY KEY (chain_id, kind, from_block, to_block))`);
   db.exec(sql);
   assert.equal(db.prepare('SELECT reason FROM failed_tx_range').get().reason, explanation);
+});
+
+test('text of any characters is restored whole, short or in pieces', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const short = "a'b\u0000c ✓\u0000";
+  // Over the statement limit as bytes, with every kind of character.
+  const long = "it's ✓ café 😀\u0000".repeat(6000);
+  const table = {
+    name: 'some_table',
+    schema: [{ name: 'k', pk: 1 }, { name: 'v' }, { name: 'w' }],
+    rows: [
+      { k: short, v: short, w: '' },
+      { k: '\u0000', v: long, w: long },
+      // Each value fits a statement; the two together do not.
+      { k: 'plain', v: 'x'.repeat(55_000), w: "it's ".repeat(9_000) },
+    ],
+  };
+  const { sql, imported } = tableToBatch(table);
+  assert.equal(imported, 3);
+  for (const st of sql.split('\n')) assert.ok(Buffer.byteLength(st) <= 100_000, `statement of ${Buffer.byteLength(st)} bytes`);
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE some_table (k TEXT PRIMARY KEY, v TEXT NOT NULL, w TEXT NOT NULL)');
+  db.exec(sql);
+  // Read as bytes: node:sqlite itself cuts text at a NUL.
+  const back = db.prepare('SELECT typeof(k) AS tk, typeof(v) AS tv, hex(k) AS k, hex(v) AS v, hex(w) AS w FROM some_table ORDER BY rowid').all();
+  const hex = (t) => Buffer.from(t).toString('hex').toUpperCase();
+  assert.deepEqual(back.map((r) => ({ ...r })), table.rows.map((r) => ({ tk: 'text', tv: 'text', k: hex(r.k), v: hex(r.v), w: hex(r.w) })));
 });
 
 // ── Archives on the indexer's real schema (#4944 r4) ─────────────────
