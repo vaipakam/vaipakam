@@ -1,3 +1,4 @@
+import { LoanSummary } from './LoanSummary.tsx'
 import { SalePermission } from './SalePermission.tsx'
 import { BuyerSearch } from './BuyerSearch.tsx'
 import { useState } from 'react'
@@ -196,14 +197,7 @@ export function Management({ s, review }: Props) {
       </div>
       {dates && (
         <>
-          <div className="loanClock">
-            <span>
-              Due<strong>{localTime(dates[2])}</strong>
-            </span>
-            <span>
-              Grace ends<strong>{localTime(dates[3])}</strong>
-            </span>
-          </div>
+          <LoanSummary s={s}/>
           {dates[1] > 0n && <small>Pause credit · {String(dates[1])} seconds</small>}
           {s.at > dates[3] ? (
             <section>

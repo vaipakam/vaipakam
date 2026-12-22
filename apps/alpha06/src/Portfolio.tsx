@@ -613,7 +613,7 @@ function Manage({
   }
   if (withdraw) return <Transfer funds={withdraw.funds} preview={withdraw.preview} close={close} />
   return (
-    <Dialog topic={position ? 'borrowing/repayment' : 'markets/orders'} title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
+    <Dialog topic={position ? position.borrower ? 'borrowing/repayment' : 'lending/exit' : 'markets/orders'} title={(position ? 'Loan #' : 'Cancel order #') + target.id} close={busy ? undefined : close}>
       {!position && 'open' in target && !done && (
         <>
           <p>
@@ -648,10 +648,10 @@ function Manage({
               </fieldset> : state===null ? <p role="status">Position check unavailable. <button onClick={()=>refresh(n=>n+1)}>Retry</button></p> : <small>Checking deadlines and position…</small>)}
               {position.borrower && [0,4].includes(position.status) && state && (
                 <>
-                  <p>
+                  {position.status===4 && <p>
                     Outstanding · {exact(state.loan.principal)} {position.pair.coin} · Collateral{' '}
                     {exact(state.loan.collateralAmount)} {position.pair.pledge}
-                  </p>
+                  </p>}
                   {state.stage==='Grace ended' && <p>Adding collateral does not reopen repayment or stop default settlement. Added funds can also be sold.</p>}
                   <div className="loanActions">
                     {(['Full repayment', 'Partial repayment', 'Interest only', 'Add collateral'] as const).map((x) =>

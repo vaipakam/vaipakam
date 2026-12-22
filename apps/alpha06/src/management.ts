@@ -104,6 +104,12 @@ export async function manage(p: Holding) {
   const active = loan.status === 0,
     fallback = loan.status === 4
   const optional = <T>(name: string, ...args: unknown[]) => read<T>(name, ...args).catch(() => undefined)
+  const [ltv, payoff, earned, held] = await Promise.all([
+    active ? optional<bigint>("calculateLTV", id) : undefined,
+    active && borrower ? optional<bigint>("calculateRepaymentAmount", id) : undefined,
+    active && !borrower ? optional<[bigint,bigint]>("getInterestLedger",id) : undefined,
+    active && !borrower ? optional<[Address,bigint]>("getHeldForLender",id) : undefined,
+  ])
   const [dates, window, options, listing, debt, finish, split, credits, instruction, hf, principalHealth] = await Promise.all([
     active ? read<bigint[]>('getLoanDeadlines', id) : undefined,
     active ? optional<[bigint, bigint, Address]>('getAutoExtendWindow', id) : undefined,
@@ -114,7 +120,7 @@ export async function manage(p: Holding) {
     fallback ? optional<Split>('getFallbackSnapshot', id) : undefined,
     [2, 5].includes(loan.status) ? positionCredits(read, p).catch(() => undefined) : undefined,
     active && !borrower ? optional<Instruction>('getSaleInstruction', id) : undefined,
-    active && borrower ? optional<bigint>("calculateHealthFactor", id) : undefined,
+    active ? optional<bigint>("calculateHealthFactor", id) : undefined,
     active && borrower && loan.allowsPartialRepay ? openingHealth(read,loan.principalAsset,loan.principal,loan.collateralAsset,loan.collateralAmount,loan.liquidationLtvBpsAtInit) : undefined,
   ])
   if (options) requireState(options.loanId === id && idOf(options.holder) === idOf(account))
@@ -136,6 +142,7 @@ export async function manage(p: Holding) {
     block,
     dates,
     hf, principalHealth,
+    ltv, payoff, earned:earned?.[0], held:held && (!held[1] || idOf(held[0])===idOf(loan.principalAsset))?held[1]:undefined,
     window,
     options,
     listing,

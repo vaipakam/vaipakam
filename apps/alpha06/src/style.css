@@ -2813,7 +2813,7 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .management section { padding-block:10px }
 .management :is(select,input:not([type=checkbox])) { background:var(--bg); border:1px solid var(--line); color:inherit; border-radius:10px; min-width:0; width:100%; padding:12px; font:inherit }
 .management label:has(input[type=checkbox]) { display:flex; align-items:start; font-size:14px }
-.management button:not(.primary):not(.icon) { white-space:normal; min-height:44px; border:1px solid var(--line); border-radius:10px; color:var(--green); padding:10px }
+.management button:not(.primary):not(.icon):not(.topicInfo) { white-space:normal; min-height:44px; border:1px solid var(--line); border-radius:10px; color:var(--green); padding:10px }
 .management p { margin:4px 0; font-size:14px }
 .loanClock { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:10px }
 .loanClock span { font-size:13px; color:var(--green); border-left:2px solid currentColor; padding-left:10px }
@@ -2849,3 +2849,13 @@ dialog.guidePanel { box-shadow: 0 10px 40px #0004, 0 2px 8px #0002 }
 .riskTrack span { width:17px; height:17px; border-radius:50%; background:var(--tone); border:2px solid var(--panel) }
 .draftRisk details p { margin:6px 0; font-size:.85rem }
 .positionTarget { margin-block: 12px }
+
+.loanFacts dl { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap:7px 12px; margin:10px 0; font-size:14px; align-items:center }
+.loanFacts dt { color:var(--muted) }
+.loanFacts dd { text-align:end; margin:0; overflow-wrap:anywhere; font-weight:600 }
+.loanJourney { list-style:none; display:flex; margin:4px 0; padding:0; gap:5px; font-size:12px; color:var(--muted) }
+.loanJourney li { flex:1; border-top:3px solid var(--line); padding-top:5px }
+.loanJourney li[aria-current] { color:var(--green); border-color:currentColor; font-weight:700 }
+.management .topicInfo { vertical-align:middle }
+.management .loanClock { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.management fieldset { min-width:0 }
