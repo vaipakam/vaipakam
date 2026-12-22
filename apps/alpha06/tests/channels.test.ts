@@ -10,10 +10,11 @@ test('alert controls require explicit opt-in, trusted endpoint and supported tes
   assert.equal(configured('true', agent, 1), false)
 })
 test('link, status, pending changes and phrase scope are never inferred from transport success', () => {
-  const link = 'https://t.me/VaipakamBot?start=abc'
-  assert.equal(answer('link', 97, { ok: true, bot_url: link, code: 'abc' }).link, link)
+  const code = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const link = 'https://t.me/VaipakamBot?start=' + code
+  assert.equal(answer('link', 97, { ok: true, bot_url: link, code }).link, link)
   for (const bot_url of [link.replace('VaipakamBot', 'VaipakamLabsBot'), link.replace('VaipakamBot', 'OtherBot'), link + 'x', link + '&a=x', link.replace('me/', 'me.example/'), undefined])
-    assert.throws(() => answer('link', 97, { ok: true, bot_url, code: 'abc' }))
+    assert.throws(() => answer('link', 97, { ok: true, bot_url, code }))
   const status = { ok: true, chain_id: 97, linked: true, pending: { kind: 'replace', effective_at: null } }
   assert.match(answer('status', 97, status).text, /replacement.*unknown/)
   assert.throws(() => answer('status', 84532, status))
@@ -50,11 +51,18 @@ test('service readiness rejects malformed field lists before showing controls', 
   for (const value of [null, {}, {fields:[null]}, {fields:'unknown'}]) assert.equal(validFields(value), false)
 })
 
-test('an issued code without a bot URL stays private and does not confirm linking', () => {
+test('only a valid testnet handshake with a null URL can use the pinned bot fallback', () => {
   const code = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-  const result = answer('link', 84532, { ok: true, bot_url: null, code })
-  assert.equal(result.link, undefined)
-  assert.match(result.text, /did not provide a bot link/)
-  assert.ok(!JSON.stringify(result).includes(code))
-  assert.throws(() => answer('link', 84532, { ok: false, bot_url: null, code }))
+  const valid = { ok: true, bot_url: null, code }
+  for (const id of [84532, 97, 421614]) {
+    const result = answer('link', id, valid)
+    assert.equal(result.link, 'https://t.me/VaipakamBot?start=' + code)
+    assert.match(result.text, /Link pending/)
+    assert.ok(!result.text.includes(code))
+  }
+  for (const invalid of [undefined, null, '0'.repeat(24), code + 'A', code.slice(1), code + '&x=1'])
+    assert.equal(answer('link', 84532, { ...valid, code: invalid }).link, undefined)
+  assert.equal(answer('link', 1, valid).link, undefined)
+  assert.throws(() => answer('link', 84532, { ...valid, ok: false }))
+  assert.throws(() => answer('link', 84532, { ...valid, bot_url: 'https://t.me/VaipakamBot?start='+'A'.repeat(24) }))
 })

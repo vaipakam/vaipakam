@@ -1,6 +1,7 @@
 export const agent = 'https://agent.vaipakam.com'
+const testnets = [84532, 421614, 97]
 export function configured(flag: unknown, origin: unknown, id: number) {
-  return flag === 'true' && origin === agent && [84532, 421614, 97].includes(id)
+  return flag === 'true' && origin === agent && testnets.includes(id)
 }
 
 export const paths = {
@@ -29,20 +30,17 @@ const date = (seconds: unknown) =>
 export function answer(action: Action, id: number, result: Record<string, unknown>): { text: string; link?: string } {
   if (result.ok !== true) throw Error()
   if (action === 'link') {
-    const link = result.bot_url
-    // The service can issue a private code without identifying the receiving bot.
-    // Never display that code or build a destination from an unverified handle.
-    if (link === null) return {
-      text: 'Telegram setup unavailable. The alert service did not provide a bot link. Chat connection unconfirmed.',
-    }
-    if (
-      typeof link !== 'string' ||
-      !/^https:\/\/t\.me\/VaipakamBot\?start=[a-zA-Z0-9_-]{1,64}$/i.test(link) ||
-      link.split('=')[1] !== result.code
-    )
-      throw Error()
+    // The agent can return an explicit null URL with a one-time Telegram code.
+    // Pin the alert bot. Never redirect a code to an alternative destination.
+    const { code, bot_url } = result
+    if (!testnets.includes(id) || typeof code !== 'string' || !/^[A-HJ-NP-Z2-9]{24}$/.test(code))
+      return { text: 'Telegram setup unavailable. The alert service did not provide a valid code.' }
+    const link = 'https://t.me/VaipakamBot?start=' + code
+    if (bot_url !== null && (typeof bot_url !== 'string' ||
+      !/^https:\/\/t\.me\/VaipakamBot\?start=[A-HJ-NP-Z2-9]{24}$/i.test(bot_url) ||
+      bot_url.split('=')[1] !== code)) throw Error()
     return {
-      text: 'Link pending. Start @VaipakamBot in your private chat. Keep this link private. Check status after starting.',
+      text: 'Link pending. Start @VaipakamBot in your private chat within 10 minutes. Keep this link private. Check status after starting.',
       link,
     }
   }

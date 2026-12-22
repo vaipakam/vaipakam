@@ -185,6 +185,13 @@ function Controls({ wallet, provider }: { wallet: Address; provider: EIP1193Prov
   const [phrase, edit] = useState('')
   const [marker, pick] = useState(ALERT_MARKER_NONE)
   const [result, show] = useState<ReturnType<typeof answer>>()
+  useEffect(() => {
+    if (!result?.link) return
+    const timeout = window.setTimeout(() => {
+      show(current => current === result ? {text: 'Telegram link expired. Check status to confirm the connection.'} : current)
+    }, 10 * 60 * 1000)
+    return () => window.clearTimeout(timeout)
+  }, [result])
   const [controller] = useState(() => new AbortController())
   useEffect(() => () => controller.abort(), [controller])
   const signal = controller.signal

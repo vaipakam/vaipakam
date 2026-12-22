@@ -37,7 +37,7 @@ try {
       paths = []
     let message = '',
       ready = false,
-      botReady = false
+      linkAttempt = 0
     page.on('pageerror', (e) => errors.push(e.name))
     await page.routeWebSocket('**/*', (ws) => ws.close())
     await page.route('**/*', async (route) => {
@@ -64,6 +64,7 @@ try {
           assert.ok(!message.includes('\u{1F98A}'))
         }
         paths.push(u.pathname)
+        if (u.pathname === '/link/telegram') linkAttempt++
         return route.fulfill({
           headers,
           json: {
@@ -71,8 +72,8 @@ try {
             scope: 'network',
             linked: false,
             chain_id: 84532,
-            code: botReady ? 'abc' : 'PRIVATEHIDDEN',
-            bot_url: botReady ? 'https://t.me/VaipakamBot?start=abc' : null,
+            code: linkAttempt > 1 ? 'ABCDEFGHJKLMNPQRSTUVWXYZ' : 'PRIVATEHIDDEN',
+            bot_url: linkAttempt > 2 ? 'https://t.me/VaipakamBot?start=ABCDEFGHJKLMNPQRSTUVWXYZ' : null,
           },
         })
       }
@@ -121,10 +122,14 @@ try {
     await button('Check status').click()
     await card.getByText('No linked chat on this network.').waitFor()
     await button('Link chat').click()
-    await card.getByText(/did not provide a bot link/).waitFor()
+    await card.getByText(/did not provide a valid code/).waitFor()
     assert.equal(await card.locator('a').count(), 0)
     assert.ok(!(await card.innerHTML()).includes('PRIVATEHIDDEN'))
-    botReady = true
+    await button('Link chat').click()
+    const link = card.getByText('Open Telegram')
+    await link.waitFor()
+    assert.equal(await link.getAttribute('href'), 'https://t.me/VaipakamBot?start=ABCDEFGHJKLMNPQRSTUVWXYZ')
+    assert.ok(!JSON.stringify(await page.evaluate(()=>[localStorage, sessionStorage])).includes('ABCDEFGHJKLMNPQRSTUVWXYZ'))
     await button('Link chat').click()
     await card.getByText('Open Telegram').waitFor()
     await button('Send test').click()
@@ -145,6 +150,7 @@ try {
     await card.getByText(/Removal accepted/).waitFor()
     assert.deepEqual(paths, [
       '/telegram/status',
+      '/link/telegram',
       '/link/telegram',
       '/link/telegram',
       '/telegram/test',
