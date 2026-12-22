@@ -38,7 +38,7 @@
 // Diamond must not hide a stale list. Gated by KEEPER_ENABLED +
 // SANCTIONS_FRESHNESS_ALERT_ENABLED. Ships disarmed.
 
-import { createPublicClient, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { ProfileFacetABI, SanctionsListABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env, KeeperD1 } from './env';
@@ -49,6 +49,7 @@ import { sendOpsAlert, type OpsAlertOutcome } from './opsAlert';
 import { clearOpsAlert, getOpsAlert } from './db';
 import { shortErr } from './callErrors';
 import { deadlineClient } from './batchRead';
+import { readClient } from './providers';
 
 /** A recorded publication older than this many whole days is stale (Raaj,
  *  2026-12-07). */
@@ -335,7 +336,7 @@ export async function runSanctionsFreshness(env: Env, tick: PassTick): Promise<v
   if (!passIsArmed(env, 'sanctionsFreshness', 'SANCTIONS_FRESHNESS_ALERT_ENABLED')) return;
   const deps: FreshnessDeps = {
     read: (chain, list) =>
-      readList(deadlineClient(createPublicClient({ transport: http(chain.rpc) }) as PublicClient, tick.deadlineMs), chain.diamond as Address, list),
+      readList(deadlineClient(readClient(chain.providers), tick.deadlineMs), chain.diamond as Address, list),
     record: d1PartialRecord(env.KEEPER_DB),
     send: (e, key, text, interval) => sendOpsAlert(e, key, text, interval),
     prior: (e, key) => getOpsAlert(e.KEEPER_DB, key),

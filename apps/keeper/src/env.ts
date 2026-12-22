@@ -2,6 +2,7 @@ import { getDeployment, isClosedNetwork } from '@vaipakam/contracts/deployments'
 import { resolveD1Binding } from '@vaipakam/lib/d1Maintenance';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readSecrets, type SecretBinding } from '@vaipakam/lib/secretsStore';
+import { parseProviderList, type ProviderList } from './providers';
 
 /**
  * This Worker's deployed name, used as the label on a D1 refusal so an
@@ -1100,7 +1101,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
 export interface ChainConfig {
   id: number;
   name: string;
-  rpc: string;
+  /** #4921 — the network's ordered providers; only `providers.ts` reads them. */
+  providers: ProviderList;
   diamond: string;
 }
 
@@ -1131,11 +1133,16 @@ type ChainRpcSettings = Pick<
  */
 export function mainnetRpcChainNames(env: ChainRpcSettings): string[] {
   return chainMeta(env)
-    .filter((m) => typeof m.rpc === 'string' && m.rpc.trim() !== '' && m.testnet !== true)
+    .filter((m) => parseProviderList(m.id, m.rpc) !== null && m.testnet !== true)
     .map((m) => m.name);
 }
 
-/** The chains the keeper knows, with the RPC each would use. */
+/**
+ * The chains the keeper knows, with the RPC setting each reads. #4921 — a
+ * setting may name an ordered list of providers (separated by spaces or
+ * commas); `providers.ts` is the only reader of the URLs, and until stage 3 of
+ * #4921 it serves the first entry only.
+ */
 function chainMeta(
   env: ChainRpcSettings,
 ): { id: number; name: string; rpc: string | undefined; testnet?: true }[] {
@@ -1179,14 +1186,15 @@ export function getChainConfigs(env: Env): ChainConfig[] {
   const meta = chainMeta(env);
   const out: ChainConfig[] = [];
   for (const m of meta) {
-    if (!m.rpc) continue;
+    const providers = parseProviderList(m.id, m.rpc);
+    if (!providers) continue;
     const dep = getDeployment(m.id);
     if (!dep) continue;
     if (isClosedNetwork(dep)) continue;
     out.push({
       id: m.id,
       name: m.name,
-      rpc: m.rpc,
+      providers,
       diamond: dep.diamond,
     });
   }
@@ -1200,6 +1208,6 @@ export function getChainConfigs(env: Env): ChainConfig[] {
  */
 export function closedChainNames(env: Env): string[] {
   return chainMeta(env)
-    .filter((m) => m.rpc && isClosedNetwork(getDeployment(m.id)))
+    .filter((m) => parseProviderList(m.id, m.rpc) !== null && isClosedNetwork(getDeployment(m.id)))
     .map((m) => `${m.name} (${m.id})`);
 }

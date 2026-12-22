@@ -71,8 +71,6 @@
  */
 
 import {
-  createPublicClient,
-  http,
   type Abi,
   type Address,
   type PublicClient,
@@ -99,6 +97,7 @@ import { planPreGraceNotices, type DueLoan, type PreGraceNotice } from './preGra
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { loanMaturity, pauseInForceAt, readPauseLog, type PauseLog } from '@vaipakam/lib/loanClock';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond } from './positionNft';
+import { readClient } from './providers';
 
 const METRICS_ABI: Abi = MetricsFacetABI as Abi;
 /** #3410 — the caps readers live on the settings facet. */
@@ -184,9 +183,7 @@ export async function runPreGraceWatcher(env: Env): Promise<void> {
 
 async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): Promise<void> {
   if (!chain.diamond) return;
-  const publicClient = createPublicClient({
-    transport: http(chain.rpc),
-  }) as PublicClient;
+  const publicClient = readClient(chain.providers);
   const diamond = chain.diamond as Address;
 
   // Enumerate active loans on this chain.

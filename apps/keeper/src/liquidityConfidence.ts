@@ -28,8 +28,6 @@
  */
 
 import {
-  createPublicClient,
-  http,
   erc20Abi,
   type Abi,
   type Address,
@@ -77,6 +75,7 @@ import {
   tallyReadings,
   type SourceTally,
 } from './outsideTierSources';
+import { readClient } from './providers';
 
 /** ConfigFacet hosts `getDepthTierConfigBundle` / `getPaaAssets`;
  *  ConfidenceTierFacet the tier's reads and steps; OracleFacet
@@ -882,7 +881,7 @@ export async function runLiquidityConfidence(env: Env, tick: PassTick, deps: Run
         return;
       }
       try {
-        const client = createPublicClient({ transport: http(chain.rpc) });
+        const client = readClient(chain.providers);
         await runRelayForChain(env, chain, client, tick.deadlineMs, run, shared, deps.random);
       } catch (err) {
         console.error(

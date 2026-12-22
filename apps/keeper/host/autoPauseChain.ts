@@ -29,6 +29,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { assertEpochsHold, EpochFenceRefusal } from '../src/epochFence';
 import { LeaseLapsedBeforeBroadcast, requireLeaseForBroadcast, signGuarded, SigningRefused } from '../src/signingGuard';
+import { sendTransport, type ProviderList } from '../src/providers';
 import { withGasLimitRule } from '../src/submissionQueue';
 import { DIAMOND_ABI_VIEM, PriceGuardABI, VaipakamTimelockABI, VaultBeaconABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
@@ -123,7 +124,7 @@ const lc = (a: string) => a.toLowerCase();
 export interface AutoPauseChainOptions {
   chainId: number;
   name: string;
-  rpc: string;
+  providers: ProviderList;
   /** A second endpoint that confirms a code change, when set. */
   secondRpc?: string;
   diamond: Address;
@@ -142,7 +143,7 @@ export interface AutoPauseChainOptions {
 
 export function autoPauseChain(opts: AutoPauseChainOptions): AutoPauseChain {
   const account = privateKeyToAccount(opts.privateKey);
-  const transport = http(opts.rpc, { timeout: 15_000, retryCount: 1 });
+  const transport = sendTransport(opts.providers, { timeout: 15_000, retryCount: 1 });
   const client = createPublicClient({ transport }) as PublicClient;
   const second = opts.secondRpc ? (createPublicClient({ transport: http(opts.secondRpc, { timeout: 15_000, retryCount: 1 }) }) as PublicClient) : null;
   const diamond = opts.diamond;

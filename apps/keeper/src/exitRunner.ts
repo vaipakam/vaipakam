@@ -60,7 +60,7 @@
  * until an owner arms it.
  */
 
-import { createPublicClient, encodeFunctionData, http, type Abi, type Address, type PublicClient, type WalletClient } from 'viem';
+import { encodeFunctionData, type Abi, type Address, type PublicClient, type WalletClient } from 'viem';
 import { BorrowingFacetABI, ExitInstructionFacetABI, ExitInstructionSettingsFacetABI } from '@vaipakam/contracts/abis';
 import { isRevert, revertErrorName } from '@vaipakam/lib/contractRevert';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
@@ -77,6 +77,7 @@ import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from
 import { readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { rotate } from './rotate';
+import { readClient } from './providers';
 
 export const ABI: Abi = [
   ...(ExitInstructionFacetABI as Abi),
@@ -278,7 +279,7 @@ export async function runExitRunner(env: Env, tick: PassTick): Promise<void> {
 
 async function processChain(env: Env, chain: ChainConfig, visit: number, deadlineMs: number): Promise<void> {
   const budget = createSubrequestBudget(SUBREQUEST_BUDGET);
-  const client = createPublicClient({ transport: http(chain.rpc, { fetchFn: budget.fetch }) }) as PublicClient;
+  const client = readClient(chain.providers, { fetchFn: budget.fetch });
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs, fetchFn: budget.fetch });
   if (!ctx) return;
   const keeper = ctx.wallet.account?.address;
