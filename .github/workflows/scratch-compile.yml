@@ -1,0 +1,24 @@
+# Throwaway: compiles one part branch's exact head and runs its targeted
+# suites on GitHub's runners. Lives on this scratch branch only; never merged.
+name: scratch-compile
+on:
+  push:
+    branches: [claude/scratch-compile-launch-row]
+permissions:
+  contents: read
+jobs:
+  suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        glob:
+          - 'test/deploy/LaunchListTest.t.sol'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with: {persist-credentials: false, submodules: recursive, ref: "f7679a117d666322547efaf23e56e82410404e43"}
+      - uses: ./.github/actions/setup-foundry
+        with: {version: v1.8.6}
+      - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
+        env: {GLOB: "${{ matrix.glob }}"}
