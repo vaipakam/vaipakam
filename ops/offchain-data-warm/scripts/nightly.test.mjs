@@ -71,6 +71,8 @@ function fakeD1(tables, { applied = MIGRATIONS, betweenReads = () => {}, fail = 
     // The columns of a whole group come back in one statement.
     const described = describedBy(sql);
     if (described.length > 0) {
+      // D1 joins at most five queries in one statement; local SQLite takes 500.
+      if (described.length > 5) throw new Error('D1_ERROR: too many terms in compound SELECT');
       const there = described.filter((t) => Object.hasOwn(tables, t));
       return { results: there.flatMap((t) => columnsOf(t, applied).map((c) => ({ tbl: t, ...c }))) };
     }
@@ -363,4 +365,11 @@ test('the whole night, with every table there and all three tiers due, stays ins
   assert.match(report, /open support tickets: 2\n/);
   assert.equal(d1.statements.length, 44, 'each statement of a batch counts');
   assert.ok(sent.length <= 50, `${sent.length} requests`);
+});
+
+test('the stand-in refuses a sixth table in one group, as D1 does, so the tests above catch a group that grew too large', async () => {
+  const columns = (n) => LIVE_TABLES.slice(0, n).map((t) => `SELECT * FROM pragma_table_info('${t}')`).join(' UNION ALL ');
+  const d1 = fakeD1(oneRowEach());
+  await d1.prepare(columns(5)).all();
+  await assert.rejects(d1.prepare(columns(6)).all(), /too many terms in compound SELECT/);
 });
