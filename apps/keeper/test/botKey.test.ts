@@ -77,6 +77,15 @@ describe('create', () => {
     expect(said).toContain(privateKeyToAddress(key));
     expect(said).not.toContain(key.slice(2));
     expect(readFileSync(file(dir), 'utf8')).toBe(`${AUTO_PAUSE_KEY}=${key}\n`);
+    expect(readdirSync(dir)).toEqual(['auto-pause.env']);
+  });
+
+  it('looks for a key only once no other run is at work, and leaves that run alone', () => {
+    const dir = folder();
+    put(dir, `${AUTO_PAUSE_KEY}=${generatePrivateKey()}\n`);
+    writeFileSync(join(dir, '.auto-pause.env.new'), 'another run');
+    expect(message(() => createKey('auto-pause', opts(dir)))).toMatch(/EEXIST/);
+    expect(readFileSync(join(dir, '.auto-pause.env.new'), 'utf8')).toBe('another run');
   });
 
   it('is read back by the service parser after a line left open or unterminated', () => {
@@ -116,6 +125,13 @@ describe('what it says', () => {
     put(dir, `${AUTO_PAUSE_KEY}=0xnot-a-key-1234\n`);
     expect(message(() => showAddress('auto-pause', opts(dir)))).not.toContain('1234');
     expect(message(() => addressOf(`0x${'f'.repeat(64)}`))).toBe('the key is outside the range an account key may have');
+  });
+
+  it('refuses a key the service would refuse: spaces inside the quotes', () => {
+    const dir = folder();
+    put(dir, `${AUTO_PAUSE_KEY}=" ${generatePrivateKey()} "\n`);
+    expect(message(() => showAddress('auto-pause', opts(dir)))).toMatch(/not a 32-byte hex key/);
+    expect(message(() => createKey('auto-pause', opts(dir)))).toMatch(/not a 32-byte hex key/);
   });
 
   it('refuses an unknown bot, an extra argument (a pasted key) and a run without sudo', () => {

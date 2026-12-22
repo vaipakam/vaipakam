@@ -120,8 +120,9 @@ function readEnvFile(path, uid) {
   return readFileSync(path, 'utf8');
 }
 
-/** The key as the service itself would read it (`node --env-file` uses the same parser). */
-const keyIn = (text, name) => (parseEnv(text)[name] ?? '').trim();
+/** The key exactly as the service itself would read it (`node --env-file` uses
+ *  the same parser), so a value the service refuses is refused here too. */
+const keyIn = (text, name) => parseEnv(text)[name] ?? '';
 
 export function showAddress(bot, { dir = '/etc/vaipakam', uid = 0 } = {}) {
   const { file, key } = BOTS[bot];
@@ -139,19 +140,21 @@ export function createKey(bot, { dir = '/etc/vaipakam', uid = 0 } = {}) {
   if (!folder.isDirectory() || folder.uid !== uid || (folder.mode & 0o022) !== 0) {
     throw new Error(`${dir} must be root's own folder and writable only by root; fix it by hand`);
   }
-  const text = readEnvFile(path, uid) ?? '';
-  if (keyIn(text, key)) throw new Error(`${path} already holds a ${key}; nothing was changed. Its address: ${showAddress(bot, { dir, uid })}`);
-  const line = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}[ \\t]*=.*(?:\\n|$)`, 'gm');
-  const rest = text.replace(line, '');
-  const fresh = newKey();
-  const next = `${rest}${rest && !rest.endsWith('\n') ? '\n' : ''}${key}=${fresh}\n`;
-  // What the service would read must be this key, whatever else the file holds.
-  if (keyIn(next, key) !== fresh) throw new Error(`${path} would not be read as holding the new key; nothing was changed`);
+  // The new file is also the lock: taken before the settings are read, so two
+  // runs can never both find no key. An existing path, a link included, is
+  // refused, never followed.
   const tmp = join(dir, `.${file}.new`);
-  // 'x' semantics: an existing path, a link included, is refused, never followed.
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
   try {
     try {
+      const text = readEnvFile(path, uid) ?? '';
+      if (keyIn(text, key)) throw new Error(`${path} already holds a ${key}; nothing was changed. Its address: ${showAddress(bot, { dir, uid })}`);
+      const line = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}[ \\t]*=.*(?:\\n|$)`, 'gm');
+      const rest = text.replace(line, '');
+      const fresh = newKey();
+      const next = `${rest}${rest && !rest.endsWith('\n') ? '\n' : ''}${key}=${fresh}\n`;
+      // What the service would read must be this key, whatever else the file holds.
+      if (keyIn(next, key) !== fresh) throw new Error(`${path} would not be read as holding the new key; nothing was changed`);
       fchownSync(fd, uid, process.getgid());
       writeFileSync(fd, next);
       fsyncSync(fd);
