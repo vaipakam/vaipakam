@@ -542,7 +542,9 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         // #4534 step 3b — a refill rule was signed for the leg it names: it
         // ends when the reserve is to hold another one.
         address before = br.reserveLegAsset;
-        if (before != address(0) && before != asset) LibVaultLedger.endRefillRule(br.owner, borrowingId);
+        if (before != address(0) && before != asset) {
+            LibVaultLedger.endRefillRule(br.owner, borrowingId, LibVaultLedger.REFILL_END_ASSET_CHANGED);
+        }
         br.reserveLegAsset = asset;
         emit ReserveLegSet(borrowingId, br.owner, msg.sender, asset, LibBorrowing.bumpVersion(br));
     }
