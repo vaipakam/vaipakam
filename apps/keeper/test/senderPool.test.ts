@@ -18,6 +18,7 @@ import { MAX_TAKEOVER_FILLS, reconcileAccounts, type ReconcileResult } from '../
 import { liquidationSubmitCap, PER_WALLET_LIQUIDATIONS_PER_TICK } from '../src/liquidator';
 import { SENDER_POOL_ALERT_KEY, senderPoolHealth, type SigningKeyAlertDeps } from '../src/signingKeyAlert';
 import { checkChain, criticalKey, lowKey, type FeeBalanceDeps } from '../src/keeperFeeBalance';
+import { parseProviderList } from '../src/providers';
 
 // The well-known Anvil test keys: test data only, never a real wallet.
 const K0 = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -100,7 +101,7 @@ describe('senderForLoan', () => {
 });
 
 describe('buildKeeperContext with the pool', () => {
-  const chain: ChainConfig = { id: 84532, name: 'Base Sepolia', rpc: 'http://127.0.0.1:1', diamond: '0x1' };
+  const chain: ChainConfig = { id: 84532, name: 'Base Sepolia', providers: parseProviderList(84532, 'http://127.0.0.1:1')!, diamond: '0x1' };
   const build = (e: Env, loanId?: bigint) =>
     buildKeeperContext(e, chain, {} as never, {
       notAfterMs: Date.now() + 1000,
@@ -227,7 +228,7 @@ describe('senderPoolHealth', () => {
 });
 
 describe('fee balance alert per sender wallet', () => {
-  const chain: ChainConfig = { id: 84532, name: 'Base Sepolia', rpc: 'http://base', diamond: '0x1' };
+  const chain: ChainConfig = { id: 84532, name: 'Base Sepolia', providers: parseProviderList(84532, 'http://base')!, diamond: '0x1' };
 
   it("keys a sender's alert by its address and names it a sender wallet; the primary's keys are unchanged", async () => {
     const sent: { key: string; text: string }[] = [];

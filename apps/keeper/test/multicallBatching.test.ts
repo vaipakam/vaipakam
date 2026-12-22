@@ -3,9 +3,8 @@
  *
  * WHY THIS TEST EXISTS, AND WHY IT ASSERTS WHAT IT DOES.
  *
- * `liquidator.ts` builds a chainless client — `createPublicClient({ transport:
- * http(chain.rpc) })`, with no `chain`, which is how every client in this
- * Worker is built. viem resolves Multicall3 from `chain.contracts.multicall3`,
+ * `liquidator.ts` builds a chainless client (`readClient(chain.providers)`, with
+ * no viem `chain`), which is how every client in this Worker is built. viem resolves Multicall3 from `chain.contracts.multicall3`,
  * so without an explicit `multicallAddress` the call throws
  * `client chain not configured. multicallAddress is required.` LOCALLY, before
  * issuing any request.
