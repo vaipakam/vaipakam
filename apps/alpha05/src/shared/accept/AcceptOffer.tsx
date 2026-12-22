@@ -18,7 +18,7 @@ import { readCommitVault } from '../post/vaultCommit';
 import { deliverySplit, legVerdict, moved, openedLoan } from '../offers/acceptOutcome';
 import { acceptFigures, lenderFigures } from '../offers/model';
 import { readVault } from '../offers/reads';
-import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { exactTokenAmount, tokenAmount, useTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { readTerms, termsUrl, type TermsState } from '../terms/terms';
 import { askAfter } from '../tx/simulate';
 import { cleanUpLeg } from '../tx/cleanUp';
@@ -39,7 +39,7 @@ import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
 import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, termMoved, type AcceptReview } from './acceptReview';
-import { saleCompleted } from './saleFacts';
+import { saleCollateralAssets, saleCompleted, signedSaleCollateral } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { acceptReceipt } from './receipt';
@@ -89,7 +89,7 @@ interface AcceptOfferProps {
  * the vault was credited and the collateral locked in it, for a lender what
  * left the wallet.
  */
-export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactOutcome = false, onClose, integrator = null }: AcceptOfferProps) {
+export function AcceptOffer({ flowKey, source, chain, own, meta: offerMeta, terms, compactOutcome = false, onClose, integrator = null }: AcceptOfferProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
@@ -105,6 +105,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
    *  on another's. */
   const subject = sourceKey(source);
   const [review, setReview] = useStoredValue<AcceptReview>(`${flowKey}:review`);
+  // A basket loan for sale holds assets its listing does not name.
+  const heldMeta = useTokenMeta(review?.sale ? saleCollateralAssets(review.sale.collateral) : []).data;
+  const meta = offerMeta === null || heldMeta === null ? offerMeta : { ...offerMeta, ...heldMeta };
   /** The review read the consent was given against (its `readAt`): a new
    *  read is a new set of figures, so the consent does not carry over. */
   const [consentFor, setConsentFor] = useStoredValue<number>(`${flowKey}:consent`);
@@ -186,7 +189,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
         // A sale take signs the running loan's principal, term and collateral
         // floor, as reviewed (the protocol binds those to the loan).
         ...(isSaleTake(r) && r.sale !== null
-          ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
+          ? { sale: { principal: r.sale.principal, collateralAmount: signedSaleCollateral(r.sale), durationDays: r.sale.durationDays } }
           : {}),
       });
       // #4734 — a due-by request whose next whole day passed since the

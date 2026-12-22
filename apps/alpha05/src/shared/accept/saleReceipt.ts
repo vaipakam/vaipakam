@@ -7,15 +7,36 @@
  */
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import type { Receipt, ReceiptRow } from '../receipt/types';
+import { equivalentText } from '../reads/numeraireValue';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, formatUtc } from '../ui/format';
 import { needsApproval, promptCount, valueRows, ZERO, type AcceptReview } from './acceptReview';
 import { lenderTermConsequences, lenderTermRows } from './lenderReceipt';
-import { saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
+import { saleInterestToDue, saleTopUp, type SaleCollateral, type SaleFacts } from './saleFacts';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { whatIfSection, type PriceRisk } from '../whatIf/whatIf';
 
 type Hex = `0x${string}`;
+
+/** What the loan holds and what it is worth now: the listing's own value rows
+ *  for one asset, and each asset with its own value for a basket (whose
+ *  offer names no single collateral to value). */
+function collateralRows(c: SaleCollateral, r: AcceptReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): ReceiptRow[] {
+  const values = valueRows(r, meta, copy);
+  if (c.kind === 'single') return [{ label: copy.text('saleTake.rowCollateral'), value: { kind: 'amount', asset: c.asset, amount: c.amount }, binding: false }, ...values];
+  const legs = c.legs.flatMap((l, i): ReceiptRow[] => {
+    const at = { n: String(i + 1), total: String(c.legs.length) };
+    return [
+      { label: copy.format('saleTake.rowCollateralOf', at), value: { kind: 'amount', asset: l.asset, amount: l.amount }, binding: false },
+      {
+        label: copy.format('saleTake.rowCollateralValueOf', at),
+        value: l.value === null ? { kind: 'unknown', why: copy.text('numeraire.rowUnread') } : { kind: 'text', text: equivalentText({ kind: 'value', value: l.value }, r.values.unit, l.asset, copy) },
+        binding: false,
+      },
+    ];
+  });
+  return [...legs, ...values.slice(0, 1)];
+}
 
 export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>, now: number): Receipt {
   const { text, format } = copy;
@@ -83,8 +104,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     ...(sale.borrower.toLowerCase() !== sale.borrowerHolder.toLowerCase() ? [line('saleTake.rowBorrowerRecorded', sale.borrower, false)] : []),
     { label: text('saleTake.rowOwed'), value: sale.owedNow === null ? unknown : amount(lending, sale.owedNow), binding: false },
     { label: text('saleTake.rowPrincipal'), value: amount(lending, sale.principal), binding: false },
-    { label: text('saleTake.rowCollateral'), value: amount(sale.collateralAsset, sale.collateralAmount), binding: false },
-    ...valueRows(r, meta, copy),
+    ...collateralRows(sale.collateral, r, meta, copy),
     {
       label: text('saleTake.rowRisk'),
       value:

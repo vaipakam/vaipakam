@@ -60,6 +60,7 @@ import {
 import { LOAN_STATUS_ACTIVE, readLoanLive } from '../contracts/loanLive';
 import { isAssetIlliquidLive } from '../contracts/preflights';
 import { readNftAbsence, type NftAbsence } from '../data/nftAbsence';
+import { lockedCollateral, type CollateralSummary, type LockedCollateral } from '../data/positionCollateral';
 import { fetchIngestAges } from '../data/indexer';
 import { useNowSec } from '../hooks/useNowSec';
 import {
@@ -70,6 +71,7 @@ import {
 } from '../data/walletPositions';
 import { linkNetworkName, readPaste, resolveTokenLink, type LinkVerdict, type PasteReading } from '../lib/nftPaste';
 import { AssetType } from '../lib/types';
+import { shortAddress } from '../lib/format';
 import { EmptyState } from '../components/EmptyState';
 
 /** `LibPositionNFT.RouteReason` display labels (None omitted): a route does
@@ -168,8 +170,12 @@ interface VerifierResult {
    *  KIND on default (NFT collateral, or a live-illiquid ERC-20) —
    *  the main downside of buying a lender claim. Only ever asserted
    *  positively; an unreadable answer renders nothing (liveNote
-   *  already disclaims vouching for the loan). */
+   *  already disclaims vouching for the loan). For a basket, true when at
+   *  least one of its assets is live-illiquid. */
   inKindRisk?: boolean;
+  /** What the linked loan has locked now; null = nothing to state (no open
+   *  loan, or a rental), undefined = the summary was not read. */
+  collateral?: LockedCollateral | null;
 }
 
 
@@ -510,11 +516,9 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
             functionName: 'getNFTPositionSummary',
             args: [id],
           })
-          .catch(() => null) as Promise<{
-          loanId: bigint;
-          offerId: bigint;
-          isLender: boolean;
-        } | null>,
+          .catch(() => null) as Promise<
+          (CollateralSummary & { offerId: bigint; isLender: boolean }) | null
+        >,
         // A failed route read is UNKNOWN, never "no route" — the route
         // is exactly what a prospective transferee checks.
         // Pinned to the block the existence read used, so the route and its
@@ -559,7 +563,9 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
       // In-kind default disclosure for LENDER claims: if the linked
       // loan is Active and its collateral is an NFT or a live-illiquid
       // ERC-20, default hands over the raw collateral — not the lent
-      // asset. Positive assertion only (see VerifierResult).
+      // asset. Positive assertion only (see VerifierResult). A basket's
+      // loan record names no single asset, so each of its assets is asked.
+      const collateral = summary ? lockedCollateral(summary) : undefined;
       let inKindRisk = false;
       if (summary?.isLender && summary.loanId !== 0n) {
         try {
@@ -569,14 +575,20 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
             Number(summary.loanId),
           );
           if (loan.status === LOAN_STATUS_ACTIVE) {
-            inKindRisk =
-              loan.collateralAssetType !== AssetType.ERC20 ||
-              (await isAssetIlliquidLive({
+            const illiquid = (asset: string) =>
+              isAssetIlliquidLive({
                 publicClient: readClient!,
                 diamondAddress: diamond,
-                asset: loan.collateralAsset,
+                asset,
                 failClosed: true,
-              }));
+              });
+            inKindRisk = collateral?.basket
+              ? // Settled one by one: a leg that could not be asked must not
+                // hide another leg's answer.
+                (
+                  await Promise.all(collateral.assets.map((a) => illiquid(a.asset).catch(() => false)))
+                ).some(Boolean)
+              : loan.collateralAssetType !== AssetType.ERC20 || (await illiquid(loan.collateralAsset));
           }
         } catch {
           // Unreadable — assert nothing (never a false alarm, never a
@@ -596,6 +608,7 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
         holderLocked,
         holderFlagged,
         inKindRisk,
+        collateral,
       };
     },
   });
@@ -675,6 +688,28 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
                 <dd>{copy.positionLookup.offerValue(result.data.offerId)}</dd>
               </div>
             ) : null}
+            {result.data.collateral ? (
+              <div className="receipt-row">
+                <dt>{copy.positionLookup.collateralLabel}</dt>
+                <dd data-testid="nft-collateral">
+                  {/* Each asset with its own contract: a symbol is whatever
+                      the token calls itself. */}
+                  {result.data.collateral.assets.map((a) => (
+                    <div key={a.asset} style={{ overflowWrap: 'anywhere' }}>
+                      {[a.amount ?? '', a.symbol].filter(Boolean).join(' ')}{' '}
+                      <a href={`${chain.blockExplorer}/address/${a.asset}`} target="_blank" rel="noreferrer noopener">
+                        <code title={a.asset}>{shortAddress(a.asset)}</code>
+                      </a>
+                    </div>
+                  ))}
+                </dd>
+              </div>
+            ) : result.data.collateral === undefined ? (
+              <div className="receipt-row">
+                <dt>{copy.positionLookup.collateralLabel}</dt>
+                <dd className="muted">{copy.positionLookup.collateralUnknown}</dd>
+              </div>
+            ) : null}
             {result.data.lock === null ? (
               <div className="receipt-row receipt-risk">
                 <dt>{copy.positionLookup.routeLabel}</dt>
@@ -723,7 +758,11 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
             {result.data.inKindRisk ? (
               <div className="receipt-row receipt-risk">
                 <dt>{copy.positionLookup.inKindLabel}</dt>
-                <dd>{copy.positionLookup.inKindNote}</dd>
+                <dd>
+                  {result.data.collateral?.basket
+                    ? copy.positionLookup.inKindBasketNote
+                    : copy.positionLookup.inKindNote}
+                </dd>
               </div>
             ) : null}
           </dl>
