@@ -11,7 +11,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import type { Address, PublicClient } from 'viem';
-import { graceStandingBlocks, parseGraceRelayPosture, type GraceRelayPosture, type GraceStandingBlock } from '@vaipakam/lib/graceRelay';
+import {
+  graceStandingBlocks,
+  graceWillRetry,
+  parseGraceRelayPosture,
+  type GraceRelayPosture,
+  type GraceRelayStatus,
+  type GraceStandingBlock,
+} from '@vaipakam/lib/graceRelay';
 import { graceShownToBuyers, type GraceShownToBuyers } from '@vaipakam/lib/graceSaleOrder';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
@@ -301,10 +308,15 @@ export function graceOrderSending(
   chainId: number,
 ): GraceOrderSending {
   const { shown, lastError } = shownToBuyersFor(indexed, orderHash);
-  // An order recorded as ended is never sent again, whatever the service can do.
-  const over = shown === 'yes' || recordFor(indexed, orderHash)?.relay?.status === 'ended';
-  const block = over ? null : graceRelayBlock(posture, chainId);
-  return { shown, lastError, block, retried: !over && block === null };
+  const status = (recordFor(indexed, orderHash)?.relay?.status ?? null) as GraceRelayStatus | null;
+  const over = status === 'acknowledged' || status === 'ended';
+  const known = typeof posture === 'object' ? posture : null;
+  return {
+    shown,
+    lastError,
+    block: over ? null : graceRelayBlock(posture, chainId),
+    retried: known !== null && graceWillRetry(status, known.retryPassArmed, graceStandingBlocks(known, chainId)),
+  };
 }
 
 export function useGraceRelayPosture(enabled: boolean) {

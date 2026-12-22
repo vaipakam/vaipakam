@@ -7,6 +7,7 @@ describe('graceWillRetry', () => {
   it('promises a retry only when the pass is on, nothing standing stops it and the order is open', () => {
     expect(graceWillRetry('failed', true, [])).toBe(true);
     expect(graceWillRetry('sent', true, [])).toBe(true);
+    expect(graceWillRetry(null, true, [])).toBe(true);
     expect(graceWillRetry('failed', false, [])).toBe(false);
     expect(graceWillRetry('failed', true, ['rpc_missing'])).toBe(false);
     expect(graceWillRetry('acknowledged', true, [])).toBe(false);

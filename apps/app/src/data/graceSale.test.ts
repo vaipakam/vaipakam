@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { getDeployment } from '@vaipakam/contracts/deployments';
+import { GRACE_RELAY_STATUSES, graceStandingBlocks, graceWillRetry } from '@vaipakam/lib/graceRelay';
 import { copy } from '../content/copy';
 import { renderMarkup } from '../components/analytics/staticMarkup';
 import { graceOrderSending, graceRelayBlock, readGraceRelayPosture, readGraceSale, shownToBuyersFor, type GraceFillBlock, type GraceOrderSending, type GraceSaleOrder } from './graceSale';
@@ -141,6 +142,13 @@ describe('grace sale relay posture (#3334)', () => {
     expect(of('acknowledged', 'unread')).toMatchObject({ shown: 'yes', block: null, retried: false });
     expect(of('ended')).toMatchObject({ block: null, retried: false });
     expect(graceOrderSending(null, HASH, base, 8453)).toMatchObject({ shown: 'unknown', retried: true });
+    for (const status of [...GRACE_RELAY_STATUSES, null]) {
+      for (const posture of [base, { ...base, retryPassArmed: false }]) {
+        expect(graceOrderSending(status ? row(status) : null, HASH, posture, 8453).retried).toBe(
+          graceWillRetry(status, posture.retryPassArmed, graceStandingBlocks(posture, 8453)),
+        );
+      }
+    }
   });
 });
 

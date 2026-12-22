@@ -150,10 +150,10 @@ async function readRow(
     .first<{ status: GraceRelayStatus; last_error: string | null }>();
 }
 
-/** How long one submission owns its order, in seconds: longer than taking a
- *  slot and calling the relay ({@link RELAY_CALLS_MS}) can last, so a
- *  second submission never overlaps a live one, and short enough that one this
- *  Worker did not live to finish is taken over. */
+/** How long one submission owns its order, in seconds. The claim is renewed
+ *  right before the relay is called and the call ends within
+ *  {@link RELAY_CALLS_MS}, so a second submission never overlaps a live one,
+ *  and one this Worker did not live to finish is taken over. */
 export const RELAY_CLAIM_SECONDS = 60;
 
 /** A row a submission owns now: handed over, not answered, and recent. */
@@ -210,17 +210,17 @@ async function claim(db: D1Database, o: OrderKey, at: number): Promise<boolean> 
 /** The claim taken at `at` is still this submission's. */
 const OWNED = `chain_id = ? AND order_hash = ? AND status = 'sent' AND last_error IS NULL AND last_attempt_at = ?`;
 
-/** Count the call about to be made; false when the claim is no longer ours,
- *  and then no call is made. */
+/** Count the call about to be made and renew the claim to `now`, so the whole
+ *  call runs inside it however long the slot took. False when the claim taken
+ *  at `at` is no longer ours, and then no call is made. */
 async function countAttempt(db: D1Database, o: OrderKey, at: number, now: number): Promise<boolean> {
-  if (now >= at + RELAY_CLAIM_SECONDS) return false;
   const r = await db
     .prepare(
       `UPDATE grace_sale_relay
-          SET attempts = attempts + 1, first_attempt_at = COALESCE(first_attempt_at, ?), updated_at = ?
+          SET attempts = attempts + 1, first_attempt_at = COALESCE(first_attempt_at, ?), last_attempt_at = ?, updated_at = ?
         WHERE ${OWNED}`,
     )
-    .bind(at, now, o.chainId, o.orderHash, at)
+    .bind(at, now, now, o.chainId, o.orderHash, at)
     .run();
   return Number(r.meta?.changes ?? 0) > 0;
 }
@@ -295,12 +295,13 @@ export async function relayGraceOrder(
   }
   // Counted before the call, so an attempt this Worker does not live to
   // answer still reads as sent (and is retried).
-  if (!(await countAttempt(deps.db, o, at, deps.now()))) return recorded(false);
+  const sentAt = deps.now();
+  if (!(await countAttempt(deps.db, o, at, sentAt))) return recorded(false);
   const outcome = await deps.post(req.chainId, read.submission, deadline);
   await finish(
     deps.db,
     o,
-    at,
+    sentAt,
     outcome.kind === 'acknowledged'
       ? { status: 'acknowledged' }
       : outcome.kind === 'refused'

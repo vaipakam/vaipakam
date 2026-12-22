@@ -53,13 +53,14 @@ export function graceStandingBlocks(posture: GraceRelayPosture, chainId: number)
   return posture.chains.find((c) => c.chainId === chainId)?.blocks ?? ['network_not_served'];
 }
 
-/** Whether an order with this status is sent again without anyone asking. */
+/** Whether an order with this status is sent without anyone asking; `null` is
+ *  an open order nothing is recorded for yet, which the pass takes up too. */
 export function graceWillRetry(
-  status: GraceRelayStatus,
+  status: GraceRelayStatus | null,
   retryPassArmed: boolean,
   blocks: readonly GraceStandingBlock[],
 ): boolean {
-  return retryPassArmed && blocks.length === 0 && (status === 'sent' || status === 'failed');
+  return retryPassArmed && blocks.length === 0 && (status === null || status === 'sent' || status === 'failed');
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

@@ -192,12 +192,34 @@ describe('one submission at a time', () => {
     expect(t.row()).toMatchObject({ attempts: 2, last_error: null });
   });
 
-  it('makes no call once its claim has passed', async () => {
+  it('owns the order for its whole call, however long the slot took', async () => {
     const t = setup();
-    t.deps.takeSlot = async () => (t.advance(61), true);
-    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ sent: false });
-    expect(t.posts).toHaveLength(0);
-    expect(t.row()).toMatchObject({ attempts: 0 });
+    let release: (o: PostOutcome) => void = () => {};
+    t.deps.takeSlot = async () => (t.advance(55), true);
+    t.deps.post = async (_c, s) => (t.posts.push(s), new Promise<PostOutcome>((r) => (release = r)));
+    const first = relayGraceOrder(t.deps, req);
+    await new Promise((r) => setTimeout(r, 0));
+    t.advance(RELAY_CALLS_MS / 1000);
+    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'sent', sent: false });
+    expect(t.posts).toHaveLength(1);
+    release({ kind: 'refused', status: 400 });
+    expect(await first).toMatchObject({ status: 'failed', lastError: 'relay_refused_400', sent: true });
+    expect(t.row()).toMatchObject({ attempts: 1 });
+  });
+
+  it('makes no call once another submission owns the order', async () => {
+    const t = setup();
+    let slots = 0;
+    t.deps.takeSlot = async () => {
+      if (++slots === 1) {
+        t.advance(60);
+        await relayGraceOrder(t.deps, req);
+      }
+      return true;
+    };
+    expect(await relayGraceOrder(t.deps, req)).toMatchObject({ status: 'acknowledged', sent: false });
+    expect(t.posts).toHaveLength(1);
+    expect(t.row()).toMatchObject({ attempts: 1 });
   });
 });
 
