@@ -714,4 +714,40 @@ describe('which assets the confidence pass covers', () => {
       resetHourReadings();
     }
   });
+
+  it('still covers every group in time when the turn setting never answers', async () => {
+    const { resetHourReadings } = await import('../src/liquidityConfidence');
+    const { SEND_RESERVE_MS } = await import('../src/runWindow');
+    const { toFunctionSelector } = await import('viem');
+    resetHourReadings();
+    const { restore } = install();
+    const answered = globalThis.fetch;
+    const sel = toFunctionSelector('getConfidenceTierConfig()').slice(2);
+    let stalled = 0;
+    globalThis.fetch = ((url: string, init?: { body?: unknown }) => {
+      if (!String(init?.body ?? '').includes(sel)) return answered(url, init as never);
+      stalled += 1;
+      return new Promise(() => {});
+    }) as typeof fetch;
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((l: unknown) => void lines.push(String(l)));
+    const named = asset(0x901);
+    const offered = Array.from({ length: 40 }, (_, i) => asset(0x10 + i));
+    const DB = db() as { prepare: (sql: string) => unknown };
+    const plain = DB.prepare;
+    DB.prepare = (sql: string) =>
+      sql.includes('FROM offers') ? { bind: () => ({ all: async () => ({ results: offered.map((a) => ({ asset: a })) }) }) } : plain(sql);
+    try {
+      await run(Date.now() + SEND_RESERVE_MS + 1_000, db(), { DB, CONFIDENCE_EXTRA_ASSETS: named });
+      const covered = new Set(lines.flatMap((l) => / asset=(0x[0-9a-f]{40}) held=/.exec(l)?.[1] ?? []));
+      expect(stalled).toBeGreaterThan(0);
+      expect(covered.has(named)).toBe(true);
+      expect(covered.size).toBe(1 + 2 + 12);
+    } finally {
+      globalThis.fetch = answered;
+      log.mockRestore();
+      restore();
+      resetHourReadings();
+    }
+  });
 });

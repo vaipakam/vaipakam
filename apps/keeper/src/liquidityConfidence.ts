@@ -905,7 +905,12 @@ async function runRelayForChain(
       ));
   const bookList = fresh(await bookAssets(env, chain.id));
   // The turn's length matters only when the book has more than one turn holds.
-  const firstStepHours = bookList.length > MAX_BOOK_ASSETS ? ((await tierConfigOnce())?.firstStepHours ?? null) : null;
+  // It is asked before anything is read or sent for the named and the loans'
+  // assets, so it stops at the read cutoff like the discovery above.
+  const firstStepHours =
+    bookList.length > MAX_BOOK_ASSETS
+      ? await settleBy(tierConfigOnce().then((c) => c?.firstStepHours ?? null), readCutoffMs(deadlineMs), () => null)
+      : null;
   const turnHours = bookTurnHours(chain.id, firstStepHours);
   const book = bookTurn(chain.id, bookList, Date.now(), turnHours);
   if (book.waiting > 0) {
