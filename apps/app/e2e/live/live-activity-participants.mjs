@@ -47,6 +47,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { http, isAddress } from 'viem';
+import { importWithLib } from './sharedLib.mjs';
 import {
   CHAINS,
   LiveSetupError,
@@ -110,9 +111,7 @@ const copy = JSON.parse(fs.readFileSync(path.resolve(HERE, '../../src/i18n/local
 // ── The rule, from the library ──────────────────────────────────────────
 let participants;
 try {
-  const { register } = await import('tsx/esm/api');
-  register();
-  ({ activityParticipants: participants } = await import('@vaipakam/lib/activityParticipants'));
+  ({ activityParticipants: participants } = await importWithLib(() => import('@vaipakam/lib/activityParticipants')));
 } catch (err) {
   blockedSync(`cannot load the participants rule (@vaipakam/lib through tsx): ${err.message}`);
 }

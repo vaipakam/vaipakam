@@ -32,7 +32,7 @@ describe('a private order (#4204)', () => {
     expect(o.order.allowedTaker).toBe(FRIEND.toLowerCase());
     expect(namesTaker(o.order)).toBe(true);
     expect(namesTaker(offer(null).order)).toBe(false);
-    const d = { ...ticketDraft({ ...DEFAULT_TICKET, amount: '1', collateral: '1', rate: '1', mode: 'sign' }, { ok: true, amount: 10n ** 6n, minFill: 10n ** 6n, collateral: 10n ** 18n, rateBps: 100n, taker: null }, market, 1_800_000_000n) };
+    const d = { ...ticketDraft({ ...DEFAULT_TICKET, amount: '1', collateral: '1', rate: '1', mode: 'sign' }, { ok: true, amount: 10n ** 6n, minFill: 10n ** 6n, collateral: 10n ** 18n, rateBps: 100n, taker: null, listed: [] }, market, 1_800_000_000n) };
     expect(() => signedOrderFrom(d, ME, 1n, TERMS, ME)).toThrow('one other wallet');
     expect(() => signedOrderFrom(d, ME, 1n, TERMS, `0x${'0'.repeat(40)}` as Hex)).toThrow('one other wallet');
   });
