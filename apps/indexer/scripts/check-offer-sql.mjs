@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Codex #4884 r5 — two rules every SQL statement that reads the offer books
+ * Codex #4884 r5 — three rules every SQL statement that reads the offer books
  * keeps, checked over the indexer's and the agent's source (D1 readers).
  *
  * 1. Publication (#4810). A signed order may be held for a named wallet or a
@@ -18,6 +18,12 @@
  *    (`src/offerTermSql.ts`), or says why the stored figure is the one meant
  *    in a `stored-term: <reason>` comment (lender offers only, a figure
  *    returned with its date for the reader to resolve).
+ *
+ * 3. Takeable term. A dated request can stop being takeable while it is still
+ *    active: its term falls to its interest schedule's interval. A statement
+ *    that ranks or counts offers by their term now also applies
+ *    `storedTakeableSql` / `signedTakeableSql`, or says why it does not in a
+ *    `takeable-term: <reason>` comment.
  *
  * A statement is an outermost string or template literal; a marker counts in
  * the literal itself (an SQL `--` comment) or in the six lines above it.
@@ -42,6 +48,8 @@ export const ROOTS = [resolve(HERE, '../src'), resolve(HERE, '../../agent/src')]
 const READS_SIGNED = /\b(?:FROM|JOIN)\s+signed_offers\b/i;
 const READS_BOOK = /\b(?:FROM|JOIN)\s+(?:offers|signed_offers)\b/i;
 const STORED_TERM = /(?<![a-z_])duration_days\b/;
+const TAKEABLE_RULE = /\b(?:storedTakeableSql|signedTakeableSql)\(/;
+export const TAKEABLE_MARKER = /takeable-term:\s*\S/;
 const PUBLIC_RULE = 'signedOfferPublicSql(';
 const TERM_RULE = /\b(?:storedTermAtSql|signedTermAtSql)\(/;
 export const PUBLIC_MARKER = /signed-offer-read:\s*\S/;
@@ -66,6 +74,9 @@ export function scanSource(name, text) {
       }
       if (READS_BOOK.test(sql) && STORED_TERM.test(sql) && !TERM_RULE.test(sql) && !TERM_MARKER.test(near)) {
         bad.push(`${at}: reads an offer's stored duration_days outside storedTermAtSql / signedTermAtSql`);
+      }
+      if (READS_BOOK.test(sql) && TERM_RULE.test(sql) && !TAKEABLE_RULE.test(sql) && !TAKEABLE_MARKER.test(near)) {
+        bad.push(`${at}: places offers by their term now without storedTakeableSql / signedTakeableSql (a request nobody can take would rank)`);
       }
     }
     ts.forEachChild(node, (c) => visit(c, inLiteral || literal));

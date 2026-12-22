@@ -126,6 +126,8 @@ export interface SignedOfferColumns {
   nonce: string;
   /** #4810 — when the order joins the public book; null = never. */
   public_from: number | null;
+  /** The shortest term the order can still be taken at (whole days). */
+  min_term_days: number | null;
 }
 
 export function canonicalOrderJson(order: SignedOrderWire): string;

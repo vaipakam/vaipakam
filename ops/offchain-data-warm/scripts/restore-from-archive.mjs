@@ -266,6 +266,9 @@ const REQUIRED_TABLE_COLUMNS = {
     // #4810 (migration 0161): the maker's consent to publish a reserved
     // order. Kept with the order it publishes.
     'publication_signature',
+    // Migration 0165: the shortest term the order can be taken at. NULL reads
+    // as an order in an older shape, which the book leaves out.
+    'min_term_days',
   ],
   // The decoded error and explanation are the point of the record; without
   // them a restored row says only that something failed.

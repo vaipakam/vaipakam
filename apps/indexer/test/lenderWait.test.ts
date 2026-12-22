@@ -243,8 +243,8 @@ describe('lender wait against the migrated schema', () => {
         `INSERT INTO signed_offers (chain_id, order_hash, signer, order_json, signature, offer_type,
            lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
            interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
-           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at)
-         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '1000', '0', '2000', '0', 0, 0, 0, '0', 'filled', ?, ?)`,
+           collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days)
+         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '1000', '0', '2000', '0', 0, 0, 0, '0', 'filled', ?, ?, 1)`,
       )
       .run(BASE, hash, addr(40), USDC, WETH, now - 2 * DAY, now);
     insertLoan.run(BASE, 15, 15, addr(40), addr(800), USDC, WETH, 400, now - 2 * DAY + 1800, now, addr(40), addr(800));
