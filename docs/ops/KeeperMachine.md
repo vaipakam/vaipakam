@@ -250,15 +250,15 @@ least 5 minutes before one could.
 standby taking a lapsed lease, or a runner re-claiming its own after a
 lapse), each network is marked pending in the private database
 (`keeper_nonce_takeover`). Before anything is signed there, the new holder
-reads the key's mined and pending nonce counts from at least two RPCs (the
-network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
+reads the key's mined and pending nonce counts from at least two providers
+of different companies (each of the network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
 URL>` entries), keeps the highest of each, clears the nonce-record rows below
 the mined count, and fills every nonce from the pending count up to the
 highest recorded one with a zero-value transfer to itself. A nonce the old
 holder's transaction still holds is refused as a replacement or replaced; both
 leave the record consistent. Until a network is done, every signature there is
 refused and an ops alert says why; a restart mid-takeover finds it still
-pending. A takeover on a network with fewer than two answering RPCs does not
+pending. A takeover on a network where fewer than two companies answer does not
 run, so set `NONCE_CHECK_RPCS` on every keeper machine. Every receipt wait
 refuses a replacement's receipt, so a pass never reads a cancelled send as
 landed.
@@ -373,12 +373,17 @@ a commit. The template documents each line. In short:
   401 or 403) for longer, and the next one serves meanwhile. Use providers
   from different companies: two addresses at one company fail together, and
   where two must agree they count as one.
+  Before a provider's first answer counts, the keeper asks it which network it
+  serves. One that names another network, or an entry that is not an http(s)
+  URL, is not used.
   Event scans take the newest block and the events up to it from one provider,
   so a provider that is behind never makes a scan skip events.
-  The ops chat is told of refused credentials at once, and of a provider that
+  The ops chat is told at once of refused credentials, a provider of another
+  network or an unusable entry, and of a provider that
   has kept failing for 5 minutes when the network has another one (with a
   single provider the passes already say what they could not read). A standing
-  fault is repeated every 6 hours, and its end is said once. These messages,
+  fault is repeated every 6 hours, also when it changes meanwhile, and its end
+  is said once. These messages,
   the machine's status row and `--status` name the network and the provider's
   position in the list, never its URL. They need no database: what was said,
   and which provider answered last, is kept in `providers.json` in the
@@ -655,7 +660,11 @@ writes nothing to the shared database.
    `RPC_*` setting names two providers from different companies, once both
    read the same code at the same block. If either does not answer, nothing is
    decided and the signal says so. With one provider its word alone counts;
-   the watcher's start lines say which holds for each network. When the code matches its record again, the clearance is
+   the watcher's start lines say which holds for each network. The watcher
+   asks both providers for such a read every 5 minutes, so one that stopped
+   answering is known before a change needs it. It tells the ops chat of a
+   failing provider as the keeper does, under its own name, and keeps what it
+   said in `/var/lib/vaipakam-auto-pause`. When the code matches its record again, the clearance is
    posted.
    The watcher keeps the last block and fingerprint it verified, and after a
    restart scans for change transactions only from that block. A network with
@@ -736,7 +745,8 @@ transaction in `keeper_auto_pause_send`.
    with the database settings and the RPCs, with a second provider in each
    network's list where there is one. The former `AUTO_PAUSE_SECOND_RPC_*`
    settings are retired: the watcher refuses to start while one is set, so
-   move that provider into the list and remove the setting.
+   move that provider into the list and remove the setting. It also refuses an
+   entry that is not an http(s) URL, naming the network and its position.
 3. `systemctl enable --now vaipakam-auto-pause`, and confirm in
    `journalctl -u vaipakam-auto-pause` that it reports itself not armed, the
    settings, and no key refusal on any network.
@@ -772,8 +782,8 @@ migration 0024). The public `/health/keeper` stays posture and build only.
   Every 5 minutes it confirms the schemas, reads the lease (it never claims
   or renews it), checks the key derives to the address the holder recorded,
   asks each network's RPC for its chain id, checks it has an RPC for every
-  network the keeper ran on in the last hour and that at least two of the
-  RPCs a takeover reads nonces from answer for each network (its own and its
+  network the keeper ran on in the last hour and that at least two companies
+  among the providers a takeover reads nonces from answer for each network (its own and its
   `NONCE_CHECK_RPCS` entries; fewer and the takeover would sign nothing there),
   that the indexer has settled on the Diamond this build names for each
   network (else a takeover would decline every tick),

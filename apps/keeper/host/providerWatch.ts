@@ -1,13 +1,13 @@
 /**
- * The machine's watch over its networks' providers (#4921): posts the notices
+ * A service's watch over its networks' providers (#4921): posts the notices
  * `src/providerNotices.ts` finds due, and keeps this machine's own record of
  * which provider answered last on each network.
  *
  * It uses no database, so it says the same in chain-only mode (#4850) and with
  * either database down: the health is this process's own, the notices go
  * straight to the operator chat, and what was already said is kept in
- * `providers.json` beside the chain-only files, so a restart does not say it
- * again. It asks the providers nothing and holds back no tick.
+ * `providers.json` in the service's own state directory, so a restart does not
+ * say it again. It asks the providers nothing and holds back no tick.
  */
 import type { WorkerEnv } from '../src/env';
 import { postToTelegram } from '../src/opsAlert';
@@ -21,6 +21,8 @@ type Store = Pick<ChainOnlyStore, 'readJson' | 'writeJson'>;
 
 export interface ProviderWatchDeps {
   log: (line: string) => void;
+  /** Who the notices speak for; the keeper unless given. */
+  service?: string;
   /** Injected for tests. */
   store?: Store;
   /** Injected for tests; defaults to a Telegram post with the ops bot. Answers whether Telegram accepted it. */
@@ -47,18 +49,18 @@ export function createProviderWatch(deps: ProviderWatchDeps) {
       const store = deps.store ?? storeOf(env);
       if (memory === null) {
         const read = store.readJson(PROVIDERS_FILE);
-        if (read.state === 'unreadable') deps.log(`[keeper-host] provider notices already sent are not known: ${read.reason}`);
+        if (read.state === 'unreadable') deps.log(`provider notices already sent are not known: ${read.reason}`);
         memory = parseNoticeMemory(read.state === 'read' ? (read.value as { said?: unknown } | null)?.said : null);
       }
       const nets = health();
       const token = env.TG_OPS_BOT_TOKEN?.trim();
       const chat = env.TG_OPS_CHAT_ID?.trim();
-      for (const n of providerNotices(nets, memory, now())) {
-        deps.log(`[keeper-host] ${n.text}`);
+      for (const n of providerNotices(nets, memory, now(), deps.service)) {
+        deps.log(n.text);
         // With no chat configured the log is where it is said. A post that is
         // not accepted stays due, so the next tick tries it again.
         if (token && chat && !(await post(token, chat, n.text).catch(() => false))) {
-          deps.log('[keeper-host] provider notice not accepted by Telegram; tried again next tick');
+          deps.log('provider notice not accepted by Telegram; tried again next tick');
           continue;
         }
         const { [n.key]: _said, ...rest } = memory;
@@ -72,7 +74,7 @@ export function createProviderWatch(deps: ProviderWatchDeps) {
       store.writeJson(PROVIDERS_FILE, { at: now(), serving, said: memory });
       written = record;
     } catch (err) {
-      deps.log(`[keeper-host] provider record not kept (${(err as NodeJS.ErrnoException)?.code ?? 'error'})`);
+      deps.log(`provider record not kept (${(err as NodeJS.ErrnoException)?.code ?? 'error'})`);
     } finally {
       busy = false;
     }

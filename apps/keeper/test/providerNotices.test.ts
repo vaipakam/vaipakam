@@ -1,5 +1,6 @@
 /** #4921 — what an operator is told about a network's providers, and the machine's record of them. */
 import { describe, expect, it, vi } from 'vitest';
+import { CONFIRM_TEST_MS, createAutoPauseProviderWatch, createAutoPauseTick } from '../host/autoPauseHost';
 import { createHostTick } from '../host/hostTick';
 import { createProviderWatch, readServing } from '../host/providerWatch';
 import { NOTICE_REPEAT_MS, OUTAGE_NOTICE_MS, parseNoticeMemory, providerNotices, servingText, type NoticeMemory } from '../src/providerNotices';
@@ -18,7 +19,7 @@ const said = (kind: 'auth' | 'fault', saidMs = NOW): NoticeMemory => ({ '84532:1
 
 describe('provider notices', () => {
   it('says refused credentials at once, with one provider too', () => {
-    for (const of of [1, 2]) expect(providerNotices([net(AUTH, of)], {}, NOW)[0]?.text).toMatch(new RegExp(`provider 1 of ${of} refused the keeper's credentials`));
+    for (const of of [1, 2]) expect(providerNotices([net(AUTH, of)], {}, NOW)[0]?.text).toMatch(new RegExp(`provider 1 of ${of} refused the credentials it was sent`));
   });
 
   it('says an outage after its time, and only where another provider hides it', () => {
@@ -34,6 +35,25 @@ describe('provider notices', () => {
     // Nothing asked it since: no news.
     expect(providerNotices([net(fault(OUTAGE_NOTICE_MS, NOW))], said('fault'), later)).toEqual([]);
     expect(providerNotices([net(AUTH)], said('fault'), NOW)).toHaveLength(1);
+  });
+
+  it('says at once what an operator must fix, for the service that asks', () => {
+    const other: ProviderOutage = { kind: 'network', why: 'serves another network (chain 1)', sinceMs: NOW, lastMs: NOW };
+    expect(providerNotices([net(other)], {}, NOW, 'Auto-pause watcher')[0]?.text).toMatch(/^Auto-pause watcher network 84532: provider 1 of 2 serves another network \(chain 1\)\. It is not used;/);
+    expect(providerNotices([net({ ...other, kind: 'setting', why: 'is not an http(s) URL in the settings' })], {}, NOW)[0]?.text).toMatch(/provider 1 of 2 is not an http\(s\) URL in the settings\. It is not used; check the entry/);
+  });
+
+  it('says one that keeps changing its fault once per interval', () => {
+    let memory: NoticeMemory = {};
+    let posts = 0;
+    for (let t = NOW; t < NOW + NOTICE_REPEAT_MS; t += 60_000) {
+      const kind = ((t - NOW) / 60_000) % 2 === 0 ? 'auth' : 'fault';
+      for (const n of providerNotices([net({ kind, why: 'x', sinceMs: NOW - OUTAGE_NOTICE_MS, lastMs: t })], memory, t)) {
+        posts++;
+        memory = { [n.key]: n.then! };
+      }
+    }
+    expect(posts).toBe(1);
   });
 
   it('says the end only of one that was said, once it answered', () => {
@@ -103,6 +123,39 @@ describe('the machine\'s provider watch', () => {
     });
     await tick(0, () => {});
     expect(order).toEqual(['watch', 'mode']);
+  });
+
+  it('of the auto-pause watcher tests the confirming pair every few minutes, and looks every minute', async () => {
+    let at = NOW;
+    const asked: string[] = [];
+    const fetchFn = (async (url: RequestInfo | URL) => {
+      asked.push(new URL(String(url instanceof Request ? url.url : url)).hostname);
+      return new Response('', { status: 503 });
+    }) as unknown as typeof fetch;
+    const watch = vi.fn(async () => {});
+    const log: string[] = [];
+    const look = createAutoPauseProviderWatch({ log: (l) => log.push(l), fetchFn, watch, now: () => at });
+    const env = { RPC_BASE_SEPOLIA: 'https://a.one.invalid/SECRETKEY https://b.two.invalid/SECRETKEY', RPC_ARB_SEPOLIA: 'https://a.one.invalid/SECRETKEY' };
+    await look(env);
+    // The network with one provider has no pair to test.
+    expect(new Set(asked)).toEqual(new Set(['a.one.invalid', 'b.two.invalid']));
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatch(/could not be confirmed now/);
+    expect(log[0]).not.toMatch(/SECRETKEY|invalid/);
+    const first = asked.length;
+    at += 60_000;
+    await look(env);
+    expect(asked).toHaveLength(first);
+    at += CONFIRM_TEST_MS;
+    await look(env);
+    expect(asked.length).toBeGreaterThan(first);
+    expect(watch).toHaveBeenCalledTimes(3);
+  });
+
+  it('of the auto-pause watcher runs with no database', async () => {
+    const providerWatch = vi.fn(() => new Promise<void>(() => {}));
+    await createAutoPauseTick({ vars: () => ({ AUTO_PAUSE_PRIVATE_KEY: `0x${'11'.repeat(32)}` }), log: () => {}, providerWatch })();
+    expect(providerWatch).toHaveBeenCalledTimes(1);
   });
 
   it('writes the serving position as text', () => {

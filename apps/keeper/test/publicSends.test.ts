@@ -82,7 +82,8 @@ function providers() {
     const raw = init?.body ?? (input instanceof Request ? await input.text() : '');
     const body = JSON.parse(String(raw)) as { id: number; method: string; params?: unknown[] };
     const at: At = url.includes('one') ? 'A' : 'B';
-    s.asked.push({ at, method: body.method });
+    // The one network check of each provider is not part of a send.
+    if (body.method !== 'eth_chainId') s.asked.push({ at, method: body.method });
     const a = reply(at, body.method, body.params ?? []);
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, ...(a.error ? { error: a.error } : { result: a.result ?? null }) }), {
       status: a.status ?? 200,
@@ -446,9 +447,9 @@ describe('holds on a provider', () => {
     first.release();
     second.release();
     s.down.add('A');
-    await expect(wallet.request({ method: 'eth_chainId' })).rejects.toThrow();
+    await expect(wallet.request({ method: 'eth_estimateGas', params: [{}] } as never)).rejects.toThrow();
     // A hold still in force would refuse this as spent.
-    expect(await wallet.request({ method: 'eth_chainId' })).toBe(`0x${CHAIN.toString(16)}`);
+    expect(await wallet.request({ method: 'eth_estimateGas', params: [{}] } as never)).toBe('0x5208');
     expect(s.asked.at(-1)!.at).toBe('B');
   });
 });

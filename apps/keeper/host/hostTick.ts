@@ -56,7 +56,7 @@ export function createHostTick(deps: HostTickDeps) {
   const privateGate = deps.privateGate ?? createPrivateDbGate();
   const runTick = deps.runTick ?? runKeeperTick;
   const chainOnly = deps.chainOnly ?? createChainOnlyHost({ log: deps.log });
-  const providerWatch = deps.providerWatch ?? createProviderWatch({ log: deps.log });
+  const providerWatch = deps.providerWatch ?? createProviderWatch({ log: (l) => deps.log(`[keeper-host] ${l}`) });
   return async (scheduledTimeMs: number, launch: Launch): Promise<void> => {
     // Rebuilt per tick, as a Worker resolves its bindings per invocation.
     const { env } = buildHostEnv(deps.vars(), deps.fetchFn);

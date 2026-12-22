@@ -32,7 +32,7 @@ import type { VaultSource } from '../src/autoPauseLedger';
 import { getChainConfigs, type Env } from '../src/env';
 import { armEpochFence } from '../src/epochFence';
 import { sendOpsAlert } from '../src/opsAlert';
-import { canConfirm } from '../src/providers';
+import { canConfirm, testConfirmPair, unusableEntries } from '../src/providers';
 import { armSigningGuard, runUnderLeaseFence, SIGNING_GUARD_ALERT_INTERVAL_SEC } from '../src/signingGuard';
 import { trackedPairAssets } from '../src/priceCheckpoint';
 import { snapshotAssets } from '../src/dailyOracleSnapshot';
@@ -41,13 +41,20 @@ import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
 import { autoPauseChain } from './autoPauseChain';
 import { createD1HttpDatabase } from './d1Http';
 import { HOST_SETTINGS } from './hostEnv';
+import { ChainOnlyStore } from './chainOnlyStore';
 import { createPrivateDbGate } from './privateDbGate';
+import { createProviderWatch } from './providerWatch';
 
 export const AUTO_PAUSE_KEY = 'AUTO_PAUSE_PRIVATE_KEY';
 export const AUTO_PAUSE_FLAG = 'AUTO_PAUSE_ENABLED';
 export const AUTO_PAUSE_LEASE = 'auto-pause';
 /** Retired (#4921): a network's own provider list names the second one now. */
 const RETIRED_SECOND_RPC = /^AUTO_PAUSE_SECOND_RPC_/;
+
+/** The unit's own state directory (`StateDirectory=`), for its provider record. */
+export const AUTO_PAUSE_STATE_DIR = '/var/lib/vaipakam-auto-pause';
+/** How often the pair a code change is confirmed with is asked for a read. */
+export const CONFIRM_TEST_MS = 5 * 60_000;
 
 type Vars = Record<string, string | undefined>;
 
@@ -60,6 +67,9 @@ export function autoPauseEnvRefusal(vars: Vars): string | null {
   if (!/^0x[0-9a-fA-F]{64}$/.test(key)) return `${AUTO_PAUSE_KEY} is not a 32-byte hex key`;
   const retired = Object.keys(vars).filter((k) => RETIRED_SECOND_RPC.test(k) && vars[k]);
   if (retired.length > 0) return `${retired.join(', ')} is retired; name that provider second in the network's RPC_ setting, then remove it`;
+  // By name and position: the entry itself may carry a key.
+  const unusable = getChainConfigs(vars as unknown as Env).flatMap((c) => unusableEntries(c.providers).map((p) => `${c.name} provider ${p}`));
+  if (unusable.length > 0) return `not an http(s) URL in the network's RPC setting: ${unusable.join(', ')}`;
   const { refused } = readAutoPauseSettings(vars);
   if (refused.length > 0) return `settings refused: ${refused.join('; ')}`;
   return null;
@@ -254,8 +264,34 @@ export function extraLedgerAssets(chainId: number, settings: { ledgerExtraAssets
   return [...vpfi.filter((a): a is string => typeof a === 'string'), ...listed];
 }
 
+/**
+ * The watcher's look at its providers, one per minute, with no database. A
+ * code change is rare, so the pair that must confirm one is also asked for a
+ * read every {@link CONFIRM_TEST_MS}: a second provider that stopped answering
+ * is known before it is needed.
+ */
+export function createAutoPauseProviderWatch(deps: { log: (line: string) => void; fetchFn?: typeof fetch; watch?: ReturnType<typeof createProviderWatch>; now?: () => number }) {
+  const log = (line: string) => deps.log(`[auto-pause] ${line}`);
+  const watch = deps.watch ?? createProviderWatch({ log, service: 'Auto-pause watcher', store: new ChainOnlyStore(AUTO_PAUSE_STATE_DIR) });
+  const now = deps.now ?? Date.now;
+  let tested = Number.NEGATIVE_INFINITY;
+  return async (vars: Vars): Promise<void> => {
+    if (now() - tested >= CONFIRM_TEST_MS) {
+      tested = now();
+      await Promise.all(
+        getChainConfigs(vars as unknown as Env)
+          .filter((c) => canConfirm(c.providers))
+          // What failed is in the providers' health, which the watch reads.
+          .map((c) => testConfirmPair(c.providers, { timeout: 15_000, retryCount: 1, fetchFn: deps.fetchFn }, c.diamond as Hex, now).catch(() => log(`${c.name}: a code change could not be confirmed now; one of its two providers could not be read`))),
+      );
+    }
+    await watch(vars);
+  };
+}
+
 /** One minute of the watcher. Rebuilt from the environment each time. */
-export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string }) {
+export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string; providerWatch?: ReturnType<typeof createAutoPauseProviderWatch> }) {
+  const providerWatch = deps.providerWatch ?? createAutoPauseProviderWatch({ log: deps.log, fetchFn: deps.fetchFn });
   const gate = createSchemaGate();
   const privateGate = createPrivateDbGate();
   return async (): Promise<void> => {
@@ -265,6 +301,8 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
       deps.log(`[auto-pause] run declined: ${refused}`);
       return;
     }
+    // Before any database is asked, and never waited for: it holds back no pause.
+    void providerWatch(vars);
     const accountId = vars[HOST_SETTINGS.accountId];
     const databaseId = vars[HOST_SETTINGS.databaseId];
     const apiToken = vars[HOST_SETTINGS.apiToken];

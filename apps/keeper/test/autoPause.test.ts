@@ -164,6 +164,9 @@ describe('the watcher key (#4190)', () => {
     const retired = autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, AUTO_PAUSE_SECOND_RPC_84532: 'https://two.invalid/SECRET' });
     expect(retired).toMatch(/AUTO_PAUSE_SECOND_RPC_84532 is retired/);
     expect(retired).not.toMatch(/SECRET\b|invalid/);
+    const unusable = autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, RPC_BASE_SEPOLIA: 'https://one.invalid two.invalid/SECRET' });
+    expect(unusable).toMatch(/not an http\(s\) URL in the network's RPC setting: .+ provider 2$/);
+    expect(unusable).not.toMatch(/SECRET\b|invalid/);
     expect(autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: '0x12' })).toMatch(/32-byte/);
     expect(autoPauseEnvRefusal({ AUTO_PAUSE_PRIVATE_KEY: KEY, AUTO_PAUSE_ROOM_FLOOR_BPS: '0' })).toMatch(/settings refused/);
     expect(relayerEnvRefusal({ SAFETY_RELAYER_PRIVATE_KEY: KEY, AUTO_PAUSE_PRIVATE_KEY: KEY })).toMatch(/AUTO_PAUSE_PRIVATE_KEY/);

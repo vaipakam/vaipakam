@@ -53,7 +53,7 @@ import {
 import { resolveOpsAlert, sendOpsAlert } from '../src/opsAlert';
 import { MIN_COUNT_ANSWERS, NONCE_CHECK_RPCS_VAR, readNonceCheckRpcs } from '../src/nonceTakeover';
 import { LEASE_NAME } from '../src/runnerLease';
-import { providerChainProblems, rpcChainProblem } from '../src/providers';
+import { providerChainProblems, providerCompanies, providerCompany, rpcChainProblem } from '../src/providers';
 import { switchStates } from '../src/tick';
 import { buildHostEnv } from './hostEnv';
 import { checkPrivateDb } from './privateDbGate';
@@ -94,8 +94,9 @@ export interface ReadinessFacts {
   holderSigner: string | null;
   /**
    * Each network this machine has an RPC for: that RPC's problem, and how many
-   * of the RPCs a takeover reads nonces from answered for the right chain (its
-   * own plus its `NONCE_CHECK_RPCS` entries), with what the others said.
+   * companies among the providers a takeover reads nonces from answered for the
+   * right chain (its own plus its `NONCE_CHECK_RPCS` entries), with what the
+   * others said.
    */
   networks: {
     id: number;
@@ -158,14 +159,14 @@ export function assessReadiness(f: ReadinessFacts): ReadinessVerdict {
   // A takeover whose Diamond is not the indexer's would hold the lease and run
   // no pass at all (keeperEpoch.adoptKeeperDeployments declines the tick).
   for (const n of f.networks) if (n.deploymentProblem !== null) problems.push(`${n.name} (${n.id}): ${n.deploymentProblem}`);
-  // A takeover signs nothing on a network until MIN_COUNT_ANSWERS RPCs give
+  // A takeover signs nothing on a network until MIN_COUNT_ANSWERS companies give
   // the key's nonce counts (nonceTakeover.ts), so fewer is not ready.
   if (f.nonceCheckUnread !== null) problems.push(`${NONCE_CHECK_RPCS_VAR} unreadable: ${f.nonceCheckUnread}`);
   else {
     for (const n of f.networks) {
       if (n.countAnswers < MIN_COUNT_ANSWERS) {
         problems.push(
-          `${n.name} (${n.id}): ${n.countAnswers} RPC(s) answer for the nonce takeover, it needs ${MIN_COUNT_ANSWERS}${
+          `${n.name} (${n.id}): ${n.countAnswers} provider(s) answer for the nonce takeover, it needs ${MIN_COUNT_ANSWERS} from different companies${
             n.checkProblems.length > 0 ? ` (${n.checkProblems.join(', ')})` : ` (add ${NONCE_CHECK_RPCS_VAR} entries)`
           }`,
         );
@@ -295,7 +296,8 @@ export async function gatherReadiness(
       // Entries are named by position, never by URL: a URL can carry a key.
       const extraProblems = await Promise.all(extra.map((url) => rpcChainProblem(url, c.id, deps.fetchFn)));
       const checkProblems = extraProblems.flatMap((p, i) => (p === null ? [] : [`check RPC ${i + 1} ${p}`]));
-      const countAnswers = (problem === null ? 1 : 0) + extraProblems.filter((p) => p === null).length;
+      const said = [...own, ...extraProblems];
+      const countAnswers = new Set([...providerCompanies(c.providers), ...extra.map(providerCompany)].filter((_, i) => said[i] === null)).size;
       let deploymentProblem: string | null = null;
       try {
         const adopted = await indexerAdoptedFor({ DB: db.shared }, c.id);

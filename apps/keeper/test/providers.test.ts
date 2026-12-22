@@ -23,6 +23,8 @@ import {
   resetProviderHealth,
   sendTransport,
   staleHeadSeconds,
+  testConfirmPair,
+  unusableEntries,
 } from '../src/providers';
 import { isDefinitiveRejection } from '../src/submissionQueue';
 import { SubrequestBudgetExhausted } from '../src/subrequestBudget';
@@ -36,23 +38,27 @@ const ADDR = '0x00000000000000000000000000000000000000d1';
 type Answer = { result?: unknown; error?: { code: number; message: string }; status?: number; throws?: unknown };
 type Call = { at: 'A' | 'B'; method: string; params: unknown[] };
 
-/** A fetch serving both providers; `answer` decides each request. */
-function net(answer: (c: Call) => Answer) {
+/** A fetch serving both providers; `answer` decides each request. What each
+ *  one says to the network check is `identity`'s, counted apart in `checks`. */
+function net(answer: (c: Call) => Answer, identity: (at: Call['at']) => Answer = () => ({ result: `0x${CHAIN.toString(16)}` })) {
   const calls: Call[] = [];
+  const checks: Call['at'][] = [];
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const raw = init?.body ?? (input instanceof Request ? await input.text() : '');
     const body = JSON.parse(String(raw)) as { id: number; method: string; params?: unknown[] };
     const c: Call = { at: url.includes('one') ? 'A' : 'B', method: body.method, params: body.params ?? [] };
-    calls.push(c);
-    const a = answer(c);
+    const check = c.method === 'eth_chainId';
+    if (check) checks.push(c.at);
+    else calls.push(c);
+    const a = check ? identity(c.at) : answer(c);
     if (a.throws) throw a.throws;
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, ...(a.error ? { error: a.error } : { result: a.result ?? null }) }), {
       status: a.status ?? 200,
       headers: { 'content-type': 'application/json' },
     });
   }) as unknown as typeof fetch;
-  return { calls, options: { fetchFn, retryCount: 0 } };
+  return { calls, checks, options: { fetchFn, retryCount: 0 } };
 }
 
 const two = () => parseProviderList(CHAIN, `${A} ${B}`)!;
@@ -241,6 +247,87 @@ describe('logs', () => {
   });
 });
 
+describe('the network check', () => {
+  const block = (n: number) => ({ number: hex(n), timestamp: hex(Math.floor(clock / 1000)), transactions: [] });
+  const wrong = (at: Call['at']): Answer => ({ result: hex(at === 'B' ? 1 : CHAIN) });
+  const outage = (i: number) => networkHealth()[0]!.providers[i]!.outage;
+
+  it('is made once per provider, also for reads made together', async () => {
+    const n = net(() => ({ result: hex(5) }));
+    const list = two();
+    const c = readSession(list, n.options, now).client;
+    await Promise.all([c.getBalance({ address: ADDR }), c.getBalance({ address: ADDR })]);
+    await readSession(list, n.options, now).client.getBalance({ address: ADDR });
+    expect(n.checks).toEqual(['A']);
+  });
+
+  it('keeps a provider of another network from serving, and its head from counting', async () => {
+    let down = true;
+    const n = net(
+      (c) => (c.at === 'B' ? { result: c.method === 'eth_blockNumber' ? hex(9_000_000) : block(9_000_000) } : down ? { status: 503 } : { result: c.method === 'eth_blockNumber' ? hex(100) : block(100) }),
+      wrong,
+    );
+    const list = two();
+    const head = () => readSession(list, n.options, now).client.getBlockNumber({ cacheTime: 0 });
+    await expect(head()).rejects.toThrow();
+    await expect(head()).rejects.toThrow(/provider 2 serves another network \(chain 1\)/);
+    expect(n.calls.map((c) => c.at)).toEqual(['A']);
+    expect(recordedHead(CHAIN, now())).toBeNull();
+    expect(outage(1)).toMatchObject({ kind: 'network' });
+    down = false;
+    clock += FAULT_REST_MS;
+    // The right provider is not behind anything, and takes over again.
+    expect(await head()).toBe(100n);
+    expect(await readSession(list, n.options, now).decision().getBlockNumber({ cacheTime: 0 })).toBe(100n);
+    expect(n.calls.every((c) => c.at === 'A')).toBe(true);
+  });
+
+  it('hands no signed transaction to a provider of another network', async () => {
+    const n = net(() => ({ result: '0x' }), () => ({ result: hex(1) }));
+    const wallet = createWalletClient({ transport: sendTransport(two(), n.options) });
+    await expect(wallet.sendRawTransaction({ serializedTransaction: '0x01' })).rejects.toThrow();
+    expect(n.calls).toEqual([]);
+  });
+
+  it.each([
+    ['an error', { error: { code: -32601, message: 'no such method' } }],
+    ['no chain id', { result: null }],
+    ['text', { result: 'SECRETKEY' }],
+  ] as [string, Answer][])('answered with %s, counts as a fault that passes', async (_n, said) => {
+    let bad = true;
+    const n = net(() => ({ result: hex(1) }), () => (bad ? said : { result: hex(CHAIN) }));
+    const list = parseProviderList(CHAIN, A)!;
+    const read = () => readSession(list, n.options, now).client.getBalance({ address: ADDR });
+    await expect(read()).rejects.toThrow(/provider 1 gave no chain id/);
+    expect(n.calls).toEqual([]);
+    expect(outage(0)).toMatchObject({ kind: 'fault', why: 'gave no chain id' });
+    bad = false;
+    expect(await read()).toBe(1n);
+  });
+
+  it('the keeper\'s own budget refusing it is not the provider\'s fault', async () => {
+    const n = net(() => ({ result: hex(1) }), () => ({ throws: new SubrequestBudgetExhausted('spent') }));
+    const list = two();
+    await expect(readSession(list, n.options, now).client.getBalance({ address: ADDR })).rejects.toThrow();
+    expect(networkHealth()).toEqual([]);
+    expect(n.checks).toEqual(['A']);
+  });
+
+  it('an entry that is no URL is never asked, named by position, and never confirms', async () => {
+    const list = parseProviderList(CHAIN, `one.invalid/SECRETKEY1 ${B}`)!;
+    expect(unusableEntries(list)).toEqual([1]);
+    expect(canConfirm(list)).toBe(false);
+    const n = net(() => ({ result: hex(1) }));
+    const read = () => readSession(list, n.options, now).client.getBalance({ address: ADDR });
+    const err = await read().catch((e: Error) => e);
+    expect(String(err)).toMatch(/provider 1 is not an http\(s\) URL/);
+    expect(JSON.stringify(networkHealth()) + String(err)).not.toMatch(/SECRETKEY|invalid/);
+    expect(await read()).toBe(1n);
+    expect(n.calls.map((c) => c.at)).toEqual(['B']);
+    expect(canConfirm(parseProviderList(CHAIN, `one.invalid/SECRETKEY1 ${A} ${B}`)!)).toBe(true);
+  });
+});
+
 describe('a confirm read', () => {
   const block = (at: number, ageSec = 0) => ({ number: hex(at), timestamp: hex(Math.floor(clock / 1000) - ageSec), transactions: [] });
   const world = (heads = { A: 210, B: 207 }, over: (c: Call) => Answer | undefined = () => undefined) =>
@@ -275,6 +362,17 @@ describe('a confirm read', () => {
     expect(canConfirm(three)).toBe(true);
     expect(await confirmRead(three, n.options, ask, now)).toMatchObject({ positions: [1, 3] });
   });
+
+  it('is tested with a contract known to be there, and what keeps a side from it is that provider\'s fault', async () => {
+    const code = (b: Answer) => world(undefined, (c) => (c.method === 'eth_getCode' ? (c.at === 'A' ? { result: '0x60' } : b) : undefined));
+    await testConfirmPair(two(), code({ result: '0x60' }).options, ADDR, now);
+    expect(networkHealth()[0]!.providers.map((p) => p.outage)).toEqual([null, null]);
+    for (const bad of [{ result: '0x' }, { error: { code: -32000, message: 'header not found' } }, { status: 503 }] as Answer[]) {
+      resetProviderHealth();
+      await expect(testConfirmPair(two(), code(bad).options, ADDR, now)).rejects.toThrow();
+      expect(networkHealth()[0]!.providers.map((p) => p.outage?.kind ?? null)).toEqual([null, 'fault']);
+    }
+  });
 });
 
 describe('the health kept for the operator', () => {
@@ -297,6 +395,26 @@ describe('the health kept for the operator', () => {
     await ask();
     expect(networkHealth()[0]!.providers[0]!.outage).toBeNull();
     expect(JSON.stringify(networkHealth())).not.toMatch(/SECRETKEY|invalid/);
+  });
+
+  it('takes no word from a request the keeper\'s own budget refused', async () => {
+    let said: Answer = { status: 401 };
+    let spent = false;
+    const n = net(() => (spent ? { throws: new SubrequestBudgetExhausted('spent') } : said));
+    const list = parseProviderList(CHAIN, A)!;
+    const ask = () => readSession(list, n.options, now).client.getBalance({ address: ADDR }).catch(() => {});
+    said = { result: hex(1) };
+    await ask();
+    said = { status: 401 };
+    await ask();
+    clock += AUTH_REST_MS + OUTAGE_QUIET_MS;
+    spent = true;
+    await ask();
+    expect(networkHealth()[0]!.providers[0]).toMatchObject({ outage: { kind: 'auth' }, answeredMs: T0 });
+    spent = false;
+    said = { result: hex(1) };
+    await ask();
+    expect(networkHealth()[0]!.providers[0]!.outage).toBeNull();
   });
 });
 
@@ -401,7 +519,7 @@ describe('sends and readiness', () => {
   }
 
   it('checks each served provider\'s chain id, in order', async () => {
-    const n = net((c) => ({ result: c.at === 'A' ? hex(CHAIN) : hex(1) }));
+    const n = net(() => ({}), (at) => ({ result: at === 'A' ? hex(CHAIN) : hex(1) }));
     expect(await providerChainProblems(two(), CHAIN, n.options.fetchFn)).toEqual([null, 'names chain 1']);
   });
 });

@@ -18,7 +18,7 @@ import { armSubmissionRoutes, describeSubmissionRoutes, readSubmissionRoutes } f
 import { armSigningGuard, signGuarded, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
 import { sendOpsAlert } from './opsAlert';
 import { d1NonceReservations } from './privateNonce';
-import { readClient, sendTransport } from './providers';
+import { sendTransport } from './providers';
 import { d1PrivateSendRecords } from './privateRebroadcast';
 import { privateRouteEvents, runPrivateRebroadcast } from './privateRouteOps';
 import {
@@ -297,7 +297,6 @@ export async function runKeeperTick(
       // or unusable sends nothing, so it has nothing to reconcile.
       const accounts = signingAccounts(key.account, resolveSenderPool(resolved));
       const byAddress = new Map(accounts.map((a) => [a.address, a]));
-      const own = readClient(network.providers);
       return runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), () =>
         reconcileAccounts([...byAddress.keys()], (address) => {
           const account = byAddress.get(address)!;
@@ -305,7 +304,7 @@ export async function runKeeperTick(
           return reconcileNetwork({
             chainId: network.id,
             address,
-            countReaders: countReadersFor(own, checkRpcs),
+            countReaders: countReadersFor(network.providers, checkRpcs),
             reservations,
             fillNonce: (nonce) =>
               fillWithCancel(

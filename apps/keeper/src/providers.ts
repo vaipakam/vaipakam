@@ -57,7 +57,7 @@ import { SubrequestBudgetExhausted } from './subrequestBudget';
 /** How long a provider rests after a transport fault or a lagging head. */
 export const FAULT_REST_MS = 60_000;
 
-/** How long a provider rests after refusing the keeper's credentials. */
+/** How long a provider rests when only an operator can fix it ({@link FaultKind}). */
 export const AUTH_REST_MS = 15 * 60_000;
 
 /** An outage ends once its provider answers this long after its last fault. */
@@ -148,6 +148,34 @@ export function parseProviderList(chainId: number, raw: string | undefined): Pro
   return ProviderList.build(chainId, urls);
 }
 
+/** The host of a provider URL, or null when the entry is no http(s) URL. */
+function hostOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The company a provider URL belongs to, or null when it is no http(s) URL.
+ *  Two URLs of one company are one voice wherever two must agree. */
+export function providerCompany(url: string): string | null {
+  const host = hostOf(url);
+  return host === null ? null : providerDomain(host).toLowerCase();
+}
+
+/** {@link providerCompany} of each entry, in order. */
+export function providerCompanies(list: ProviderList): (string | null)[] {
+  return urls(list).map(providerCompany);
+}
+
+/** The entries of `list` that are no http(s) URL, as 1-based positions. None
+ *  is ever asked: it counts as a provider that cannot serve. */
+export function unusableEntries(list: ProviderList): number[] {
+  return urls(list).flatMap((u, i) => (hostOf(u) === null ? [i + 1] : []));
+}
+
 function urls(list: ProviderList): readonly string[] {
   const u = urlsOf.get(list);
   if (!u || u.length === 0) throw new Error(`${list}: no provider`);
@@ -156,7 +184,14 @@ function urls(list: ProviderList): readonly string[] {
 
 // ─── Health, shared by every session in the process ─────────────────
 
-type Rest = { untilMs: number; kind: 'fault' | 'auth'; why: string };
+/**
+ * What keeps a provider from serving. `fault` passes by itself; the others
+ * need an operator, and rest the provider for longer: it refused the keeper's
+ * credentials (`auth`), it serves another network (`network`), or its entry
+ * is no URL (`setting`).
+ */
+export type FaultKind = 'fault' | 'auth' | 'network' | 'setting';
+type Rest = { untilMs: number; kind: FaultKind; why: string };
 
 const rests = new Map<string, Rest>();
 const heads = new Map<number, { block: bigint; atMs: number }>();
@@ -171,6 +206,8 @@ export interface ProviderOutage {
 const outages = new Map<string, ProviderOutage>();
 /** When each provider last answered. */
 const answered = new Map<string, number>();
+/** The providers that named their network's own chain id, by network and URL. */
+const identified = new Set<string>();
 /** Per network: how many providers it has, and the one that answered last. */
 const serving = new Map<number, { index: number; of: number }>();
 
@@ -206,6 +243,7 @@ export function resetProviderHealth(): void {
   heads.clear();
   outages.clear();
   answered.clear();
+  identified.clear();
   serving.clear();
 }
 
@@ -216,11 +254,11 @@ function restKey(chainId: number, position: number): string {
 function rest(list: ProviderList, index: number, kind: Rest['kind'], why: string, now: number): void {
   const { chainId } = list;
   const key = restKey(chainId, index);
-  rests.set(key, { untilMs: now + (kind === 'auth' ? AUTH_REST_MS : FAULT_REST_MS), kind, why });
+  rests.set(key, { untilMs: now + (kind === 'fault' ? FAULT_REST_MS : AUTH_REST_MS), kind, why });
   const prior = outages.get(key);
   // Nothing is known of a provider nobody asked for a while: a fault after
-  // such a gap starts its own outage. Refused credentials rest for longer.
-  const gapMs = prior?.kind === 'auth' ? AUTH_REST_MS + OUTAGE_QUIET_MS : OUTAGE_QUIET_MS;
+  // such a gap starts its own outage. What needs an operator rests for longer.
+  const gapMs = prior && prior.kind !== 'fault' ? AUTH_REST_MS + OUTAGE_QUIET_MS : OUTAGE_QUIET_MS;
   outages.set(key, { kind, why, sinceMs: prior && now - prior.lastMs <= gapMs ? prior.sinceMs : now, lastMs: now });
   serving.set(chainId, { index: serving.get(chainId)?.index ?? -1, of: list.served });
 }
@@ -236,8 +274,8 @@ function noteAnswer(list: ProviderList, index: number, now: number): void {
 
 /**
  * The provider a new session binds to: the first in order that is not
- * resting. With every provider resting, the one whose rest ends first (a
- * credentials rest last): trying it beats refusing every read, and a pass
+ * resting. With every provider resting, the one whose rest ends first (one
+ * that needs an operator last): trying it beats refusing every read, and a pass
  * skips by its own reason when it fails again.
  */
 function pick(list: ProviderList, now: number): number {
@@ -247,7 +285,7 @@ function pick(list: ProviderList, now: number): number {
   for (let i = 0; i < n; i++) {
     const r = rests.get(restKey(list.chainId, i));
     if (!r || r.untilMs <= now) return i;
-    const score = r.untilMs + (r.kind === 'auth' ? AUTH_REST_MS : 0);
+    const score = r.untilMs + (r.kind === 'fault' ? 0 : AUTH_REST_MS);
     if (score < bestScore) {
       bestScore = score;
       best = i;
@@ -283,8 +321,9 @@ export class ProviderFault extends Error {
   readonly chainId: number;
   /** 1-based. */
   readonly position: number;
-  readonly kind: 'lagging' | 'spent';
-  constructor(chainId: number, index: number, kind: ProviderFault['kind'], why: string, cause?: unknown) {
+  /** `unidentified`: it did not say which network it serves. */
+  readonly kind: 'lagging' | 'spent' | 'unidentified' | 'network' | 'setting';
+  constructor(chainId: number, index: number, kind: ProviderFault['kind'], readonly why: string, cause?: unknown) {
     super(`network ${chainId} provider ${index + 1} ${why}`, cause === undefined ? undefined : { cause });
     this.name = 'ProviderFault';
     this.chainId = chainId;
@@ -297,15 +336,25 @@ export class ProviderFault extends Error {
   }
 }
 
-type Classified = { kind: 'answer' } | { kind: 'fault' | 'auth'; why: string };
+type Classified = { kind: 'answer' } | { kind: FaultKind; why: string };
 
-/** Transport fault, credentials fault, or not the provider's fault: the
+/** Whether the keeper's own subrequest budget refused the request, so it never left. */
+export function overBudget(err: unknown): boolean {
+  for (let e: unknown = err, i = 0; e && i < 8; e = (e as { cause?: unknown }).cause, i += 1) {
+    if (e instanceof SubrequestBudgetExhausted) return true;
+  }
+  return false;
+}
+
+/** Why the provider cannot serve, or not the provider's fault: the
  *  chain's answer, or a request the keeper's own subrequest budget refused
  *  before it left (viem reports that as a failed connection). */
 export function classifyProviderError(err: unknown): Classified {
-  if (!(err instanceof Error)) return { kind: 'answer' };
-  for (let e: unknown = err, i = 0; e && i < 8; e = (e as { cause?: unknown }).cause, i += 1) {
-    if (e instanceof SubrequestBudgetExhausted) return { kind: 'answer' };
+  if (!(err instanceof Error) || overBudget(err)) return { kind: 'answer' };
+  if (err instanceof ProviderFault) {
+    if (err.kind === 'network' || err.kind === 'setting') return { kind: err.kind, why: err.why };
+    if (err.kind === 'unidentified') return { kind: 'fault', why: err.why };
+    return { kind: 'answer' };
   }
   if (err.name === 'TimeoutError') return { kind: 'fault', why: 'timed out' };
   if (err.name === 'LimitExceededRpcError') return { kind: 'fault', why: 'answered "limit exceeded"' };
@@ -377,6 +426,8 @@ class Binding {
   readonly #requests = new Map<number, RequestFn>();
   /** The highest head each provider gave this session. */
   readonly #heads = new Map<number, bigint>();
+  /** The network checks under way, so requests made together share one. */
+  readonly #checks = new Map<number, Promise<void>>();
 
   constructor(
     readonly list: ProviderList,
@@ -421,16 +472,15 @@ class Binding {
     if (this.held === index) this.held = null;
   }
 
-  /** Rests a provider that serves an old head, and returns the refusal. */
+  /** Rests a provider that answers from an old or missing state, and returns the refusal. */
   lagging(index: number, why: string): ProviderFault {
     rest(this.list, index, 'fault', why, this.now());
     this.release(index);
     return new ProviderFault(this.list.chainId, index, 'lagging', why);
   }
 
-  /** One request on one named provider. A fault rests it; the error is the provider's own. */
-  async ask(index: number, asked: Request): Promise<unknown> {
-    const args = ownFigures(asked);
+  /** The provider's own transport. */
+  #provider(index: number): RequestFn {
     let request = this.#requests.get(index);
     if (!request) {
       const transport = http(urls(this.list)[index], this.options)({});
@@ -442,14 +492,59 @@ class Binding {
       request = (a) => (isSend(a.method) ? send(a, { retryCount: 0 }) : send(a));
       this.#requests.set(index, request);
     }
+    return request;
+  }
+
+  /**
+   * Nothing a provider says counts, and nothing is sent to it, before it named
+   * this network's chain id once in this process. An answer from another
+   * network would otherwise pass for this one's: its head would make every
+   * right provider look behind.
+   */
+  #identify(index: number): Promise<void> | undefined {
+    const url = urls(this.list)[index]!;
+    const { chainId } = this.list;
+    if (hostOf(url) === null) throw new ProviderFault(chainId, index, 'setting', 'is not an http(s) URL in the settings');
+    const key = `${chainId} ${url}`;
+    if (identified.has(key)) return undefined;
+    let check = this.#checks.get(index);
+    if (!check) {
+      check = this.#chainIdOf(index).then((got) => {
+        if (got !== BigInt(chainId)) throw new ProviderFault(chainId, index, 'network', `serves another network (chain ${got})`);
+        identified.add(key);
+      });
+      check = check.finally(() => this.#checks.delete(index));
+      this.#checks.set(index, check);
+    }
+    return check;
+  }
+
+  async #chainIdOf(index: number): Promise<bigint> {
+    let got: unknown;
     try {
-      const result = await request(args);
+      got = await this.#provider(index)({ method: 'eth_chainId' });
+    } catch (err) {
+      if (classifyProviderError(err).kind !== 'answer' || overBudget(err)) throw err;
+      throw new ProviderFault(this.list.chainId, index, 'unidentified', 'gave no chain id', err);
+    }
+    if (typeof got !== 'string' || !/^0x[0-9a-fA-F]{1,16}$/.test(got)) throw new ProviderFault(this.list.chainId, index, 'unidentified', 'gave no chain id');
+    return BigInt(got);
+  }
+
+  /** One request on one named provider. A fault rests it; the error is the provider's own. */
+  async ask(index: number, asked: Request): Promise<unknown> {
+    const args = ownFigures(asked);
+    try {
+      await this.#identify(index);
+      const result = await this.#provider(index)(args);
       noteAnswer(this.list, index, this.now());
       return result;
     } catch (err) {
       const c = classifyProviderError(err);
-      if (c.kind === 'answer') noteAnswer(this.list, index, this.now());
-      else {
+      if (c.kind === 'answer') {
+        // One the keeper itself refused says nothing about the provider.
+        if (!overBudget(err)) noteAnswer(this.list, index, this.now());
+      } else {
         rest(this.list, index, c.kind, c.why, this.now());
         this.release(index);
         // After the signature nothing holds the attempt, but a further send
@@ -820,14 +915,32 @@ export type Confirmation<T> =
   | { kind: 'one-provider' }
   | { kind: 'read'; block: bigint; answers: readonly [T, T]; positions: readonly [number, number] };
 
-/** The first pair of `list` run by two companies, those not resting first; null when there is none. */
+/** The first pair of `list` run by two companies, those not resting first; null when there is none. An entry that is no URL is no provider. */
 function differentPair(list: ProviderList, now: number): readonly [number, number] | null {
-  const domains = urls(list).map((u) => providerDomain(new URL(u).hostname).toLowerCase());
+  const domains = providerCompanies(list);
   const resting = (i: number): boolean => (rests.get(restKey(list.chainId, i))?.untilMs ?? 0) > now;
-  const order = domains.map((_, i) => i).sort((a, b) => Number(resting(a)) - Number(resting(b)) || a - b);
-  const first = order[0]!;
-  const second = order.find((i) => domains[i] !== domains[first]);
-  return second === undefined ? null : [first, second];
+  const order = domains
+    .map((_, i) => i)
+    .filter((i) => domains[i] !== null)
+    .sort((a, b) => Number(resting(a)) - Number(resting(b)) || a - b);
+  const [first] = order;
+  const second = order.find((i) => domains[i] !== domains[first!]);
+  return first === undefined || second === undefined ? null : [first, second];
+}
+
+/** A client that asks the provider at `index` alone, whatever happens to it. */
+function pinnedClient(list: ProviderList, index: number, options: ProviderTransportOptions | undefined, now: () => number): PublicClient {
+  const session = new Binding(list, options, now, new AttemptState(list.chainId, index));
+  return createPublicClient({ transport: transportOf(session.request, undefined, session) }) as PublicClient;
+}
+
+/**
+ * One client per usable provider, each with its company, for a question whose
+ * answers must be counted by who gave them. A session's client cannot serve
+ * there: it may be answered by any provider of the list.
+ */
+export function clientPerProvider(list: ProviderList, options?: ProviderTransportOptions, now: () => number = Date.now): { client: PublicClient; company: string }[] {
+  return providerCompanies(list).flatMap((company, index) => (company === null ? [] : [{ client: pinnedClient(list, index, options, now), company }]));
 }
 
 /** Whether a confirm read over `list` has two different providers to ask. */
@@ -848,15 +961,37 @@ export async function confirmRead<T>(
 ): Promise<Confirmation<T>> {
   const pair = differentPair(list, now());
   if (pair === null) return { kind: 'one-provider' };
-  const [a, b] = pair.map((index) => {
-    const session = new Binding(list, options, now, new AttemptState(list.chainId, index));
-    return createPublicClient({ transport: transportOf(session.request, undefined, session) }) as PublicClient;
-  }) as [PublicClient, PublicClient];
+  const [a, b] = pair.map((index) => pinnedClient(list, index, options, now)) as [PublicClient, PublicClient];
   // A decision's pin carries the head rules: recent, and not behind.
   const [headA, headB] = await Promise.all([a, b].map((c) => decisionOn(c)!.getBlockNumber({ cacheTime: 0 })));
   const block = headA! < headB! ? headA! : headB!;
   const answers = await Promise.all([question(a, block), question(b, block)]);
   return { kind: 'read', block, answers, positions: [pair[0] + 1, pair[1] + 1] };
+}
+
+/**
+ * A confirm read made only to learn whether the pair still answers: each side
+ * reads `contract`'s code at the common block. Whatever keeps a side from it
+ * counts as that provider's fault, also an answer that it cannot: a contract
+ * known to be there has code. Throws as {@link confirmRead} does.
+ */
+export async function testConfirmPair(list: ProviderList, options: ProviderTransportOptions | undefined, contract: Hex, now: () => number = Date.now): Promise<void> {
+  await confirmRead(
+    list,
+    options,
+    async (client, blockNumber) => {
+      const session = sessionOf(client)!;
+      const index = session.position();
+      let code: Hex | undefined;
+      try {
+        code = await client.getCode({ address: contract, blockNumber });
+      } catch (err) {
+        if (err instanceof ProviderFault || classifyProviderError(err).kind !== 'answer' || overBudget(err)) throw err;
+      }
+      if (code === undefined) throw session.lagging(index, 'cannot read a known contract at a recent block');
+    },
+    now,
+  );
 }
 
 /** How long a readiness check waits for an endpoint's chain id. */
