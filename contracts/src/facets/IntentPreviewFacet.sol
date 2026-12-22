@@ -205,8 +205,8 @@ contract IntentPreviewFacet {
             );
         }
         if (
-            LibVaipakam.openingScreenFlags(s.offers[counterpartyOfferId].creator)
-            || LibVaipakam.openingScreenFlags(boHolder)
+            LibVaipakam.openingScreenBlocks(s.offers[counterpartyOfferId].creator)
+            || LibVaipakam.openingScreenBlocks(boHolder)
             || s.offerConsumedBySale[counterpartyOfferId]
             || kycBlocked
         ) {

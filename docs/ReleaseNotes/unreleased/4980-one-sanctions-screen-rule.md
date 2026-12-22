@@ -23,7 +23,8 @@ set, and the launch check and the testnet setup ask the same of it.
 
 Adopting tokens into a vault asks the whole screen about the named source; only
 a flag from the own list bans the vault. In a sale of collateral, a flag on an
-earlier holder counts only before the offer has become a loan; after that the
+earlier holder counts only before the offer has become a loan (the seller and the
+holder of the offer's token are both screened then, and both are kept in sync); after that the
 current holder is the one screened.
 
 ProfileFacet has a new public read, `openingSanctionsStatus`, that answers the

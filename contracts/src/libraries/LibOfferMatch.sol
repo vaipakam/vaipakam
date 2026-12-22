@@ -80,7 +80,7 @@ library LibOfferMatch {
         // would succeed at this block. Appended last to keep every prior
         // ordinal ABI-stable.
         Paused,                   // diamond globally paused (whenNotPaused)
-        Sanctioned,               // `matcher` flagged by the sanctions oracle → SanctionedAddress(matcher)
+        Sanctioned,               // the opening screen refuses `matcher`: flagged → SanctionedAddress(matcher), unreadable → SanctionsOracleUnavailable
         MatcherDisabled,          // partialFillEnabled OFF → FunctionDisabled(3)
         // #2727 — the two offers differ on a lifecycle term the loan carries
         // (full-term vs pro-rata interest, partial repay, prepay listing, the
@@ -189,7 +189,7 @@ library LibOfferMatch {
     enum IntentError {
         Ok,
         Paused,                  // diamond globally paused (whenNotPaused)
-        Sanctioned,              // solver or lender flagged by the sanctions oracle
+        Sanctioned,              // the opening screen refuses the solver or the lender: flagged, or it cannot be read
         MatcherDisabled,         // partialFillEnabled OFF  → FunctionDisabled(3)
         IntentDisabled,          // lenderIntentEnabled OFF → FunctionDisabled(4)
         AggregatorPaused,        // aggregator-adapter intent frozen (#633)
@@ -1011,8 +1011,8 @@ library LibOfferMatch {
         //    body checks) so each failure maps to the precise on-chain revert. ──
         if (LibPausable.paused()) return _intentFail(res, IntentError.Paused);
         if (
-            LibVaipakam.openingScreenFlags(solver) ||
-            LibVaipakam.openingScreenFlags(lender)
+            LibVaipakam.openingScreenBlocks(solver) ||
+            LibVaipakam.openingScreenBlocks(lender)
         ) return _intentFail(res, IntentError.Sanctioned);
         if (!s.protocolCfg.partialFillEnabled) {
             return _intentFail(res, IntentError.MatcherDisabled);

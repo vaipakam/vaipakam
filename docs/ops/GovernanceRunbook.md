@@ -646,7 +646,7 @@ even for the gap between the deploy and the handover.
    the Timelock executed any call, since, re-run `handover-gate`). It
    broadcasts nothing. The requirements:
    - a treasury (`getTreasury()`, the current vault code's `TREASURY`, non-zero);
-   - a sanctions oracle that answers `isSanctioned`;
+   - a sanctions oracle that answers `isSanctioned` and `listedByOwnList`;
    - the declared WETH, an 18-decimal token contract, which the Diamond's
      own oracle prices from the ETH reference feed right now;
    - an enabled swap adapter that answers `adapterName()`;
