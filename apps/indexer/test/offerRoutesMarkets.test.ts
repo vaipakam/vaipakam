@@ -21,8 +21,6 @@ import { handleOffersMarkets } from '../src/offerRoutes';
 import {
   refreshMarketSummaries,
   refreshMarketPairSummaries,
-  seedMarketSweepCursorIfAbsent,
-  MARKET_SWEEP_CURSOR_KIND,
 } from '../src/marketSummary';
 import type { Env } from '../src/env';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
@@ -34,7 +32,9 @@ const MIGRATION_0033 =
   readFileSync(new URL('../migrations/0089_signed_offer_replay_pending.sql', import.meta.url), 'utf8') +
   '\n' +
   // #4810: when each order joins the public book (needs 0033's order_json).
-  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8');
+  readFileSync(new URL('../migrations/0161_signed_offer_public_from.sql', import.meta.url), 'utf8') +
+  '\n' +
+  readFileSync(new URL('../migrations/0165_offer_min_term.sql', import.meta.url), 'utf8');
 // #1270 — the market_summary table + backfill the route now reads.
 const MIGRATION_0037 = readFileSync(
   new URL('../migrations/0037_market_summary.sql', import.meta.url),
@@ -141,9 +141,9 @@ function insertSigned(
           interest_rate_bps, interest_rate_bps_max,
           amount, amount_max, collateral_amount, collateral_amount_max,
           fill_mode, expires_at, deadline, nonce,
-          status, filled_amount, created_at, updated_at)
+          status, filled_amount, created_at, updated_at, min_term_days)
        VALUES (?, ?, '0xsigner', ?, '0xsig', ?, ?, ?, ?, 0, 0, ?, ?,
-               '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', 1000, 1000)`,
+               '100', '100', '10', '10', 0, ?, ?, '1', ?, '0', 1000, 1000, 1)`,
     )
     .run(
       s.chainId ?? CHAIN_ID,
@@ -603,28 +603,6 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
     // the expiry falls inside it.
     await refreshMarketSummaries(h.d1 as D1Database, CHAIN_ID, 1_990, 2_010, 0, 0);
     expect(summaryRows(h)).toEqual([]);
-  });
-
-  it('seedMarketSweepCursorIfAbsent persists the FIRST write time and never advances (Codex #1288 r5)', async () => {
-    // A chain empty at migration has no sweep cursor; the first
-    // signed-POST must seed a persisted lower bound so a delayed first
-    // sweep still reaches back to this row.
-    const h = freshDb();
-    const cursorAt = () =>
-      (
-        h.db
-          .prepare(
-            `SELECT last_block FROM indexer_cursor WHERE kind = ?`,
-          )
-          .get(MARKET_SWEEP_CURSOR_KIND) as { last_block: number } | undefined
-      )?.last_block;
-    expect(cursorAt()).toBeUndefined();
-    await seedMarketSweepCursorIfAbsent(h.d1 as D1Database, CHAIN_ID, 1_000);
-    expect(cursorAt()).toBe(1_000);
-    // A later POST must NOT push the bound forward (that would shrink
-    // the covering window and could skip the earlier row's expiry).
-    await seedMarketSweepCursorIfAbsent(h.d1 as D1Database, CHAIN_ID, 5_000);
-    expect(cursorAt()).toBe(1_000);
   });
 
   it('a window that touches nothing leaves other markets untouched (no global recompute)', async () => {

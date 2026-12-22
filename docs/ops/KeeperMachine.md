@@ -366,6 +366,11 @@ a commit. The template documents each line. In short:
 - **Arming:** leave `KEEPER_ENABLED=false` and every per-pass flag empty.
 - **Secrets:** `KEEPER_PRIVATE_KEY`, each served chain's `RPC_*`,
   `KEEPER_AGENT_TOKEN`, `PUSH_CHANNEL_PK` and the aggregator keys.
+- **Chain providers (#4921):** an `RPC_*` setting may name several providers in
+  order, separated by commas or spaces. Only the first is used until #4921 is
+  finished; each tick logs which networks have further entries waiting. When a
+  provider refuses the keeper's credentials (HTTP 401 or 403) an ops alert
+  names the network and the provider's position, never its URL.
 - **Owner Telegram (#1722):** `AGENT_ORIGIN` (the agent's https origin) and
   `KEEPER_AGENT_TOKEN`, the bearer of the agent's keeper routes. The keeper
   holds no user bot token and no chat id: every owner Telegram alert and
@@ -928,7 +933,8 @@ journalctl -u vaipakam-keeper -f
    (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
    re-commit step, #3629), `BASKET_MATCH_ENABLED` (the matcher's basket
-   match step, #4537 part D), `MATCH_BUNDLE_ENABLED` (the matcher's bundled
+   match step, #4537 part D), `BASKET_SLOT_FILL_ENABLED` (the matcher's basket
+   slot fill step, #4537 A3d-2), `MATCH_BUNDLE_ENABLED` (the matcher's bundled
    send, several matches to a transaction, #4540), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
    loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
    `REWARD_REMIT_ACK_ENABLED` (`remitAck`; its own flag since #3100, so

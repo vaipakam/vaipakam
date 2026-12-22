@@ -885,6 +885,12 @@ gate reports with the same "regression failed" wording as a red test — a
 green-looking suite that never ran is the failure mode this delegation
 exists to prevent.
 
+**In CI this check is split across jobs** (`ci.yml`): `contracts-build` saves
+the forge cache, then `contracts-checks` (every step but 2, via
+`--without-deploy-suites`, plus the scenarios and the deploy smoke) and one
+`contracts-deploy-suite` job per chunk of `--list-deploy-chunks` run from it.
+The required `contracts-fast` passes only when all of them passed.
+
 **When you add a facet**, it must be registered in several places. This note
 listed two until #1793; the omissions are where #1780's new facet actually went
 missing. Paths are repo-root-relative.
@@ -1654,7 +1660,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `BASKET_MATCH_ENABLED`, `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`, `SENDER_POOL_ENABLED` with `KEEPER_SENDER_KEYS` (the #4783 sender pool: HF liquidations sent from extra wallets funded with gas, one per loan, each receiving the incentive for the loans it sends; machine env file only), `OPS_STATUS_ENABLED` (#4795, read-only: each machine's private status row and the lease holder's ops alerts on a standby or updater) and `STANDBY_READINESS_ENABLED` (#4795, the standby's own readiness check, `--readiness` on its own timer; never claims the lease or signs), `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`, `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `GRACE_SALE_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `BASKET_MATCH_ENABLED`, `BASKET_SLOT_FILL_ENABLED`, `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`, `SENDER_POOL_ENABLED` with `KEEPER_SENDER_KEYS` (the #4783 sender pool: HF liquidations sent from extra wallets funded with gas, one per loan, each receiving the incentive for the loans it sends; machine env file only), `OPS_STATUS_ENABLED` (#4795, read-only: each machine's private status row and the lease holder's ops alerts on a standby or updater) and `STANDBY_READINESS_ENABLED` (#4795, the standby's own readiness check, `--readiness` on its own timer; never claims the lease or signs), `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1741,6 +1747,8 @@ artifacts and stay in their respective env / config:
   `PERIODIC_SETTLE_ENABLED` and the matcher's held-payment re-commit step
   (#3629, `recommitHeldToIntent`) on `HELD_RECOMMIT_ENABLED`, its basket
   match step (#4537 part D, `matchBasketOffers`) on `BASKET_MATCH_ENABLED`, its
+  basket slot fill step (#4537 A3d-2, `matchBasketSlot`) on
+  `BASKET_SLOT_FILL_ENABLED`, its
   bundled send (#4540, several matches to one `multicall`) on `MATCH_BUNDLE_ENABLED`, and
   `autoLifecycle`, the open loan extension (#3934 K3), on
   `AUTO_EXTEND_ENABLED`, all added after it. `rewardDayClose` makes the
@@ -2215,11 +2223,22 @@ window). Once set, the Tier-1 entry points
 deposit/buy/withdraw, `triggerLiquidation`, EarlyWithdrawal,
 PrecloseFacet, RefinanceFacet, ClaimFacet) revert
 `SanctionedAddress(who)` for flagged callers, while Tier-2 close-out
-paths (`repayLoan`, `markDefaulted`, time-based liquidation) stay open
-so the unflagged counterparty can be made whole. The `_assertNotSanctioned`
-helper in `LibVaipakam` is the canonical gate — when adding a new
-state-creating or fund-receiving facet method, decide Tier-1 or Tier-2
-and gate accordingly.
+paths (`repayLoan`, and a default someone unflagged sends) stay open
+so the unflagged counterparty can be made whole. A step anyone may send
+refuses a flagged SENDER, a party to the loan or not, wherever the sender
+picks the sale route (PLT-066): the liquidations, the periodic settlements,
+both defaults and the four exit runs. A step whose sender picks nothing and
+is paid nothing stays open (PLT-063: `runPayments`,
+`finishFallbackInKind`). Never screen the holder there: a flagged party must
+not hold back someone else's call. Every such sender,
+and everyone paid a share of somebody else's step (the keeper or matcher, the
+integrator and its payout account, the inviter), is read by the rule that
+REMEMBERS a confirmed flag while the list cannot be read:
+`assertRecipientNotBarred` to refuse, `isRecipientBarred` to pay nothing.
+`_assertNotSanctioned` and `isSanctionedAddress` forget it, so they are only
+for a party closing its own position; `check-sanctions-screens.mjs` refuses
+them in either role. When adding a new state-creating or fund-receiving facet
+method, decide Tier-1 or Tier-2 and gate accordingly.
 
 **Two runtime knobs that must never be flipped on the retail deploy:**
 

@@ -181,8 +181,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['PartialRepaid', ['payer']],
   ['DueRepaymentRun', ['caller']],
   ['CollateralTopUpRun', ['caller']],
+  ['BasketLegTopUpRun', ['caller']],
   ['StandingInstructionSkipped', ['caller']],
   ['StandingInstructionsSet', ['owner', 'setBy']],
+  // #4537 A4 — the borrowing's owner and whoever named the reserve leg.
+  ['ReserveLegSet', ['owner', 'by']],
   // #3808 — a borrowing (one owner's loans sharing reserves and standing
   // instructions): its owner when it opens, and whoever queued, withdrew or
   // made a change to its membership. The loans each event names also reach
@@ -609,6 +612,8 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'BasketClosingLineSet',
       // #4537 — the weakest leg's share of the basket limit, naming who set it.
       'BasketWeakestLegShareSet',
+      // #4829 — the lowest tier a basket asset may have, naming who set it.
+      'BasketLowestTierSet',
       'BuybackRemittanceReceiverSet',
       'CollateralListingExecutorUpdated',
       'CrossChainMessengerSet',

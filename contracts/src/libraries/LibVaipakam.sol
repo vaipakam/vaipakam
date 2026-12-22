@@ -1061,6 +1061,12 @@ library LibVaipakam {
     ///         default (owner decision 2026-12-14), bounded 25% to 75%,
     ///         changed by ADMIN_ROLE (behind the timelock).
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT = 5000;
+    /// @dev #4829 (PRM-133) — the lowest tier allowed in a basket: unset
+    ///      reads the deepest tier; the setting runs from the thinnest (1) to
+    ///      the deepest (3).
+    uint8 constant BASKET_LOWEST_TIER_DEFAULT = 3;
+    uint8 constant BASKET_LOWEST_TIER_MIN = 1;
+    uint8 constant BASKET_LOWEST_TIER_MAX = 3;
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MIN = 2500;
     uint16 constant BASKET_WEAKEST_LEG_SHARE_BPS_MAX = 7500;
 
@@ -9889,6 +9895,11 @@ library LibVaipakam {
         ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
         ///      Written only by `BasketInKindFacet`.
         mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
+        /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
+        ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
+        ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
+        ///      `BasketFacet.setBasketLowestTier`.
+        uint8 basketLowestTier;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in
@@ -10007,6 +10018,14 @@ library LibVaipakam {
         /// @dev Filled bids the settle skipped (AUC-063): each gives up the
         ///      place the borrowing kept for its loan.
         uint16 bidsSkipped;
+        /// @dev #4475 — the borrower's bound on what every loan of the
+        ///      auction stamps at its opening, stated at the open and carried
+        ///      on the borrower's side of each: the lowest liquidation line
+        ///      and the largest liquidation discount accepted
+        ///      ({LibCollateralStamp.Bound}). Fixed for the auction.
+        ///      Appended.
+        uint16 minLiquidationLtvBps;
+        uint16 maxLiqDiscountBps;
     }
 
     /// @notice #4132 — one bid in a rate auction. `amount` is the bid as it
@@ -10226,6 +10245,12 @@ library LibVaipakam {
         ///      opened for (0 = none). Until its end time the borrowing keeps
         ///      a place for each of its loans not yet opened (AUC-056b).
         uint256 rateAuctionId;
+        /// @dev #4537 A4 — on a basket borrowing (zero `collateralAsset`),
+        ///      the one leg asset its collateral reserve holds and its top-up
+        ///      adds to; zero until the owner names it
+        ///      (`StandingInstructionFacet.setReserveLeg`). Unused on a
+        ///      single-asset borrowing, whose reserve holds `collateralAsset`.
+        address reserveLegAsset;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
@@ -12306,6 +12331,13 @@ library LibVaipakam {
         return c.matcherSet ? uint256(c.matcherBps) : LIF_MATCHER_FEE_BPS;
     }
 
+    /// @dev #4829 (PRM-133) — the lowest liquidity tier allowed in a basket
+    ///      now, 1 (thinnest) to 3 (deepest); unset reads the deepest.
+    function cfgBasketLowestTier() internal view returns (uint8) {
+        uint8 v = storageSlot().basketLowestTier;
+        return v == 0 ? BASKET_LOWEST_TIER_DEFAULT : v;
+    }
+
     /// @dev #4537 A2 — the weakest-leg share in force, basis points.
     function cfgBasketWeakestLegShareBps() internal view returns (uint256) {
         uint16 v = storageSlot().basketWeakestLegShareBps;
@@ -13911,7 +13943,11 @@ library LibVaipakam {
     ///     predicate
     ///   - `VPFIDiscountFacet.depositVPFIToVault` / `withdrawVPFIFromVault`
     ///     (no VPFI accumulates in, or leaves, a sanctioned wallet's vault)
-    ///   - `RiskFacet.triggerLiquidation` (3% liquidator bonus → caller)
+    ///   - every liquidation and every periodic settlement, single-asset or
+    ///     basket (`RiskFacet` and its split, discounted and match siblings,
+    ///     `BasketLiquidationFacet`, `RepayPeriodicFacet`,
+    ///     `BasketOpenStepFacet`): the caller picks the route and may be paid.
+    ///     Screened with {assertRecipientNotBarred} (see the line below)
     ///   - `EarlyWithdrawalFacet.createLoanSaleOffer` /
     ///     `EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer` (lender exits early)
     ///   - `PrecloseFacet.transferObligationViaOffer` (funds + state)
@@ -13928,8 +13964,21 @@ library LibVaipakam {
     ///     a worse path; counter-productive for compliance.
     ///   - `AddCollateralFacet.addCollateral` — borrower puts MORE
     ///     skin in to keep loan healthy; pro-protocol.
-    ///   - `DefaultedFacet.triggerDefault` — anyone unflagged calls
-    ///     this; value flows to lender, not msg.sender.
+    ///   - `StandingInstructionFacet.runPayments` and
+    ///     `FallbackCustodyFacet.finishFallbackInKind` — the caller picks
+    ///     nothing and is paid nothing (PLT-063).
+    ///
+    /// The line for a step anyone may send (PLT-066): where the caller picks
+    /// the sale route, a flagged caller is refused, a party to the loan or
+    /// not. The defaults (`DefaultedFacet.triggerDefault`,
+    /// `BasketLiquidationFacet.triggerBasketDefault`), the exit runs
+    /// (`ExitInstructionFacet` / `BasketExitFacet`), the liquidations and the
+    /// periodic settlements screen `msg.sender` with
+    /// {assertRecipientNotBarred}: open while the list can't be read, except
+    /// to a wallet already confirmed flagged (PLT-065). The reward of each is
+    /// decided with its bool twin, {isRecipientBarred}. They screen the caller only: a
+    /// flagged lender, borrower or instruction holder never holds back
+    /// someone else's call, and what it is owed is held.
     ///
     /// ─── Legal reasoning for Tier-2 carve-outs ───
     ///

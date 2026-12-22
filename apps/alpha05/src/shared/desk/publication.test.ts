@@ -33,6 +33,11 @@ describe('the book’s publication of a private order (#4810)', () => {
     expect(publicationFrom({ publication: 'scheduled', from: null })).toEqual({ kind: 'scheduled', from: null });
     expect(publicationFrom({ publication: 'listed', since: 5 })).toEqual({ kind: 'listed', since: 5 });
     expect(publicationFrom({ publication: 'withdrawn', at: 7 })).toEqual({ kind: 'withdrawn', at: 7 });
+    expect(publicationFrom({ publication: 'rechecking', state: 'unknown' })).toEqual({ kind: 'rechecking' });
+    for (const reason of ['closed', 'expired', 'earlier-format', 'term-too-short']) {
+      expect(publicationFrom({ publication: 'not-listed', reason })).toEqual({ kind: 'not-listed', reason });
+    }
+    expect(publicationFrom({ publication: 'not-listed' })).toBeNull();
     expect(publicationFrom({ publication: 'listed' })).toBeNull();
     expect(publicationFrom({ publication: 'withdrawn', at: -1 })).toBeNull();
     expect(publicationFrom({ publication: 'other' })).toBeNull();

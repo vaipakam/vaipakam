@@ -27,10 +27,10 @@
  */
 import { getContractAddress, pad, type Address, type Hex } from 'viem';
 
-/** The vault proof kinds the protocol knows (`LibVaultCommitmentTypes`). */
+/** The vault proof kinds the protocol knows (`LibVaultCommitmentTypes`).
+ *  2 is reserved: a vault refuses it. */
 export const PROOF_CALL = 0;
 export const PROOF_SIG = 1;
-export const PROOF_NFT = 2;
 export const PROOF_PERMIT = 3;
 
 /** Canonical Permit2 (the same address on every supported chain). */

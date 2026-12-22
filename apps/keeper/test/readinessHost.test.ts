@@ -4,7 +4,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { assessReadiness, gatherReadiness, readinessArmed, readLease, readServedNetworks, readSwitchDiff, rpcChainProblem, runReadiness, UPDATE_FRESH_MS, type ReadinessFacts } from '../host/readinessHost';
+import { assessReadiness, gatherReadiness, readinessArmed, readLease, readServedNetworks, readSwitchDiff, runReadiness, UPDATE_FRESH_MS, type ReadinessFacts } from '../host/readinessHost';
+import { rpcChainProblem } from '../src/providers';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import type { Env } from '../src/env';
 import { switchStates } from '../src/tick';

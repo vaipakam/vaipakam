@@ -7,10 +7,11 @@
 // broadcast (`submissionQueue.ts`) know nothing of the database or Telegram;
 // they report through the events armed here.
 
-import { createPublicClient, http, type Address, type Hex, type PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient } from 'viem';
 import { getTransactionCount, sendRawTransaction } from 'viem/actions';
-import type { Env } from './env';
+import type { ChainConfig, Env } from './env';
 import { sendOpsAlert } from './opsAlert';
+import { readClient } from './providers';
 import { rebroadcastStalePrivateSends, type PrivateSendRecords } from './privateRebroadcast';
 import { PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS, type SubmissionRouteEvents, type SubmissionRoutes } from './submissionRoute';
 
@@ -42,7 +43,7 @@ function where(chain: { id: number; name: string } | undefined, chainId: number)
   return chain ? `${chain.name} (${chainId})` : `chain ${chainId}`;
 }
 
-type ChainRef = { id: number; name: string; rpc: string };
+type ChainRef = Pick<ChainConfig, 'id' | 'name' | 'providers'>;
 
 /** The events a private broadcast reports through, for this tick's env. */
 export function privateRouteEvents(env: Env, chains: readonly ChainRef[], records: PrivateSendRecords): SubmissionRouteEvents {
@@ -78,11 +79,11 @@ export async function runPrivateRebroadcast(
   const client = (chainId: number): PublicClient => {
     let c = clients.get(chainId);
     if (!c) {
-      const rpc = served.find((x) => x.id === chainId)!.rpc;
+      const { providers } = served.find((x) => x.id === chainId)!;
       // No transport retries and a bounded answer: a copy must reach the node
       // well inside its cutoff, and a read or send that fails is tried again
       // next tick (`PUBLIC_COPY_CUTOFF_MS`).
-      c = createPublicClient({ transport: http(rpc, { retryCount: 0, timeout: PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS }) }) as PublicClient;
+      c = readClient(providers, { retryCount: 0, timeout: PRIVATE_ENDPOINT_ANSWER_TIMEOUT_MS });
       clients.set(chainId, c);
     }
     return c;

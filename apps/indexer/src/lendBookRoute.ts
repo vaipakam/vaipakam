@@ -31,6 +31,8 @@
  * index's caught-up time is old, so the app can say the figures may miss
  * later events.
  */
+import { signedUnexpiredSql } from '@vaipakam/lib/offerTermSql';
+import { signedOfferUnexpired } from '@vaipakam/lib/signedOfferEnd';
 import { signedOfferPublicSql } from './signedOfferPublic';
 import { type Env } from './env';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -212,6 +214,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
     // offers are filtered again below at the judged time.
     const judgedFloor = Math.floor(Date.now() / 1000);
     const [stateRes, slotRes, balanceRes, offerRes, signedRes] = await env.DB.batch([
+      // takeable-term: lender orders only (offer_type 0), which are never dated.
       env.DB.prepare(
         `SELECT c.last_block AS last_block,
                 (SELECT a.block_at FROM activity_events a
@@ -237,8 +240,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
                   WHERE r.chain_id = c.chain_id AND r.lending_asset = ?5 AND r.collateral_asset = ?6
                     AND r.offer_type = 0 AND r.status = 'active' AND r.replay_pending_through IS NOT NULL
                     AND r.asset_type = 0 AND r.collateral_asset_type = 0
-                    AND (r.expires_at = 0 OR r.expires_at > ?7)
-                    AND (r.deadline = 0 OR r.deadline > ?7)
+                    AND ${signedUnexpiredSql('r.', '?7')}
                     AND ${signedOfferPublicSql('r')}) AS signed_replay_pending
            FROM indexer_cursor c
           WHERE c.chain_id = ?3 AND c.kind = ?4`,
@@ -270,14 +272,14 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
       ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
       env.DB.prepare(
         // stored-term: lender orders only (offer_type 0), which are never dated.
+        // takeable-term: the same.
         `SELECT interest_rate_bps, json_extract(order_json, '$.linkKind') AS link_kind,
                 duration_days, amount, amount_max, filled_amount, expires_at, deadline
            FROM signed_offers
           WHERE chain_id = ?1 AND lending_asset = ?2 AND collateral_asset = ?3
             AND offer_type = 0 AND status = 'active' AND replay_pending_through IS NULL
             AND asset_type = 0 AND collateral_asset_type = 0
-            AND (expires_at = 0 OR expires_at > ?4)
-            AND (deadline = 0 OR deadline > ?4)
+            AND ${signedUnexpiredSql('', '?4')}
             AND ${signedOfferPublicSql('')}
           LIMIT ?5`,
       ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
@@ -376,7 +378,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
           : offerPart(
               signedRows.length,
               signedRows
-                .filter((r) => (r.expires_at === 0 || r.expires_at > judgedAt) && (r.deadline === 0 || r.deadline > judgedAt))
+                .filter((r) => signedOfferUnexpired(r.expires_at, r.deadline, judgedAt))
                 .map((r) => ({
                   rateBps: r.interest_rate_bps,
                   termDays: r.duration_days,

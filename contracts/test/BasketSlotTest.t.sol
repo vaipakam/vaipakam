@@ -51,6 +51,7 @@ contract BasketSlotTest is SetupTest {
         _priced(legB);
         vm.prank(owner);
         BasketFacet(address(diamond)).setBasketsEnabled(true);
+        admitBasketTiers();
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────

@@ -32,7 +32,6 @@ import {
   type Abi,
   type Address,
   createWalletClient,
-  http,
   type PublicClient,
   type WalletClient,
 } from 'viem';
@@ -81,6 +80,7 @@ import {
   sellAmountForFractionBps,
   normalizeCloseFactorCapBps,
 } from './partialResize';
+import { sendTransport } from './providers';
 
 function parsePosIntEnv(v: string | undefined, dflt: number): number {
   if (!v) return dflt;
@@ -890,6 +890,7 @@ export const PASS_ARMING_FLAGS = [
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
   'BASKET_MATCH_ENABLED',
+  'BASKET_SLOT_FILL_ENABLED',
   'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
@@ -1258,7 +1259,7 @@ export function buildKeeperContext(
   const wallet = queuedWallet(
     createWalletClient({
       account,
-      transport: http(chain.rpc, fetchFn ? { fetchFn } : undefined),
+      transport: sendTransport(chain.providers, fetchFn ? { fetchFn } : undefined),
     }),
     chain.id,
     notAfterMs,

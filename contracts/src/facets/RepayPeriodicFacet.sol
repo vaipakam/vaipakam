@@ -715,7 +715,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         // Tier-1 sanctions gate. Settler may receive a value bonus on
         // the auto-liquidate path; mirror the {triggerLiquidation}
         // policy.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
 
         if (shortfall == 0) {
             // ── Just-stamp path ────────────────────────────────────────────

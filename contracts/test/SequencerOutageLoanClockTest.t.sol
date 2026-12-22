@@ -5,7 +5,6 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
-import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -25,7 +24,7 @@ import {periodicQuote} from "./helpers/ForcedSaleQuote.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
-import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestOfferPost, TestOfferPoster} from "./helpers/TestOfferPoster.sol";
 
 /// @title SequencerOutageLoanClockTest
 /// @notice #3410 (owner decision 2026-11-09): an L2 sequencer outage moves a
@@ -527,9 +526,12 @@ contract SequencerOutageLoanClockTest is SetupTest {
         p.interestRateBpsMax = 400;
         p.fillMode = LibVaipakam.FillMode.Aon;
         p.refinanceTargetLoanId = loanId;
+        // Posted through the shared poster, which commits the vault first and
+        // passes the Diamond's own refusal through.
+        TestOfferPoster poster = LibTestOfferPost.poster();
         vm.prank(borrower);
-        (ok, ret) = address(diamond).call(
-            abi.encodeCall(OfferCreateFacet.createOffer, (p, type(uint64).max))
+        (ok, ret) = address(poster).call(
+            abi.encodeCall(TestOfferPoster.createOffer, (address(diamond), p, type(uint64).max))
         );
     }
 

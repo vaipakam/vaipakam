@@ -126,13 +126,26 @@ export interface SignedOfferColumns {
   nonce: string;
   /** #4810 — when the order joins the public book; null = never. */
   public_from: number | null;
+  /** The shortest term the order can still be taken at (whole days). */
+  min_term_days: number | null;
 }
 
 export function canonicalOrderJson(order: SignedOrderWire): string;
 export function parseStoredOrderJson(json: unknown): { order: SignedOrderWire } | { error: string };
 export function signedOfferColumns(order: SignedOrderWire): SignedOfferColumns;
 export function signedOfferPublicFrom(order: SignedOrderWire): number | null;
+/** Whether the order names who may take it first, so the book keeps it only
+ *  with the maker's consent. */
+export function needsPublicationConsent(order: { allowedTaker: string; takerRoot?: string }): boolean;
+/** Whether an order that names who may take it first was signed as one of a
+ *  set (`placement` null = signed alone). The book refuses such an order: the
+ *  other orders of the set carry its hash. */
+export function reservedInSet(order: { allowedTaker: string; takerRoot?: string }, placement: unknown): boolean;
 export function signedOfferRowProblem(row: Record<string, unknown>): string | null;
+/** The fields this release added to the signed order. */
+export const SIGNED_OFFER_ADDED_FIELDS: readonly string[];
+/** Null when the row is an order exactly as the release before this one wrote it. */
+export function previousSignedOfferRowProblem(row: Record<string, unknown>): string | null;
 
 /** #3327 part 2 — where one offer sits in the set its maker signed
  *  (`LibSignedOffer.OfferSet`). */

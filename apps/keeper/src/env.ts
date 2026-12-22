@@ -2,6 +2,7 @@ import { getDeployment, isClosedNetwork } from '@vaipakam/contracts/deployments'
 import { resolveD1Binding } from '@vaipakam/lib/d1Maintenance';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readSecrets, type SecretBinding } from '@vaipakam/lib/secretsStore';
+import { parseProviderList, type ProviderList } from './providers';
 
 /**
  * This Worker's deployed name, used as the label on a D1 refusal so an
@@ -205,6 +206,13 @@ interface BaseEnv {
    *  the two parties' own vaults; the keeper is paid the matcher's slice of
    *  the opening fee. Ships unset. */
   BASKET_MATCH_ENABLED?: string;
+  /** 'true' arms the matcher's basket slot fill step (#4537 A3d-2, in
+   *  addition to KEEPER_ENABLED): a borrower's basket offer is filled whole
+   *  from a lender's basket Auto-lend slot that names every pledged asset,
+   *  through the permissionless `matchBasketSlot`, after `previewBasketSlot`
+   *  and a simulation from the keeper account. The loan opens from the slot
+   *  owner's and the borrower's own vaults. Ships unset. */
+  BASKET_SLOT_FILL_ENABLED?: string;
   /** 'true' sends the offer matcher's matches several to a transaction
    *  (#4540, in addition to KEEPER_ENABLED): each pair is previewed after the
    *  matches already queued, and the queue goes as one `multicall` of
@@ -788,6 +796,7 @@ export const PLAIN_VAR_KEYS = [
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
   'BASKET_MATCH_ENABLED',
+  'BASKET_SLOT_FILL_ENABLED',
   'MATCH_BUNDLE_ENABLED',
   'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
@@ -1046,6 +1055,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
     BASKET_MATCH_ENABLED: raw.BASKET_MATCH_ENABLED,
+    BASKET_SLOT_FILL_ENABLED: raw.BASKET_SLOT_FILL_ENABLED,
     MATCH_BUNDLE_ENABLED: raw.MATCH_BUNDLE_ENABLED,
     AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
@@ -1158,7 +1168,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
 export interface ChainConfig {
   id: number;
   name: string;
-  rpc: string;
+  /** #4921 — the network's ordered providers; only `providers.ts` reads them. */
+  providers: ProviderList;
   diamond: string;
 }
 
@@ -1189,11 +1200,16 @@ type ChainRpcSettings = Pick<
  */
 export function mainnetRpcChainNames(env: ChainRpcSettings): string[] {
   return chainMeta(env)
-    .filter((m) => typeof m.rpc === 'string' && m.rpc.trim() !== '' && m.testnet !== true)
+    .filter((m) => parseProviderList(m.id, m.rpc) !== null && m.testnet !== true)
     .map((m) => m.name);
 }
 
-/** The chains the keeper knows, with the RPC each would use. */
+/**
+ * The chains the keeper knows, with the RPC setting each reads. #4921 — a
+ * setting may name an ordered list of providers (separated by spaces or
+ * commas); `providers.ts` is the only reader of the URLs, and until stage 3 of
+ * #4921 it serves the first entry only.
+ */
 function chainMeta(
   env: ChainRpcSettings,
 ): { id: number; name: string; rpc: string | undefined; testnet?: true }[] {
@@ -1237,14 +1253,15 @@ export function getChainConfigs(env: Env): ChainConfig[] {
   const meta = chainMeta(env);
   const out: ChainConfig[] = [];
   for (const m of meta) {
-    if (!m.rpc) continue;
+    const providers = parseProviderList(m.id, m.rpc);
+    if (!providers) continue;
     const dep = getDeployment(m.id);
     if (!dep) continue;
     if (isClosedNetwork(dep)) continue;
     out.push({
       id: m.id,
       name: m.name,
-      rpc: m.rpc,
+      providers,
       diamond: dep.diamond,
     });
   }
@@ -1258,6 +1275,6 @@ export function getChainConfigs(env: Env): ChainConfig[] {
  */
 export function closedChainNames(env: Env): string[] {
   return chainMeta(env)
-    .filter((m) => m.rpc && isClosedNetwork(getDeployment(m.id)))
+    .filter((m) => parseProviderList(m.id, m.rpc) !== null && isClosedNetwork(getDeployment(m.id)))
     .map((m) => `${m.name} (${m.id})`);
 }

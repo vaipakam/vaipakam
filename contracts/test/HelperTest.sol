@@ -989,7 +989,7 @@ contract HelperTest {
     ///      and (A2) the basket's value.
     ///      Mirrors `DeployDiamond._getBasketSelectors`.
     function getBasketFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](15);
+        selectors = new bytes4[](17);
         selectors[0] = BasketFacet.setBasketsEnabled.selector;
         selectors[1] = BasketFacet.basketsEnabled.selector;
         selectors[2] = BasketFacet.getLoanCollateral.selector;
@@ -1005,6 +1005,8 @@ contract HelperTest {
         selectors[12] = BasketFacet.basketHealthFactorOf.selector;
         selectors[13] = BasketFacet.basketBorrowingPowerOf.selector;
         selectors[14] = BasketFacet.basketValueOf.selector;
+        selectors[15] = BasketFacet.setBasketLowestTier.selector;
+        selectors[16] = BasketFacet.getBasketLowestTier.selector;
     }
 
     /// @dev OfferCancelFacet — cancellation + read views carved out
@@ -1345,13 +1347,14 @@ contract HelperTest {
 
     /// @dev Borrowing A — mirrors `DeployDiamond._getBorrowingSelectors`.
     function getStandingInstructionPlanFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = StandingInstructionPlanFacet.previewCollateralTopUp.selector;
         selectors[1] = StandingInstructionPlanFacet.topUpNowFor.selector;
         selectors[2] = StandingInstructionPlanFacet.previewPayments.selector;
         selectors[3] = StandingInstructionPlanFacet.paymentSetAside.selector;
         selectors[4] = StandingInstructionPlanFacet.extensionReserveRoom.selector;
         selectors[5] = StandingInstructionPlanFacet.getBorrowingReserve.selector;
+        selectors[6] = StandingInstructionPlanFacet.topUpLiftsTo.selector;
     }
 
     function getExitInstructionSettingsFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1635,7 +1638,7 @@ contract HelperTest {
     /// @dev #3685 — the new-loan cap host and collateral concentration.
     ///      Mirrors `DeployDiamond._getCollateralConcentrationSelectors`.
     function getCollateralConcentrationFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](20);
+        selectors = new bytes4[](21);
         selectors[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         selectors[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         selectors[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -1656,11 +1659,12 @@ contract HelperTest {
         selectors[17] = CollateralConcentrationFacet.openingStampOutsideBound.selector; // #4475
         selectors[18] = CollateralConcentrationFacet.openingStampOutsideBoundOf.selector; // #4475
         selectors[19] = CollateralConcentrationFacet.requireHandoverAdmitted.selector; // #4164 / #4475
+        selectors[20] = CollateralConcentrationFacet.requireOpeningStampInside.selector; // #4132 / #4475
     }
 
     /// @dev #3681 — the loan reserve and the standing instructions.
     function getStandingInstructionFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](13);
         selectors[0] = StandingInstructionFacet.fundBorrowingReserve.selector;
         selectors[1] = StandingInstructionFacet.withdrawBorrowingReserve.selector;
         selectors[2] = StandingInstructionFacet.setStandingInstructions.selector;
@@ -1673,6 +1677,7 @@ contract HelperTest {
         selectors[9] = StandingInstructionFacet.payRepaymentFromReserve.selector;
         selectors[10] = StandingInstructionFacet.getStandingInstructionConfig.selector;
         selectors[11] = StandingInstructionFacet.setStandingInstructionConfig.selector;
+        selectors[12] = StandingInstructionFacet.setReserveLeg.selector; // #4537 A4
     }
 
     /// @dev #3685 — the collateral-lien entries, split off

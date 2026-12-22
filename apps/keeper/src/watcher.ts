@@ -15,7 +15,7 @@
  * + speed win the higher-LTV regime needs. See that file's header.
  */
 
-import { createPublicClient, http, type Address } from 'viem';
+import { type Address } from 'viem';
 import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import type { ChainConfig } from './env';
@@ -29,8 +29,9 @@ import {
   listThresholdsForChain,
   putNotifyState,
 } from './db';
-import { AlertDelivery, publishRailStatus, worthRetrying, type DeliveryOutcome } from './alertDelivery';
+import { AlertDelivery, delivered, publishRailStatus, type DeliveryOutcome } from './alertDelivery';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { readClient } from './providers';
 
 // Diamond ABIs sourced from `@vaipakam/contracts/abis` — same per-facet
 // JSONs the indexer Worker imports. Drops the hand-typed parseAbi
@@ -88,9 +89,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   const users = await listThresholdsForChain(env.DB, chain.id);
   if (users.length === 0) return;
 
-  const client = createPublicClient({
-    transport: http(chain.rpc),
-  });
+  const client = readClient(chain.providers);
   const diamond = chain.diamond as Address;
 
   // BATCHED, not per-user and per-loan (#1896). This loop used to issue one
@@ -175,32 +174,10 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
         {
           const hfRaw = hfRes.result as bigint;
           const hf = Number(hfRaw) / 1e18;
-          const band = classifyBand(hf, user);
-          const prev = await getNotifyState(env.DB, user.wallet, chain.id, loanId);
-
-          // Alert only on transition to a worse band. Hysteresis is
-          // built-in: recovering to healthy updates last_band but does
-          // NOT alert, so toggling around a threshold doesn't storm.
-          if (BAND_RANK[band] > BAND_RANK[prev.last_band]) {
-            const outcome = await dispatchAlert(alerts, user, chain, loanId, hf, band);
-            // No channel took the warning and one may on the next run (the
-            // agent or the Push rail was unreachable): keep the old band, so
-            // the next run sees the same transition and sends it again.
-            if (outcome && worthRetrying(outcome)) continue;
-          }
-
           // (Autonomous liquidation moved to `runLiquidator` — its
           // own cron pass that scans ALL active loans on-chain, not
           // just this subscribed-user subset.)
-
-          await putNotifyState(env.DB, {
-            wallet: user.wallet,
-            chain_id: chain.id,
-            loan_id: loanId,
-            last_band: band,
-            last_hf_milli: Math.round(hf * 1000),
-            last_sent_ts: Math.floor(Date.now() / 1000),
-          });
+          await alertOnBand(env.DB, alerts, user, chain, loanId, hf);
         }
       } catch (err) {
         console.error(
@@ -212,8 +189,40 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
 }
 
 
+/** Alert the owner when the loan moved to a worse band, and record the band. */
+export async function alertOnBand(
+  db: D1Database,
+  alerts: Pick<AlertDelivery, 'deliver'>,
+  user: UserThresholds,
+  chain: ChainConfig,
+  loanId: number,
+  hf: number,
+): Promise<void> {
+  const band = classifyBand(hf, user);
+  const prev = await getNotifyState(db, user.wallet, chain.id, loanId);
+
+  // Alert only on transition to a worse band. Hysteresis is
+  // built-in: recovering to healthy updates last_band but does
+  // NOT alert, so toggling around a threshold doesn't storm.
+  if (BAND_RANK[band] > BAND_RANK[prev.last_band]) {
+    const outcome = await dispatchAlert(alerts, user, chain, loanId, hf, band);
+    // No channel took the warning: keep the old band, so the next run sees
+    // the same transition and sends it again, until one does.
+    if (outcome && !delivered(outcome)) return;
+  }
+
+  await putNotifyState(db, {
+    wallet: user.wallet,
+    chain_id: chain.id,
+    loan_id: loanId,
+    last_band: band,
+    last_hf_milli: Math.round(hf * 1000),
+    last_sent_ts: Math.floor(Date.now() / 1000),
+  });
+}
+
 async function dispatchAlert(
-  alerts: AlertDelivery,
+  alerts: Pick<AlertDelivery, 'deliver'>,
   user: UserThresholds,
   chain: ChainConfig,
   loanId: number,

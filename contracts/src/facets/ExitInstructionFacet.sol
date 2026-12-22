@@ -360,12 +360,15 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///         below the level, sell the least collateral whose value less the
     ///         holder's tolerance repays the whole debt, through the first of
     ///         `adapterCalls` that delivers that floor. The caller receives
-    ///         nothing.
+    ///         nothing. A caller on the sanctions list is refused (PLT-066),
+    ///         the holder included; a flagged holder's instruction still runs
+    ///         when anyone else sends it.
     /// @param validUntil The caller's deadline, as on the manual route.
     function runExit(uint256 loanId, LibSwap.AdapterCall[] calldata adapterCalls, uint64 validUntil)
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         (uint256 b, LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan) =
             _openForRun(loanId, LibVaipakam.EXIT_FORM_CLOSE);
         Plan memory p = _plan(b, loanId, loan, br);
@@ -384,11 +387,13 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///         smallest partial repayment, and keep the loan open. A
     ///         reduction that would retire the whole principal closes the loan
     ///         as {runExit} does. At most once per configured interval. The
-    ///         caller receives nothing.
+    ///         caller receives nothing. A caller on the sanctions list is
+    ///         refused, as on {runExit}.
     function runReduce(uint256 loanId, LibSwap.AdapterCall[] calldata adapterCalls, uint64 validUntil)
         external
         nonReentrant
     {
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (uint256 b, LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan) =
             _openForRun(loanId, LibVaipakam.EXIT_FORM_REDUCE);
@@ -591,7 +596,7 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             if (calm == LibPairCalm.Calm.Moving) p.skip = LibStandingInstructions.SKIP_NOT_CALM;
             else if (calm == LibPairCalm.Calm.NoCheckpoint) p.skip = LibStandingInstructions.SKIP_NO_CHECKPOINT;
         }
-        if (p.skip == 0 && _topUpActsFirst(b, loanId, loan, p.hf, st.levelHf)) {
+        if (p.skip == 0 && _topUpActsFirst(b, loanId, st.levelHf)) {
             p.skip = LibStandingInstructions.SKIP_TOP_UP_FIRST;
         }
         if (p.skip != 0) return p;
@@ -947,20 +952,10 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
     ///      loan up now and lift its health factor to `level` or above, so
     ///      it acts first (ruling 1: the walk's own sizing read, never a
     ///      per-loan copy of it).
-    function _topUpActsFirst(uint256 b, uint256 loanId, LibVaipakam.Loan storage loan, uint256 hf, uint64 level)
-        private
-        view
-        returns (bool)
-    {
-        uint256 collateral = LibLoanCollateral.amount(loan);
-        if (hf == 0 || collateral == 0) return false;
+    function _topUpActsFirst(uint256 b, uint256 loanId, uint64 level) private view returns (bool) {
         (bool ok, bytes memory ret) =
-            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.topUpNowFor, (b, loanId)));
-        if (!ok || ret.length < 32) return false;
-        uint256 amount = abi.decode(ret, (uint256));
-        if (amount == 0) return false;
-        // The health factor is proportional to the collateral.
-        return Math.mulDiv(hf, collateral + amount, collateral) >= level;
+            LibPriceRead.trySelfRead(abi.encodeCall(StandingInstructionPlanFacet.topUpLiftsTo, (b, loanId, level)));
+        return ok && ret.length >= 32 && abi.decode(ret, (bool));
     }
 
 

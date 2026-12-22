@@ -53,6 +53,7 @@ contract BasketSignedOfferTest is SetupTest {
         vm.stopPrank();
         vm.prank(owner);
         BasketFacet(address(diamond)).setBasketsEnabled(true);
+        admitBasketTiers();
         _fundActorVault(signer, mockERC20, PRINCIPAL);
     }
 
@@ -210,6 +211,17 @@ contract BasketSignedOfferTest is SetupTest {
             assertEq(l[i].asset, legs[i].asset);
             assertEq(l[i].amount, legs[i].amount);
         }
+    }
+
+    /// @notice With baskets switched off, a signed basket order does not fill.
+    function test_basketsOffRefusesTheSignedFill() public {
+        vm.prank(owner);
+        BasketFacet(address(diamond)).setBasketsEnabled(false);
+        LibSignedOffer.SignedOffer memory o = _order(1);
+        LibBasketAcceptTerms.CollateralLeg[] memory named = _named();
+        _expectFill(
+            o, named, _signOrder(o, named), _twoLegs(), abi.encodeWithSelector(BasketFacet.BasketsDisabled.selector)
+        );
     }
 
     /// @notice #4475: the borrower's line bound per leg, signed in its

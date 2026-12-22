@@ -60,7 +60,7 @@
 // Gated by KEEPER_ENABLED + FALLBACK_END_ENABLED (the reads and the notices);
 // the finish sends also by FALLBACK_FINISH_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { decodeEventLog, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, FallbackCustodyFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
 import type { FallbackRole, FallbackStage } from '@vaipakam/lib/telegramAlerts/message';
 import type { ChainConfig, Env } from './env';
@@ -74,9 +74,10 @@ import { readCutoffMs, priorStageCutoffMs, runIndex } from './runWindow';
 import { walkFrom } from './rotate';
 import { StepSender } from './stepSender';
 import { readActiveWindow, scanCutoffs, type ScanWindow } from './activeLoanWindow';
-import { AlertDelivery, worthRetrying, type DeliveryOutcome } from './alertDelivery';
+import { AlertDelivery, delivered, worthRetrying, type DeliveryOutcome } from './alertDelivery';
 import { listThresholdsForChain, type UserThresholds } from './db';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond, type PositionNftSurface } from './positionNft';
+import { readClient } from './providers';
 
 export const ABI = [...(FallbackCustodyFacetABI as Abi), ...(LoanFacetABI as Abi), ...(AdminFacetABI as Abi)] as Abi;
 
@@ -164,7 +165,8 @@ export interface FallbackEndReport {
   noticesSent: number;
   /** Notices no channel could take now; tried again next run. */
   noticesRetry: number;
-  /** Notices to a holder with no channel at all (stamped: nothing to retry). */
+  /** Notices to a holder no channel can reach as things stand; not recorded,
+   *  so each goes once one can. */
   noticesNoChannel: number;
   /** Notices due but over this run's cap; the next run sends them. */
   noticesDeferred: number;
@@ -241,7 +243,7 @@ export async function runFallbackEnd(env: Env, tick: PassTick): Promise<void> {
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const diamond = chain.diamond as Address;
         const report = await fallbackEndOnce(chain.id, diamond, {
@@ -545,8 +547,10 @@ async function sendNotices(
     blockNumber,
   );
 
+  // The walk's start moves each run, so notices that did not go (nobody can
+  // receive them, say) cannot hold the rest past the cap.
   let sent = 0;
-  for (const s of seats) {
+  for (const s of walkFrom(seats, deps.visit)) {
     const [owner, retired] = holders.get(s) ?? [];
     if (owner?.status !== 'success' || retired?.status !== 'success') {
       unreadLoans.add(s.d.p.loanId);
@@ -570,12 +574,12 @@ async function sendNotices(
     sent += 1;
     // eslint-disable-next-line no-await-in-loop
     const outcome = await deps.notify({ holder: holder as Address, role: s.role, loanId: s.d.p.loanId, stage: s.d.stage, endAt: s.d.p.endAt });
-    if (worthRetrying(outcome)) {
-      report.noticesRetry += 1;
+    if (!delivered(outcome)) {
+      if (worthRetrying(outcome)) report.noticesRetry += 1;
+      else report.noticesNoChannel += 1;
       continue;
     }
-    if (outcome.telegram === 'sent' || outcome.push === 'sent') report.noticesSent += 1;
-    else report.noticesNoChannel += 1;
+    report.noticesSent += 1;
     try {
       // eslint-disable-next-line no-await-in-loop
       await deps.store.markSent(key, rank, Math.floor(Date.now() / 1000));

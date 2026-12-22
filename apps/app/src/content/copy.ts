@@ -4164,6 +4164,10 @@ const copySource = {
     payCountsBorrower: 'Interest you pay on this loan during the period counts toward it.',
     routeRecord:
       'This period is fully paid. Recording it starts the next period. It moves no funds, and anyone may record it, so a keeper service may do it first.',
+    /** For a wallet the contract refuses as the caller, in place of the
+     *  button. */
+    senderBlocked:
+      'This wallet can’t record or settle this period. It is flagged by Vaipakam’s sanctions screen, and the contract refuses the call from it. Any other wallet can send it.',
     recordButton: 'Record this period',
     recording: 'Recording…',
     recorded: 'Recorded. The next period has started.',
@@ -4474,24 +4478,15 @@ const copySource = {
     // submitting wallet immediately, and it is taken out of the amount
     // the lender later claims. Saying "nothing moves to your wallet"
     // was wrong in both directions at once.
-    // Round 50 P2 — the incentive sentences moved OUT of this string,
-    // into their own strings (`matcherFeeParty` below since #4131), because whether
-    // the incentive is paid at all depends on the submitting wallet and
-    // this note does not. They are separate ELEMENTS rather than a
-    // composed sentence: `_executeTwoWayMatch` zeroes `incentiveBps` for
-    // a sanctioned matcher, so a flagged lender reading the old ending
-    // ("Submit it yourself and that part is yours immediately") was
-    // being promised a transfer the contract does not make for them.
-    // That posture is reachable, not hypothetical — `triggerDefault` is
-    // a Tier-2 close-out path that stays open to a flagged caller by
-    // design, and the auto-dispatch passes `msg.sender` as the matcher.
+    // Round 50 P2 — the fee sentences moved OUT of this string, into their
+    // own (`matcherFeeParty` below since #4131), because whether the fee is
+    // paid depends on the submitting wallet and this note does not.
     // #3819 superseded the money flow above: the fee is no longer taken
     // out of the amount the lender claims. Each leg pays its lender in full
     // and the matcher's fee comes on top, out of the collateral that pays
-    // that side; for a sanctioned matcher the fee is zero and stays with
-    // the paying borrower (`RiskMatchLiquidationFacet._planMatch`). Only a
-    // direct `matchInternal` refuses a flagged sender; the auto-dispatch
-    // inside `triggerDefault` runs for one with the fee at zero.
+    // that side (`RiskMatchLiquidationFacet._planMatch`). A wallet on the
+    // sanctions list can send neither `matchInternal` nor `triggerDefault`
+    // (#4537), so no reader of this note sends one as a flagged matcher.
     claimNoteInternalMatch:
       'The amount you are owed does not arrive in your wallet by itself — it becomes claimable once the loan reaches a terminal state. If the opposing position covers only part of this loan, the settled part is held for you and becomes claimable when the rest is closed later, not straight away.',
     // #4131 — the internal match pays the submitter a fee at a governed
@@ -4538,16 +4533,17 @@ const copySource = {
       'If the sale goes through, the collateral is sold for the asset you lent, and how much comes back depends on the price it gets when the transaction runs — so the amount is not known in advance. If no exchange can sell at the protocol’s minimum at that moment, the close-out still goes through but the sale does not: the loan moves into the protocol’s fallback, where you can claim collateral instead of sale proceeds, and until you do the borrower can still repay or add collateral.',
     // #2463 — the time-based default pays its caller the same dynamic
     // incentive as a liquidation, out of the sale proceeds and before
-    // they are divided, and withholds it from a flagged caller (the
-    // withheld part stays in what is divided). Paid only when the sale
-    // succeeds. Three full sentences, like the matcher ones above.
+    // they are divided. Paid only when the sale succeeds. A flagged wallet
+    // cannot send the default at all, so it is shown `senderBlocked` instead.
     // Round 4 P2 — the incentive is dynamic: it shrinks as the sale's
     // realised slippage grows and is zero at the maximum, so none of the
-    // three variants may promise a payment.
+    // variants may promise a payment.
+    /** Replaces the card's body, and its button, for a wallet the contract
+     *  refuses as the sender of a default (`isRecipientBarred`, #4537). */
+    senderBlocked:
+      'This wallet can’t send the close-out. It is flagged by Vaipakam’s sanctions screen, and the contract refuses the call from it. Any other wallet can send it, and what the close-out recovers still belongs to the lender position.',
     saleIncentiveYours:
       'One part is different: if the sale goes through, the protocol may pay whoever submits this transaction an incentive out of the sale proceeds, sent straight to the submitting wallet before the rest is divided. Its size depends on how close the sale comes to the protocol’s price, and it can be nothing. Submitting this yourself means any such part comes to you immediately; it is not added on top of what the sale raised.',
-    saleIncentiveNotPaid:
-      'One part works differently for your wallet. If the sale goes through, the protocol may pay whoever submits this transaction an incentive out of the sale proceeds, sized by how close the sale comes to the protocol’s price and possibly nothing — but it is never paid to a wallet the sanctions oracle has flagged, and yours is flagged. The close-out itself still runs, and any such part stays in the proceeds that are divided between you and the borrower.',
     saleIncentiveUnknown:
       'One part is not settled yet. If the sale goes through, the protocol may pay whoever submits this transaction an incentive out of the sale proceeds, sized by how close the sale comes to the protocol’s price and possibly nothing, and never to a wallet the sanctions oracle has flagged — and the check on yours has not come back. Until it does, we cannot tell you whether it could apply to you.',
     // The six receipt rows. `youReceive` is the one worth reading
@@ -5064,6 +5060,7 @@ const copySource = {
     pausedTitle: 'Order posted, not fillable now',
     pausedRouteSale: 'A default would now sell the collateral, so this whole-lot order cannot fill while that holds.',
     pausedOutage: 'The network is in its recovery time after a sequencer outage, so this order cannot fill until that time ends.',
+    pausedLocked: 'The borrower position’s holder has a position lock on, or their account was replaced or recovered, so this order cannot fill while that holds.',
     fillUnknown: 'Some of the checks a fill must pass could not be read, so whether buyers can fill this order now is unknown.',
     expiredLine: tmpl('This order ended {{end}} and can no longer be filled. It stays recorded until it is taken down: by the holder at once, or by anyone after a waiting time.', ['end']),
     cancelAction: 'Cancel this order',
@@ -5104,11 +5101,12 @@ const copySource = {
     lotInvalid: 'Enter an amount above zero and no more than the collateral pledged.',
     pricesInvalid: 'Enter a start price above zero, and a least price no higher than the start price.',
     endInvalid: 'Pick an end after now and before the grace period ends.',
-    buyerInvalid: 'Enter a full wallet address, or leave it empty.',
+    buyerInvalid: 'Enter a full wallet address other than the zero address, or leave it empty for any buyer.',
     postAction: 'Review the order',
     confirmPost: 'Confirm — post the order',
     postReceipt: {
-      youReceive: tmpl('If a buyer fills it before {{end}}: their payment, at least {{min}}, repays the loan; what is left after the lender and the fee is held for your position.', ['end', 'min']),
+      youReceiveAnyone: tmpl('Anyone may buy. If someone fills it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['end', 'start', 'min']),
+      youReceiveNamed: tmpl('Only {{buyer}} may buy. If they fill it before {{end}}, their payment repays the loan; what is left after the lender and the fee is held for your position. For all of it the price starts at {{start}} and falls to {{min}}, and is never below the least any order accepts at that moment.', ['buyer', 'end', 'start', 'min']),
       youLock: tmpl('{{lot}} of your collateral, offered until the order ends or you cancel it. Repaying is refused while it is open.', ['lot']),
       youMayOwe: 'Only network gas for this one transaction.',
       youCanLose: 'The collateral sold, at the price a buyer pays. If nothing sells by the end of the grace period, the lender takes all of the collateral at default.',
@@ -6061,6 +6059,135 @@ const copySource = {
       unread: tmpl('We couldn’t read your reserve on borrowing #{{id}} right now.', ['id']),
       truncated:
         'Only the borrowings named by the reserve amounts you added most recently are checked here, so an older reserve may not be listed.',
+    },
+  },
+
+  /** #4537 A4 — the standing collateral top-up on a basket loan. */
+  basketTopUp: {
+    title: 'Automatic top-up for this basket loan',
+    lede: 'When this loan’s health factor falls to a level you choose, the top-up moves collateral from your reserve into one asset of the basket. Everything stays in your own vault.',
+    loading: 'Loading…',
+    unavailable: 'We couldn’t read this loan’s top-up settings. Nothing here has changed; try again shortly.',
+    factsTitle: 'As read now',
+    leg: tmpl('{{amount}} in the basket', ['amount']),
+    legUnpriced: tmpl('{{amount}} in the basket (not priced, so it cannot take the top-up)', ['amount']),
+    legPriceUnread: tmpl('{{amount}} in the basket (we couldn’t read whether it is priced)', ['amount']),
+    reserveLeg: tmpl('Your reserve holds: {{symbol}}', ['symbol']),
+    reserveLegNone: 'Your reserve holds: not chosen yet',
+    reserved: tmpl('In your reserve: {{amount}}', ['amount']),
+    levels: tmpl('Top-up starts at a health factor of {{trigger}} and tops up to {{target}}', ['trigger', 'target']),
+    levelsNone: 'Top-up: not set',
+    runNow: tmpl(
+      'If run now, the top-up would move {{amount}} into the basket (health factor now {{hf}}).',
+      ['amount', 'hf'],
+    ),
+    runNowNone: 'If run now, the top-up would move nothing: the loan is above your starting level, or nothing is set or reserved.',
+    runNowSkipped: tmpl('If run now, the top-up would move nothing: {{reason}}', ['reason']),
+    skip: {
+      holderChanged: 'this loan’s borrower position is no longer held by the instruction’s owner.',
+      reserveEmpty: 'your reserve is empty.',
+      reserveShort: 'your reserve is short of what the step needs.',
+      loanBusy: 'another step is open on the loan, such as a listing or a refinance request.',
+      priceUnavailable: 'the price or the health factor could not be read.',
+      paused: 'the platform is paused.',
+      accountLocked: 'your protected account is locked or was replaced.',
+      notConsolidated: 'the position moved and has not been brought into the new holder’s vault.',
+      legRefused: 'the step’s one attempt was refused, so nothing moved.',
+      sanctioned: 'the reserve’s owner is flagged by the sanctions screen.',
+      notCalm: 'the price moved too far against a recent hourly checkpoint.',
+      noCheckpoint: 'an hourly price checkpoint it needs is missing.',
+      cannotCover: 'the whole collateral could not reach the level the instruction aims for.',
+      topUpFirst: 'the collateral top-up acts first.',
+      newlyHeld: 'the borrower side changed hands recently and waits out the withdrawal delay.',
+      other: tmpl('the protocol gave reason {{code}}, which this page does not name.', ['code']),
+    },
+    readAt: tmpl('Read at block {{block}}.', ['block']),
+    whoRuns:
+      'Anyone may run the top-up once it is due; the platform’s keeper does when it is switched on for this network. It moves only what is in your reserve, never your wallet.',
+    shared: 'This loan shares its borrowing with other loans, so its reserve cannot be set for this loan alone. Move it to a borrowing of its own first.',
+    steps: {
+      leg: 'Choose the reserve asset',
+      fund: 'Add to the reserve',
+      arm: 'Set the top-up levels',
+      clear: 'Turn the top-up off',
+    },
+    closed: {
+      notActive: 'This loan is not open, so nothing can be set.',
+      notHolder: 'Only the holder of this loan’s borrower position can set its top-up.',
+      notOwner: 'This loan’s borrowing belongs to another wallet, so only that wallet can set its top-up.',
+      sharedBorrowing: 'This loan shares its borrowing with other loans; a basket top-up needs a borrowing of its own.',
+      reserveHeld: 'The reserve asset can be changed only while the reserve is empty. Withdraw it first.',
+      noPricedLeg: 'None of this basket’s assets is priced, so none can take a top-up.',
+      noLeg: 'Choose the reserve asset first.',
+      legUnpriced: 'The reserve asset is not priced, so it cannot take a top-up.',
+      legPriceUnread: 'We couldn’t read whether the reserve asset is priced, so this is off until we can.',
+      principalUnpriced: 'The borrowed asset is not priced, so this loan has no health factor to watch.',
+      principalPriceUnread: 'We couldn’t read whether the borrowed asset is priced, so this is off until we can.',
+      nothingSet: 'No top-up is set.',
+      nothingReserved: 'Nothing is reserved.',
+      notBasket: 'This loan has one collateral asset; its top-up is set on the reserve card.',
+    },
+    pickLeg: 'Which asset should your reserve hold?',
+    pickLegHint: 'Only priced assets of this basket can take a top-up. You can change this later while the reserve is empty.',
+    reviewLeg: 'Review choice',
+    legSaved: tmpl('Your reserve now holds {{symbol}}.', ['symbol']),
+    legSavedUnread: 'The choice went through, but its receipt did not say which asset was set. The card re-reads it.',
+    amount: tmpl('Amount to add ({{symbol}})', ['symbol']),
+    reviewAdd: 'Review amount to add',
+    added: tmpl('{{amount}} moved from your wallet into your reserve. It now holds {{reserved}}.', ['amount', 'reserved']),
+    addedUnread: 'The addition to your reserve went through, but its receipt did not say how much arrived. Check your reserve above.',
+    trigger: 'Start the top-up at health factor',
+    target: 'Top up to health factor',
+    bounds: tmpl(
+      'Allowed now: start between {{min}} and {{max}}; top up to at most {{targetMax}}, at least {{margin}} above the start.',
+      ['min', 'max', 'targetMax', 'margin'],
+    ),
+    boundsBad: {
+      unreadable: 'Enter each level as a number, such as 1.2.',
+      triggerLow: tmpl('The starting level must be at least {{min}}.', ['min']),
+      triggerHigh: tmpl('The starting level must be at most {{max}}.', ['max']),
+      marginShort: tmpl('The target must be at least {{margin}} above the starting level.', ['margin']),
+      targetHigh: tmpl('The target must be at most {{max}}.', ['max']),
+    },
+    reviewLevels: 'Review levels',
+    levelsSaved: tmpl('The top-up now starts at {{trigger}} and tops up to {{target}}.', ['trigger', 'target']),
+    levelsSavedUnread: 'The levels were set, but the receipt did not state them. The card re-reads them.',
+    clear: 'Turn the top-up off',
+    clearing: 'Turning off…',
+    cleared: 'The top-up is off. Your reserve stays where it is until you withdraw it.',
+    clearedUnread: 'The step went through, but the receipt did not show the top-up turned off. The card re-reads it.',
+    withdrawTitle: 'Your reserve',
+    receiptLeg: {
+      youReceive: tmpl('Nothing now. Your reserve for this loan’s borrowing will hold {{symbol}}.', ['symbol']),
+      youLock: 'Nothing. This is a setting: no token moves. A borrowing is opened for this loan if it is in none.',
+      youMayOwe: 'Nothing.',
+      youCanLose: 'Nothing from this step.',
+      fees: 'Only the network fee for this transaction.',
+      whenThisEnds: 'It stays until you change it while the reserve is empty.',
+    },
+    receiptAdd: {
+      youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s top-up.', ['amount']),
+      youLock: tmpl(
+        '{{amount}} moves from your wallet into your vault, reserved for this loan’s borrowing. It stays yours, and you can withdraw what is unused at any time.',
+        ['amount'],
+      ),
+      youMayOwe: 'Nothing more. A top-up moves only what is in this reserve into the basket.',
+      youCanLose:
+        'Collateral a top-up moves into the basket is the loan’s collateral from then on: it is sold or handed over with the rest if the loan is liquidated or defaults.',
+      fees: tmpl('Only the network fee, and an approval for exactly {{amount}} if one is needed.', ['amount']),
+      whenThisEnds: 'Until the reserve is drawn by a top-up or you withdraw it.',
+    },
+    receiptLevels: {
+      youReceive: 'Nothing now.',
+      youLock: tmpl(
+        'Nothing now. When the health factor reaches {{trigger}}, a top-up may move reserve collateral into the basket until it reaches {{target}}, or until the reserve runs out.',
+        ['trigger', 'target'],
+      ),
+      youMayOwe: 'Nothing. A top-up never draws your wallet.',
+      youCanLose:
+        'Collateral a top-up moves into the basket is the loan’s collateral from then on. A top-up may not be enough to stop a liquidation if the price falls fast.',
+      fees: 'Only the network fee for this transaction.',
+      whenThisEnds: 'Until you turn it off, the loan closes, or the borrower position moves to another wallet.',
     },
   },
 
@@ -8124,6 +8251,8 @@ const copySource = {
       BasketRepaySettled: 'Basket loan repayment from a collateral sale',
       BasketExitRun: 'Basket loan exit instruction ran',
       BasketLegMoved: 'Basket collateral moved to the borrowing’s holder',
+      BasketLegTopUpRun: 'Basket loan leg topped up from reserve',
+      ReserveLegSet: 'Reserve leg set for a basket borrowing',
       BasketInKindSplit: 'Basket loan closed out in kind',
       BasketLegUnsold: 'Basket collateral asset could not be sold',
       BasketLegSplit: 'Basket collateral asset split in kind',
@@ -8351,7 +8480,7 @@ const copySource = {
     // The restriction holds whoever flagged the wallet, so it is shown at
     // once; only the recourse below depends on which list flagged it.
     line3:
-      'Repaying and closing existing positions stays open so your counterparties can be made whole, but claims and payouts to this wallet are blocked while it is flagged.',
+      'Repaying your loans stays open so your counterparties can be made whole. This wallet can’t close out an overdue loan or run an exit instruction, though any other wallet can, and claims and payouts to it are blocked while it is flagged.',
     // #2439 — the recourse names why the wallet is flagged: a test network's
     // own test list, the list it extends, the list a deployment screens
     // against, or the sender the wallet declared during token recovery. No
@@ -9726,6 +9855,9 @@ const copySource = {
     baskets: 'Basket collateral',
     basketsHint:
       'Whether an offer may name a basket: two or three collateral tokens in place of one. Off refuses new basket offers and the opening of a loan from one already posted; basket loans already open keep every step.',
+    basketLowestTier: 'Lowest tier in a basket',
+    basketLowestTierHint:
+      'The lowest liquidity tier an asset may have to be named in a basket, from 1 (thinnest) to 3 (deepest). It is checked when a basket offer or slot is posted and at every fill; basket loans already open keep every step.',
     rewardsHeading: 'VPFI fee tariff and rewards',
     fullTariff: 'Full VPFI fee tariff',
     fullTariffHint:

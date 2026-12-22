@@ -56,7 +56,7 @@
 //
 // Gated by KEEPER_ENABLED + CROSS_CHECK_READING_ENABLED. Ships disarmed.
 
-import { createPublicClient, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { OracleAdminFacetABI, PriceGuardABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
@@ -70,6 +70,7 @@ import { StepSender } from './stepSender';
 import { clearOpsAlert } from './db';
 import { sendOpsAlert } from './opsAlert';
 import { trackedPairAssets } from './priceCheckpoint';
+import { readClient } from './providers';
 
 export const ABI = [...(PriceGuardABI as Abi), ...(OracleAdminFacetABI as Abi)] as Abi;
 
@@ -216,7 +217,7 @@ export async function runCrossCheckReading(env: Env, tick: PassTick): Promise<vo
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await noteOnce(chain.id, chain.diamond as Address, {
           client,

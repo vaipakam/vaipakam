@@ -182,6 +182,31 @@ run_proof() {
   halmos --contract "$contract" "${HALMOS_FLAGS[@]}" $extra >"$log" 2>&1
 }
 
+# A proof asserts only over the paths that succeed, so one whose every step
+# is refused passes having checked nothing. That happened: wave 9 moved the
+# lien entries onto a vault call the stand-in vault did not answer, and both
+# lien proofs stayed green. A proof contract therefore declares `reach_`
+# functions, each ending in `assert(false)` past a step that must be able to
+# succeed; every one of them must give a counterexample. The contracts named
+# here must have them; any other that declares some is held to them too.
+REACH_REQUIRED="VaultLienProof BorrowerClaimLienProof"
+run_reach() { # <contract> <extra>: 0 when every reach_ function is reached
+  local contract="$1" extra="$2" log="out-proofs/logs/$1-reach.log" names name bad=0
+  names="$(grep -oE 'function reach_[A-Za-z0-9_]+' "test/proofs/${contract}.t.sol" | awk '{print $2}' || true)"
+  if [[ -z "$names" ]]; then
+    [[ " $REACH_REQUIRED " == *" $contract "* ]] || return 0
+    echo "✗ reach: ${contract} declares no reach_ function"; return 1
+  fi
+  run_proof "$contract" "$extra --function reach_ --early-exit" "$log" || true
+  for name in $names; do
+    if ! sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -qE "^\[FAIL\] ${name}\("; then
+      echo "✗ reach: ${contract}.${name}: the step never succeeds, so its proof checks nothing (log: ${log})"; bad=1
+    fi
+  done
+  [[ "$bad" == 0 ]] && echo "✓ reach: ${contract}: every step can succeed ($(wc -w <<<"$names"))"
+  return "$bad"
+}
+
 mkdir -p out-proofs/logs
 status=0
 ran=0
@@ -198,6 +223,7 @@ for entry in "${PROOFS[@]}"; do
     echo "✗ proof: ${contract} (log: ${log})"; sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^\[(FAIL|TIMEOUT|ERROR)\]' || tail -20 "$log"
     status=1
   fi
+  run_reach "$contract" "$extra" || status=1
 done
 if [[ "$MODE" == "--proof" && "$ran" == 0 ]]; then echo "no proof named ${ARG}" >&2; exit 2; fi
 [[ "$MODE" == "--mutations" || "$MODE" == "--mutation" ]] || exit "$status"
