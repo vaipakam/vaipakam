@@ -674,7 +674,7 @@ function Manage({
                   </div>
                   {purpose !== 'Interest only' && (
                     <>
-                      <p>Pay from</p>
+                      <p>Pay from <Help topic="borrowing/payment-source"/></p>
                       <div className="switch">
                         {(['Wallet', 'Vault'] as const).map((x) => (
                           <button

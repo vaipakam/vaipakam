@@ -15,7 +15,7 @@ export function LoanSummary({s}:{s:State}){
  <dl>
  <dt>Principal outstanding</dt><dd>{coin(loan.principal)}</dd>
  {p.borrower?current!==2&&<><dt>Full repayment</dt><dd>{coin(s.payoff||undefined)}</dd></>:<>
- <dt>Holder interest</dt><dd>{coin(s.earned)}</dd>
+ <dt>Holder interest <Help topic="lending/records"/></dt><dd>{coin(s.earned)}</dd>
  <dt>Held payments</dt><dd>{coin(s.held)}</dd>
  </>}
  <dt>Collateral</dt><dd>{exact(loan.collateralAmount)} {p.pair.pledge}</dd>

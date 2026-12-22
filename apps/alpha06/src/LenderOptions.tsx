@@ -78,7 +78,7 @@ function Exit({ s, review }: Props) {
       )}
       {debt?.[0].open && (
         <section>
-          <strong>Advance outstanding</strong>
+          <strong>Advance outstanding <Help topic="lending/advance"/></strong>
           <small>
             {exact(debt[0].principalOwed)} {coin} principal + {exact(debt[1])} interest · {pct(debt[0].rateBps)} APR
           </small>
@@ -122,7 +122,10 @@ function Exit({ s, review }: Props) {
                   <section>
                     {i === 0 ? (
                       <>
+                        <strong>Transfer this position <Help topic="lending/buyers"/></strong>
+                        <small>One buyer receives the whole position. The borrower’s terms stay unchanged.</small>
                         <BuyerSearch s={s} review={review} />
+                        <details><summary>Enter buyer details manually</summary>
                         <label>
                           Buyer source
                           <select
@@ -142,9 +145,12 @@ function Exit({ s, review }: Props) {
                         <button onClick={() => review({ kind: 'sell', sources: [{ kind, ref, slot }] })}>
                           Review sale
                         </button>
+                        </details>
                       </>
                     ) : i === 1 ? (
                       <>
+                        <strong>Listing terms <Help topic="lending/listing"/></strong>
+                        <small>The sale rate sets the buyer’s price. The loan APR stays unchanged.</small>
                         {field('Sale APR (%)', rate, (x) => {
                           setRate(x)
                           agree(false)
@@ -165,6 +171,7 @@ function Exit({ s, review }: Props) {
                     ) : (
                       <>
                         <small>
+                          <Help topic="lending/advance"/>
                           Ceiling {exact(options.advanceCeiling)} {coin} before slot checks. An advance creates debt and
                           restricts sales.
                         </small>
@@ -202,7 +209,7 @@ export function Management({ s, review }: Props) {
           {s.at > dates[3] ? (
             <section>
               <p>
-                Ordinary repayment closed.{' '}
+                Ordinary repayment closed. <Help topic="portfolio/settlement"/>{' '}
                 {defaultable === undefined
                   ? 'Default eligibility unavailable.'
                   : defaultable
@@ -218,6 +225,7 @@ export function Management({ s, review }: Props) {
               {window ? (
                 <details>
                   <summary>Renewal window</summary>
+                  <strong>Extension terms <Help topic="portfolio/extension"/></strong>
                   <small>
                     {localTime(window[0])} – {localTime(window[1])}
                   </small>

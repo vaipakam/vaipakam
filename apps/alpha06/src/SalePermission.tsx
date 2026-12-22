@@ -1,3 +1,4 @@
+import { Help } from "./help/Guide.tsx"
 import { useState } from 'react'
 import type { Intent, State } from './management.ts'
 import { localTime } from './waitTime.ts'
@@ -46,6 +47,7 @@ export function SalePermission({ s, review }: { s: State; review: (i: Intent) =>
       {s.at < s.dates![2] && (
         <section onChange={() => consent(false)}>
           <small>
+            <Help topic="lending/instruction"/>
             Anyone can run the sale against an eligible slot, without another signature from you. No automated service currently runs these instructions. No sale is assured.
           </small>
           <label>
@@ -57,12 +59,12 @@ export function SalePermission({ s, review }: { s: State; review: (i: Intent) =>
           </label>
           {kind === 2 && (
             <label>
-              Percentage of outstanding principal
+              Percentage of outstanding principal (%)
               <input value={price} onChange={(e) => set(e.target.value)} inputMode="decimal" />
             </label>
           )}
           <label>
-            Start delay in hours · 0 for now
+            Start delay in hours · 0 starts at confirmation
             <input inputMode="numeric" value={delay} onChange={(e) => wait(e.target.value)} />
           </label>
           <label>
