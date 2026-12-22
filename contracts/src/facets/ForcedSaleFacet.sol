@@ -20,7 +20,6 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
-import {LibInterestPayment, IInterestPaymentHost} from "../libraries/LibInterestPayment.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -474,10 +473,10 @@ contract ForcedSaleFacet is IVaipakamErrors {
         if (sp.bonus > 0) LibDelivery.pushOut(loan.principalAsset, j.keeper, sp.bonus);
 
         if (j.kind == ForcedSaleKind.PeriodicSettlement) {
-            _bookPeriodic(s, j.loanId, loan, sp, out, j.debt);
+            (out.lenderPaid, out.borrowerExtra, ) = LibForcedSaleBook.bookPeriodic(s, j.loanId, loan, sp, j.debt);
             LibLoanCollateral.set(loan, j.unsold);
         } else {
-            (out.lenderPaid, out.borrowerExtra) = LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
+            (out.lenderPaid, out.borrowerExtra, ) = LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
             _recordUnsold(s, j.loanId, loan, j.unsold, out.collateralSold);
         }
 
@@ -519,47 +518,6 @@ contract ForcedSaleFacet is IVaipakamErrors {
             b = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expected);
         }
         sp = LibForcedSaleSplit.split(debt, proceeds, b, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan));
-    }
-
-    /// @dev Periodic booking (the loan stays open): the handling fee to the
-    ///      treasury, the recovered interest through the one interest booking
-    ///      (#3681, `LibInterestPayment` on `RepayPeriodicFacet`, shared with
-    ///      the "pay my interest" standing instruction), and the borrower's
-    ///      extra held on the surplus row (#3629: neither is paid to a
-    ///      wallet). `debt` is the period's gross shortfall the sale was sized
-    ///      for; `sp.lender` is what it recovered toward it. The booking
-    ///      takes the treasury's share of the interest at the loan's stamped
-    ///      rate (lender first on a short recovery) and counts what arrived as
-    ///      settled; the caller then advances the period once.
-    function _bookPeriodic(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        LibForcedSaleSplit.Split memory sp,
-        ForcedSaleOutcome memory out,
-        uint256 debt
-    ) private {
-        // The treasury accrues what reached it (TreasuryFeeFacet). #3396 — a
-        // refused share waits in the borrower's vault (Diamond source 2).
-        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
-        (out.lenderPaid, ) = abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeCall(
-                    IInterestPaymentHost.bookInterestPayment,
-                    (loanId, debt, sp.lender, LibInterestPayment.SOURCE_PERIODIC_SALE, loan.borrower)
-                ),
-                bytes4(0)
-            ),
-            (uint256, uint256)
-        );
-        // #3629 (owner decision 2026-11-15) — held for the borrower position,
-        // claimable while the loan is open (`ClaimFacet.claimHeldForBorrower`)
-        // or with the borrower claim at loan end.
-        if (sp.extra > 0) {
-            out.borrowerExtra = LibCloseoutFreeze.holdBorrowerExtra(
-                s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), loan.principalAsset, sp.extra
-            );
-        }
     }
 
     /// @dev The borrower's collateral claim after a terminal sale: the

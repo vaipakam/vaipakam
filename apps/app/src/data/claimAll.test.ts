@@ -16,6 +16,7 @@ import {
   MAX_CLAIM_ALL,
 } from './claimAll';
 import type { ClaimableLoan } from './claimables';
+import { copySource } from '../content/copy';
 
 /** Minimal claimable-loan fixture — the builder only reads loanId,
  *  role, and assetType, so the rest is filler to satisfy the type. */
@@ -61,6 +62,16 @@ describe('buildClaimAllItems', () => {
     expect(items[1].args).toEqual([9n]);
     // Loan proceeds are money owed → checked by default.
     expect(items.every((i) => i.defaultSelected)).toBe(true);
+  });
+
+  it('collects refused basket slices with the retry, never a second lender claim (#4537 C4, Codex #4824 r7)', () => {
+    const l = loan(11, 'lender', AssetType.ERC20, 'defaulted');
+    (l.claim as { slicesOnly?: boolean }).slicesOnly = true;
+    const [item] = buildClaimAllItems({ loans: [l], rewardsPending: 0n, vpfiFree: 0n });
+    expect(item.functionName).toBe('claimBasketSlices');
+    expect(item.args).toEqual([11n]);
+    expect(item.kind).toBe('loan-lender');
+    expect(item.label).toContain(copySource.claimAll.lenderBasketSlices);
   });
 
   it('appends rewards + vault VPFI after the loans, in that order', () => {

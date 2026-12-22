@@ -158,6 +158,130 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     expect(row).toEqual({ status: 'active', principal: '60', start_time: 1_700_000_000, last_event_block: 150, last_event_log_index: null });
   });
 
+  // #4537 C3b — the holder's basket swap-to-repay: kind 4 closes the loan
+  // Active → Repaid (no LoanRepaid companion), kind 5 leaves it open with the
+  // post-state read at the event block, as BasketReduced.
+  const repayLog = (kind: number, loanId: number, block = 100) => {
+    const l = hfLog('BasketRepaySettled', loanId, block);
+    return { ...l, args: { ...l.args, kind } };
+  };
+
+  it('flips an active basket loan to repaid on BasketRepaySettled kind 4', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 11);
+    const res = await run(h, [repayLog(4, 11)]);
+    expect(res.statusUpdates).toBe(1);
+    expect(statusOf(h, 11)).toBe('repaid');
+    expect((await run(h, [repayLog(4, 11)])).statusUpdates).toBe(0);
+  });
+
+  it('leaves a basket loan active on BasketRepaySettled kind 5, with the principal read at the event block', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 12);
+    const reads: string[] = [];
+    const client = {
+      readContract: async (q: { functionName: string; blockNumber?: bigint }) => {
+        reads.push(`${q.functionName}@${q.blockNumber}`);
+        return { principal: 70n, startTime: 1_700_000_100n };
+      },
+    } as never;
+    const res = await processLoanLogs([repayLog(5, 12, 160)], { DB: h.d1 } as unknown as Env, CHAIN, new Map([[160n, 500]]), client, DIAMOND);
+    expect(reads).toEqual(['getLoanDetails@160']);
+    expect(res.statusUpdates).toBe(0);
+    expect(res.entitlementUpdates).toBe(1);
+    const row = h.db.prepare('SELECT status, principal, start_time FROM loans WHERE chain_id = ? AND loan_id = ?').get(CHAIN, 12);
+    expect(row).toEqual({ status: 'active', principal: '70', start_time: 1_700_000_100 });
+  });
+
+  // #4537 C3c — the exit instruction's run: kind 6 closes like kind 4, kind 7
+  // reduces like kind 5.
+  it('flips an active basket loan to repaid on BasketRepaySettled kind 6 (exit close)', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 14);
+    const res = await run(h, [repayLog(6, 14)]);
+    expect(res.statusUpdates).toBe(1);
+    expect(statusOf(h, 14)).toBe('repaid');
+  });
+
+  it('leaves a basket loan active on BasketRepaySettled kind 7 (exit reduce), with the principal read', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 15);
+    const reads: string[] = [];
+    const client = {
+      readContract: async (q: { functionName: string; blockNumber?: bigint }) => {
+        reads.push(`${q.functionName}@${q.blockNumber}`);
+        return { principal: 55n, startTime: 1_700_000_100n };
+      },
+    } as never;
+    const res = await processLoanLogs([repayLog(7, 15, 170)], { DB: h.d1 } as unknown as Env, CHAIN, new Map([[170n, 520]]), client, DIAMOND);
+    expect(reads).toEqual(['getLoanDetails@170']);
+    expect(res.statusUpdates).toBe(0);
+    expect(res.entitlementUpdates).toBe(1);
+    expect(statusOf(h, 15)).toBe('active');
+  });
+
+  // #4537 C4 — the in-kind close-out of a basket loan. The split ends the
+  // loan Defaulted beside the same transaction's BasketLiquidated or
+  // BasketDefaulted; each flips it alone and the second is a no-op. The slice
+  // hand-over changes only the leg record, so it moves the row's last event
+  // (the legs lane reads the record again) and never the status.
+  const lastEventBlock = (h: SqliteD1, loanId: number) =>
+    (h.db.prepare('SELECT last_event_block AS b FROM loans WHERE chain_id = ? AND loan_id = ?').get(CHAIN, loanId) as { b: number | null }).b;
+
+  it('flips an active basket loan to defaulted on BasketInKindSplit, and its companion close is then a no-op', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 16);
+    const res = await run(h, [hfLog('BasketInKindSplit', 16, 100, 3), hfLog('BasketLiquidated', 16, 100, 9)]);
+    expect(res.statusUpdates).toBe(1);
+    expect(statusOf(h, 16)).toBe('defaulted');
+    expect((await run(h, [hfLog('BasketInKindSplit', 16, 100, 3)])).statusUpdates).toBe(0);
+  });
+
+  it('moves the last event of an already defaulted basket loan on BasketInKindSplit', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 17);
+    await run(h, [hfLog('BasketDefaulted', 17, 100)]);
+    const res = await run(h, [hfLog('BasketInKindSplit', 17, 140)]);
+    expect(res.statusUpdates).toBe(0);
+    expect(statusOf(h, 17)).toBe('defaulted');
+    expect(lastEventBlock(h, 17)).toBe(140);
+  });
+
+  it('moves the last event, and never the status, on BasketSliceHandedOver; an older replay never moves it back', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 18);
+    await run(h, [hfLog('BasketInKindSplit', 18, 100)]);
+    const res = await run(h, [hfLog('BasketSliceHandedOver', 18, 200)]);
+    expect(res.statusUpdates).toBe(0);
+    expect(statusOf(h, 18)).toBe('defaulted');
+    expect(lastEventBlock(h, 18)).toBe(200);
+    await run(h, [hfLog('BasketSliceHandedOver', 18, 150)]);
+    expect(lastEventBlock(h, 18)).toBe(200);
+  });
+
+  it('moves the last event, and never the status, on BasketRestHeld and BasketRestReleased (#4537 C4 r2)', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 19);
+    await run(h, [hfLog('BasketInKindSplit', 19, 100)]);
+    await run(h, [hfLog('BasketRestHeld', 19, 100)]);
+    expect(lastEventBlock(h, 19)).toBe(100);
+    const res = await run(h, [hfLog('BasketRestReleased', 19, 300)]);
+    expect(res.statusUpdates).toBe(0);
+    expect(statusOf(h, 19)).toBe('defaulted');
+    expect(lastEventBlock(h, 19)).toBe(300);
+    await run(h, [hfLog('BasketRestReleased', 19, 250)]);
+    expect(lastEventBlock(h, 19)).toBe(300);
+  });
+
+  it('does nothing on a BasketRepaySettled of an unknown kind', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 13);
+    const res = await run(h, [repayLog(9, 13)]);
+    expect(res.statusUpdates).toBe(0);
+    expect(res.entitlementUpdates).toBe(0);
+    expect(statusOf(h, 13)).toBe('active');
+  });
+
   it('does not let a replayed BasketReduced overwrite a principal recorded at a later block', async () => {
     const h = createSqliteD1(ALL_MIGRATIONS);
     seedActiveLoan(h, 10);

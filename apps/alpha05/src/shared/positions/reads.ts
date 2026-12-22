@@ -30,7 +30,7 @@ import {
   RiskFacetABI,
 } from '@vaipakam/contracts/abis';
 import { scanAll } from '../reads/scan';
-import { ASSET_ERC20, LOAN_STATUS_ACTIVE, isLiveStatus, positionKey, type Deadlines, type EndedLoanRow, type LiveLoanRow, type LoanSummary } from './model';
+import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_DEFAULTED, LOAN_STATUS_SETTLED, isLiveStatus, positionKey, type Deadlines, type EndedLoanRow, type LiveLoanRow, type LoanSummary } from './model';
 
 const DASHBOARD = MetricsDashboardFacetABI as Abi;
 const METRICS = MetricsFacetABI as Abi;
@@ -233,9 +233,19 @@ async function readPayouts(client: PublicClient, diamond: Hex, account: Hex, hel
     .filter((p) => heldKeys.has(positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' })))
     .sort((a, b) => (a.loanId < b.loanId ? -1 : a.loanId > b.loanId ? 1 : 0));
   // Positions the pending view cannot cover: received from another wallet,
-  // on a loan that is no longer simply Active (ended, or in fallback).
+  // on a loan that is no longer simply Active (ended, or in fallback). Also
+  // (#4537 C4) a lender position still held on an ERC-20 loan that ended
+  // Defaulted or has settled and is not listed: the pending view drops a
+  // claimed lender, while basket shares a token refused keep the position
+  // open for the retry. Each is kept only once its own claim reads open.
+  const listed = new Set(rows.map((p) => positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' })));
+  const basketRetry = (h: HeldPosition) =>
+    !h.borrowerSide &&
+    h.loan.assetType === ASSET_ERC20 &&
+    (h.loan.status === LOAN_STATUS_DEFAULTED || h.loan.status === LOAN_STATUS_SETTLED) &&
+    !listed.has(positionKey(h));
   const unlisted = held
-    .filter((h) => h.loan.status !== LOAN_STATUS_ACTIVE && h.recordedParty.toLowerCase() !== account.toLowerCase())
+    .filter((h) => (h.loan.status !== LOAN_STATUS_ACTIVE && h.recordedParty.toLowerCase() !== account.toLowerCase()) || basketRetry(h))
     .map((h): PayoutRow => ({ loanId: h.loan.id, side: h.borrowerSide ? 'borrower' : 'lender' }));
   return { rows, complete: inventoryComplete && lender.complete && borrower.complete, unlisted };
 }

@@ -4,11 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
-import {LibFallback} from "../libraries/LibFallback.sol";
-import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
-import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
-import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibForcedSalePlan} from "../libraries/LibForcedSalePlan.sol";
 import {LibForcedSaleSplit} from "../libraries/LibForcedSaleSplit.sol";
@@ -16,9 +12,11 @@ import {LibForcedSaleBook} from "../libraries/LibForcedSaleBook.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {IBasketLienHost} from "../interfaces/IBasketLienHost.sol";
+import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
+import {LibBasketLegSale} from "../libraries/LibBasketLegSale.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
 import {BasketReduceFacet} from "./BasketReduceFacet.sol";
+import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
 
 /**
  * @title BasketSaleFacet
@@ -45,15 +43,18 @@ import {BasketReduceFacet} from "./BasketReduceFacet.sol";
  *      and leaves the loan open, or goes on to close in the same call.
  *
  *      A LEG WHOSE EVERY ROUTE FAILS: the walk never moves on to a thinner
- *      leg. Until the basket's in-kind close-out is built (part C4), the whole
- *      step reverts {BasketLegSaleFailed} naming the leg, so nothing moves;
- *      C4 turns that branch into the in-kind close-out over what is left.
+ *      leg. #4537 C4 — the leg goes back under its lien, nothing more is
+ *      sold, what the earlier legs raised is booked as usual (lender first,
+ *      one capped reward), and the rest of the debt is split in kind over
+ *      what is left of every leg (`BasketInKindFacet.settleBasketRest`).
+ *      The outcome says so (`inKind`), and the caller ends the loan
+ *      Defaulted.
  *
  *      TRUST MODEL: the mutator is `address(this)`-gated and carries no
  *      reentrancy guard of its own, because every caller already holds the
  *      Diamond guard.
  */
-contract BasketSaleFacet is IVaipakamErrors {
+contract BasketSaleFacet is IVaipakamErrors, IBasketSaleEvents {
     /// @notice What a basket sale did, for its caller.
     struct BasketSaleOutcome {
         uint256 proceeds;
@@ -61,6 +62,8 @@ contract BasketSaleFacet is IVaipakamErrors {
         uint256 handlingFee;
         uint256 keeperBonus;
         uint256 borrowerExtra;
+        uint256 treasuryInterest;
+        bool inKind;
     }
 
     /// @notice One set of quotes: one amount and one failover try-list per
@@ -94,29 +97,12 @@ contract BasketSaleFacet is IVaipakamErrors {
         uint256 keeperBonus;
     }
 
-    /// @dev The sale's working figures.
-    struct Job {
-        uint256 loanId;
-        ForcedSaleFacet.ForcedSaleKind kind;
-        address keeper;
-        uint256 expected;
-    }
-
     /// @notice A basket sale was asked for a kind this host does not carry.
     error BasketSaleKindNotCarried(uint256 loanId, uint8 kind);
 
     /// @notice The caller's quotes do not match the basket's legs (one per
     ///         leg, in the plan's order).
     error BasketQuoteCount(uint256 loanId, uint256 given, uint256 legs);
-
-    /// @notice Leg `asset` was quoted outside the plan's range (`least` to
-    ///         `most`; both zero when the plan sells none of it). Nothing
-    ///         moved; quote again.
-    error BasketLegQuoteOutOfRange(uint256 loanId, address asset, uint256 quoted, uint256 least, uint256 most);
-
-    /// @notice Every sale route for leg `asset` failed. The walk never moves
-    ///         on to another leg in its place; nothing moved.
-    error BasketLegSaleFailed(uint256 loanId, address asset);
 
     /// @notice A basket sale was asked for on a loan that is not a basket.
     error NotABasketLoan(uint256 loanId);
@@ -129,43 +115,6 @@ contract BasketSaleFacet is IVaipakamErrors {
     ///         carried no close quotes. Nothing moved; quote both sets
     ///         (`BasketReduceFacet.previewBasketReduce`).
     error BasketCloseQuotesMissing(uint256 loanId);
-
-    /// @notice One leg of a basket was sold: `amountSold` of `asset` left the
-    ///         stored borrower's vault and raised `proceeds` of the lending
-    ///         asset on the Diamond, under the leg's own floor `floorBps`.
-    /// @custom:event-category informational/liquidation
-    event BasketLegSold(
-        uint256 indexed loanId,
-        address indexed asset,
-        uint256 amountSold,
-        uint256 proceeds,
-        uint256 floorBps,
-        uint8 kind
-    );
-
-    /// @notice What was left of one leg after a step that closed the loan
-    ///         went, in kind and released from the lien, to `to`'s vault (the
-    ///         borrower position holder's).
-    /// @custom:event-category informational/liquidation
-    event BasketLegReturned(uint256 indexed loanId, address indexed asset, uint256 amount, address indexed to);
-
-    /// @notice A basket close-out's division: what the leg sales raised in
-    ///         all, the lender side's share, the handling fee, the caller's
-    ///         one reward and the borrower's extra held for the borrower
-    ///         position.
-    /// @custom:event-category informational/settlement
-    event BasketSaleSettled(
-        uint256 indexed loanId,
-        uint8 kind,
-        uint256 debt,
-        uint256 need,
-        uint256 proceeds,
-        uint256 lenderPaid,
-        uint256 handlingFee,
-        uint256 keeperBonus,
-        uint256 borrowerExtra,
-        address indexed keeper
-    );
 
     modifier onlySelf() {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
@@ -218,17 +167,21 @@ contract BasketSaleFacet is IVaipakamErrors {
             revert BasketQuoteCount(loanId, quotes.length, p.legs.length);
         }
 
-        Job memory j = Job({loanId: loanId, kind: kind, keeper: keeper, expected: 0});
-        for (uint256 k; k < p.legs.length && out.proceeds < p.need; ++k) {
+        LibBasketLegSale.Job memory j = LibBasketLegSale.Job({
+            loanId: loanId,
+            kind: uint8(kind),
+            keeper: keeper,
+            expected: 0,
+            reason: OutflowReason.LIQUIDATION,
+            inKind: true,
+            failed: address(0)
+        });
+        for (uint256 k; k < p.legs.length && out.proceeds < p.need && j.failed == address(0); ++k) {
             LibBasketSale.LegPlan memory lp = p.legs[k];
             if (lp.pledged == 0) continue;
             // Re-size against what is still unraised after the earlier legs'
             // ACTUAL proceeds, so a later leg sells only for what remains.
-            LibBasketSale.sizeLeg(loan, lp, p.need - out.proceeds);
-            if (quotes[k] < lp.sell || quotes[k] > lp.maxSell) {
-                revert BasketLegQuoteOutOfRange(loanId, lp.asset, quotes[k], lp.sell, lp.maxSell);
-            }
-            out.proceeds += _sellLeg(j, loan, lp, quotes[k], adapterCalls[k]);
+            out.proceeds += LibBasketLegSale.sellPlanned(j, loan, lp, p.need - out.proceeds, quotes[k], adapterCalls[k]);
         }
         _settle(j, loan, p, out);
     }
@@ -273,11 +226,14 @@ contract BasketSaleFacet is IVaipakamErrors {
         if (p.debt == 0) revert BasketSaleNotDue(loanId);
         _requireCount(loanId, reduce, p.legs.length);
 
-        Job memory j = Job({
+        LibBasketLegSale.Job memory j = LibBasketLegSale.Job({
             loanId: loanId,
-            kind: ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation,
+            kind: uint8(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation),
             keeper: keeper,
-            expected: 0
+            expected: 0,
+            reason: OutflowReason.LIQUIDATION,
+            inKind: true,
+            failed: address(0)
         });
         (bool escalate, LibBasketSale.ReduceSplit memory sp, uint256 interestDue) = _sellReduce(j, loan, p, hfBefore, reduce, r);
         if (escalate) {
@@ -295,20 +251,13 @@ contract BasketSaleFacet is IVaipakamErrors {
         if (q.quotes.length != n || q.calls.length != n) revert BasketQuoteCount(loanId, q.quotes.length, n);
     }
 
-    /// @dev The legs' stored amounts, in leg order.
-    function _storedAmounts(LibVaipakam.Loan storage loan) private view returns (uint256[] memory a) {
-        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
-        a = new uint256[](legs.length);
-        for (uint256 i; i < legs.length; ++i) a[i] = legs[i].amount;
-    }
-
     /// @dev The reduce's sales: each leg in the plan's order, re-sized against
     ///      what is still unraised, with the per-leg health check after each
     ///      (at the largest reward the plan reserved, so the health it reads
     ///      is the least the reduce could leave). Returns whether the call
     ///      must go on to close, and the split the reduce would book.
     function _sellReduce(
-        Job memory j,
+        LibBasketLegSale.Job memory j,
         LibVaipakam.Loan storage loan,
         LibBasketSale.Plan memory p,
         uint256 hfPrev,
@@ -318,8 +267,10 @@ contract BasketSaleFacet is IVaipakamErrors {
         interestDue = LibBasketSale.interestDue(loan);
         for (uint256 k; k < p.legs.length && r.proceeds < p.need; ++k) {
             if (p.legs[k].pledged == 0) continue;
-            r.proceeds += _sellPlanned(j, loan, p.legs[k], p.need - r.proceeds, reduce.quotes[k], reduce.calls[k]);
-            sp = LibBasketSale.reduceSplit(loan, _storedAmounts(loan), interestDue, r.proceeds, p.bonusCapBps);
+            r.proceeds += LibBasketLegSale.sellPlanned(j, loan, p.legs[k], p.need - r.proceeds, reduce.quotes[k], reduce.calls[k]);
+            // A leg no route could sell: the loan goes to the in-kind close.
+            if (j.failed != address(0)) return (true, sp, interestDue);
+            sp = LibBasketSale.reduceSplit(loan, LibBasketSale.storedAmounts(loan), interestDue, r.proceeds, p.bonusCapBps);
             if (sp.hf < hfPrev) return (true, sp, interestDue);
             // The single-asset partial's over-sale guard: no further leg once
             // the loan is back to the target health.
@@ -329,45 +280,31 @@ contract BasketSaleFacet is IVaipakamErrors {
         uint256 rewardBps = LibVaipakam.isSanctionedAddress(j.keeper)
             ? 0
             : LibBasketSale.rewardBps(p.bonusCapBps, r.proceeds, j.expected);
-        sp = LibBasketSale.reduceSplit(loan, _storedAmounts(loan), interestDue, r.proceeds, rewardBps);
+        sp = LibBasketSale.reduceSplit(loan, LibBasketSale.storedAmounts(loan), interestDue, r.proceeds, rewardBps);
         escalate = !sp.covers || sp.repaid - interestDue >= loan.principal || sp.hf < LibVaipakam.HF_SCALE;
-    }
-
-    /// @dev Size one planned leg against `left`, refuse a quote outside its
-    ///      range by name (nothing sold), and sell it.
-    function _sellPlanned(
-        Job memory j,
-        LibVaipakam.Loan storage loan,
-        LibBasketSale.LegPlan memory lp,
-        uint256 left,
-        uint256 quote,
-        LibSwap.AdapterCall[] calldata calls
-    ) private returns (uint256) {
-        LibBasketSale.sizeLeg(loan, lp, left);
-        if (quote < lp.sell || quote > lp.maxSell) {
-            revert BasketLegQuoteOutOfRange(j.loanId, lp.asset, quote, lp.sell, lp.maxSell);
-        }
-        return _sellLeg(j, loan, lp, quote, calls);
     }
 
     /// @dev The escalation: plan the close on the legs as the reduce left
     ///      them, with what the reduce raised counted, sell to the terminal
     ///      need with the close quotes, and settle the whole call once (one
     ///      reward over every leg sold).
-    function _closeAfter(Job memory j, LibVaipakam.Loan storage loan, uint256 raised, LegQuotes calldata close)
+    function _closeAfter(LibBasketLegSale.Job memory j, LibVaipakam.Loan storage loan, uint256 raised, LegQuotes calldata close)
         private
         returns (BasketSaleOutcome memory out)
     {
-        if (close.quotes.length == 0) revert BasketCloseQuotesMissing(j.loanId);
+        // After a leg no route could sell, nothing more is sold and the close
+        // quotes are not read.
+        bool sells = j.failed == address(0);
+        if (sells && close.quotes.length == 0) revert BasketCloseQuotesMissing(j.loanId);
         LibBasketSale.Plan memory cp = LibBasketSale.planAt(
-            loan, LibLoanCollateral.legs(loan), LibForcedSalePlan.debtFor(loan, j.kind), raised
+            loan, LibLoanCollateral.legs(loan), LibForcedSalePlan.debtFor(loan, ForcedSaleFacet.ForcedSaleKind(j.kind)), raised
         );
-        _requireCount(j.loanId, close, cp.legs.length);
+        if (sells) _requireCount(j.loanId, close, cp.legs.length);
         out.proceeds = raised;
-        for (uint256 k; k < cp.legs.length && out.proceeds < cp.need; ++k) {
+        for (uint256 k; sells && k < cp.legs.length && out.proceeds < cp.need && j.failed == address(0); ++k) {
             if (cp.legs[k].pledged == 0) continue;
             out.proceeds +=
-                _sellPlanned(j, loan, cp.legs[k], cp.need - out.proceeds, close.quotes[k], close.calls[k]);
+                LibBasketLegSale.sellPlanned(j, loan, cp.legs[k], cp.need - out.proceeds, close.quotes[k], close.calls[k]);
         }
         _settle(j, loan, cp, out);
     }
@@ -377,7 +314,7 @@ contract BasketSaleFacet is IVaipakamErrors {
     ///      the single-asset partial's division, the principal retired and the
     ///      accrual restarted, then the stored health checked.
     function _bookReduce(
-        Job memory j,
+        LibBasketLegSale.Job memory j,
         LibBasketSale.Plan memory p,
         uint256 interestDue,
         LibBasketSale.ReduceSplit memory sp,
@@ -403,43 +340,10 @@ contract BasketSaleFacet is IVaipakamErrors {
         );
     }
 
-    /// @dev One leg: lower its lien, pull `amount` from the stored borrower's
-    ///      vault, sell what arrived demanding the leg's floor, and record the
-    ///      leg's new amount. Every route failing reverts the whole step.
-    function _sellLeg(
-        Job memory j,
-        LibVaipakam.Loan storage loan,
-        LibBasketSale.LegPlan memory lp,
-        uint256 amount,
-        LibSwap.AdapterCall[] calldata calls
-    ) private returns (uint256 got) {
-        LibFacet.crossFacetCall(
-            abi.encodeCall(IBasketLienHost.decrementBasketLegLien, (j.loanId, lp.index, amount)), bytes4(0)
-        );
-        uint256 received = LibSanctionedLock.pullToDiamond(
-            LibVaipakam.storageSlot(), loan.borrower, lp.asset, amount, j.loanId, OutflowReason.LIQUIDATION
-        );
-        LibFallback.Rate memory rate = LibFallback.oracleRate(address(this), lp.asset, loan.principalAsset);
-        bool ok;
-        (ok, got,) = LibSwap.swapWithFailover(
-            j.loanId,
-            lp.asset,
-            loan.principalAsset,
-            received,
-            LibSaleSizing.floorAtRate(rate, received, lp.floorBps),
-            address(this),
-            calls
-        );
-        if (!ok) revert BasketLegSaleFailed(j.loanId, lp.asset);
-        LibLoanCollateral.reduceLeg(loan, lp.index, amount);
-        j.expected += LibFallback.toPrincipal(rate, received);
-        emit BasketLegSold(j.loanId, lp.asset, amount, got, lp.floorBps, uint8(j.kind));
-    }
-
     /// @dev Divide the proceeds (one reward), book them by the terminal rule,
     ///      return what is left of every leg in kind, and state the figures.
     function _settle(
-        Job memory j,
+        LibBasketLegSale.Job memory j,
         LibVaipakam.Loan storage loan,
         LibBasketSale.Plan memory p,
         BasketSaleOutcome memory out
@@ -455,45 +359,31 @@ contract BasketSaleFacet is IVaipakamErrors {
         out.handlingFee = sp.fee;
         // A reward books nobody by what arrives (LibDelivery outcome 3).
         if (sp.bonus > 0) LibDelivery.pushOut(loan.principalAsset, j.keeper, sp.bonus);
-        (out.lenderPaid, out.borrowerExtra) = LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
-        _returnInKind(s, j.loanId, loan);
+        (out.lenderPaid, out.borrowerExtra, out.treasuryInterest) = LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
+        // #4537 C4 — after a leg no route could sell, the rest of the debt is
+        // split in kind over what is left of every leg; otherwise what is
+        // left returns in kind to the borrower position holder.
+        // One host for both (EIP-170 room).
+        out.inKind = j.failed != address(0);
+        address holder = abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(IBasketInKindHost.settleBasketRest, (j.loanId, sp.lender, sp.fee, j.failed)), bytes4(0)
+            ),
+            (address)
+        );
         emit BasketSaleSettled(
             j.loanId,
-            uint8(j.kind),
+            j.kind,
             p.debt,
             p.need,
             out.proceeds,
             out.lenderPaid,
             out.handlingFee,
+            out.treasuryInterest,
             out.keeperBonus,
             out.borrowerExtra,
-            j.keeper
+            j.keeper,
+            holder
         );
-    }
-
-    /// @dev What is left of every leg goes, released from the lien, to the
-    ///      borrower position holder's vault; the leg record then holds
-    ///      nothing. The borrower's collateral claim row is written claimed
-    ///      (nothing is left to claim in kind; the extra is paid from the
-    ///      surplus row on its own), with its claimant marker, as a
-    ///      single-asset terminal sale writes it.
-    function _returnInKind(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Loan storage loan) private {
-        address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        LibVaipakam.BasketLeg[] memory left = LibLoanCollateral.legs(loan);
-        LibFacet.crossFacetCall(abi.encodeCall(IBasketLienHost.returnBasketLegsInKind, (loanId, holder)), bytes4(0));
-        for (uint256 i; i < left.length; ++i) {
-            if (left[i].amount == 0) continue;
-            LibLoanCollateral.reduceLeg(loan, i, left[i].amount);
-            emit BasketLegReturned(loanId, left[i].asset, left[i].amount, holder);
-        }
-        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-            asset: address(0),
-            amount: 0,
-            assetType: LibVaipakam.AssetType.ERC20,
-            tokenId: 0,
-            quantity: 0,
-            claimed: true
-        });
-        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, false);
     }
 }

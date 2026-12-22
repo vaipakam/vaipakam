@@ -31,6 +31,7 @@ import {LibSwap} from "../libraries/LibSwap.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
 import {SellerClaimFacet} from "./SellerClaimFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
 
 /**
  * @title ClaimFacet
@@ -515,6 +516,21 @@ contract ClaimFacet is
             InvalidLoanStatus.selector
         );
 
+        // #4537 C4 - a basket closed in kind keeps the lender's slice of each
+        // leg under the lien as the claim's in-kind part. The same claim moves
+        // every slice to the lender side's vault; a leg whose token refuses
+        // stays recorded (BasketSliceKept) and the lender token is kept for a
+        // later {BasketInKindFacet.claimBasketSlices}.
+        bool slicesLeft;
+        if (s.basketSplitInKind[loanId]) {
+            bytes memory ret = LibFacet.crossFacetCallReturn(
+                abi.encodeCall(IBasketInKindHost.handOverLenderSlices, (loanId)),
+                InvalidLoanStatus.selector
+            );
+            (, uint256 left) = abi.decode(ret, (uint256, uint256));
+            slicesLeft = left != 0;
+        }
+
         // Claimable if a close-out recorded a claim, or heldForLender funds, or an NFT rental to
         // return, or an NFT collateral claim (for ERC-20 loans defaulting into NFT collateral).
         // `claim` + the already-claimed guard were resolved at the top
@@ -643,11 +659,14 @@ contract ClaimFacet is
             NFTStatusUpdateFailed.selector
         );
 
-        // Burn the lender's NFT
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.lenderTokenId),
-            NFTBurnFailed.selector
-        );
+        // Burn the lender's NFT, unless a basket slice is still recorded for
+        // it (#4537 C4): the token is what a later slice claim is asked by.
+        if (!slicesLeft) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, loan.lenderTokenId),
+                NFTBurnFailed.selector
+            );
+        }
 
         // If borrower already claimed or has nothing to claim, settle the loan.
         LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loanId];
@@ -914,6 +933,14 @@ contract ClaimFacet is
         }
 
         LibSanctionedLock.endMoveOut(s);
+
+        // #4537 C4 (Codex #4824 r3) - a basket's borrower rest held at an
+        // in-kind close-out goes with this claim, before the token retires.
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibFacet.crossFacetCall(
+                abi.encodeCall(IBasketInKindHost.releaseHeldRest, (loanId, msg.sender)), InvalidLoanStatus.selector
+            );
+        }
 
         // Update borrower's NFT to "Loan Closed" before burning (per README)
         LibFacet.crossFacetCall(

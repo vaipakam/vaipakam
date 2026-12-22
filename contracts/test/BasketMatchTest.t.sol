@@ -7,6 +7,7 @@ import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
 import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
 import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -14,6 +15,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {LibBasketMatch} from "../src/libraries/LibBasketMatch.sol";
+import {LibBasketOfferCreate} from "../src/libraries/LibBasketOfferCreate.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
@@ -242,6 +244,43 @@ contract BasketMatchTest is SetupTest {
         vm.prank(matcher);
         vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
         OfferMatchFacet(address(diamond)).matchOffers(lId, B_OFFER);
+    }
+
+    /// @notice Ruling condition 2: the ordinary match preview refuses a
+    ///         basket offer by name, as the ordinary match does.
+    function test_singleMatchPreviewRefusesBaskets() public {
+        uint256 lId = _postLender();
+        _seedBorrower(mockCollateralERC20, 1_000 ether);
+        _aged();
+        vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
+        OfferMatchFacet(address(diamond)).previewMatch(lId, B_OFFER, matcher, matcher);
+    }
+
+    /// @notice Ruling condition 2: refinance is not a basket route, so a
+    ///         basket offer naming a refinance target is refused at creation.
+    function test_basketRefinanceRequestRefusedAtCreation() public {
+        LibVaipakam.BasketLeg[] memory named = new LibVaipakam.BasketLeg[](2);
+        named[0] = LibVaipakam.BasketLeg(mockCollateralERC20, 0, 0, 6000, 0);
+        named[1] = LibVaipakam.BasketLeg(legB, 0, 0, 5000, 0);
+        LibVaipakam.CreateOfferParams memory p = _params();
+        p.refinanceTargetLoanId = 1;
+        vm.prank(lender);
+        vm.expectRevert(LibBasketOfferCreate.BasketOfferShapeInvalid.selector);
+        BasketOfferFacet(address(diamond)).createBasketOffer(p, named, type(uint64).max);
+    }
+
+    /// @notice Ruling condition 2: the ordinary accept preview refuses a
+    ///         basket offer by name: its collateral read refuses one, as the
+    ///         ordinary accept's offer check does.
+    function test_singleAcceptPreviewRefusesBaskets() public {
+        uint256 lId = _postLender();
+        _aged();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibLoanCollateral.BasketNotSupported.selector, OfferPreviewFacet.previewAccept.selector
+            )
+        );
+        OfferPreviewFacet(address(diamond)).previewAccept(lId, borrower);
     }
 
     /// @notice The matching switch off refuses the entry and the preview

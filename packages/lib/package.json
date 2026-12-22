@@ -242,6 +242,10 @@
       "types": "./src/activityActor.ts",
       "default": "./src/activityActor.ts"
     },
+    "./basketSettlementKind": {
+      "types": "./src/basketSettlementKind.ts",
+      "default": "./src/basketSettlementKind.ts"
+    },
     "./activityParticipants": {
       "types": "./src/activityParticipants.ts",
       "default": "./src/activityParticipants.ts"

@@ -23,6 +23,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {IBasketHealth} from "../src/interfaces/IBasketHealth.sol";
 import {IBasketLienHost} from "../src/interfaces/IBasketLienHost.sol";
+import {IBasketSaleEvents} from "../src/interfaces/IBasketSaleEvents.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -91,10 +92,13 @@ contract BasketLiquidationTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](3);
+        bytes4[] memory sel = new bytes4[](6);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
         sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
+        sel[5] = IBasketLienHost.incrementBasketLegLien.selector;
+        sel[3] = BasketSaleTestHost.restampLegs.selector;
+        sel[4] = BasketSaleTestHost.unstampLegs.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -198,6 +202,7 @@ contract BasketLiquidationTest is SetupTest {
     /// @dev A basket with no leg stamps cannot be valued, so the health read
     ///      refuses and no basket liquidation runs on a guessed figure.
     function test_healthReadFailsClosed_withoutStamps() public {
+        BasketSaleTestHost(address(diamond)).unstampLegs(LOAN);
         vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLegsNotStamped.selector, LOAN));
         BasketFacet(address(diamond)).basketHealthFactor(LOAN);
 
@@ -384,8 +389,7 @@ contract BasketLiquidationTest is SetupTest {
     ///      valuation reads real figures, then price the lending asset so the
     ///      basket's health is `targetHf`.
     function _realHealth(uint256 targetHf) internal returns (uint256 hf) {
-        vm.prank(address(diamond));
-        BasketFacet(address(diamond)).stampBasketLegs(LOAN, new uint16[](2));
+        BasketSaleTestHost(address(diamond)).restampLegs(LOAN);
         (uint256 now_,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
         _price(mockERC20, (1_000 * 1e8 * now_) / targetHf);
         (hf,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
@@ -485,8 +489,7 @@ contract BasketLiquidationTest is SetupTest {
     ///      in leg order, as the stamps record them.
     function test_stamp_emitsBasketLegsStamped() public {
         vm.recordLogs();
-        vm.prank(address(diamond));
-        BasketFacet(address(diamond)).stampBasketLegs(LOAN, new uint16[](2));
+        BasketSaleTestHost(address(diamond)).restampLegs(LOAN);
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 topic = keccak256("BasketLegsStamped(uint256,uint8[],uint16[])");
         uint256 seen;
@@ -603,7 +606,7 @@ contract BasketLiquidationTest is SetupTest {
         vm.prank(keeper);
         vm.expectRevert(
             abi.encodeWithSelector(
-                BasketSaleFacet.BasketLegQuoteOutOfRange.selector, LOAN, lp.asset, lp.sell - 1, lp.sell, lp.maxSell
+                IBasketSaleEvents.BasketLegQuoteOutOfRange.selector, LOAN, lp.asset, lp.sell - 1, lp.sell, lp.maxSell
             )
         );
         BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());

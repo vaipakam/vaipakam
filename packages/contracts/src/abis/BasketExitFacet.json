@@ -1,0 +1,96 @@
+[
+  {
+    "type": "function",
+    "name": "runBasketExit",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "q",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "runBasketReduce",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "q",
+        "type": "tuple",
+        "internalType": "struct BasketSaleFacet.LegQuotes",
+        "components": [
+          {
+            "name": "quotes",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "calls",
+            "type": "tuple[][]",
+            "internalType": "struct LibSwap.AdapterCall[][]",
+            "components": [
+              {
+                "name": "adapterIdx",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "data",
+                "type": "bytes",
+                "internalType": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "validUntil",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  }
+]

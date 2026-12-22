@@ -27,9 +27,11 @@ import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
  *         - ORDER: the chain's, never the caller's. The deepest close-out
  *           tier first (`OracleFacet.getCloseOutLiquidityTier`), ties to the
  *           larger value at the oracle, ties again to the lower leg index.
- *         - FLOOR: each leg under its own `SaleFloorFacet.saleFloorBps`, read
- *           for that leg's asset against the lending asset, its pledged
- *           amount and the whole loan's debt.
+ *         - FLOOR: each leg under the one basket floor,
+ *           `SaleFloorFacet.basketLegFloorBps`: the tier is the higher of the
+ *           leg's stamped tier and its tier now, the calm test is the leg's
+ *           own pair, and the cushion test reads the whole basket against
+ *           the whole loan's debt (#4537 C3 ruling 3).
  *         - SELL TO NEED: the need is the single-asset need (debt plus the
  *           handling fee plus the largest reward, each on the debt). Walking
  *           the order, each leg covers what is still uncovered at its floor:
@@ -43,6 +45,18 @@ import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
  *           reward the sale may pay is the reward its plan reserved.
  */
 library LibBasketSale {
+    /// @notice The `kind` a holder's full swap-to-repay states on its leg
+    ///         and settlement events (after the four
+    ///         `ForcedSaleFacet.ForcedSaleKind`s).
+    uint8 internal constant KIND_SWAP_TO_REPAY_FULL = 4;
+    /// @notice The `kind` a holder's partial swap-to-repay states.
+    uint8 internal constant KIND_SWAP_TO_REPAY_PARTIAL = 5;
+    /// @notice `BasketLegSold.kind` / `BasketRepaySettled.kind`: the exit
+    ///         instruction's close, run by anyone for the holder (#4537 C3c).
+    uint8 internal constant KIND_EXIT_CLOSE = 6;
+    /// @notice The exit instruction's reduce, run by anyone for the holder.
+    uint8 internal constant KIND_EXIT_REDUCE = 7;
+
     /// @notice One leg's part of the plan, in the order the sale walks.
     /// @param index    The leg's position in the loan's leg record.
     /// @param asset    The leg's asset.
@@ -134,7 +148,27 @@ library LibBasketSale {
         p.debt = debt;
         p.bonusCapBps = bonusCapBps(loan, legs);
         p.need = debt + _charges(loan, debt, p.bonusCapBps);
-        _walk(loan, legs, p, raised);
+        _walk(loan, legs, p, raised, RULE_FLOOR);
+    }
+
+    /// @notice #4537 C3b — the plan of a step the borrower-position holder
+    ///         chose (swap-to-repay, and the exit runs): the legs sold, in the
+    ///         chain's order, for `need` of the lending asset and no more,
+    ///         each under the holder's one price bound `floorBps` (the
+    ///         swap-to-repay cap, or the holder's tighter exit tolerance), as
+    ///         the single-asset swap-to-repay sells. No handling fee and no
+    ///         reward: the holder's own sale pays nobody to run it.
+    /// @param loan     The basket loan.
+    /// @param need     What the sale must raise.
+    /// @param floorBps The largest slippage each leg's sale accepts.
+    function planHolder(LibVaipakam.Loan storage loan, uint256 need, uint256 floorBps)
+        internal
+        view
+        returns (Plan memory p)
+    {
+        p.debt = need;
+        p.need = need;
+        _walk(loan, LibLoanCollateral.legs(loan), p, 0, floorBps);
     }
 
     /// @notice #4537 C2b — the plan of the reducing form: the debt slice is
@@ -156,8 +190,12 @@ library LibBasketSale {
         p.bonusCapBps = bonusCapBps(loan, legs);
         p.need = p.debt + _charges(loan, p.debt, p.bonusCapBps)
             + LibVaipakam.lateFeeOnPrincipal(loan, p.debt, block.timestamp);
-        _walk(loan, legs, p, 0);
+        _walk(loan, legs, p, 0, RULE_FLOOR);
     }
+
+    /// @dev `_walk`'s floor argument meaning "each leg's floor is the one
+    ///      basket floor rule" (`SaleFloorFacet.basketLegFloorBps`).
+    uint256 private constant RULE_FLOOR = type(uint256).max;
 
     /// @dev The handling fee and the largest reward on `debt`, rounded up.
     function _charges(LibVaipakam.Loan storage loan, uint256 debt, uint256 capBps) private view returns (uint256) {
@@ -166,17 +204,24 @@ library LibBasketSale {
     }
 
     /// @dev Order `legs`, read each leg's floor, and size the legs in order
-    ///      against the need less `raised`, each at its floor.
+    ///      against the need less `raised`, each at its floor: the one basket
+    ///      floor rule when `fixedFloorBps` is `RULE_FLOOR`, else that bound
+    ///      for every leg (a holder's own step).
     function _walk(
         LibVaipakam.Loan storage loan,
         LibVaipakam.BasketLeg[] memory legs,
         Plan memory p,
-        uint256 raised
+        uint256 raised,
+        uint256 fixedFloorBps
     ) private view {
         (uint8[] memory ord, uint8[] memory tiers) = order(legs, loan.principalAsset);
         // The floor's cushion is the whole loan's, as on a single-asset loan.
         uint256 cushionDebt = Math.max(p.debt, LibEntitlement.currentBorrowBalance(loan));
         p.legs = new LegPlan[](legs.length);
+        // The cushion values the basket this plan sells from, which on a
+        // reduce's close is what the reduce left, not what is stored now.
+        uint256[] memory amounts = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) amounts[i] = legs[i].amount;
         uint256 left = p.need > raised ? p.need - raised : 0;
         for (uint256 k; k < ord.length; ++k) {
             LibVaipakam.BasketLeg memory leg = legs[ord[k]];
@@ -186,8 +231,11 @@ library LibBasketSale {
             lp.pledged = leg.amount;
             lp.tier = tiers[ord[k]];
             if (leg.amount == 0) continue;
-            lp.floorBps = SaleFloorFacet(address(this))
-                .saleFloorBps(leg.asset, loan.principalAsset, leg.amount, cushionDebt).bps;
+            // The one basket floor: the leg's stamped tier at least, its own
+            // pair's calm, the whole basket's cushion.
+            lp.floorBps = fixedFloorBps != RULE_FLOOR
+                ? fixedFloorBps
+                : SaleFloorFacet(address(this)).basketLegFloorBps(loan.id, ord[k], amounts, cushionDebt).bps;
             if (left == 0) continue;
             left = (sizeLeg(loan, lp, left) || lp.floor >= left) ? 0 : left - lp.floor;
         }
@@ -324,6 +372,60 @@ library LibBasketSale {
             sp.debtAfter = x >= loan.principal ? 0 : loan.principal - x;
         }
         (sp.hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(loan.id, legAmounts, sp.debtAfter);
+    }
+
+    /**
+     * @notice #4537 C3 — the basket health a periodic sale would leave: the
+     *         legs at `legAmounts` (stored leg order) and the debt now less
+     *         what `raised` pays toward the period's shortfall `debt` at the
+     *         reward rate `bonusBps` and the handling fee. The one rule the
+     *         periodic sale's per-leg check and its preview read (part A2's
+     *         one valuation). The lender's part is the most `raised` can pay
+     *         after the charges, never more than `debt`.
+     */
+    function periodicHealthAfter(
+        LibVaipakam.Loan storage loan,
+        uint256[] memory legAmounts,
+        uint256 debt,
+        uint256 raised,
+        uint256 bonusBps
+    ) internal view returns (uint256 hf) {
+        uint256 k = LibVaipakam.BASIS_POINTS + bonusBps + LibVaipakam.effectiveLiquidationHandlingFeeBps(loan);
+        uint256 paid = Math.min(debt, (raised * LibVaipakam.BASIS_POINTS) / k);
+        uint256 balance = LibEntitlement.currentBorrowBalanceOf(loan);
+        (hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(
+            loan.id, legAmounts, balance > paid ? balance - paid : 0
+        );
+    }
+
+    /**
+     * @notice #4537 C3b — the basket health a holder's partial step would
+     *         leave: the legs at `legAmounts` (stored leg order) and the debt
+     *         now less what `raised` pays, all of it toward the interest due
+     *         and the principal (a holder's sale pays no fee and no reward).
+     *         The late fee a partial repayment pays on the principal it
+     *         retires is taken off at the whole of `raised`, so the figure is
+     *         the least the step could leave. The one rule the holder steps'
+     *         per-leg check and their previews read (part A2's one valuation).
+     */
+    function holderHealthAfter(LibVaipakam.Loan storage loan, uint256[] memory legAmounts, uint256 raised)
+        internal
+        view
+        returns (uint256 hf)
+    {
+        uint256 paid = (raised * LibVaipakam.BASIS_POINTS)
+            / (LibVaipakam.BASIS_POINTS + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
+        uint256 balance = LibEntitlement.currentBorrowBalanceOf(loan);
+        (hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(
+            loan.id, legAmounts, balance > paid ? balance - paid : 0
+        );
+    }
+
+    /// @notice The legs' stored amounts, in leg order.
+    function storedAmounts(LibVaipakam.Loan storage loan) internal view returns (uint256[] memory a) {
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        a = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) a[i] = legs[i].amount;
     }
 
     /// @dev The segment's interest due now: the gross accrual less the

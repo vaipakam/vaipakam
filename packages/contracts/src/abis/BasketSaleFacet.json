@@ -159,6 +159,16 @@
             "name": "borrowerExtra",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "treasuryInterest",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "inKind",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -237,6 +247,16 @@
             "name": "borrowerExtra",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "treasuryInterest",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "inKind",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

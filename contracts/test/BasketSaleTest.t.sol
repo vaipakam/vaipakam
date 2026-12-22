@@ -6,6 +6,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {LibVaultOutflow} from "../src/libraries/LibVaultOutflow.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {LibReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {LibForcedSaleSplit} from "../src/libraries/LibForcedSaleSplit.sol";
@@ -21,6 +22,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {IBasketLienHost} from "../src/interfaces/IBasketLienHost.sol";
+import {IBasketSaleEvents} from "../src/interfaces/IBasketSaleEvents.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -39,7 +41,9 @@ import {Vm} from "forge-std/Vm.sol";
 ///      no state.
 contract BasketSaleTestHost is IBasketLienHost {
     event LegLienDrawn(uint256 loanId, uint256 legIndex, uint256 amount);
+    event LegLienAdded(uint256 loanId, uint256 legIndex, uint256 amount);
     event InKindReturnAsked(uint256 loanId, address to);
+    event ConsolidationAsked(uint256 loanId, address to);
 
     function convertToBasket(uint256 loanId, LibVaipakam.BasketLeg[] memory legs) external {
         LibEncumbrance.releaseCollateralLien(loanId);
@@ -47,6 +51,35 @@ contract BasketSaleTestHost is IBasketLienHost {
         loan.collateralAsset = address(0);
         loan.collateralAmount = 0;
         LibLoanCollateral.openBasket(loan, legs, loan.principalAsset);
+        // The opening stamps each leg's tier and line in the same step.
+        BasketFacet(address(this)).stampBasketLegs(loanId, new uint16[](legs.length));
+    }
+
+    /// @dev A wallet the sanctions registry has confirmed flagged (as a
+    ///      fail-closed screen elsewhere would have recorded it).
+    function confirmFlag(address who) external {
+        LibVaipakam.storageSlot().sanctionsConfirmedFlagged[who] = true;
+    }
+
+    /// @dev An open borrower surplus row of `amount` of `asset` (as a periodic
+    ///      sale's held extra leaves one), paid from the borrower's vault.
+    function setBorrowerSurplus(uint256 loanId, address asset, uint256 amount) external {
+        LibVaipakam.storageSlot().borrowerSurplusClaims[loanId] =
+            LibVaipakam.ClaimInfo(asset, amount, LibVaipakam.AssetType.ERC20, 0, 0, false);
+    }
+
+    /// @dev Stamp the legs again, as if the loan had opened under the tier
+    ///      lines in force now (a test that changes the lines first).
+    function restampLegs(uint256 loanId) external {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        delete s.loanBasketLegStamps[loanId];
+        BasketFacet(address(this)).stampBasketLegs(loanId, new uint16[](s.loanBasketLegs[loanId].length));
+    }
+
+    /// @dev Drops a loan's leg stamps, to show every basket read refuses an
+    ///      unstamped loan.
+    function unstampLegs(uint256 loanId) external {
+        delete LibVaipakam.storageSlot().loanBasketLegStamps[loanId];
     }
 
     /// @dev The sale as a basket entry makes it: under the Diamond guard,
@@ -72,8 +105,25 @@ contract BasketSaleTestHost is IBasketLienHost {
         emit LegLienDrawn(loanId, legIndex, amount);
     }
 
+    function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external {
+        emit LegLienAdded(loanId, legIndex, amount);
+    }
+
     function returnBasketLegsInKind(uint256 loanId, address to) external {
         emit InKindReturnAsked(loanId, to);
+    }
+
+    /// @dev Moves every leg to the holder's vault through the consolidation
+    ///      class, as part B's host does; no lien to move here.
+    function consolidateBasketLegs(uint256 loanId, address to) external {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        for (uint256 i; i < legs.length; ++i) {
+            LibVaultOutflow.toConsolidatedHolder(
+                loan.borrower, LibVaultOutflow.ERC20, legs[i].asset, 0, legs[i].amount, loanId, loan.borrowerTokenId
+            );
+        }
+        emit ConsolidationAsked(loanId, to);
     }
 }
 
@@ -132,12 +182,14 @@ contract BasketSaleTest is SetupTest {
 
     function _cutHost() internal {
         host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](5);
+        bytes4[] memory sel = new bytes4[](7);
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = IBasketLienHost.decrementBasketLegLien.selector;
         sel[2] = IBasketLienHost.returnBasketLegsInKind.selector;
+        sel[6] = IBasketLienHost.incrementBasketLegLien.selector;
         sel[3] = BasketSaleTestHost.sellUnderGuard.selector;
         sel[4] = BasketSaleTestHost.reduceLegAt.selector;
+        sel[5] = BasketSaleTestHost.restampLegs.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
@@ -222,7 +274,7 @@ contract BasketSaleTest is SetupTest {
             try this._sellExact(q) returns (BasketSaleFacet.BasketSaleOutcome memory out) {
                 return out;
             } catch (bytes memory err) {
-                if (bytes4(err) != BasketSaleFacet.BasketLegQuoteOutOfRange.selector) _bubble(err);
+                if (bytes4(err) != IBasketSaleEvents.BasketLegQuoteOutOfRange.selector) _bubble(err);
                 (, address asset,, uint256 least,) = abi.decode(_args(err), (uint256, address, uint256, uint256, uint256));
                 LibBasketSale.Plan memory p = _plan();
                 for (uint256 k; k < p.legs.length; ++k) if (p.legs[k].asset == asset) q[k] = least;
@@ -307,8 +359,10 @@ contract BasketSaleTest is SetupTest {
         (uint256 sold, uint256 returned, uint256 drawn, uint256 asked) = _countLegEvents(logs);
         assertEq(sold, 1, "one leg sold");
         assertEq(returned, 2, "both legs' rest returned");
-        assertEq(drawn, 1, "one lien draw, for the leg sold");
-        assertEq(asked, 1, "one in-kind return");
+        // #4844: the rest returns through the in-kind split's release rule,
+        // one lien draw per leg released, never the whole-lien return.
+        assertEq(drawn, 3, "a lien draw for the leg sold and each leg's rest");
+        assertEq(asked, 0, "no whole-lien return");
     }
 
     /// @dev Leg A cannot cover alone: it is sold whole, and leg B only for
@@ -342,7 +396,7 @@ contract BasketSaleTest is SetupTest {
         try this._sellExact(_quotes(p)) {
             fail("the preview's later-leg quote must not stand");
         } catch (bytes memory err) {
-            assertEq(bytes4(err), BasketSaleFacet.BasketLegQuoteOutOfRange.selector);
+            assertEq(bytes4(err), IBasketSaleEvents.BasketLegQuoteOutOfRange.selector);
             (, address asset, uint256 quoted, uint256 least, uint256 most) =
                 abi.decode(_args(err), (uint256, address, uint256, uint256, uint256));
             assertEq(asset, tokB, "the later leg");
@@ -381,17 +435,24 @@ contract BasketSaleTest is SetupTest {
 
     // ─── Refusals ─────────────────────────────────────────────────────────
 
-    /// @dev Every route for the first leg fails: the whole step reverts
-    ///      naming that leg; the walk never moves on to leg B.
+    /// @dev Every route for the first leg fails: the walk never moves on to
+    ///      leg B; the leg goes back under its lien and the close turns to the
+    ///      in-kind split (#4537 C4, BasketInKindTest covers the split).
     function test_failedLeg_neverPassedOver() public {
         _price(mockCollateralERC20, 200 * 1e8);
         LibBasketSale.Plan memory p = _plan();
         adapter.setShouldRevert(true);
         uint256[] memory q = _quotes(p);
-        vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketLegSaleFailed.selector, LOAN, mockCollateralERC20));
-        BasketSaleTestHost(address(diamond)).sellUnderGuard(
+        address v = _vaultOf(borrower);
+        uint256 b0 = IERC20(tokB).balanceOf(v);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit IBasketSaleEvents.BasketLegUnsold(LOAN, mockCollateralERC20, p.legs[0].sell, p.legs[0].sell);
+        BasketSaleFacet.BasketSaleOutcome memory out = BasketSaleTestHost(address(diamond)).sellUnderGuard(
             LOAN, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, q, _calls(2), keeper
         );
+        assertTrue(out.inKind, "closed in kind");
+        assertEq(out.proceeds, 0, "nothing sold");
+        assertGe(IERC20(tokB).balanceOf(v), b0 - b0 / 10, "leg B never sold in its place (only its treasury share left)");
     }
 
     function test_quoteOutOfRange_refused() public {
@@ -402,7 +463,7 @@ contract BasketSaleTest is SetupTest {
         vm.prank(address(diamond));
         vm.expectRevert(
             abi.encodeWithSelector(
-                BasketSaleFacet.BasketLegQuoteOutOfRange.selector,
+                IBasketSaleEvents.BasketLegQuoteOutOfRange.selector,
                 LOAN, p.legs[0].asset, q[0], p.legs[0].sell, p.legs[0].maxSell
             )
         );
@@ -450,7 +511,7 @@ contract BasketSaleTest is SetupTest {
         uint256 seen;
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(diamond) || logs[i].topics.length == 0) continue;
-            if (logs[i].topics[0] != BasketSaleFacet.BasketSaleSettled.selector) continue;
+            if (logs[i].topics[0] != IBasketSaleEvents.BasketSaleSettled.selector) continue;
             ++seen;
             assertEq(uint256(logs[i].topics[1]), LOAN, "settled: loan");
             assertEq(address(uint160(uint256(logs[i].topics[2]))), keeper, "settled: keeper");
@@ -459,16 +520,22 @@ contract BasketSaleTest is SetupTest {
                 uint256 proceeds,
                 uint256 lenderPaid,
                 uint256 handlingFee,
+                uint256 treasuryInterest,
                 uint256 keeperBonus,
                 uint256 borrowerExtra
-            ) = abi.decode(logs[i].data, (uint8, uint256, uint256, uint256, uint256, uint256, uint256, uint256));
+            ) = abi.decode(logs[i].data, (uint8, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256));
             assertEq(kind, uint8(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation), "settled: kind");
             assertEq(proceeds, out.proceeds, "settled: proceeds");
             assertEq(lenderPaid, out.lenderPaid, "settled: lender");
             assertEq(handlingFee, out.handlingFee, "settled: fee");
             assertEq(keeperBonus, out.keeperBonus, "settled: reward");
             assertEq(borrowerExtra, out.borrowerExtra, "settled: borrower extra");
-            assertEq(proceeds, lenderPaid + handlingFee + keeperBonus + borrowerExtra, "settled: every unit stated");
+            assertEq(treasuryInterest, out.treasuryInterest, "settled: treasury interest");
+            assertEq(
+                proceeds,
+                lenderPaid + handlingFee + treasuryInterest + keeperBonus + borrowerExtra,
+                "settled: every unit stated"
+            );
         }
         assertEq(seen, 1, "one BasketSaleSettled");
     }
@@ -481,8 +548,8 @@ contract BasketSaleTest is SetupTest {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(diamond) || logs[i].topics.length == 0) continue;
             bytes32 t0 = logs[i].topics[0];
-            if (t0 == BasketSaleFacet.BasketLegSold.selector) ++sold;
-            if (t0 == BasketSaleFacet.BasketLegReturned.selector) ++returned;
+            if (t0 == IBasketSaleEvents.BasketLegSold.selector) ++sold;
+            if (t0 == IBasketSaleEvents.BasketLegReturned.selector) ++returned;
             if (t0 == BasketSaleTestHost.LegLienDrawn.selector) ++drawn;
             if (t0 == BasketSaleTestHost.InKindReturnAsked.selector) ++asked;
         }

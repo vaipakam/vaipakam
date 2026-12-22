@@ -29,3 +29,8 @@ slot as the loan's source, counts its principal against the slot and reports
 it with the same slot-fill event as a pair slot, naming no single collateral
 asset. A preview reports the switches, the slot's presence and the match
 checks, and says which checks it does not report.
+
+Until the collateral hold on a basket (part B) lands, no basket loan can open:
+a slot fill that passes every check here stops at that step, with nothing
+moved. The keeper's basket slot pass (part D) will call this entry; until then
+it is recorded as owed.
