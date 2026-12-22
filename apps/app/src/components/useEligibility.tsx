@@ -91,7 +91,7 @@ export function useEligibility(inputs: EligibilityInputs): CheckItem[] {
   // allChecksPass false); once settled it disappears for a clean wallet,
   // fails for a flagged one and for a screen the contract can't read, and
   // stays pending, saying so, while this app has no answer.
-  if (isConnected && !sanctions.ready) {
+  if (isConnected && !sanctions.openingReady) {
     items.push({
       id: 'sanctions',
       label: copy.checks.sanctionsChecking,

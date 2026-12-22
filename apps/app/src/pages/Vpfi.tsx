@@ -120,7 +120,7 @@ export function Vpfi() {
   // and the discount consent ask only whether the wallet is barred. Held
   // pending while the check loads.
   const sanctions = useSanctionsCheck();
-  const sanctionsClear = sanctions.ready && !sanctions.barred;
+  const sanctionsClear = sanctions.barReady && !sanctions.barred;
   const [action, setAction] = useState<VaultAction>('deposit');
   const depositNotice = action === 'deposit' && address ? openingNotice(sanctions) : null;
   const [amount, setAmount] = useState('');
@@ -871,7 +871,7 @@ export function Vpfi() {
                 disabled={
                   busy ||
                   !onSupportedChain ||
-                  !(action === 'deposit' ? sanctions.ready && sanctions.opening === 'clean' : sanctionsClear) ||
+                  !(action === 'deposit' ? sanctions.openingReady && sanctions.opening === 'clean' : sanctionsClear) ||
                   (action === 'deposit' && flowDisabled('vpfi-deposit')) ||
                   // clients hydrate async after connect — without this
                   // the click lands in runVaultAction's early return

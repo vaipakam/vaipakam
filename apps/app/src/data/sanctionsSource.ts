@@ -339,25 +339,44 @@ export async function readRecipientBarred(
   })) as boolean;
 }
 
-/** Both answers for a wallet, and why it is flagged, read at one block. An
- *  answer is null when its own read failed: the two are different screens of
- *  the contract, and neither waits for the other. `reasons` is empty when no
- *  answer flags the wallet. */
+/** Both answers for a wallet, and why it is flagged, read at one block. The
+ *  two are different screens of the contract, and neither waits for the other:
+ *  an answer is null when its own read failed, and undefined while that read is
+ *  still running. `reasons` is empty when no answer flags the wallet. */
 export interface SanctionsSnapshot {
-  barred: boolean | null;
-  opening: OpeningScreen | null;
+  barred: boolean | null | undefined;
+  opening: OpeningScreen | null | undefined;
   reasons: SanctionsSource[];
 }
 
+/** One answer, as soon as its own read settles. */
+export type SanctionsAnswer = Partial<Pick<SanctionsSnapshot, 'barred' | 'opening'>>;
+
 const flags = (s: Pick<SanctionsSnapshot, 'barred' | 'opening'>): boolean => s.barred === true || s.opening === 'flagged';
 
-/** `next` with each answer it could not read taken from `last`, so a failed
- *  read never overwrites the answer the contract last gave, and never holds
- *  back the other one. A flag kept this way keeps its explanation. */
+/** The newer of two answers: a read that failed or still runs keeps the older
+ *  answer, and one that failed before stays settled while the next runs. */
+function laterAnswer<T>(last: T | null | undefined, next: T | null | undefined): T | null | undefined {
+  return next ?? last ?? (next === null || last === null ? null : undefined);
+}
+
+/** `next` with each answer it does not have taken from `last`, so a failed or
+ *  running read never overwrites the answer the contract last gave, and never
+ *  holds back the other one. A flag kept this way keeps its explanation. */
 export function keepLastAnswers(last: SanctionsSnapshot | undefined, next: SanctionsSnapshot): SanctionsSnapshot {
   if (!last) return next;
-  const kept = { barred: next.barred ?? last.barred, opening: next.opening ?? last.opening };
+  const kept = {
+    barred: laterAnswer(last.barred, next.barred),
+    opening: laterAnswer(last.opening, next.opening),
+  };
   return { ...kept, reasons: flags(next) || !flags(kept) ? next.reasons : last.reasons };
+}
+
+/** `last` with one answer that has just arrived. The explanation comes later,
+ *  with the whole snapshot: until then a flag keeps the one it had. */
+export function takeAnswer(last: SanctionsSnapshot | undefined, answer: SanctionsAnswer): SanctionsSnapshot {
+  const kept = keepLastAnswers(last, { barred: undefined, opening: undefined, ...answer, reasons: [] });
+  return { ...kept, reasons: flags(kept) ? (last?.reasons ?? []) : [] };
 }
 
 /** How many times {@link readSanctionsSnapshot} re-reads when the block it
@@ -396,7 +415,9 @@ async function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> 
  *  reason saying what could not be read.
  *
  *  The explanation is bounded by {@link EXPLANATION_BUDGET_MS}: a flag already
- *  read is never held back by a slow explanation of it.
+ *  read is never held back by a slow explanation of it. `onAnswer` is told each
+ *  answer the moment its own read settles, so neither is held back by the other
+ *  or by the explanation.
  *
  *  A wallet that is not flagged costs the two answers. A flagged one takes
  *  several reads, and a block NUMBER does not name one
@@ -416,14 +437,16 @@ export async function readSanctionsSnapshot(
   publicClient: PublicClient,
   diamond: `0x${string}`,
   wallet: `0x${string}`,
+  onAnswer: (answer: SanctionsAnswer) => void = () => {},
 ): Promise<SanctionsSnapshot> {
   let last: Pick<SanctionsSnapshot, 'barred' | 'opening'> | undefined;
   for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt++) {
     const pinned = await publicClient.getBlock({ blockTag: 'latest' });
-    const [bar, screen] = await Promise.allSettled([
-      readRecipientBarred(publicClient, diamond, wallet, pinned.number),
-      readOpeningScreen(publicClient, diamond, wallet, pinned.number),
-    ]);
+    const barRead = readRecipientBarred(publicClient, diamond, wallet, pinned.number);
+    const screenRead = readOpeningScreen(publicClient, diamond, wallet, pinned.number);
+    barRead.then((barred) => onAnswer({ barred }), () => onAnswer({ barred: null }));
+    screenRead.then((opening) => onAnswer({ opening }), () => onAnswer({ opening: null }));
+    const [bar, screen] = await Promise.allSettled([barRead, screenRead]);
     if (bar.status === 'rejected' && screen.status === 'rejected') throw bar.reason;
     last = {
       barred: bar.status === 'fulfilled' ? bar.value : null,

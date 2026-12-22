@@ -23,6 +23,7 @@ import {
   EXPLANATION_BUDGET_MS,
   keepLastAnswers,
   readSanctionsSnapshot,
+  takeAnswer,
 } from './sanctionsSource';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
@@ -314,6 +315,30 @@ describe('readSanctionsSnapshot — reads', () => {
     });
   });
 
+  it('hands over each answer as its own read settles, whatever the other does', async () => {
+    const seen: unknown[] = [];
+    let release: (v: number) => void = () => {};
+    const pending = readSanctionsSnapshot(
+      client({ isRecipientBarred: false, openingSanctionsStatus: () => new Promise((r) => (release = r)) }),
+      DIAMOND,
+      WALLET,
+      (a) => seen.push(a),
+    );
+    await vi.waitFor(() => expect(seen).toEqual([{ barred: false }]));
+    release(0);
+    expect(await pending).toEqual({ barred: false, opening: 'clean', reasons: [] });
+    expect(seen).toEqual([{ barred: false }, { opening: 'clean' }]);
+
+    const failed: unknown[] = [];
+    await readSanctionsSnapshot(
+      client({ isRecipientBarred: unreachable('isRecipientBarred'), openingSanctionsStatus: 0 }),
+      DIAMOND,
+      WALLET,
+      (a) => failed.push(a),
+    );
+    expect(failed).toContainEqual({ barred: null });
+  });
+
   it('reads nothing else for a wallet the Diamond does not flag', async () => {
     const blocks: (bigint | undefined)[] = [];
     expect(
@@ -507,5 +532,20 @@ describe('keepLastAnswers', () => {
   it('takes a full answer as it is, and a first one with its gap', () => {
     expect(keepLastAnswers(last, { barred: false, opening: 'clean', reasons: [] })).toEqual({ barred: false, opening: 'clean', reasons: [] });
     expect(keepLastAnswers(undefined, { barred: false, opening: null, reasons: [] })).toEqual({ barred: false, opening: null, reasons: [] });
+  });
+});
+
+describe('takeAnswer', () => {
+  it('settles only the answer that arrived', () => {
+    expect(takeAnswer(undefined, { barred: false })).toEqual({ barred: false, opening: undefined, reasons: [] });
+    expect(takeAnswer(undefined, { barred: null })).toEqual({ barred: null, opening: undefined, reasons: [] });
+  });
+
+  it('keeps the last answer on a failed read, and an explanation while a flag stands', () => {
+    const last = { barred: true, opening: 'flagged' as const, reasons: ['testList' as const] };
+    expect(takeAnswer(last, { barred: null })).toEqual(last);
+    const barCleared = takeAnswer(last, { barred: false });
+    expect(barCleared).toEqual({ barred: false, opening: 'flagged', reasons: ['testList'] });
+    expect(takeAnswer(barCleared, { opening: 'clean' })).toEqual({ barred: false, opening: 'clean', reasons: [] });
   });
 });

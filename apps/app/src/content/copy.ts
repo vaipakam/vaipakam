@@ -8491,6 +8491,9 @@ const copySource = {
     // Shown instead of line3 when only the opening screen flags the wallet.
     line3OpeningOnly:
       'Everything else stays open to this wallet: repaying and closing loans, claiming, and withdrawing from your vault.',
+    // Shown instead of either while the wider restriction has not been read.
+    line3BarUnread:
+      'Repaying your loans stays open. Whether claims and withdrawals are open to this wallet could not be read yet; the contract decides when you try.',
     // #2439 — the recourse names why the wallet is flagged: a test network's
     // own test list, the list it extends, the list a deployment screens
     // against, or the sender the wallet declared during token recovery. No

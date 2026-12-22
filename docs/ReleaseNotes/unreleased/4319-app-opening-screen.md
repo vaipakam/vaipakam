@@ -8,6 +8,8 @@ Every other step asks whether the wallet is barred: withdrawing, claiming, repay
 
 The app says which of the cases applies. An opening that waits because the screen can't be read says so and that repaying and closing stay open; one the app itself could not check says it will check again. The banner on a flagged wallet states the restriction that applies to it: new positions alone, or claims and payouts too.
 
-Both answers are read together at one block and in one place in the code, and a test keeps it that way. Advances #4319.
+The banner says when the wider restriction could not be read yet, and claims nothing about it then.
+
+Both answers are read at one block and in one place in the code, and a test keeps it that way. Each is shown as soon as it arrives, so a step waits only for the screen it uses. Advances #4319.
 
 > Caveat: the opening read exists on the contracts this release is built with. An app build with this change needs a deployment that has it, and opens nothing on one that hasn't.

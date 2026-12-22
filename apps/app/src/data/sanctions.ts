@@ -15,9 +15,10 @@
  *   read, except for a wallet it confirmed flagged earlier. A failed read here
  *   doesn't stop the step; the contract screens it itself.
  *
- * The hook's `ready` is false until the first read settles, and write flows
- * hold their checklist pending until then, so a flagged wallet never signs an
- * approval before the answer is in.
+ * Each screen's readiness is false until its own first read settles, and write
+ * flows hold their checklist pending until then, so a flagged wallet never
+ * signs an approval before the answer is in. A step waits for the screen it
+ * uses and never for the other one.
  *
  * The full banner copy is shown ONLY to a flagged wallet — never on
  * marketing surfaces (retail-deploy policy in CLAUDE.md).
@@ -32,6 +33,7 @@ import {
   readOpeningScreen,
   readRecipientBarred,
   readSanctionsSnapshot,
+  takeAnswer,
   type OpeningScreen,
   type SanctionsSnapshot,
   type SanctionsSource,
@@ -44,10 +46,13 @@ export interface SanctionsState {
   barred: boolean;
   /** Whether the bar has ever answered; `barred` is false while it hasn't. */
   barRead: boolean;
+  /** True once the bar's own read settled (or no wallet is connected). */
+  barReady: boolean;
   /** The opening screen's answer; `unread` while none has ever arrived. */
   opening: OpeningScreen | 'unread';
-  /** True once the check settled (or no wallet is connected). */
-  ready: boolean;
+  /** True once the opening screen's own read settled (or no wallet is
+   *  connected). */
+  openingReady: boolean;
   /** Why the wallet is flagged, read at the same block as the flag itself
    *  (#2439); empty when it is not flagged or no answer has arrived yet. */
   reasons: SanctionsSource[];
@@ -64,8 +69,9 @@ export const SANCTIONS_REFRESH_MS = 30_000;
  *  one error policy for both screens and the explanation alike. They are read
  *  together at one block ({@link readSanctionsSnapshot}), so the banner can
  *  never show a flag with an explanation from another moment, nor outlive or
- *  lag a flag that changed. Each answer stands on its own read: one that
- *  fails keeps that answer as it was and leaves the other fresh. */
+ *  lag a flag that changed. Each answer stands on its own read: it is shown the
+ *  moment it arrives, and one that fails keeps that answer as it was and leaves
+ *  the other fresh. */
 export function useSanctionsCheck(): SanctionsState {
   const { readChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
@@ -85,26 +91,35 @@ export function useSanctionsCheck(): SanctionsState {
     // throws, and one that reads only one keeps the other as the contract last
     // gave it (a known flag stays up through an outage; nothing is read as a
     // delisting).
-    queryFn: async () => {
-      const next = await readSanctionsSnapshot(publicClient!, readChain.diamondAddress, address!);
+    queryFn: async ({ signal }) => {
+      const next = await readSanctionsSnapshot(publicClient!, readChain.diamondAddress, address!, (answer) => {
+        if (!signal.aborted) queryClient.setQueryData<SanctionsSnapshot>(queryKey, (last) => takeAnswer(last, answer));
+      });
       return keepLastAnswers(queryClient.getQueryData<SanctionsSnapshot>(queryKey), next);
     },
   });
 
-  if (!address) return { barred: false, barRead: true, opening: 'clean', ready: true, reasons: [] };
+  // A published answer marks the query fetched while the other still runs, so
+  // with data each answer speaks for itself; with none, a failed query has
+  // settled both.
+  const settled = (answer: unknown) => (data ? answer !== undefined : isFetched);
+  if (!address) {
+    return { barred: false, barRead: true, barReady: true, opening: 'clean', openingReady: true, reasons: [] };
+  }
   return {
     barred: data?.barred ?? false,
     barRead: typeof data?.barred === 'boolean',
+    barReady: settled(data?.barred),
     opening: data?.opening ?? 'unread',
-    ready: isFetched,
+    openingReady: settled(data?.opening),
     reasons: data?.reasons ?? [],
   };
 }
 
 /** What an opening flow says when the wallet may not open now; null when it
  *  may, or while the first check is still running. */
-export function openingNotice(s: Pick<SanctionsState, 'opening' | 'ready'>): string | null {
-  if (!s.ready) return null;
+export function openingNotice(s: Pick<SanctionsState, 'opening' | 'openingReady'>): string | null {
+  if (!s.openingReady) return null;
   switch (s.opening) {
     case 'clean':
       return null;
@@ -123,8 +138,8 @@ export function openingNotice(s: Pick<SanctionsState, 'opening' | 'ready'>): str
  *  "ready to claim" (security review of #2489): the copy says only "set
  *  aside". */
 export function useRecipientBarCheck(): { barred: boolean; ready: boolean; known: boolean } {
-  const { barred, barRead, ready } = useSanctionsCheck();
-  return { barred, ready, known: barRead };
+  const { barred, barRead, barReady } = useSanctionsCheck();
+  return { barred, ready: barReady, known: barRead };
 }
 
 /** LIVE submit-time re-read of the bar; throws the user-facing message when
