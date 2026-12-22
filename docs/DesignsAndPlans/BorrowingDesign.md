@@ -309,8 +309,32 @@ Owner approval 2026-12-14 (rebalancing between a borrower's own loans, Addition 
 
 **What the source lender sees.** `sharedTopUpCoverOf(loanId)`: whether the loan's collateral may move to its borrower's other loans and the keep level its health factor may fall to (a waiting change counts from when it waits). The app's loan view and sale screen state it (app work, owed).
 
-**Still to come.** The step 3b refill (VLT-167) adds its "a refill that would move an amount is due" refusal to `previewSharedTopUp`. Keeper: the top-up pass already sends `runCollateralTopUp` when the plan moves something; it should also read `previewSharedTopUp` so a borrowing whose reserve is empty but whose shared step would move is sent.
+**The refill comes first.** While a refill of the reserve (§20) would move an amount now, `previewSharedTopUp` refuses every destination with `SKIP_REFILL_DUE` (VLT-167). Inside the walk the refill has already run, so the step is planned with it counted.
 
 **Alternatives considered.** (a) A separate permissionless entry for the shared step: rejected, it would let a caller run it before the reserve, against VLT-167's order. (b) Sizing from the top-up plan host: rejected, the host has no room and the sources need the release limit read per loan. (c) Lapse only on a protected-vault lock: rejected, the review asked for a lapse on any lock generation change, the same stamp the sale instruction uses.
 
 **Recommendation.** Ship it behind its switch, off, with the keeper read added; turn it on per network after the app states the cover to the source lender.
+
+## 20. The reserve refill (#4534 step 3b, VLT-047, VLT-166 to VLT-168, VLT-177)
+
+**What it does.** The owner signs one rule on one borrowing's collateral reserve. When the top-up walk finds loans below the rule's trigger that the reserve cannot cover, free balance of the collateral asset in the owner's own vault joins the reserve first, within the rule, and the reserve then serves the loans as before. No token moves: the amount stops being the owner's free balance and joins the reserve's lien in the same vault.
+
+**Who checks what.** The vault holds the rule and checks every refill against it: the most per refill, the most per 24 hours for the asset across every rule of the vault (PRM-131), the free balance that must stay, the hour between refills and after an unlock (PRM-132), the end date, and that the vault is neither locked nor recovered. The platform decides only that a refill is due and how much, because the vault does not price a borrowing. A fault on the platform's side can therefore set aside no more than the owner signed for, and only inside the owner's vault.
+
+**Where it lives.** `ReserveRefillFacet` (`StandingInstructionFacet` has no EIP-170 room). `setRefillRule` records the rule, `refillStep` is the walk's first step and `refillApply` is one attempt; the last two are Diamond-only. `StandingInstructionPlanFacet.refillPlan` is the one plan: the walk, the shared step's refusal and any reader ask it. Its own ADMIN switch, `setReserveRefillEnabled`, ships off.
+
+**The size.** Each due loan below the rule's trigger counts for what brings it to the lower of the rule's target and the instruction's own target. From that sum the reserve's own balance is taken off; the rest is the gap. The refill is the least of the gap, the vault's room under the rule, and what the owner may spend now (the protected Ready balance included). `ReserveRefillRun` names which limit set it.
+
+**The order (VLT-167).** Refill, then the reserve's one pass, then the shared draw. The reserve pass is sized from the reserve as it stands (`previewReserveTopUp`), so a refused refill never leaves it promising money that is not there. `previewCollateralTopUp`, `topUpNowFor` and `getBorrowingReserve` count a refill that would run, so an exit sale still yields to a top-up the refill makes possible.
+
+**When it does not run.** Nothing due says nothing. A refill that is due and cannot run emits `ReserveRefillSkipped` with the reason, the gap and, for a wait, when it lifts. The walk goes on with what the reserve holds. An attempt short of gas reverts the run instead of reading as a refusal.
+
+**How a rule ends.** The owner ends it at the vault, which works whatever the switch says. It passes its end date. The vault ends it on a recovery, an escape or a change of owner or signers. The platform ends it when a loan of the borrowing changes borrower holder, at the one place such a loan is dropped (`LibBorrowing.prune`), which both `setRefillRule` and `refillStep` run first.
+
+**Funding by hand and by rule are one rule.** `LibReserveFromVault` holds VLT-166 (an open account, every counted loan's collateral in the owner's own vault, the owner's spendable balance) for both.
+
+**Root check.** The seams are the refill plan (one read), VLT-166 (one library) and the rule's limits (the vault). Downstream: indexer rows for the four events, the walk's skip reason 17, the keeper's plan read, and the app's rule screen.
+
+**Alternatives considered.** (a) A refill entry anyone may call on its own: rejected, a refill with no walk behind it sets money aside for nothing. (b) The rule kept in the Diamond: rejected, the vault could not then refuse a refill the owner did not sign for. (c) Refilling after the reserve pass, with a second pass: the same result for two passes and twice the events.
+
+**Recommendation.** Ship it behind its switch, off. Turn it on per network once the app states the rule, its limits and each skip reason to the owner.
