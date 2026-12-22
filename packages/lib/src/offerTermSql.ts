@@ -8,12 +8,15 @@
  * request keeps the term as of its creation or latest fill. So every read
  * that matches, groups or counts offers by tenor reads it through these
  * expressions, which are `dueByDaysLeft` / `termAtFill` of
- * `@vaipakam/lib/dueBy` written in SQL (`offerTermSql.test.ts` holds the two
+ * `dueBy.ts` written in SQL (`offerTermSql.test.ts` holds the two
  * equal). Integer division in SQLite truncates toward zero, and the `MAX`
  * floors a passed date at 0, so the result is the lib's rounded-down count.
  *
  * Every argument is a trusted SQL fragment from this codebase (a column
  * prefix, a placeholder or a column), never caller input.
+ *
+ * Shared by every service that reads the books: the indexer, and the keeper's
+ * count of a wallet's open commitments (#4944 r3).
  */
 
 /** Seconds in one whole day, as `LibDueBy` counts. */
@@ -43,7 +46,7 @@ export function storedTermAtSql(p: string, at: string): string {
 
 /** Whether a `signed_offers` row can still be taken at `at`: its term then is
  *  at least the shortest its interest schedule admits (`min_term_days`,
- *  `@vaipakam/lib/cadenceTerm`). A dated order passes that point one second
+ *  `cadenceTerm.mjs`). A dated order passes that point one second
  *  after a whole day ends, with no event, and the contract refuses every fill
  *  from then on. Used by every read that ranks or counts orders; a maker's own
  *  list leaves it out, so the maker can still see and cancel the order. */
@@ -56,4 +59,18 @@ export function signedTakeableSql(p: string, at: string): string {
  *  is exempt). A figure not read yet (NULL) holds nothing back. */
 export function storedTakeableSql(p: string, at: string): string {
   return `(COALESCE(${p}due_by, 0) = 0 OR ${storedTermAtSql(p, at)} >= COALESCE(${p}min_term_days, 0))`;
+}
+
+/** Whether a `signed_offers` row is an order in the shape this release signs.
+ *  `min_term_days` is written only by the current route (migration 0165), so
+ *  NULL marks an order stored by an earlier release: its signature is over
+ *  the older order, the contract can never accept it, and
+ *  `parseStoredOrderJson` refuses it. The release being replaced can still
+ *  write one between the migrations and the publish, after 0164 has cleared
+ *  the rest. Part of the publication rule, so every read that applies that
+ *  rule leaves such a row out. The archive restore recognises the same row
+ *  from its order (`previousSignedOfferRowProblem`, `signedOfferWire.mjs`).
+ *  `table` is a literal from the calling module. */
+export function signedOfferCurrentSql(table: string): string {
+  return `${table}.min_term_days IS NOT NULL`;
 }

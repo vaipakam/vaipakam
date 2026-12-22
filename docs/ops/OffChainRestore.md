@@ -938,6 +938,29 @@ then deploy.
 >   Telegram links, tickets, diagnostics, erasure and legal holds
 >   unreachable in production while every checklist reads green
 >   (#1450 r32).
+> - **Save what the archive does not have, before the first import**
+>   (#4810). The import replaces whole tables, so a withdrawal of a signed
+>   offer, or a legal hold placed or lifted, after the backup ran is deleted
+>   with the live row that recorded it. With the writers stopped, save the
+>   live rows first:
+>
+>   ```bash
+>   for t in signed_offer_withdrawals diag_legal_holds diag_legal_hold_audit; do
+>     ( cd apps/indexer && wrangler d1 execute vaipakam-warm --remote --json \
+>       --command "SELECT * FROM $t" ) > "/path/to/restore/live-$t.json"
+>   done
+>   ```
+>
+>   Keep the files owner-only, with the decrypted archive. After the import,
+>   compare them with it and review every newer row: on a tampering recovery
+>   a live row is not proof that the maker or the operator made it.
+>   Re-apply the ones that stand. For a withdrawal, insert its row back into
+>   `signed_offer_withdrawals` and delete the order with the same `chain_id`
+>   and `order_hash` from `signed_offers`, both before the indexer serves the
+>   book again. For a hold placed or lifted since, do it again through the
+>   agent's `POST /diag/legal-hold` once its HTTP origin is back and before
+>   its schedules are re-armed (its retention pass deletes what no hold
+>   protects), so the audit entry is written with it.
 > - **Restoring the indexer's derived tables goes through §6's
 >   clear-before-replay, not through §4.** Only born-off-chain tables
 >   are imported from the archive; the derived set is re-derived into
@@ -1352,8 +1375,10 @@ For each table:
      too: after a compromise, `archive.json` is attacker-influenced;
    - per-table row counts printed, for step 4's verification — and
      because the import is replace-not-merge, the post-import `SELECT
-     COUNT(*)` must EQUAL the manifest count, with no allowance for
-     pre-existing rows.
+     COUNT(*)` must EQUAL the count the converter prints, with no
+     allowance for pre-existing rows. That is the manifest count less any
+     rows the converter names as left out on purpose (`signed_offers`
+     below).
 
 3. Apply via wrangler — targeting the matching D1 binding:
 
@@ -1410,6 +1435,24 @@ For each table:
    >   because the Diamond checks the signature at fill, but it would be
    >   listed in the book until it expires (#2899 tracks re-verifying at
    >   restore).
+   >
+   > Two kinds of archived order are left out on purpose, and the converter
+   > prints how many of each. One is an order the same archive says its maker
+   > withdrew: a withdrawal is final, so the order must not come back as live
+   > (archives written before #4944 read the two tables one after the other and
+   > can hold both). **Apply the `signed_offers` and `signed_offer_withdrawals`
+   > batches together, never one alone.** The other is an order in the format
+   > of the release before the due-by date and taker rules (#4734, #4810): the
+   > maker signed terms the contract no longer accepts, so nobody could take
+   > it. Any other row the converter does not recognise still refuses the
+   > archive.
+   >
+   > **What a restore cannot bring back.** After a total loss, anything since
+   > the last nightly is gone. An order withdrawn after it can be listed again
+   > until it expires or its maker cancels it on chain, and a legal hold
+   > placed after it must be placed again. On a restore into a live database,
+   > save those rows first ("Save what the archive does not have", in §1's
+   > selective-restore preconditions).
    >
    > The converter prints the imported count, which is the figure step 4
    > checks. An archive written before #1481 carries no `signed_offers`; the

@@ -135,6 +135,10 @@ export function parseStoredOrderJson(json: unknown): { order: SignedOrderWire } 
 export function signedOfferColumns(order: SignedOrderWire): SignedOfferColumns;
 export function signedOfferPublicFrom(order: SignedOrderWire): number | null;
 export function signedOfferRowProblem(row: Record<string, unknown>): string | null;
+/** The fields this release added to the signed order. */
+export const SIGNED_OFFER_ADDED_FIELDS: readonly string[];
+/** Null when the row is an order exactly as the release before this one wrote it. */
+export function previousSignedOfferRowProblem(row: Record<string, unknown>): string | null;
 
 /** #3327 part 2 — where one offer sits in the set its maker signed
  *  (`LibSignedOffer.OfferSet`). */

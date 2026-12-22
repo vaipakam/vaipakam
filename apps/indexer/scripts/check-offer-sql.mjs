@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Codex #4884 r5 — three rules every SQL statement that reads the offer books
- * keeps, checked over the indexer's and the agent's source (D1 readers).
+ * keeps, checked over the source of every service that reads them from D1: the
+ * indexer, the agent and the keeper (its passes and its always-on host).
  *
  * 1. Publication (#4810). A signed order may be held for a named wallet or a
  *    list until a stated time. Until anyone may take it, no public read may
@@ -15,15 +16,17 @@
  * 2. Term (#4734). A dated borrower request's stored `duration_days` is not
  *    its term. A statement that reads `duration_days` from `offers` or
  *    `signed_offers` reads it through `storedTermAtSql` / `signedTermAtSql`
- *    (`src/offerTermSql.ts`), or says why the stored figure is the one meant
+ *    (`@vaipakam/lib/offerTermSql`), or says why the stored figure is the one meant
  *    in a `stored-term: <reason>` comment (lender offers only, a figure
  *    returned with its date for the reader to resolve).
  *
  * 3. Takeable term. A dated request can stop being takeable while it is still
  *    active: its term falls to its interest schedule's interval. A statement
- *    that ranks or counts offers by their term now also applies
- *    `storedTakeableSql` / `signedTakeableSql`, or says why it does not in a
- *    `takeable-term: <reason>` comment.
+ *    that ranks or counts offers by their term now, or that reads the ACTIVE
+ *    signed orders as ones that can still fill (`status = 'active'`), also
+ *    applies `storedTakeableSql` / `signedTakeableSql`, or says why it does
+ *    not in a `takeable-term: <reason>` comment. The signed rule also leaves
+ *    out an order in an older release's shape, which has no figure to compare.
  *
  * A statement is an outermost string or template literal; a marker counts in
  * the literal itself (an SQL `--` comment) or in the six lines above it.
@@ -43,11 +46,12 @@ const ts = require('typescript');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The D1 readers whose statements are checked. */
-export const ROOTS = [resolve(HERE, '../src'), resolve(HERE, '../../agent/src')];
+export const ROOTS = [resolve(HERE, '../src'), resolve(HERE, '../../agent/src'), resolve(HERE, '../../keeper/src'), resolve(HERE, '../../keeper/host')];
 
 const READS_SIGNED = /\b(?:FROM|JOIN)\s+signed_offers\b/i;
 const READS_BOOK = /\b(?:FROM|JOIN)\s+(?:offers|signed_offers)\b/i;
 const STORED_TERM = /(?<![a-z_])duration_days\b/;
+const ACTIVE = /\bstatus\s*=\s*'active'/i;
 const TAKEABLE_RULE = /\b(?:storedTakeableSql|signedTakeableSql)\(/;
 export const TAKEABLE_MARKER = /takeable-term:\s*\S/;
 const PUBLIC_RULE = 'signedOfferPublicSql(';
@@ -78,6 +82,9 @@ export function scanSource(name, text) {
       if (READS_BOOK.test(sql) && TERM_RULE.test(sql) && !TAKEABLE_RULE.test(sql) && !TAKEABLE_MARKER.test(near)) {
         bad.push(`${at}: places offers by their term now without storedTakeableSql / signedTakeableSql (a request nobody can take would rank)`);
       }
+      if (READS_SIGNED.test(reads) && ACTIVE.test(sql) && !TERM_RULE.test(sql) && !TAKEABLE_RULE.test(sql) && !TAKEABLE_MARKER.test(near)) {
+        bad.push(`${at}: reads active signed_offers as live without signedTakeableSql (an order nobody can take would count)`);
+      }
     }
     ts.forEachChild(node, (c) => visit(c, inLiteral || literal));
   };
@@ -105,7 +112,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (bad.length) {
     console.error(`check-offer-sql: ${bad.length} statement(s) break the offer-book rules:`);
     for (const b of bad) console.error(`  ${b}`);
-    console.error('Apply the shared rule, or say why not in a `signed-offer-read:` / `stored-term:` comment.');
+    console.error('Apply the shared rule, or say why not in a `signed-offer-read:` / `stored-term:` / `takeable-term:` comment.');
     process.exit(1);
   }
   console.log('check-offer-sql: every offer-book read applies the publication and term rules');

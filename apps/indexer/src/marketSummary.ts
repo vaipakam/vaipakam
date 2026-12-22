@@ -52,7 +52,7 @@
  * so a failed window is re-covered next scan.
  */
 
-import { signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from './offerTermSql';
+import { signedTakeableSql, signedTermAtSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { signedOfferPublicSql } from './signedOfferPublic';
 
 export interface MarketPair {

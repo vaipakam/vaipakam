@@ -18,7 +18,7 @@
  */
 import type { Env } from './env';
 import type { OfferRow } from './offerRoutes';
-import { storedTakeableSql, storedTermAtSql } from './offerTermSql';
+import { storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 
 /** What the ranking is asked for. */
 export interface NearestQuery {

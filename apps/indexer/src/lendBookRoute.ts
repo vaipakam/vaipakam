@@ -212,6 +212,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
     // offers are filtered again below at the judged time.
     const judgedFloor = Math.floor(Date.now() / 1000);
     const [stateRes, slotRes, balanceRes, offerRes, signedRes] = await env.DB.batch([
+      // takeable-term: lender orders only (offer_type 0), which are never dated.
       env.DB.prepare(
         `SELECT c.last_block AS last_block,
                 (SELECT a.block_at FROM activity_events a
@@ -270,6 +271,7 @@ export async function handleLendBook(req: Request, env: Env): Promise<Response> 
       ).bind(chainId, lendingAsset, collateralAsset, judgedFloor, OFFER_READ_CAP + 1),
       env.DB.prepare(
         // stored-term: lender orders only (offer_type 0), which are never dated.
+        // takeable-term: the same.
         `SELECT interest_rate_bps, json_extract(order_json, '$.linkKind') AS link_kind,
                 duration_days, amount, amount_max, filled_amount, expires_at, deadline
            FROM signed_offers

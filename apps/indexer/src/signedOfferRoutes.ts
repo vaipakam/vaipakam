@@ -75,7 +75,7 @@ import { canonicalPlacementJson, placementProblem, type SignedOfferPlacement } f
 import { makerStandings } from './termsStanding';
 import { signedOfferPublicSql } from './signedOfferPublic';
 import { cadenceMinTermDays } from '@vaipakam/lib/cadenceTerm';
-import { signedTakeableSql, signedTermAtSql } from './offerTermSql';
+import { signedTakeableSql, signedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { checkPublicationSignature } from './signedOfferConsent';
 import { needsPublicationConsent } from '@vaipakam/lib/signedOfferPublication';
 import { UNKNOWN_POSITION, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
@@ -1368,6 +1368,7 @@ export async function handleSignedOffersGet(
     const TAKEABLE = signer !== null ? '' : `AND ${signedTakeableSql('', '?')}`;
     const takeableBinds = signer !== null ? [] : [now];
     const sideQuery = (offerType: 0 | 1, orderBy: string) =>
+      // takeable-term: `TAKEABLE` above, the rule for all but the maker's own read.
       env.DB.prepare(
         `SELECT order_hash, signer, order_json, signature, status,
                 filled_amount, expires_at, deadline, replay_pending_through, offer_set
@@ -1410,6 +1411,7 @@ export async function handleSignedOffersGet(
     // incomplete rather than shown it as whole. A signer-scoped read is the
     // maker's own view and LISTS them, flagged `replayPending`: the signature
     // is still valid on chain, so the maker must keep the way to cancel it.
+    // takeable-term: `TAKEABLE` above, as in the book query.
     const awaitingQuery = env.DB.prepare(
       `SELECT COUNT(*) AS n
          FROM signed_offers

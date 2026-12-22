@@ -83,6 +83,10 @@
       "types": "./src/dueBy.ts",
       "default": "./src/dueBy.ts"
     },
+    "./offerTermSql": {
+      "types": "./src/offerTermSql.ts",
+      "default": "./src/offerTermSql.ts"
+    },
     "./acceptCommitment": {
       "types": "./src/acceptCommitment.ts",
       "default": "./src/acceptCommitment.ts"

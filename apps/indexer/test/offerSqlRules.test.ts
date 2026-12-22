@@ -5,7 +5,7 @@
  * (#4734). Each refusal is shown on a fixture, and the live tree is clean.
  */
 import { describe, expect, it } from 'vitest';
-import { scanSource, scanTree } from '../scripts/check-offer-sql.mjs';
+import { ROOTS, scanSource, scanTree } from '../scripts/check-offer-sql.mjs';
 
 const scan = (body: string): string[] => scanSource('fixture.ts', body) as string[];
 
@@ -53,7 +53,22 @@ db.prepare(\`SELECT duration_days FROM offers WHERE offer_type = 0\`);`),
     expect(scan(`// takeable-term: which pairs to recompute, never served.\n${sql}`)).toEqual([]);
   });
 
-  it('holds on the live indexer and agent', () => {
+  it('refuses active signed orders counted as live without the takeable rule (#4944 r3)', () => {
+    const read = (extra: string) =>
+      `// signed-offer-read: the maker's own notice, never served.
+db.prepare(\`SELECT DISTINCT signer FROM signed_offers WHERE status = 'active' ${extra}\`);`;
+    expect(scan(read(''))[0]).toMatch(/without signedTakeableSql/);
+    expect(scan(read("AND ${signedTakeableSql('', '?')}"))).toEqual([]);
+    expect(scan(`// takeable-term: every order the event ends.\n${read('')}`)).toEqual([]);
+    // A status read says nothing about what can fill.
+    expect(scan("// signed-offer-read: ingest.\ndb.prepare(`SELECT status FROM signed_offers WHERE order_hash = ?`);")).toEqual([]);
+  });
+
+  it('covers the indexer, the agent and the keeper, its host included', () => {
+    expect(ROOTS.map((r) => r.split('/').slice(-2).join('/'))).toEqual(['indexer/src', 'agent/src', 'keeper/src', 'keeper/host']);
+  });
+
+  it('holds on every one of them', () => {
     expect(scanTree()).toEqual([]);
   });
 });

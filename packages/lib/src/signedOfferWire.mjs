@@ -209,12 +209,8 @@ export function canonicalOrderJson(order) {
   return JSON.stringify(o);
 }
 
-/**
- * Read a stored `order_json`. Returns `{ order }` only when the text is the
- * canonical serialization of an object carrying exactly the 55 fields, each
- * in its wire form; otherwise `{ error }`, naming the first problem.
- */
-export function parseStoredOrderJson(json) {
+/** Read a stored `order_json` against one shape's field list. */
+function parseOrderOfShape(json, fields) {
   if (typeof json !== 'string') return { error: 'order_json is not text' };
   let parsed;
   try {
@@ -225,20 +221,46 @@ export function parseStoredOrderJson(json) {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { error: 'order_json is not an object' };
   }
-  const keys = Object.keys(parsed);
-  for (const k of keys) {
-    if (!SIGNED_OFFER_FIELD_NAMES.includes(k)) return { error: `order_json carries an unknown field ${k}` };
+  for (const k of Object.keys(parsed)) {
+    if (!fields.some((f) => f.name === k)) return { error: `order_json carries an unknown field ${k}` };
   }
-  for (const { name, type } of SIGNED_OFFER_FIELDS) {
+  const canonical = {};
+  for (const { name, type } of fields) {
     if (!Object.hasOwn(parsed, name)) return { error: `order_json lacks ${name}` };
     const problem = wireValueProblem(type, parsed[name]);
     if (problem) return { error: `order_json ${name} is not ${problem}` };
+    canonical[name] = parsed[name];
   }
-  if (canonicalOrderJson(parsed) !== json) {
+  if (JSON.stringify(canonical) !== json) {
     return { error: 'order_json is not in canonical form (field order or spacing)' };
   }
   return { order: parsed };
 }
+
+/**
+ * Read a stored `order_json`. Returns `{ order }` only when the text is the
+ * canonical serialization of an object carrying exactly the 55 fields, each
+ * in its wire form; otherwise `{ error }`, naming the first problem.
+ */
+export function parseStoredOrderJson(json) {
+  return parseOrderOfShape(json, SIGNED_OFFER_FIELDS);
+}
+
+/** The fields this release added to the signed order (#4475, #4734, #4810).
+ *  The release before it signed the other 49, in the same order. A later
+ *  change to the struct replaces this list with its own additions, together
+ *  with the migration that clears the shape before it (0164 here). */
+export const SIGNED_OFFER_ADDED_FIELDS = Object.freeze([
+  'minLiquidationLtvBps',
+  'maxLiqDiscountBps',
+  'dueBy',
+  'takerRoot',
+  'listOpenAt',
+  'openToAllAt',
+]);
+const PREVIOUS_SIGNED_OFFER_FIELDS = Object.freeze(
+  SIGNED_OFFER_FIELDS.filter((f) => !SIGNED_OFFER_ADDED_FIELDS.includes(f.name)),
+);
 
 /** The `signed_offers` columns that copy a field of the order, as the row
  *  stores them: INTEGER columns as numbers, TEXT columns as the wire string.
@@ -293,28 +315,62 @@ export function signedOfferPublicFrom(order) {
 export function signedOfferRowProblem(row) {
   const parsed = parseStoredOrderJson(row.order_json);
   if ('error' in parsed) return parsed.error;
-  const expected = signedOfferColumns(parsed.order);
+  return columnProblem(row, signedOfferColumns(parsed.order)) ?? offerSetProblem(row.offer_set);
+}
+
+/**
+ * Whether a stored row is an order exactly as the release before this one
+ * wrote it: the older 49-field order in its canonical form, every column that
+ * release promoted equal to its field, and nothing in the figures only the
+ * current route writes. Returns null when it is, else the first problem.
+ *
+ * Such a row is real, and nobody can take it: the maker signed the older
+ * struct, which the contract no longer accepts. The release being replaced can
+ * still write one between the migrations and the publish, and the book leaves
+ * it out (`signedOfferCurrentSql`), so a nightly archive can carry one. The
+ * archive restore sets it aside by this rule; anything that is neither this
+ * nor a current row stays refused.
+ */
+export function previousSignedOfferRowProblem(row) {
+  if (row.min_term_days !== null) return 'min_term_days is set, which only the current route writes';
+  if (row.publication_signature !== null) return 'publication_signature is set, which only the current route writes';
+  const parsed = parseOrderOfShape(row.order_json, PREVIOUS_SIGNED_OFFER_FIELDS);
+  if ('error' in parsed) return parsed.error;
+  // `public_from` is left to its default by that release, and set by 0161 on
+  // the rows it found, so it says nothing about the order.
+  const { public_from: _publicFrom, min_term_days: _minTermDays, ...promoted } = signedOfferColumns({
+    ...parsed.order,
+    ...NO_DUE_BY,
+    ...NO_TAKER_LIST,
+  });
+  return columnProblem(row, promoted) ?? offerSetProblem(row.offer_set);
+}
+
+/** The first promoted column that is not the order field it copies, or null. */
+function columnProblem(row, expected) {
   for (const [column, value] of Object.entries(expected)) {
     if (row[column] !== value) {
       return `${column} is ${JSON.stringify(row[column])} but the order says ${JSON.stringify(value)}`;
     }
   }
-  // #3327 part 2: `offer_set` is NULL for an offer signed alone, else the
-  // canonical placement JSON the route writes. A malformed one would be served
-  // as a set offer no taker can fill.
-  const set = row.offer_set;
-  if (set !== null && set !== undefined) {
-    if (typeof set !== 'string') return 'offer_set is not text';
-    let placement;
-    try {
-      placement = JSON.parse(set);
-    } catch {
-      return 'offer_set is not JSON';
-    }
-    const problem = placementProblem(placement);
-    if (problem) return `offer_set is not a placement (${problem})`;
-    if (canonicalPlacementJson(placement) !== set) return 'offer_set is not in canonical form';
+  return null;
+}
+
+/** #3327 part 2: `offer_set` is NULL for an offer signed alone, else the
+ *  canonical placement JSON the route writes. A malformed one would be served
+ *  as a set offer no taker can fill. */
+function offerSetProblem(set) {
+  if (set === null || set === undefined) return null;
+  if (typeof set !== 'string') return 'offer_set is not text';
+  let placement;
+  try {
+    placement = JSON.parse(set);
+  } catch {
+    return 'offer_set is not JSON';
   }
+  const problem = placementProblem(placement);
+  if (problem) return `offer_set is not a placement (${problem})`;
+  if (canonicalPlacementJson(placement) !== set) return 'offer_set is not in canonical form';
   return null;
 }
 
