@@ -100,10 +100,14 @@ export function approvalsUsed(flow: object): void {
 /**
  * For a best-effort batch: its transaction ran and is established to have done
  * nothing, so its approvals were not used after all and the end puts them back.
+ * That settles the transaction too: the end doesn't ask for its receipt again,
+ * which would say only that it ran.
  */
 export function approvalsUnused(flow: ApprovalFlow): void {
   const l = ledgers.get(flow);
-  if (l) l.open.unshift(...l.used.splice(0));
+  if (!l) return;
+  l.sent = null;
+  l.open.unshift(...l.used.splice(0));
 }
 
 /** The latest block any approve of this step mined in: a later allowance read
