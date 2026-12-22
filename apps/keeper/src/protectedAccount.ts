@@ -62,7 +62,7 @@
 //
 // Gated by KEEPER_ENABLED + PROTECTED_ACCOUNT_ENABLED. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import {
   BorrowingFacetABI,
   ProtectedAccountFacetABI,
@@ -92,6 +92,7 @@ import { leadStageCutoffMs, runIndex } from './runWindow';
 import { protectionCall, VAULT_PROTECTION_VIEWS_ABI } from '@vaipakam/lib/protectedAccountView';
 import type { DiamondProtection, VaultProtectionPending, VaultProtectionState, VaultReplacementTally } from '@vaipakam/lib/protectedAccountView';
 import { accountFrom, noVault, protectionRead, vaultReads, type ProtectedAccount } from './protectedVault';
+import { readClient } from './providers';
 
 /** Only the functions and events this pass names, plus every Diamond error. */
 const PICK: ReadonlySet<string> = new Set([
@@ -375,7 +376,7 @@ export async function runProtectedAccount(env: Env, tick: PassTick): Promise<voi
     chains.map(async (chain: ChainConfig) => {
       let scanned = false;
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await protectedOnce(chain.id, chain.diamond as Address, {
           client,

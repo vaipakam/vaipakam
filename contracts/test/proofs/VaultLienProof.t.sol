@@ -17,8 +17,10 @@ import {LibEncumbrance} from "../../src/libraries/LibEncumbrance.sol";
  *           liens booked outside these loans plus each loan's live lien
  *           row. From any state where that holds, each of the four lien
  *           entries of `LibEncumbrance` (create, release, decrement,
- *           increment), on either loan, with any amount, keeps it. So one
- *           loan's change never moves another loan's share of the figure.
+ *           increment), on either loan, with any amount, keeps it, and keeps
+ *           the vault's own row for each loan equal to that loan's live lien.
+ *           So one loan's change never moves another loan's share of the
+ *           figure.
  *         - PAYOUT: under that equality, any amount within
  *           `LibEncumbrance.vaultFree` (THE free-balance rule the outflow
  *           policy's lien guard applies to every outflow but a listing's
@@ -34,7 +36,19 @@ import {LibEncumbrance} from "../../src/libraries/LibEncumbrance.sol";
  *         (`VaultOutflowFacet._outflow` does; that routing is held by the
  *         outflow tests and `check-raw-payouts.mjs`), the consolidation
  *         re-key of a lien to another vault, a lien backing a parked lender
- *         leg, and NFT collateral.
+ *         leg, NFT collateral and a basket loan's lien.
+ *
+ *         NOT MODELLED: the loan's terms. A new lien also states its loan's
+ *         terms to the vault (`stateCollateralTerms`, then the vault's
+ *         `setCollateralTerms`). Here that self-call lands on an empty entry
+ *         (`LienProofBase`), because the terms move no amount and this
+ *         version of halmos does not carry storage into a self-call. That
+ *         the terms are stated, stated correctly and stated once is held by
+ *         `test/VaultLienRowsTest.t.sol`
+ *         (`test_acceptRow_recordsTheSignedLoanOnce`,
+ *         `test_heldAccept_signsTheLoanTermsOnTheRow`,
+ *         `test_statedRow_takesTheDiamondsTermsBounded`,
+ *         `test_stateTermsSelector_pinnedToItsHost`).
  */
 contract VaultLienProof is LienProofBase {
     /// @dev One lien entry. A refusal reverts, which ends that path: the
@@ -82,6 +96,52 @@ contract VaultLienProof is LienProofBase {
         uint256 live2 = _live(L2);
         assert((second ? live1 : live2) == untouched);
         assert(_liened() == other + live1 + live2);
+        assert(_vaultRow(L1) == live1);
+        assert(_vaultRow(L2) == live2);
+    }
+
+    /// @dev REACH: each lien entry can succeed with an amount. The ledger
+    ///      check asserts only over the paths that succeed, so if every path
+    ///      were refused (a vault call the stand-in does not answer, a
+    ///      self-call with no entry here) it would pass having checked
+    ///      nothing. Each function below ends in `assert(false)`, reached only
+    ///      when the entry returned and the liened figure moved by the amount;
+    ///      `run-proofs.sh` requires a counterexample from every one of them.
+    function _reach(address borrower, uint256 id1, uint256 id2, uint8 k1, uint256 a1, uint8 op, uint256 amount)
+        private
+    {
+        vm.assume(amount != 0);
+        _loans(borrower, id1, id2);
+        _prior(k1, a1, 1, 7, 5, 0);
+        uint256 before = _live(L1);
+        _lienStep(op, false, amount);
+        uint256 live = _live(L1);
+        if (live != before && _liened() == 12 + live) assert(false);
+    }
+
+    function reach_createLien(address borrower, uint256 id1, uint256 id2, uint256 amount) public {
+        _reach(borrower, id1, id2, 0, 0, 0, amount);
+    }
+
+    function reach_createLienAfterRelease(address borrower, uint256 id1, uint256 id2, uint256 amount) public {
+        _reach(borrower, id1, id2, 2, 0, 0, amount);
+    }
+
+    function reach_releaseLien(address borrower, uint256 id1, uint256 id2, uint256 held) public {
+        _reach(borrower, id1, id2, 1, held, 1, 1);
+    }
+
+    function reach_decrementLien(address borrower, uint256 id1, uint256 id2, uint256 held, uint256 amount) public {
+        _reach(borrower, id1, id2, 1, held, 2, amount);
+    }
+
+    function reach_incrementLien(address borrower, uint256 id1, uint256 id2, uint256 held, uint256 amount) public {
+        vm.assume(held != 0);
+        _reach(borrower, id1, id2, 1, held, 3, amount);
+    }
+
+    function reach_incrementReleasedLien(address borrower, uint256 id1, uint256 id2, uint256 amount) public {
+        _reach(borrower, id1, id2, 2, 0, 3, amount);
     }
 
     /// @notice PAYOUT: an amount within the free balance is within the

@@ -3,6 +3,8 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibDueWindow} from "../libraries/LibDueWindow.sol";
+import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
@@ -60,6 +62,54 @@ contract LoanClockFacet is IVaipakamErrors {
         pauseCredit = LibLoanClock.pauseCredit(loan);
         maturity = originalMaturity + pauseCredit;
         graceEnd = LibLoanClock.graceEnd(loan);
+    }
+
+    /**
+     * @notice #4424 — when the automatic steps around an ACTIVE loan's due
+     *         date may run now: the one due-window rule ({LibDueWindow}),
+     *         reported so the keeper and the app never compute it.
+     * @dev    The lead is the shorter of three days and half the loan's
+     *         current term. A continuation step (the in-place extension)
+     *         may run from `continuationOpensAt`; the repayment at the due
+     *         date may run from `repaymentOpensAt`, which uses the lead the
+     *         borrower set on the borrowing the loan counts in, cut to a third
+     *         of the term-scaled lead. Every window closes at `closesAt`, the
+     *         effective grace end. Pauses and the latest sequencer outage are
+     *         applied, as in {getLoanDeadlines}.
+     * @param  loanId The loan.
+     * @return continuationOpensAt When a continuation step may first run.
+     * @return repaymentOpensAt When the repayment at the due date may first
+     *         run. It equals `maturity` when the loan counts in no borrowing
+     *         or its borrowing has no repay-at-due instruction (no lead).
+     * @return maturity The effective due date.
+     * @return closesAt The effective grace end, where every window closes.
+     * @return lead The term-scaled lead in seconds.
+     */
+    function getDueWindow(uint256 loanId)
+        external
+        view
+        returns (
+            uint256 continuationOpensAt,
+            uint256 repaymentOpensAt,
+            uint256 maturity,
+            uint256 closesAt,
+            uint256 lead
+        )
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (loan.startTime == 0 || loan.status != LibVaipakam.LoanStatus.Active) {
+            revert InvalidLoanStatus();
+        }
+        maturity = LibLoanClock.maturity(loan);
+        lead = LibDueWindow.lead(loan);
+        (continuationOpensAt, closesAt) = LibDueWindow.continuation(loan);
+        uint256 b = LibBorrowing.current(s, loanId);
+        uint256 ownLead;
+        if (b != 0 && s.borrowings[b].instructions.repayAtDue) {
+            ownLead = s.borrowings[b].instructions.repayLeadSeconds;
+        }
+        (repaymentOpensAt,) = LibDueWindow.repayment(loan, ownLead);
     }
 
     /**

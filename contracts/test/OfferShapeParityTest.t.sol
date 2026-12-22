@@ -8,6 +8,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title OfferShapeParityTest
 /// @notice Pins the shared offer-shape rule (`LibOfferShape`) on both write
@@ -69,7 +70,10 @@ contract OfferShapeParityTest is SetupTest {
             useFullTermInterest: false,
             linkKind: 0,
             linkMarginBps: 0,
-            rateFarFromAverageAcknowledged: false
+            rateFarFromAverageAcknowledged: false,
+            minLiquidationLtvBps: 0,
+            maxLiqDiscountBps: 10_000,
+            dueBy: 0
         });
     }
 
@@ -78,7 +82,7 @@ contract OfferShapeParityTest is SetupTest {
     function test_create_lenderZeroCollateralErc20Pair_refused() public {
         vm.prank(lender);
         vm.expectRevert(LibOfferShape.CollateralMustBePositive.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, LibVaipakam.FillMode.Partial, 1000 ether, 1000 ether, 0, 0),
             type(uint64).max
         );
@@ -87,7 +91,7 @@ contract OfferShapeParityTest is SetupTest {
     function test_create_borrowerZeroCollateralErc20Pair_refused() public {
         vm.prank(borrower);
         vm.expectRevert(LibOfferShape.CollateralMustBePositive.selector);
-        OfferCreateFacet(address(diamond)).createOffer(
+        LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Borrower, LibVaipakam.FillMode.Partial, 1000 ether, 1000 ether, 0, 0),
             type(uint64).max
         );
@@ -96,7 +100,7 @@ contract OfferShapeParityTest is SetupTest {
     /// @dev An edit is never the sale vehicle, so it cannot strip collateral.
     function test_mutate_collateralToZero_refused() public {
         vm.prank(lender);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, LibVaipakam.FillMode.Partial, 1000 ether, 1000 ether, 5000 ether, 5000 ether),
             type(uint64).max
         );
@@ -109,7 +113,7 @@ contract OfferShapeParityTest is SetupTest {
 
     function _aonLenderOffer() internal returns (uint256 id) {
         vm.prank(lender);
-        id = OfferCreateFacet(address(diamond)).createOffer(
+        id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, LibVaipakam.FillMode.Aon, 1000 ether, 1000 ether, 5000 ether, 5000 ether),
             type(uint64).max
         );
@@ -159,7 +163,7 @@ contract OfferShapeParityTest is SetupTest {
     ///      fill mode, not a blanket single-value requirement.
     function test_setOfferAmount_partialRange_allowed() public {
         vm.prank(lender);
-        uint256 id = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 id = LibTestOfferPost.poster().createOffer(address(diamond), 
             _params(LibVaipakam.OfferType.Lender, LibVaipakam.FillMode.Partial, 1000 ether, 1000 ether, 5000 ether, 5000 ether),
             type(uint64).max
         );

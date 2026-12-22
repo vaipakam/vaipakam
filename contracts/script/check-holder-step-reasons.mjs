@@ -52,17 +52,34 @@ export const EXEMPT = {
     'FallbackMatchLegFacet.sol',
     'DefaultedFacet.sol',
     'ForcedSaleFacet.sol',
+    // #4537 C1 — a basket loan's close-out sale (closing kinds only).
+    'BasketSaleFacet.sol',
+    // #4537 C3 — a basket loan's periodic interest sale (forced, keeper-run).
+    'BasketOpenSaleFacet.sol',
     // #3268 — the internal match's principal leg (payMatchedLeg) moved here.
     'SettlementLegFacet.sol',
   ],
-  DEFAULT_TRANSFER: ['FallbackCustodyFacet.sol', 'SettlementLegFacet.sol'],
+  DEFAULT_TRANSFER: [
+    'FallbackCustodyFacet.sol',
+    'SettlementLegFacet.sol',
+    // #4537 C4 — a basket loan's in-kind close-out: the lender's slice of a
+    // leg moves out of the borrower vault, as the single-asset fallback slice
+    // does (SettlementLegFacet.fallbackSliceMove).
+    'BasketInKindFacet.sol',
+  ],
   SWAP: ['FallbackCustodyFacet.sol'],
   CLAIM: ['ClaimFacet.sol'],
   SELLER_CLAIM: ['SellerClaimFacet.sol'],
   RENTAL: ['RepayPeriodicFacet.sol', 'DefaultedFacet.sol'],
   CLAWBACK: ['RecoveryClawbackFacet.sol'],
   RECOVERY_SWEEP: ['RecoveryClawbackFacet.sol'],
-  CONSOLIDATION: ['LibConsolidation.sol'],
+  CONSOLIDATION: [
+    'LibConsolidation.sol',
+    // #4537 part B — a basket loan's part of that consolidation: each leg
+    // follows the borrower position under its lien, moved by the lien host,
+    // which only LibConsolidation's collateral step self-calls.
+    'CollateralLienFacet.sol',
+  ],
   RECYCLE: ['LibFeeEntitlement.sol', 'LibNotificationFee.sol', 'PerkFacet.sol'],
   INCENTIVE: ['OfferAcceptFeeFacet.sol'],
 };

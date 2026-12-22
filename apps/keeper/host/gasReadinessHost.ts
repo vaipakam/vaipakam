@@ -26,9 +26,10 @@
  * keeper steps row. It signs nothing, sends nothing and writes nothing.
  */
 
-import { createPublicClient, http, type Address, type PublicClient } from 'viem';
+import { type Address, type PublicClient } from 'viem';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { getChainConfigs, resolveEnv } from '../src/env';
+import { readClient, type ProviderList } from '../src/providers';
 import { gasPricingReadiness, txFeeModel, type GasPricingRefusal } from '../src/txFee';
 import { buildHostEnv } from './hostEnv';
 
@@ -39,7 +40,7 @@ export interface GasReadinessDeps {
   vars: () => NodeJS.ProcessEnv;
   log: (line: string) => void;
   /** Test seam: the client for one network's RPC. */
-  clientFor?: (rpc: string) => GasClient;
+  clientFor?: (providers: ProviderList) => GasClient;
 }
 
 /** How many recent blocks the fee-model check looks back for a transaction. */
@@ -91,10 +92,10 @@ export async function runGasReadiness(deps: GasReadinessDeps): Promise<number> {
     deps.log('[gas-readiness] no network is configured (no RPC with a deployment); nothing checked');
     return 1;
   }
-  const clientFor = deps.clientFor ?? ((rpc: string) => createPublicClient({ transport: http(rpc) }) as GasClient);
+  const clientFor = deps.clientFor ?? ((providers: ProviderList) => readClient(providers) as GasClient);
   const results = await Promise.all(
     chains.map(async (chain) => {
-      const client = clientFor(chain.rpc);
+      const client = clientFor(chain.providers);
       const [refusal, model] = await Promise.all([
         gasPricingReadiness(client, chain.diamond as Address, chain.id),
         checkFeeModelAgainstReceipt(client, chain.id),

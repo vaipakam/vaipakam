@@ -8,6 +8,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
+import {OfferPostCommit} from "./lib/OfferPostCommit.sol";
 
 /**
  * @title SeedAnvilOffers
@@ -129,7 +130,7 @@ contract SeedAnvilOffers is Script {
         // ── Step 3: Lender creates the range offer ──────────────────────
         vm.startBroadcast(LENDER_ANVIL_KEY);
         IERC20(mUsdc).approve(diamond, LENDER_AMOUNT_MAX);
-        uint256 lenderOfferId = OfferCreateFacet(diamond).createOffer(
+        uint256 lenderOfferId = OfferPostCommit.post(LENDER_ANVIL_KEY, diamond,
             _lenderOfferParams(mUsdc, mWbtc),
             type(uint64).max
         );
@@ -138,7 +139,7 @@ contract SeedAnvilOffers is Script {
         // ── Step 4: Borrower creates the matching single-fill offer ─────
         vm.startBroadcast(BORROWER_ANVIL_KEY);
         IERC20(mWbtc).approve(diamond, BORROWER_COLLAT);
-        uint256 borrowerOfferId = OfferCreateFacet(diamond).createOffer(
+        uint256 borrowerOfferId = OfferPostCommit.post(BORROWER_ANVIL_KEY, diamond,
             _borrowerOfferParams(mUsdc, mWbtc),
             type(uint64).max
         );
@@ -197,7 +198,10 @@ contract SeedAnvilOffers is Script {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 
@@ -239,7 +243,10 @@ contract SeedAnvilOffers is Script {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
         });
     }
 }

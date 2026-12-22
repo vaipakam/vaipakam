@@ -15,7 +15,7 @@ const ME = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Hex;
 const FRIEND = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC' as Hex;
 const market = { lending: USDC, collateral: WETH, durationDays: 90 };
 const ctx: TicketContext = { connected: true, sameNetwork: true, market, config: { maxDurationDays: 365n }, decimals: { lending: 6, collateral: 18 }, terms: 'ready', viewer: ME };
-const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n }, cancelFloor: 0n };
+const TERMS = { treasuryFeeBps: 200n, lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n }, cancelFloor: 0n, stampBasis: null };
 const SIG = `0x${'ab'.repeat(65)}` as Hex;
 
 function offer(taker: Hex | null = FRIEND): PrivateLinkOffer {
@@ -40,7 +40,7 @@ describe('a private order (#4204)', () => {
 
 const pack = (values: unknown) => deflateRawSync(Buffer.from(typeof values === 'string' ? values : JSON.stringify(values))).toString('base64url');
 const valuesOf = (o: PrivateLinkOffer) => SIGNED_OFFER_FIELD_NAMES.map((n) => (o.order as unknown as Record<string, unknown>)[n]);
-const linkOf = (o: string, s: string = SIG) => new URLSearchParams({ v: '1', c: '84532', o, s }).toString();
+const linkOf = (o: string, s: string = SIG) => new URLSearchParams({ v: '2', c: '84532', o, s }).toString();
 
 describe('the private link (#4204)', () => {
   it('reads back exactly the order and signature it carries, on its network', async () => {
@@ -52,7 +52,7 @@ describe('the private link (#4204)', () => {
 
   it('is a URL on this app’s own origin with everything after the #', async () => {
     const link = await privateLink(offer(), 'https://app.example');
-    expect(link.startsWith('https://app.example/private#v=1&c=84532&o=')).toBe(true);
+    expect(link.startsWith('https://app.example/private#v=2&c=84532&o=')).toBe(true);
     expect(new URL(link).search).toBe('');
   });
 
@@ -62,7 +62,7 @@ describe('the private link (#4204)', () => {
 
   it('refuses a link from another version, a damaged one, and one naming no taker', async () => {
     const f = await privateLinkFragment(offer());
-    expect(await parsePrivateLink(f.replace('v=1', 'v=2'))).toEqual({ problem: 'version' });
+    expect(await parsePrivateLink(f.replace('v=2', 'v=1'))).toEqual({ problem: 'version' });
     expect(await parsePrivateLink('')).toEqual({ problem: 'version' });
     expect(await parsePrivateLink(f.replace(/s=0x[0-9a-f]+/, 's=nothex'))).toEqual({ problem: 'malformed' });
     expect(await parsePrivateLink(f.replace('c=84532', 'c=0'))).toEqual({ problem: 'malformed' });

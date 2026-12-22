@@ -62,6 +62,27 @@ import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
+import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
+import {BasketFacet} from "../src/facets/BasketFacet.sol";
+import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {BasketLoanFacet} from "../src/facets/BasketLoanFacet.sol";
+import {BasketAcceptFacet} from "../src/facets/BasketAcceptFacet.sol";
+import {BasketSignedOfferFacet} from "../src/facets/BasketSignedOfferFacet.sol";
+import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
+import {BasketMatchFacet} from "../src/facets/BasketMatchFacet.sol";
+import {BasketSlotMatchFacet} from "../src/facets/BasketSlotMatchFacet.sol";
+import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
+import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
+import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
+import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
+import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
+import {BasketExitFacet} from "../src/facets/BasketExitFacet.sol";
+import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
+import {BasketInKindFacet} from "../src/facets/BasketInKindFacet.sol";
+import {SignedCollectionOfferFacet} from "../src/facets/SignedCollectionOfferFacet.sol";
+import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -72,6 +93,8 @@ import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
+import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {MirrorTierReceiverFacet} from "../src/facets/MirrorTierReceiverFacet.sol";
@@ -124,6 +147,7 @@ import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
+import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -135,6 +159,8 @@ import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPla
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
+import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
+import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
@@ -474,7 +500,38 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // self-calls its leg hosts, so the two are refreshed together.
     // 160 -> 161: ConfidenceTierFacet (#4083), the on-chain confidence
     // tier. Its selectors are new (Adds).
-    uint256 public constant EXPECTED_FACETS = 161;
+    // 161 -> 162: LoanOpenRecordFacet (#3851) - the loan's opening record,
+    // split off LoanFacet when same-call loan creation left it no EIP-170
+    // room. Its one selector, `recordLoanOpened`, is new (an Add); LoanFacet
+    // self-calls it for every loan, so the two are refreshed together.
+    // 162 -> 163: CadenceAdmissionFacet (#4475) - the cadence rule's two
+    // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
+    // selectors (Replace onto the new address); refreshed with the creators,
+    // the mutator, loan creation and OfferPreviewFacet.
+    // 163 -> 164: ConfidenceReadingFacet (#4083), the pools' part in a
+    // reading, split off ConfidenceTierFacet (EIP-170). Refreshed with it and
+    // with OracleFacet, which self-calls it.
+    // 164 -> 166: #4132 the rate auction, RateAuctionFacet (the borrower's
+    // and bidder's entries) and RateAuctionSettleFacet (close, settle,
+    // release). All their selectors are new (Adds); the two are refreshed
+    // together.
+    // 166 -> 168: GraceSaleFacet and GraceSaleQuoteFacet (#3334), the
+    // grace-period sale on the limit-order route and its reads. All their
+    // selectors are new (Adds); refreshed together and with
+    // IntentDispatchFacet, SwapToRepayIntentFacet and the repay and cure
+    // facets, which self-call them.
+    // 168 -> 181: the basket loan facets (#4537): BasketFacet, BasketOfferFacet,
+    // BasketLoanFacet, BasketAcceptFacet, BasketSignedOfferFacet, BasketSlotFacet,
+    // BasketSaleFacet, BasketLiquidationFacet, BasketReduceFacet, BasketMatchFacet,
+    // BasketSlotMatchFacet, BasketOpenSaleFacet and BasketOpenStepFacet.
+    // 181 -> 184: BasketHolderStepFacet, BasketExitFacet and
+    // BasketExitPlanFacet (#4537 C3b/C3c).
+    // 184 -> 185: BasketInKindFacet (#4537 C4), the basket in-kind close-out.
+    // 185 -> 186: SignedCollectionOfferFacet (#4734), the signed collection
+    // offer's fill, split off CollectionOfferFacet (selectors move by Replace).
+    // 186 -> 187: MatchPreviewFacet (#4734), the offer-to-offer match
+    // preview, split off OfferMatchFacet (the selector moves by Replace).
+    uint256 public constant EXPECTED_FACETS = 187;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1788,6 +1845,128 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         );
         items[160] = Item(
             "confidenceTierFacet", ArtifactDeploy.deploy(type(ConfidenceTierFacet).name), _getConfidenceTierSelectors()
+        );
+        // #3851 — the loan's opening record, split off LoanFacet.
+        items[161] = Item(
+            "loanOpenRecordFacet",
+            ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name),
+            _getLoanOpenRecordSelectors()
+        );
+        // #4475 — the cadence rule's host, split off OfferPreviewFacet.
+        items[162] = Item(
+            "cadenceAdmissionFacet",
+            ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name),
+            _getCadenceAdmissionSelectors()
+        );
+        items[163] = Item(
+            "confidenceReadingFacet",
+            ArtifactDeploy.deploy(type(ConfidenceReadingFacet).name),
+            _getConfidenceReadingSelectors()
+        );
+        // #4132 - the rate auction; refreshed together.
+        items[164] = Item(
+            "rateAuctionFacet", ArtifactDeploy.deploy(type(RateAuctionFacet).name), _getRateAuctionSelectors()
+        );
+        items[165] = Item(
+            "rateAuctionSettleFacet",
+            ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
+            _getRateAuctionSettleSelectors()
+        );
+        items[166] = Item("graceSaleFacet", ArtifactDeploy.deploy(type(GraceSaleFacet).name), _getGraceSaleSelectors());
+        items[167] = Item(
+            "graceSaleQuoteFacet",
+            ArtifactDeploy.deploy(type(GraceSaleQuoteFacet).name),
+            _getGraceSaleQuoteSelectors()
+        );
+        // #4537 — basket loans: the switch and the collateral reads.
+        items[168] = Item("basketFacet", ArtifactDeploy.deploy(type(BasketFacet).name), _getBasketSelectors());
+        items[169] = Item(
+            "basketOfferFacet", ArtifactDeploy.deploy(type(BasketOfferFacet).name), _getBasketOfferSelectors()
+        );
+        // #4537 A3b — opening a basket loan's collateral, and the basket accept.
+        items[170] = Item(
+            "basketLoanFacet", ArtifactDeploy.deploy(type(BasketLoanFacet).name), _getBasketLoanSelectors()
+        );
+        items[171] = Item(
+            "basketAcceptFacet", ArtifactDeploy.deploy(type(BasketAcceptFacet).name), _getBasketAcceptSelectors()
+        );
+        // #4537 A3c — accepting a lender's signed basket offer.
+        items[172] = Item(
+            "basketSignedOfferFacet",
+            ArtifactDeploy.deploy(type(BasketSignedOfferFacet).name),
+            _getBasketSignedOfferSelectors()
+        );
+        // #4537 A3d — a lender's basket Auto-lend slot.
+        items[173] = Item(
+            "basketSlotFacet", ArtifactDeploy.deploy(type(BasketSlotFacet).name), _getBasketSlotSelectors()
+        );
+        // #4537 part C — the basket close-out sale.
+        items[174] = Item(
+            "basketSaleFacet", ArtifactDeploy.deploy(type(BasketSaleFacet).name), _getBasketSaleSelectors()
+        );
+        // #4537 part C2 — the basket liquidation entry and the default.
+        items[175] = Item(
+            "basketLiquidationFacet",
+            ArtifactDeploy.deploy(type(BasketLiquidationFacet).name),
+            _getBasketLiquidationSelectors()
+        );
+        // #4537 part C2b — the reducing form's booking and preview.
+        items[176] = Item(
+            "basketReduceFacet", ArtifactDeploy.deploy(type(BasketReduceFacet).name), _getBasketReduceSelectors()
+        );
+        // #4537 A3b-2 — the basket match.
+        items[177] = Item(
+            "basketMatchFacet", ArtifactDeploy.deploy(type(BasketMatchFacet).name), _getBasketMatchSelectors()
+        );
+        // #4537 A3d-2 — the basket slot fill.
+        items[178] = Item(
+            "basketSlotMatchFacet",
+            ArtifactDeploy.deploy(type(BasketSlotMatchFacet).name),
+            _getBasketSlotMatchSelectors()
+        );
+        // #4537 part C3 — the basket open-loan sale and its public entries.
+        items[179] = Item(
+            "basketOpenSaleFacet",
+            ArtifactDeploy.deploy(type(BasketOpenSaleFacet).name),
+            _getBasketOpenSaleSelectors()
+        );
+        items[180] = Item(
+            "basketOpenStepFacet",
+            ArtifactDeploy.deploy(type(BasketOpenStepFacet).name),
+            _getBasketOpenStepSelectors()
+        );
+        // #4537 part C3b — the basket steps the holder chooses.
+        items[181] = Item(
+            "basketHolderStepFacet",
+            ArtifactDeploy.deploy(type(BasketHolderStepFacet).name),
+            _getBasketHolderStepSelectors()
+        );
+        // #4537 part C3c — the exit instruction run on a basket, and its plan.
+        items[182] = Item(
+            "basketExitFacet", ArtifactDeploy.deploy(type(BasketExitFacet).name), _getBasketExitSelectors()
+        );
+        items[183] = Item(
+            "basketExitPlanFacet",
+            ArtifactDeploy.deploy(type(BasketExitPlanFacet).name),
+            _getBasketExitPlanSelectors()
+        );
+        // #4537 part C4 — the in-kind split of a basket close-out.
+        items[184] = Item(
+            "basketInKindFacet",
+            ArtifactDeploy.deploy(type(BasketInKindFacet).name),
+            _getBasketInKindSelectors()
+        );
+        // #4734 — the signed collection offer's fill.
+        items[185] = Item(
+            "signedCollectionOfferFacet",
+            ArtifactDeploy.deploy(type(SignedCollectionOfferFacet).name),
+            _getSignedCollectionOfferSelectors()
+        );
+        // #4734 — the offer-to-offer match preview.
+        items[186] = Item(
+            "matchPreviewFacet",
+            ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
+            _getMatchPreviewSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

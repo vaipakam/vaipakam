@@ -11,6 +11,7 @@ import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibMetricsHooks} from "../src/libraries/LibMetricsHooks.sol";
+import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title LifetimeLendingTotalsTest
 /// @notice #1832 (owner decision 2026-10-28) — the per-asset lifetime
@@ -32,7 +33,7 @@ contract LifetimeLendingTotalsTest is SetupTest {
 
     function _openLoan() internal returns (uint256 loanId) {
         vm.prank(lender);
-        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+        uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
@@ -64,7 +65,10 @@ contract LifetimeLendingTotalsTest is SetupTest {
                 useFullTermInterest: false,
                 linkKind: 0,
                 linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
+                rateFarFromAverageAcknowledged: false,
+                minLiquidationLtvBps: 0,
+                maxLiqDiscountBps: 10_000,
+                dueBy: 0
             }),
             type(uint64).max
         );

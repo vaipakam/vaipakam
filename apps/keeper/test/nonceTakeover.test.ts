@@ -27,10 +27,11 @@ import { runUnderLeaseFence, signGuarded, SigningRefused } from '../src/signingG
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { PREPARED_FEES_84532 } from './helpers/preparedFees';
+import { parseProviderList } from '../src/providers';
 
 const DDL = readFileSync(new URL('../migrations/0018_keeper_nonce_takeover.sql', import.meta.url), 'utf8');
 const KEEPER = '0x00000000000000000000000000000000000000aa' as Address;
-const NET: TakeoverNetwork = { id: 84532, name: 'Base Sepolia', rpc: 'https://rpc.invalid' };
+const NET: TakeoverNetwork = { id: 84532, name: 'Base Sepolia', providers: parseProviderList(84532, 'https://rpc.invalid')! };
 
 describe('readNonceCheckRpcs', () => {
   it('reads <chainId>=<https URL> entries, several per network', () => {
@@ -198,7 +199,7 @@ describe('runNonceTakeoverStep', () => {
       reservations: memoryNonceReservations(),
       lease: 'keeper',
       acquiredAt: 1000,
-      networks: [NET, { id: 1, name: 'Ethereum', rpc: 'https://rpc.invalid' }],
+      networks: [NET, { id: 1, name: 'Ethereum', providers: parseProviderList(1, 'https://rpc.invalid')! }],
       checkRpcsText: '84532=https://a.example,1=https://b.example',
       keeperBlocked: () => null,
       reconcile: async (n: TakeoverNetwork): Promise<ReconcileResult> => {

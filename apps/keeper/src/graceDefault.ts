@@ -70,7 +70,7 @@
  * keeper-wide one, and it is dark until that flag is armed.
  */
 
-import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
+import { type Abi, type Address, type PublicClient } from 'viem';
 import { DefaultedFacetABI } from '@vaipakam/contracts/abis';
 import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { attemptErrorReason } from './keeperSend';
@@ -95,6 +95,7 @@ export {
 } from './closeOut';
 import { pickBatch } from './rotate';
 import { readActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
+import { readClient } from './providers';
 
 const DEFAULTED_ABI: Abi = DefaultedFacetABI as Abi;
 
@@ -172,9 +173,7 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
   // Every request below goes through this one budget — reads, quotes and
   // the wallet's send alike.
   const budget = createSubrequestBudget(SUBREQUEST_BUDGET);
-  const client = createPublicClient({
-    transport: http(chain.rpc, { fetchFn: budget.fetch }),
-  }) as PublicClient;
+  const client = readClient(chain.providers, { fetchFn: budget.fetch });
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs, fetchFn: budget.fetch });
   if (!ctx) return;
   const keeper = ctx.wallet.account?.address;

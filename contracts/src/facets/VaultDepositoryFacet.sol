@@ -7,6 +7,7 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibProtectedAccount, IVaultProtectionRead} from "../libraries/LibProtectedAccount.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -290,6 +291,7 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
         if (kind == uint8(LibVaipakam.AssetType.ERC721)) amount = 1;
         if (amount == 0) revert IVaipakamErrors.RecoveryAmountZero();
         if (block.timestamp > deadline) revert IVaipakamErrors.RecoveryDeadlineExpired();
+        LibAssetKind.requireKind(asset, LibVaipakam.AssetType(kind));
 
         uint256 nonce = s.recoveryNonce[msg.sender];
         bytes32 digest = adoptionDigest(msg.sender, kind, asset, tokenId, declaredSource, amount, nonce, deadline);

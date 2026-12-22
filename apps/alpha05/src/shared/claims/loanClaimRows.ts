@@ -53,7 +53,8 @@ async function readRow(c: PublicClient, diamond: Hex, p: PayoutRow, listed: bool
     // #3205: the side's LIVE holder through the position-NFT door; a retired
     // (or burned) token has none.
     readLiveHolderOrNull(c, diamond, p.side === 'lender' ? loan.lenderTokenId : loan.borrowerTokenId, at.blockNumber),
-    readSideClaim(c, diamond, p.loanId, p.side, at),
+    // With the loan's shape, so a basket closed in kind is read with it.
+    readSideClaim(c, diamond, p.loanId, p.side, at, { status: Number(loan.status), assetType: Number(loan.assetType) }),
   ]);
   const lanes = claim
     ? claimLanes(p.side, claim, {

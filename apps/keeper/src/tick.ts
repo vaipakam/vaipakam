@@ -18,6 +18,7 @@ import { armSubmissionRoutes, describeSubmissionRoutes, readSubmissionRoutes } f
 import { armSigningGuard, signGuarded, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
 import { sendOpsAlert } from './opsAlert';
 import { d1NonceReservations } from './privateNonce';
+import { PROVIDER_ALERT_INTERVAL_SEC, readClient, sendTransport, setProviderAlertSink } from './providers';
 import { d1PrivateSendRecords } from './privateRebroadcast';
 import { privateRouteEvents, runPrivateRebroadcast } from './privateRouteOps';
 import {
@@ -36,14 +37,15 @@ import {
   reconcileNetwork,
   runNonceTakeoverStep,
 } from './nonceTakeover';
-import { createPublicClient, createWalletClient, http } from 'viem';
+import { createWalletClient } from 'viem';
 import { adoptKeeperDeployments } from './keeperEpoch';
 import { armEpochFence, assertEpochsHold, configuredDiamonds } from './epochFence';
 import { unminedPrivateSends, type GoodTick } from './chainOnly/goodTick';
 import { senderPoolHealth, signingKeyHealth } from './signingKeyAlert';
 import { resolveSenderPool, signingAccounts } from './senderPool';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import { armDecisionRecord, recordedRun, recordSwitches, setRunSink } from './decisionRecord';
+import { armDecisionRecord, keeperBuild, recordedRun, recordSwitches, setRunSink } from './decisionRecord';
+import { armPassPosture, reportPassPosture } from './passPosture';
 import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, passIsArmed, resolveKeeperAccount } from './keeper';
 import { opsStatusOn, recordDecline, runMachineStatus } from './machineStatusPass';
 /**
@@ -64,12 +66,15 @@ import { opsStatusOn, recordDecline, runMachineStatus } from './machineStatusPas
  * one blowing the budget. Read it to EXCLUDE suspects; use the
  * dashboard's per-invocation CPU to confirm the culprit.
  */
-export async function timedPass(name: string, run: () => Promise<void>): Promise<void> {
+export async function timedPass(name: string, run: () => Promise<void>, cadenceMinutes = 1): Promise<void> {
   const startedAt = Date.now();
   try {
     // #3920 — every launched pass is one recorded run: its run row, its
     // decisions and its sends are written when it ends (decisionRecord.ts).
-    await recordedRun(name, run);
+    // #4584 — and each switch judged in it is reported to the shared posture
+    // table the app reads (passPosture.ts) under its own runner's name, with
+    // how often the slot runs.
+    await recordedRun(name, run, (runner, on) => reportPassPosture(runner, on, cadenceMinutes * 60));
     // eslint-disable-next-line no-console
     console.log(`[keeper] ${name} done in ${Date.now() - startedAt}ms`);
   } catch (err) {
@@ -211,6 +216,16 @@ export async function runKeeperTick(
     // eslint-disable-next-line no-console
     console.log(`[keeper] closed networks, not served: ${closed.join(', ')}`);
   }
+  // #4921 — a provider that refuses the keeper's credentials is an operator's
+  // to fix; and entries past the served ones are named, never silently unused.
+  setProviderAlertSink(async (chainId, position, line) => {
+    await sendOpsAlert(resolved, `provider-auth:${chainId}:${position}`, `Keeper network ${chainId}: ${line}`, PROVIDER_ALERT_INTERVAL_SEC, Math.floor(Date.now() / 1000), chainId);
+  });
+  const unserved = chains.filter((c) => c.providers.configured > c.providers.served);
+  if (unserved.length > 0) {
+    // eslint-disable-next-line no-console
+    console.log(`[keeper] providers not served yet: ${unserved.map((c) => `${c.name} uses the first ${c.providers.served} of ${c.providers.configured}`).join(', ')}`);
+  }
 
   // #2497 r10 — the keeper's own deployment epochs, before any pass reads its
   // private state: a chain whose Diamond changed has its keyed-by-chain rows
@@ -239,6 +254,9 @@ export async function runKeeperTick(
   // chain-only journal sink a stay left behind (the host starts a normal tick
   // only once no chain-only pass is still running).
   setRunSink(null);
+  // #4584 — the shared posture report, armed for the same networks, after
+  // the epoch fence its writes carry.
+  armPassPosture(resolved.DB, chains.map((c) => c.id), keeperBuild);
   try {
     await recordSwitches(switchStates(resolved));
   } catch (err) {
@@ -286,7 +304,7 @@ export async function runKeeperTick(
     reservations,
     lease: LEASE_NAME,
     acquiredAt: lease.acquiredAt,
-    networks: chains.map((c) => ({ id: c.id, name: c.name, rpc: c.rpc })),
+    networks: chains.map((c) => ({ id: c.id, name: c.name, providers: c.providers })),
     checkRpcsText: resolved.NONCE_CHECK_RPCS,
     keeperBlocked: () => (isKeeperEnabled(resolved) ? null : 'the keeper is not armed'),
     reconcile: (network, checkRpcs) => {
@@ -297,11 +315,11 @@ export async function runKeeperTick(
       // or unusable sends nothing, so it has nothing to reconcile.
       const accounts = signingAccounts(key.account, resolveSenderPool(resolved));
       const byAddress = new Map(accounts.map((a) => [a.address, a]));
-      const own = createPublicClient({ transport: http(network.rpc) });
+      const own = readClient(network.providers);
       return runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), () =>
         reconcileAccounts([...byAddress.keys()], (address) => {
           const account = byAddress.get(address)!;
-          const wallet = createWalletClient({ account, transport: http(network.rpc) });
+          const wallet = createWalletClient({ account, transport: sendTransport(network.providers) });
           return reconcileNetwork({
             chainId: network.id,
             address,
@@ -400,7 +418,7 @@ export async function runKeeperTick(
       continue;
     }
     launch(pass.name, () =>
-      timedPass(pass.name, () => pass.run(resolved, { scheduledTimeMs, deadlineMs: runDeadline(pass, scheduledTimeMs) })),
+      timedPass(pass.name, () => pass.run(resolved, { scheduledTimeMs, deadlineMs: runDeadline(pass, scheduledTimeMs) }), pass.cadenceMinutes),
     );
   }
 }

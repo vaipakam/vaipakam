@@ -875,7 +875,7 @@ contract HandoverGateTest is Test {
         VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultEndpoints.none();
         e.seaport = makeAddr("seaport");
         e.conduit = makeAddr("conduit");
-        vaultBeacon = new VaultBeacon(admin, address(diamond), admin, address(new VaipakamVaultImplementation(address(0), e)));
+        vaultBeacon = new VaultBeacon(admin, address(diamond), admin, address(new VaipakamVaultImplementation(address(0), e, LibTestVaultEndpoints.codeSet())));
         vm.mockCall(address(diamond), abi.encodeWithSignature("getVaultBeacon()"), abi.encode(address(vaultBeacon)));
         if (!t.noListingExecutor) {
             listingExecutor = CollateralListingExecutor(

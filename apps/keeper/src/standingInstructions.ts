@@ -53,8 +53,9 @@
 // Gated by KEEPER_ENABLED, then each step by its own flag. The pass does
 // publishes only status while no step is armed. Ships disarmed.
 
-import { createPublicClient, decodeEventLog, http, zeroAddress, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { decodeEventLog, zeroAddress, type Abi, type Address, type Hex, type PublicClient } from 'viem';
 import { AdminFacetABI, DIAMOND_ABI_VIEM, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
+import { TOP_UP_RUN_EVENTS, topUpRunMoved } from '@vaipakam/lib/basketTopUpRead';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { reportScan } from './stepStatus';
@@ -68,6 +69,7 @@ import { PassReader } from './passReader';
 import { runIndex } from './runWindow';
 import { d1ScanCursors, type ScanCursors } from './scanCursors';
 import { StepSender } from './stepSender';
+import { readClient } from './providers';
 
 const pick = (abi: unknown, names: readonly string[]): Abi =>
   (abi as Abi).filter((x) => (x.type === 'function' || x.type === 'event') && names.includes(x.name)) as Abi;
@@ -76,7 +78,9 @@ export const ABI = [
   ...pick(StandingInstructionFacetABI, [
     'runCollateralTopUp',
     'runPayments',
-    'CollateralTopUpRun',
+    // Both forms a top-up run moves collateral with: one asset, or one leg
+    // of a basket (lib `TOP_UP_RUN_EVENTS`, read through `topUpRunMoved`).
+    ...TOP_UP_RUN_EVENTS,
     'InterestPaidFromReserve',
     'DueRepaymentRun',
     'StandingInstructionSkipped',
@@ -276,7 +280,7 @@ export async function runStandingInstructions(env: Env, tick: PassTick): Promise
       let scanned = false;
       try {
         if (!armed.size) return;
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         const report = await standingInstructionsOnce(chain.id, chain.diamond as Address, {
           client,
@@ -361,7 +365,12 @@ export function landedWalk(diamond: Address, step: Step, borrowingId: bigint, pl
       continue;
     }
     if (args.borrowingId !== borrowingId) continue;
-    if (step === 'topUp' && name === 'CollateralTopUpRun') run.moved.push(`${loanId}:${args.amount}`);
+    if (step === 'topUp') {
+      const moved = topUpRunMoved(name, args);
+      if (moved !== null && moved.borrowingId === borrowingId) {
+        run.moved.push(`${moved.loanId}:${moved.amount}${moved.asset !== null ? ` of ${moved.asset}` : ''}`);
+      }
+    }
     if (step === 'payments' && name === 'InterestPaidFromReserve') run.moved.push(`${loanId}:${args.amount}`);
     if (step === 'payments' && name === 'DueRepaymentRun') run.moved.push(`${loanId}:${args.amount} repaid`);
   }

@@ -494,6 +494,10 @@ async function preflightCommitOnChain(
     // an unfillable order.
     try {
       const orderHashCheck = parsed.orderHash;
+      // The ledger entry and its validated flag are read at one block, so a
+      // buyback that ends between the two reads is never judged on half of
+      // each state.
+      const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
       const orderField = await client.readContract({
         address: expectedDiamond as `0x${string}`,
         abi: [
@@ -518,6 +522,7 @@ async function preflightCommitOnChain(
         ] as const,
         functionName: 'getBuybackOrder',
         args: [orderHashCheck],
+        blockNumber,
       });
       const fields = orderField as {
         token: `0x${string}`;
@@ -559,6 +564,7 @@ async function preflightCommitOnChain(
         ] as const,
         functionName: 'isBuybackValidated',
         args: [orderHashCheck],
+        blockNumber,
       })) as boolean;
       if (!validated) {
         return { kind: 'reject', reason: 'buyback-not-validated' };

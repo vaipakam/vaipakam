@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {SequencerOutageClock} from "../src/oracle/SequencerOutageClock.sol";
+import {SequencerOutageRecord} from "../src/oracle/SequencerOutageRecord.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {MockSequencerUptimeFeed} from "./mocks/MockSequencerUptimeFeed.sol";
 
@@ -25,7 +26,7 @@ contract SequencerOutageClockHistoryTest is Test {
 
     function setUp() public {
         vm.warp(400 days);
-        clock = new SequencerOutageClock();
+        clock = new SequencerOutageClock(SequencerOutageRecord(address(0)));
         // Up since long before the span.
         feed = new MockSequencerUptimeFeed(0, 1 days);
         since = 300 days;

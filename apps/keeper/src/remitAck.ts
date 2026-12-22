@@ -42,7 +42,7 @@
 // this pass keeps acknowledging the ones in flight until none is Pending.
 // Each ack spends a CCIP fee from the keeper key, hence an arming of its own.
 
-import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
+import { type Abi, type Address, type PublicClient } from 'viem';
 import {
   RewardRemittanceFacetABI,
   RewardReporterFacetABI,
@@ -86,6 +86,7 @@ import {
   type UndeliveredReason,
 } from './remitRoute';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { readClient } from './providers';
 
 // #1660 r9 - quoteRemitAckFee moved to the LENS facet for EIP-170
 // headroom on the mutating facet; viem resolves functions from the
@@ -159,7 +160,7 @@ export async function runRemitAck(env: Env, tick: PassTick): Promise<void> {
 }
 
 async function ackFromBaseLedger(env: Env, chain: ChainConfig, deadline: number, run: number): Promise<void> {
-  const publicClient = deadlineClient(createPublicClient({ transport: http(chain.rpc) }), deadline);
+  const publicClient = deadlineClient(readClient(chain.providers), deadline);
   const diamond = chain.diamond as Address;
 
   // The plans stop reading at the read cutoff, abandoning any read still in
@@ -662,7 +663,7 @@ interface MirrorReceipt {
 function mirrorClient(clients: Map<number, PublicClient>, cfg: ChainConfig, deadline: number): PublicClient {
   let client = clients.get(cfg.id);
   if (!client) {
-    client = deadlineClient(createPublicClient({ transport: http(cfg.rpc) }), deadline) as PublicClient;
+    client = deadlineClient(readClient(cfg.providers), deadline) as PublicClient;
     clients.set(cfg.id, client);
   }
   return client;

@@ -385,6 +385,7 @@ describe('a run', () => {
       sanctionsFlags?: boolean;
       pledgeAlert?: boolean;
       pledgeCount?: boolean;
+      claimRun?: boolean;
       sendDeadline?: number;
     } = {},
   ) =>
@@ -402,6 +403,7 @@ describe('a run', () => {
       sanctionsFlags: opts.sanctionsFlags,
       pledgeAlert: opts.pledgeAlert,
       pledgeCount: opts.pledgeCount,
+      claimRun: opts.claimRun,
       collateralAssets: async () => collateralAssets,
       pledgeAlertSend: async (asset) => {
         alerts.push(asset);
@@ -507,10 +509,11 @@ describe('a run', () => {
       d.getChainId = async () => {
         throw new PastRunDeadline('getChainId: past the read cutoff — read next run');
       };
-      const r = await run({ salesSync: true, tierPush: true, tierExclusion: true, rewardIndex: true, sanctionsFlags: true, pledgeAlert: true, pledgeCount: true });
+      const r = await run({ salesSync: true, tierPush: true, tierExclusion: true, rewardIndex: true, sanctionsFlags: true, pledgeAlert: true, pledgeCount: true, claimRun: true });
       expect(d.sent).toEqual([]);
       const line = describeReport(r);
       expect(line).toContain('pledge-record=not worked (not reached this run)');
+      expect(line).toContain('claim-run=not worked (not reached this run)');
       expect(line).toContain('sale-sanctions-sync=not worked (not reached this run)');
       expect(line).toContain('tier-push-retry=not worked (not reached this run)');
       expect(line).toContain('tier-exclusion-refresh=not worked (not reached this run)');

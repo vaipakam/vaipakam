@@ -223,6 +223,8 @@ export async function ledgerAssets(db: D1Database, chainId: number, extra: reado
   // read short. The treasury record also takes fees in VPFI and conversion
   // outputs; the caller adds VPFI from the bundle and the operator's
   // AUTO_PAUSE_LEDGER_EXTRA_ASSETS for the rest.
+  // signed-offer-read: never served; which assets the watcher checks. Every
+  // order names one, held, filled, expired or in an older shape alike.
   const rows = await db
     .prepare(
       `SELECT lending_asset AS asset FROM loans WHERE chain_id = ?1 AND asset_type = 0
@@ -322,7 +324,7 @@ export function createAutoPauseTick(deps: { vars: () => Vars; log: (line: string
         autoPauseChain({
           chainId: c.id,
           name: c.name,
-          rpc: c.rpc,
+          providers: c.providers,
           secondRpc: vars[secondRpcName(c.id)] || undefined,
           diamond: c.diamond as Address,
           privateKey: key,

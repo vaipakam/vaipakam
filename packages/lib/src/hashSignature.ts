@@ -41,21 +41,23 @@ import {
   universalSignatureValidatorByteCode,
   type Address,
   type Hex,
+  type Transport,
 } from 'viem';
+import { isErc6492Wrapped } from './accountSignatureShape.mjs';
 
-/** Largest signature accepted, in bytes. An EIP-6492 wrapper carries the
- *  account's factory call, so it is far longer than 65 bytes; real wrappers
- *  for common account factories sit well under this. */
-export const MAX_ACCOUNT_SIGNATURE_BYTES = 4096;
+/** Where a chain read goes: an RPC URL, or a transport the caller built (the
+ *  keeper's provider session, #4921, which never hands out its URL). A
+ *  transport carries its own timeout. */
+export type RpcEndpoint = string | Transport;
 
-const SIGNATURE_HEX_RE = /^0x(?:[0-9a-fA-F]{2})*$/;
-
-/** 0x-prefixed, even-length hex, at most {@link MAX_ACCOUNT_SIGNATURE_BYTES}.
- *  The empty signature `0x` is a valid shape: a Safe that approves messages
- *  on chain answers with it (#3770), and only the chain path can accept it. */
-export function isAccountSignatureShape(s: unknown): s is Hex {
-  return typeof s === 'string' && SIGNATURE_HEX_RE.test(s) && (s.length - 2) / 2 <= MAX_ACCOUNT_SIGNATURE_BYTES;
+/** The transport for `rpc`: one bounded try for a URL, a given one as it is. */
+export function endpointTransport(rpc: RpcEndpoint, timeoutMs: number): Transport {
+  return typeof rpc === 'string' ? http(rpc, { timeout: timeoutMs, retryCount: 0 }) : rpc;
 }
+
+// The shape itself is a plain module, so the off-chain restore converter reads
+// the same rule outside the workspace (#4944 r4).
+export { ERC6492_SUFFIX, isAccountSignatureShape, isErc6492Wrapped, MAX_ACCOUNT_SIGNATURE_BYTES } from './accountSignatureShape.mjs';
 
 /** True when `signature` is a plain ECDSA signature (65 bytes, or 64 in the
  *  EIP-2098 compact form) over `hash` that recovers to `signer`. Never
@@ -76,7 +78,7 @@ export const ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS = 2500;
 
 /**
  * The read-only simulated call: does the account at `signer` approve
- * `signature` over `hash` on the chain `rpcUrl` serves?
+ * `signature` over `hash` on the chain `rpc` serves?
  *
  * Returns true or false only for a definite answer: a clean boolean from the
  * validator, or a genuine execution revert (some accounts refuse by
@@ -85,14 +87,14 @@ export const ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS = 2500;
  * `expectedChainId`), which the caller reads as "could not check".
  */
 export async function approvesOnChain(
-  rpcUrl: string,
+  rpc: RpcEndpoint,
   expectedChainId: number,
   signer: Address,
   hash: Hex,
   signature: Hex,
   timeoutMs: number = ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS,
 ): Promise<boolean> {
-  const client = createPublicClient({ transport: http(rpcUrl, { timeout: timeoutMs, retryCount: 0 }) });
+  const client = createPublicClient({ transport: endpointTransport(rpc, timeoutMs) });
   if ((await client.getChainId()) !== expectedChainId) {
     throw new Error('rpc endpoint serves a different chain than configured');
   }
@@ -125,7 +127,7 @@ export type HashSignatureVerdict =
  * checks have run.
  */
 export async function verifyHashSignature(
-  rpcUrl: string,
+  rpc: RpcEndpoint,
   chainId: number,
   signer: Address,
   hash: Hex,
@@ -134,21 +136,12 @@ export async function verifyHashSignature(
 ): Promise<HashSignatureVerdict> {
   if (await recoversTo(hash, signature, signer)) return { ok: true, via: 'ecdsa' };
   try {
-    return (await checker(rpcUrl, chainId, signer, hash, signature))
+    return (await checker(rpc, chainId, signer, hash, signature))
       ? { ok: true, via: 'chain' }
       : { ok: false, reason: 'mismatch' };
   } catch {
     return { ok: false, reason: 'unavailable' };
   }
-}
-
-/** The magic suffix of an EIP-6492 wrapped signature. A wrapped signature
- *  means the signer said its account is not deployed yet. */
-export const ERC6492_SUFFIX = '6492649264926492649264926492649264926492649264926492649264926492';
-
-/** True when `signature` carries the EIP-6492 wrapper. */
-export function isErc6492Wrapped(signature: Hex): boolean {
-  return signature.length >= 2 + 64 && signature.toLowerCase().endsWith(ERC6492_SUFFIX);
 }
 
 /** The inner signature of an EIP-6492 wrapper, or null when the wrapper is
@@ -163,18 +156,18 @@ export function unwrapErc6492(signature: Hex): Hex | null {
 }
 
 /**
- * Does `account` have code on the chain `rpcUrl` serves? A read
+ * Does `account` have code on the chain `rpc` serves? A read
  * (`eth_getCode`), nothing sent. Throws for anything that is not a definite
  * answer (HTTP errors, timeouts, an endpoint on a chain other than
  * `expectedChainId`), which the caller reads as "could not check".
  */
 export async function hasDeployedCode(
-  rpcUrl: string,
+  rpc: RpcEndpoint,
   expectedChainId: number,
   account: Address,
   timeoutMs: number = ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS,
 ): Promise<boolean> {
-  const client = createPublicClient({ transport: http(rpcUrl, { timeout: timeoutMs, retryCount: 0 }) });
+  const client = createPublicClient({ transport: endpointTransport(rpc, timeoutMs) });
   if ((await client.getChainId()) !== expectedChainId) {
     throw new Error('rpc endpoint serves a different chain than configured');
   }

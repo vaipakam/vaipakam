@@ -9,6 +9,7 @@ import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
+import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
 /**
  * @title PositiveFlowsRefusals
@@ -117,7 +118,7 @@ contract PositiveFlowsRefusals is PositiveFlowsStaged {
         Scenario memory sc = scenarios()[index];
         _requireRefusedWithSelector(
             lender,
-            abi.encodeWithSelector(OfferCreateFacet.createOffer.selector, p, type(uint64).max),
+            abi.encodeCall(OfferCreateFacet.createOffer, (p, type(uint64).max, OfferPostCommit.unproven())),
             expected,
             string.concat(sc.id, ": the offer should be refused with its own error")
         );

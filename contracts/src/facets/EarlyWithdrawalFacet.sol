@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
@@ -384,7 +385,7 @@ contract EarlyWithdrawalFacet is
         params.lendingAsset = loan.principalAsset;
         params.amount = loan.principal;
         params.interestRateBps = interestRateBps;
-        params.collateralAsset = loan.collateralAsset;
+        params.collateralAsset = LibLoanCollateral.asset(loan);
         params.collateralAmount = 0;
         params.durationDays = remainingDays;
         params.assetType = loan.assetType;
@@ -392,9 +393,9 @@ contract EarlyWithdrawalFacet is
         params.quantity = loan.quantity;
         params.creatorRiskAndTermsConsent = creatorRiskAndTermsConsent;
         params.prepayAsset = loan.prepayAsset;
-        params.collateralAssetType = loan.collateralAssetType;
-        params.collateralTokenId = loan.collateralTokenId;
-        params.collateralQuantity = loan.collateralQuantity;
+        params.collateralAssetType = LibLoanCollateral.assetType(loan);
+        params.collateralTokenId = LibLoanCollateral.tokenId(loan);
+        params.collateralQuantity = LibLoanCollateral.quantity(loan);
         // #183 (PR #187 Codex P1) — Phase 2 OfferCreateFacet rejects
         // `amountMax == 0` / `interestRateBpsMax == 0`
         // (and `collateralAmountMax == 0` for ERC20+ERC20 non-sale-

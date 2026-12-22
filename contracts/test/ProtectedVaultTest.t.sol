@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestOutflow} from "./helpers/LibTestOutflow.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -21,6 +23,7 @@ import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {IERC1155Receiver} from "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -434,7 +437,7 @@ contract ProtectedVaultTest is Test {
     /// @dev An adoption from a flagged source registers the SOURCE as
     ///      confirmed flagged, so while the screen cannot be read the account
     ///      still cannot move a position; an opening step is refused as an
-    ///      outage; a withdrawal stays open. Clearing the source lifts it.
+    ///      outage. Clearing the source lifts it.
     function testBannedSourceHoldsThroughOutageAndLiftsWhenCleared() public {
         _deposit20(20 ether);
         token.mint(_vault(user), 50 ether);
@@ -1690,15 +1693,15 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().getVaultOwner(other), friend);
         assertEq(_depo().getVaultOwner(friend), address(0));
         assertEq(
-            VaipakamVaultImplementation(mine).onERC721Received(other, other, 1, ""),
+            VaultCommitments(mine).onERC721Received(other, other, 1, ""),
             IERC721Receiver.onERC721Received.selector
         );
         assertEq(
-            VaipakamVaultImplementation(mine).onERC1155Received(other, other, 1, 5, ""),
+            VaultCommitments(mine).onERC1155Received(other, other, 1, 5, ""),
             IERC1155Receiver.onERC1155Received.selector
         );
-        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
-        VaipakamVaultImplementation(mine).onERC721Received(friend, friend, 1, "");
+        vm.expectRevert(VaultCommitments.UnauthorizedNFTSender.selector);
+        VaultCommitments(mine).onERC721Received(friend, friend, 1, "");
     }
 
     function testEscapeIsBoundedByTheDepositoryLedger() public {
@@ -2500,6 +2503,99 @@ contract ProtectedVaultTest is Test {
         vm.warp(block.timestamp + DELAY);
         _v().protect(abi.encodeCall(VaultProtection.finalizeSigner, (s1)));
         _refusedWithdrawalBy(s1);
+    }
+
+    // ─── Every withdrawal uses the same screen ────────────────────────────
+
+    /// @dev The list cases seed a recovery's declared source directly.
+    function _cutListCases() internal {
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = TestMutatorFacet.setVaultBannedSourceRaw.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = _cut(type(TestMutatorFacet).name, sel);
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+    }
+
+    /// @dev Protected mode on, with `friend` on the account's allowlist.
+    function _enableWithFriend() internal {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        _cutListCases();
+    }
+
+    /// @notice A payout to another trusted wallet is screened on its owner too:
+    ///         one confirmed listed cannot ask for it while the list cannot be
+    ///         read, any other can.
+    /// @custom:spec PLT-065 functional
+    function test_requestToATrustedWallet_confirmedOwnerRemembered() public {
+        _enableWithFriend();
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            bool barred = LibTestListCase.put(address(diamond), user, LibTestListCase.Case(c));
+            if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+            vm.prank(user);
+            uint256 id = _depo().withdrawFromVault(user, K20, address(token), 0, 3 ether, friend);
+            assertEq(id != 0, !barred, "queued only when not barred");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @notice A payout queued before the outage is not released for an owner
+    ///         confirmed listed: its row stays queued and the vault keeps the
+    ///         money. For any other owner it is paid.
+    /// @custom:spec PLT-065 functional
+    function test_releaseOfAQueuedPayout_confirmedOwnerRemembered() public {
+        _enableWithFriend();
+        address[2] memory to = [friend, user];
+        address vault = _vault(user);
+        for (uint256 i; i < to.length; ++i) {
+            for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+                uint256 snap = vm.snapshotState();
+                uint256 id = _queue(3 ether, to[i]);
+                vm.warp(vm.getBlockTimestamp() + DELAY);
+                uint256 paidBefore = token.balanceOf(to[i]);
+                uint256 heldBefore = token.balanceOf(vault);
+                bool barred = LibTestListCase.put(address(diamond), user, LibTestListCase.Case(c));
+                if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+                _pay().releasePayout(id);
+                uint256 paid = barred ? 0 : 3 ether;
+                assertEq(token.balanceOf(to[i]) - paidBefore, paid, "what arrived");
+                assertEq(heldBefore - token.balanceOf(vault), paid, "what left the vault");
+                assertEq(
+                    _pay().getPendingPayout(id).state == LibProtectedAccount.ROW_QUEUED, barred, "the row stays queued"
+                );
+                vm.revertToState(snap);
+            }
+        }
+    }
+
+    /// @notice The escape's ordinary Withdraw, with a recovery address in
+    ///         force: the owner is read on its own listing, as every escape
+    ///         reads it, so its own confirmation refuses and a declared
+    ///         source's does not (the recovery address is the one paid).
+    /// @custom:spec PLT-065 functional
+    /// @custom:spec VLT-091 functional
+    function test_withdrawDuringEscapeToRecovery_readsTheOwnersOwnListing() public {
+        _deposit20(10 ether);
+        address recovery = P.recoveryOf(user);
+        P.requestRecovery(address(diamond), user, user, P.recoveryKey(user));
+        vm.warp(vm.getBlockTimestamp() + 2 * DELAY);
+        _enable();
+        _cutListCases();
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        for (uint8 c; c < LibTestListCase.COUNT; ++c) {
+            uint256 snap = vm.snapshotState();
+            uint256 before = token.balanceOf(recovery);
+            LibTestListCase.put(address(diamond), user, LibTestListCase.Case(c));
+            bool refused = LibTestListCase.Case(c) == LibTestListCase.Case.ConfirmedListed;
+            if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+            vm.prank(user);
+            _depo().withdrawFromVault(user, K20, address(token), 0, 3 ether, user);
+            assertEq(token.balanceOf(recovery) - before, refused ? 0 : 3 ether, "the recovery address");
+            vm.revertToState(snap);
+        }
     }
 }
 
