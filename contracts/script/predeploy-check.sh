@@ -576,6 +576,12 @@ else
   echo "  ✗ review-coverage ledger refused an entry (see above)" >&2
   FAIL=1
 fi
+# The second round's record (#5016): well formed, never whether it is
+# complete. Completeness is asked of the audit tag and the mainnet deploy.
+if ! node "$SCRIPT_DIR/second-round.mjs" check; then
+  echo "  ✗ second-round record refused (see above)" >&2
+  FAIL=1
+fi
 
 # ── 1e4. Entry gates (#3944) ─────────────────────────────────────────
 # Each entry point's checks (modifiers, and the gate calls reached before it

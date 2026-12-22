@@ -1,0 +1,148 @@
+// Tests for contracts/script/second-round.mjs (#5016,
+// ReviewCoveragePassDesign §9.1 and acceptance items 37 to 39).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { buildReport } from '../../../contracts/script/review-coverage.mjs';
+import { limitAt, recordProblems, secondRoundAsked, secondRoundReport, treeReader, verdict } from '../../../contracts/script/second-round.mjs';
+import { coverageVerdict } from '../../../.github/scripts/review-findings-check.mjs';
+
+const OLD = '0'.repeat(40);
+const FROZEN = 'a'.repeat(40);
+const FIXED = 'b'.repeat(40);
+const HEAD = 'c'.repeat(40);
+const SIDE = 'd'.repeat(40);
+
+const d = (label, hash = `h-${label}`, lines = 100) => ({ path: 'src/facets/A.sol', label, hash, hashes: [{ hash, contracts: ['A'] }], contracts: ['A'], lines, size: 10, contractKind: 'contract' });
+const k = (label) => `src/facets/A.sol:${label}`;
+const TREE = [d('A.f'), d('A.g'), d('A.h')];
+
+const planted = (id, at, over = {}) => ({
+  id, at, size: 1000, planted: 4, missed: 0, missingRule: 1, lenses: ['funds'], depths: ['single'], ...over,
+});
+const PROVED = [planted('P1', '2027-01-01T00:00:00Z'), planted('P2', '2027-01-02T00:00:00Z')];
+const run = (review, labels, over = {}) => ({
+  review, unit: `unit-${review}`, commit: FROZEN, thread: 't-new', recordedAt: '2027-02-01T00:00:00Z', complete: true, clean: true, declarations: labels.map(k), ...over,
+});
+const FULL = [run('S1', ['A.f', 'A.g']), run('S2', ['A.h'])];
+const record = (over = {}) => ({ frozenCommit: FROZEN, runs: FULL, accepted: {}, ...over });
+
+// History: the reference tag, then OLD, FROZEN, FIXED, HEAD in one line; SIDE is on none of it.
+const LINE = ['v0.9-pre-refactor', OLD, FROZEN, FIXED, HEAD];
+const git = {
+  isAncestor: (a, b) => LINE.includes(a) && LINE.includes(b) && LINE.indexOf(a) <= LINE.indexOf(b),
+  tags: () => ['v0.9-pre-refactor'],
+};
+const judge = ({ rec = record(), ledger = { entries: {}, plantedRuns: PROVED }, trees = {}, g = git } = {}) =>
+  verdict({ record: rec, ledger, head: HEAD, declsAt: (c) => trees[c] ?? TREE, git: g });
+const refused = (args, why) => {
+  const v = judge(args);
+  assert.match(v.problems.join('\n'), why);
+};
+
+test('every declaration in a complete clean run on its present text: pass', () => {
+  const v = judge();
+  assert.deepEqual(v.problems, []);
+  assert.equal(v.report.read, 3);
+});
+
+test('first-round marks on every declaration do not stand in for the second round', () => {
+  const entries = Object.fromEntries(TREE.map((x) => [x.hash, { reader: 'R1', reviewer: 'V1', specification: 'S', crossReview: 'X1', commit: OLD }]));
+  assert.equal(buildReport(TREE, { entries }, {}).covered, 30, 'coverage is full');
+  refused({ rec: record({ frozenCommit: null, runs: [] }), ledger: { entries, plantedRuns: PROVED } }, /has not started/);
+  refused({ rec: record({ runs: [] }), ledger: { entries, plantedRuns: PROVED } }, /3 of 3 declarations/);
+});
+
+test('a fix to one declaration voids the whole run it is in, and no other', () => {
+  const now = [d('A.f', 'h-edited'), d('A.g'), d('A.h')];
+  const v = judge({ trees: { [HEAD]: now } });
+  assert.deepEqual(v.report.unread, [k('A.f'), k('A.g')]);
+  assert.deepEqual(v.report.voided, ['unit-S1']);
+  const again = [...FULL, run('S3', ['A.f', 'A.g'], { commit: FIXED })];
+  assert.deepEqual(judge({ rec: record({ runs: again }), trees: { [HEAD]: now, [FIXED]: now } }).problems, []);
+});
+
+test('a removed declaration voids its run; an added one is unread', () => {
+  assert.deepEqual(judge({ trees: { [HEAD]: [d('A.g'), d('A.h')] } }).report.unread, [k('A.g')]);
+  assert.deepEqual(judge({ trees: { [HEAD]: [...TREE, d('A.new')] } }).report.unread, [k('A.new')]);
+});
+
+test('the same text at another place is not read', () => {
+  assert.deepEqual(secondRoundReport(record(), [...TREE, d('B.f', 'h-A.f')], () => TREE).unread, [k('B.f')]);
+});
+
+test('an interface and an excluded path are not owed; an owner acceptance counts apart', () => {
+  const extra = [{ ...d('I.f'), contractKind: 'interface' }];
+  assert.deepEqual(judge({ trees: { [HEAD]: [...TREE, ...extra] } }).problems, []);
+  const runs = [FULL[0]];
+  const ok = judge({ rec: record({ runs, accepted: { [k('A.h')]: { reason: 'why', owner: 'https://example/words' } } }) });
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.report.accepted, 1);
+  assert.equal(ok.report.read, 2);
+  refused({ rec: record({ runs, accepted: { [k('A.h')]: { reason: '', owner: 'x' } } }) }, /needs a reason/);
+});
+
+test('a run that is not complete and clean, or carries another field, is refused', () => {
+  for (const over of [{ complete: false }, { clean: false }, { clean: undefined }]) refused({ rec: record({ runs: [run('S1', ['A.f'], over)] }) }, /not stated complete and clean/);
+  refused({ rec: record({ runs: [run('S1', ['A.f'], { findings: 2 })] }) }, /unknown field findings/);
+  refused({ rec: record({ runs: [run('S1', ['A.nope'])] }) }, /not in its commit/);
+  refused({ rec: record({ runs: [FULL[0], FULL[0]] }) }, /recorded twice/);
+});
+
+test('a run by a first-round thread, or under a first-round review number, is refused', () => {
+  const e = { reader: 'R1', readerThread: 't-new', commit: OLD };
+  refused({ ledger: { entries: { 'h-A.f': e }, plantedRuns: PROVED } }, /read or fixed src\/facets\/A\.sol:A\.f in round 1/);
+  // One of two meanings, and a part of a long struct, are that code too.
+  const two = { ...d('A.f'), hashes: [{ hash: 'h-1', contracts: ['A'] }, { hash: 'h-2', contracts: ['B'] }] };
+  for (const entries of [{ 'h-2': e }, { part: { ...e, of: 'h-1', fields: [1, 2] } }]) {
+    refused({ ledger: { entries, plantedRuns: PROVED }, trees: { [FROZEN]: [two, d('A.g'), d('A.h')] } }, /read or fixed src\/facets\/A\.sol:A\.f in round 1/);
+  }
+  refused({ ledger: { entries: { other: { reviewer: 'S1', commit: OLD } }, plantedRuns: PROVED } }, /round 1 review number/);
+});
+
+test('history: runs read the freeze or later, in the tagged line, after the reference tag', () => {
+  refused({ rec: record({ runs: [run('S1', ['A.f', 'A.g', 'A.h'], { commit: OLD })] }) }, /before the freeze/);
+  refused({ rec: record({ runs: [run('S1', ['A.f', 'A.g', 'A.h'], { commit: SIDE })] }) }, /not in the code being tagged/);
+  refused({ rec: record({ frozenCommit: SIDE }) }, /frozen commit is not in the code/);
+  refused({ g: { ...git, tags: () => [] } }, /does not come after/);
+  refused({ rec: record({ frozenCommit: 'abc' }) }, /not a full commit hash/);
+});
+
+test('the size limit: proved by two planted-fault runs before, held to, and no miss after', () => {
+  const at = Date.parse('2027-02-01T00:00:00Z');
+  assert.deepEqual(limitAt(PROVED, at), { lines: 1000 });
+  assert.match(limitAt([], at).reason, /no planted-fault run/);
+  assert.match(limitAt([PROVED[0]], at).reason, /not yet proved by two/);
+  assert.match(limitAt([PROVED[0], { ...PROVED[1], missingRule: 0 }], at).reason, /not yet proved by two/);
+  assert.match(limitAt([...PROVED, planted('P3', '2027-01-03T00:00:00Z', { missed: 1 })], at).reason, /has a miss/);
+  const long = { [FROZEN]: [d('A.f', 'h-A.f', 1200), d('A.g'), d('A.h')] };
+  refused({ trees: long }, /read 1300 lines, over the 1000-line limit/);
+  const parts = [run('S1', ['A.f'], { parts: 2 }), run('S2', ['A.g', 'A.h'])];
+  assert.deepEqual(judge({ rec: record({ runs: parts }), trees: long }).problems, []);
+  refused({ rec: record({ runs: [run('S1', ['A.f', 'A.g'], { parts: 2 })] }) }, /parts is for one declaration/);
+  const miss = planted('P3', '2027-02-02T00:00:00Z', { missed: 1 });
+  refused({ ledger: { entries: {}, plantedRuns: [...PROVED, miss] } }, /P3\) has a miss/);
+});
+
+test('the empty record is well formed', () => {
+  const committed = JSON.parse(readFileSync(new URL('../../../contracts/review-coverage/second-round.json', import.meta.url), 'utf8'));
+  if (!committed.runs.length) assert.deepEqual(recordProblems(committed, { entries: {} }, () => assert.fail('reads no tree')), []);
+  assert.match(recordProblems(null, {}, () => TREE)[0], /missing or unreadable/);
+});
+
+test('only the pre-refactor reference tags are not asked', () => {
+  for (const r of ['v0.9-pre-refactor', 'refs/tags/v0.9-pre-refactor.2']) assert.equal(secondRoundAsked(r), false);
+  for (const r of ['v1.0-audit-freeze', 'refs/tags/v1.0-audit-fix.1', 'v1.0-mainnet.1', 'refs/heads/release/x', 'refs/heads/v0.9-pre-refactor', 'v0.9-pre-refactor-x', undefined]) assert.equal(secondRoundAsked(r), true);
+});
+
+test('no solc is a refusal, never a pass', () => {
+  assert.throws(() => treeReader(undefined)(HEAD), /no solc/);
+});
+
+test('the launch check reads the coverage report the tool writes (#3937)', () => {
+  const entry = { reader: 'R', reviewer: 'V', specification: 'S', crossReview: 'X' };
+  const all = buildReport(TREE, { entries: Object.fromEntries(TREE.map((x) => [x.hash, entry])) }, {});
+  assert.equal(coverageVerdict(all).pass, true);
+  assert.match(coverageVerdict(buildReport(TREE, { entries: {} }, {})).reason, /coverage 0%: 3 uncovered/);
+});

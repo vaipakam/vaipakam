@@ -61,6 +61,8 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const REVIEW_BASE_PREFIX = 'claude/review-';
 export const FINDING_LABEL = 'review-finding';
@@ -186,26 +188,26 @@ export function evaluate(s) {
 
 /**
  * The coverage report's JSON, produced by the coverage tooling:
- *   { "coveredBoth": <bytes of normalized declaration text covered by both layers>,
+ *   { "covered": <bytes of normalized declaration text carrying all four marks>,
  *     "total": <bytes of all normalized declaration text>,
  *     "uncovered": [ { "declaration": "<src path>:<label>",
  *                      "ownerAcceptance": { "reason": "...", "owner": "..." } | null } ] }
  * plus per-layer, per-area and per-file shares, exclusions and the
  * combinations-limit line, which this check does not read. Point 5 passes
  * when every uncovered declaration carries an acceptance (which includes the
- * 100% case, coveredBoth == total, where the list is empty).
+ * 100% case, covered == total, where the list is empty).
  */
 export function coverageVerdict(c) {
   if (!c || typeof c !== 'object') {
     return { pass: false, reason: 'coverage report not available', summary: 'unknown' };
   }
-  const { coveredBoth, total, uncovered } = c;
-  if (!Number.isFinite(coveredBoth) || !Number.isFinite(total) || total <= 0 || !Array.isArray(uncovered)) {
+  const { covered, total, uncovered } = c;
+  if (!Number.isFinite(covered) || !Number.isFinite(total) || total <= 0 || !Array.isArray(uncovered)) {
     return { pass: false, reason: 'coverage report unreadable', summary: 'unknown' };
   }
-  const pct = Math.floor((coveredBoth / total) * 10000) / 100;
+  const pct = Math.floor((covered / total) * 10000) / 100;
   const unaccepted = uncovered.filter((u) => !isAccepted(u?.ownerAcceptance));
-  if (coveredBoth < total && uncovered.length === 0) {
+  if (covered < total && uncovered.length === 0) {
     return { pass: false, reason: 'coverage below 100% with no uncovered declarations listed', summary: `${pct}%` };
   }
   if (unaccepted.length) {
@@ -413,7 +415,7 @@ async function collect(env) {
 function selftest() {
   let failed = 0;
   const check = (name, cond) => { if (!cond) { failed++; console.error(`FAIL ${name}`); } else console.log(`ok   ${name}`); };
-  const full = { coveredBoth: 10, total: 10, uncovered: [] };
+  const full = { covered: 10, total: 10, uncovered: [] };
   const base = (over = {}) => ({
     pulls: [], cards: { review: [], public: [] }, reviewCards: new Map(),
     isLaunched: (c) => c === 'abc1234', coverage: full, report: { committedDigest: null }, unreadable: [], ...over,
@@ -453,10 +455,10 @@ function selftest() {
   check('open card in public repo refuses', pass(base({ cards: { review: [], public: [{ number: 6 }] } })).verdict === 'refuse');
   check('no answer refuses', pass(base({ unreadable: ['review repository (no token)'] })).verdict === 'refuse');
   check('no coverage report refuses', pass(base({ coverage: null })).verdict === 'refuse');
-  check('coverage below 100% unaccepted refuses', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'x', ownerAcceptance: null }] } })).verdict === 'refuse');
-  check('coverage below 100% all accepted passes', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'x', ownerAcceptance: 'https://example.test/ok' }] } })).verdict === 'pass');
-  check('coverage tool acceptance object passes', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'src/A.sol:A.f', ownerAcceptance: { reason: 'vendored', owner: 'Raaj 2026-11-22' } }] } })).verdict === 'pass');
-  check('acceptance with an empty reason refuses', pass(base({ coverage: { coveredBoth: 9, total: 10, uncovered: [{ declaration: 'src/A.sol:A.f', ownerAcceptance: { reason: '', owner: 'x' } }] } })).verdict === 'refuse');
+  check('coverage below 100% unaccepted refuses', pass(base({ coverage: { covered: 9, total: 10, uncovered: [{ declaration: 'x', ownerAcceptance: null }] } })).verdict === 'refuse');
+  check('coverage below 100% all accepted passes', pass(base({ coverage: { covered: 9, total: 10, uncovered: [{ declaration: 'x', ownerAcceptance: 'https://example.test/ok' }] } })).verdict === 'pass');
+  check('coverage tool acceptance object passes', pass(base({ coverage: { covered: 9, total: 10, uncovered: [{ declaration: 'src/A.sol:A.f', ownerAcceptance: { reason: 'vendored', owner: 'Raaj 2026-11-22' } }] } })).verdict === 'pass');
+  check('acceptance with an empty reason refuses', pass(base({ coverage: { covered: 9, total: 10, uncovered: [{ declaration: 'src/A.sol:A.f', ownerAcceptance: { reason: '', owner: 'x' } }] } })).verdict === 'refuse');
   check('extra coverage fields are ignored', pass(base({ coverage: { ...full, layers: {}, areas: {}, files: {}, exclusions: [], limit: 'text' } })).verdict === 'pass');
 
   const stale = mk(thread());
@@ -501,7 +503,7 @@ async function main(argv) {
   if (!reportOnly && result.verdict !== 'pass') process.exit(1);
 }
 
-main(process.argv.slice(2)).catch(() => {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main(process.argv.slice(2)).catch(() => {
   // Never print the error object: it can carry a request's text.
   console.log('REVIEW_FINDINGS_VERDICT=refuse');
   console.log('  - the check could not run');

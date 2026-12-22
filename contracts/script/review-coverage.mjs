@@ -338,6 +338,22 @@ export const treeDeclarations = (root, solc) => unitDeclarations(resolvedUnits(r
 /** The declarations of contracts/src as `commit` has it. The working tree is not read. */
 export const declarationsAtCommit = (commit, solc) => atCommit(CONTRACTS_DIR, commit, (root) => treeDeclarations(root, solc));
 
+/**
+ * `declsAt(commit)` for every check that reads several commits: one resolved
+ * tree for each different source tree, never a build. The working tree stands
+ * for a commit with the same sources.
+ */
+export function treesAt(solc) {
+  const clean = spawnSync('git', ['status', '--porcelain', '--', 'src', 'lib', 'remappings.txt'], { cwd: CONTRACTS_DIR, encoding: 'utf8' }).stdout.trim() === '';
+  const now = clean ? sourceIdAt(CONTRACTS_DIR, 'HEAD') : null;
+  const trees = new Map();
+  return (commit) => {
+    const id = sourceIdAt(CONTRACTS_DIR, commit);
+    if (!trees.has(id)) trees.set(id, id === now ? treeDeclarations(CONTRACTS_DIR, solc) : declarationsAtCommit(commit, solc));
+    return trees.get(id);
+  };
+}
+
 // ─── Ledger and report ───────────────────────────────────────────────────
 
 export function readJson(p, fallback) {
@@ -1474,16 +1490,7 @@ export async function main(argv = process.argv.slice(2)) {
     if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify(r, null, 2)}\n`);
     return 0;
   }
-  // check: one resolved tree for each different source tree the entries name,
-  // never a build. The working tree stands for a commit with the same sources.
-  const clean = spawnSync('git', ['status', '--porcelain', '--', 'src', 'lib', 'remappings.txt'], { cwd: CONTRACTS_DIR, encoding: 'utf8' }).stdout.trim() === '';
-  const now = clean ? sourceIdAt(CONTRACTS_DIR, 'HEAD') : null;
-  const trees = new Map();
-  const problems = ledgerProblems(ledger, (commit) => {
-    const id = sourceIdAt(CONTRACTS_DIR, commit);
-    if (!trees.has(id)) trees.set(id, id === now ? here() : declarationsAtCommit(commit, solc));
-    return trees.get(id);
-  });
+  const problems = ledgerProblems(ledger, treesAt(solc));
   for (const p of problems) console.error(`  ✗ ${p}`);
   if (!problems.length) console.log(`  ✓ review-coverage ledger: ${Object.keys(ledger.entries ?? {}).length} entries, every hash a declaration at its commit`);
   return problems.length ? 1 : 0;

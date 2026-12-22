@@ -890,6 +890,53 @@ one the launch was judged on.
   reason and the owner's acceptance.
 - The auditors are given the ledger and the report.
 
+### 9.1 The second round: the frozen code read again
+
+The owner decided on 2026-12-22 that the whole launched tree is read once
+more after the refactor, before the code goes to the auditors (#5016).
+
+**The ledger cannot show this.** It is keyed by hash, so code the refactor
+carries unchanged keeps its marks. That is right for coverage, and it means
+a full coverage report says nothing about a second read. The second round
+therefore has a record of its own, `contracts/review-coverage/second-round.json`,
+in which each run names the commit it read. Coverage stays the measure of the
+first round, and both must be full before the audit tag.
+
+- **The freeze.** When the refactor pass ends, its last commit is recorded as
+  the frozen commit. It must come after the pre-refactor tag. Runs read that
+  commit, or a later one that carries a fix.
+- **A run** is one complete read of one unit that found no P1 and no P2. A run
+  that stopped part-way or found something is not recorded here: its findings
+  go to the review repository like any other, and the unit is run again.
+- **A fix makes the whole unit run again.** A run holds only while every
+  declaration it read is unchanged, so one edited line voids the run and not
+  only the edited function's share of it.
+- **Fresh.** A run is refused if its thread read or fixed that code in the
+  first round, or if it reuses a first-round review number. The reader is
+  given the unit, the rules and the approved statements, and none of the first
+  round's findings. That last point is a working rule: no check can prove it.
+- **The size and the measured proof** are the first round's: the limit in force
+  when the run was made, proved by two planted-fault runs that each carried a
+  missing-rule fault. A miss in the next planted-fault run voids the runs since
+  the one before it.
+- **What voids a run** is a change of what the code means, by the hash of
+  section 2.1: an edit to a library or a constant a unit relies on voids that
+  unit's run too.
+- **An exception** is the owner's alone, recorded by declaration with the
+  reason and the owner's own words.
+
+`contracts/script/second-round.mjs` decides it, in three places: the tool that
+writes a tag's record refuses to make an audit or mainnet tag, the release gate
+asks again when the tag is pushed, and the mainnet deploy asks before it sends
+anything. Its output is counts and the names still to read, never a finding.
+It is row A10 of the register.
+
+**Alternatives considered.** Clearing the ledger at the freeze was rejected: it
+would destroy the first round's proof, which the audit pack states. A second
+set of marks inside the ledger was rejected: a hash carries no commit of its
+own, so moved or duplicated text would look read. A signed statement that the
+round was done was rejected: it is not a proof the check can read.
+
 ## 10. Tests (acceptance)
 
 1. A function moved to another file keeps its coverage. The same function
@@ -1000,6 +1047,15 @@ one the launch was judged on.
     in the library. A property proved only at a reduced width is listed
     as bounded, and one the tool did not finish is listed as not finished
     and reported as sampled. Neither is ever listed as proved.
+
+37. With every mark of the first round in place and no second-round run, the
+    audit tag is refused. It passes once each declaration of the tagged code
+    is in a complete clean run on its present text.
+38. A fix to one function of a unit voids the unit's whole run. The other
+    units' runs hold.
+39. A second-round run is refused when it reads a commit from before the
+    freeze, when its thread read that code in the first round, when it is over
+    the size limit in force, and when the next planted-fault run has a miss.
 
 ## 11. Residuals
 

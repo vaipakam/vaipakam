@@ -80,15 +80,16 @@ this repository or attach it to a public run.
 The check reads the coverage tooling's JSON from `REVIEW_COVERAGE_JSON`:
 
 ```json
-{ "coveredBoth": 0, "total": 0,
+{ "covered": 0, "total": 0,
   "uncovered": [ { "declaration": "<src path>:<label>",
                    "ownerAcceptance": { "reason": "...", "owner": "..." } } ] }
 ```
 
-Both counts are in bytes of normalized declaration text. `coveredBoth`
-counts the text covered by both the reader pass and the reviewer loop, and
-`total` counts all of it, so full coverage means the two are equal. Every
-declaration not covered by both appears in `uncovered`. Its
+Both counts are in bytes of normalized declaration text. `covered`
+counts the text that carries all four marks (reader pass, reviewer loop,
+specification, cross review), and `total` counts all of it, so full coverage
+means the two are equal. Every declaration short of a mark appears in
+`uncovered`. Its
 `ownerAcceptance` is `null`, or the entry from
 `contracts/review-coverage/accepted.json`. Any other fields the tool
 writes are ignored. In the workflows, the file

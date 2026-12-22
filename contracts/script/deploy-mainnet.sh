@@ -677,6 +677,17 @@ _assert_review_findings_closed() {
   echo "  ✓ Review findings closed"
 }
 
+_assert_second_round_complete() {
+  # Every declaration of this checkout's HEAD read again, fresh and in full,
+  # after the refactor (#5016). Needs the full history and tags. Prints counts
+  # and the names still to read only.
+  if ! node "$REPO_ROOT/contracts/script/second-round.mjs" gate; then
+    echo "FAIL: the second round is not complete (#5016); no mainnet broadcast." >&2
+    exit 1
+  fi
+  echo "  ✓ Second round complete"
+}
+
 # The critical gate every broadcasting phase runs first.
 _preflight_gate() {
   _assert_rpc_chain
@@ -688,6 +699,7 @@ _preflight_gate() {
     _assert_mainnet_hw_signer
   fi
   _assert_review_findings_closed
+  _assert_second_round_complete
 }
 
 # ── Phase: preflight ──────────────────────────────────────────────────

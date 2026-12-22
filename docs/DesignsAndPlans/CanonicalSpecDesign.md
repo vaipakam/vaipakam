@@ -1543,6 +1543,7 @@ mainnet deploy.
 | A7 | The generated catalogue: unit, functional, every path, integration, every balance, random walks | The catalogue of each domain | #3948, #3949, #3952 | "Statements tested" and "paths covered" complete | Tag |
 | A8 | The mutation run on the fund-moving libraries | The catalogue, the private records | #3952 | "Changes caught" complete | Tag |
 | A9 | The comment standard with placed examples, and the reference for direct callers | The comment check, the generated reference | #3951 | The check green on every callable function | Mainnet |
+| A10 | The second round: a fresh, full read of the frozen commit after the refactor, with no memory of the first round (owner decision 2026-12-22) | The coverage design section 9.1, the second-round record | #5016 | Every declaration of the tagged code in one complete clean run on its present text. A fix after a run makes its whole unit run again | Tag |
 | B1 | Always-possible statements, the scale run, a bound on every loop | Sections 3.1, 10.1 and 21.1 | #3954 | Counted in "statements tested"; the scale run passes at every bound; no loop without a row | Tag |
 | B2 | The hostile asset set | Section 21.2 | #3955 | Every path run against every asset of the set in every role | Tag |
 | B3 | Stress on the economics and the worst value of every setting | Section 21.3, the private report | #3956 | Every finding closed or accepted by the owner | Mainnet |

@@ -64,10 +64,19 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+      # solc 0.8.29, the version the contracts pin, checked against the
+      # checksum the Solidity project publishes for this build. The coverage
+      # tools read the code with it; this job builds nothing.
+      - name: Install solc 0.8.29 (reads the code, builds nothing)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/solc" \
+            https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.29+commit.ab55807c
+          echo "18d418a40dc04d17656b1b5c8a7b35cfbab8942b51f38d005d5b59e8aa6637e0  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
       - name: Coverage report
         run: |
           if [ -f contracts/script/review-coverage.mjs ]; then
-            node contracts/script/review-coverage.mjs report --json "$RUNNER_TEMP/review-coverage.json"
+            node contracts/script/review-coverage.mjs report --solc "$RUNNER_TEMP/solc" --json "$RUNNER_TEMP/review-coverage.json"
           else
             echo "coverage tooling not in this tree yet"
           fi
