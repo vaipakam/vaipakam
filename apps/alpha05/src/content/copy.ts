@@ -1203,6 +1203,10 @@ export const copy = {
     // carries a deadline thirty minutes ahead of the chain's clock, and one
     // that lands later is refused whole.
     deadlinePassed: A('This transaction waited too long before it was included, so it expired without doing anything. Review it again and send it again.'),
+    // A flagged wallet's step, or a counterparty's (`SanctionedAddress`).
+    flaggedWallet: A(
+      'The protocol refused this step because the sanctions screen flags a wallet in it. While the screen cannot be read, a flag confirmed earlier still counts.',
+    ),
     signing: B('Your wallet is open: confirm or decline the request there.'),
     submitted: B('Sent. Waiting for the network to include it:'),
     submittedAccount: A('Sent to your account wallet for its approvals (its transaction id {{id}}). It runs once enough of the wallet’s owners approve; this page follows it while it stays open.'),
