@@ -1943,6 +1943,7 @@
           "rentalClosed": "Vermietung geschlossen. Jeder erstattbare Puffer ist bereit — beanspruchen Sie ihn im Anspruchszentrum.",
           "repaid": "Rückzahlung bestätigt. Ihre Sicherheit ist bereit — beanspruchen Sie sie unten oder im Anspruchszentrum.",
           "collateralAdded": "Sicherheit hinzugefügt — der Kredit ist jetzt sicherer.",
+          "collateralAddedHealthUnknown": "Sicherheit hinzugefügt. Health Factor und Beleihungsauslauf dieses Kredits sind gerade nicht bekannt, weil das Protokoll keinen verwendbaren Preis für seine Assets hat.",
           "collateralWithdrawn": "Sicherheit zurückgeholt — sie ist jetzt als freies Guthaben in Ihrem Vault.",
           "partialRepaid": "Teilrückzahlung bestätigt — Sie schulden jetzt weniger."
         },
@@ -1995,7 +1996,8 @@
           "loseFallback": "Der hinzugefügte Betrag wird Teil der gefährdeten Sicherheit — wenn die Aufstockung nicht vollständig heilt, kann der Kreditgeber weiterhin alles beanspruchen.",
           "loseNormal": "Der hinzugefügte Betrag wird Teil der bestehenden Sicherheit — er ist genauso gefährdet, falls der Kredit ausfällt.",
           "endsImmediately": "Die Aufstockung gilt sofort.",
-          "fallbackWarn": "Dieser Kredit befindet sich in einem Zustand fehlgeschlagener Liquidation. Zusätzliche Sicherheit bringt ihn nur dann zurück auf Aktiv, wenn die Aufstockung das erforderliche Gesundheitsniveau wiederherstellt — andernfalls kann der Kreditgeber weiterhin beanspruchen, und die hinzugefügte Sicherheit ist ebenfalls gefährdet. Vollständige Rückzahlung heilt immer. Wenn Sie unsicher sind, zahlen Sie stattdessen zurück."
+          "healthUnknown": "Health Factor und Beleihungsauslauf dieses Kredits sind gerade nicht bekannt, weil das Protokoll keinen verwendbaren Preis für seine Assets hat. Die Sicherheit wird trotzdem hinzugefügt.",
+          "fallbackWarn": "Dieser Kredit befindet sich in einem Zustand fehlgeschlagener Liquidation. Zusätzliche Sicherheit bringt ihn nur dann zurück auf Aktiv, wenn die Aufstockung das erforderliche Gesundheitsniveau wiederherstellt — andernfalls kann der Kreditgeber weiterhin beanspruchen, und die hinzugefügte Sicherheit ist ebenfalls gefährdet. Solange das Protokoll keinen verwendbaren Preis für seine Assets hat, wird eine Aufstockung hinzugefügt, kann den Kredit aber nicht zurückbringen. Vollständige Rückzahlung heilt immer. Wenn Sie unsicher sind, zahlen Sie stattdessen zurück."
         },
         "withdrawCollateral": {
           "title": "Überschüssige Sicherheit zurückholen",
@@ -2796,7 +2798,6 @@
       "checkRetry": "Wir konnten das gerade nicht on-chain verifizieren — es wurde nichts gesendet. Bitte versuchen Sie es gleich noch einmal.",
       "assetPaused": "Eines der Assets dieses Geschäfts ist vorübergehend vom Protokoll pausiert, daher kann diese Aktion gerade nicht durchgeführt werden. Es wurde nichts gesendet — bitte versuchen Sie es später erneut.",
       "positionMoved": "Diese Position wird nicht mehr von der verbundenen Wallet gehalten (sie wurde möglicherweise übertragen oder bereits beansprucht). Es wurde nichts gesendet — aktualisieren Sie die Seite, um den aktuellen Stand zu sehen.",
-      "collateralNotPriced": "Die Sicherheiten dieses Kredits werden derzeit nicht vom Protokoll bepreist, daher sind Sicherheiten-Aufstockungen dafür nicht verfügbar. Es wurde nichts gesendet.",
       "pastGrace": "Dieser Kredit hat sein Fälligkeitsdatum und seine Nachfrist überschritten, daher ist die Rückzahlung auf der Blockchain geschlossen — jetzt greift das Ausfallverfahren. Es wurde nichts gesendet.",
       "loanAlreadySettled": "Dieser Kredit scheint on-chain bereits abgewickelt zu sein — es wurde nichts gesendet. Aktualisieren Sie die Seite gleich noch einmal, um den endgültigen Stand zu sehen.",
       "nothingToClaim": "Für diese Seite gibt es auf der Blockchain gerade nichts anzufordern — die Auszahlung ist möglicherweise null oder wurde bereits abgeholt. Es wurde nichts gesendet.",
@@ -3504,7 +3505,7 @@
     },
     "risk": {
       "healthTitle": "Gesundheit {{ratio}} — 1,00 ist die Liquidationslinie",
-      "notPriced": "Die Assets dieses Kredits werden nicht vom Protokoll bepreist, daher gibt es keine automatische Liquidation — im Ausfall werden die Sicherheiten unverändert übertragen.",
+      "notPriced": "Health Factor und Beleihungsauslauf sind nicht bekannt: Das Protokoll hat gerade keinen verwendbaren Preis für die Assets dieses Kredits. Solange das so ist, kann der Kredit nicht wegen seines Health Factors liquidiert werden.",
       "healthy": "Gesund",
       "watch": "Genau beobachten",
       "danger": "Nahe an Liquidation",
@@ -3518,7 +3519,7 @@
       "liquidationPricePassed": "Etwa {{price}} {{unit}} pro {{symbol}}. Der Preis der Sicherheit liegt bereits darunter, daher kann der Kredit jetzt liquidiert werden.",
       "liquidationPriceUnitUnknown": "in der Referenzwährung des Protokolls",
       "liquidationPriceNone": "Keiner beim heutigen geschuldeten Betrag: Kein Preis der Sicherheit bringt diesen Kredit an die Liquidationsgrenze.",
-      "liquidationPriceNotPriced": "Keiner: Das Protokoll bepreist die Assets dieses Kredits nicht, daher löst keine Preisbewegung eine Liquidation aus.",
+      "liquidationPriceNotPriced": "Nicht bekannt: Das Protokoll hat gerade keinen verwendbaren Preis für die Assets dieses Kredits. Solange das so ist, löst keine Preisbewegung eine Liquidation aus.",
       "liquidationPriceUnknown": "Unbekannt: Der Preis der Sicherheit konnte gerade nicht gelesen werden, daher wird keine Zahl angezeigt.",
       "liquidationPriceTokenUnknown": "Unbekannt: Die Angaben zum Token der Sicherheit konnten nicht gelesen werden, daher wird keine Zahl angezeigt."
     },

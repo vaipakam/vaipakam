@@ -1943,6 +1943,7 @@
           "rentalClosed": "Alquiler cerrado. Cualquier colchón reembolsable está listo — reclámalo desde el centro de reclamos.",
           "repaid": "Pago confirmado. Tu garantía está lista — reclámala abajo o desde el centro de reclamos.",
           "collateralAdded": "Garantía añadida — el préstamo ahora es más seguro.",
+          "collateralAddedHealthUnknown": "Garantía añadida. El factor de salud y la relación préstamo-valor de este préstamo no se conocen ahora mismo, porque el protocolo no tiene un precio utilizable para sus activos.",
           "collateralWithdrawn": "Garantía recuperada: ya está en tu Vault como saldo libre.",
           "partialRepaid": "Pago parcial confirmado — ahora debes menos."
         },
@@ -1995,7 +1996,8 @@
           "loseFallback": "El monto añadido se une a la garantía en riesgo — si el aumento no cura por completo, el prestamista aún puede reclamarlo todo.",
           "loseNormal": "El monto añadido se une a la garantía existente — queda en riesgo igual si el préstamo incumple.",
           "endsImmediately": "El aumento se aplica de inmediato.",
-          "fallbackWarn": "Este préstamo está en estado de liquidación fallida. Añadir garantía solo lo devuelve a Activo si el aumento restaura el nivel de salud requerido — si no, el prestamista aún puede reclamar, y la garantía añadida también queda en riesgo. Pagar completo siempre cura. Si tienes dudas, paga en su lugar."
+          "healthUnknown": "El factor de salud y la relación préstamo-valor de este préstamo no se conocen ahora mismo, porque el protocolo no tiene un precio utilizable para sus activos. La garantía se añade de todos modos.",
+          "fallbackWarn": "Este préstamo está en estado de liquidación fallida. Añadir garantía solo lo devuelve a Activo si el aumento restaura el nivel de salud requerido — si no, el prestamista aún puede reclamar, y la garantía añadida también queda en riesgo. Mientras el protocolo no tenga un precio utilizable para sus activos, el aporte se añade pero no puede recuperar el préstamo. Pagar completo siempre cura. Si tienes dudas, paga en su lugar."
         },
         "withdrawCollateral": {
           "title": "Recuperar la garantía sobrante",
@@ -2796,7 +2798,6 @@
       "checkRetry": "No pudimos verificar esto on-chain ahora mismo — no se envió nada. Inténtalo de nuevo en un momento.",
       "assetPaused": "Uno de los activos de esta operación está pausado temporalmente por el protocolo, así que esta acción no puede pasar ahora mismo. No se envió nada — inténtalo de nuevo más tarde.",
       "positionMoved": "Esta posición ya no la tiene la billetera conectada (puede haberse transferido o ya reclamado). No se envió nada — actualiza para ver el estado actual.",
-      "collateralNotPriced": "La garantía de este préstamo no tiene precio actualmente por el protocolo, así que no hay recargas de garantía disponibles para él. No se envió nada.",
       "pastGrace": "Este préstamo ya pasó su fecha de vencimiento y su periodo de gracia, así que la devolución está cerrada en la blockchain — ahora se aplica el proceso de impago. No se envió nada.",
       "loanAlreadySettled": "Este préstamo parece ya liquidado on-chain — no se envió nada. Actualiza en un momento para ver su estado final.",
       "nothingToClaim": "Ahora mismo no hay nada que esta parte pueda reclamar en la blockchain — el pago puede ser cero o ya se cobró. No se envió nada.",
@@ -3504,7 +3505,7 @@
     },
     "risk": {
       "healthTitle": "Salud {{ratio}} — 1,00 es la línea de liquidación",
-      "notPriced": "Los activos de este préstamo no tienen precio por el protocolo, así que no hay liquidación automática — la garantía se transfiere tal cual en caso de incumplimiento.",
+      "notPriced": "El factor de salud y la relación préstamo-valor no se conocen: el protocolo no tiene ahora mismo un precio utilizable para los activos de este préstamo. Mientras sea así, el préstamo no puede liquidarse por su salud.",
       "healthy": "Saludable",
       "watch": "Vigilar de cerca",
       "danger": "Cerca de liquidación",
@@ -3518,7 +3519,7 @@
       "liquidationPricePassed": "Unos {{price}} {{unit}} por {{symbol}}. El precio de la garantía ya está por debajo, así que el préstamo puede liquidarse ahora.",
       "liquidationPriceUnitUnknown": "en la moneda de referencia del protocolo",
       "liquidationPriceNone": "Ninguno con el importe adeudado actual: ningún precio de la garantía lleva este préstamo a la línea de liquidación.",
-      "liquidationPriceNotPriced": "Ninguno: el protocolo no pone precio a los activos de este préstamo, así que ningún movimiento de precio desencadena una liquidación.",
+      "liquidationPriceNotPriced": "No se conoce: el protocolo no tiene ahora mismo un precio utilizable para los activos de este préstamo. Mientras sea así, ningún movimiento de precio provoca una liquidación.",
       "liquidationPriceUnknown": "Desconocido: no se pudo leer el precio de la garantía en este momento, así que no se muestra ninguna cifra.",
       "liquidationPriceTokenUnknown": "Desconocido: no se pudieron leer los datos del token de la garantía, así que no se muestra ninguna cifra."
     },

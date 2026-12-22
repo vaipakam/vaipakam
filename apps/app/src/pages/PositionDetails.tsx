@@ -39,7 +39,6 @@ import { assertRecipientNotBarredLive, readRecipientBarred, useRecipientBarCheck
 import {
   assertErc20BalanceLive,
   assertPositionNftHeldLive,
-  isAssetIlliquidLive,
   readGraceSecondsLive,
 } from '../contracts/preflights';
 import {
@@ -112,6 +111,7 @@ import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
 import { borrowerClaimableStatus } from '../data/basketRestHeld';
 import { BasketSlicesCard } from '../components/BasketSlicesCard';
 import { sliceOutcome } from '../data/basketSlices';
+import { healthKnownAfterTopUp } from '../data/collateralAdded';
 import {
   probeSaleHoldLive,
   useSaleListingHold,
@@ -2358,12 +2358,12 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         walletChain.diamondAddress,
         address,
       );
-      // Three independent live gates, one round-trip: addCollateral
+      // Two independent live gates, one round-trip: addCollateral
       // authorizes the CURRENT borrower-position holder
-      // (requireBorrowerNftOwner), approve() ignores balances, and the
-      // contract rejects top-ups on unpriced collateral
-      // (IlliquidAsset; fail-open read — the contract still guards).
-      const [, , collateralIlliquid] = await Promise.all([
+      // (requireBorrowerNftOwner), and approve() ignores balances. The
+      // price is not a gate: a loan's own ERC-20 collateral can be added
+      // whether or not it can be valued now (#5015).
+      await Promise.all([
         assertPositionNftHeldLive({
           publicClient,
           diamondAddress: walletChain.diamondAddress,
@@ -2377,16 +2377,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           amount: wei,
           symbol: collateralMeta.data.symbol,
         }),
-        isAssetIlliquidLive({
-          publicClient,
-          diamondAddress: walletChain.diamondAddress,
-          asset: row.collateralAsset,
-        }),
       ]);
-      if (collateralIlliquid) {
-        setError(copy.errors.collateralNotPriced);
-        return;
-      }
       await ensureAllowance({ flow,
             onPrompt: () => setPhase('approving'),
         publicClient,
@@ -2397,8 +2388,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         amount: wei,
       });
       setPhase('submitting');
-      await write(flow, 'addCollateral', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
-      setDoneMessage(copy.positions.details.done.collateralAdded);
+      const { receipt } = await write(flow, 'addCollateral', [BigInt(row.loanId), wei], {
+        loanStep: feeLoanStep,
+      });
+      setDoneMessage(
+        healthKnownAfterTopUp(receipt.logs, walletChain.diamondAddress, BigInt(row.loanId))
+          ? copy.positions.details.done.collateralAdded
+          : copy.positions.details.done.collateralAddedHealthUnknown,
+      );
       setCollateralInput('');
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -3705,6 +3702,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   whenThisEnds: copy.positions.details.addCollateral.endsImmediately,
                 }}
               >
+                {row.status === 'active' && risk.data && !risk.data.priced ? (
+                  <p className="muted" style={{ margin: '0 0 12px' }}>
+                    {copy.positions.details.addCollateral.healthUnknown}
+                  </p>
+                ) : null}
                 {row.status === 'fallback_pending' ? (
                   // A fallback-pending top-up CURES only if it restores
                   // the loan's required health thresholds — a partial
