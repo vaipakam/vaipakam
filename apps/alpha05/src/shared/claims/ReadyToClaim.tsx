@@ -110,7 +110,7 @@ export function useReadySum(claims: OwnRead<LoanClaimRows>, frozen: FrozenState 
   const inputs: ReadyInput[] = (data?.rows ?? []).map((r) => {
     if (r.loan === null || r.claim === null) return { lanes: r.lanes, state: 'unknown' };
     const v = claimVerdict(
-      { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: data!.paused, holder: r.holder, claim: r.claim, frozen },
+      { side: r.side, status: Number(r.loan.status), loanAssetType: Number(r.loan.assetType), paused: data!.paused, holder: r.holder, manager: r.manager, claim: r.claim, frozen },
       account,
       copy,
       nowMs,

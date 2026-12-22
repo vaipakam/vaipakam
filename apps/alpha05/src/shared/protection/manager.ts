@@ -25,6 +25,16 @@ export async function readManagerOf(c: PublicClient, diamond: Hex, account: Hex,
   return (await answerOrNull(c.readContract({ address: diamond, abi: PROTECTED, functionName: 'protectionManagerOf', args: [account], ...at }))) as Hex | null;
 }
 
+/** Every replaced account `manager` manages now (a wallet may manage
+ *  several); the replaced account is still the holder of what it held. */
+export async function readRetiredAccountsOf(c: PublicClient, diamond: Hex, manager: Hex): Promise<readonly Hex[]> {
+  return (await c.readContract({ address: diamond, abi: PROTECTED, functionName: 'getRetiredAccountsOf', args: [manager] })) as readonly Hex[];
+}
+
+/** The own-read key of `readRetiredAccountsOf`, one for every section that
+ *  lists the accounts a wallet manages, so they never disagree. */
+export const retiredAccountsKey = (diamond: Hex, manager: Hex) => ['queue', 'retiredAccountsOf', diamond, manager] as const;
+
 export type Acting = 'self' | 'manager' | 'other' | 'unread';
 
 /** How `reader` stands to `account`: acting for itself, for an account it
@@ -33,4 +43,11 @@ export function actingFor(account: Hex, manager: Hex | null, reader: Hex): Actin
   if (manager === null) return 'unread';
   if (manager.toLowerCase() !== reader.toLowerCase()) return 'other';
   return account.toLowerCase() === reader.toLowerCase() ? 'self' : 'manager';
+}
+
+/** The account a step by `reader` is for when that is not `reader` itself:
+ *  the account it manages, else null. Whatever the step pays then belongs to
+ *  that account and goes into its vault, never the reader's. */
+export function managedBy(account: Hex | null, manager: Hex | null, reader: Hex): Hex | null {
+  return account !== null && actingFor(account, manager, reader) === 'manager' ? account : null;
 }

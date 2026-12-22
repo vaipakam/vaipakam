@@ -48,6 +48,7 @@ function loanRow(loanId: bigint, over: Partial<LoanClaimRow> = {}, status = REPA
     listed: true,
     loan: { status, assetType: 0, principalAsset: WETH, collateralAsset: TLIQ, lender: ME, borrower: OTHER, lenderTokenId: 1n, borrowerTokenId: 2n } as unknown as LoanDetails,
     holder: ME,
+    manager: ME,
     claim: { asset: WETH, amount: 100n, claimed: false, assetType: 0, tokenId: 0n, quantity: 0n, heldForLender: 0n, hasRentalNftReturn: false, surplus: null, liened: null, basket: null },
     lanes: [{ kind: 'row', asset: WETH, assetType: 0, tokenId: 0n, amount: 100n }],
     ...over,
@@ -75,9 +76,14 @@ const keys = (legs: ClaimAllLeg[]) => legs.map((l) => l.key);
 
 describe('the Claim everything list', () => {
   it('lists a loan side the claim’s rule opens, and leaves out one it refuses', () => {
-    const list = claimAllList(inputs({ loans: { paused: false, rows: [loanRow(7n), loanRow(8n, {}, ACTIVE), loanRow(9n, { holder: OTHER })], complete: true } }), copy, 1);
+    const list = claimAllList(inputs({ loans: { paused: false, rows: [loanRow(7n), loanRow(8n, {}, ACTIVE), loanRow(9n, { holder: OTHER, manager: OTHER })], complete: true } }), copy, 1);
     expect(keys(list.legs)).toEqual(['loan:lender:7']);
     expect(list.gaps).toEqual([]);
+  });
+
+  it('leaves out a position of an account this wallet manages, which its own claim collects', () => {
+    const list = claimAllList(inputs({ loans: { paused: false, rows: [loanRow(7n), loanRow(9n, { holder: OTHER, manager: ME })], complete: true } }), copy, 1);
+    expect(keys(list.legs)).toEqual(['loan:lender:7']);
   });
 
   it('names a loan that could not be read, and collects a lender claim in fallback on its own', () => {

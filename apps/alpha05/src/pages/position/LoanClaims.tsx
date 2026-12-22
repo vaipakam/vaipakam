@@ -1,15 +1,20 @@
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { LoanClaim, useLoanClaimHeld } from '../../shared/claims/LoanClaim';
-import { ClaimChoice } from '../../shared/claims/ClaimWithdraw';
+import { ClaimChoice, ManagedClaimStart } from '../../shared/claims/ClaimWithdraw';
 import type { ClaimMode } from '../../shared/claims/claimWithdraw';
 import { sideShown, slicesOnly, type ClaimSide } from '../../shared/claims/loanClaim';
 import { useCopy } from '../../shared/copy/useCopy';
 import { claimVerdict } from '../../shared/eligibility/claim';
 import type { LoanView } from '../../shared/positions/loanView';
 import type { TokenMetaMap } from '../../shared/reads/tokens';
+import { useOwnRead } from '../../shared/reads/useOwnRead';
+import { actingFor, managedBy, readManagerOf } from '../../shared/protection/manager';
+import { shortAddress } from '../../shared/ui/format';
 import { useNow } from '../../shared/ui/useNow';
 import type { FrozenState } from '../../shared/sanctions/posture';
+
+type Hex = `0x${string}`;
 
 interface LoanClaimsProps {
   loanId: bigint;
@@ -29,7 +34,10 @@ interface LoanClaimsProps {
  * never the reader's overall role: a side already collected burns its
  * position token, and the other side's holder must still be able to collect.
  *
- * A side is shown to the wallet that holds it, also while it waits on a loan
+ * A side is shown to the wallet that holds it, and to the wallet that
+ * manages its holder since it replaced that account's wallet (it collects for
+ * the holder, into the holder's vault, so one button is offered and no
+ * withdrawal follows), also while it waits on a loan
  * in fallback (the borrower's payout then waits for the lender's claim or a
  * cure). Its closed reason is stated (a pause, a loan in fallback, nothing
  * left), and one whose inputs could not
@@ -43,13 +51,28 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
   const flows: Record<ClaimSide, ReturnType<typeof useLoanClaimHeld>> = { lender, borrower };
   const active: ClaimSide | null = lender.held ? 'lender' : borrower.held ? 'borrower' : null;
 
+  // Which wallet manages each side's holder: only that one collects.
+  const holders = v.holders;
+  const managers = useOwnRead(
+    ['loanClaims', 'managers', chain.diamondAddress, holders.lender?.toLowerCase() ?? null, holders.borrower?.toLowerCase() ?? null],
+    async (c) => {
+      const of = (h: Hex | null) => (h === null ? null : readManagerOf(c, chain.diamondAddress, h));
+      const [lenderManager, borrowerManager] = await Promise.all([of(holders.lender), of(holders.borrower)]);
+      return { lender: lenderManager, borrower: borrowerManager };
+    },
+  );
+
   const sides = (['lender', 'borrower'] as const).filter((s) => {
     const holder = v.holders[s];
     // #4537 C4: a lender holder with basket shares a token refused still
     // collects them after the loan has settled, through the retry.
     const claim = v.claims[s];
     const shown = sideShown(s, Number(v.loan.status)) || (claim !== null && slicesOnly(s, claim));
-    return shown && holder !== null && holder.toLowerCase() === own.account.toLowerCase();
+    if (!shown || holder === null) return false;
+    if (holder.toLowerCase() === own.account.toLowerCase()) return true;
+    // A holder whose manager could not be read is said unread, never dropped:
+    // the reader may be the one who collects for it.
+    return managers.state === 'failed' || (managers.data !== null && ['manager', 'unread'].includes(actingFor(holder, managers.data[s], own.account)));
   });
   if (active === null && sides.length === 0) return null;
 
@@ -59,7 +82,7 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
       {active !== null ? (
         <LoanClaim loanId={loanId} side={active} chain={chain} own={own} meta={meta} onClose={() => flows[active].setOpen(null)} />
       ) : (
-        sides.map((s) => <SideRow key={s} side={s} view={v} own={own} frozen={frozen} onOpen={(mode) => flows[s].start(mode)} />)
+        sides.map((s) => <SideRow key={s} side={s} view={v} manager={managers.data?.[s] ?? null} reading={managers.state === 'reading'} own={own} frozen={frozen} onOpen={(mode) => flows[s].start(mode)} />)
       )}
     </section>
   );
@@ -69,27 +92,36 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
 function SideRow({
   side,
   view: v,
+  manager,
+  reading,
   own,
   frozen,
   onOpen,
 }: {
   side: ClaimSide;
   view: LoanView;
+  /** The wallet that manages this side's holder; null when unread. */
+  manager: Hex | null;
+  reading: boolean;
   own: OwnStateClient;
   frozen: FrozenState | undefined;
   onOpen: (mode: ClaimMode) => void;
 }) {
   const copy = useCopy();
-  const { text } = copy;
+  const { text, format } = copy;
   const nowMs = useNow();
+  if (reading) return <p className="tier-b">{text('loanClaim.readingManager')}</p>;
   const verdict = claimVerdict(
-    { side, status: Number(v.loan.status), loanAssetType: Number(v.loan.assetType), paused: v.paused, holder: v.holders[side], claim: v.claims[side], frozen },
+    { side, status: Number(v.loan.status), loanAssetType: Number(v.loan.assetType), paused: v.paused, holder: v.holders[side], manager, claim: v.claims[side], frozen },
     own.account,
     copy,
     nowMs,
   );
   const claim = v.claims[side];
   const label = claim !== null && slicesOnly(side, claim) ? 'loanClaim.actionSlices' : side === 'lender' ? 'loanClaim.actionLender' : 'loanClaim.actionBorrower';
+  const managed = managedBy(v.holders[side], manager, own.account);
+  if (verdict.state === 'open' && managed !== null)
+    return <ManagedClaimStart testId={`loan-claim-open-${side}`} label={format('loanClaim.forManaged', { address: shortAddress(managed) })} onStart={() => onOpen('keep')} />;
   if (verdict.state === 'open') return <ClaimChoice testId={`loan-claim-open-${side}`} label={text(label)} onStart={onOpen} />;
   return (
     <p className={verdict.state === 'unknown' ? 'tier-a' : 'tier-b'} data-testid={`loan-claim-refusal-${side}`} data-code={verdict.refusals[0]?.code}>
