@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOwnSpend} from "../src/libraries/LibOwnSpend.sol";
@@ -532,6 +534,24 @@ contract VaultRepayTest is SetupTest {
             0,
             "no longer the owner's own balance"
         );
+    }
+
+    /// @dev PLT-041: the vault route needs no price either, missing or
+    ///      not vouched for; the figures are logged as not read.
+    function test_addCollateralFromVault_openWithoutAPrice() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether);
+        bytes4[2] memory errs = [OracleFacet.NoPriceFeed.selector, OracleFacet.OraclePriceDivergence.selector];
+        for (uint256 i; i < errs.length; ++i) {
+            uint256 before = _loan().collateralAmount;
+            bytes memory err = abi.encodeWithSelector(errs[i]);
+            vm.mockCallRevert(address(diamond), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector), err);
+            vm.mockCallRevert(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), err);
+            vm.expectEmit(true, true, false, true, address(diamond));
+            emit AddCollateralFacet.CollateralAdded(loanId, borrower, 100 ether, before + 100 ether, 0, 0);
+            vm.prank(borrower);
+            AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether);
+            assertEq(_loan().collateralAmount, before + 100 ether);
+        }
     }
 
     /// @dev A top-up larger than the free balance is refused whole: nothing

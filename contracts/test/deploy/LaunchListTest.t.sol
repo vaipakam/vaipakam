@@ -51,6 +51,19 @@ contract LaunchListStubDiamond {
     bool public matchOn;
     bool public switchesUnrouted;
 
+    bool internal graceSalesOn;
+    bool internal graceSalesUnrouted;
+
+    function setGraceSales(bool on, bool unrouted) external {
+        graceSalesOn = on;
+        graceSalesUnrouted = unrouted;
+    }
+
+    function graceSaleEnabled() external view returns (bool) {
+        require(!graceSalesUnrouted, "FunctionDoesNotExist");
+        return graceSalesOn;
+    }
+
     function setSwitches(bool flash, bool matchSwitch) external {
         flashOn = flash;
         matchOn = matchSwitch;
@@ -164,6 +177,19 @@ contract LaunchListStubVaultCode {
         return renewalRule;
     }
 
+    uint8 public increaseRule;
+
+    /// @dev 0 = the ledger code states no lien increase rule.
+    function setIncreaseRule(uint8 r) external {
+        increaseRule = r;
+    }
+
+    // forge-lint: disable-next-line(mixed-case-function)
+    function LIEN_INCREASE_RULE() external view returns (uint8) {
+        require(increaseRule != 0, "no rule");
+        return increaseRule;
+    }
+
     function implementation() external view returns (address) {
         return address(this);
     }
@@ -248,7 +274,7 @@ contract LaunchListTest is Test {
 
     function test_CommittedList_MainnetValues() public view {
         LaunchList.Row[] memory r = h.rows(list, MAINNET, true);
-        assertEq(r.length, 7);
+        assertEq(r.length, 9);
         _expectRow(r[0], LaunchRows.PLATFORM_TOKEN_AND_TRANSPORT, LaunchList.State.NotInstalled);
         _expectRow(r[1], LaunchRows.RATE_REFERENCE, LaunchList.State.NotInstalled);
         _expectRow(r[2], LaunchRows.FLASH_LENDING, LaunchList.State.On);
@@ -256,6 +282,8 @@ contract LaunchListTest is Test {
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.On);
         _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.On);
         _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.On);
+        _expectRow(r[7], LaunchRows.GRACE_SALES, LaunchList.State.Off);
+        _expectRow(r[8], LaunchRows.VAULT_LIEN_INCREASES, LaunchList.State.On);
     }
 
     function test_CommittedList_TestnetValues() public view {
@@ -267,6 +295,8 @@ contract LaunchListTest is Test {
         _expectRow(r[4], LaunchRows.VAULT_SIGNED_COLLATERAL, LaunchList.State.Off);
         _expectRow(r[5], LaunchRows.VAULT_SIGNED_RENEWALS, LaunchList.State.Off);
         _expectRow(r[6], LaunchRows.BASKET_LOANS_COMPLETE, LaunchList.State.Off);
+        _expectRow(r[7], LaunchRows.GRACE_SALES, LaunchList.State.Off);
+        _expectRow(r[8], LaunchRows.VAULT_LIEN_INCREASES, LaunchList.State.Off);
     }
 
     /// @dev Every row of the committed file has a rule this checkout reads.
@@ -455,6 +485,7 @@ contract LaunchListTest is Test {
         assertTrue(r[3].compared && r[3].agrees, "internal match off");
         vaultCode.setRule(2, false);
         vaultCode.setRenewalRule(1);
+        vaultCode.setIncreaseRule(1);
         r = h.compare(list, BOTH_DECLARED, address(diamond), true);
         assertTrue(r[4].compared && r[4].agrees, "every collateral lien bound to signed terms");
         assertEq(h.findings(list, BOTH_DECLARED, true).length, 0);
@@ -564,6 +595,38 @@ contract LaunchListTest is Test {
         diamond.setBasketRoutes((1 << 9) - 1, "");
         (o,) = h.read(LaunchRows.BASKET_LOANS_COMPLETE, address(diamond));
         assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "every step carried");
+    }
+
+    /// @notice A main network is refused until the vault code states its lien
+    ///         increase rule; a test network expects off.
+    function test_Compare_VaultLienIncreases() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[8].compared && !r[8].agrees, "no rule stated is refused");
+        assertEq(h.publicLine(r[8]), "vault-lien-increases: expected on, observed off");
+        vaultCode.setIncreaseRule(1);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[8].compared && r[8].agrees, "the rule stated agrees");
+        vm.chainId(TESTNET);
+        vaultCode.setIncreaseRule(0);
+        r = h.compare(list, NONE_DECLARED, address(diamond), false);
+        assertTrue(r[8].compared && r[8].agrees, "expected off on a test network");
+    }
+
+    /// @notice A network where grace sales are switched on is refused, a main
+    ///         network and a test network alike; an unreadable switch is
+    ///         unknown, never off.
+    function test_Compare_GraceSales() public {
+        vm.chainId(MAINNET);
+        LaunchListCheck.Row[] memory r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[7].compared && r[7].agrees, "off is what the list expects");
+        diamond.setGraceSales(true, false);
+        r = h.compare(list, BOTH_DECLARED, address(diamond), true);
+        assertTrue(r[7].compared && !r[7].agrees, "on is refused");
+        assertEq(h.publicLine(r[7]), "grace-sales: expected off, observed on");
+        diamond.setGraceSales(false, true);
+        (LaunchRows.Observed o,) = h.read(LaunchRows.GRACE_SALES, address(diamond));
+        assertEq(uint8(o), uint8(LaunchRows.Observed.Unknown), "a refused read is unknown");
     }
 
     /// @notice The basket row names each missing route, and a revert other
