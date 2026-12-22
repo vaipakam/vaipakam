@@ -1,4 +1,4 @@
-## alpha05 — topic headings open the user guide (PR #<n>)
+## alpha05 — topic headings open the user guide
 
 A heading in the app can now carry a guide icon that opens the user guide's
 section on that topic inside the existing help panel. The panel shows the
