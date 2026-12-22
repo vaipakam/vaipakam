@@ -14,15 +14,16 @@ jobs:
       fail-fast: false
       matrix:
         glob:
-          - 'test/{VaultRenewalTest,LenderAdvanceTest,LenderSlotSaleTest,LenderIntentLendUntilTest,InstantTakeoverTest}.t.sol'
+          - 'test/{VaultRenewalTest,VaultLienRowsTest,LenderAdvanceTest,LenderSlotSaleTest,LenderIntentLendUntilTest,InstantTakeoverTest}.t.sol'
           - 'test/{CollateralSwapTest,LenderIntentSlotsTest,LenderIntentMatch,LenderIntentCapital,AggregatorAdapterTest}.t.sol'
           - 'test/{BasketTopUpTest,BasketSlotTest,BasketMatchTest,VaultBeaconTest}.t.sol'
           - 'test/{ParkEveryLenderLegTest,FallbackPartialLegCureTest,InterestLedgerFallbackTest}.t.sol'
           - 'test/{InternalMatchExecution,RepayFacetTest,SwapToRepayFacetTest}.t.sol'
-          - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest}.t.sol'
+          - 'test/deploy/LaunchListTest.t.sol'
+          - 'test/deploy/{FacetSizeLimitTest,SelectorCoverageTest,ExportedFacetParityTest}.t.sol'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with: {persist-credentials: false, submodules: recursive, ref: "8e9490a381fb4aacf4b99d47c2de33152e02d3c9"}
+        with: {persist-credentials: false, submodules: recursive, ref: "a86a35f81550b21c5b23cd5a063ba76814742aeb"}
       - uses: ./.github/actions/setup-foundry
         with: {version: v1.8.6}
       - run: cd contracts && FOUNDRY_PROFILE=default forge test --match-path "$GLOB" -vv
