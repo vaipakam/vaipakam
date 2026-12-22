@@ -67,6 +67,11 @@ describe('the previous status', () => {
     ['no summary', { '1.json': status() }, 'the previous status has no summary.json'],
     ['a file cut short', { 'summary.json': { chains: [1] }, '1.json': '{"chainId": 1' }, "the previous status's 1.json cannot be read"],
     ['a file without its findings', { 'summary.json': { chains: [1] }, '1.json': { confirmed: [] } }, "the previous status's 1.json has no findings"],
+    [
+      'a row to read again without its key',
+      { 'summary.json': { chains: [1] }, '1.json': status({ activityRecheck: [{ blockNumber: 5, logIndex: 2 }] }) },
+      "the previous status's 1.json lists an activity row to read again without its key",
+    ],
   ])('is refused with %s', (_what, files, says) => {
     expect(() => readPrevious(write('p', files))).toThrow(says);
   });
@@ -81,5 +86,7 @@ describe('the workflow', () => {
   it('calls a run healthy only when its status was also published', () => {
     expect(WORKFLOW).toContain('needs: [probe, publish]');
     expect(WORKFLOW).toContain("probe-result: ${{ needs.probe.result == 'success' && needs.publish.result != 'success' && 'failure' || needs.probe.result }}");
+    // Differences found but not published are not a completed run either.
+    expect(WORKFLOW).toContain("keys: ${{ needs.publish.result == 'success' && needs.probe.outputs.keys || '' }}");
   });
 });

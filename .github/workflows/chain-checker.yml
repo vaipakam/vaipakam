@@ -193,18 +193,21 @@ jobs:
     uses: ./.github/workflows/alert-issue.yml
     with:
       # Recovery needs both halves: a comparison with no difference seen twice,
-      # and that comparison kept for the next run to count from.
+      # and that comparison kept for the next run to count from. A run whose
+      # status was not published hands over no keys, so the alert treats it as
+      # one that did not complete, whatever it found; its log and summary list
+      # the differences.
       probe-result: ${{ needs.probe.result == 'success' && needs.publish.result != 'success' && 'failure' || needs.probe.result }}
       verdict: ${{ needs.probe.outputs.verdict }}
       problems: ${{ needs.probe.outputs.problems }}
-      keys: ${{ needs.probe.outputs.keys }}
+      keys: ${{ needs.publish.result == 'success' && needs.probe.outputs.keys || '' }}
       assignee: vaipakam
       unhealthy-title: The chain and the indexer disagree
       unhealthy-intro: 'The hourly chain checker found differences between the chain and the indexer, each seen twice running:'
       unhealthy-headline: The chain and the indexer DISAGREE
       healthy-comment: The chain checker sees no difference twice running any more
       broken-title: Chain checker not running
-      broken-body: The hourly chain checker could not compare the chain and the indexer, or could not keep the result the next run counts from. Whether they agree is UNKNOWN, not known to differ; the run log says what broke.
+      broken-body: The hourly chain checker could not compare the chain and the indexer, or could not keep the result the next run counts from. No comparison was recorded; the run's log and summary say what broke, and list any difference it did find.
       broken-headline: The chain checker did not complete a run (state unknown)
       footer: This issue closes itself on recovery. See .github/workflows/chain-checker.yml (#4430).
       marker: chain-checker-keys

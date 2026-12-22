@@ -34,6 +34,10 @@ export function readPrevious(dir: string): Map<number, ChainStatus> {
     for (const list of ['findings', 'confirmed', 'activityRecheck', 'autoLendPairs']) {
       if (!Array.isArray(s[list])) throw new StatedFailure(`the previous status's ${Number(id)}.json has no ${list}`);
     }
+    // Each row to read again names the difference it carries.
+    if (!(s.activityRecheck as unknown[]).every((r) => typeof (r as { key?: unknown } | null)?.key === 'string')) {
+      throw new StatedFailure(`the previous status's ${Number(id)}.json lists an activity row to read again without its key`);
+    }
     out.set(Number(id), s as unknown as ChainStatus);
   }
   return out;
