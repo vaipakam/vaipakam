@@ -60,17 +60,38 @@
     {
       "path": "contracts/src/vendor/chainlink/FeedRegistryInterface.sol",
       "license": "MIT",
-      "origin": "Chainlink's FeedRegistryInterface (@chainlink/contracts), import path changed only"
+      "origin": "Chainlink's FeedRegistryInterface (@chainlink/contracts), import path changed only",
+      "noticeFile": "licensing/third-party/chainlink-MIT.txt"
     },
     {
       "path": "contracts/script/e2e/ccipV2/MessageV1Codec.sol",
       "license": "MIT",
-      "origin": "Copied unmodified from @chainlink/contracts-ccip@2.0.0, contracts/libraries/MessageV1Codec.sol"
+      "origin": "Copied unmodified from @chainlink/contracts-ccip@2.0.0, contracts/libraries/MessageV1Codec.sol",
+      "noticeFile": "licensing/third-party/chainlink-MIT.txt"
     },
     {
       "path": "contracts/test/mocks/Multicall3Mock.sol",
       "license": "MIT",
-      "origin": "Mirrors Multicall3's aggregate3 (https://github.com/mds1/multicall3)"
+      "origin": "Mirrors Multicall3's aggregate3 (https://github.com/mds1/multicall3)",
+      "noticeFile": "licensing/third-party/multicall3-MIT.txt"
+    },
+    {
+      "path": "contracts/src/seaport/ISeaportZone.sol",
+      "license": "MIT",
+      "origin": "Seaport 1.6's item and zone types and ZoneInterface (https://github.com/ProjectOpenSea/seaport-types), comments rewritten",
+      "noticeFile": "licensing/third-party/seaport-MIT.txt"
+    },
+    {
+      "path": "contracts/src/seaport/ISeaportOrderHash.sol",
+      "license": "MIT",
+      "origin": "Seaport 1.6's order types and part of ConsiderationInterface (https://github.com/ProjectOpenSea/seaport-types), comments rewritten",
+      "noticeFile": "licensing/third-party/seaport-MIT.txt"
+    },
+    {
+      "path": "contracts/src/seaport/ISeaportMatch.sol",
+      "license": "MIT",
+      "origin": "Seaport 1.6's advanced-order and fulfillment types and part of ConsiderationInterface (https://github.com/ProjectOpenSea/seaport-types), comments rewritten",
+      "noticeFile": "licensing/third-party/seaport-MIT.txt"
     }
   ],
   "packageFields": {

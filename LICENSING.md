@@ -51,13 +51,16 @@ A `package.json` in this group says `"license": "BUSL-1.1"`.
 
 ## Outside copies
 
-| Path | License | Origin |
-| --- | --- | --- |
-| `contracts/src/interfaces/IERC4907.sol` | CC0-1.0 | The EIP-4907 reference interface (https://github.com/rugpullindex/ERC4907) |
-| `contracts/test/mocks/ERC4907Mock.sol` | CC0-1.0 | Adapted from the EIP-4907 reference implementation (https://github.com/rugpullindex/ERC4907) |
-| `contracts/src/vendor/chainlink/FeedRegistryInterface.sol` | MIT | Chainlink's FeedRegistryInterface (@chainlink/contracts), import path changed only |
-| `contracts/script/e2e/ccipV2/MessageV1Codec.sol` | MIT | Copied unmodified from @chainlink/contracts-ccip@2.0.0, contracts/libraries/MessageV1Codec.sol |
-| `contracts/test/mocks/Multicall3Mock.sol` | MIT | Mirrors Multicall3's aggregate3 (https://github.com/mds1/multicall3) |
+| Path | License | Origin | Notice |
+| --- | --- | --- | --- |
+| `contracts/src/interfaces/IERC4907.sol` | CC0-1.0 | The EIP-4907 reference interface (https://github.com/rugpullindex/ERC4907) | none needed |
+| `contracts/test/mocks/ERC4907Mock.sol` | CC0-1.0 | Adapted from the EIP-4907 reference implementation (https://github.com/rugpullindex/ERC4907) | none needed |
+| `contracts/src/vendor/chainlink/FeedRegistryInterface.sol` | MIT | Chainlink's FeedRegistryInterface (@chainlink/contracts), import path changed only | `licensing/third-party/chainlink-MIT.txt` |
+| `contracts/script/e2e/ccipV2/MessageV1Codec.sol` | MIT | Copied unmodified from @chainlink/contracts-ccip@2.0.0, contracts/libraries/MessageV1Codec.sol | `licensing/third-party/chainlink-MIT.txt` |
+| `contracts/test/mocks/Multicall3Mock.sol` | MIT | Mirrors Multicall3's aggregate3 (https://github.com/mds1/multicall3) | `licensing/third-party/multicall3-MIT.txt` |
+| `contracts/src/seaport/ISeaportZone.sol` | MIT | Seaport 1.6's item and zone types and ZoneInterface (https://github.com/ProjectOpenSea/seaport-types), comments rewritten | `licensing/third-party/seaport-MIT.txt` |
+| `contracts/src/seaport/ISeaportOrderHash.sol` | MIT | Seaport 1.6's order types and part of ConsiderationInterface (https://github.com/ProjectOpenSea/seaport-types), comments rewritten | `licensing/third-party/seaport-MIT.txt` |
+| `contracts/src/seaport/ISeaportMatch.sol` | MIT | Seaport 1.6's advanced-order and fulfillment types and part of ConsiderationInterface (https://github.com/ProjectOpenSea/seaport-types), comments rewritten | `licensing/third-party/seaport-MIT.txt` |
 
 `contracts/lib/` is not covered: git submodules: outside dependencies, each under its own license.
 `packages/contracts/scripts/fixtures/` is not covered: inputs to the package's own checker tests; their headers are test data, not a license statement.

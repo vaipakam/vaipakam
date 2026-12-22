@@ -41,7 +41,10 @@ function fixture({ withGit = false } = {}) {
     [...g.licenseFiles, ...g.noticeFiles].forEach(copy);
     if (g.changeLicenseTerm) copy(g.changeLicenseTerm);
   }
-  MAP.thirdParty.forEach((t) => copy(t.path));
+  MAP.thirdParty.forEach((t) => {
+    copy(t.path);
+    if (t.noticeFile) copy(t.noticeFile);
+  });
   for (const g of Object.values(MAP.groups)) (g.except ?? []).forEach((e) => write(root, e.path, '// SPDX-License-Identifier: BUSL-1.1\npragma solidity 0.8.29;\n'));
   (MAP.holderMirrors ?? []).forEach((m) => copy(m.path));
   write(root, 'contracts/src/Own.sol', '// SPDX-License-Identifier: BUSL-1.1\npragma solidity 0.8.29;\n');
@@ -117,6 +120,23 @@ test('a listed outside copy keeps its own license, and one relicensed is refused
   const t = MAP.thirdParty[0];
   write(root, t.path, '// SPDX-License-Identifier: BUSL-1.1\n');
   has(run(root), `${t.path}: header says BUSL-1.1, but the map lists it as an outside copy under ${t.license}`);
+});
+
+test('an MIT outside copy keeps its upstream notice', () => {
+  const t = MAP.thirdParty.find((x) => x.license === 'MIT');
+  const missing = fixture();
+  rmSync(join(missing, t.noticeFile));
+  has(run(missing), `${t.noticeFile}: the notice of ${t.path} is missing`);
+
+  const emptied = fixture();
+  write(emptied, t.noticeFile, 'The MIT License\n');
+  has(run(emptied), `${t.noticeFile}: does not carry the upstream copyright line`);
+
+  const unnamed = fixture();
+  const map = structuredClone(MAP);
+  delete map.thirdParty.find((x) => x.path === t.path).noticeFile;
+  write(unnamed, 'licensing.json', JSON.stringify(map, null, 2));
+  has(run(unnamed), `${t.path}: an MIT outside copy with no noticeFile`);
 });
 
 test('a missing group LICENSE is refused', () => {
