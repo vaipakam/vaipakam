@@ -15,25 +15,18 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - 'VaultAssetKindTest,EarlyWithdrawalFacetTest'
-          - 'OfferModificationTest,OfferFacetTest,LoanFacetTest'
-          - 'VaultFactoryFacetTest,RefinanceFacetTest,CollectionOfferTest'
-          - 'SignedCollectionOfferTest,RentalBufferSnapshotTest,RepayFacetTest,DefaultedFacetTest'
-          - 'NFTPrepayListingFacetTest,OfferFillHolderTest,MeasuredDeliveryTest,WorkflowComplianceAndRejection'
-          - 'GlobalPauseLoanClockTest,RetiredAccountAuthorityTest,FeeEntitlementFacetTest,VaultAssetRepayTest'
-          - 'VPFIDiscountFacetTest,PrecloseFacetTest,LenderSlotSaleTest'
-          - 'scenarios/Scenario2_NFTRentalLending,scenarios/Scenario2b_ERC1155RentalLending,deploy/FacetSizeLimitTest'
+          - 'LenderIntentCapital,LendingBalanceTest,RecoveredReplacedAccountTest'
     env:
       FOUNDRY_PROFILE: default
       SUITES: ${{ matrix.suites }}
-      TESTED: 7692ac5e33c557b27795e8675ca0fd6253398a12
+      TESTED: be77a8cb01a143823728582b5036cd7be827ea58
     defaults:
       run:
         working-directory: contracts
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          ref: 7692ac5e33c557b27795e8675ca0fd6253398a12
+          ref: be77a8cb01a143823728582b5036cd7be827ea58
           persist-credentials: false
           submodules: recursive
       - uses: ./.github/actions/setup-foundry
