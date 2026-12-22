@@ -53,6 +53,7 @@ contract BasketSignedOfferTest is SetupTest {
         vm.stopPrank();
         vm.prank(owner);
         BasketFacet(address(diamond)).setBasketsEnabled(true);
+        admitBasketTiers();
         _fundActorVault(signer, mockERC20, PRINCIPAL);
     }
 

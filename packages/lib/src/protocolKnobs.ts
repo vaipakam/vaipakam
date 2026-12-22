@@ -154,6 +154,10 @@ export const PROTOCOL_KNOB_GETTERS = [
   // once by the pauser. Published so a reader can say whether a basket
   // offer may be posted now.
   { key: 'basketsEnabled', getter: 'basketsEnabled', setterEvents: ['BasketsEnabledSet'] },
+  // #4829 (PRM-133) — the lowest liquidity tier an asset may have to be
+  // named in a basket, 1 (thinnest) to 3 (deepest). Unset reads 3; the admin
+  // widens it through the timelock, the admin or pauser narrows it at once.
+  { key: 'basketLowestTier', getter: 'getBasketLowestTier', setterEvents: ['BasketLowestTierSet'] },
   // #3606 — rewards and recycling. `getRecycleConfig` answers the margin
   // alone (#1956 removed the older ETH-day schedule).
   { key: 'recycleMarginBps', getter: 'getRecycleConfig', setterEvents: ['RecycleMarginBpsSet'] },

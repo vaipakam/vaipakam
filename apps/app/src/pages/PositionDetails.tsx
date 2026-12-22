@@ -122,6 +122,7 @@ import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
+import { BasketTopUpCard } from '../components/BasketTopUpCard';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
@@ -4968,6 +4969,21 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         busy={busy}
         setBusy={setBusy}
       />
+      {/* #4537 A4 — the standing collateral top-up on a basket loan: name
+          the leg a top-up adds to, fund the collateral reserve, set the
+          levels. Only once the ownership read is fresh (the card says what
+          only the borrower-position holder may do), and the card draws
+          nothing for a loan with one collateral asset. */}
+      {address && freshData(nftOwners) !== undefined ? (
+        <BasketTopUpCard
+          loanId={row.loanId}
+          holdsBorrower={isBorrowerHolder}
+          active={row.status === 'active' && !closedThisSession}
+          lendingAsset={row.lendingAsset as `0x${string}`}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      ) : null}
 
       {/* #4068 — on a loan a refinance opened: the earlier loan's borrowing
           and its standing settings, and the one step that makes them act

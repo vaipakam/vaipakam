@@ -158,6 +158,23 @@ describe('processLoanLogs — HF-liquidation status projection (#1293)', () => {
     expect(row).toEqual({ status: 'active', principal: '60', start_time: 1_700_000_000, last_event_block: 150, last_event_log_index: null });
   });
 
+  // #4537 A4 — the standing top-up on a basket loan moves the reserve into
+  // one leg. Only the last event moves (no RPC, no amount column written),
+  // so the legs lane reads the raised leg again.
+  it('moves only the last event of a basket loan on BasketLegTopUpRun', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 10);
+    const res = await processLoanLogs([hfLog('BasketLegTopUpRun', 10, 160, 3)], { DB: h.d1 } as unknown as Env, CHAIN, new Map([[160n, 500]]), stubClient, DIAMOND);
+    expect(res.statusUpdates).toBe(0);
+    expect(res.entitlementUpdates).toBe(1);
+    const row = h.db
+      .prepare('SELECT status, principal, collateral_amount, last_event_block, last_event_log_index FROM loans WHERE chain_id = ? AND loan_id = ?')
+      .get(CHAIN, 10) as Record<string, unknown>;
+    expect(row.status).toBe('active');
+    expect(row.last_event_block).toBe(160);
+    expect(row.last_event_log_index).toBe(3);
+  });
+
   // #4537 C3b — the holder's basket swap-to-repay: kind 4 closes the loan
   // Active → Repaid (no LoanRepaid companion), kind 5 leaves it open with the
   // post-state read at the event block, as BasketReduced.
