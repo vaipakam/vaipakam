@@ -123,7 +123,8 @@ export async function readSignedPreview(c: PublicClient, diamond: Hex, o: BookSi
     args: [typedMessage(o.order), o.signature, setArg(o), acceptor, NO_FILL_AUTH],
     ...(b ? { blockNumber: b.blockNumber } : {}),
   }).then((raw) => signedPreviewFrom(raw as Raw));
-  const accept = await withOpeningScreen(c, diamond, acceptor, fill.then((f) => f.accept), b);
+  // The order is stored with its signer holding it, so the signer is its whole side.
+  const accept = await withOpeningScreen(c, diamond, Promise.resolve([acceptor, o.order.signer as Hex]), fill.then((f) => f.accept), b);
   return { ...(await fill), accept };
 }
 

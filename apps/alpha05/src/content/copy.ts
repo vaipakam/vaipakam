@@ -8299,7 +8299,7 @@ export const copy = {
       // #3328 — this app has no collection-offer fill, and says so.
       CollectionParent: A('This is a collection offer. It opens one loan per token of a collection and can be taken only through the protocol’s collection-offer fill, which this app does not offer, not by taking it directly.'),
       // #3744 — the offer's position token now sits with a flagged wallet.
-      ScreenUnavailable: A('The sanctions screen cannot be read right now, so no offer can be taken. Nothing was sent. Try again later.'),
+      ScreenUnavailable: A('The sanctions screen cannot be read right now for you or the other side, so this offer can’t be taken. Nothing was sent. Try again later.'),
       SanctionedOfferHolder: A('The wallet now holding this offer’s position token is flagged by the sanctions screen, so the offer cannot be taken. Nothing was sent.'),
     },
     changedOffer: B('The offer'),

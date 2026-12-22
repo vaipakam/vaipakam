@@ -1,4 +1,5 @@
 import { ContractFunctionRevertedError } from 'viem';
+import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import { describe, expect, it } from 'vitest';
 import { INTENT_ERRORS, INTENT_SCREEN_UNAVAILABLE, intentRefusalText, previewSlotFill } from '../autolend/whyIntent';
 import { MATCH_ERRORS, MATCH_SCREEN_UNAVAILABLE, matchCodeOf, refusalText } from '../desk/matchBand';
@@ -21,7 +22,8 @@ const chain = (status: number | Record<string, number>, answers: Record<string, 
   }) as never;
 
 describe('an acceptance while the opening screen cannot be read', () => {
-  const preview = (errorCode: number) => ({ previewAccept: { errorCode } });
+  const offer = { creator: OWNER, positionTokenId: 0n, refinanceTargetLoanId: 0n };
+  const preview = (errorCode: number) => ({ previewAccept: { errorCode }, getOffer: offer });
   const error = async (status: number, code: number) => (await readPreview(chain(status, preview(code)), D, 1n, ME)).error;
 
   it('is refused although the preview names nothing', async () => {
@@ -34,6 +36,25 @@ describe('an acceptance while the opening screen cannot be read', () => {
   it('keeps the preview’s own refusal where it names one', async () => {
     expect(await error(2, ACCEPT_ERRORS.indexOf('OfferExpired'))).toBe('OfferExpired');
     expect(await error(1, ACCEPT_ERRORS.indexOf('SanctionedAcceptor'))).toBe('SanctionedAcceptor');
+  });
+});
+
+describe('the wallets an acceptance is screened for', () => {
+  const HOLDER = '0x00000000000000000000000000000000000000c3' as Hex;
+  const base = { creator: OWNER, positionTokenId: 0n, refinanceTargetLoanId: 0n };
+  const BASE_SEPOLIA = DEPLOYMENTS['84532']!.diamond as Hex;
+  const error = async (status: Record<string, number>, over: Partial<typeof base> = {}) =>
+    (await readPreview(chain(status, { previewAccept: { errorCode: 0 }, getOffer: { ...base, ...over }, ownerOf: HOLDER }), BASE_SEPOLIA, 1n, ME)).error;
+
+  it('are the acceptor, the creator and whoever holds the offer now', async () => {
+    expect(await error({ [ME]: 0, [OWNER]: 0 })).toBe('None');
+    expect(await error({ [ME]: 0, [OWNER]: 2 })).toBe('ScreenUnavailable');
+    expect(await error({ [ME]: 0, [OWNER]: 0, [HOLDER]: 0 }, { positionTokenId: 4n })).toBe('None');
+    expect(await error({ [ME]: 0, [OWNER]: 0, [HOLDER]: 2 }, { positionTokenId: 4n })).toBe('ScreenUnavailable');
+  });
+
+  it('leave out a moved token of a refinance request, which stays its creator’s', async () => {
+    expect(await error({ [ME]: 0, [OWNER]: 0, [HOLDER]: 2 }, { positionTokenId: 4n, refinanceTargetLoanId: 9n })).toBe('None');
   });
 });
 
