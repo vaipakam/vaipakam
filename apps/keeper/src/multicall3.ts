@@ -2,7 +2,7 @@
  * Multicall3's canonical deterministic-deployment address, and why every
  * `multicall()` in this Worker must be given it explicitly.
  *
- * EVERY keeper client is built as `createPublicClient({ transport: http(rpc) })`
+ * EVERY keeper client is built by `providers.ts` (`readClient(chain.providers)`)
  * with **no `chain`** — verified tree-wide: zero `chain:` properties across
  * `apps/{keeper,agent,indexer}/src`. viem resolves Multicall3 from
  * `chain.contracts.multicall3`, so on a chainless client `multicall()` throws

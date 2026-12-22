@@ -15,7 +15,7 @@
  * + speed win the higher-LTV regime needs. See that file's header.
  */
 
-import { createPublicClient, http, type Address } from 'viem';
+import { type Address } from 'viem';
 import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import type { ChainConfig } from './env';
@@ -31,6 +31,7 @@ import {
 } from './db';
 import { AlertDelivery, publishRailStatus, worthRetrying, type DeliveryOutcome } from './alertDelivery';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+import { readClient } from './providers';
 
 // Diamond ABIs sourced from `@vaipakam/contracts/abis` — same per-facet
 // JSONs the indexer Worker imports. Drops the hand-typed parseAbi
@@ -88,9 +89,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   const users = await listThresholdsForChain(env.DB, chain.id);
   if (users.length === 0) return;
 
-  const client = createPublicClient({
-    transport: http(chain.rpc),
-  });
+  const client = readClient(chain.providers);
   const diamond = chain.diamond as Address;
 
   // BATCHED, not per-user and per-loan (#1896). This loop used to issue one

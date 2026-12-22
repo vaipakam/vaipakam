@@ -38,6 +38,7 @@ import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 import { createPublicClient, http, keccak256 } from 'viem';
 import type { KeeperD1 } from './env';
 import type { NonceReservations } from './privateNonce';
+import type { ProviderList } from './providers';
 import { parseChainId } from './chainIdList';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
@@ -269,7 +270,7 @@ export function classifyFillRefusal(err: unknown): FillOutcome | null {
   return null;
 }
 
-/** The count readers for one network: its own RPC client and one client per
+/** The count readers for one network: its own provider session and one client per
  *  check RPC. */
 export function countReadersFor(own: PublicClient, checkRpcs: readonly string[]): ((address: Address) => Promise<NonceCounts>)[] {
   const clients = [own, ...checkRpcs.map((url) => createPublicClient({ transport: http(url, { timeout: 10_000, retryCount: 0 }) }))];
@@ -338,7 +339,7 @@ export async function fillWithCancel(
 export interface TakeoverNetwork {
   id: number;
   name: string;
-  rpc: string;
+  providers: ProviderList;
 }
 
 export interface TakeoverStepDeps {

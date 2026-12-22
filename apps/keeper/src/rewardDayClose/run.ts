@@ -32,7 +32,7 @@
 // sends is bounded per chain; every call is permissionless, and the only
 // value it moves is the CCIP fee the keeper pays.
 
-import { createPublicClient, http, type Address, type PublicClient } from 'viem';
+import { type Address } from 'viem';
 import type { ChainConfig, Env } from '../env';
 import { getChainConfigs } from '../env';
 import { buildKeeperContext, passIsArmed } from '../keeper';
@@ -53,6 +53,7 @@ import { attestedPeers } from './peers';
 import { readDays } from './reads';
 import { Sender } from './sender';
 import { DayStore, mirrorTenure } from './store';
+import { readClient } from '../providers';
 
 export async function runRewardDayClose(env: Env, tick: PassTick): Promise<void> {
   if (!passIsArmed(env, 'rewardDayClose', 'REWARD_DAY_CLOSE_ENABLED')) return;
@@ -62,7 +63,7 @@ export async function runRewardDayClose(env: Env, tick: PassTick): Promise<void>
   await Promise.all(
     chains.map(async (chain) => {
       try {
-        const plain = createPublicClient({ transport: http(chain.rpc) }) as PublicClient;
+        const plain = readClient(chain.providers);
         const client = deadlineClient(plain, sendDeadline);
         await dayCloseOnce(env, chain.id, chain.diamond as Address, {
           client,
@@ -85,7 +86,7 @@ export async function runRewardDayClose(env: Env, tick: PassTick): Promise<void>
 function peerReader(chains: readonly ChainConfig[], id: number, deadline: number): PeerReader | null {
   const c = chains.find((x) => x.id === id);
   if (!c) return null;
-  return { diamond: c.diamond as Address, client: deadlineClient(createPublicClient({ transport: http(c.rpc) }) as PublicClient, deadline) };
+  return { diamond: c.diamond as Address, client: deadlineClient(readClient(c.providers), deadline) };
 }
 
 /** What every step on a chain depends on, as read this run. */

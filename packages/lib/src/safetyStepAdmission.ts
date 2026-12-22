@@ -18,7 +18,7 @@
  * Chain access is injected ({@link SafetyStepReader}), so the rule is plain
  * and testable; {@link rpcSafetyStepReader} is the real reader.
  */
-import { createPublicClient, http, isAddressEqual, type Address, type Hex } from 'viem';
+import { createPublicClient, isAddressEqual, type Address, type Hex } from 'viem';
 import {
   ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS,
   hasDeployedCode,
@@ -26,7 +26,9 @@ import {
   recoversTo,
   unwrapErc6492,
   verifyHashSignature,
+  endpointTransport,
   type HashSignatureVerdict,
+  type RpcEndpoint,
 } from './hashSignature';
 import { safetyStepDigest, type SafetyStep } from './safetyStep';
 
@@ -157,11 +159,11 @@ export async function admitSafetyStep(step: SafetyStep, ctx: SafetyStepAdmission
  * says the nonce read is unavailable, so nothing is admitted.
  */
 export function rpcSafetyStepReader(
-  rpcUrl: string,
+  rpc: RpcEndpoint,
   expectedChainId: number,
   nonceUsed?: (client: ReturnType<typeof createPublicClient>, signer: Address, nonce: bigint) => Promise<boolean>,
 ): SafetyStepReader {
-  const client = createPublicClient({ transport: http(rpcUrl, { timeout: ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS, retryCount: 0 }) });
+  const client = createPublicClient({ transport: endpointTransport(rpc, ACCOUNT_SIGNATURE_RPC_TIMEOUT_MS) });
   let served: Promise<void> | null = null;
   const onRightNetwork = () => {
     served ??= client.getChainId().then((id) => {
@@ -170,8 +172,8 @@ export function rpcSafetyStepReader(
     return served;
   };
   return {
-    checkSignature: (signer, digest, signature) => verifyHashSignature(rpcUrl, expectedChainId, signer, digest, signature),
-    hasCode: (signer) => hasDeployedCode(rpcUrl, expectedChainId, signer),
+    checkSignature: (signer, digest, signature) => verifyHashSignature(rpc, expectedChainId, signer, digest, signature),
+    hasCode: (signer) => hasDeployedCode(rpc, expectedChainId, signer),
     async nonceUsed(signer, nonce) {
       if (!nonceUsed) throw new Error('the safety-step facet is not bound yet');
       await onRightNetwork();
