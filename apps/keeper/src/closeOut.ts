@@ -423,11 +423,11 @@ async function saleVerdict(
  *
  *  `none`: the loan has no health factor, so no liquidation can take it and
  *  the due-date passes may. That is a loan whose assets were not priced when
- *  it opened, one with no collateral of its own, or one whose asset has no
- *  price feed at all, which the contract itself treats as "no price".
+ *  it opened, or one with no collateral of its own.
  *
  *  Every other refusal is `unread`: a price the contract does not vouch for
- *  now (stale, diverging, waiting for a cross-check) says nothing about which
+ *  now (stale, diverging, waiting for a cross-check, or no feed, which only a
+ *  loan priced when it opened and whose feed was removed since answers) says nothing about which
  *  side of the line the loan is on, so it is never taken as healthy. */
 export type HfStanding = 'above' | 'under-water' | 'none' | { unread: string };
 
@@ -447,8 +447,7 @@ export async function hfStanding(
     })) as bigint;
     return hf < HF_LIQUIDATION_THRESHOLD ? 'under-water' : 'above';
   } catch (err) {
-    const kind = classifyHfReadFailure(err);
-    if (hasNoHealthFactorByDesign(kind) || kind === 'noPriceFeed') return 'none';
+    if (hasNoHealthFactorByDesign(classifyHfReadFailure(err))) return 'none';
     return { unread: describeFailure(err) };
   }
 }

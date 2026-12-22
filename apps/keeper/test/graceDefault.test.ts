@@ -548,7 +548,7 @@ describe('the liquidator boundary', () => {
     expect(h.writes).toHaveLength(0);
   });
 
-  it.each(['IlliquidLoanNoRiskMath', 'InvalidLoan', 'NoPriceFeed'])('proceeds when the loan has no health factor (%s): the liquidator cannot take it', async (name) => {
+  it.each(['IlliquidLoanNoRiskMath', 'InvalidLoan'])('proceeds when the loan has no health factor (%s): the liquidator cannot take it', async (name) => {
     const nft: GraceLoan = { ...LIQUID, collateralAssetType: 1 };
     const h = harness({
       loans: [nft],
@@ -561,7 +561,7 @@ describe('the liquidator boundary', () => {
     expect(out.kind).toBe('submitted');
   });
 
-  it.each(['StalePriceData', 'OraclePriceDivergence', 'CrossCheckReadingNeeded', 'SequencerDown'])(
+  it.each(['StalePriceData', 'OraclePriceDivergence', 'CrossCheckReadingNeeded', 'SequencerDown', 'NoPriceFeed'])(
     'does not take a price the contract refuses (%s) as a healthy loan',
     async (name) => {
       const refuse = () => {
