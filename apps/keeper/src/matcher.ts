@@ -2512,16 +2512,16 @@ export async function runMatchWalks(args: MatchWalkArgs): Promise<MatchWalkResul
     // Out of time after the preview: nothing is sent, so nothing is uncertain.
     if (now() >= deadlineMs) return { code: p.errorCode, stop: true };
     if (bundle) {
-      if (now() >= queueEnd) return { code: p.errorCode, stop: true };
       const next = { lenderId: L.id, borrowerId: B.id };
       const fitsBy = Math.min(deadlineMs, queueEnd);
-      if (queue.length > 0 && !(await bundle.fits(queuedPairs(), next, fitsBy))) {
-        // Out of time for this walk rather than past the cap: the queue is
-        // kept for the flush the pass still has time for.
-        if (now() >= fitsBy) {
-          tried.delete(pairKey(L, B));
-          return { code: null, stop: true };
-        }
+      const fits = queue.length === 0 || (await bundle.fits(queuedPairs(), next, fitsBy));
+      // Out of time for this walk, whatever the check said: nothing more is
+      // queued, and the queue is kept for the flush the pass has time for.
+      if (now() >= fitsBy) {
+        tried.delete(pairKey(L, B));
+        return { code: null, stop: true };
+      }
+      if (!fits) {
         // Past the gas cap with this pair: the queued bundle goes first, and
         // the pair is previewed again on its own (its preview assumed the
         // queued items had run), unless that bundle's outcome has put one of

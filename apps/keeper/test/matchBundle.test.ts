@@ -323,15 +323,37 @@ describe('runMatchWalks with a bundle', () => {
     expect(r.submits).toBe(2);
   });
 
-  it('keeps the queue for the final flush when the gas-cap check runs out the walk\'s time', async () => {
+  it.each([true, false])('keeps the queue for the final flush when the gas-cap check (answer %s) runs out the walk\'s time', async (answer) => {
     const rec: Recorder = { deadlines: [], previews: [], sends: [] };
     let t = 0;
-    const io = bundleIO(rec, { reserveMs: 100, fits: () => { t = 900; return false; } });
+    const io = bundleIO(rec, { reserveMs: 100, fits: () => { t = 900; return answer; } });
     const r = await runMatchWalks(args(book(2), io, { passEndMs: 1_000, now: () => t }));
     expect(rec.sends.map((s) => s.length)).toEqual([1]);
     expect(rec.deadlines).toEqual([1_000]);
     expect(rec.previews).toHaveLength(2);
     expect(r.submits).toBe(1);
+  });
+
+  it('in the fresh lane, bounds the gas-cap check by the lane\'s end and leaves the pair to the ordinary walk', async () => {
+    const rec: Recorder = { deadlines: [], previews: [], sends: [] };
+    let t = 0;
+    const checkedBy: number[] = [];
+    const io = bundleIO(rec, { reserveMs: 100 });
+    io.bundle!.fits = async (_q, _n, deadlineMs) => {
+      checkedBy.push(deadlineMs);
+      if (t < 400) t = 400;
+      return true;
+    };
+    const offers = book(2);
+    const r = await runMatchWalks({
+      ...args(offers, io, { passEndMs: 1_000, now: () => t }),
+      laneEndMs: 400,
+      fresh: new Set(offers.map((o) => o.id.toString())),
+      lane: { previews: 10, submits: 10 },
+    });
+    expect(checkedBy).toEqual([400, 900]);
+    expect(rec.sends.map((s) => s.length)).toEqual([2]);
+    expect(r.laneSubmits).toBe(1);
   });
 
   it('after a gas-cap flush, does not retry a pair whose borrower that bundle left in flight', async () => {
