@@ -96,6 +96,15 @@ describe('why an offer is not matching (#3623)', () => {
     expect(gapOf(proRata, req({ durationDays: 45n }), MATCH_CODE.duration)).toMatchObject({ kind: 'term', upTo: false });
     expect(gapOf(offer({ useFullTermInterest: false }), req({ durationDays: 14n }), MATCH_CODE.duration)).toEqual({ kind: 'option', which: 'interest-mode' });
   });
+  it('treats a full-term lender with "this term or shorter" as up-to (#4733)', () => {
+    const shorter = offer({ lifecycleFlex: 4 });
+    // Both full-term: the lender's term is the longest it lends for.
+    expect(gapOf(shorter, req({ durationDays: 45n }), MATCH_CODE.duration)).toMatchObject({ kind: 'term', upTo: true });
+    // A pro-rata request for a shorter term is refused for the interest modes.
+    expect(gapOf(shorter, req({ durationDays: 14n, useFullTermInterest: false }), MATCH_CODE.duration)).toEqual({ kind: 'option', which: 'interest-mode' });
+    // Without the bit a full-term lender stays exact-term.
+    expect(gapOf(offer({ lifecycleFlex: 0 }), req({ durationDays: 45n }), MATCH_CODE.duration)).toMatchObject({ upTo: false });
+  });
   it('names the first lifecycle option that differs, else the bare code', () => {
     expect(optionGap(mine, req({ useFullTermInterest: false, allowsPartialRepay: true }))).toBe('interest-mode');
     expect(gapOf(mine, req({ allowsPartialRepay: true }), MATCH_CODE.terms)).toEqual({ kind: 'option', which: 'partial' });

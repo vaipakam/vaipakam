@@ -75,7 +75,7 @@ export interface ReadNote {
   block?: string;
 }
 
-interface Sighting {
+export interface Sighting {
   chainId: number;
   diamond: string;
   step: string;
@@ -87,7 +87,7 @@ interface Sighting {
   at: number;
 }
 
-interface SendNote {
+export interface SendNote {
   chainId: number;
   diamond: string;
   step: string;
@@ -154,6 +154,46 @@ const lastOffRow = new Map<string, number>();
 let lastPruneAt = 0;
 let switchState: Map<string, boolean> | null = null;
 
+/**
+ * A pass run as chain-only mode journals it (#4850): what `writeRun` would
+ * have written, kept on the machine while the keeper database is down and
+ * uploaded when it answers again (`chainOnly/journalUpload.ts`).
+ */
+export interface JournaledRun {
+  pass: string;
+  chains: string;
+  build: string;
+  startedAt: number;
+  endedAt: number;
+  ended: 'done' | 'failed' | 'switched-off';
+  failure: string | null;
+  sends: SendNote[];
+  decisions: Sighting[];
+}
+
+/**
+ * Where chain-only mode (case B) keeps the record in place of the keeper
+ * database: each send the moment it is noted, so a send survives a crash or
+ * a reboot before its pass ends, and each finished run with its decisions.
+ * Each must make its entry durable before it returns; a throw is said and
+ * costs the pass nothing.
+ */
+export interface JournalSink {
+  send(pass: string, send: SendNote): void;
+  run(run: JournaledRun): void;
+}
+
+/** The journal in place of the keeper database, or null. */
+let runSink: JournalSink | null = null;
+
+/**
+ * Send every send and every finished run to `sink` instead of the keeper
+ * database (chain-only mode, case B), or back to the database with null.
+ */
+export function setRunSink(sink: JournalSink | null): void {
+  runSink = sink;
+}
+
 /** Name the build this process runs (the machine host reads it once). */
 export function setKeeperBuild(name: string): void {
   const v = name.trim();
@@ -192,6 +232,7 @@ export function resetDecisionRecordForTest(): void {
   lastOffRow.clear();
   lastPruneAt = 0;
   switchState = null;
+  runSink = null;
 }
 
 /** Every address the deployment record names for `chainId`, lowercase. */
@@ -265,7 +306,23 @@ export async function recordedRun(
     failure = err;
   }
   try {
-    await writeRun(rec, scope, failed ? describeError(failure) : null);
+    const sink = runSink;
+    if (sink !== null) {
+      const failureText = failed ? clean(describeError(failure), null) : null;
+      sink.run({
+        pass,
+        chains: rec.chainsLine,
+        build,
+        startedAt: scope.startedAt,
+        endedAt: rec.now(),
+        ended: failed ? 'failed' : runSwitch(scope).state === 'off' ? 'switched-off' : 'done',
+        failure: failureText,
+        sends: scope.sends,
+        decisions: scope.sightings,
+      });
+    } else {
+      await writeRun(rec, scope, failed ? describeError(failure) : null);
+    }
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(`[keeper] ${pass} decision record not written: ${clean(describeError(err), null)}`);
@@ -393,7 +450,7 @@ export function noteSend(chainId: number, tx: string, selector: string, answered
   if (!s || rec === null) return;
   const subj = subjectStore.getStore();
   const named = subj !== undefined && subj.chainId === chainId;
-  s.sends.push({
+  const note: SendNote = {
     chainId,
     diamond: rec.diamonds.get(chainId) ?? '',
     step: named ? subj.step : '',
@@ -403,7 +460,19 @@ export function noteSend(chainId: number, tx: string, selector: string, answered
     tx,
     answered,
     at: rec.now(),
-  });
+  };
+  s.sends.push(note);
+  // #4850 — in chain-only mode the send is journaled now, not when its pass
+  // ends, so a crash mid-pass loses no send.
+  const sink = runSink;
+  if (sink !== null) {
+    try {
+      sink.send(s.pass, note);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(`[keeper] ${s.pass} send not journaled: ${clean(describeError(err), null)}`);
+    }
+  }
 }
 
 function keyOf(chainId: number, diamond: string, pass: string, step: string, subject: string): string {

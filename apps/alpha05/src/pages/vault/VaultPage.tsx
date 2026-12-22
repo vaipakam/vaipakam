@@ -1,19 +1,22 @@
+import { PlaceIcon } from '../../shared/ui/Icon';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { useOwnStateClient, type OwnStateClient } from '../../chain/ownRail';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
-import { pageHandoff, PAGES, currentAppHref } from '../../routes/pageMap';
+import { pageHandoff } from '../../routes/pageMap';
+import { AddressActions } from '../../shared/address/AddressActions';
 import { usePlatformToken } from '../../shared/consent/holdDiscount';
 import { readPaused } from '../../shared/claims/sellerClaim';
 import { useCopy } from '../../shared/copy/useCopy';
 import type { CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { usePositionBook } from '../../shared/positions/usePositionBook';
-import { readOpenOffers } from '../../shared/positions/reads';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
+import { DisclosureCard } from '../../shared/ui/DisclosureCard';
+import { SectionHeading } from '../../shared/ui/SectionHeading';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 import { SafetyCard } from '../../shared/protection/SafetyCard';
 import { ProtectionReminder } from '../../shared/protection/ProtectionOffer';
@@ -23,7 +26,8 @@ import { VaultCodeSection } from '../../shared/vaultCode/VaultCodeSection';
 import { UnrecognisedItems } from '../../shared/vault/UnrecognisedItems';
 import type { UnrecognisedItem } from '../../shared/vault/unrecognised';
 import { balanceLines, readSlotCapital } from '../../shared/vault/balances';
-import { holdingFigures, positionAssets, readVaultHoldings, shownRows, type HoldingRow, type HoldingSource } from '../../shared/vault/holdings';
+import { holdingFigures, shownRows, type HoldingRow, type HoldingSource } from '../../shared/vault/holdings';
+import { useVaultHoldings } from '../../shared/vault/useVaultHoldings';
 import { CreateVault, useCreateVaultHeld } from '../../shared/vault/CreateVault';
 import { DepositVault, useDepositHeld } from '../../shared/vault/DepositVault';
 import { useWithdrawHeld, WithdrawVault } from '../../shared/vault/WithdrawVault';
@@ -56,25 +60,7 @@ export function VaultPage() {
   const chain = book.chain;
   const diamond = book.diamond;
   const account = book.account;
-  const offers = useOwnRead(['home', 'offers'], (c) => readOpenOffers(c, diamond, account), { enabled: chain !== null });
-  // The holdings read waits for the position sources to settle (an answer or
-  // a failure), so a slow position read is never mistaken for none.
-  const bookSettled = book.read.data !== null || book.read.state === 'failed';
-  const offersSettled = offers.data !== null || offers.state === 'failed';
-  const loans = [...(book.loans.data?.rows ?? []).map((r) => r.loan), ...(book.ended.data?.rows ?? []).map((r) => r.loan)];
-  const offerRows = offers.data?.rows ?? [];
-  const positionsComplete =
-    book.loans.data !== null && book.ended.data !== null && offers.data !== null && book.loans.data.complete && book.ended.data.complete && offers.data.complete;
-  const sources = positionAssets(loans, offerRows, positionsComplete);
-  const sig = [
-    ...sources.erc20.map((e) => `${e.asset}:${e.source}`),
-    ...sources.nfts.map((n) => `${n.asset}:${n.tokenId}:${n.source}`),
-    ...sources.loanIds.map((id) => `loan:${id}`),
-    String(positionsComplete),
-  ].join(',');
-  const holdings = useOwnRead(['vault', 'holdings', diamond, sig], (c) => readVaultHoldings(c, diamond, account, sources), {
-    enabled: chain !== null && bookSettled && offersSettled,
-  });
+  const { holdings, offers } = useVaultHoldings(book);
   const slots = useOwnRead(['vault', 'slotCapital', diamond], (c) => readSlotCapital(c, diamond, account), { enabled: chain !== null });
   const lent = (book.loans.data?.rows ?? []).filter((r) => !r.borrowerSide).map((r) => r.loan);
   const vpfi = usePlatformToken(chain).read;
@@ -84,34 +70,51 @@ export function VaultPage() {
   const create = useCreateVaultHeld();
   const deposit = useDepositHeld();
   const withdraw = useWithdrawHeld();
-  const withdrawRef = useRef<HTMLElement>(null);
+  const depositButton = useRef<HTMLButtonElement>(null);
+  const depositHeading = useRef<HTMLHeadingElement>(null);
+  const withdrawHeading = useRef<HTMLHeadingElement>(null);
   const openWithdraw = (s: WithdrawSubject) => {
     withdraw.open(s);
     // The panel sits above the list: bring it into view on a phone.
-    requestAnimationFrame(() => withdrawRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    requestAnimationFrame(() => withdrawHeading.current?.focus());
   };
   const paused = useOwnRead(['vault', 'paused', diamond], (c) => readPaused(c, diamond), { enabled: chain !== null, perBlock: true });
   // PLT-071: depositing is never asked for the Terms (#4242). A deposit only
   // moves the wallet's own money into its own vault and opens no position;
   // the Terms are asked at the step that opens one.
-  const openDeposit = () => deposit.setOpen(true);
+  const openDeposit = () => {
+    deposit.setOpen(true);
+    requestAnimationFrame(() => depositHeading.current?.focus());
+  };
+  const closeDeposit = () => {
+    deposit.setOpen(null);
+    requestAnimationFrame(() => depositButton.current?.focus());
+  };
   const [showAll, setShowAll] = useState(false);
   const positionsFailed = book.read.state === 'failed' || offers.state === 'failed';
 
   const decimals = (a: Hex) => meta?.[a.toLowerCase()]?.decimals ?? null;
   const shown = data ? shownRows(data.rows, decimals, showAll) : { rows: [], hidden: 0 };
-  const vaultPage = PAGES.find((p) => p.path === '/vault');
-  const currentVault = vaultPage ? currentAppHref(vaultPage, {}) : null;
-
   return (
     <main className="page vault" aria-labelledby="vault-title">
-      <h1 id="vault-title">{text('vault.title')}</h1>
+      <header className="workspace-heading vault-heading">
+        <h1 id="vault-title"><PlaceIcon place="/vault" size={27} />{text('vault.title')}</h1>
+        {served && chain && own && !deposit.held && paused.data !== true && frozen !== 'flagged' && (
+          <button ref={depositButton} type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-open">
+            {text('vaultDeposit.open')}
+          </button>
+        )}
+      </header>
       {!connected && <p className="tier-b">{text('vault.connectPrompt')}</p>}
       {connected && !served && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {served && chain && own && (
         <>
           <FrozenNotice state={frozen} />
           <OwnStamp reads={[holdings, book.read, offers]} />
+          <nav className="section-jumps" aria-label={text('vault.sectionLinks')}>
+            {data && data.vault !== null && <Link to="#vault-holdings">{text('vault.holdingsTitle')}</Link>}
+            <Link to="#vault-safety">{text('safety.cardTitle')}</Link>
+          </nav>
           {data === null && holdings.state !== 'failed' && <p className="tier-b">{text('vault.reading')}</p>}
           {holdings.state === 'failed' && data === null && (
             <p className="tier-a" data-testid="vault-failed">
@@ -138,42 +141,21 @@ export function VaultPage() {
             </section>
           )}
           <EscapeNotice chain={chain} account={own.account} />
-          <section className="home-section" aria-labelledby="vault-deposit" data-testid="vault-deposit">
-            <h2 id="vault-deposit">{text('vaultDeposit.formTitle')}</h2>
-            {deposit.held ? (
-              <DepositVault chain={chain} own={own} onClose={() => deposit.setOpen(null)} />
-            ) : paused.data === true ? (
-              <p className="tier-a" data-testid="vault-deposit-paused">
-                {text('vaultDeposit.paused')}
-              </p>
-            ) : frozen === 'flagged' ? (
-              <p className="tier-a">{text('vaultDeposit.flagged')}</p>
-            ) : (
-              <>
-                <p className="tier-b">{text('vaultDeposit.lead')}</p>
-                <button type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-open">
-                  {text('vaultDeposit.open')}
-                </button>
-              </>
-            )}
-          </section>
+          {deposit.held && (
+            <section className="home-section" aria-labelledby="vault-deposit" data-testid="vault-deposit">
+              <h2 id="vault-deposit" ref={depositHeading} tabIndex={-1}>{text('vaultDeposit.formTitle')}</h2>
+              <DepositVault chain={chain} own={own} onClose={closeDeposit} />
+            </section>
+          )}
+          {!deposit.held && paused.data === true && (
+            <p className="tier-a" data-testid="vault-deposit-paused">{text('vaultDeposit.paused')}</p>
+          )}
+          {!deposit.held && paused.data !== true && frozen === 'flagged' && <p className="tier-a">{text('vaultDeposit.flagged')}</p>}
           {data !== null && data.vault !== null && (
             <>
-              <section className="home-section" aria-labelledby="vault-address">
-                <h2 id="vault-address">{text('vault.address')}</h2>
-                <p className="vault-address">
-                  <code data-testid="vault-address-value">{data.vault}</code>
-                </p>
-                <p>
-                  <a href={`${chain.blockExplorer}/address/${data.vault}`} target="_blank" rel="noreferrer">
-                    {text('vault.explorer')}
-                  </a>
-                </p>
-                <p className="tier-a">{text('vault.ownNote')}</p>
-              </section>
               {withdraw.subject !== null && (
-                <section className="home-section" aria-labelledby="vault-withdraw" data-testid="vault-withdraw" ref={withdrawRef}>
-                  <h2 id="vault-withdraw">{text('vaultWithdraw.formTitle')}</h2>
+                <section className="home-section" aria-labelledby="vault-withdraw" data-testid="vault-withdraw">
+                  <h2 id="vault-withdraw" ref={withdrawHeading} tabIndex={-1}>{text('vaultWithdraw.formTitle')}</h2>
                   <WithdrawVault
                     key={`${withdraw.subject.standard}:${withdraw.subject.asset}:${withdraw.subject.tokenId}`}
                     chain={chain}
@@ -183,11 +165,11 @@ export function VaultPage() {
                   />
                 </section>
               )}
-              {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
-                <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
-              )}
-              <section className="home-section" aria-labelledby="vault-holdings">
-                <h2 id="vault-holdings">{text('vault.holdingsTitle')}</h2>
+              <section className="home-section portfolio-panel" aria-labelledby="vault-holdings">
+                <div className="vault-heading vault-holdings-heading">
+                  <SectionHeading id="vault-holdings">{text('vault.holdingsTitle')}</SectionHeading>
+                  <WhyLink summaryKey="vault.whySummary" detailKey="vault.why" contextId="vault-holdings" />
+                </div>
                 {positionsFailed && <p className="tier-a">{format('vault.positionsFailed', { reason: book.read.error ?? offers.error ?? '' })}</p>}
                 {!positionsFailed && !data.positionsComplete && <p className="tier-a">{text('vault.positionsIncomplete')}</p>}
                 {!data.listComplete && <p className="tier-a">{text('vault.listIncomplete')}</p>}
@@ -243,9 +225,17 @@ export function VaultPage() {
                   </div>
                 )}
                 <p className="tier-b">{text('vault.discoveryNote')}</p>
-                <WhyLink summaryKey="vault.whySummary" detailKey="vault.why" />
               </section>
-              {data.vault !== null && <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />}
+              {book.loans.data !== null && (slots.data !== null || slots.state === 'failed') && (
+                <BalanceLines lines={balanceLines(data.rows, slots.data, { loans: lent, complete: book.loans.data.complete })} meta={meta} slotsError={slots.data === null ? (slots.error ?? '') : null} slotsPartial={slots.data !== null && !slots.data.complete} />
+              )}
+              <DisclosureCard id="vault-address" title={text('vault.address')}>
+                <p className="vault-address">
+                  <AddressActions address={data.vault} explorer={chain.blockExplorer} full testId="vault-address-value" />
+                </p>
+              </DisclosureCard>
+              <p className="tier-a">{text('vault.ownNote')}</p>
+              <UnrecognisedItems chain={chain} account={account} action={(i) => <RecoverLink item={i} />} />
             </>
           )}
           {/* Read on its own facts, never behind holdings discovery, so a failed
@@ -257,14 +247,6 @@ export function VaultPage() {
           )}
           <SafetyCard own={own} chain={chain} />
           <VaultCodeSection own={own} chain={chain} />
-          {currentVault !== null && (
-            <p className="tier-b" data-testid="vault-next">
-              {text('vault.nextSlices')}{' '}
-              <a href={currentVault} target="_blank" rel="noreferrer">
-                {text('vault.openCurrent')}
-              </a>
-            </p>
-          )}
         </>
       )}
     </main>
@@ -384,9 +366,8 @@ function BalanceLines({
 }) {
   const { text, format } = useCopy();
   if (lines.length === 0 && slotsError === null) return null;
-  return (
-    <section className="home-section" aria-labelledby="vault-balances" data-testid="vault-balances">
-      <h2 id="vault-balances">{text('vault.balancesTitle')}</h2>
+  const body = (
+    <>
       <p className="tier-b">{text('vault.balancesLead')}</p>
       {slotsError !== null && <p className="tier-a">{format('vault.balancesSlotsFailed', { reason: slotsError })}</p>}
       {slotsPartial && <p className="tier-a">{text('vault.balancesSlotsPartial')}</p>}
@@ -419,6 +400,18 @@ function BalanceLines({
           );
         })}
       </ul>
+    </>
+  );
+  const title = text('vault.balancesTitle');
+  const needsAttention = slotsError !== null || slotsPartial ||
+    lines.some((line) => line.free === null || line.waiting === null || line.waiting > 0n || line.inLoansPartial);
+  if (!needsAttention) {
+    return <DisclosureCard id="vault-balances" title={title}>{body}</DisclosureCard>;
+  }
+  return (
+    <section className="home-section portfolio-panel" aria-labelledby="vault-balances" data-testid="vault-balances">
+      <h2 id="vault-balances">{title}</h2>
+      {body}
     </section>
   );
 }

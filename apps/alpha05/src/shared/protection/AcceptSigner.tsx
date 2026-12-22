@@ -114,7 +114,7 @@ export function AcceptSigner({ accountParam, chainParam }: { accountParam: strin
       {valid && (
         <>
           <p className="tier-a">{format('signer.acceptLead', { chain: linkChain.name })}</p>
-          <FullAddress address={account} testId="signer-accept-account" />
+          <FullAddress address={account} explorer={linkChain.blockExplorer} testId="signer-accept-account" />
           <p className="tier-b">{text('signer.powers')}</p>
           <p className="tier-b">{text('signer.limits')}</p>
         </>

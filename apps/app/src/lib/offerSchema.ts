@@ -1,4 +1,3 @@
-import { defaultGraceSeconds, formatGraceSeconds } from './grace';
 import { isTooPrecise, parseExactUnits } from './format';
 import { AssetType } from './types';
 
@@ -818,14 +817,4 @@ export function toRefinanceOfferPayload(
     // #4734 — a term, never a due-by date.
     dueBy: 0n,
   };
-}
-
-/**
- * Human-readable grace period derived from loan duration. Matches the
- * buckets enforced by `LibVaipakam` on-chain.
- */
-export function gracePeriodLabel(days: number): string {
-  // Derived from the SAME table the submit-time grace gate uses — the
-  // shown grace and the enforced grace can't drift apart.
-  return formatGraceSeconds(defaultGraceSeconds(days));
 }

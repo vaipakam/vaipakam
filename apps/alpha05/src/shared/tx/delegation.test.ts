@@ -30,10 +30,14 @@ import { requireKnownDelegation, UnknownDelegation } from './delegation';
 import { refusalFromError } from '../eligibility/refusal';
 import { signMessageFor, signTypedDataFor } from './walletGuard';
 import { sendWrite } from './send';
+import { KNOWN_DELEGATORS } from '../../chain/knownDelegators';
+import { getAddress } from 'viem';
 
 const A = '0x00000000000000000000000000000000000000aa' as const;
 const D = '0x1111111111111111111111111111111111111111' as const;
 const E = '0x2222222222222222222222222222222222222222' as const;
+// MetaMask's EIP-7702 smart account delegate (delegation framework 1.3.0).
+const MM = '0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B' as const;
 const designator = (d: string) => `0xef0100${d.slice(2)}` as `0x${string}`;
 
 function memoryStore(): DelegationStore & { data: Map<string, string> } {
@@ -63,10 +67,23 @@ describe('#3434: reading a delegation from the code', () => {
     expect(delegateFromCode(`0xef0101${D.slice(2)}`)).toBeNull();
   });
   it('is unknown until confirmed, confirmed for the same delegate, unknown again when it changes', () => {
-    expect(delegationState(designator(D), null)).toEqual({ kind: 'unknown', delegate: D, confirmed: null });
-    expect(delegationState(designator(D), D)).toEqual({ kind: 'confirmed', delegate: D });
-    expect(delegationState(designator(E), D)).toEqual({ kind: 'unknown', delegate: E, confirmed: D });
-    expect(delegationState('0x', D)).toEqual({ kind: 'none' });
+    expect(delegationState(designator(D), null, 84532)).toEqual({ kind: 'unknown', delegate: D, confirmed: null });
+    expect(delegationState(designator(D), D, 84532)).toEqual({ kind: 'confirmed', delegate: D });
+    expect(delegationState(designator(E), D, 84532)).toEqual({ kind: 'unknown', delegate: E, confirmed: D });
+    expect(delegationState('0x', D, 84532)).toEqual({ kind: 'none' });
+  });
+  it("names a wallet provider's own smart account on a listed network, still unconfirmed until confirmed, and nowhere else", () => {
+    expect(delegationState(designator(MM), null, 84532)).toEqual({ kind: 'wallet', delegate: MM, provider: 'MetaMask', confirmed: false });
+    expect(delegationState(designator(MM), MM, 84532)).toEqual({ kind: 'wallet', delegate: MM, provider: 'MetaMask', confirmed: true });
+    expect(delegationState(designator(MM.toLowerCase() as `0x${string}`), null, 1)).toMatchObject({ kind: 'wallet', provider: 'MetaMask' });
+    // A network the provider's deployments do not list: the strong warning.
+    expect(delegationState(designator(MM), null, 999999)).toEqual({ kind: 'unknown', delegate: MM, confirmed: null });
+  });
+  it('lists only checksummed delegates, each on at least one network', () => {
+    for (const k of KNOWN_DELEGATORS) {
+      expect(getAddress(k.delegate)).toBe(k.delegate);
+      expect(k.chainIds.length).toBeGreaterThan(0);
+    }
   });
   it('keeps a confirmation per network and wallet, under the erasable prefix', () => {
     const store = memoryStore();
@@ -133,6 +150,15 @@ describe('#3434: no signature or send from a wallet delegated to a contract not 
       off();
     }
     expect(heard).toEqual([{ chainId: 84532, account: A, kind: 'unread' }]);
+  });
+  it("stops a wallet provider's own smart account until it is confirmed once, then signs", async () => {
+    wallet.code = designator(MM);
+    await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).rejects.toBeInstanceOf(UnknownDelegation);
+    expect(calls.signMessage).not.toHaveBeenCalled();
+    confirmDelegate(84532, A, MM);
+    await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).resolves.toBe('0xsig');
+    const store = memoryStore();
+    await expect(requireKnownDelegation(async () => designator(MM), 999999, A, store)).rejects.toBeInstanceOf(UnknownDelegation);
   });
   it('lets a plain key wallet sign, and does not stop a step on a failed read', async () => {
     await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).resolves.toBe('0xsig');

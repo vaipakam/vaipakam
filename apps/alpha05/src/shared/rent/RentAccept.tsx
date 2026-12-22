@@ -379,6 +379,7 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
         />
       ) : (
         <ActionFlow
+          finishOptions={{ collapseReceipt: true }}
           tx={tx}
           publicQueue
           identity={identity}

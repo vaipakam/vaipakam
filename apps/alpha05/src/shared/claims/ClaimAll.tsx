@@ -144,17 +144,19 @@ export function ClaimAll({
     });
   };
 
+  // The claim summary already reports loading and verified empty states.
+  if (!held && list.error === null && legs.length === 0 && (data === null || data.gaps.length === 0)) return null;
+
   return (
-    <section className="home-section" aria-labelledby="claims-all">
+    <section className="home-section claim-all" aria-labelledby="claims-all">
       <h2 id="claims-all">{text('claimAll.sectionTitle')}</h2>
       {payouts !== null && <OwnStamp reads={[list]} />}
-      {data === null && list.state !== 'failed' && <p className="tier-b">{text('claimAll.reading')}</p>}
-      {list.state === 'failed' && data === null && (
+      {list.error !== null && (
         <p className="tier-a" data-testid="claim-all-failed">
           {format('claimAll.failed', { reason: list.error ?? '' })}
         </p>
       )}
-      {data !== null && legs.length === 0 && !held && (
+      {data !== null && list.error === null && legs.length === 0 && !held && (
         <p className="tier-b home-empty" data-testid="claim-all-empty">
           {text(data.gaps.length === 0 ? 'claimAll.empty' : 'claimAll.emptyGaps')}
         </p>

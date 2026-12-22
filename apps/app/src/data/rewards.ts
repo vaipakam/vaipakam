@@ -13,6 +13,7 @@ import {
   type Address,
   type PublicClient,
 } from 'viem';
+import { isMissingSelectorError } from '../contracts/preflights';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
@@ -120,10 +121,13 @@ export async function previewClaimOutcome(
       if (NOTHING_OWED_REVERTS.has(name)) return { paid: 0n, runs: false };
       throw new ClaimPreviewUnavailable(name);
     }
+    // Empty return data is not the Diamond's answer (an unrouted selector
+    // reverts FunctionDoesNotExist), so it says nothing about what is owed:
+    // unknown, never "nothing owed" (#4641).
     const zero =
       err instanceof BaseError &&
       err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null;
-    if (zero) return { paid: 0n, runs: false };
+    if (zero) throw new ClaimPreviewUnavailable('ZeroData');
     throw err;
   }
   // The entry cannot return: it reverts by construction. A return means the
@@ -135,10 +139,10 @@ export async function previewClaimOutcome(
  * #2489 r2 — the VPFI set aside for this wallet (`getSanctionsHeldReward`),
  * read on its OWN: the combined claim's preview can be unavailable (an
  * exhausted pool, a held staging page) exactly when this balance is the part
- * the wallet can still take, through `claimHeldInteractionRewards`. A revert or
- * empty answer (the view absent on this chain) reads as zero; a transport
- * failure throws, so the card never claims there is nothing when it could not
- * check.
+ * the wallet can still take, through `claimHeldInteractionRewards`. Null only
+ * where the Diamond answers that it has no such view (not on this network:
+ * no line is shown); any other failure throws, so the card never claims there
+ * is nothing when it could not check (#4641).
  */
 export function useHeldReward() {
   const { readChain, address } = useActiveChain();
@@ -151,14 +155,14 @@ export function useHeldReward() {
   });
 }
 
-/** The read behind {@link useHeldReward}: the wallet's held balance; zero for
- *  a revert or empty answer (the view absent on this chain); a transport
+/** The read behind {@link useHeldReward}: the wallet's held balance; null
+ *  only for a confirmed missing route (not on this network); any other
  *  failure throws. Pure over its client, for the tests. */
 export async function readHeldReward(
   client: Pick<PublicClient, 'readContract'>,
   diamond: Address,
   user: Address,
-): Promise<bigint> {
+): Promise<bigint | null> {
   try {
     const [held] = (await client.readContract({
       address: diamond,
@@ -168,21 +172,21 @@ export async function readHeldReward(
     })) as readonly [bigint, bigint];
     return held;
   } catch (err) {
-    const isRevert =
-      err instanceof BaseError &&
-      (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-        err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-    if (isRevert) return 0n;
+    // Only a confirmed missing route is absent (null): the held balance is
+    // not on this network and the card shows no line for it, never a zero.
+    // Any other failure, a revert included, is unknown and rethrows (#4641).
+    if (isMissingSelectorError(err)) return null;
     throw err;
   }
 }
 
 /**
  * #1787 — the claim window (`getRewardClaimWindow`): the part of the wallet's
- * reward entries a claim made now reads. Null where the Diamond answers with
- * a revert or no data (it predates the window, and its claim reads every
- * entry); a transport failure throws, so the card never reports a window it
- * did not read.
+ * reward entries a claim made now reads. Null only where the Diamond
+ * answers that it has no such view (it predates the window, and its claim
+ * reads every entry; no window line is shown and no figure is drawn from
+ * it); any other failure throws, so the card never reports a window it did
+ * not read (#4641).
  */
 export async function readClaimWindow(
   client: Pick<PublicClient, 'readContract'>,
@@ -198,11 +202,8 @@ export async function readClaimWindow(
     })) as readonly [bigint, bigint, bigint, bigint];
     return { from, to, total };
   } catch (err) {
-    const isRevert =
-      err instanceof BaseError &&
-      (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-        err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-    if (isRevert) return null;
+    // Only a confirmed missing route means "predates the window" (#4641).
+    if (isMissingSelectorError(err)) return null;
     throw err;
   }
 }
@@ -231,7 +232,9 @@ export function useInteractionRewards() {
     enabled: Boolean(address) && Boolean(publicClient),
     // RPC read-diet PR A — receipt + focus + push + 180s net (§4.1.2).
     refetchInterval: signalAware(60_000),
-    queryFn: async (): Promise<RewardsSnapshot> => {
+    // Null = interaction rewards are not on this network (a confirmed
+    // missing route): the card is hidden, never a zero (#4641, Security).
+    queryFn: async (): Promise<RewardsSnapshot | null> => {
       try {
         const [outcome, claimability, window] = await Promise.all([
           previewClaimOutcome(publicClient!, readChain.diamondAddress, address!),
@@ -249,15 +252,12 @@ export function useInteractionRewards() {
           ...windowFields(outcome, window),
         };
       } catch (err) {
-        // Only a REVERT/zero-data means "rewards facet absent on this
-        // chain" → the quiet empty state. A transport failure is NOT
-        // "no rewards" — rethrow so the card shows unavailable instead
-        // of telling a user with claimable VPFI there's nothing.
-        const isRevert =
-          err instanceof BaseError &&
-          (err.walk((e) => e instanceof ContractFunctionRevertedError) !== null ||
-            err.walk((e) => e instanceof ContractFunctionZeroDataError) !== null);
-        if (isRevert) return { pending: 0n, waiting: false, movesOnOnly: false };
+        // Only a confirmed missing route means "rewards facet absent on
+        // this chain" → null, and the card is hidden: it never says
+        // "nothing to claim" for a feature this network does not have. Any
+        // other failure, a revert included (#4641), is NOT "no rewards" —
+        // rethrow so the card shows unavailable.
+        if (isMissingSelectorError(err)) return null;
         throw err;
       }
     },

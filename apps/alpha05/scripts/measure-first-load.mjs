@@ -8,7 +8,8 @@
  * everything else arrives with the page that needs it. This prints each of
  * those files and their total, raw, gzip and brotli, and the contract ABI
  * chunks the build holds (the shared error and event list, the Diamond's
- * whole ABI, and any other chunk with "abi" in its name), whether the first
+ * whole ABI, and any other chunk whose name has "abi" as a word of its own,
+ * see `isAbiChunk`), whether the first
  * screen loads them or not. A facet's own ABI travels inside the chunk of the
  * code that reads it, so the ABI literals inside each other first-screen file
  * are measured too (`inlineAbi`): what the first screen pays for ABIs is the
@@ -58,6 +59,16 @@ export function firstLoadAssets(html) {
  *  compiles to `JSON.parse(`[{"type":"function",...}]`)`. */
 const ABI_LITERAL = /JSON\.parse\(`(\[\{"type":"(?:function|error|event|constructor|fallback|receive)"[^`]*\])`\)/g;
 
+/** Whether a built file is a named ABI chunk (`abi-shared-<hash>.js`,
+ * `abi-diamond-<hash>.js`): "abi" as a word of the file name, never as
+ * letters inside another word. A bare substring test also took
+ * `CapabilityContext-<hash>.js` ("Cap-abi-lity"), and so counted the whole
+ * capability service as ABI bytes (#4595). */
+export function isAbiChunk(file) {
+  const base = file.split('/').pop();
+  return /(^|[-_.])abi([-_.]|$)/i.test(base);
+}
+
 /** The ABI literals of one chunk, joined, or null when it has none. */
 export function inlineAbiText(code) {
   const found = [...code.matchAll(ABI_LITERAL)].map((m) => m[1]);
@@ -76,14 +87,14 @@ function main() {
   });
   const firstSet = new Set(first.map((f) => f.file));
   const abi = readdirSync(join(dist, 'assets'))
-    .filter((f) => f.endsWith('.js') && /abi/i.test(f))
+    .filter((f) => f.endsWith('.js') && isAbiChunk(f))
     .sort()
     .map((f) => {
       const file = `assets/${f}`;
       return { file, firstLoad: firstSet.has(file), ...sizes(readFileSync(join(dist, file))) };
     });
   const inline = first
-    .filter((f) => f.file.endsWith('.js') && !/abi/i.test(f.file))
+    .filter((f) => f.file.endsWith('.js') && !isAbiChunk(f.file))
     .flatMap((f) => {
       const text = inlineAbiText(readFileSync(join(dist, f.file), 'utf8'));
       return text === null ? [] : [{ file: f.file, ...sizes(Buffer.from(text)) }];

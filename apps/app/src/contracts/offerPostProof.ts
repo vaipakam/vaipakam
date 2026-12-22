@@ -38,6 +38,7 @@ import {
   type OfferStake,
   type VaultProof,
 } from '@vaipakam/lib/offerPostCommitment';
+import { assertFiguresReadThroughWallet, type ReadGeneration } from '../chainOnly/walletReads';
 import { DIAMOND_ABI_VIEM } from './diamond';
 import { PREVIEW_VALID_UNTIL } from './txDeadline';
 
@@ -82,6 +83,8 @@ export async function creatorVaultAddress(
 }
 
 export interface SignPostInput {
+  /** The step's starting point (`beginFlow()`), read before its first read. */
+  flow: ReadGeneration;
   walletClient: WalletClient;
   owner: Address;
   chainId: number;
@@ -105,6 +108,7 @@ export async function signOfferPostProof(input: SignPostInput): Promise<VaultPro
     input.takeoverLoanId,
   );
   const td = signatureProofTypedData(c, input.chainId, input.vault);
+  assertFiguresReadThroughWallet(input.walletClient, input.flow);
   const sig = (await input.walletClient.signTypedData({
     ...(td as unknown as Parameters<WalletClient['signTypedData']>[0]),
     account: input.owner,
@@ -125,6 +129,7 @@ export async function signOfferPostPermitProof(input: SignPostInput): Promise<Va
     input.takeoverLoanId,
   );
   const td = permitProofTypedData(c, input.chainId, input.vault);
+  assertFiguresReadThroughWallet(input.walletClient, input.flow);
   const sig = (await input.walletClient.signTypedData({
     ...(td as unknown as Parameters<WalletClient['signTypedData']>[0]),
     account: input.owner,

@@ -181,3 +181,38 @@ describe('#2726 assertTokenScreenLive', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('in the chain-only copy (#4431)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const targets = [{ key: 'loanAsset' as const, address: TOKEN_A }];
+
+  it('never calls the check and holds an opening step back with the copy wording', async () => {
+    vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(
+      assertTokenScreenLive({
+        chainId: MAINNET,
+        targets,
+        reviewed: { loanAsset: 'clean' },
+        queryClient: new QueryClient(),
+      }),
+    ).rejects.toThrow(copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegLoanAsset));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('holds an opening step back on a network the hosted screen does not cover, too', async () => {
+    vi.stubEnv('VITE_BUILD_MODE', 'chain-only');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await expect(
+      assertTokenScreenLive({
+        chainId: TESTNET,
+        targets,
+        reviewed: {},
+        queryClient: new QueryClient(),
+      }),
+    ).rejects.toThrow(copy.tokenSecurity.copyGateNotRun(copy.offerFlow.securityLegLoanAsset));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});

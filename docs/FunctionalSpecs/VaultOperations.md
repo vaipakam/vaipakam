@@ -84,7 +84,7 @@ The functional summaries below retain that precedence.
 
 - The platform classifies each outflow and records its asset, quantity,
   destination, reason, and associated position. The vault checks the outcome
-  independently. Treasury, backstop, marketplace, listing conduit, order
+  independently. Treasury, marketplace, listing conduit, order
   protocol, and price-guard addresses are fixed in its code; changing one
   requires delayed vault code. Launch checks refuse endpoint mismatches, including a conduit key resolving
   to a different conduit. The treasury has one source: the vault code, not a
@@ -307,8 +307,7 @@ The functional summaries below retain that precedence.
   so before the request.
 - **Who may act on a position is its holder's manager (#3526).** Claims,
   collateral withdrawal and top-ups, swap-to-repay, consolidation, listing
-  cancellation, per-loan keeper choices, refinance and extension consent,
-  and a backstop opt-in all accept the holder or, once the holder was
+  cancellation, per-loan keeper choices, and refinance and extension consent accept the holder or, once the holder was
   replaced, its new wallet, and never the old wallet. Consent the old wallet
   gave stops counting. The caller pays with its own funds, and proceeds go to
   the position's holder account. A repayment is refused to the lender side,
@@ -316,7 +315,7 @@ The functional summaries below retain that precedence.
 - **A replaced account's open offers can only be cancelled.** They can never
   be accepted, so the new wallet may cancel them (and recover their escrow
   under the payout rules), but neither wallet may change their terms or
-  amount, stage them for a sale or a backstop, or attach a refinance payoff
+  amount, stage them for a sale, or attach a refinance payoff
   permit. An owner-proposed replacement
   is cancelled by a lock. While a signer holds a lock, only a signer can
   cancel the replacement; the owner alert states that restriction.
@@ -613,9 +612,33 @@ are authoritative, including the now approved eighth section.
 Additional sources: [November 19](../ReleaseNotes/ReleaseNotes-2026-11-19.md)
 for claim routing and position authority; [November 20](../ReleaseNotes/ReleaseNotes-2026-11-20.md)
 for the optional recovery-address claim. The [November 22](../ReleaseNotes/ReleaseNotes-2026-11-22.md)
-closing-mode rules are in the [platform specification](ProjectDetailsREADME.md#closing-mode-and-backstop-exposure).
+closing-mode rules are in the [platform specification](ProjectDetailsREADME.md#closing-mode-and-retirement-of-treasury-lending).
 
 Additional sources: [November 29](../ReleaseNotes/ReleaseNotes-2026-11-29.md),
 [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md),
 [December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md), and
 [December 3](../ReleaseNotes/ReleaseNotes-2026-12-03.md).
+
+## Measured credits, creation and safety gates
+
+A transfer into the owner's registered vault books what actually arrived.
+Only value the owner may withdraw also increases free balance. A parked leg
+remains reserved and its payment record distinguishes arrival from waiting.
+Own vault repayments and additions follow the holder delay and lock rules
+in [Borrowing Operations](BorrowingOperations.md#repayment-sources-and-effective-deadlines).
+
+New vaults refuse invalid owners including protocol addresses, vaults and
+the zero address. Public creation pauses, but an otherwise valid platform
+payment may create its caller's vault during a pause. Existing vaults can
+still receive allowed settlements. The later missing-payee holding change
+is separate. A vault's orders are not fillable while the pause is active
+or unread. They resume under their own validity rules after restart.
+
+A version request rechecks the version's completed code wait at application.
+A waiting pin lapses if its target is revoked, allowing a new request.
+Clawback refuses a flagged owner, trigger or recovery recipient, preserving
+outage liveness for wallets never confirmed flagged. A recovered-account
+sweep refuses an unread configured screen as well as a flagged participant.
+Clawback, sweep and an escape paying a recovery address check the owner's
+own listing and screen the fixed recovery destination separately. An absent
+recovery address names when the pending one becomes effective, if any.

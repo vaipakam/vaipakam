@@ -13,6 +13,7 @@ import {
   loadPendingAlertRequest,
   newAlertRequest,
   pendingExpiresAt,
+  pendingRequestObsolete,
   signAndSendAlertRequest,
   type AlertServiceAnswer,
 } from './alertRequest';
@@ -255,5 +256,41 @@ describe('a kept save the agent refused Push for (#3836)', () => {
     });
     // The refused request's reference is not kept, so a finish reports none.
     expect(outcome).toEqual({ push: 'unavailable', pushRefusalReference: null });
+  });
+});
+
+describe('a kept request made under an older signed text (#4888)', () => {
+  afterEach(() => localStorage.clear());
+
+  it('stamps a new request with its kind\'s current text version', () => {
+    expect(pendingRequestObsolete(linkRequest())).toBe(false);
+    const set = newAlertRequest('set-phrase', WALLET, CHAIN, '/telegram/phrase', {}, () => 'x', undefined, NOW);
+    expect(set.textVersion).toBe(2);
+    expect(pendingRequestObsolete(set)).toBe(false);
+  });
+
+  it('reads a request kept before versions were recorded as version 1', () => {
+    // A link's text has not changed: its old kept request still finishes.
+    const { textVersion: _l, ...oldLink } = linkRequest();
+    expect(pendingRequestObsolete(oldLink)).toBe(false);
+    // The phrase texts changed with the marker: an old kept one cannot.
+    const set = newAlertRequest('set-phrase', WALLET, CHAIN, '/telegram/phrase', {}, () => 'x', undefined, NOW);
+    const { textVersion: _s, ...oldSet } = set;
+    expect(pendingRequestObsolete(oldSet)).toBe(true);
+    expect(pendingRequestObsolete({ kind: 'clear-phrase' })).toBe(true);
+  });
+
+  it('keeps an obsolete request loadable (to be discarded) but never signs or sends it', async () => {
+    const set = newAlertRequest('set-phrase', WALLET, CHAIN, '/telegram/phrase', {}, () => 'x', undefined, NOW);
+    const { textVersion: _s, ...oldSet } = set;
+    localStorage.setItem(`vaipakam.alerts.pendingRequest.v1.${CHAIN}.${WALLET.toLowerCase()}`, JSON.stringify(oldSet));
+    const kept = loadPendingAlertRequest(CHAIN, WALLET, NOW + 60);
+    expect(kept).not.toBeNull();
+    expect(pendingRequestObsolete(kept!)).toBe(true);
+    const signMessage = vi.fn(async () => '0xsig');
+    const send = vi.fn(async () => answer(200));
+    await expect(signAndSendAlertRequest(kept!, signMessage, send, 'resume')).rejects.toThrow();
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 });

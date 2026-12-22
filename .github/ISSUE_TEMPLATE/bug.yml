@@ -79,6 +79,12 @@ body:
       placeholder: "Browser + version, wallet (MetaMask / Rabby), connected chain, frontend commit hash from the footer."
 
   - type: textarea
+    id: root_check
+    attributes:
+      label: Root cause and root check (if known)
+      description: "Optional for the reporter; the fix's pull request fills it in (AGENTS.md, Root fix first). Where does the bug come from, which other paths reach the same root, and can one fix there cover them all?"
+
+  - type: textarea
     id: extra
     attributes:
       label: Additional context

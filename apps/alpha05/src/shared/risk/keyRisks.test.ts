@@ -18,8 +18,8 @@ describe('key risks (#3661)', () => {
     expect(rentalRiskKey('owner')).not.toBe(rentalRiskKey('renter'));
   });
   it('states the owner-approved short list in its order, and the further points', () => {
-    expect(KEY_RISKS).toHaveLength(6);
-    expect(copyEntry(KEY_RISKS[0]!).text).toMatch(/^You can lose some or all of your funds/);
+    expect(KEY_RISKS).toEqual(['keyRisks.lend', 'keyRisks.borrow', 'keyRisks.software', 'keyRisks.lose', 'keyRisks.wallet', 'keyRisks.advice']);
+    expect(copyEntry('keyRisks.lose').text).toMatch(/^You can lose some or all of your funds/);
     expect(copyEntry('keyRisks.lend').text).toContain('If it cannot be sold, you receive the collateral itself');
     // Terms version 4 (owner decision 2026-11-19): the lending line states
     // the lock-up first, and the list stays at six.

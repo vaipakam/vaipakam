@@ -6,7 +6,9 @@ import { assetName, type TokenMetaMap } from '../reads/tokens';
 import { useOwnRead } from '../reads/useOwnRead';
 import { useStoredValue } from '../tx/txStore';
 import { FormField } from '../ui/FormField';
-import { DEFAULT_BORROW_NOW, parseBorrowNow, type BorrowNowError, type BorrowNowField, type BorrowNowInput, type BorrowNowTerms } from './borrowNow';
+import { useNow } from '../ui/useNow';
+import { formatUtc } from '../ui/format';
+import { DEFAULT_BORROW_NOW, dateTerm, lastStart, parseBorrowNow, type BorrowNowError, type BorrowNowField, type BorrowNowInput, type BorrowNowTerms } from './borrowNow';
 
 type Hex = `0x${string}`;
 
@@ -51,6 +53,9 @@ export function BorrowNowForm({ chain, lending, collateral, meta, disabled, onRe
     lendDecimals !== null && collDecimals !== null && maxDays !== null
       ? parseBorrowNow(input, lending, collateral, { lending: lendDecimals, collateral: collDecimals }, maxDays)
       : null;
+  const now = useNow();
+  const cutoff = parsed?.ok ? lastStart(parsed.terms) : null;
+  const expired = input.date !== undefined && (input.dueBy === undefined || (cutoff !== null && cutoff * 1000n < BigInt(now)));
   const errors = parsed && !parsed.ok ? parsed.errors : {};
 
   const errorText = (field: BorrowNowField, e: BorrowNowError | undefined): string | null => {
@@ -98,14 +103,37 @@ export function BorrowNowForm({ chain, lending, collateral, meta, disabled, onRe
       onSubmit={(e) => {
         e.preventDefault();
         setAsked(true);
-        if (parsed && parsed.ok) onReview(parsed.terms);
+        if (parsed && parsed.ok && !expired) onReview(parsed.terms);
       }}
     >
       <h3 id="borrownow-form-title">{text('borrowNow.formTitle')}</h3>
       <p className="tier-a">{text('borrowNow.lead')}</p>
       {field('amount', format('borrowNow.amountLabel', { symbol: lend }), text('borrowNow.amountHint'), input.amount, (v) => set({ amount: v }))}
       {field('collateral', format('borrowNow.collateralLabel', { symbol: coll }), text('borrowNow.collateralHint'), input.collateral, (v) => set({ collateral: v }))}
-      {field('days', text('borrowNow.daysLabel'), format('borrowNow.daysHint', { max: String(maxDays ?? '…') }), input.days, (v) => set({ days: v }), 'numeric')}
+      <div className="field field-check">
+        <label><input type="checkbox" checked={!!input.fullOnly} onChange={(e) => set({ fullOnly: e.target.checked })} data-testid="borrownow-full" />
+          {text('borrowNow.fullOnly')}</label>
+        <p className="tier-b field-hint">{text('borrowNow.fullHint')}</p>
+      </div>
+      <div className="segment" role="group" aria-label={text('borrowNow.termMode')}>
+        <button type="button" aria-pressed={input.date === undefined} onClick={() => set({ date: undefined, dueBy: undefined })}>{text('borrowNow.useDays')}</button>
+        <button type="button" aria-pressed={input.date !== undefined} onClick={() => { if (input.date === undefined) set({ date: '' }); }}>{text('borrowNow.useDate')}</button>
+      </div>
+      {input.date === undefined ? (
+        field('days', text('borrowNow.daysLabel'), format('borrowNow.daysHint', { max: String(maxDays ?? '…') }), input.days, (v) => set({ days: v }), 'numeric')
+      ) : (
+        <FormField label={text('borrowNow.byDate')} hint={text('borrowNow.byHint')}
+          error={expired && (asked || input.date !== '') ? text('borrowNow.dateError') : errorText('days', errors.days)}>
+          {({ id, describedBy, invalid }) => <input type="date" id={id} required value={input.date} aria-describedby={describedBy}
+            aria-invalid={invalid} data-testid="borrownow-date" onChange={(e) => {
+              const date = e.target.value;
+              const term = dateTerm(date, Date.now());
+              set({ date, days: term?.days ?? '', dueBy: term?.dueBy });
+              leave('days');
+            }} />}
+        </FormField>
+      )}
+      {input.dueBy !== undefined && !expired && <p className="tier-a">{format('borrowNow.dateSummary', { days: input.days, date: formatUtc(input.dueBy) })}</p>}
       {field('rate', text('borrowNow.rateLabel'), text('borrowNow.rateHint'), input.rate, (v) => set({ rate: v }))}
       <div className="field field-check">
         <label>

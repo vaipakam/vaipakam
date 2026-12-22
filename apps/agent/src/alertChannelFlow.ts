@@ -31,7 +31,7 @@ import {
   type ProtectionReader,
   type TelegramStatePort,
 } from './alertChannelChange';
-import type { ChannelOp } from './telegramState/store';
+import { markKeyOf, type AlertMark, type ChannelOp } from './telegramState/store';
 import { channelCopy, handshakeLinked, phraseCopy } from './i18n';
 
 /** What a send reports; only `accepted` counts as the chat being told. */
@@ -127,10 +127,10 @@ interface ChatNotice {
   wallet: string;
   chainIds: number[];
   locale: string;
-  /** What the chat was last told of the wallet's phrase on each of
-   *  `chainIds`, read BEFORE the change (after it, a chat no longer linked
-   *  has forgotten it). */
-  phrases: (string | null)[];
+  /** What the chat was last told of the wallet's phrase and marker on each
+   *  of `chainIds`, read BEFORE the change (after it, a chat no longer
+   *  linked has forgotten it). */
+  marks: (AlertMark | null)[];
 }
 
 function chatNoticeText(n: ChatNotice): string {
@@ -141,7 +141,7 @@ function chatNoticeText(n: ChatNotice): string {
       : n.kind === 'replace'
         ? channelCopy.moveNow(n.locale, entries)
         : channelCopy.addedNow(n.locale, entries);
-  return phraseCopy.mark(n.locale, n.phrases, body);
+  return phraseCopy.mark(n.locale, n.marks, body);
 }
 
 /**
@@ -152,7 +152,7 @@ function chatNoticeText(n: ChatNotice): string {
  */
 function chatNoticeOps(notices: readonly ChatNotice[]): ChannelOp[] {
   return notices.flatMap((n) =>
-    n.chainIds.map((chainId, i) => ({ op: 'chatNotice', chatId: n.chatId, chainId, kind: n.kind, phrase: n.phrases[i] ?? null }) as const),
+    n.chainIds.map((chainId, i) => ({ op: 'chatNotice', chatId: n.chatId, chainId, kind: n.kind, mark: n.marks[i] ?? null }) as const),
   );
 }
 
@@ -181,7 +181,7 @@ async function marksOf(
   deps: ChannelDeps,
   wallet: string,
   pairs: readonly { chatId: string; chainId: number }[],
-): Promise<Map<string, string | null>> {
+): Promise<Map<string, AlertMark | null>> {
   const unique = [...new Map(pairs.map((p) => [markKey(p.chatId, p.chainId), p])).values()];
   const marks = unique.length > 0 ? await deps.state.phraseMarksOf(unique.map((p) => ({ wallet, chatId: p.chatId, chainId: p.chainId }))) : [];
   return new Map(unique.map((p, i) => [markKey(p.chatId, p.chainId), marks[i] ?? null]));
@@ -207,8 +207,8 @@ async function sendMarked(
   text: string,
 ): Promise<SendOutcome> {
   if (!deps.send) return 'refused';
-  const phrases = await deps.state.phraseMarksOf(chainIds.map((chainId) => ({ wallet, chatId, chainId })));
-  return deps.send(chatId, phraseCopy.mark(locale, phrases, text));
+  const marks = await deps.state.phraseMarksOf(chainIds.map((chainId) => ({ wallet, chatId, chainId })));
+  return deps.send(chatId, phraseCopy.mark(locale, marks, text));
 }
 
 /** How many times a request decides again when another request moved the
@@ -258,7 +258,7 @@ export async function requestUnlink(
       wallet: w,
       chainIds: list.map((r) => r.chainId),
       locale: list[0]!.locale,
-      phrases: list.map((r) => marks.get(markKey(r.chatId, r.chainId)) ?? null),
+      marks: list.map((r) => marks.get(markKey(r.chatId, r.chainId)) ?? null),
     }));
     const ops: ChannelOp[] = [
       // A request with nothing waiting closes every pending change in its
@@ -371,10 +371,10 @@ async function decideRelink(
     );
     const notices: ChatNotice[] = [];
     if (current) {
-      notices.push({ chatId: current.chatId, kind: 'replace', wallet: w, chainIds: [chainId], locale: current.locale, phrases: [marks.get(markKey(current.chatId, chainId)) ?? null] });
+      notices.push({ chatId: current.chatId, kind: 'replace', wallet: w, chainIds: [chainId], locale: current.locale, marks: [marks.get(markKey(current.chatId, chainId)) ?? null] });
     }
     for (const list of groupBy(others, (r) => r.chatId).values()) {
-      notices.push({ chatId: list[0]!.chatId, kind: 'added', wallet: w, chainIds: [chainId], locale: list[0]!.locale, phrases: [marks.get(markKey(list[0]!.chatId, chainId)) ?? null] });
+      notices.push({ chatId: list[0]!.chatId, kind: 'added', wallet: w, chainIds: [chainId], locale: list[0]!.locale, marks: [marks.get(markKey(list[0]!.chatId, chainId)) ?? null] });
     }
     const outcome = await immediate(notices);
     if (outcome !== 'linked') return outcome;
@@ -430,8 +430,8 @@ export async function cancelFromChat(deps: ChannelDeps, chatId: string, isPrivat
       cancelled.map((c) => ({ walletShort: shortWallet(c.wallet), chainId: c.chainId })),
     );
     // The chat stays linked for every wallet it cancelled for (#3346).
-    const phrases = await deps.state.phraseMarksOf(cancelled.map((c) => ({ wallet: c.wallet, chatId, chainId: c.chainId })));
-    await deps.send(chatId, phraseCopy.mark(locale, phrases, text));
+    const marks = await deps.state.phraseMarksOf(cancelled.map((c) => ({ wallet: c.wallet, chatId, chainId: c.chainId })));
+    await deps.send(chatId, phraseCopy.mark(locale, marks, text));
   }
   return cancelled.length;
 }
@@ -471,16 +471,16 @@ export async function applyDueChannelChanges(deps: ChannelDeps): Promise<number>
     // applies it only while the chat it moves away from is still linked.
     // #3346 — what the old chat was told, read before the change makes it
     // forget, so the notice that it no longer gets alerts carries it.
-    const [oldPhrase] = await deps.state.phraseMarksOf([{ wallet: c.wallet, chatId: c.oldChatId, chainId: c.chainId }]);
+    const [oldMark] = await deps.state.phraseMarksOf([{ wallet: c.wallet, chatId: c.oldChatId, chainId: c.chainId }]);
     const r = await deps.state.applyChange(c.id, deps.now);
     if (!r?.applied) continue;
     applied += 1;
     if (!deps.send) continue;
     const entries = [{ walletShort: shortWallet(c.wallet), chainId: c.chainId }];
     if (c.kind === 'unlink') {
-      await deps.send(c.oldChatId, phraseCopy.mark(c.locale, [oldPhrase ?? null], channelCopy.removalApplied(c.locale, entries)));
+      await deps.send(c.oldChatId, phraseCopy.mark(c.locale, [oldMark ?? null], channelCopy.removalApplied(c.locale, entries)));
     } else {
-      await deps.send(c.oldChatId, phraseCopy.mark(c.locale, [oldPhrase ?? null], channelCopy.moveApplied(c.locale, entries)));
+      await deps.send(c.oldChatId, phraseCopy.mark(c.locale, [oldMark ?? null], channelCopy.moveApplied(c.locale, entries)));
       // Linked now, so it gets the phrase like every chat that is (#3346).
       if (c.newChatId) await sendMarked(deps, c.newChatId, c.wallet, [c.chainId], c.locale, handshakeLinked(c.locale, shortWallet(c.wallet), c.chainId));
     }
@@ -502,8 +502,8 @@ async function retryChatNotices(deps: ChannelDeps): Promise<void> {
   // longer linked keeps the phrase captured when it was.
   const current = await deps.state.phraseMarksOf(due.map((n) => ({ wallet: n.wallet, chatId: n.chatId, chainId: n.chainId })));
   const groups = groupBy(
-    due.map((n, i) => ({ ...n, phrase: current[i] ?? n.phrase, locale: locales[i] ?? 'en' })),
-    (n) => `${n.chatId}|${n.wallet}|${n.kind}|${n.phrase ?? ''}|${n.locale}`,
+    due.map((n, i) => ({ ...n, mark: current[i] ?? n.mark, locale: locales[i] ?? 'en' })),
+    (n) => `${n.chatId}|${n.wallet}|${n.kind}|${markKeyOf(n.mark)}|${n.locale}`,
   );
   for (const list of groups.values()) {
     const first = list[0]!;
@@ -513,7 +513,7 @@ async function retryChatNotices(deps: ChannelDeps): Promise<void> {
       wallet: first.wallet,
       chainIds: list.map((n) => n.chainId),
       locale: first.locale,
-      phrases: list.map((n) => n.phrase),
+      marks: list.map((n) => n.mark),
     };
     const accepted = (await deps.send(first.chatId, chatNoticeText(notice))) === 'accepted';
     for (const n of list) await deps.state.chatNoticeSent(n.id, accepted, deps.now);

@@ -6,6 +6,8 @@ import { signedTakerStage } from '@vaipakam/lib/signedOfferWire';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
 import { useOwnStateClient } from '../../chain/ownRail';
 import { AcceptOffer } from '../../shared/accept/AcceptOffer';
+import { useContacts } from '../../shared/contacts/contacts';
+import { withNickname } from '../../shared/contacts/contactText';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { lapseText, orderSentence } from '../../shared/desk/cancelSigned';
 import { bookOrderFromLink, checkMakerSignature, parsePrivateLink, type PrivateLinkOffer, type PrivateLinkProblem } from '../../shared/desk/privateLink';
@@ -156,6 +158,11 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
   // only the named wallet passes. This app sends no list proof, so a listed
   // wallet that is not the named one waits for the open time.
   const mayTake = viewer !== null && signedTakerStage(o, viewer, chainNow.data ?? 0n) === null;
+  // #4811: the maker under the reader's own nickname for them, only once the
+  // signature proves the link came from that wallet; an unproven link names
+  // a maker it may not be from, and a familiar name would lend it trust.
+  const contacts = useContacts();
+  const maker = signature === 'valid' ? withNickname(o.signer, contacts, copy) : o.signer;
 
   const review = () => {
     if (terms.data?.kind === 'needed') {
@@ -168,7 +175,7 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
 
   const rows: { label: CopyKey; value: string; testId: string }[] = [
     { label: 'privateLink.rowNetwork', value: chainName, testId: 'private-network' },
-    { label: signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed', value: o.signer, testId: 'private-maker' },
+    { label: signature === 'valid' ? 'privateLink.rowMaker' : 'privateLink.rowMakerNamed', value: maker, testId: 'private-maker' },
     { label: opens ? 'privateLink.rowTakerUntil' : 'privateLink.rowTaker', value: o.allowedTaker, testId: 'private-taker' },
     ...(opens
       ? [{ label: 'privateLink.rowOpensToAll' as CopyKey, value: format(openNow ? 'privateLink.openedToAll' : 'privateLink.opensToAllAt', { at: formatUtc(opensAt) }), testId: 'private-opens' }]
@@ -189,7 +196,7 @@ function PrivateOffer({ offer, chain }: { offer: PrivateLinkOffer; chain: Suppor
       <h1>{text('privateLink.pageTitle')}</h1>
       {signature === 'valid' && (
         <p className="tier-a" data-testid="private-lead">
-          {format(lender ? 'privateLink.leadLend' : 'privateLink.leadBorrow', { maker: o.signer, taker: o.allowedTaker })}
+          {format(lender ? 'privateLink.leadLend' : 'privateLink.leadBorrow', { maker, taker: o.allowedTaker })}
         </p>
       )}
       {signature === 'checking' && (

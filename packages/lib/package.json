@@ -195,6 +195,10 @@
       "types": "./src/rewardOwnerNotifications.d.mts",
       "default": "./src/rewardOwnerNotifications.mjs"
     },
+    "./protectionSteps": {
+      "types": "./src/protectionSteps.d.mts",
+      "default": "./src/protectionSteps.mjs"
+    },
     "./termsAlertNotifications": {
       "types": "./src/termsAlertNotifications.d.mts",
       "default": "./src/termsAlertNotifications.mjs"
@@ -366,6 +370,10 @@
     "./requestCode": {
       "types": "./src/requestCode.ts",
       "default": "./src/requestCode.ts"
+    },
+    "./telegramAlerts/contentRules": {
+      "types": "./src/telegramAlerts/contentRules.ts",
+      "default": "./src/telegramAlerts/contentRules.ts"
     },
     "./telegramAlerts/hfCopy": {
       "types": "./src/telegramAlerts/hfCopy.ts",
